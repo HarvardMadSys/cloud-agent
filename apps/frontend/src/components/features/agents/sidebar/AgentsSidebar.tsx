@@ -60,6 +60,7 @@ import {
   type RowActions,
 } from './SidebarRows';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 import { moveFocusAmong } from '@/components/ui/listKeys';
 
@@ -513,12 +514,12 @@ export function AgentsSidebar({
             </ErrorText>
           )}
           {projectsError && (
-            <ErrorText role="alert" className="px-2 text-[12px]">
-              {say(t, projectsError)}{' '}
-              <button onClick={reloadProjects} className="underline">
-                {t('sidebar.retry')}
-              </button>
-            </ErrorText>
+            <RetryNotice
+              layout="inline"
+              className="px-2 text-[12px]"
+              message={say(t, projectsError)}
+              onRetry={reloadProjects}
+            />
           )}
           {searching ? (
             <div

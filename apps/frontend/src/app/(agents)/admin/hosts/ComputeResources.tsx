@@ -18,6 +18,7 @@ import { awaitsRead, startRead, usePoll } from '@/lib/usePoll';
 import { useDrawn } from '@/components/ui/BelowRead';
 import { RowMenu } from '@/components/ui/RowMenu';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 import AddComputeServer from './AddComputeServer';
 import ConfirmNothingCreated from './ConfirmNothingCreated';
@@ -37,7 +38,7 @@ import {
   computeServers,
 } from '../reads/servers';
 import { useAgainAfterChange } from '../adminKept';
-import { FINE_PRINT, Notice, PAGE_STACK } from '../console';
+import { Notice, PAGE_STACK } from '../console';
 import { accessDenied, Time } from '../shared';
 import type { ServerLoad } from './serverLoad';
 
@@ -367,20 +368,18 @@ export default function ComputeResources({
       {removalNotice && <Notice>{removalNotice}</Notice>}
       <SecretStoreNotice catalog={catalog} drawn={drawn} />
       {error && (
-        <div>
-          <Notice error>{error}</Notice>
-          <p className={FINE_PRINT}>
-            Last updated <Time value={readAt} fallback="Not observed" />. Displayed data may be
-            stale.
-          </p>
-          <button
-            className="ui-focus-ring mt-1 rounded text-sm text-secondary underline underline-offset-2 hover:text-foreground"
-            type="button"
-            onClick={() => void refresh()}
-          >
-            Refresh resource state
-          </button>
-        </div>
+        <RetryNotice
+          className="text-sm"
+          message={error}
+          detail={
+            <>
+              Last updated <Time value={readAt} fallback="Not observed" />. Displayed data may be
+              stale.
+            </>
+          }
+          label="Refresh resource state"
+          onRetry={() => void refresh()}
+        />
       )}
       <ComputeServerList
         loading={!drawn}

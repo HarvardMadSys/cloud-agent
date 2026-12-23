@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
@@ -60,6 +60,30 @@ describe('EntryRow', () => {
     expect(await screen.findByText(STEER, { selector: 'pre' })).toBeInTheDocument();
     expect(screen.getByText(count)).toBeInTheDocument();
     expect(screen.queryByText(`${STEER.length * 2} of`, { exact: false })).not.toBeInTheDocument();
+  });
+
+  it('says that it reads an item again, once all of it is shown', async () => {
+    const all = {
+      offset: 0,
+      text: STEER,
+      total_chars: STEER.length,
+      truncated: false,
+      next_offset: null,
+    };
+    let answer = (_: typeof all) => {};
+    vi.mocked(getEventContent)
+      .mockResolvedValueOnce(all)
+      .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const view = render(row('j2'));
+    fireEvent.click(screen.getByRole('button', { name: 'Show content' }));
+    expect(await screen.findByText(STEER, { selector: 'pre' })).toBeInTheDocument();
+    expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
+
+    view.rerender(row('j3'));
+    expect(await screen.findByText('Loading…')).toBeInTheDocument();
+    expect(screen.getByText(STEER, { selector: 'pre' })).toBeInTheDocument();
+    answer(all);
+    await waitFor(() => expect(screen.queryByText('Loading…')).not.toBeInTheDocument());
   });
 
   it('says so when a later window does not continue the text, and joins the next one that does', async () => {

@@ -7,7 +7,7 @@ import type { AgentJobFileEntryApi, AgentJobFileStatus } from '@/lib/api/agents'
 import type { WorkspaceDirectory } from './useWorkspaceFiles';
 import { statusClass } from './WorkspaceFileView';
 import { FileGlyph } from './FileGlyph';
-import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 /** Directories first, then files, each alphabetical — the familiar tree order. */
 function sortEntries(entries: AgentJobFileEntryApi[]): AgentJobFileEntryApi[] {
@@ -56,16 +56,13 @@ export function TreeLevel({
 
   if (state?.error) {
     return (
-      <div style={indent} className="space-y-1 py-1 pr-2 text-[12px]">
-        <ErrorText role="alert">{state.error}</ErrorText>
-        <button
-          type="button"
-          onClick={() => onRetry(path)}
-          aria-label={t('workspaceFiles.retryFolder', { path: path || '/' })}
-          className="rounded px-2 py-1 text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus dark:text-gray-300 dark:hover:bg-white/10"
-        >
-          {t('workspaceFiles.retry')}
-        </button>
+      <div style={indent} className="py-1 pr-2 text-[12px]">
+        <RetryNotice
+          layout="inline"
+          message={state.error}
+          name={t('workspaceFiles.retryFolder', { path: path || '/' })}
+          onRetry={() => onRetry(path)}
+        />
       </div>
     );
   }

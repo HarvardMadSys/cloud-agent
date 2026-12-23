@@ -19,7 +19,6 @@ export const attachmentsZhCN: Record<keyof typeof attachmentsEn, string> = {
   'attach.mcpPermissionsHint':
     '智能体调用这些工具时不会询问你。拒绝某个工具，即可阻止智能体调用它。',
   'attach.mcpPermissionsClose': '关闭',
-  'attach.mcpRetry': '重试',
   'attach.mcpManage': '管理连接',
   'attach.mcpDisabled': '已停用',
   'attach.mcpDraft': '还没配置完',
@@ -30,7 +29,6 @@ export const attachmentsZhCN: Record<keyof typeof attachmentsEn, string> = {
   'attach.ssh': 'SSH 服务器',
   'attach.sshEmpty': '还没有 SSH 服务器。',
   'attach.sshManage': '管理 SSH 连接',
-  'attach.sshRetry': '重试',
   'attach.skills': 'Skills',
   'attach.skillsDefaults': '账户默认',
   'attach.uploading': '上传中…',

@@ -35,17 +35,12 @@ export function Meter({ share, className = 'w-14' }: { share: number; className?
   );
 }
 
-/** A quiet filter chip, for a quick view with its count. Pressed when chosen. */
-export const QUICK_VIEW =
-  'ui-press inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-secondary hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11 aria-pressed:bg-surface-muted aria-pressed:font-medium aria-pressed:text-foreground';
-
 // A detail page (one account, one sandbox, one turn) is drawn the same way: a
 // `PageHeader` with the thing's name, its state and its actions; its `Facts` as
 // rows; then a `Section` each, under a hairline.
 
 /** States under a heading, each with what it is the state of. */
-export const HEAD_STATES = 'flex flex-wrap items-center gap-x-6 gap-y-1 text-sm leading-5';
-export const HEAD_STATE = 'flex min-w-0 items-center gap-2';
+const HEAD_STATES = 'flex flex-wrap items-center gap-x-6 gap-y-1 text-sm leading-5';
 
 /**
  * What a detail page says under its title, as its `PageHeader`'s children, in this order: the

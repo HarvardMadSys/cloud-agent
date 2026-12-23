@@ -4,6 +4,7 @@ import { useT } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import { say, type Message } from '@/lib/i18n/translate';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 export function NewTaskNotices({
   skillLibrary,
@@ -30,12 +31,13 @@ export function NewTaskNotices({
   return (
     <>
       {skillLibrary.error ? (
-        <ErrorText as="div" className="mt-3 text-center text-sm" role="alert">
-          {t('skills.startWithDefaults', { reason: say(t, skillLibrary.error) })}{' '}
-          <button type="button" onClick={() => void skillLibrary.reload()} className="underline">
-            {t('skills.retryLoading')}
-          </button>
-        </ErrorText>
+        <RetryNotice
+          layout="inline"
+          className="mt-3 text-center text-sm"
+          message={t('skills.startWithDefaults', { reason: say(t, skillLibrary.error) })}
+          label={t('skills.retryLoading')}
+          onRetry={() => void skillLibrary.reload()}
+        />
       ) : null}
 
       {goalHint ? (
@@ -54,19 +56,13 @@ export function NewTaskNotices({
       ) : null}
 
       {error ? (
-        <ErrorText className="mt-3 text-center text-[13px]" role="alert">
-          {error}
-          {!config && (
-            <button
-              type="button"
-              disabled={refreshing}
-              onClick={() => void refreshRepositories()}
-              className="ml-2 underline"
-            >
-              {t('common.retry')}
-            </button>
-          )}
-        </ErrorText>
+        <RetryNotice
+          layout="inline"
+          className="mt-3 text-center text-[13px]"
+          message={error}
+          busy={refreshing}
+          onRetry={config ? undefined : () => void refreshRepositories()}
+        />
       ) : null}
     </>
   );

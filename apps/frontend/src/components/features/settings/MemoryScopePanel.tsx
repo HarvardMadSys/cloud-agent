@@ -5,6 +5,7 @@ import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { Disclosing, DisclosingSlot } from '@/components/ui/Disclosing';
 import { MovingRows } from '@/components/ui/MovingRows';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { ShowMore } from '@/components/ui/ShowMore';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocale } from '@/components/providers';
@@ -534,14 +535,14 @@ function ArchivedSection({
           })}
           {open && scope.archived_next_cursor ? (
             <li data-disclosure-body="" className="bg-surface">
-              <button
-                type="button"
-                aria-disabled={pending}
+              <ShowMore
+                look="row"
+                busy={pending}
                 onClick={onMore}
-                className={`ui-focus-ring flex min-h-11 w-full items-center px-4 text-left text-[13px] font-medium text-secondary -outline-offset-2 transition-colors hover:bg-surface-hover hover:text-foreground motion-reduce:transition-none ${BUSY}`}
+                className="min-h-11 px-4 text-[13px]"
               >
                 {t('sidebar.loadMore')}
-              </button>
+              </ShowMore>
             </li>
           ) : null}
         </SettingsGroup>

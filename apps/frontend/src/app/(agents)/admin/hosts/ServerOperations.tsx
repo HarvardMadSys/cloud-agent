@@ -11,6 +11,7 @@ import {
 import { getErrorMessage } from '@/lib/utils/errors';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from '@/components/ui/Section';
+import { ShowMore } from '@/components/ui/ShowMore';
 
 import { Notice } from '../console';
 import { Time } from '../shared';
@@ -168,13 +169,9 @@ export function OperationList({
     <>
       <div className="flex items-center justify-between gap-3 border-b border-border pb-2 text-sm">
         <span className="text-muted">{active} active</span>
-        <button
-          type="button"
-          className="ui-focus-ring rounded text-secondary underline underline-offset-4 hover:text-foreground"
-          onClick={() => onShowAll(!showAll)}
-        >
+        <ShowMore onClick={() => onShowAll(!showAll)}>
           {showAll ? 'Show active operations' : 'Show recent operations'}
-        </button>
+        </ShowMore>
       </div>
       {operations.length === 0 && (
         <EmptyState className="py-6 text-center text-sm">

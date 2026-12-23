@@ -4,8 +4,8 @@ import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Tabs and choices are drawn by `TabStrip`, `SegmentedControl` and `SectionList`, so they look,
- * move and answer the keyboard alike.
+ * Tabs and choices are drawn by `TabStrip`, `SegmentedControl` and `SectionList`, and the filters
+ * of a list by `FilterChip`, so they look, move and answer the keyboard alike.
  */
 
 const SOURCE = join(__dirname, '../..');
@@ -28,18 +28,14 @@ const ALLOWED = [
 ];
 
 /** Buttons of which one is pressed, and radio buttons drawn as anything else. */
-const CHOICE_BY_HAND = /aria-pressed=\{([^}]*===|(active|selected|current|chosen)\})|role="radio"/;
+const CHOICE_BY_HAND =
+  /aria-pressed=\{([^}]*===|(active|selected|current|chosen|pressed)\})|role="radio"/;
 
 const OTHER_CHOICES = [
-  // Filters of a list, as chips that wrap.
-  'app/(agents)/admin/audit/AuditFilterForm.tsx',
   // Kinds of machine as cards, none of them chosen at first.
   'app/(agents)/admin/hosts/CloudLabExperimentSettings.tsx',
   // Buttons that each start a review.
   'app/(agents)/admin/sandboxes/BatchSandboxManagement.tsx',
-  // Filters of a list, as chips that wrap.
-  'app/(agents)/admin/users/Toolbar.tsx',
-  'components/features/agents/context/FilterChip.tsx',
   // The programs a run called, of which one can narrow the list.
   'components/features/agents/context/commands/CommandExecutionsRail.tsx',
   // Requests ranked by size, any of which can be the one shown.
@@ -48,11 +44,15 @@ const OTHER_CHOICES = [
   'components/features/agents/job-detail/JobTranscript.tsx',
   // Servers as cards, none of them chosen at first.
   'components/features/agents/mcp/McpAddDialog.tsx',
+  // The lanes of the overview, whose names press the step list's filter for them.
+  'components/features/agents/trajectory/TrajectoryFilters.tsx',
   // The home page and its picture of the app, with their own styles.
   'components/features/landing/LandingDemo.tsx',
   'components/features/landing/ProductWindow.tsx',
   // Days of a calendar, of which one can be picked.
   'components/features/usage/ContextActivityHeatmap.tsx',
+  // The filter of a list.
+  'components/ui/FilterChip.tsx',
 ];
 
 function sources(folder: string): string[] {

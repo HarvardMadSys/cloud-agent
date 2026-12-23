@@ -5,8 +5,9 @@
 // workspace's Git diff), the scan's window (never all history). A delta the record did not carry is
 // a dash, never a zero.
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { FilterChip } from '@/components/ui/FilterChip';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import {
   FILE_ACTIVITY_FILTERS,
@@ -21,13 +22,13 @@ import { usePoll } from '@/lib/usePoll';
 import { useSearchText } from '@/lib/useSearchText';
 import type { OpenPoint, OpenTurn } from './ContextSections';
 import { FileReadError, FileRow } from './FileActivityRows';
-import { FilterChip } from './FilterChip';
 import { DashCard } from './dashboard/DashCard';
 import { FILTER_LABEL, SORT_LABEL } from './fileActivityPresent';
 import { usePagedRead } from './usePagedRead';
 import { CHANGE_INK } from '@/components/features/agents/changeInks';
 import { SearchField } from '@/components/ui/SearchField';
 import { compactCount } from '@/lib/metricFormat';
+import { ShowMore } from '@/components/ui/ShowMore';
 
 const PAGE = 25;
 /** How often a shown section re-reads while its conversation has a running turn. */
@@ -100,10 +101,11 @@ export function FileActivity({
         {FILE_ACTIVITY_FILTERS.map((filter) => (
           <FilterChip
             key={filter}
-            active={query.filter === filter}
+            pressed={query.filter === filter}
+            count={count(filter).toLocaleString('en-US')}
             onClick={() => setQuery((q) => ({ ...q, filter }))}
           >
-            {t(FILTER_LABEL[filter])} {count(filter).toLocaleString('en-US')}
+            {t(FILTER_LABEL[filter])}
           </FilterChip>
         ))}
       </div>
@@ -167,6 +169,7 @@ function FileList({
   onOpenTurn: OpenTurn;
 }) {
   const { t } = useLocale();
+  const rows = useRef<HTMLUListElement>(null);
   const { pages, error, loading, moreError, hasMore, loadingMore, retry, loadMore } = list;
   const failed = error ? <FileReadError onRetry={retry} /> : null;
   if (failed && pages.length === 0) return failed;
@@ -190,6 +193,7 @@ function FileList({
     <>
       {failed}
       <ul
+        ref={rows}
         aria-label={t('files.title')}
         className="flex max-h-80 flex-col gap-0.5 overflow-y-auto border-t border-border p-1 text-xs"
       >
@@ -207,14 +211,15 @@ function FileList({
             {moreError ? (
               <span className="text-[12px] text-secondary">{t('files.moreError')}</span>
             ) : null}
-            <button
-              type="button"
+            <ShowMore
+              look="button"
+              busy={loadingMore}
+              list={rows}
               onClick={() => void loadMore()}
-              disabled={loadingMore}
-              className="ui-button ui-button-ghost min-h-7 px-2 text-[12px] [@media(pointer:coarse)]:min-h-11"
+              className="ui-button-compact"
             >
               {t(loadingMore ? 'files.loadingMore' : moreError ? 'common.retry' : 'files.loadMore')}
-            </button>
+            </ShowMore>
           </li>
         ) : null}
       </ul>

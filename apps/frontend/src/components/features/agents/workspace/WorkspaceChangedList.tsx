@@ -1,7 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
-import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { CHANGE_INK } from '@/components/features/agents/changeInks';
 
 import type { AgentDiffFile } from '../types';
@@ -26,16 +26,12 @@ function ListFailure({ failure, onRetry }: { failure: ChangeListFailure; onRetry
     );
   }
   return (
-    <div className="space-y-1 px-3 py-4 text-[12px]">
-      <ErrorText role="alert">{t('workspaceFiles.changesFailed')}</ErrorText>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="ui-focus-ring rounded px-2 py-1 text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/10"
-      >
-        {t('workspaceFiles.retry')}
-      </button>
-    </div>
+    <RetryNotice
+      layout="inline"
+      className="px-3 py-4 text-[12px]"
+      message={t('workspaceFiles.changesFailed')}
+      onRetry={onRetry}
+    />
   );
 }
 

@@ -13,6 +13,7 @@ import {
   DelegationReplyDetails,
   ToolActivityDetails,
   MARKED,
+  TaskFacts,
   activityTitle,
   statusLabel,
 } from './ToolActivityDetails';
@@ -82,24 +83,7 @@ function TodoDetail({ id, task }: { id: string; task: ActivityTask }) {
           {task.description}
         </p>
       ) : null}
-      {task.owner || task.blockedBy.length || task.blocks.length ? (
-        <dl className="space-y-0.5">
-          {(
-            [
-              ['toolActivity.owner', task.owner ?? ''],
-              ['toolActivity.blockedBy', task.blockedBy.map((id) => `#${id}`).join(', ')],
-              ['toolActivity.blocks', task.blocks.map((id) => `#${id}`).join(', ')],
-            ] as const
-          ).map(([label, value]) =>
-            value ? (
-              <div key={label} className="flex min-w-0 flex-wrap gap-x-2">
-                <dt className="text-muted">{t(label)}</dt>
-                <dd className="min-w-0 break-words text-foreground">{value}</dd>
-              </div>
-            ) : null,
-          )}
-        </dl>
-      ) : null}
+      <TaskFacts task={task} />
     </div>
   );
 }

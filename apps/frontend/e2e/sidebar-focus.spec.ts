@@ -28,6 +28,10 @@ test('a clicked sidebar row keeps no focus ring, and keyboard focus keeps its ri
   await expect(row).toHaveCSS('outline-style', 'solid');
 });
 
+/** The hairline of a pressed chip and no other shadow, since a focus ring can be drawn as one. */
+const HAIRLINE_ALONE =
+  'rgb(255, 255, 255) 0px 0px 0px 0px inset, rgb(228, 228, 231) 0px 0px 0px 1px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px';
+
 test('a clicked search chip keeps no focus ring, and keyboard focus keeps its ring', async ({
   page,
 }) => {
@@ -44,7 +48,7 @@ test('a clicked search chip keeps no focus ring, and keyboard focus keeps its ri
     for (const key of ['PageDown', 'ArrowDown']) {
       await page.keyboard.press(key);
       await expect(chip).toBeFocused();
-      await expect(chip).toHaveCSS('box-shadow', 'none');
+      await expect(chip).toHaveCSS('box-shadow', HAIRLINE_ALONE);
       await expect(chip).toHaveCSS('outline-style', 'none');
     }
 

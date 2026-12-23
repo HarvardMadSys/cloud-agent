@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { FormField } from '@/components/ui/FormField';
+import { Fact, Facts } from '@/components/ui/Facts';
 import {
   previewMcpImport,
   saveMcpImport,
@@ -22,50 +23,30 @@ function shownName(name: string): string {
 
 function DraftBody({ draft }: { draft: McpImportDraftApi }) {
   return (
-    <dl className="mt-2 space-y-1 text-xs text-secondary">
-      <div className="flex gap-2">
-        <dt className="shrink-0 font-medium text-gray-600 dark:text-gray-300">
-          {draft.argv.length ? 'Command' : 'Address'}
-        </dt>
-        <dd className="break-all font-mono">
+    <Facts look="inline" className="mt-2 flex-col text-xs">
+      <Fact label={draft.argv.length ? 'Command' : 'Address'}>
+        <span className="font-mono">
           {draft.argv.length ? draft.argv.join(' ') : (draft.url ?? 'none')}
-        </dd>
-      </div>
+        </span>
+      </Fact>
       {draft.env_names.length ? (
-        <div className="flex gap-2">
-          <dt className="shrink-0 font-medium text-gray-600 dark:text-gray-300">Environment</dt>
-          <dd className="break-all">{draft.env_names.join(', ')}</dd>
-        </div>
+        <Fact label="Environment">{draft.env_names.join(', ')}</Fact>
       ) : null}
-      {draft.headers.length ? (
-        <div className="flex gap-2">
-          <dt className="shrink-0 font-medium text-gray-600 dark:text-gray-300">Headers</dt>
-          <dd className="break-all">{draft.headers.join(', ')}</dd>
-        </div>
-      ) : null}
+      {draft.headers.length ? <Fact label="Headers">{draft.headers.join(', ')}</Fact> : null}
       {draft.secrets.map((secret) => (
-        <div key={`${secret.target}:${secret.name}`} className="flex gap-2">
-          <dt className="shrink-0 font-medium text-gray-600 dark:text-gray-300">Secret</dt>
-          <dd className="break-all font-mono">
+        <Fact key={`${secret.target}:${secret.name}`} label="Secret">
+          <span className="font-mono">
             {secret.name} → {secret.target} = {secret.value}
-          </dd>
-        </div>
+          </span>
+        </Fact>
       ))}
-      {draft.paths.length ? (
-        <div className="flex gap-2">
-          <dt className="shrink-0 font-medium text-gray-600 dark:text-gray-300">Paths</dt>
-          <dd className="break-all">{draft.paths.join(', ')}</dd>
-        </div>
-      ) : null}
+      {draft.paths.length ? <Fact label="Paths">{draft.paths.join(', ')}</Fact> : null}
       {draft.package ? (
-        <div className="flex gap-2">
-          <dt className="shrink-0 font-medium text-gray-600 dark:text-gray-300">Package</dt>
-          <dd>
-            {draft.package.runner} · {draft.package.ecosystem}
-          </dd>
-        </div>
+        <Fact label="Package">
+          {draft.package.runner} · {draft.package.ecosystem}
+        </Fact>
       ) : null}
-    </dl>
+    </Facts>
   );
 }
 

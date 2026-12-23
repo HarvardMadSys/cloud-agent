@@ -2,6 +2,7 @@
 
 import { useLocale, useT } from '@/components/providers';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { ShowMore } from '@/components/ui/ShowMore';
 import type { AgentGitWorkspaceApi } from '@/lib/api/agents';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
@@ -86,19 +87,19 @@ function DiffLinesView({ file }: { file: AgentDiffFile }) {
               total: lines.length.toLocaleString(lang),
             })}
           </p>
-          <button
-            type="button"
+          <ShowMore
+            look="button"
             onClick={() => {
               // The last rows take this button away; the reader stays in the diff.
               if (remaining <= MAX_DIFF_LINES) region.current?.focus({ preventScroll: true });
               setDrawn({ file, rows: shown.length + MAX_DIFF_LINES });
             }}
-            className="ui-button ui-button-secondary ui-button-compact"
+            className="ui-button-compact"
           >
             {remaining > MAX_DIFF_LINES
               ? t('gitPanel.showMore', { count: MAX_DIFF_LINES.toLocaleString(lang) })
               : rest}
-          </button>
+          </ShowMore>
         </div>
       ) : null}
     </>

@@ -28,16 +28,9 @@ import { NO_FILTERS, hasFilters, recordedSlices } from './contextInsightsPresent
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
 import { INSIGHTS_PAGE, usageInsights } from './usageReads';
 import { Badge } from '@/components/ui/Badge';
+import { ShowMore } from '@/components/ui/ShowMore';
 import { CompositionOutline } from './UsageOutlines';
-import {
-  FOOTNOTE,
-  LIST_ROW,
-  LoadError,
-  MORE_ROW,
-  RangeNote,
-  errorKey,
-  useFocusAdded,
-} from './UsageParts';
+import { FOOTNOTE, LIST_ROW, LoadError, MORE_ROW, RangeNote, errorKey } from './UsageParts';
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
 import { compactCount } from '@/lib/metricFormat';
 import { cachedShare, formatShare, relativeTime } from './usagePresent';
@@ -126,9 +119,8 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
     }, PROFILING_RETRY_MS);
   }, [incomplete, loadingMore, page]);
 
-  /** Reads the next page; once the last is read, returns its first row. */
-  const showMore = async (): Promise<string | undefined> => {
-    if (!cursor || loadingMore) return undefined;
+  const showMore = async () => {
+    if (!cursor || loadingMore) return;
     setLoadingMore(true);
     // The next page follows on from the rows on screen, so a first page still being read behind
     // them no longer replaces them. The next visit opens with it.
@@ -146,16 +138,14 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
         cursor,
         limit: INSIGHTS_PAGE,
       });
-      if (request !== latest.current) return undefined;
+      if (request !== latest.current) return;
       setRows((current) => [...current, ...next.conversations]);
       setCursor(next.next_cursor);
-      return next.next_cursor ? undefined : next.conversations[0]?.thread_id;
     } catch (cause) {
       if (request === latest.current) {
         extended.current = before;
         setError(errorKey(cause));
       }
-      return undefined;
     } finally {
       setLoadingMore(false);
     }
@@ -261,7 +251,7 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
             nowMs={nowMs}
             more={cursor !== null}
             loadingMore={loadingMore}
-            onMore={showMore}
+            onMore={() => void showMore()}
           />
         )}
       </SettingsGroup>
@@ -288,12 +278,10 @@ function ConversationList({
   nowMs: number;
   more: boolean;
   loadingMore: boolean;
-  /** Reads the next page; once the last is read, returns its first row. */
-  onMore: () => Promise<string | undefined>;
+  onMore: () => void;
 }) {
   const { t } = useLocale();
   const rowList = useRef<HTMLUListElement>(null);
-  const focusAdded = useFocusAdded(rowList);
   const widest = Math.max(0, ...rows.map((row) => row.peak_prompt_tokens ?? 0));
   return (
     <>
@@ -308,14 +296,15 @@ function ConversationList({
         </>
       ) : null}
       {more ? (
-        <button
-          type="button"
-          onClick={() => void onMore().then((first) => focusAdded(first ?? null))}
-          aria-disabled={loadingMore}
+        <ShowMore
+          look="row"
+          busy={loadingMore}
+          list={rowList}
+          onClick={onMore}
           className={MORE_ROW}
         >
           {t(loadingMore ? 'usage.loadingMore' : 'contextInsights.showMore')}
-        </button>
+        </ShowMore>
       ) : null}
     </>
   );
@@ -459,11 +448,7 @@ function ConversationRow({
   // Without an observation, both counts are unknown, not zero.
   const observed = row.peak_prompt_tokens !== null || row.compactions > 0 || row.main_requests > 0;
   return (
-    <li
-      tabIndex={-1}
-      data-row={row.thread_id}
-      className={`grid gap-2 text-sm leading-5 ${LIST_ROW} ${ROW_GRID}`}
-    >
+    <li className={`grid gap-2 text-sm leading-5 ${LIST_ROW} ${ROW_GRID}`}>
       <div className="min-w-0">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <Link

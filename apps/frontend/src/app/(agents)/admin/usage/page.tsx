@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Select } from '@/components/ui/Select';
-import { CloseIcon } from '@/components/ui/icons';
+import { AppliedFilter } from '@/components/ui/FilterChip';
 import type { AdminUsage, AdminUsageAggregate, AdminUsageFilters } from '@/lib/api/adminUsage';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ReadNotice } from '../ReadNotice';
@@ -31,7 +31,6 @@ import {
 import { ArrowIcon, Ranking, type RankedDimension } from './Ranking';
 import { rankedCosts } from './rows';
 import { UsageSkeleton } from './UsageSkeleton';
-import { IconButton } from '@/components/ui/IconButton';
 import { useAdminRead } from '../useAdminRead';
 import { useQueryFilters } from '../useQueryFilters';
 
@@ -280,12 +279,15 @@ function Filters({
   return (
     <div className={FILTER_ROW}>
       {narrowedBy.map((key) => (
-        <FilterChip
+        <AppliedFilter
           key={key}
           label={IDENTITY_LABELS[key]}
-          value={filters[key] ?? ''}
+          title={filters[key]}
+          removeLabel={`Remove the ${IDENTITY_LABELS[key].toLowerCase()} filter`}
           onRemove={() => onRemove(key)}
-        />
+        >
+          <span className="font-mono">{filters[key]}</span>
+        </AppliedFilter>
       ))}
       {summary && unfinished && pending && (
         <p className={`${FINE_PRINT} ml-auto`} title={unfinished.detail.join('\n')}>
@@ -348,28 +350,6 @@ function Dashboard({
         />
       </div>
     </>
-  );
-}
-
-function FilterChip({
-  label,
-  value,
-  onRemove,
-}: {
-  label: string;
-  value: string;
-  onRemove: () => void;
-}) {
-  return (
-    <span className="inline-flex min-h-9 min-w-0 max-w-xs items-center gap-1.5 rounded-lg border border-border pl-3 pr-1 text-xs text-foreground">
-      <span className="text-secondary">{label}</span>
-      <span className="min-w-0 truncate font-mono" title={value}>
-        {value}
-      </span>
-      <IconButton onClick={onRemove} label={`Remove the ${label.toLowerCase()} filter`}>
-        <CloseIcon size={12} />
-      </IconButton>
-    </span>
   );
 }
 

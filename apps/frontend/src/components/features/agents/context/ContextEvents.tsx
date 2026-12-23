@@ -6,7 +6,10 @@
 // the trend.
 
 import { Disclosure } from '@/components/ui/Disclosure';
-import { useState } from 'react';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { FilterChip } from '@/components/ui/FilterChip';
+import { ShowMore } from '@/components/ui/ShowMore';
+import { useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import {
   CONTEXT_EVENT_KINDS,
@@ -28,7 +31,6 @@ import {
   supportReasonKey,
 } from './contextEventsPresent';
 import { DashCard } from './dashboard/DashCard';
-import { FilterChip } from './FilterChip';
 import { PALETTE } from './dashboard/palette';
 
 /** Events drawn before "show all". */
@@ -81,6 +83,7 @@ export function ContextEvents({
   const { t, locale } = useLocale();
   const [kind, setKind] = useState<ContextEventKind | null>(null);
   const [all, setAll] = useState(false);
+  const rows = useRef<HTMLOListElement>(null);
   const merged = mergeCompactions(view.events, view.compactions);
   const counts = {
     ...view.event_counts,
@@ -93,36 +96,42 @@ export function ContextEvents({
   return (
     <DashCard title={t('context.events')} notes={[{ text: t('context.events.note') }]}>
       <div role="group" aria-label={t('context.events.filter')} className="flex flex-wrap gap-1">
-        <FilterChip active={kind === null} onClick={() => setKind(null)}>
-          {t('context.events.all')} {total.toLocaleString(locale)}
+        <FilterChip
+          pressed={kind === null}
+          count={total.toLocaleString(locale)}
+          onClick={() => setKind(null)}
+        >
+          {t('context.events.all')}
         </FilterChip>
         {CONTEXT_EVENT_KINDS.map((key) => (
-          <FilterChip key={key} active={kind === key} onClick={() => setKind(key)}>
+          <FilterChip
+            key={key}
+            pressed={kind === key}
+            count={counts[key].toLocaleString(locale)}
+            onClick={() => setKind(key)}
+          >
             <span aria-hidden="true" className={`h-2 w-2 rounded-full ${KIND_MARK[key]}`} />
-            {t(KIND_LABEL[key])} {counts[key].toLocaleString(locale)}
+            {t(KIND_LABEL[key])}
           </FilterChip>
         ))}
       </div>
       {shown.length === 0 ? (
-        <p className="mt-2 rounded-lg border border-border px-3 py-2 text-xs text-secondary">
+        <EmptyState boxed className="mt-2 text-xs">
           {t(kind ? 'context.events.noneOfKind' : 'context.events.none')}
-        </p>
+        </EmptyState>
       ) : (
         <ol
+          ref={rows}
           aria-label={t('context.events')}
           className="mt-2 divide-y divide-border rounded-lg border border-border text-xs"
         >
           {drawn.length < shown.length ? (
-            <li className="px-3 py-1.5 text-secondary">
-              <button
-                type="button"
-                onClick={() => setAll(true)}
-                className="ui-focus-ring rounded ui-link"
-              >
+            <li className="px-3 py-1">
+              <ShowMore list={rows} onClick={() => setAll(true)}>
                 {t('context.events.showEarlier', {
                   count: (shown.length - drawn.length).toLocaleString(locale),
                 })}
-              </button>
+              </ShowMore>
             </li>
           ) : null}
           {drawn.map(({ event, compaction }) => (

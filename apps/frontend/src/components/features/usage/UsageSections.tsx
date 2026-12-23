@@ -26,16 +26,9 @@ import {
   usageTokens,
 } from './usageReads';
 import { Badge } from '@/components/ui/Badge';
+import { ShowMore } from '@/components/ui/ShowMore';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
-import {
-  FOOTNOTE,
-  LIST_ROW,
-  LoadError,
-  MORE_ROW,
-  RangeSelect,
-  errorKey,
-  useFocusAdded,
-} from './UsageParts';
+import { FOOTNOTE, LIST_ROW, LoadError, MORE_ROW, RangeSelect, errorKey } from './UsageParts';
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
 import { STATE_ORDER, decimal, formatMemory, relativeTime } from './usagePresent';
 import '@/lib/i18n/dictionaries/usage';
@@ -144,7 +137,6 @@ function Containers({ onRead }: { onRead: () => void }) {
   const latest = useRef(0);
   const shown = useRef(CONTAINERS_PAGE);
   const rowList = useRef<HTMLUListElement>(null);
-  const focusAdded = useFocusAdded(rowList);
 
   const refresh = useCallback(
     async ({ quiet = false, opening = false }: { quiet?: boolean; opening?: boolean } = {}) => {
@@ -206,7 +198,6 @@ function Containers({ onRead }: { onRead: () => void }) {
         shown.current = next.length;
         return { containers: next, next_cursor: page.next_cursor };
       });
-      if (!page.next_cursor) focusAdded(page.containers[0]?.id ?? null);
     } catch (cause) {
       if (request === latest.current) setError(errorKey(cause));
     } finally {
@@ -244,16 +235,17 @@ function Containers({ onRead }: { onRead: () => void }) {
           </ul>
         ) : null}
         {list && cursor ? (
-          <button
-            type="button"
+          <ShowMore
+            look="row"
+            busy={loadingMore}
+            list={rowList}
             onClick={() => void showMore()}
-            aria-disabled={loadingMore}
             className={MORE_ROW}
           >
             {t(loadingMore ? 'usage.loadingMore' : 'usage.showMore', {
               count: list.total_count - containers.length,
             })}
-          </button>
+          </ShowMore>
         ) : null}
       </SettingsGroup>
       {unmeasured > 0 ? (
@@ -297,11 +289,7 @@ function ContainerTiles({ list }: { list: OwnerContainerList | null }) {
 function ContainerRow({ container, nowMs }: { container: OwnerContainer; nowMs: number }) {
   const { t } = useLocale();
   return (
-    <li
-      tabIndex={-1}
-      data-row={container.id}
-      className={`flex flex-wrap items-center gap-x-4 gap-y-1.5 ${LIST_ROW}`}
-    >
+    <li className={`flex flex-wrap items-center gap-x-4 gap-y-1.5 ${LIST_ROW}`}>
       <div className="min-w-0 flex-[1_1_14rem] space-y-0.5">
         <ContainerChats container={container} />
         <ContainerPlace container={container} nowMs={nowMs} />

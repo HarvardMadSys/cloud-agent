@@ -9,7 +9,7 @@ import { ActivityWindow } from './ActivityWindow';
 afterEach(cleanup);
 
 describe('ActivityWindow', () => {
-  it("sets a to-do's description in the secondary ink and its details' labels in the muted one", () => {
+  it("sets a to-do's description and its details' labels in the secondary ink, and their values in the foreground one", () => {
     render(
       <ActivityWindow
         kind="todos"
@@ -44,9 +44,9 @@ describe('ActivityWindow', () => {
     expect(screen.getByText('Check that both hooks fire once.').closest('div')).toHaveClass(
       'text-secondary',
     );
-    expect(screen.getByText('Owner')).toHaveClass('text-muted');
+    expect(screen.getByText('Owner')).toHaveClass('text-secondary');
     expect(screen.getByText('reviewer')).toHaveClass('text-foreground');
-    expect(screen.getByText('Blocked by')).toHaveClass('text-muted');
+    expect(screen.getByText('Blocked by')).toHaveClass('text-secondary');
   });
 
   it('says a turn without to-dos has none, in the secondary ink, with no list', () => {

@@ -4,7 +4,7 @@ import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { StatusText } from '@/components/ui/StatusText';
 
 import { Select } from '@/components/ui/Select';
-import { CloseIcon } from '@/components/ui/icons';
+import { AppliedFilter } from '@/components/ui/FilterChip';
 import { listMeasurements, type MeasurementSummary } from '@/lib/api/adminMeasurements';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { SECTION_HEADING } from '@/components/ui/Section';
@@ -27,7 +27,6 @@ import {
   sampleResult,
 } from './present';
 import { filterChips, sampleFilters, type MeasurementSelection } from './selection';
-import { IconButton } from '@/components/ui/IconButton';
 
 /** The operation menu's value when a link selected several operations at once. */
 const SEVERAL = '\u0000several';
@@ -107,22 +106,17 @@ export function SamplesPanel({
       </div>
 
       {chips.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 text-xs [@media(pointer:coarse)]:gap-y-6">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="text-secondary">{runId ? 'Only' : 'From every run, only'}</span>
           {chips.map((chip) => (
-            <span
+            <AppliedFilter
               key={chip.label}
-              className="inline-flex max-w-full items-center gap-1 rounded-full bg-surface-muted py-0.5 pl-2.5 pr-1 text-foreground"
+              title={chip.label}
+              removeLabel={`Remove filter: ${chip.label}`}
+              onRemove={() => update({ ...chip.clear, measurement: null })}
             >
-              <span className="truncate">{chip.label}</span>
-              <IconButton
-                label={`Remove filter: ${chip.label}`}
-                onClick={() => update({ ...chip.clear, measurement: null })}
-                size="row"
-              >
-                <CloseIcon size={14} />
-              </IconButton>
-            </span>
+              {chip.label}
+            </AppliedFilter>
           ))}
         </div>
       )}

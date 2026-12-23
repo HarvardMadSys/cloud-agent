@@ -48,7 +48,10 @@ it('says the same in Chinese, and the service’s own words as they are', async 
       />
     </LocaleProvider>,
   );
-  expect(screen.getByRole('button', { name: '正在加载对话记录…' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '正在加载对话记录…' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
   expect(screen.getByRole('alert')).toHaveTextContent('This history was deleted.');
 });
 

@@ -20,7 +20,10 @@ const PARTS = {
   /** `PageHeader` names a page, `ScreenMessage` one with nothing else to show. */
   title: { pattern: /<h1[\s>]/, part: 'PageHeader or ScreenMessage' },
   /** `Facts` sets a label beside its value. */
-  facts: { pattern: /<dl className="[^"]*grid-cols-\[/, part: 'Facts' },
+  facts: {
+    pattern: /<dl className="[^"]*(?<=[\s"])(?:(?:sm:)?grid-cols-\[|space-y-|flex\b)/,
+    part: 'Facts',
+  },
   /** `ui-card` has the one radius of a card. */
   card: { pattern: /ui-card[^"'`]*rounded-/, part: 'ui-card alone' },
   /** The gray box `ui-card` replaced. */
@@ -61,6 +64,11 @@ const ALLOWED: Record<keyof typeof PARTS, Record<string, string>> = {
     'app/(agents)/admin/settings/ReviewChangesDialog.tsx': 'a value before and after a change',
     'app/(agents)/admin/users/ConnectedCredentials.tsx': 'two short figures under a credential',
     'app/(agents)/admin/audit/AuditRowDetails.tsx': 'a row of values that are links and code',
+    'app/(agents)/admin/hosts/SshKeyFacts.tsx': 'a key and a list of keys, each under its label',
+    'components/features/agents/trajectory/OverviewStrip.tsx':
+      'one figure, whose label only a screen reader needs',
+    'components/features/agents/trajectory/TrajectoryKeysDialog.tsx':
+      'an action, and its key at the far end',
   },
   card: {},
   box: {},
@@ -123,6 +131,8 @@ describe('the parts of a page', () => {
   it('finds a part built by hand', () => {
     expect(lines('<h1 className="text-2xl font-semibold">', PARTS.title.pattern)).toEqual([1]);
     expect(lines('<dl className="grid grid-cols-[9rem_1fr]">', PARTS.facts.pattern)).toEqual([1]);
+    expect(lines('<dl className="mt-1.5 flex flex-wrap">', PARTS.facts.pattern)).toEqual([1]);
+    expect(lines('<dl className="space-y-0.5">', PARTS.facts.pattern)).toEqual([1]);
     expect(lines('"ui-card rounded-2xl"', PARTS.card.pattern)).toEqual([1]);
     expect(lines('"rounded-xl border border-gray-200 bg-white p-4"', PARTS.box.pattern)).toEqual([
       1,

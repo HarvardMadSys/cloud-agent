@@ -1,6 +1,5 @@
 'use client';
 
-import { useEffect, useState, type RefObject } from 'react';
 import { useLocale } from '@/components/providers';
 import { APIError } from '@/lib/utils/errors';
 import { USAGE_RANGE_PRESETS, type UsageRange, type UsageRangePreset } from '@/lib/api/ownerUsage';
@@ -40,31 +39,13 @@ export function errorKey(cause: unknown): TranslationKey {
   return cause.statusCode === 503 ? 'usage.error.unavailable' : 'usage.loadError';
 }
 
-/** A group's last row when its list has more to read: the whole row is the button. */
-export const MORE_ROW =
-  'ui-focus-ring -outline-offset-2 flex min-h-11 w-full items-center bg-surface px-4 text-left text-[13px] font-medium text-muted transition-colors hover:bg-surface-hover hover:text-foreground motion-reduce:transition-none aria-disabled:cursor-not-allowed aria-disabled:opacity-60';
+/** A group's last row when its list has more to read, on `ShowMore`. */
+export const MORE_ROW = 'min-h-11 bg-surface px-4 text-[13px]';
 
-/** A list row that takes focus by script only: see `useFocusAdded`. */
+/** A list row, which `ShowMore` focuses when it was the first of the last page. */
 export const LIST_ROW = 'ui-focus-ring -outline-offset-2 bg-surface px-4 py-3';
 
 export const FOOTNOTE = 'max-w-2xl text-pretty px-4 text-[13px] leading-5 text-muted';
-
-/**
- * When the last page is read, Show more goes, and focus moves to the first row that page added:
- * pass that row's `data-row` to the returned function. Focus the owner moved meanwhile stays.
- */
-export function useFocusAdded(list: RefObject<HTMLElement>) {
-  const [added, setAdded] = useState<string | null>(null);
-  useEffect(() => {
-    if (added === null) return;
-    setAdded(null);
-    const active = document.activeElement;
-    if (active && active !== document.body) return;
-    const rows = list.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [];
-    [...rows].find((row) => row.dataset.row === added)?.focus();
-  }, [added, list]);
-  return setAdded;
-}
 
 export function LoadError({ error, onRetry }: { error: TranslationKey; onRetry: () => void }) {
   const { t } = useLocale();

@@ -5,6 +5,7 @@ import { useT } from '@/components/providers';
 import { cancelEnvironmentRun } from '@/lib/api/environments';
 import type { EnvironmentConfig, EnvironmentRun } from '@/lib/api/environments';
 import { EnvironmentSteps, StateBadge } from './EnvironmentStatus';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorText } from '@/components/ui/ErrorText';
 
 export function TestTab({
@@ -76,9 +77,7 @@ export function TestTab({
           ) : null}
         </div>
       ) : (
-        <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-secondary">
-          {t('environment.noTest')}
-        </p>
+        <EmptyState boxed>{t('environment.noTest')}</EmptyState>
       )}
     </div>
   );

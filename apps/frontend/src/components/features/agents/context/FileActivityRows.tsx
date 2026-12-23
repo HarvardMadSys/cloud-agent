@@ -1,8 +1,11 @@
 'use client';
 
+import { useRef } from 'react';
 import { useLocale } from '@/components/providers';
 import { DisclosedChange, Disclosing } from '@/components/ui/Disclosing';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
+import { RetryNotice } from '@/components/ui/RetryNotice';
+import { ShowMore } from '@/components/ui/ShowMore';
 import type { Translator } from '@/lib/i18n/translate';
 import {
   getAgentFileOperations,
@@ -34,16 +37,12 @@ const OPERATIONS_PAGE = 40;
 export function FileReadError({ onRetry }: { onRetry: () => void }) {
   const { t } = useLocale();
   return (
-    <p className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2 text-xs text-secondary">
-      {t('files.loadError')}
-      <button
-        type="button"
-        onClick={onRetry}
-        className="ui-button ui-button-ghost min-h-7 px-2 text-[12px] [@media(pointer:coarse)]:min-h-11"
-      >
-        {t('common.retry')}
-      </button>
-    </p>
+    <RetryNotice
+      layout="inline"
+      className="border-t border-border px-3 py-2 text-xs"
+      message={t('files.loadError')}
+      onRetry={onRetry}
+    />
   );
 }
 
@@ -201,6 +200,7 @@ function Operations({
   revision: string;
 }) {
   const { t, locale } = useLocale();
+  const rows = useRef<HTMLOListElement>(null);
   const { pages, loading, error, retry, loadMore, loadingMore, moreError } =
     usePagedRead<FileOperationsPageApi>(
       `${conversationKey}\u0000${path}`,
@@ -225,7 +225,11 @@ function Operations({
           {operations.length === 0 ? (
             <p className="text-[12px] text-secondary">{t('files.ops.none')}</p>
           ) : (
-            <ol aria-label={t('files.ops.label', { name: path })} className="grid gap-px">
+            <ol
+              ref={rows}
+              aria-label={t('files.ops.label', { name: path })}
+              className="grid gap-px"
+            >
               {operations.map((operation) => (
                 <OperationRow
                   key={operationKey(operation)}
@@ -248,12 +252,7 @@ function Operations({
             ) : null}
             {moreError ? <span>{t('files.moreError')}</span> : null}
             {last?.next_cursor ? (
-              <button
-                type="button"
-                onClick={() => void loadMore()}
-                disabled={loadingMore}
-                className="ui-button ui-button-ghost min-h-6 px-1.5 text-[12px] [@media(pointer:coarse)]:min-h-11"
-              >
+              <ShowMore busy={loadingMore} list={rows} onClick={() => void loadMore()}>
                 {t(
                   loadingMore
                     ? 'files.loadingMore'
@@ -261,7 +260,7 @@ function Operations({
                       ? 'common.retry'
                       : 'files.ops.earlier',
                 )}
-              </button>
+              </ShowMore>
             ) : null}
           </p>
         </div>

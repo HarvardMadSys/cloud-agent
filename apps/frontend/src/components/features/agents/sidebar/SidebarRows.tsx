@@ -24,8 +24,9 @@ import { useRowOpening } from './useRowOpening';
 import { ActiveRowBar } from './ActiveRowBar';
 import { taskFlipKey, taskFlipUnder } from './useSidebarRowMotion';
 import { EagerLink } from '@/components/ui/EagerLink';
-import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { PlusIcon } from '@/components/ui/icons';
+import { ShowMore } from '@/components/ui/ShowMore';
 export function Highlight({ text, query }: { text: string; query: string }) {
   if (!query) return <>{text}</>;
   const pieces = [];
@@ -412,12 +413,12 @@ export function ListStatus({
         </p>
       )}
       {error && (
-        <ErrorText role="alert" className={`${indent} py-2 text-[12px]`}>
-          {error}{' '}
-          <button onClick={onRetry} className="underline">
-            {t('sidebar.retry')}
-          </button>
-        </ErrorText>
+        <RetryNotice
+          layout="inline"
+          className={`${indent} py-2 text-[12px]`}
+          message={error}
+          onRetry={onRetry}
+        />
       )}
       {!loading && !error && empty && (
         <p className={`${indent} py-2 text-[12px] text-secondary`}>
@@ -425,13 +426,14 @@ export function ListStatus({
         </p>
       )}
       {more && (
-        <button
-          disabled={loading}
+        <ShowMore
+          look="row"
+          busy={loading}
           onClick={onMore}
-          className={`ui-focus-ring min-h-8 w-full rounded-lg ${indent} py-1.5 text-left text-[12px] text-secondary transition-colors hover:bg-surface-hover hover:text-foreground active:bg-border disabled:opacity-50 [@media(pointer:coarse)]:min-h-11`}
+          className={`min-h-8 rounded-lg ${indent} py-1.5 text-[12px] active:bg-border`}
         >
           {t('sidebar.loadMore')}
-        </button>
+        </ShowMore>
       )}
     </>
   );

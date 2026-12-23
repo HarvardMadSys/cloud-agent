@@ -16,7 +16,7 @@ import { useAnchoredPopover, popoverContainer } from '@/components/ui/anchoredPo
 import { useDismissOutside } from '@/components/ui/useDismissOutside';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import { Tooltip } from '@/components/ui/Tooltip';
-import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { CheckIcon, CloseIcon } from '@/components/ui/icons';
 import { SearchField } from '@/components/ui/SearchField';
 import { moveFocusAmong } from '@/components/ui/listKeys';
@@ -184,16 +184,12 @@ export function AddWorkspace({
                 </p>
               )}
               {error !== undefined && (
-                <ErrorText role="alert" className={MENU_EMPTY}>
-                  {say(t, error)}{' '}
-                  <button
-                    type="button"
-                    className="underline"
-                    onClick={() => setRetry((v) => v + 1)}
-                  >
-                    {t('sidebar.retry')}
-                  </button>
-                </ErrorText>
+                <RetryNotice
+                  layout="inline"
+                  className={MENU_EMPTY}
+                  message={say(t, error)}
+                  onRetry={() => setRetry((v) => v + 1)}
+                />
               )}
               {config?.github_connected &&
                 matches.map((repo) => (

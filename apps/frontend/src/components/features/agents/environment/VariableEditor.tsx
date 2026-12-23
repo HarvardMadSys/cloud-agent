@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers';
 import { Disclosing } from '@/components/ui/Disclosing';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Select } from '@/components/ui/Select';
 import { CloseIcon, MoreIcon } from '@/components/ui/icons';
 import type { EnvironmentPhase, EnvironmentVariable, VariableEdit } from '@/lib/api/environments';
@@ -90,9 +91,7 @@ export function VariableEditor({
     <div className="space-y-3">
       <p className="text-sm text-secondary">{t('environment.variablesHint')}</p>
       {rows.length === 0 && fromGlobal.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-secondary">
-          {t('environment.noVariablesYet')}
-        </p>
+        <EmptyState boxed>{t('environment.noVariablesYet')}</EmptyState>
       ) : (
         <div className="divide-y divide-border rounded-lg border border-border">
           {values.map((value, index) => {

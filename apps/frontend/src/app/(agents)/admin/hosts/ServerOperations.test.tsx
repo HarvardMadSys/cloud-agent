@@ -9,7 +9,7 @@ import type { ComputeAllocation, ComputeOperation } from '@/lib/api/compute';
 import { renewalPolicy } from '@/test/compute';
 import { inTimeZone } from '@/test/timeZone';
 
-import { ServerActivity, SetupNeedsAttention } from './ServerOperations';
+import { OperationList, ServerActivity, SetupNeedsAttention } from './ServerOperations';
 
 vi.mock('@/lib/api/compute', () => ({ actOnComputeOperation: vi.fn() }));
 
@@ -256,5 +256,31 @@ describe('ServerActivity', () => {
   it('says when the server has no operations', () => {
     render(<ServerActivity allocationId="pot" operations={[]} onOpen={vi.fn()} />);
     expect(screen.getByText('No operations for this server.')).toBeInTheDocument();
+  });
+});
+
+describe('OperationList', () => {
+  afterEach(cleanup);
+
+  it('changes between the active and the recent operations with a button that opens nothing', () => {
+    const onShowAll = vi.fn();
+    const list = (showAll: boolean) => (
+      <OperationList
+        operations={[]}
+        active={0}
+        showAll={showAll}
+        onShowAll={onShowAll}
+        nameOf={(operation) => operation.kind}
+        onOpen={vi.fn()}
+      />
+    );
+    const { rerender } = render(list(false));
+    const button = screen.getByRole('button', { name: 'Show recent operations' });
+    expect(button).not.toHaveAttribute('aria-expanded');
+    fireEvent.click(button);
+    expect(onShowAll).toHaveBeenLastCalledWith(true);
+    rerender(list(true));
+    expect(button).toHaveAccessibleName('Show active operations');
+    expect(button).not.toHaveAttribute('aria-expanded');
   });
 });

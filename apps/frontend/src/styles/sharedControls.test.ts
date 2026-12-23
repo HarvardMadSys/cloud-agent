@@ -127,6 +127,54 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     },
   },
   {
+    name: 'a button that shows more or less of a list or a text',
+    use: 'components/ui/ShowMore',
+    pattern:
+      /<button\b(?:(?!<\/button>)[\s\S])*?(?:(?:\b[Ss]how|\b[Ll]oad)\s?(?:[Mm]ore|[Ll]ess|[Aa]ll|[Ff]ull|[Ff]ewer|[Ee]arlier|[Oo]lder)|\b(?:more|fewer|earlier)'\)|\b(?:More|Less)\b)/,
+    allowed: {
+      'app/(agents)/admin/AdminNoticePlace.tsx': 'in the line of a tinted notice',
+      'components/features/agents/context/dashboard/PartsTable.tsx':
+        'a row of the table, with the figures of what it folds',
+      [`${TRANSCRIPT}/steps/StepGroup.tsx`]: 'a line of the transcript, with the icon of its steps',
+      'components/features/usage/ContextActivityHeatmap.tsx': 'the pages of a calendar',
+    },
+  },
+  {
+    name: 'a word that tries again what failed',
+    use: 'components/ui/RetryNotice with layout="inline"',
+    pattern:
+      /<button\b(?:(?!<\/button>)[\s\S])*?className=\{?["'`](?:[^"'`]*\s)?(?:underline|ui-link)\b(?:(?!<\/button>)[\s\S])*?(?:[Rr]etry|[Rr]eload|[Rr]efresh)/,
+    allowed: {
+      'components/features/agents/NewVersionNotice.tsx': 'loads a new version: nothing has failed',
+      'components/features/agents/fork/ForkParent.tsx': 'between the rules of a divider',
+    },
+  },
+  {
+    name: 'an empty list in a box',
+    use: 'components/ui/EmptyState with `boxed`',
+    // Dashed with its words in the middle, or a line in the quiet ink with a border all round.
+    pattern:
+      /["'`](?=[^"'`]*\bborder-dashed\b)(?=[^"'`]*\btext-center\b)|<(?:p|li)\b[^>]*className=\{?["'`](?=[^"'`]*(?<=[\s"'`])border\s)(?=[^"'`]*\btext-(?:secondary|muted)\b)/,
+    allowed: {
+      'components/features/agents/context/commands/CommandExecutions.tsx':
+        'the line that stands there while the list is read',
+      'components/features/agents/environment/WorkspaceEnvironment.tsx':
+        'says that the environment is archived',
+      'components/features/auth/TermsDocument.tsx':
+        'a note over the terms, which are there to read',
+      'components/ui/EmptyState.tsx': 'the part',
+    },
+  },
+  {
+    name: 'a filter that is removed',
+    use: 'AppliedFilter in components/ui/FilterChip',
+    pattern:
+      /<(IconButton|button)\b(?:(?!<\/\1>)[\s\S])*?[Ff]ilter(?!\()(?:(?!<\/\1>)[\s\S])*?<CloseIcon/,
+    allowed: {
+      'app/(agents)/admin/database/DatabaseExplorer.tsx': 'a condition of a query, with its fields',
+    },
+  },
+  {
     name: 'the touch size a control already has',
     use: 'the coarse pointer rule in globals.css',
     // Written out only where the control is made smaller than its own 32px for a mouse.

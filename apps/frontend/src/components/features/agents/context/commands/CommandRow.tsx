@@ -11,6 +11,7 @@ import { formatDuration } from '@/lib/metricFormat';
 import { CHIP } from '@/components/features/agents/chipInks';
 import { Disclosing } from '@/components/ui/Disclosing';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { ShowMore } from '@/components/ui/ShowMore';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { OUTPUT_CLIP, clip, statusTone } from './commandsPresent';
 import { CodeBox } from '@/components/ui/CodeBox';
@@ -218,18 +219,13 @@ function CommandDetails({
               <p className="mt-1 text-[12px] text-secondary">{t('executions.details.truncated')}</p>
             ) : null}
             {canLoad ? (
-              <button
-                type="button"
-                onClick={() => void load(nextOffset ?? 0)}
-                disabled={loading}
-                className="ui-button ui-button-ghost mt-1 px-2 text-[12px]"
-              >
+              <ShowMore busy={loading} onClick={() => void load(nextOffset ?? 0)}>
                 {loading
                   ? t('executions.details.loading')
                   : nextOffset !== null
                     ? t('executions.details.loadMore')
                     : t('executions.details.loadFull')}
-              </button>
+              </ShowMore>
             ) : null}
             {failed ? (
               <ErrorText role="alert" className="mt-1 text-[12px]">

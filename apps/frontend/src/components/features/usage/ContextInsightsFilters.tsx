@@ -4,7 +4,7 @@ import { Switch } from '@/components/ui/Switch';
 import { useId } from 'react';
 import { useLocale } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
-import { CloseIcon } from '@/components/ui/icons';
+import { AppliedFilter } from '@/components/ui/FilterChip';
 import { SearchField } from '@/components/ui/SearchField';
 import type { ContextInsightsFilters, ContextProject } from '@/lib/api/ownerUsage';
 import { useSearchText } from '@/lib/useSearchText';
@@ -97,16 +97,14 @@ export function ContextInsightsFilterBar({
             </span>
           ) : null}
           {filters.day ? (
-            <button
-              type="button"
-              onClick={() => onChange({ ...filters, day: null })}
-              aria-label={t('contextInsights.filters.clearDay')}
-              title={t('contextInsights.filters.clearDay')}
-              className="ui-focus-ring inline-flex min-h-7 items-center gap-1.5 rounded-md bg-surface-hover px-2 tabular-nums text-foreground [@media(pointer:coarse)]:min-h-11"
+            <AppliedFilter
+              removeLabel={t('contextInsights.filters.clearDay')}
+              onRemove={() => onChange({ ...filters, day: null })}
             >
-              {t('contextInsights.filters.day', { day: filters.day })}
-              <CloseIcon />
-            </button>
+              <span className="tabular-nums">
+                {t('contextInsights.filters.day', { day: filters.day })}
+              </span>
+            </AppliedFilter>
           ) : null}
           <button
             type="button"

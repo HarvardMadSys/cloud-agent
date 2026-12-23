@@ -4,11 +4,12 @@
 
 import { useEffect, useId, useState } from 'react';
 
+import { FilterChip } from '@/components/ui/FilterChip';
 import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import { SearchField } from '@/components/ui/SearchField';
 
-import { FILTER_ROW, QUICK_VIEW } from '../console';
+import { FILTER_ROW } from '../console';
 import { BUTTON, INPUT, TOOLBAR_SELECT } from '../shared';
 import {
   actionInCategory,
@@ -25,7 +26,6 @@ function draftOf(filters: AuditFilters): Draft {
   return { q, actor, target, action, from, to };
 }
 
-const CHIP = `ui-focus-ring ${QUICK_VIEW}`;
 const FIELD = 'flex min-w-0 flex-[1_1_9rem] sm:max-w-[11rem] sm:basis-40';
 
 export function AuditFilterForm({
@@ -55,20 +55,19 @@ export function AuditFilterForm({
         className="flex flex-wrap gap-0.5 border-b border-border pb-3"
       >
         {CATEGORY_FILTERS.map((item) => (
-          <button
+          <FilterChip
             key={item.label}
-            type="button"
-            aria-pressed={item.key === filters.category}
+            size="md"
+            pressed={item.key === filters.category}
             onClick={() =>
               apply({
                 category: item.key,
                 action: actionInCategory(draft.action, item.key) ? draft.action : '',
               })
             }
-            className={CHIP}
           >
             {item.label}
-          </button>
+          </FilterChip>
         ))}
       </div>
 

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useLocale } from '@/components/providers';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { CheckCircleIcon, CloseIcon, SearchIcon } from '@/components/ui/icons';
 import { FLIP_KEY } from '@/lib/useFlipRows';
 import { RetryNotice } from '@/components/ui/RetryNotice';
@@ -72,22 +73,22 @@ export function ArchiveNotice({
 export function ArchiveEmpty({ filtered, onClear }: { filtered: boolean; onClear: () => void }) {
   const { t } = useLocale();
   return (
-    <div className="ui-enter rounded-xl border border-dashed border-gray-200 px-5 py-16 text-center dark:border-white/10">
-      <span className="mx-auto mb-4 flex w-fit text-muted">
-        {filtered ? <SearchIcon size={20} /> : <ArchiveIcon name="archive" className="h-5 w-5" />}
-      </span>
-      <h2 className="text-sm font-medium text-gray-700 dark:text-gray-200">
-        {t(filtered ? 'archive.noResults' : 'archive.empty')}
-      </h2>
-      <p className="mt-2 text-xs text-secondary">
-        {t(filtered ? 'archive.noResultsHint' : 'archive.emptyHint')}
-      </p>
-      {filtered ? (
-        <button type="button" onClick={onClear} className={`mt-3 ${TEXT_BUTTON}`}>
-          {t('archive.clearFilters')}
-        </button>
-      ) : null}
-    </div>
+    <EmptyState as="div" boxed className="ui-enter text-xs">
+      <div className="py-10">
+        <span className="mx-auto mb-4 flex w-fit text-muted">
+          {filtered ? <SearchIcon size={20} /> : <ArchiveIcon name="archive" className="h-5 w-5" />}
+        </span>
+        <h2 className="text-sm font-medium text-foreground">
+          {t(filtered ? 'archive.noResults' : 'archive.empty')}
+        </h2>
+        <p className="mt-2">{t(filtered ? 'archive.noResultsHint' : 'archive.emptyHint')}</p>
+        {filtered ? (
+          <button type="button" onClick={onClear} className={`mt-3 ${TEXT_BUTTON}`}>
+            {t('archive.clearFilters')}
+          </button>
+        ) : null}
+      </div>
+    </EmptyState>
   );
 }
 

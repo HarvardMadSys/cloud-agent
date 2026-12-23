@@ -3,8 +3,10 @@
 // One conversation's commands: a summary, its programs, what stands out, and a searchable list. One
 // read per (filter, sort, search, program) keeps the chips, counts and rows in agreement.
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { FilterChip } from '@/components/ui/FilterChip';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { SearchField } from '@/components/ui/SearchField';
 import type {
@@ -17,9 +19,9 @@ import { say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { useSearchText } from '@/lib/useSearchText';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
+import { ShowMore } from '@/components/ui/ShowMore';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { DashCard } from '../dashboard/DashCard';
-import { FilterChip } from '../FilterChip';
 import { CommandRow } from './CommandRow';
 import { Attention, Coverage, Programs, SummaryRail } from './CommandExecutionsRail';
 import { COMMAND_FILTERS, COMMAND_SORTS, cutoffLabel } from './commandsPresent';
@@ -97,12 +99,12 @@ export function CommandExecutions({
           {COMMAND_FILTERS.map((filter) => (
             <FilterChip
               key={filter}
-              active={query.filter === filter}
+              pressed={query.filter === filter}
+              count={page?.counts[filter].toLocaleString(locale)}
               title={filter === 'slow' ? t('executions.filter.slowTip', { cutoff }) : undefined}
               onClick={() => update({ filter })}
             >
               {t(FILTER_LABEL[filter])}
-              {page ? <span>{page.counts[filter].toLocaleString(locale)}</span> : null}
             </FilterChip>
           ))}
         </div>
@@ -217,6 +219,7 @@ function CommandList({
   onOpenTurn: OpenTurn;
 }) {
   const { t } = useLocale();
+  const rows = useRef<HTMLUListElement>(null);
   if (!page && error) {
     const heading = t('executions.loadError');
     // A failure with no words of its own says the heading's sentence: say it once.
@@ -242,13 +245,17 @@ function CommandList({
   }
   if (page.executions.length === 0) {
     return (
-      <p className="mt-2 rounded-md border border-border px-2 py-1.5 text-[12px] text-secondary">
+      <EmptyState boxed className="mt-2 text-xs">
         {t(page.summary.total === 0 ? 'executions.empty' : 'executions.noMatch')}
-      </p>
+      </EmptyState>
     );
   }
   return (
-    <ul aria-label={t('executions.title')} className={`mt-1.5 min-h-[120px] flex-1 ${SCROLL_AREA}`}>
+    <ul
+      ref={rows}
+      aria-label={t('executions.title')}
+      className={`mt-1.5 min-h-[120px] flex-1 ${SCROLL_AREA}`}
+    >
       {executions.map((execution) => (
         <CommandRow
           key={execution.id}
@@ -259,18 +266,19 @@ function CommandList({
         />
       ))}
       {more ? (
-        <li className="flex items-center gap-2 px-1 py-1">
+        <li className="flex items-center justify-center gap-2 px-1 py-1">
           {moreError ? (
             <span className="text-[12px] text-secondary">{t('files.moreError')}</span>
           ) : null}
-          <button
-            type="button"
+          <ShowMore
+            look="button"
+            busy={loading}
+            list={rows}
             onClick={onShowMore}
-            disabled={loading}
-            className="ui-button ui-button-secondary ui-button-compact flex-1"
+            className="ui-button-compact"
           >
             {t(moreError ? 'common.retry' : 'executions.page.showMore')}
-          </button>
+          </ShowMore>
         </li>
       ) : null}
     </ul>

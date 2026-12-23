@@ -8,7 +8,7 @@ import { Markdown } from '@/components/ui/Markdown';
 import { useId, useState, type FormEvent } from 'react';
 import type { AgentQuestionRequestApi } from '@/lib/api/questions';
 import { QUESTION_GONE, useNativeQuestions } from './useNativeQuestions';
-import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 interface QuestionAnswer {
   selected: string[];
@@ -222,17 +222,14 @@ function QuestionDialog({
         );
       })}
       {error ? (
-        <ErrorText as="div" role="alert" className="mt-4 text-sm">
-          {error}
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={submitting}
-            className="ml-2 underline"
-          >
-            {t('nativeQuestion.refresh')}
-          </button>
-        </ErrorText>
+        <RetryNotice
+          layout="inline"
+          className="mt-4 text-sm"
+          message={error}
+          label={t('nativeQuestion.refresh')}
+          busy={submitting}
+          onRetry={onRefresh}
+        />
       ) : null}
     </DialogFrame>
   );
@@ -250,12 +247,13 @@ export function NativeQuestionPrompt(props: {
   const key = request ? `${scope}:${request.request_id}` : null;
   if (!request) {
     return error ? (
-      <p role="status" className="mb-3 text-xs text-secondary">
-        {t('nativeQuestion.checkFailed')}
-        <button type="button" onClick={() => void refresh()} className="ml-2 underline">
-          {t('common.retry')}
-        </button>
-      </p>
+      <RetryNotice
+        layout="inline"
+        tone="quiet"
+        className="mb-3 text-xs"
+        message={t('nativeQuestion.checkFailed')}
+        onRetry={() => void refresh()}
+      />
     ) : null;
   }
   return (

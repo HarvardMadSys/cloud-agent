@@ -3,12 +3,11 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { SuggestionInput } from '@/components/ui/SuggestionInput';
-import { CloseIcon } from '@/components/ui/icons';
+import { AppliedFilter } from '@/components/ui/FilterChip';
 import { listAccounts, type AccountEntry } from '@/lib/api/accounts';
 
 import { TOOLBAR_SELECT } from '../shared';
 import { accountName, signInLabel } from '../users/naming';
-import { IconButton } from '@/components/ui/IconButton';
 
 /** How many accounts a search offers. */
 const OFFERED = 8;
@@ -166,23 +165,18 @@ export function UserFilter({
   if (userId) {
     const title = label === userId ? userId : `${label} · ${userId}`;
     return (
-      <span className="inline-flex min-h-8 min-w-0 max-w-72 items-center gap-1.5 rounded-lg bg-surface-muted pl-3 pr-1 text-xs text-foreground">
-        <span className="text-secondary">User</span>
-        <span className={`min-w-0 truncate ${label === userId ? 'font-mono' : ''}`} title={title}>
-          {label}
-        </span>
-        <IconButton
-          ref={remove}
-          onClick={() => {
-            moveFocus.current = true;
-            onChange(undefined);
-          }}
-          label="Remove the user filter"
-          title="Remove the user filter"
-        >
-          <CloseIcon size={12} />
-        </IconButton>
-      </span>
+      <AppliedFilter
+        ref={remove}
+        label="User"
+        title={title}
+        removeLabel="Remove the user filter"
+        onRemove={() => {
+          moveFocus.current = true;
+          onChange(undefined);
+        }}
+      >
+        <span className={label === userId ? 'font-mono' : undefined}>{label}</span>
+      </AppliedFilter>
     );
   }
   return (

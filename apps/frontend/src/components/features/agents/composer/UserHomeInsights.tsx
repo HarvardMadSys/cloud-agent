@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState, type CSSProperties } from 'react';
 import { useT } from '@/components/providers';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SwapFade } from '@/components/ui/SwapFade';
 import { PlusIcon } from '@/components/ui/icons';
 import type { WorkInsights, WorkSuggestion } from '@/lib/api/insights';
@@ -105,16 +106,14 @@ export function UserHomeInsights({
           {t('home.suggestions.loading')}
         </p>
       ) : error ? (
-        <p role="status" className="text-center text-[12.5px] leading-[18px] text-secondary">
-          {t('home.suggestions.error')}{' '}
-          <button
-            type="button"
-            onClick={onRetry}
-            className="ui-focus-ring rounded underline underline-offset-2 hover:text-foreground [@media(pointer:coarse)]:inline-flex [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center"
-          >
-            {t('home.suggestions.retry')}
-          </button>
-        </p>
+        <RetryNotice
+          layout="inline"
+          tone="quiet"
+          className="text-center text-[12.5px] leading-[18px]"
+          message={t('home.suggestions.error')}
+          label={t('home.suggestions.retry')}
+          onRetry={onRetry}
+        />
       ) : suggestions.length ? (
         <div
           className="flex flex-col items-center gap-2.5"

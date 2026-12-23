@@ -4,9 +4,9 @@ import type { ReactNode } from 'react';
 
 import { ErrorText } from '@/components/ui/ErrorText';
 import { LoadingLine } from '@/components/ui/LoadingLine';
+import { ShowMore } from '@/components/ui/ShowMore';
 
 import { ReadNotice } from './ReadNotice';
-import { BUTTON } from './shared';
 import type { CursorPage, CursorPages } from './useCursorPages';
 
 /**
@@ -31,17 +31,14 @@ export function LoadMore({
           {moreError}
         </ErrorText>
       )}
-      <button
-        type="button"
-        className={`${BUTTON} ui-button-held shrink-0`}
-        // Not `disabled`, which would take the focus from whoever pressed it.
-        aria-disabled={moreLoading}
-        onClick={() => {
-          if (!moreLoading) void loadMore();
-        }}
+      <ShowMore
+        look="button"
+        busy={moreLoading}
+        onClick={() => void loadMore()}
+        className="shrink-0"
       >
         {moreLoading ? 'Loading…' : moreError === null ? `Show more ${what}` : 'Retry'}
-      </button>
+      </ShowMore>
     </div>
   );
 }

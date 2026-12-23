@@ -5,6 +5,7 @@ import { useT } from '@/components/providers';
 import { getAgentThreadMessage } from '@/lib/api/agents/threads';
 import { failure, say } from '@/lib/i18n/translate';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { ShowMore } from '@/components/ui/ShowMore';
 import { goalReply } from '../goal/goalReport';
 import { GoalReportNote } from '../goal/GoalRoundNote';
 import { useLoadedReport } from '../goal/loadedReport';
@@ -87,14 +88,14 @@ export function ThreadTurn(props: ComponentProps<typeof ThreadTurnBody>) {
       {incomplete && (
         <div className="px-3 pb-3 text-xs text-secondary">
           <span>{t('transcript.preview')} </span>
-          <button
-            type="button"
-            className="underline"
-            disabled={loading}
+          {/* Underlined, since it ends a line in its own ink and size. */}
+          <ShowMore
+            busy={loading}
             onClick={() => void load()}
+            className="underline underline-offset-2"
           >
             {loading ? t('common.loading') : t('transcript.loadMore')}
-          </button>
+          </ShowMore>
           {error && <ErrorText role="alert">{error}</ErrorText>}
         </div>
       )}
