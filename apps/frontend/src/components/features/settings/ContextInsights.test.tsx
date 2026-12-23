@@ -12,6 +12,7 @@ import {
 } from '@/lib/api/ownerUsage';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 
+import { deferred } from '@/test/deferred';
 import { ContextInsights, PROFILING_RETRY_MS } from './ContextInsights';
 
 vi.mock('@/lib/api/ownerUsage', async (importOriginal) => ({
@@ -208,6 +209,36 @@ describe('ContextInsights', () => {
     await waitFor(() => expect(getContextInsights).toHaveBeenCalledTimes(2));
     await waitFor(() =>
       expect(screen.queryByText(/Attempts still to read/)).not.toBeInTheDocument(),
+    );
+  });
+
+  it('keeps the rows of Show more, also one being read, when it asks again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    const reading = (pending_attempts: number) =>
+      page({ profiling: { pending_attempts, pending_capped: false, complete: false } });
+    vi.mocked(getContextInsights).mockResolvedValue(reading(120));
+    show();
+    await screen.findByText(/Attempts still to read: 120\./);
+    const more = deferred<ContextInsightsPage>();
+    vi.mocked(getContextInsights).mockReturnValueOnce(more.promise);
+    vi.mocked(getContextInsights).mockResolvedValue(reading(60));
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await act(() => vi.advanceTimersByTimeAsync(PROFILING_RETRY_MS));
+    await act(async () => more.resolve(page({ conversations: [row('c')], next_cursor: null })));
+    expect(screen.getByRole('link', { name: 'Conversation c' })).toBeInTheDocument();
+
+    await act(() => vi.advanceTimersByTimeAsync(PROFILING_RETRY_MS));
+    expect(screen.getByText(/Attempts still to read: 60\./)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Conversation c' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
+
+    // Another order is another list.
+    fireEvent.click(screen.getByRole('combobox', { name: 'Sort by' }));
+    fireEvent.click(
+      within(screen.getByRole('listbox')).getByRole('option', { name: 'Largest context' }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('link', { name: 'Conversation c' })).not.toBeInTheDocument(),
     );
   });
 

@@ -61,6 +61,8 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  /** Whether Show more added rows, which a timed read then leaves as they are. */
+  const extended = useRef(false);
   const latest = useRef(0);
 
   useEffect(() => {
@@ -72,8 +74,10 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
         (first) => {
           if (request !== latest.current) return;
           setPage(first);
-          setRows(first.conversations);
-          setCursor(first.next_cursor);
+          if (!extended.current) {
+            setRows(first.conversations);
+            setCursor(first.next_cursor);
+          }
           setError(null);
         },
         (cause: unknown) => {
@@ -86,21 +90,30 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
     return () => controller.abort();
   }, [range, sort, filters, attempt]);
 
-  // Ask again while the ranking is incomplete; a later read profiles more runs.
+  // Another range, order or filter is another list.
+  useEffect(() => {
+    extended.current = false;
+  }, [range, sort, filters]);
+
+  // Ask again while the ranking is incomplete; a later read profiles more runs. Not while Show more
+  // is reading, whose rows a newer read would drop.
   const incomplete = page !== null && !page.profiling.complete && !error;
   useEffect(() => {
-    if (!incomplete) return undefined;
+    if (!incomplete || loadingMore) return undefined;
     const timer = window.setTimeout(() => {
       if (document.visibilityState === 'visible') setAttempt((value) => value + 1);
     }, PROFILING_RETRY_MS);
     return () => window.clearTimeout(timer);
-  }, [incomplete, page]);
+  }, [incomplete, loadingMore, page]);
 
   /** Reads the next page; once the last is read, returns its first row. */
   const showMore = async (): Promise<string | undefined> => {
     if (!cursor || loadingMore) return undefined;
     setLoadingMore(true);
     const request = latest.current;
+    // From here on: a timed read already under way must not replace the rows the page follows.
+    const before = extended.current;
+    extended.current = true;
     try {
       const next = await getContextInsights({ range, sort, filters, cursor, limit: PAGE });
       if (request !== latest.current) return undefined;
@@ -108,7 +121,10 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
       setCursor(next.next_cursor);
       return next.next_cursor ? undefined : next.conversations[0]?.thread_id;
     } catch (cause) {
-      if (request === latest.current) setError(errorKey(cause));
+      if (request === latest.current) {
+        extended.current = before;
+        setError(errorKey(cause));
+      }
       return undefined;
     } finally {
       setLoadingMore(false);
