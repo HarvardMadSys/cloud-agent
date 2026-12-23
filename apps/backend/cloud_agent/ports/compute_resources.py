@@ -629,13 +629,15 @@ class ComputeResourceRepository(Protocol):
 
         Once the provider confirms the allocation ``terminated``, its disk is
         gone, and with it the only Docker copy of every group its Hosts still
-        hold. Covered stopped groups were already handed over through their
-        checkpoints; the rest can never continue. Leaving them bound to the
+        hold. A stopped group its checkpoint covers goes ``cold`` instead, so
+        that another Host can restore it: most did when the end was observed
+        (``observe_allocation``), and one whose checkpoint was recorded after
+        that does here. The rest can never continue. Leaving them bound to the
         Host would queue their chats' messages forever and keep the Host from
         being removed, so each becomes ``lost`` as a confirmed Docker data loss
         does, and its queued turns fail with a reason.
 
-        A group is left alone while its Host beat within ``quiet_seconds`` or
+        No group is marked lost while its Host beat within ``quiet_seconds`` or
         it has a turn, claim or Fork in flight; the attempt reaper settles
         those first, and a later pass takes the group. Returns the groups
         marked lost.
