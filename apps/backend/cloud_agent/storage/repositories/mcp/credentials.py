@@ -62,7 +62,10 @@ class CredentialsMixin(McpRepositoryBase, McpConnectionRepository):
                         WHEN $5::text IS NOT NULL THEN $5::text
                         WHEN $4::boolean THEN NULL
                         ELSE refresh_token_ciphertext END,
-                    client_secret_ciphertext = COALESCE($6, client_secret_ciphertext),
+                    client_secret_ciphertext = CASE
+                        WHEN $6::text IS NOT NULL THEN $6::text
+                        WHEN $16::jsonb->>'client_id' <> auth_config->>'client_id' THEN NULL
+                        ELSE client_secret_ciphertext END,
                     expires_at = $7,
                     scopes = COALESCE($8, scopes),
                     issuer = COALESCE($9, issuer),
@@ -134,6 +137,7 @@ class CredentialsMixin(McpRepositoryBase, McpConnectionRepository):
                         WHEN $4::text IS NOT NULL THEN $4::text
                         WHEN auth_config->>'client_id' IS DISTINCT FROM $3::text THEN NULL
                         ELSE client_secret_ciphertext END,
+                    registration = 'preregistered',
                     oauth_generation = oauth_generation + 1,
                     updated_at = NOW()
                 WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
