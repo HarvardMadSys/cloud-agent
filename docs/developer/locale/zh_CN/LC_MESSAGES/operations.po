@@ -5362,6 +5362,26 @@ msgid ""
 "mounts."
 msgstr "检查点包含可写层（工作区、原生会话状态以及装在 `/workspace` 之外的任何东西），不包含凭据所在的 tmpfs 挂载。"
 
+#: ../developer/operations.md:2363
+msgid ""
+"A heartbeat that reports the container stopped, with a receipt that "
+"covers the group, records the stop whatever is left of the idle window. "
+"While a turn runs or an operation is open, the stop is not recorded; a "
+"later heartbeat records it once that work has ended."
+msgstr ""
+"心跳报告容器已停止，并且带有覆盖该组的回执时，控制平面会记录这次停止，不管空闲窗口还剩多久。只要还有轮次在运行或操作未结束，就不记录停止；等它们结束后，由之后的心跳记录。"
+
+#: ../developer/operations.md:2367
+msgid ""
+"A heartbeat that reports the container running takes the group's "
+"checkpoint out of use. A Fork request sent again can start the container "
+"without advancing the fence. When a heartbeat reports the container "
+"running and repeats a receipt recorded under the current fence, that "
+"checkpoint becomes `superseded` and never covers the group again."
+msgstr ""
+"心跳报告容器在运行时，该组的检查点就不再使用。重新发送的 Fork 请求可能启动容器而不推进栅栏。如果心跳报告容器在运行，又带来一份已在当前栅栏下记录过的回执，对应的检查点就变为 "
+"`superseded`，以后不再覆盖该组。"
+
 #: ../developer/operations.md:2364
 msgid "Restoring a removed host's sandboxes"
 msgstr "恢复被移除主机上的沙箱"
