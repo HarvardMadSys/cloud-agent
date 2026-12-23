@@ -422,7 +422,7 @@ def test_event_upload_gives_up_inside_its_budget(monkeypatch):
         control.close()
 
     assert len(tries) > 2
-    assert max(clock.sleeps) == control_plane_client._EVENT_RETRY_MAX_DELAY_S
+    assert max(clock.sleeps) == control_plane_client._RETRY_MAX_DELAY_S
     assert (
         clock.now <= control_plane_client._EVENT_RETRY_BUDGET_S < local_settings.DEFAULT_LEASE_TTL_S
     )
