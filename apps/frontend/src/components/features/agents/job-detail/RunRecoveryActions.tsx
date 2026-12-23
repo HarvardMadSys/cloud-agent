@@ -67,6 +67,7 @@ export function RunRecoveryActions({ recovery }: { recovery: RunRecovery }) {
         <ForkActionButton
           label={t('outcome.forkFromRun', { number: fork.runNumber })}
           icon={<ForkIcon />}
+          showLabel
           onClick={fork.onFork}
         />
       ) : null}

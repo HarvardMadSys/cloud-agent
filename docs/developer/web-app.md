@@ -1131,12 +1131,30 @@ subagents** pane lists the subagents instead
 ### The turn footer
 
 Every turn ends with the same row, whether it is stored or the newest and
-whatever its state. An earlier turn's row has **View execution** only. The
-last turn's actions, once it settles, are on the left, always in this order:
-**View changes**, **Download workspace**, **Open PR**, **Review**, **Watch
-PR and merge** and **View execution**. A card that says why
+whatever its state. Once the turn settles, the row has its reply's **Copy** and
+**Fork from here**, as icons with their names in a tooltip, then **View
+execution**. The last turn's row starts with the actions on the workspace,
+always in this order: **View changes**, **Download**, **Open PR**, **Review**
+and **Watch PR and merge**. A card that says why
 a turn stopped or failed, or that a first pull request is ready, sits above
 the row and holds no actions except the sign-in a failed turn offers.
+
+The answer and its files come first, so the row is quiet: muted 12px words and
+thin icons at one height, with no border and no fill until the pointer or the
+keyboard is on one (`ui-button-quiet`). Its first word or icon starts on the
+column's edge. On a phone the words lose their icons, which keeps a chat's row
+on one line, and each action is a 44px target of its own that reaches into the
+space above and below the row. While a download is prepared, a spinner takes
+its icon's room, or on a phone its word's, so nothing in the row moves; an
+error takes a line under the row.
+
+The reply draws its own Copy and Fork from here, since it knows its text, and
+puts them in the row
+([`replyActions.tsx`](../../apps/frontend/src/components/features/agents/conversation/replyActions.tsx)).
+When the turn is stored and another row takes this one's place, the same
+buttons move into it, with the focus and Copy's tick.
+Where a reply has no such row, as in a subagent's conversation, they stand
+under it and show when the pointer or the keyboard is on it.
 
 The attempt's own figures are one line: any CPU, memory and network a sampler
 measured, and **Tool call measurements**, which opens a box under the line
@@ -1261,8 +1279,8 @@ asks first, in the page's own dialog, and nothing is sent before the owner
 confirms. The dialog says that the new task shares this task's workspace, and
 for a rewind that rewinding undoes no file change.
 
-While the fork is created, the control that asked reads **Creating fork…**
-with a spinner, the other Fork controls wait, and a toast says so. When the
+While the fork is created, the control that asked shows a spinner and is named
+**Creating fork…**, the other Fork controls wait, and a toast says so. When the
 fork is ready, the toast links to it and the page opens it. A page the owner
 left meanwhile does not move, and the toast's link is the way there. The page
 tells the task list about the new conversation, so it is listed without a
@@ -1280,7 +1298,7 @@ server's reason. A job's `native_fork_unavailable` is that reason
 it is null exactly when `native_fork_available` is true.
 
 Fork from here and Edit & rewind are unavailable in the same way, with the
-reason in their tooltip, while a run or a fork is going in the conversation's
+reason in their tooltip, which a tap opens too, while a run or a fork is going in the conversation's
 workspace and while the task is archived. A message offers neither control at
 a turn the server cannot fork for a lasting reason (the turn did not succeed,
 its agent, subscription or host cannot fork, or its session is not ready), and
@@ -2107,7 +2125,10 @@ from fills, borders and corners written by hand:
 
 A button that only starts something destructive, such as one that opens a
 confirmation, is secondary or ghost with `text-status-error`. Inside a list row
-or a panel's toolbar, add `ui-button-compact`. `buttonStyles.test.ts` fails on a
+or a panel's toolbar, add `ui-button-compact`. In the row a turn ends with, add
+`ui-button-quiet` to `ui-button-ghost` (`TURN_ACTION` in
+[`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx)),
+and `ui-button-quiet-icon` for an icon alone. `buttonStyles.test.ts` fails on a
 solid fill with light text written by hand.
 
 ## Smaller features
@@ -2116,8 +2137,9 @@ solid fill with light text written by hand.
   sidebar's header show their name in a tooltip, with the shortcut in a keycap
   when there is one ("⌘K" on a Mac, "Ctrl+K" elsewhere). **Steer now** and Send
   say what they do in theirs. A tooltip shows
-  after half a second of hover and at once on keyboard focus, never on touch,
-  and Escape hides it without stopping the run. The button's own label stays
+  after half a second of hover and at once on keyboard focus, and Escape hides
+  it without stopping the run. A touch shows none, except on a Fork control
+  that is unavailable, where a tap says why. The button's own label stays
   its name; a tooltip that says more than the name is also its description for
   screen readers. The keycap is not part of it, since the button's
   `aria-keyshortcuts` gives the keys
