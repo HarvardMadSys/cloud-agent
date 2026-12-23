@@ -175,6 +175,41 @@ it('searches the whole range on the server, and later pages keep the search', as
   );
 });
 
+it('keeps the rows of Show more when what was typed is taken back, or is a space', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+  vi.mocked(getContextInsights).mockImplementation(async ({ cursor }) =>
+    cursor ? page({ conversations: [row('c', null)], next_cursor: null }) : page(),
+  );
+  show();
+  fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+  await screen.findByRole('link', { name: 'Conversation c' });
+  const reads = vi.mocked(getContextInsights).mock.calls.length;
+  const box = screen.getByRole('searchbox', { name: 'Search tasks' });
+  for (const value of ['a', '', ' ']) {
+    fireEvent.change(box, { target: { value } });
+  }
+  await act(async () => {
+    vi.advanceTimersByTime(SEARCH_SETTLE_MS);
+  });
+  expect(getContextInsights).toHaveBeenCalledTimes(reads);
+  expect(screen.getByRole('link', { name: 'Conversation c' })).toBeInTheDocument();
+});
+
+it('searches at Enter, once, and keeps a space typed after the words', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+  show();
+  const box = await screen.findByRole('searchbox', { name: 'Search tasks' });
+  const reads = vi.mocked(getContextInsights).mock.calls.length;
+  fireEvent.change(box, { target: { value: 'login ' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  await act(async () => {
+    vi.advanceTimersByTime(SEARCH_SETTLE_MS);
+  });
+  expect(lastFilters()).toEqual(expect.objectContaining({ q: 'login' }));
+  expect(getContextInsights).toHaveBeenCalledTimes(reads + 1);
+  expect(box).toHaveValue('login ');
+});
+
 it('clears a search still waiting to be sent with the other filters', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
   show();

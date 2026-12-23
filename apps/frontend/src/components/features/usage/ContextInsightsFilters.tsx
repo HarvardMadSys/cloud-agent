@@ -38,7 +38,7 @@ export function ContextInsightsFilterBar({
 }) {
   const { t, locale } = useLocale();
   const groupedId = useId();
-  const [text, setText] = useSearchText(filters.q, (q) => onChange({ ...filters, q }));
+  const [text, setText, searchNow] = useSearchText(filters.q, (q) => onChange({ ...filters, q }));
   const name = (project: ContextProject) => project.repo ?? t('contextInsights.project.none');
   const options = [
     { value: '', label: t('contextInsights.project.all') },
@@ -67,7 +67,7 @@ export function ContextInsightsFilterBar({
           maxLength={200}
           onChange={setText}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') onChange({ ...filters, q: text.trim() });
+            if (event.key === 'Enter') searchNow();
           }}
           label={t('contextInsights.search')}
           placeholder={t('contextInsights.searchPlaceholder')}
