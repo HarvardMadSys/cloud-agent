@@ -29,6 +29,7 @@ import {
   PUSH_BATCH_MS,
   PUSH_FALLBACK_POLL_MS,
   receiveHint,
+  receiveJobChange,
   receiveThreadChange,
   resetAgentPush,
   setAgentPushLive,
@@ -804,6 +805,38 @@ describe('the queue with the owner change stream', () => {
         await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
       });
       expect(getThreadQueue).toHaveBeenCalledTimes(reads + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('offers to add to a first turn once its sandbox is there, until the turn stops', async () => {
+    vi.useFakeTimers();
+    try {
+      act(() => setAgentPushLive(true));
+      queueWith([message()], { mid_turn_input_supported: false });
+      render(<Harness />);
+      await act(async () => {});
+      const add = () => screen.queryByRole('button', { name: 'Add to this run now' });
+      expect(screen.getAllByRole('listitem')).toHaveLength(1);
+      expect(add()).toBeNull();
+      const pushed = async (push: () => void) => {
+        await act(async () => {
+          push();
+          await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
+        });
+      };
+
+      queueWith([message()], { mid_turn_input_supported: true });
+      await pushed(() => receiveHint('queue', 'athr_1'));
+      expect(add()).toBeEnabled();
+
+      // The owner stopped the turn: it still runs, and takes nothing more.
+      queueWith([message()], { mid_turn_input_supported: false });
+      await pushed(() =>
+        receiveJobChange({ id: 'ajob_1', thread_id: 'athr_1', revision: 3, state: 'running' }),
+      );
+      expect(add()).toBeNull();
     } finally {
       vi.useRealTimers();
     }
