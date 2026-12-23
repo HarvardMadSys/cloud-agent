@@ -536,10 +536,11 @@ PREPARE_SESSION_FORK_MEMBERS_3_SQL = """
                 WHERE thread_id = $1
                 """
 
-PREPARE_SESSION_FORK_GROUP_SQL = f"""
+#: Counts no start: the Fork does, once the group's host has answered it. Until then the restore
+#: point stays, and the open operation keeps the group from being handed over.
+PREPARE_SESSION_FORK_GROUP_SQL = """
                 UPDATE agent_sandboxes
                 SET active_operation_count = active_operation_count + 1,
-                    {FENCE_START_SQL},
                     idle_deadline = NULL, archived_at = NULL,
                     last_activity_at = NOW(), updated_at = NOW()
                 WHERE id = $1

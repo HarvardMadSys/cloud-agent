@@ -24,13 +24,20 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.asyncio
 
 
+class _RegisteringManager:
+    """Knows every group it is told of, as a host does before it is asked to fork."""
+
+    async def register_shared_sandbox(self, _sandbox: dict[str, Any]) -> dict[str, Any]:
+        return {"ok": True}
+
+
 @pytest.mark.parametrize("with_plugins, lease_seconds", [(False, 210), (True, 990)])
 async def test_shared_chat_fork_creates_two_native_sessions_in_one_container(
     store: FakeStorage, monkeypatch, with_plugins: bool, lease_seconds: int
 ):
     """Clicking Fork immediately materializes a sibling process, not a clone."""
 
-    class SandboxManager:
+    class SandboxManager(_RegisteringManager):
         def __init__(self) -> None:
             self.calls: list[tuple[str, dict[str, Any]]] = []
 
@@ -76,6 +83,7 @@ async def test_shared_chat_fork_creates_two_native_sessions_in_one_container(
         source["thread_sandbox"] = {
             "thread_id": source["thread_id"],
             "sandbox_id": "asbx_shared",
+            "host": "runner-a",
             "generation": 3,
             "activation_generation": 4,
             "container_id": "container-shared",
@@ -121,7 +129,7 @@ async def test_shared_chat_can_fork_from_a_specific_historical_turn(
 ):
     """The host receives the selected prefix, not an implicit latest fork."""
 
-    class SandboxManager:
+    class SandboxManager(_RegisteringManager):
         def __init__(self) -> None:
             self.native_turns: list[int] = []
 
@@ -155,6 +163,7 @@ async def test_shared_chat_can_fork_from_a_specific_historical_turn(
         first["thread_sandbox"] = {
             "thread_id": first["thread_id"],
             "sandbox_id": "asbx_shared_historical",
+            "host": "runner-a",
             "generation": 2,
             "activation_generation": 2,
             "container_id": "container-shared-historical",
@@ -197,7 +206,7 @@ async def test_same_native_fork_request_has_one_external_coordinator(
     started = asyncio.Event()
     finish = asyncio.Event()
 
-    class SandboxManager:
+    class SandboxManager(_RegisteringManager):
         calls = 0
 
         async def fork_shared_session(self, source_thread_id: str, **kwargs: Any):
@@ -232,12 +241,14 @@ async def test_same_native_fork_request_has_one_external_coordinator(
         source["thread_sandbox"] = {
             "thread_id": source["thread_id"],
             "sandbox_id": "asbx_shared",
+            "host": "runner-a",
             "generation": 1,
             "activation_generation": 1,
             "container_id": "container-shared",
             "runtime_id": "claude-code",
             "runtime_version": "2.1.220",
             "native_session_id": "native-session-source",
+            "state": "running",
             "resident_slot_id": 0,
             "resident_slot_capacity": 8,
         }
