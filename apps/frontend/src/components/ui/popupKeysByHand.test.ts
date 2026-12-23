@@ -18,10 +18,10 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
       // These listen to presses for something other than closing a popup.
       'components/ui/Tooltip.tsx': 'a press anywhere hides a tooltip a touch opened',
       'lib/scroll.ts': 'a reader holding the scrollbar',
+      'lib/heldPress.ts': 'a press on something that then moved',
       [`${AGENTS}/job-detail/TaskOpeningView.tsx`]: 'keeps focus out of a view that is leaving',
       [`${AGENTS}/job-detail/composerRest.ts`]: 'whether focus came from a press',
       [`${AGENTS}/sidebar/useRowGuard.ts`]: 'where the pointer is over the list',
-      [`${AGENTS}/sidebar/useRowPress.ts`]: 'a press on a row that then moved',
     },
   },
   {

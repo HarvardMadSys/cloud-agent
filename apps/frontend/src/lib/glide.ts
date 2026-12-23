@@ -72,6 +72,15 @@ export function glideShift(element: Element): number {
   return shift;
 }
 
+/** What is drawn at a point under `over` and does not move with it, where that is gliding by. */
+export function standingUnder(over: Element, x: number, y: number): Element[] {
+  const moving = [...running.keys()].filter((element) => element.contains(over));
+  if (moving.length === 0) return [];
+  return document
+    .elementsFromPoint(x, y)
+    .filter((node) => moving.some((element) => !element.contains(node)));
+}
+
 /** Ends every glide where it was going. */
 export function finishGlides() {
   for (const animation of [...running.values()]) animation.cancel();
