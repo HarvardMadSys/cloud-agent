@@ -9,6 +9,7 @@ The database is required (``-m dbtest``); a missing one fails, never skips.
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -44,6 +45,7 @@ class _Host:
     def __init__(self) -> None:
         self.requests: list[tuple[str, str | None]] = []
         self.answers: dict[str, httpx.Response | Exception] = {
+            "register": httpx.Response(200, json={"ok": True}),
             "prepare": httpx.Response(409, json={"detail": _BUSY}),
             "fork": httpx.Response(502, json={"detail": "the CLI could not fork this session"}),
         }
@@ -59,7 +61,12 @@ class _Host:
         action = request.url.path.rpartition("/")[2]
         if action == "health":
             return httpx.Response(200, json={"ok": True})
-        self.requests.append((action, request.headers.get(START_FENCE_HEADER)))
+        if action != "register":
+            # A preparation names its start fence in a header, a Fork in its body.
+            fence = request.headers.get(START_FENCE_HEADER)
+            if action == "fork":
+                fence = str(json.loads(request.content)["start_seq"])
+            self.requests.append((action, fence))
         answer = self.answers[action]
         if isinstance(answer, Exception):
             raise answer
@@ -211,6 +218,26 @@ async def test_a_repeated_request_does_not_end_a_fork_another_one_works_on(
     assert await api.pool.fetchval("SELECT state FROM agent_session_forks") == "preparing"
     await api.pool.execute(_EXPIRE_COORDINATOR_SQL)
     assert (await _fork(api, job, "one"))["type"] == "native_fork_failed"
+
+
+async def test_a_repeated_fork_names_a_start_of_its_own(api: Api, host: _Host) -> None:
+    """Its run may start the container, and only a checkpoint naming the group's count covers it."""
+    job = await _settled_chat(api, environment=True)
+    host.answers["prepare"] = httpx.Response(200, json={"steps": []})
+    await _fork(api, job, "one")
+    first = (await _group(api, job["thread_id"]))["start_seq"]
+    assert host.requests == [("prepare", str(first)), ("fork", str(first))]
+
+    # Counted now, the start would leave the first request's run one behind.
+    assert (await _fork(api, job, "one"))["type"] == "fork_in_progress"
+    assert (await _group(api, job["thread_id"]))["start_seq"] == first
+
+    await api.pool.execute(_EXPIRE_COORDINATOR_SQL)
+    await _fork(api, job, "one")
+
+    repeated = (await _group(api, job["thread_id"]))["start_seq"]
+    assert repeated == first + 1
+    assert host.requests[2:] == [("prepare", str(repeated)), ("fork", str(repeated))]
 
 
 async def test_a_fork_its_host_failed_stays_for_a_retry_to_recover(api: Api, host: _Host) -> None:

@@ -677,6 +677,21 @@ async def test_a_checkpoint_after_a_workspace_request_still_covers_the_group(
     assert (await _state(job_pool))["restore_checkpoint_id"] == "c" * 32
 
 
+async def test_a_request_made_for_an_earlier_generation_counts_no_start(
+    job_pool, job_store: Storage
+):
+    """A host can take a chat back: it holds the chat again, in another container."""
+    job, group = await _covered(job_pool, job_store)
+    async with job_pool.acquire() as conn:
+        await conn.execute("UPDATE agent_sandboxes SET generation = 2")
+
+    assert await _count_start(job_store, job) == ("moved", None)
+
+    assert (await _state(job_pool))["restore_checkpoint_id"] == "c" * 32
+    counted = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    assert counted is not None and counted["start_seq"] == group["start_seq"]
+
+
 class _HostManager:
     """The sandbox manager of the group's host, which may not answer."""
 
