@@ -420,20 +420,33 @@ server. **Before the upgrade, look for them under Activity**, because most of
 them continue by themselves after it:
 
 - A read, import, extension or Host update continues from its saved step.
-- A release continues too, and **deletes its server**. Do not retry one to
-  cancel it: the retry runs the release. To keep the server, make it
-  observe-only before the upgrade: send `"management_mode": "observe"` and a
-  policy whose `enabled` is `false` to
-  `PATCH /admin/agent/compute-allocations/{allocation_id}/policy`. After the
-  upgrade the release ends as `blocked`; cancel it, then set the mode back to
-  `manage`. Three servers cannot be kept: one that autoscaling manages and one
-  whose release is committed, for which the change is refused, and one whose
-  release has begun to stop its runners, which cannot be cancelled.
+- A release continues too, and **deletes its server**. So does a `pending` or
+  `waiting` release behind any `unknown` operation of the same server.
 - A node replacement ends as `blocked`, for an administrator to retry or
   cancel. If its Host had not begun to stop, the Host takes work again.
 - An acquisition stays `unknown`. If it names no resource, its provider may
   have created one, which an administrator has to identify. If it names one,
   retry it to finish the server; a release of that server waits until you do.
+
+To keep a server with a `pending` or `waiting` release, cancel the release
+before the upgrade. To keep one whose release is `unknown`, do not retry it,
+because the retry runs the release. Instead:
+
+1. Before the upgrade, note the server's `policy`, `revision` and `expires_at`
+   from `GET /admin/agent/servers`.
+2. Send `PATCH /admin/agent/compute-allocations/{allocation_id}/policy` with
+   `expected_revision` set to that revision, `"management_mode": "observe"`, and
+   the noted policy with `enabled` and `rotation_enabled` set to `false`. The
+   request replaces the whole policy. Nothing renews the server from here on, so
+   finish before it expires.
+3. After the upgrade the release ends as `blocked`. Cancel it.
+4. Send the request again with the server's new revision,
+   `"management_mode": "manage"` and the policy as you noted it. Then check when
+   the server expires, and extend it if the time is short.
+
+Three servers cannot be kept: one that autoscaling manages and one whose release
+is committed, for which step 2 is refused, and one whose release has begun to
+stop its runners, which cannot be cancelled.
 
 The revision changes only those rows, which no worker holds, and waits at most
 five seconds for each lock. The control plane being replaced serves on it. If

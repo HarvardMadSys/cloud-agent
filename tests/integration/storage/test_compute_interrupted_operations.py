@@ -200,18 +200,23 @@ async def test_a_server_only_observed_during_the_upgrade_keeps_its_machine(
     finally:
         await conn.close()
 
-    async def manage(mode: str) -> None:
-        current = await r.repo.get_allocation(allocation_id)
+    async def shown() -> dict:
+        return r.commands.allocation_view(await r.repo.get_allocation(allocation_id))
+
+    async def save(policy: dict, mode: str) -> None:
         await r.commands.update_policy(
             allocation_id,
             UpdateComputePolicy(
-                expected_revision=current["revision"],
-                policy=RenewalPolicy(),
+                expected_revision=(await shown())["revision"],
+                policy=RenewalPolicy(**policy),
                 management_mode=mode,
             ),
         )
 
-    await manage("observe")
+    renewed = {"enabled": True, "reason": "keep", "extend_to_horizon_seconds": 86400}
+    await save(renewed, "manage")
+    noted = (await shown())["policy"]
+    await save({**noted, "enabled": False, "rotation_enabled": False}, "observe")
     downgrade_to(config, _BEFORE)
     apply_migrations(config, _REVISION)
 
@@ -220,7 +225,7 @@ async def test_a_server_only_observed_during_the_upgrade_keeps_its_machine(
     assert resumed["result"]["blocked_reasons"][0]["code"] == "unmanaged_scope"
     assert public_operation(resumed)["allowed_actions"] == ["retry", "cancel"]
     await r.repo.cancel_operation(release["id"])
-    await manage("manage")
+    await save(noted, "manage")
     r.provider.inspect.return_value = healthy.model_copy(update={"observed_at": datetime.now(UTC)})
     allocation = await r.repo.get_allocation(allocation_id)
     await r.commands.queue_inspection(allocation, request_key="inspect:after")
@@ -229,6 +234,45 @@ async def test_a_server_only_observed_during_the_upgrade_keeps_its_machine(
     kept = await r.repo.get_allocation(allocation_id)
     assert (kept["desired_state"], kept["observed_state"]) == ("present", "ready")
     assert kept["holds"] == []
+    assert kept["management_mode"] == "manage"
+    assert (await shown())["policy"] == noted == RenewalPolicy(**renewed).model_dump()
+    r.provider.release.assert_not_awaited()
+
+
+async def test_a_release_queued_behind_a_stopped_read_is_kept_from_running_by_cancelling_it(
+    upgrade_store: Storage, monkeypatch
+):
+    config = db_config()
+    r = await rig(upgrade_store, upgrade_store.host_pool, monkeypatch)
+    assert (await run_next(r))["state"] == "succeeded"
+    allocation = await r.repo.get_allocation(r.op["allocation_id"])
+    await r.commands.queue_inspection(allocation, request_key="inspect:stopped")
+    conn = await asyncpg.connect(**config)
+    try:
+        await conn.execute(
+            "UPDATE agent_compute_operations SET state='unknown' WHERE kind='inspect'"
+        )
+    finally:
+        await conn.close()
+    release = await r.repo.create_operation(
+        request_id="retire",
+        fingerprint="retire",
+        kind="retire",
+        allocation_id=allocation["id"],
+        parameters={},
+        requested_by="admin",
+    )
+    assert await r.repo.claim_operation(worker_id="worker") is None
+
+    assert (await r.repo.cancel_operation(release["id"]))["state"] == "cancelled"
+    downgrade_to(config, _BEFORE)
+    apply_migrations(config, _REVISION)
+
+    read = await run_next(r)
+    assert (read["kind"], read["state"]) == ("inspect", "succeeded")
+    assert await r.repo.claim_operation(worker_id="worker") is None
+    kept = await r.repo.get_allocation(allocation["id"])
+    assert (kept["desired_state"], kept["observed_state"]) == ("present", "ready")
     r.provider.release.assert_not_awaited()
 
 
