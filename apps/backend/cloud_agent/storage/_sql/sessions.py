@@ -15,8 +15,14 @@ from cloud_agent.storage._sql.jobs import (
 )
 
 
-def session_query(*, filter_repo: bool = False) -> str:
-    """Filter project rows before looking up each conversation's latest turn."""
+def session_query(*, archived: bool, filter_repo: bool = False) -> str:
+    """Filter project rows before looking up each conversation's latest turn.
+
+    ``$2`` must bind the same ``archived``. Archived conversations sort by
+    their own column, so ``idx_agent_threads_archive_history`` reads one page
+    of them in order; the others sort by their latest turn.
+    """
+    sort_at = "t.archived_at" if archived else "j.created_at"
     repo_filter = (
         "AND ($5::text IS NULL OR t.repo = $5) AND (NOT $9::boolean OR t.repo IS NULL)"
         if filter_repo
@@ -25,7 +31,7 @@ def session_query(*, filter_repo: bool = False) -> str:
     return f"""
 WITH latest AS (
     SELECT {QUALIFIED_JOB_COLUMNS}, {MCP_BINDING_COLUMNS}, t.id AS session_id, t.title AS session_title, t.title_source,
-           t.archived_at, t.pinned_at, COALESCE(t.archived_at, j.created_at) AS sort_at,
+           t.archived_at, t.pinned_at, {sort_at} AS sort_at,
            CASE
                WHEN j.state = 'queued' THEN 'queued'
                WHEN j.state = 'running' THEN 'running'
