@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 
 import { useT } from '@/components/providers/LocaleProvider';
 import { formatBytes } from '@/lib/attachmentLimits';
+import { isComposingText } from '@/lib/keyboardShortcuts';
 import type { PendingMessageApi } from '@/lib/api/pendingMessages';
 
 import { useAddedFade } from '../conversation/useArrivals';
@@ -474,7 +475,7 @@ export function PendingMessageQueue({
                       }));
                     }}
                     onKeyDown={(event) => {
-                      if (event.key === 'Escape') {
+                      if (event.key === 'Escape' && !isComposingText(event.nativeEvent)) {
                         event.preventDefault();
                         void settle(message, null);
                         return;

@@ -316,6 +316,9 @@ describe('PendingMessageQueue', () => {
     const editor = await within(card).findByRole('textbox', { name: 'Edit queued message' });
     fireEvent.change(editor, { target: { value: 'never saved' } });
 
+    // An input method's Escape drops the word being composed, not the edit.
+    fireEvent.keyDown(editor, { key: 'Escape', isComposing: true });
+    expect(editPendingMessage).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(editor, { key: 'Escape' });
 
     await waitFor(() =>
