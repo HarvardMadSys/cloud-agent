@@ -11,6 +11,7 @@ import inspect
 import json
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 
 import asyncpg
 import pytest
@@ -709,6 +710,8 @@ async def test_cleanup_does_nothing_on_a_server_whose_release_is_committed(move,
         return deferred
 
     await move.until(cleanup_deferred)
+    # The cleanup would have started Docker, without which the release waits.
+    r.nodes.start_docker("first-node")
     source = await r.repo.get_allocation(r.allocation_id)
     await r.commands.retire(
         source["id"],
@@ -835,7 +838,11 @@ def _still_releasing(r):
 async def test_a_move_whose_old_server_was_released_leaves_its_replacement_a_server(
     move, monkeypatch, handed_over
 ):
-    """An administrator released the old server while the move was blocked."""
+    """An administrator released the old server while the move was blocked.
+
+    One that could still be cancelled now refuses that release, so the pair is created as an older
+    control plane left it.
+    """
     r = move.r
     issued = []
 
@@ -858,7 +865,7 @@ async def test_a_move_whose_old_server_was_released_leaves_its_replacement_a_ser
         await r.commands.retire(
             server["id"],
             RetireComputeRequest(request_id=request_id, expected_revision=server["revision"]),
-            actor="admin",
+            actor="admin:owner",
         )
 
     # Committed, but not carried out: the move still waits for the release.
@@ -868,7 +875,12 @@ async def test_a_move_whose_old_server_was_released_leaves_its_replacement_a_ser
         raise ProviderError("temporarily_unavailable", "Try again", retryable=True)
 
     monkeypatch.setattr(r.cloud, "release", unreachable)
-    await retire(await r.repo.get_allocation(r.allocation_id), "release-source")
+    with monkeypatch.context() as older:
+        if not handed_over:
+            older.setattr(type(r.repo), "_require_no_move", AsyncMock())
+        await retire(await r.repo.get_allocation(r.allocation_id), "release-source")
+    # The move stopped the old node after the final copy.
+    r.nodes.start_docker("first-node")
 
     async def committed() -> bool:
         source = await r.repo.get_allocation(r.allocation_id)
@@ -919,6 +931,8 @@ async def test_a_move_whose_old_server_was_released_leaves_its_replacement_a_ser
     await move.remove_source()
     assert await r.repo.get_allocation(r.allocation_id) is None
     await extend_lease(r, move.db, candidate["id"], monkeypatch)
+    # The copy ended Docker there, and the replacement's Host never started.
+    r.nodes.start_docker("t1-node")
     await retire(await r.repo.get_allocation(candidate["id"]), "release-replacement")
     await run_all(r, move.db)
     kept = await r.repo.get_allocation(candidate["id"])

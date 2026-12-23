@@ -886,11 +886,6 @@ class ComputeCommands:
                 raise ComputeRefusal(
                     "rotation_in_progress", "This server is already moving to a replacement node."
                 ) from None
-            if exc.code is ConflictCode.RESOURCE_RETIRING:
-                raise ComputeRefusal(
-                    "resource_retiring",
-                    "This server is being released. Cancel the release before moving its Host.",
-                ) from None
             raise
 
     @staticmethod
