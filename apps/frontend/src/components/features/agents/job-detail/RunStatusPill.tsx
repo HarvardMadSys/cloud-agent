@@ -20,7 +20,8 @@ const steadySeconds = (clock: string) => clock.replace(/m (?=\ds$)/, 'm 0');
 /**
  * The run's state in the task header, and how long it has taken, which stands at the pill's end.
  * While the run is live, the state has the room of the longest that a working run goes back to, so
- * that neither moves as it changes; once the run has ended, the pill is as wide as its words. Not a
+ * the pill keeps its width from one to the other. It changes only as the time gains or loses a
+ * part or a digit, as at 1m, 10m and 1h; once the run has ended, it is as wide as its words. Not a
  * live region: the transcript's status line announces what the agent does. In a header narrower
  * than 42rem it shows the time while the run is live, and the state once it has ended
  * (`agent-conversation-status` in `globals.css`).
@@ -64,13 +65,16 @@ export function RunStatusPill({
         className={`agent-conversation-state ${live && clock ? 'agent-conversation-label' : ''}`}
       >
         {label}
-      </CrossfadeLabel>{' '}
+      </CrossfadeLabel>
       {clock ? (
-        <span
-          className={`agent-conversation-clock tabular-nums text-muted ${live ? '' : 'agent-conversation-label'}`}
-        >
-          {live ? steadySeconds(clock) : clock}
-        </span>
+        <>
+          {' '}
+          <span
+            className={`agent-conversation-clock tabular-nums text-muted ${live ? '' : 'agent-conversation-label'}`}
+          >
+            {live ? steadySeconds(clock) : clock}
+          </span>
+        </>
       ) : null}
     </span>
   );

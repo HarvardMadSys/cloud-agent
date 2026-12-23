@@ -166,6 +166,10 @@ it('gives ticking seconds two digits, and the time of a run that has ended as it
     const finishedAt = new Date(Date.parse(startedAt) + 124_000).toISOString();
     rerender(header(undefined, { ...job, state: 'needs_review', startedAt, finishedAt }, 'done'));
     expect(pill).toHaveTextContent(/^Done 2m 4s$/);
+
+    // With no time recorded, the state is all it says.
+    rerender(header(undefined, { ...job, state: 'needs_review' }, 'done'));
+    expect(pill.textContent).toBe('Done');
   } finally {
     vi.useRealTimers();
   }
