@@ -256,9 +256,18 @@ export function groupedRows(rows: readonly ChatRow[]): (StepGroupBlock | RowBloc
   return blocks;
 }
 
-/** How many of a group's rows are drawn while the rest is folded under its last line. */
-export function rowsBeforeFold({ rows }: StepGroupBlock): number {
-  return rows.length > GROUP_ROWS + 1 ? GROUP_ROWS : rows.length;
+/**
+ * How many of a group's rows are drawn while the rest is folded under its last line. The rows in
+ * `kept` that follow the first few are drawn too.
+ */
+export function rowsBeforeFold(
+  { rows }: StepGroupBlock,
+  kept: ReadonlySet<string> = new Set(),
+): number {
+  let drawn = GROUP_ROWS;
+  while (drawn < rows.length && kept.has(rows[drawn].key)) drawn += 1;
+  // The line would take the room of a single row.
+  return rows.length > drawn + 1 ? drawn : rows.length;
 }
 
 /** Words of the agent's to the reader. */

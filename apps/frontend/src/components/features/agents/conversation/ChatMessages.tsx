@@ -19,7 +19,7 @@ import { LifecycleRow, ModelRetryRow, OverlaidAnchors, SandboxSetupRow } from '.
 import { filesSentWith } from './SentAttachments';
 import { chatBlocks, chatRows, groupedRows, rowsBeforeFold, standardRows } from './steps/chatRows';
 import { backgroundCaller, callingGroup, drawsLiveCall, liveSpeaker } from './steps/liveSpeaker';
-import { useRowDisclosure } from './steps/rowDisclosure';
+import { useKeptRows, useRowDisclosure } from './steps/rowDisclosure';
 import { ReasoningLine } from './steps/ReasoningLine';
 import { hasGround, StepGroup } from './steps/StepGroup';
 import { StepRow } from './steps/StepRow';
@@ -148,9 +148,10 @@ export function EventList({
   const calling = callingGroup(blocks, status?.tool);
   const { open: unfolded } = useRowDisclosure(calling?.key ?? '', false);
   const folds = presentation === 'standard';
+  const kept = useKeptRows();
   const silent = [
     ...(background && !open ? [background] : []),
-    ...(calling && folds && !unfolded ? calling.rows.slice(rowsBeforeFold(calling)) : []),
+    ...(calling && folds && !unfolded ? calling.rows.slice(rowsBeforeFold(calling, kept)) : []),
   ];
   const speaker = live ? liveSpeaker(blocks, status?.tool, silent) : undefined;
   const last = blocks.at(-1);

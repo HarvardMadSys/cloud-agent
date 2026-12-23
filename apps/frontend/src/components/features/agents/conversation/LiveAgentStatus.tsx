@@ -233,7 +233,9 @@ function StatusLine({
           : 'sr-only'
       }
     >
-      <div className={`flex items-start gap-2.5 ${inline && shown ? 'py-1.5' : ''}`}>
+      <div
+        className={`flex items-start gap-2.5 ${inline && shown ? 'py-1.5 [@media(pointer:coarse)]:py-3' : ''}`}
+      >
         {shown ? (
           <span
             aria-hidden="true"

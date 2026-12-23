@@ -223,6 +223,35 @@ for (const { screen, wide, use } of SCREENS) {
       expect(opened.y).toBeGreaterThanOrEqual(pressed.y + pressed.height);
       await expectNoOverflow(page);
     });
+
+    test('what the agent does now is the last row on the ground of its steps', async ({
+      page,
+      request,
+    }) => {
+      const steps = [1, 2].flatMap((id) => [
+        event(id * 2, 'tool_use', { id: `c${id}`, name: 'Bash', input: { command: `make ${id}` } }),
+        event(id * 2 + 1, 'tool_result', { tool_use_id: `c${id}`, content: '' }),
+      ]);
+      const running = { state: 'running', conversation_state: 'running', current_attempt_id: 1 };
+      await configure(request, { jobs: { source: running }, threadEvents: { source: steps } });
+      await page.goto('/source');
+      const line = view(page).locator('[data-ground-end]');
+      const group = view(page).locator('[data-step-group]');
+      const ground = (part: Locator) =>
+        part.evaluate((node) => getComputedStyle(node).backgroundColor);
+      for (const level of ['Standard', 'Detailed'] as const) {
+        await chooseLevel(page, level);
+        await expect(line).toContainText('Thinking…');
+        await settled(page.locator('body'));
+        const [above, here] = [await box(group), await box(line)];
+        expect(here.y).toBeCloseTo(above.y + above.height, 1);
+        expect([here.x, here.width]).toEqual([above.x, above.width]);
+        expect(await ground(line)).toBe(await ground(group));
+        // As tall as the row that takes its place, and the end of the ground under it.
+        const row = await box(stepRows(page).last());
+        expect(here.height).toBeCloseTo(row.height + 4, 1);
+      }
+    });
   });
 }
 

@@ -9,10 +9,10 @@ import { useT } from '@/components/providers';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { OverlaidAnchors } from '../StatusRows';
 import { rowsBeforeFold } from './chatRows';
-import { useRowDisclosure } from './rowDisclosure';
+import { useKeptRows, useRowDisclosure } from './rowDisclosure';
 import { failedSteps, rowSteps } from './rowOutcome';
 import { FAILED_INK, GROUP_GROUND } from './StepHeader';
-import type { ChatRow, StepGroupBlock } from './types';
+import { GROUP_ROWS, type ChatRow, type StepGroupBlock } from './types';
 
 export interface StepGroupProps {
   group: StepGroupBlock;
@@ -87,11 +87,22 @@ export function StepGroup({ group, folds, children }: StepGroupProps) {
   const { rows } = group;
   const id = useId();
   const { open, setOpen, arrive } = useRowDisclosure(group.key, false);
-  const drawn = folds ? rowsBeforeFold(group) : rows.length;
+  const kept = useKeptRows();
+  const drawn = folds ? rowsBeforeFold(group, kept) : rows.length;
   const rest = rows.slice(drawn);
+  const drawRow = (row: ChatRow, index: number) => {
+    if (!folds || index < GROUP_ROWS) return children(row);
+    // The next steps would fold it, but not from under the reader.
+    const keep = () => kept.add(row.key);
+    return (
+      <div key={row.key} onFocus={keep} onPointerDown={keep}>
+        {children(row)}
+      </div>
+    );
+  };
   return (
     <div data-step-group="" className={hasGround(group) ? GROUP_GROUND : undefined}>
-      {rows.slice(0, drawn).map(children)}
+      {rows.slice(0, drawn).map(drawRow)}
       {rest.length ? (
         <>
           <div id={id} className={arrive ? 'ui-enter' : undefined}>

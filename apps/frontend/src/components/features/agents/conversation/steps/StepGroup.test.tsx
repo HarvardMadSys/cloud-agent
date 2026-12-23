@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { stepTitles } from '@/test/chatSteps';
@@ -148,6 +148,34 @@ describe('a long group', () => {
     fireEvent.click(screen.getByRole('button', { name: '9 steps' }));
     expect(stepTitles()).toEqual(titles(9));
     expect(screen.queryByRole('button', { name: /more step/ })).not.toBeInTheDocument();
+  });
+
+  it('does not fold a row from under the reader as the run goes on', () => {
+    const { rerender } = render(list(reads(6)));
+    const sixth = screen.getByRole('button', { name: /file-6\.ts/ });
+    act(() => sixth.focus());
+    rerender(list(reads(7)));
+    expect(stepTitles()).toEqual(titles(7));
+    rerender(list(reads(9)));
+    expect(stepTitles()).toEqual(titles(6));
+    expect(sixth).toHaveFocus();
+
+    // The line opens and closes what follows it.
+    const line = screen.getByRole('button', { name: '3 more steps' });
+    fireEvent.click(line);
+    expect(stepTitles()).toEqual(titles(9));
+    fireEvent.click(line);
+    expect(stepTitles()).toEqual(titles(6));
+    expect(sixth).toBeInTheDocument();
+  });
+
+  it('folds a row the reader was not in, or saw at another level', () => {
+    const { rerender } = render(list(reads(6)));
+    act(() => screen.getByRole('button', { name: /file-2\.ts/ }).focus());
+    rerender(list(reads(9), 'detailed'));
+    act(() => screen.getByRole('button', { name: /file-6\.ts/ }).focus());
+    rerender(list(reads(9)));
+    expect(stepTitles()).toEqual(titles(5));
   });
 
   it('stays open as the run adds to it, and when the level changes and comes back', () => {

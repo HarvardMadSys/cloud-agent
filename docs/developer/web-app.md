@@ -1060,6 +1060,7 @@ first five, and its last line says how many steps follow and how many of them
 failed, such as "4 more steps · 1 failed". Pressed, the line opens them above
 itself: the first of them takes its place on screen (`data-opens-above` in
 `heldDisclosure.ts`), and the line, now **Show fewer steps**, ends the group.
+A row the reader pressed or moved the focus to is not folded as more steps come.
 After a group, the line that says what the agent does is the last row on the
 group's ground, where the next step will stand. It names a running call whose own
 row is folded, too. **Detailed** folds no steps, and has the reasoning between

@@ -99,8 +99,11 @@ export function RunningDot({ className = 'bg-blue-500' }: { className?: string }
  * past the text's column, so the marks and words on it stay in line with the prose around it.
  */
 const GROUND = '-mx-2.5 bg-surface-muted px-2.5 dark:bg-surface-raised sm:-mx-3.5 sm:px-3.5';
-/** Open at its end while the live line stands there, on `GROUND_END`. */
-export const GROUP_GROUND = `mb-2 mt-2.5 rounded-xl py-1 has-[+[data-ground-end]]:mb-0 has-[+[data-ground-end]]:rounded-b-none has-[+[data-ground-end]]:pb-0 ${GROUND}`;
+/**
+ * Open at its end while the live line stands there, on `GROUND_END`. `flow-root` keeps the space
+ * under the last row's evidence on it then.
+ */
+export const GROUP_GROUND = `flow-root mb-2 mt-2.5 rounded-xl py-1 has-[+[data-ground-end]]:mb-0 has-[+[data-ground-end]]:rounded-b-none has-[+[data-ground-end]]:pb-0 ${GROUND}`;
 /** The end of the ground of the group above, under a line with `data-ground-end`. */
 export const GROUND_END = `mb-2 rounded-b-xl pb-1 ${GROUND}`;
 /** Where a step's evidence stands: under its row, level with the title. */

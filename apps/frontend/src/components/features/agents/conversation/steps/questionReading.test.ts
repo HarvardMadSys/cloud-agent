@@ -30,10 +30,11 @@ describe('a question to the owner', () => {
       {
         question: LEAN,
         options: [
-          { label: 'Write it only', description: 'Uncompiled.' },
-          { label: 'Retry', description: undefined },
+          { label: 'Write it only', description: 'Uncompiled.', chosen: false },
+          { label: 'Retry', description: undefined, chosen: false },
         ],
         answer: undefined,
+        written: false,
       },
     ]);
   });
@@ -46,6 +47,46 @@ describe('a question to the owner', () => {
     const said = `User has answered your questions: "${LEAN}"="Write it only, for now", "${TESTS}"="Unit". You can now continue with the user's answers in mind.`;
     expect(answers({ output: [said] }, two)).toEqual(['Write it only, for now', 'Unit']);
     expect(answers({ output: [`"${LEAN}"="Retry"`] }, two)).toEqual(['Retry', undefined]);
+  });
+
+  it('takes an answer whole, whatever its punctuation', () => {
+    const two = [{ question: LEAN }, { question: TESTS }];
+    const wrote = 'Use "main". Not dev", "or so';
+    const said = `User has answered your questions: "${LEAN}"="${wrote}", "${TESTS}"="All. "Slow" ones too.". You can now continue with the user's answers in mind.`;
+    expect(answers({ output: [said] }, two)).toEqual([wrote, 'All. "Slow" ones too.']);
+    expect(answers({ output: [`"${LEAN}"="${wrote}".`] })).toEqual([wrote]);
+  });
+
+  describe('names the options chosen', () => {
+    const choose = (answer: string, labels: string[], change: object = {}) => {
+      const options = labels.map((label) => ({ label }));
+      const structuredOutput = { answers: { [LEAN]: answer } };
+      const [read] = asked({ structuredOutput }, [{ question: LEAN, options, ...change }])!;
+      const chosen = read.options.filter((option) => option.chosen).map(({ label }) => label);
+      return { chosen, written: read.written };
+    };
+
+    it('by their whole label', () => {
+      const labels = ['Yes', 'Yes, delete it'];
+      expect(choose('Yes, delete it', labels)).toEqual({
+        chosen: ['Yes, delete it'],
+        written: false,
+      });
+      expect(choose('Neither, Yes', labels)).toEqual({ chosen: [], written: true });
+    });
+
+    it.each(['multiSelect', 'multiple'])('and several where that was allowed (%s)', (field) => {
+      const several = (answer: string) =>
+        choose(answer, ['Unit', 'Browser', 'Unit, slow'], { [field]: true });
+      expect(several('Unit, Browser')).toEqual({ chosen: ['Unit', 'Browser'], written: false });
+      expect(several('Unit, slow, Browser')).toEqual({
+        chosen: ['Browser', 'Unit, slow'],
+        written: false,
+      });
+      // The owner's own words among them: shown as they were given.
+      expect(several('Unit, and lint')).toEqual({ chosen: [], written: true });
+      expect(several('Unit')).toEqual({ chosen: ['Unit'], written: false });
+    });
   });
 
   it('has no answer where none is recorded, or the call did not go through', () => {

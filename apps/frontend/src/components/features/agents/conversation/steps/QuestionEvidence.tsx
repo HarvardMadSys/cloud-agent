@@ -27,29 +27,21 @@ function Choice({
   );
 }
 
-/** Whether an answer names `label`: alone, or as one of several joined by commas. */
-function names(answer: string | undefined, label: string): boolean {
-  return answer === label || (answer?.split(', ').includes(label) ?? false);
-}
-
 /** The agent's questions as the owner saw them, with what they chose or wrote. */
 export function QuestionEvidence({ questions }: { questions: readonly AskedQuestion[] }) {
   return (
     <div className="space-y-3 px-3.5 py-2.5 text-[13px] leading-5">
-      {questions.map(({ question, options, answer }, index) => {
-        const offered = options.some(({ label }) => names(answer, label));
-        return (
-          <div key={index} className="space-y-1">
-            <p className="text-foreground [overflow-wrap:anywhere]">{question}</p>
-            <ul className="space-y-0.5">
-              {options.map((option) => (
-                <Choice key={option.label} {...option} chosen={names(answer, option.label)} />
-              ))}
-              {answer && !offered ? <Choice label={answer} chosen /> : null}
-            </ul>
-          </div>
-        );
-      })}
+      {questions.map(({ question, options, answer, written }, index) => (
+        <div key={index} className="space-y-1">
+          <p className="text-foreground [overflow-wrap:anywhere]">{question}</p>
+          <ul className="space-y-0.5">
+            {options.map((option) => (
+              <Choice key={option.label} {...option} />
+            ))}
+            {answer && written ? <Choice label={answer} chosen /> : null}
+          </ul>
+        </div>
+      ))}
     </div>
   );
 }
