@@ -12,7 +12,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     use: 'playFadeIn, playExit or, for a copy, exitCopy',
     // An animation of anything but a place or a size, or whose frames are written elsewhere.
     pattern:
-      /\.animate\((?!\s*\[\s*\{ (?:transform|translate|width|height):)|\.animate\(\s*\[[^\]]*\bopacity\b/,
+      /\.animate(?:\?\.)?\((?!\s*\[\s*\{\s*(?:transform|translate|width|height):)|\.animate(?:\?\.)?\(\s*\[(?:[^\[\]]|\[[^\]]*\])*\bopacity\b/,
     allowed: {
       'lib/fade.ts': 'the fades',
       'lib/inPlace.ts': 'a slide, whose frames `drawn` reads back',
@@ -71,6 +71,17 @@ describe('motion made by hand', () => {
     expect(files.length).toBeGreaterThan(100);
     const found = files.filter(([, text]) => pattern.test(text)).map(([path]) => path);
     expect(found.sort(), `Use ${use}`).toEqual(Object.keys(allowed).sort());
+  });
+
+  it.each([
+    ['el.animate([{ opacity: 0 }, { opacity: 1 }], 150)', true],
+    ['el.animate?.([{ opacity: 0 }], 150)', true],
+    ['el.animate(frames, 150)', true],
+    ['el.animate([{ transform: from[0] }, { transform: to, opacity: 0 }], 150)', true],
+    ['el.animate([{ transform: a }, { transform: b }], 150)', false],
+    ['el.animate([\n  {\n    transform: a,\n  },\n], 150)', false],
+  ])('knows a fade by its frames: %s', (text, expected) => {
+    expect(RULES[0]!.pattern.test(text)).toBe(expected);
   });
 
   it('places and removes every copy with the same two functions', () => {
