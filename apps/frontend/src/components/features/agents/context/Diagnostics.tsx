@@ -3,36 +3,24 @@
 // The events, file activity and commands, folded until the reader opens them. The choice is kept in
 // this browser; folded, the sections are not mounted and read nothing.
 
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { fadeInPlace, glideAround } from '@/lib/glide';
+import { browserFlag } from '@/lib/storedSetting';
 
-const OPEN_KEY = 'agents.context.diagnostics.open';
-
-function readOpen(): boolean {
-  try {
-    return window.localStorage.getItem(OPEN_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
+const useDiagnosticsOpen = browserFlag('agents.context.diagnostics.open');
 
 export function Diagnostics({ children }: { children: ReactNode }) {
   const { t } = useLocale();
   const id = useId();
-  const [open, setOpen] = useState(readOpen);
+  const [open, setOpen] = useDiagnosticsOpen();
   const body = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
   const toggle = () => {
     pressed.current = true;
     glideAround(body.current, { closing: [...(body.current?.children ?? [])] });
     setOpen(!open);
-    try {
-      window.localStorage.setItem(OPEN_KEY, open ? '0' : '1');
-    } catch {
-      // A browser that stores nothing keeps the choice while the view is shown.
-    }
   };
   // Only what a press opens fades in: a view that starts open is simply there.
   useLayoutEffect(() => {
