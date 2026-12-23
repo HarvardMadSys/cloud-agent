@@ -67,6 +67,18 @@ describe('Picker', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('says a note about the list under it, also while a search finds nothing', () => {
+    render(
+      <Picker label="Branch" value="dev" options={models} onChange={vi.fn()} note="Not all." />,
+    );
+    expect(screen.queryByText('Not all.')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Branch' }));
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription('Not all.');
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'nothing like it' } });
+    expect(screen.queryAllByRole('option')).toEqual([]);
+    expect(screen.getByText('Not all.')).toBeVisible();
+  });
+
   it('supports arrows, Home, End and typeahead without committing until Enter', () => {
     const onChange = vi.fn();
     render(

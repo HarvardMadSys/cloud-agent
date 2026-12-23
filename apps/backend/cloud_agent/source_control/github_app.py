@@ -53,6 +53,12 @@ _INSTALLATION_TOKEN_CACHE_MAX = 4096
 _STALE_INSTALLATION_STATUSES = frozenset({401, 404, 422})
 # Targeted checks accept a repository name from each job request.
 _USER_REPOSITORY_PERMISSIONS_MAX = 4096
+# A branch list holds at most 1,000 names, as a user's repository list does: eleven requests of an
+# installation's hourly 5,000 at the most.
+_BRANCH_PAGE_SIZE = 100
+_BRANCH_PAGES_MAX = 10
+# How long the pages after the first may take together, since the branch picker waits for them.
+_BRANCH_PAGES_WAIT_S = 5.0
 _COMMIT_SHA = re.compile(r"^[0-9a-fA-F]{7,64}$")
 # The refresh token itself is finished. GitHub sends its own code with HTTP 200; `invalid_grant` is
 # the OAuth standard's, sent with 400. Any other refusal says nothing about the user's grant.
@@ -96,6 +102,19 @@ def _rate_limit_wait(response: httpx.Response) -> float | None:
         return None
     message = payload.get("message") if isinstance(payload, dict) else None
     return 0.0 if isinstance(message, str) and "rate limit" in message.lower() else None
+
+
+def _branch_pages(first: httpx.Response) -> int:
+    """How many pages a branch list has, as the ``Link`` header of its first page says."""
+    if "next" not in first.links:
+        return 1
+    last = httpx.URL(first.links.get("last", {}).get("url", "")).params.get("page", "")
+    # A list that goes on without saying how far is taken to go past the bound.
+    return int(last) if last.isdecimal() else _BRANCH_PAGES_MAX + 1
+
+
+def _branch_names(response: httpx.Response) -> list[str]:
+    return [item["name"] for item in response.json() if item.get("name")]
 
 
 class GitHubAppError(Exception):
@@ -916,23 +935,47 @@ class GitHubAppCredentials:
         ]
 
     async def branches_for_repo(self, repo: str) -> dict[str, Any]:
-        """Return ``{"default": name, "branches": [...]}`` for one repository."""
+        """Return ``{"default": name, "branches": [...], "truncated": bool}`` for one repository.
+
+        The default branch comes first. ``truncated`` says that the repository may have branches
+        that are not listed: it has more pages than are read, or GitHub did not give one of them
+        in time.
+        """
         endpoint = f"{self._config.api_base}{_repository_endpoint(repo)}"
         token = await self.token_for(repo, permissions={"contents": "read"}, repository_scoped=True)
         headers = _headers(token)
         async with self._http() as client:
-            meta = await client.get(endpoint, headers=headers)
-            listing = await client.get(
-                f"{endpoint}/branches",
-                params={"per_page": 100},
-                headers=headers,
+
+            async def listed(page: int) -> httpx.Response:
+                return await client.get(
+                    f"{endpoint}/branches",
+                    params={"per_page": _BRANCH_PAGE_SIZE, "page": page},
+                    headers=headers,
+                )
+
+            async def further(page: int) -> list[str] | None:
+                try:
+                    async with asyncio.timeout(_BRANCH_PAGES_WAIT_S):
+                        response = await listed(page)
+                except (httpx.RequestError, TimeoutError):
+                    return None
+                return _branch_names(response) if response.status_code < 400 else None
+
+            meta, first = await asyncio.gather(client.get(endpoint, headers=headers), listed(1))
+            if meta.status_code >= 400 or first.status_code >= 400:
+                raise GitHubAppError(f"could not read branches for {repo}")
+            pages = _branch_pages(first)
+            rest = await asyncio.gather(
+                *(further(page) for page in range(2, min(pages, _BRANCH_PAGES_MAX) + 1))
             )
-        if meta.status_code >= 400 or listing.status_code >= 400:
-            raise GitHubAppError(f"could not read branches for {repo}")
-        names = [item.get("name") for item in listing.json() if item.get("name")]
+        truncated = pages > _BRANCH_PAGES_MAX or None in rest
+        names = set(_branch_names(first)).union(*(found or [] for found in rest))
         default = meta.json().get("default_branch")
-        ordered = ([default] if default in names else []) + sorted(n for n in names if n != default)
-        return {"default": default, "branches": ordered}
+        # A repository with no commit names a default branch that does not exist yet.
+        if default and truncated:
+            names.add(default)
+        ordered = ([default] if default in names else []) + sorted(names - {default})
+        return {"default": default, "branches": ordered, "truncated": truncated}
 
     async def resolve_ref(self, repo: str, ref: str) -> str:
         """Resolve a branch (or any ref) to the commit sha it points at.

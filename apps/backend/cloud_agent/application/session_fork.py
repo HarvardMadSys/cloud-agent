@@ -15,9 +15,11 @@ from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution import SUCCEEDED, TERMINAL_STATES
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
+from cloud_agent.environments.environments import EnvironmentAccessRevoked
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.session_fork import ForkRefusalCode, ForkRefused
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
+    ENVIRONMENT_PREPARATION_TIMEOUT_S,
     SHARED_PLUGIN_SESSION_FORK_TIMEOUT_S,
     SHARED_SESSION_FORK_TIMEOUT_S,
     SandboxManagerError,
@@ -27,6 +29,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_
 from cloud_agent_shared.environment import environment_payload
 from cloud_agent_shared.runtime_catalog import runtime_forks
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
+from cloud_agent_shared.storable_text import storable_text
 from cloud_agent_shared.subscriptions import is_subscription_source
 
 if TYPE_CHECKING:
@@ -38,6 +41,8 @@ if TYPE_CHECKING:
         SessionForkRepository,
     )
     from cloud_agent.ports.environments import EnvironmentBindingRepository
+    from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
+    from cloud_agent_shared.environment import BoundEnvironment
 
 
 #: The routes' logger name, which the deployment's log pipeline selects on.
@@ -75,11 +80,23 @@ def _recorded_group(operation: dict[str, Any]) -> dict[str, Any]:
 
 
 class ForkHostFailed(Exception):
-    """The retaining host failed the native fork request; ``failure`` is its answer."""
+    """The retaining host failed a request the Fork made; ``failure`` is its answer."""
 
     def __init__(self, failure: SandboxManagerError) -> None:
         super().__init__(failure.message)
         self.failure = failure
+
+
+class _HeldByAnotherRequest(Refused):
+    """Another request works on this Fork, so this one neither goes on nor ends it."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "conflict",
+            "fork_in_progress",
+            "This native Fork is already being materialized; retry shortly.",
+            retry_after_seconds=2,
+        )
 
 
 def _credential_refused(exc: Exception) -> Refused | Unavailable:
@@ -120,6 +137,66 @@ async def _fork_credentials(
     )
 
 
+async def _coordinate(
+    job_store: _ForkMaterializationStorage,
+    operation_id: str,
+    coordinator_token: str,
+    *,
+    host_timeout_s: float,
+) -> None:
+    """Hold the operation for one host request, or refuse while another request holds it."""
+    claimed = await job_store.session_fork.claim_session_fork_materialization(
+        operation_id=operation_id,
+        coordinator_token=coordinator_token,
+        lease_seconds=host_timeout_s + _LEASE_MARGIN_S,
+    )
+    if not claimed:
+        raise _HeldByAnotherRequest
+
+
+async def _required_environment(
+    job_store: _ForkMaterializationStorage, source_job: dict[str, Any]
+) -> BoundEnvironment | None:
+    """The source's environment, or ``None`` when it has nothing to prepare."""
+    if not source_job.get("environment_binding_id"):
+        return None
+    environment = await job_store.environments.get_environment_binding(
+        source_job["user_id"], source_job["environment_binding_id"]
+    )
+    return environment if environment.required else None
+
+
+async def _prepare_environment(
+    job_store: _ForkMaterializationStorage,
+    sandbox_manager: SandboxManagerClient,
+    operation: dict[str, Any],
+    environment: BoundEnvironment,
+    coordinator_token: str,
+) -> None:
+    """Prepare the source's environment on its host, before any residency is minted.
+
+    The operation is held meanwhile, so a repeated request neither prepares beside this one
+    nor fails the Fork under it.
+    """
+    operation_id = str(operation["id"])
+    await _coordinate(
+        job_store,
+        operation_id,
+        coordinator_token,
+        host_timeout_s=ENVIRONMENT_PREPARATION_TIMEOUT_S,
+    )
+    # The preparation may start the container. Without the Fork's fence the host would count the
+    # whole run as unfenced, and its checkpoint would cover no chat of the group.
+    fenced = sandbox_manager.with_start_seq(operation.get("start_seq"))
+    try:
+        await fenced.prepare_environment(str(operation["source_thread_id"]), environment)
+    except SandboxManagerError as exc:
+        await job_store.session_fork.release_session_fork_materialization(
+            operation_id=operation_id, coordinator_token=coordinator_token
+        )
+        raise ForkHostFailed(exc) from exc
+
+
 async def materialize_session_fork(
     operation: dict[str, Any],
     *,
@@ -133,7 +210,9 @@ async def materialize_session_fork(
             changed fence, or a connection that cannot serve it.
         Unavailable: an unreachable host, unreadable connection keys, or a
             receipt that does not match.
-        ForkHostFailed: the retaining host's own failure of the fork request.
+        EnvironmentAccessRevoked: the owner left the team whose environment it uses.
+        ForkHostFailed: the retaining host's own failure to prepare the environment
+            or to fork.
     """
     operation_id = str(operation["id"])
 
@@ -175,33 +254,23 @@ async def materialize_session_fork(
         "mcp_base_url": "",
         "mcp_credential": "",
     }
-    if source_job.get("environment_binding_id"):
-        environment = await job_store.environments.get_environment_binding(
-            source_job["user_id"], source_job["environment_binding_id"]
-        )
-        if environment.required:
-            launch_common["environment"] = environment_payload(environment)
-            await sandbox_manager.prepare_environment(source_thread_id, environment)
     coordinator_token = secrets.token_urlsafe(32)
-    claimed = await job_store.session_fork.claim_session_fork_materialization(
-        operation_id=operation_id,
-        coordinator_token=coordinator_token,
-        lease_seconds=(
-            (
-                SHARED_PLUGIN_SESSION_FORK_TIMEOUT_S
-                if source_job.get("plugins")
-                else SHARED_SESSION_FORK_TIMEOUT_S
-            )
-            + _LEASE_MARGIN_S
+    environment = await _required_environment(job_store, source_job)
+    if environment is not None:
+        launch_common["environment"] = environment_payload(environment)
+        await _prepare_environment(
+            job_store, sandbox_manager, operation, environment, coordinator_token
+        )
+    await _coordinate(
+        job_store,
+        operation_id,
+        coordinator_token,
+        host_timeout_s=(
+            SHARED_PLUGIN_SESSION_FORK_TIMEOUT_S
+            if source_job.get("plugins")
+            else SHARED_SESSION_FORK_TIMEOUT_S
         ),
     )
-    if not claimed:
-        raise Refused(
-            "conflict",
-            "fork_in_progress",
-            "This native Fork is already being materialized; retry shortly.",
-            retry_after_seconds=2,
-        )
     residencies = await job_store.session_fork.establish_session_fork_residencies(
         operation_id=operation_id,
         coordinator_token=coordinator_token,
@@ -379,12 +448,36 @@ async def _prepared_operation(
     if operation is None:
         raise Refused("not_found", "not_found", f"No such agent job: {job_id}")
     if operation["state"] == "failed":
-        raise Refused(
-            "conflict",
-            "native_fork_failed",
-            str(operation.get("last_error") or "Native Fork could not complete."),
+        raise _recorded_failure(
+            str(operation.get("last_error") or "Native Fork could not complete.")
         )
     return operation
+
+
+def _recorded_failure(message: str) -> Refused:
+    """The answer for a Fork that failed for good; the web app then starts a new one."""
+    return Refused("conflict", "native_fork_failed", message)
+
+
+async def _materialize_or_fail(
+    job_store: _ForkMaterializationStorage, operation: dict[str, Any], *, job_id: str
+) -> None:
+    """Materialize the operation; one refused before the host could fork is failed at once.
+
+    A Fork in progress holds back its source chat's next turn and its deletion, so it must not
+    stay in progress when nothing works on it and its host has nothing to recover.
+    """
+    try:
+        await materialize_session_fork(operation, job_id=job_id, job_store=job_store)
+    except _HeldByAnotherRequest:
+        raise
+    except (Refused, Unavailable, ForkHostFailed, EnvironmentAccessRevoked) as failure:
+        reason = storable_text(str(failure))
+        if await job_store.session_fork.fail_unstarted_session_fork(
+            operation_id=str(operation["id"]), error=reason
+        ):
+            raise _recorded_failure(reason) from failure
+        raise
 
 
 async def fork_settled_turn(
@@ -404,8 +497,8 @@ async def fork_settled_turn(
 
     Raises:
         Refused: an ineligible anchor, a store refusal, a failed operation,
-            a refusal while materializing, or a fence that changed before
-            finalization.
+            a failure before the host could fork, or a fence that changed
+            before finalization.
         Unavailable: as `materialize_session_fork`.
         ForkHostFailed: the retaining host's own failure of the fork request.
     """
@@ -422,7 +515,7 @@ async def fork_settled_turn(
     if operation["state"] == "preparing":
         # Later states need no host: a retry must finalize the same child even when the
         # retaining host has since become unreachable.
-        await materialize_session_fork(operation, job_id=job_id, job_store=job_store)
+        await _materialize_or_fail(job_store, operation, job_id=job_id)
 
     forked = await job_store.session_fork.finalize_session_fork(operation_id=operation_id)
     if forked is None:

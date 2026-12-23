@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 import pytest_asyncio
+from pydantic import TypeAdapter
 from tests.support.db import backdate_measurement_arrival, db_config
 from tests.support.migrations import apply_migrations
 
@@ -142,6 +143,17 @@ async def test_the_same_id_with_different_contents_is_a_conflict(store):
     stored = await store.get_operation_measurement("msm_1")
     assert stored is not None
     assert stored["duration_us"] == 1234
+
+
+async def test_a_record_stored_too_deep_for_a_response_is_still_read(store):
+    stages = "bottom"
+    for _ in range(300):
+        stages = [stages]
+    await store.record_operation_measurement(
+        measurement=_measurement(record={"stages": stages}), run=_run()
+    )
+    stored = await store.get_operation_measurement("msm_1")
+    assert TypeAdapter(object).dump_json(stored["record"])
 
 
 async def test_a_measurement_conflict_does_not_create_a_phantom_run(store):

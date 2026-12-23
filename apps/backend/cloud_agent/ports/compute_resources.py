@@ -467,7 +467,9 @@ class ComputeResourceRepository(Protocol):
         """Pin the host key a node registered, for this exact node instance only."""
         ...
 
-    async def claim_operation(self, *, worker_id: str) -> dict[str, Any] | None:
+    async def claim_operation(
+        self, *, worker_id: str, kinds: tuple[str, ...] | None = None
+    ) -> dict[str, Any] | None:
         """Claim one allocation at a time, recovering an expired call before newer intents.
 
         An expired call retains its step/result for query recovery. The lease
@@ -475,6 +477,10 @@ class ComputeResourceRepository(Protocol):
         A waiting extension may coexist with recovery rotation: it only changes
         the old resource's deadline, and no local provider call is still running.
         Other mutations, especially retirement, still wait for confirmation.
+
+        ``kinds`` limits what this worker claims, not what holds an operation
+        back: an allocation's unsettled operation of any kind still does. Such a
+        worker may take an operation before an older queued one of its allocation.
         """
         ...
 
@@ -537,7 +543,11 @@ class ComputeResourceRepository(Protocol):
         generation: int | None = None,
         worker_id: str | None = None,
     ) -> bool:
-        """Open an exact ready binding without clearing other restrictions."""
+        """Open an exact ready binding without clearing other restrictions.
+
+        Also ends every enrollment token issued for the Host so far, spent or not:
+        one left over from its setup could replace a Host that works.
+        """
         ...
 
     async def apply_cloudlab_autoscaling_slot_target(

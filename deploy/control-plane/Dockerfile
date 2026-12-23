@@ -88,5 +88,8 @@ EXPOSE 8000
 # keepalive_timeout, so the edge always closes an idle connection first.
 # Metrics are on port 9464, kept out of EXPOSE so `docker run -P` does not
 # publish them.
+# A service that stops cuts the requests still open after ten seconds. Without a
+# limit it would wait for every event stream, which ends only when its browser
+# tab closes, and be killed before it finished the token refreshes in flight.
 CMD ["uvicorn", "cloud_agent.app:create_control_plane_app", "--factory", "--no-proxy-headers", \
-     "--host", "0.0.0.0", "--port", "8000"]
+     "--timeout-graceful-shutdown", "10", "--host", "0.0.0.0", "--port", "8000"]

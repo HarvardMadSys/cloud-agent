@@ -311,6 +311,16 @@ def test_a_record_over_its_byte_budget_is_refused():
         measurement_ingest.validate_measurement(oversized)
 
 
+def test_a_record_nested_deeper_than_a_response_can_be_is_refused():
+    """An administrator's page of measurements repeats the whole record."""
+    nested: Any = "bottom"
+    for _ in range(300):
+        nested = [nested]
+
+    with pytest.raises(MeasurementRejected, match="nests deeper"):
+        measurement_ingest.validate_measurement(_record(failure_stage=nested))
+
+
 def test_a_record_over_its_collection_caps_is_refused():
     """The collector's own ceilings, not a second copy of the same numbers."""
     too_many_stages = _record(stages=[{"stage": "x"}] * (measurement_ingest.MAX_SPANS + 1))

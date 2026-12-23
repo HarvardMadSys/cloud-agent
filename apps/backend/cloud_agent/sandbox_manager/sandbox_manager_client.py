@@ -5,9 +5,9 @@ from __future__ import annotations
 import copy
 import json
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NamedTuple
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 SHARED_SESSION_FORK_TIMEOUT_S = 180.0
 # A new member can install its selected plugins before opening the native CLI.
 SHARED_PLUGIN_SESSION_FORK_TIMEOUT_S = 960.0
+#: How long a request waits for a host to run an environment's scripts.
+ENVIRONMENT_PREPARATION_TIMEOUT_S = 1050.0
 
 #: The most this process buffers from a reply carrying workspace content. The manager's
 #: own bounds, which a misbehaving host need not keep, stop an honest one at 24 MiB.
@@ -123,6 +125,9 @@ class SandboxManagerError(RuntimeError):
 
     status_code: int
     message: str
+    #: Which manager did not answer and why. A log has it in place of the traceback, and an
+    #: owner never sees it.
+    log_reason: str | None = field(default=None, compare=False, repr=False)
 
     def __str__(self) -> str:
         return self.message
@@ -211,6 +216,14 @@ class SandboxManagerClient:
             message = detail
         return SandboxManagerError(status_code, message)
 
+    def _unanswered(self, message: str, exc: httpx.HTTPError) -> SandboxManagerError:
+        """The owner-safe failure of a request the manager gave no whole answer to."""
+        reason = None
+        if isinstance(exc, httpx.TransportError):
+            address = urlsplit(self._base_url).netloc.rpartition("@")[2]
+            reason = f"{address} {type(exc).__name__}: {exc}"
+        return SandboxManagerError(503, message, log_reason=reason)
+
     async def _exchange(
         self,
         method: str,
@@ -255,7 +268,7 @@ class SandboxManagerClient:
         try:
             status_code, body = await self._exchange(method, path, limit=limit, **request)
         except httpx.HTTPError as exc:
-            raise SandboxManagerError(503, words.unavailable) from exc
+            raise self._unanswered(words.unavailable, exc) from exc
         if status_code >= 400:
             raise self._response_error(status_code, body)
         if body is None:
@@ -316,8 +329,8 @@ class SandboxManagerClient:
         """
         try:
             status_code, body = await self._exchange("GET", "/health", timeout=5)
-        except httpx.HTTPError:
-            body = None
+        except httpx.HTTPError as exc:
+            raise self._unanswered("Sandbox manager is unavailable", exc) from exc
         if body is None or status_code >= 400 or _json_object(body) is None:
             raise SandboxManagerError(503, "Sandbox manager is unavailable")
 
@@ -333,7 +346,7 @@ class SandboxManagerClient:
                 workspace_id,
                 "environment/prepare",
                 json={"environment": environment_payload(environment)},
-                timeout=1050,
+                timeout=ENVIRONMENT_PREPARATION_TIMEOUT_S,
             )
         )
 
@@ -368,7 +381,7 @@ class SandboxManagerClient:
                 "GET", "/health", timeout=3, read_success=False
             )
         except httpx.HTTPError as exc:
-            raise SandboxManagerError(503, f"unreachable: {exc}") from exc
+            raise self._unanswered(f"unreachable: {exc}", exc) from exc
         if status_code >= 400:
             raise self._response_error(status_code, body)
 
@@ -383,10 +396,8 @@ class SandboxManagerClient:
                 timeout=timeout,
                 params={"thread_id": thread_id} if thread_id is not None else None,
             )
-        except httpx.HTTPError:
-            raise SandboxManagerError(
-                503, "The sandbox manager inventory is unavailable."
-            ) from None
+        except httpx.HTTPError as exc:
+            raise self._unanswered("The sandbox manager inventory is unavailable.", exc) from None
         if status_code >= 400:
             raise SandboxManagerError(503, "The sandbox manager refused the inventory request.")
         if raw is None:
@@ -562,7 +573,7 @@ class SandboxManagerClient:
             opened = True
             return client, response
         except httpx.HTTPError as exc:
-            raise SandboxManagerError(503, _WORKSPACE.unavailable) from exc
+            raise self._unanswered(_WORKSPACE.unavailable, exc) from exc
         finally:
             # A cancelled request (``CancelledError`` is a BaseException) must not leak
             # this dedicated client while it is still connecting.

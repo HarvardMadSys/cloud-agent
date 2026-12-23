@@ -21,6 +21,7 @@ export const newTaskZhCN: Record<keyof typeof newTaskEn, string> = {
     '{repo} 当前不可用：你没有它的访问权限，或者还没把它授权给 GitHub App。请选择其他仓库，或者配置仓库权限。',
   'composer.chooseRepository': '先选择项目',
   'composer.branch': '分支',
+  'composer.branchesTruncated': '这个仓库的分支没有全部列在这里。',
   'composer.agent': 'Agent',
   'composer.run': '运行',
   'composer.starting': '启动中…',

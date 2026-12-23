@@ -2,8 +2,8 @@
 
 Erasing an owner never deletes a team others still use
 (:func:`cloud_agent.storage._sql.local_erasure.settle_teams`), so an administrator first
-hands each such team to an active member. Lock order: the account row, the team, then its
-members.
+hands each such team to an active member whose account may use Agent. Lock order: the
+account row, the team, then its members.
 """
 
 from __future__ import annotations
@@ -23,11 +23,13 @@ WHERE t.owner_user_id = $1 AND t.state = 'active'
 ORDER BY t.id
 """
 
-#: Each active member but the owner, with the identifier their account shows.
+#: Each active member but the owner, with the identifier their account shows and whether it
+#: may use Agent, without which it could not act for the team.
 _MEMBERS_SQL = """
 SELECT m.team_id, m.user_id, m.role,
-       coalesce(e.value, n.value, p.value) AS label
+       coalesce(e.value, n.value, p.value) AS label, coalesce(x.has_use, FALSE) AS eligible
 FROM agent_team_members m
+LEFT JOIN agent_local_account_access x ON x.account_id = m.user_id
 LEFT JOIN agent_local_login_identities e ON e.account_id = m.user_id AND e.kind = 'email'
 LEFT JOIN agent_local_login_identities n ON n.account_id = m.user_id AND n.kind = 'login_name'
 LEFT JOIN agent_local_login_identities p ON p.account_id = m.user_id AND p.kind = 'phone'
@@ -98,6 +100,13 @@ class TeamsMixin(AccountTeams):
                 raise AccountTransitionRefused(
                     "Choose an active member of the team.", code="not_a_member"
                 )
+            if not await conn.fetchval(
+                "SELECT has_use FROM agent_local_account_access WHERE account_id = $1", user_id
+            ):
+                raise AccountTransitionRefused(
+                    "This member cannot use Agent right now, so they cannot own the team.",
+                    code="owner_not_admitted",
+                )
             await conn.execute(
                 "UPDATE agent_team_members SET role = 'member', updated_at = NOW() "
                 "WHERE team_id = $1 AND user_id IN ($2, $3)",
@@ -148,10 +157,17 @@ class TeamsMixin(AccountTeams):
 
 
 async def _owned(conn: Any, account_id: str) -> list[dict[str, Any]]:
-    teams = [dict(row) | {"members": []} for row in await conn.fetch(_OWNED_SQL, account_id)]
+    teams = [
+        dict(row) | {"members": [], "ineligible_members": 0}
+        for row in await conn.fetch(_OWNED_SQL, account_id)
+    ]
     by_id = {team["id"]: team for team in teams}
     for row in await conn.fetch(_MEMBERS_SQL, list(by_id), account_id):
-        by_id[row["team_id"]]["members"].append(
-            {"user_id": row["user_id"], "role": row["role"], "label": row["label"]}
-        )
+        team = by_id[row["team_id"]]
+        if row["eligible"]:
+            team["members"].append(
+                {"user_id": row["user_id"], "role": row["role"], "label": row["label"]}
+            )
+        else:
+            team["ineligible_members"] += 1
     return teams

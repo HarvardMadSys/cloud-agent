@@ -107,6 +107,18 @@ settlement gets three attempts, five seconds apart. Only transport failures and
 HTTP 408, 502, 503 and 504 are retried; 409 and 410 are final. The prompt is
 sent exactly once, after its admission acknowledgement.
 
+The requests a turn makes **before its prompt** are retried in the same way:
+reserving the sandbox group and recording that it runs, suspending and resuming
+terminals, reading uploads, opening the residency and recording the agent's
+process. The control plane may carry out each of them twice. A Stop or a lost
+lease ends the wait at once. When a whole lease of failures passes without an
+answer, the runner abandons the activation and releases the turn back to the
+queue with the reason `control_plane_unavailable`. It does the same when the
+turn's events cannot be stored before admission. A release spends none of the
+turn's retries, so the third attempt fails instead of going back again. An
+outage longer than the lease still ends in the reaper, which marks the
+conversation LOST if its activation was reserved.
+
 Repeating a settlement returns the recorded boundary for the same live attempt
 and activation, without moving the workspace epoch or the native turn ordinal. A
 sandbox manager restart loses its in-memory receipt, so an uncertain completion
@@ -121,9 +133,11 @@ container; a failure before its identity was recorded gives no such proof.
 
 An admission request with no acknowledgement is different. The database may have
 committed it although the prompt was never sent, so the membership records the
-job as admitted. `abandon` only releases pre-admission turns
-(`admitted_job_id IS NULL`), so the terminal transition marks that context LOST.
-The runner never replays an unconfirmed admitted prompt.
+job as admitted. `abandon` and the release only apply to pre-admission turns
+(`admitted_job_id IS NULL`). When the retries run out, the runner asks for both.
+If the admission was not committed, the turn goes back to the queue. If it was,
+the control plane refuses, the turn fails and the terminal transition marks that
+context LOST. The runner never replays an unconfirmed admitted prompt.
 
 Recovering after an expired activation or a killed runner would need a further
 protocol: quarantine the member, fence the old runner's preparation commands and

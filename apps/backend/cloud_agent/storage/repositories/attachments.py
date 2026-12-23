@@ -72,13 +72,17 @@ class PostgresAttachmentRepository(AttachmentRepository):
             )
         async with self._pool.acquire() as conn, conn.transaction():
             await self._lock_uploads(conn, user_id)
-            # The staging quota counts what is staged; what the owner keeps altogether is
-            # bounded too, because attached bytes stay until the conversation is deleted.
+            # The staging quota counts what is staged and no waiting message holds: a message can
+            # wait behind a long turn, and its files are bounded as that message's own. What the
+            # owner keeps altogether is bounded too, because attached bytes stay until the
+            # conversation is deleted.
             stored = await conn.fetchrow(
-                "SELECT count(*) FILTER (WHERE job_id IS NULL) AS files, "
-                "COALESCE(sum(octet_length(content)) FILTER (WHERE job_id IS NULL), 0) "
-                "AS bytes, COALESCE(sum(octet_length(content)), 0) AS kept "
-                "FROM agent_job_attachments WHERE user_id = $1",
+                "SELECT count(*) FILTER (WHERE staged) AS files, "
+                "COALESCE(sum(size) FILTER (WHERE staged), 0) AS bytes, "
+                "COALESCE(sum(size), 0) AS kept "
+                "FROM (SELECT octet_length(content) AS size, "
+                "job_id IS NULL AND pending_message_id IS NULL AS staged "
+                "FROM agent_job_attachments WHERE user_id = $1) AS uploads",
                 user_id,
             )
             if int(stored["files"]) >= max_files:

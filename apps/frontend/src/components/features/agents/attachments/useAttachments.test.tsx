@@ -147,6 +147,19 @@ describe('useAttachments reservation ownership', () => {
     expect(result.current.ids).toEqual([3]);
   });
 
+  it('asks for a shorter name without sending a file the sandbox cannot write', () => {
+    const { result } = renderHook(() => useAttachments(t, limits), { wrapper });
+
+    const path = `${'文'.repeat(100)}.pdf`;
+    act(() => result.current.add([file(path)]));
+
+    expect(uploadAttachment).not.toHaveBeenCalled();
+    expect(result.current.entries).toMatchObject([
+      { path, status: 'rejected', error: 'attach.errorNameTooLong' },
+    ]);
+    expect(held(result.current).count).toBe(0);
+  });
+
   it('preserves a visible failure and admits a retry with the released slot', async () => {
     const first = deferredUpload();
     const retry = deferredUpload();

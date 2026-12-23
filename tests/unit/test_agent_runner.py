@@ -26,7 +26,13 @@ from cloud_agent_host.container.sandbox import ContainerBackend, ProcessBackend,
 from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.service import attempt_lease, host_capabilities, host_service, local_settings
-from cloud_agent_host.turn import group_reservation, shared_live_attempt, turn_child, turn_stream
+from cloud_agent_host.turn import (
+    group_reservation,
+    shared_live_attempt,
+    startup_requests,
+    turn_child,
+    turn_stream,
+)
 from cloud_agent_shared import operation_profiling, secret_redaction, shared_protocol
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
@@ -500,8 +506,11 @@ def test_error_upload_failure_does_not_skip_terminal_transition(monkeypatch, fai
 
         control.append_event.side_effect = append
 
+    # The attempt that no longer goes back to the queue for an unanswered request.
+    last = {"attempt_no": startup_requests.LAST_UNANSWERED_ATTEMPT}
+    _virtual_clock(monkeypatch)
     result, control, _supervisor, finish = _run_shared_boundary_case(
-        monkeypatch, 0, None, "claude-code", configure=configure
+        monkeypatch, 0, None, "claude-code", configure=configure, job_changes=last
     )
 
     assert result == 2
@@ -873,30 +882,6 @@ def test_a_stopped_turn_is_never_reported_failed_because_its_finish_was(
         assert call.args[0].event_type != "error"
 
 
-def test_a_control_plane_error_reaches_the_owner_without_its_address(monkeypatch):
-    """httpx names the URL it called; the owner's failure detail must not."""
-
-    def configure(control, _supervisor, _finish):
-        control.suspend_terminals.side_effect = _status_error(503)
-
-    result, control, _supervisor, finish = _run_shared_boundary_case(
-        monkeypatch,
-        0,
-        {"kind": "result", "status": "completed"},
-        "claude-code",
-        configure=configure,
-    )
-
-    assert result == 2
-    finish.assert_called_once()
-    state, detail = finish.call_args.args[:2]
-    assert state == "failed"
-    assert detail == "shared live chat failed unexpectedly: the control plane answered HTTP 503"
-    reported = [call.args[0].payload for call in control.append_event.call_args_list]
-    assert {"text": detail} in reported
-    assert "control.internal" not in str(finish.call_args_list) + str(reported)
-
-
 @pytest.mark.parametrize(
     ("error", "described"),
     [
@@ -909,8 +894,10 @@ def test_a_refused_reservation_reaches_the_owner_without_the_address(monkeypatch
     def configure(control, _supervisor, _finish):
         control.reserve_chat_sandbox.side_effect = error
 
+    last = {"attempt_no": startup_requests.LAST_UNANSWERED_ATTEMPT}
+    _virtual_clock(monkeypatch)
     result, _control, _supervisor, finish = _run_shared_boundary_case(
-        monkeypatch, 0, None, "claude-code", configure=configure
+        monkeypatch, 0, None, "claude-code", configure=configure, job_changes=last
     )
 
     assert result == 2

@@ -1334,9 +1334,11 @@ the sandbox's name.
 
 - **Kinds.** `out_of_memory` (the OOM killer killed a process),
   `container_exited` (a `die` nobody asked for), `memory_high` and `pids_high`
-  (a reading at 90% of the limit), `browser_crashed`, and `mcp_server_failed` (a
+  (a reading at 90% of the limit), `browser_crashed`, `mcp_server_failed` (a
   sandbox MCP program could not start or exited on its own; it names the chat and
-  the server). A stop or deletion the platform made is not an incident.
+  the server), and `archive_too_large` (the workspace was
+  [too large to archive](#sandbox-archives)). A stop or deletion the platform made
+  is not an incident.
 - **Repeats.** Repeats of a kind within a minute become one `.repeated` row with
   a count. A sandbox records at most 60 rows an hour, and one `dropped` row
   counts the rest.
@@ -1638,8 +1640,15 @@ repository its head is in, a fork if it came from one and the owner may push
 there.
 
 A pull request it sees created is recorded for the conversation when GitHub
-answers with that pull request's page in the conversation's repository. The
-control plane renews the owner's token, so a long turn does not outlive it.
+answers with that pull request's page in the conversation's repository. If the
+database cannot take the record, the agent still gets GitHub's answer, and the
+relay writes the record again for about nine minutes. The control plane renews
+the owner's token in its last five minutes, so a long turn does not outlive it.
+If a renewal fails, the relay uses the stored token until it ends, and then
+answers `503` with `Retry-After` until one succeeds. A stored token that the
+deployment's key cannot read, as after `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` was
+replaced, is answered `403` and logged as `agent_github_relay_token_unreadable`:
+its owner disconnects GitHub and connects it again.
 
 The relay keeps 1,000 connections to GitHub, and a request holds one from before
 any of its body is read until its answer has been relayed, so a body the relay
@@ -1649,6 +1658,11 @@ the requests that present no placeholder (git's first try at any repository,
 and requests with a token the sandbox brought itself) may have 500 together,
 since nothing tells their sandboxes apart. A request past either, or past the
 1,000, is answered `429` with `Retry-After: 5` at once.
+
+A `github-relay` restart, as in a control-plane release, refuses new requests
+and gives the open ones ten seconds. A clone, fetch or push still running then
+is cut: git reports it as failed, and the agent has to run it again. A cut push
+may still have reached GitHub.
 
 To turn it on:
 
@@ -2199,6 +2213,30 @@ A stop the Sandbox Manager did not perform cleanly (a host crash or reboot, a
 Sandbox Manager that exited, a `docker stop` behind its back) has no final
 archive. It records a `skipped` final marker (`sandbox_final_archive_skipped`)
 and the chat continues through the ordinary native-resume checks.
+
+**Workspaces too large to archive.** The maximum archive size counts compressed
+bytes. Docker hands the workspace over uncompressed, so a host also limits those
+bytes, to four times the maximum archive size (8 GiB at the default of 2 GiB). A
+workspace over either limit is not archived, and its chat continues:
+
+- A new chat's first prompt runs without an initial archive
+  (`sandbox_initial_archive_skipped`).
+- A clean stop records a `skipped` final marker (`sandbox_final_archive_skipped`
+  with `reason: too_large`). It stores no checkpoint either, so the chat cannot
+  move to another server until a later stop stores one.
+
+The sandbox gets an `archive_too_large` [incident](#sandbox-incidents), and the
+host's log says in `detail` what was over its limit. Raising the maximum archive
+size raises the limit on uncompressed bytes with it.
+
+**Disk space and time for an archive.** A host builds archives on the disk that
+holds its containers. One build takes up to five times the maximum archive size
+there, and the builds of a host together at most 20 GiB. A build that would leave
+less than 1 GiB free fails: a clean stop is tried again until there is space, and
+its chat waits for that, while a first prompt ends with an error. Building may
+take 8 of the 12 minutes an archive operation has. A clean stop that runs out of
+them is tried again too. If its workspace holds more uncompressed bytes than the
+maximum archive size, it counts as too large after three such builds.
 
 **The bucket is set once.** It decides where new archives go, and where
 checkpoints and environment snapshots are read back and deleted: by the exact

@@ -17,6 +17,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, BinaryIO, Literal, Protocol, cast
 
+from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_shared.errors import SandboxError
 
 if TYPE_CHECKING:
@@ -107,7 +108,7 @@ class BoundedDigestWriter:
         projected = self.size + len(chunk)
         for maximum, message in self._limits:
             if projected > maximum:
-                raise SandboxError(message)
+                raise ArchiveExportTooLarge(message)
         written = self._stream.write(chunk)
         self._check()
         if written != len(chunk):

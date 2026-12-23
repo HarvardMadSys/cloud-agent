@@ -175,7 +175,8 @@ def resolve_usage_window(
 
         ValueError: If the window is empty, longer than the allowed span, or
 
-            reaches past the calendar's edges in UTC.
+            reaches past the calendar's edges in UTC, itself or with the days
+            before it that it is compared with.
     """
     until = until or now or datetime.now(UTC)
     try:
@@ -189,6 +190,13 @@ def resolve_usage_window(
         raise ValueError("Use a time window whose start is before its end.")
     if until - since > timedelta(days=MAX_USAGE_WINDOW_DAYS):
         raise ValueError(f"Use a time window of at most {MAX_USAGE_WINDOW_DAYS} days.")
+    first_day, last_day = window_days(since=since, until=until)
+    try:
+        days_before(first_day=first_day, last_day=last_day)
+    except OverflowError:
+        raise ValueError(
+            "Use a later time window: it is compared with the days before it."
+        ) from None
     return since, until
 
 

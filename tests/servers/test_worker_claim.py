@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -320,26 +321,38 @@ async def test_a_repository_refusal_is_decided_before_any_credential(claim, monk
         assert store.retry_delays == [30]
 
 
-@pytest.mark.parametrize("failing_step", ["mcp_bindings", "response"])
+@pytest.mark.parametrize("failing_step", ["mcp_bindings", "response", "json", "too_slow"])
 async def test_an_unexpected_failure_after_the_claim_hands_the_job_back(
     claim, monkeypatch, failing_step
 ):
     """A claim that cannot be assembled must not be left holding the job."""
     store = _ClaimStore()
 
-    async def broken_read(**_kwargs: Any) -> Any:
+    async def broken_read(*_args: Any, **_kwargs: Any) -> Any:
         raise RuntimeError("the store dropped the connection")
+
+    async def slow_read(*_args: Any, **_kwargs: Any) -> Any:
+        await asyncio.sleep(5)
+        return []
+
+    # Stored values the response model will not accept, and that JSON cannot carry.
+    metadata: Any = ["not", "a", "mapping"]
+    if failing_step == "json":
+        metadata = {"half": "\ud800"}  # half of a surrogate pair
 
     if failing_step == "mcp_bindings":
         monkeypatch.setattr(turn_claim, "resolve_for_thread", broken_read)
+    elif failing_step == "too_slow":
+        # Past this the host has dropped the request, so no answer would reach it.
+        monkeypatch.setattr(agent_worker, "CLAIM_HAND_OVER_DEADLINE_S", 0.05)
+        monkeypatch.setattr(turn_claim, "resolve_for_thread", slow_read)
     else:
         original_claim = store.claim_job
 
         async def claim_the_response_refuses(**kwargs: Any) -> dict[str, Any] | None:
             job = await original_claim(**kwargs)
             assert job is not None
-            # A stored value the response model will not accept.
-            return {**job, "metadata": ["not", "a", "mapping"]}
+            return {**job, "metadata": metadata}
 
         monkeypatch.setattr(store, "claim_job", claim_the_response_refuses)
 

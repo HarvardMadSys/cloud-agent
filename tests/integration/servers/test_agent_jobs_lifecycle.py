@@ -22,7 +22,7 @@ from tests.support.model_connections import (
 )
 from tests.support.owners import CONNECTION_ID, CONNECTION_MODELS, on_connection
 
-from cloud_agent.api import routes as agent_jobs_router
+from cloud_agent.api import routes as agent_jobs_router, worker
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import (
     get_agent_app_credentials,
@@ -317,6 +317,31 @@ async def test_environment_maintenance_lock_does_not_delay_attempt_reaper(api, m
     await assert_pool_idle(pool, "worker shutdown must return every pool connection")
 
 
+async def test_a_claim_the_database_holds_up_goes_back_to_the_queue(api, monkeypatch):
+    """The host stops waiting for a claim, so a late one is returned, not left to its lease."""
+    client, _store, pool = api
+    monkeypatch.setattr(worker, "CLAIM_HAND_OVER_DEADLINE_S", 1.0)
+    created = await client.post(
+        "/v1/agent/jobs",
+        json=on_connection({"repo": "owner/name", "task_prompt": "slow", "model": _TEST_MODEL}),
+    )
+    job_id = created.json()["id"]
+    async with asyncio.timeout(10), pool.acquire() as conn, conn.transaction():
+        # The hand-over reads this table once the claim has committed.
+        await conn.execute("LOCK TABLE agent_job_attachments IN ACCESS EXCLUSIVE MODE")
+        late = await client.post("/v1/agent/worker/claim", json=_claim_body("w1"))
+
+    assert late.status_code == 503, late.text
+    assert late.json()["detail"]["error"]["type"] == "claim_failed"
+    states = "SELECT j.state, a.status FROM agent_jobs j JOIN agent_attempts a ON a.job_id = j.id"
+    assert [tuple(row) for row in await pool.fetch(states)] == [("queued", "aborted")]
+
+    await pool.execute("UPDATE agent_jobs SET claim_retry_at = NULL WHERE id = $1", job_id)
+    retry = await client.post("/v1/agent/worker/claim", json=_claim_body("w2"))
+    assert retry.json()["job_id"] == job_id
+    await assert_pool_idle(pool, "a hand-over cut short must return its pool connection")
+
+
 async def test_cancel_running_job_is_delivered_via_heartbeat_and_the_next_event_upload(api):
     """Owner cancel surfaces to the worker on both routes; the worker performs the transition."""
     client, _store, _pool = api
@@ -353,3 +378,24 @@ async def test_cancel_running_job_is_delivered_via_heartbeat_and_the_next_event_
     )
     assert finish.status_code == 200
     assert (await client.get(f"/v1/agent/jobs/{job_id}")).json()["state"] == "cancelled"
+
+
+async def test_a_success_reported_before_settlement_is_refused_and_changes_nothing(api):
+    """The turn stays with its host, which can still finish it another way."""
+    client, _store, _pool = api
+    created = await client.post(
+        "/v1/agent/jobs",
+        json=on_connection({"repo": "owner/name", "task_prompt": "early", "model": _TEST_MODEL}),
+    )
+    job_id = created.json()["id"]
+    claim = await client.post("/v1/agent/worker/claim", json=_claim_body("w1"))
+    auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
+    finish = f"/v1/agent/worker/jobs/{job_id}/finish"
+
+    early = await client.post(finish, json={"state": "succeeded"}, headers=auth)
+
+    assert early.status_code == 409, early.text
+    assert early.json()["detail"]["error"]["type"] == "turn_not_settled"
+    assert (await client.get(f"/v1/agent/jobs/{job_id}")).json()["state"] == "running"
+    failed = await client.post(finish, json={"state": "failed"}, headers=auth)
+    assert failed.status_code == 200, failed.text

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any, override
 
+from cloud_agent.domain.host_pool import CLAIMABLE_STATUSES
+from cloud_agent.domain.reservation_refusals import HostNotOnline, ReservationForkInProgress
 from cloud_agent.domain.sandbox_group import DELETED_GROUP_STATES
 from cloud_agent.ports.change_wakes import OwnerChange
 from cloud_agent.ports.sandbox import SandboxRepository
@@ -44,6 +46,21 @@ from cloud_agent_shared.host_settings import (
     MAX_SANDBOX_DISK_MIB,
     MIN_RESIDENT_SLOTS,
 )
+
+
+async def _require_host_takes_new_chats(conn: Any, host: str) -> None:
+    """Refuse a new group on a host that left the pool, or that never could hold one."""
+    row = await conn.fetchrow(
+        """
+        SELECT status, capabilities @> '["shared-sandbox-v1"]'::jsonb AS shares_sandboxes
+        FROM agent_runner_hosts WHERE host = $1
+        """,
+        host,
+    )
+    if row is not None and row["status"] not in CLAIMABLE_STATUSES:
+        raise HostNotOnline
+    if row is None or not row["shares_sandboxes"]:
+        raise ValueError("host has not advertised shared-sandbox-v1")
 
 
 class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
@@ -578,7 +595,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         result["group_members"] = load_json(result.get("group_members")) or []
         return result
 
-    async def _reserve_shared_thread_sandbox(  # noqa: PLR0912 complexity baseline, #771
+    async def _reserve_shared_thread_sandbox(
         self,
         conn: Any,
         *,
@@ -631,16 +648,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
             thread_id,
         )
         if membership is None:
-            capability = await conn.fetchval(
-                """
-                SELECT 1 FROM agent_runner_hosts
-                WHERE host = $1 AND status = 'online'
-                  AND capabilities @> '["shared-sandbox-v1"]'::jsonb
-                """,
-                host,
-            )
-            if capability is None:
-                raise ValueError("host has not advertised shared-sandbox-v1")
+            await _require_host_takes_new_chats(conn, host)
             await conn.execute(
                 INSERT_SANDBOX_GROUP_SQL,
                 sandbox_id,
@@ -712,7 +720,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         if membership["fork_operation_id"] is not None:
             # A Fork may win between the claim and this. Never append a turn to the source
             # session while its settled prefix is being materialized.
-            return None
+            raise ReservationForkInProgress
         active_attempt = membership["active_attempt_id"]
         if active_attempt is not None and active_attempt != attempt_id:
             return None

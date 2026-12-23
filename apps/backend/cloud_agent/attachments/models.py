@@ -10,7 +10,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from cloud_agent.settings import integer_setting
 from cloud_agent_shared.git.source_archive import (
     DEFAULT_MAX_UPLOAD_ARCHIVE_BYTES,
+    MAX_UPLOAD_NAME_BYTES,
     upload_archive_size,
+    upload_name_too_long,
 )
 
 if TYPE_CHECKING:
@@ -121,6 +123,12 @@ def safe_attachment_path(path: str) -> str:
             or _CONTROL_CHARACTER.search(part)
         ):
             raise AttachmentError(f"Unusable upload path: {path!r}")
+    if upload_name_too_long(cleaned):
+        raise AttachmentError(
+            f"A file or folder name can be at most {MAX_UPLOAD_NAME_BYTES} bytes long, which is "
+            f"{MAX_UPLOAD_NAME_BYTES} English letters or {MAX_UPLOAD_NAME_BYTES // 3} Chinese "
+            "characters. Shorten the name and attach the file again."
+        )
     return cleaned
 
 

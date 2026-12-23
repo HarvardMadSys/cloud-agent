@@ -46,12 +46,11 @@ def store() -> Storage:
     repository = AsyncMock(spec=SourceControlRepository)
 
     @asynccontextmanager
-    async def serialize_gitlab_account(*, user_id: str):
+    async def try_serialize_gitlab_account(*, user_id: str):
         assert user_id == _OWNER
         yield repository
 
-    repository.serialize_gitlab_account.side_effect = serialize_gitlab_account
-    repository.try_serialize_gitlab_account.side_effect = serialize_gitlab_account
+    repository.try_serialize_gitlab_account.side_effect = try_serialize_gitlab_account
     repository.list_repo_grants.return_value = []
     repository.get_github_account.return_value = None
     repository.get_gitlab_connection.return_value = None

@@ -44,6 +44,22 @@ _CLOSED_RESIDENT_STATE = """WHEN m.native_session_id IS NULL
                           OR m.native_session_id !~ '[^[:space:]]' THEN 'stopped'
                         ELSE 'restarting'"""
 
+
+def _keeps_container(member: str) -> str:
+    """SQL: whether group ``g`` keeps its container when ``member``'s turn ends unadmitted.
+
+    Another member with a context keeps it. So does this member, whose context such
+    a turn leaves as it was, once the container was reported running: the host keeps
+    it up too, and the chat's next message can be claimed at once. A group still
+    ``starting`` may hold a stopped container, so it goes to ``stopping``, and the
+    host's next beat records whether the container runs.
+    """
+    return f"""(
+        {group_has_live_peer("g", excluding=member)}
+        OR (g.state = {GroupState.RUNNING.sql} AND {group_has_live_peer("g")})
+    )"""
+
+
 # -- repositories/sandbox/ ----------------------------------------------------
 
 SET_ADMIN_ARCHIVED_GROUP_SQL = (
@@ -342,13 +358,14 @@ SETTLE_THREAD_SANDBOX_GROUP_SQL = f"""
                     """
 
 #: Whether recorded checkpoint ``c`` ended the last run of group ``g``: the
-#: group is stopped, in the container it was taken from, and no request that may
-#: start that container has been fenced since. A checkpoint without a
+#: group is stopped, in the container it was taken from, no request that may
+#: start that container has been fenced since, and no beat has reported it
+#: started again (``SUPERSEDE_CHECKPOINTS_SQL``). A checkpoint without a
 #: ``start_seq`` never matches.
 CHECKPOINT_ENDED_RUN_SQL = f"""(
     g.id = c.sandbox_id AND g.host = c.host AND g.generation = c.generation
     AND g.container_id = c.container_id AND g.start_seq = c.start_seq
-    AND g.state = {GroupState.STOPPED.sql}
+    AND g.state = {GroupState.STOPPED.sql} AND c.state <> 'superseded'
 )"""
 
 #: Makes checkpoint ``$2`` the restore point of group ``$1``. Only a checkpoint
@@ -396,7 +413,7 @@ ABANDON_THREAD_SANDBOX_GROUP_SQL = f"""
                         WHEN $3 AND g.container_id IS NULL THEN {GroupState.LOST.sql}
                         WHEN g.container_id IS NULL THEN {GroupState.PROVISIONING.sql}
                         WHEN g.active_operation_count > 0 OR {member_turn_running("g")} THEN {GroupState.RUNNING.sql}
-                        WHEN {group_has_live_peer("g", excluding="$5")} THEN {GroupState.RUNNING.sql}
+                        WHEN {_keeps_container("$5")} THEN {GroupState.RUNNING.sql}
                         ELSE {GroupState.STOPPING.sql}
                     END,
                     last_activity_at = NOW(),
@@ -404,7 +421,7 @@ ABANDON_THREAD_SANDBOX_GROUP_SQL = f"""
                     idle_deadline = CASE
                         WHEN g.container_id IS NOT NULL
                          AND {group_is_quiet("g")}
-                         AND {group_has_live_peer("g", excluding="$5")}
+                         AND {_keeps_container("$5")}
                         THEN clock_timestamp() + make_interval(secs => $2)
                         ELSE NULL
                     END,
@@ -600,6 +617,15 @@ REAP_STALLED_SESSION_FORKS_SOURCE_SQL = f"""
                     WHERE thread_id = $1 AND fork_operation_id = $2
                     """
 
+#: As above for a Fork that never reached the source's process, whose state stays as it is.
+FAIL_UNSTARTED_SESSION_FORK_SOURCE_SQL = """
+                    UPDATE agent_thread_sandbox_memberships
+                    SET native_state = CASE
+                            WHEN context_status = 'lost' THEN 'lost' ELSE 'ready' END,
+                        fork_operation_id = NULL, last_error = $3, updated_at = NOW()
+                    WHERE thread_id = $1 AND fork_operation_id = $2
+                    """
+
 REAP_STALLED_SESSION_FORKS_GROUP_SQL = f"""
                     UPDATE agent_sandboxes g
                     SET active_operation_count = GREATEST(active_operation_count - 1, 0),
@@ -698,14 +724,12 @@ TRANSITION_GROUP_SQL = f"""
                                     WHEN $3 AND g.container_id IS NULL THEN {GroupState.LOST.sql}
                                     WHEN $2 THEN {GroupState.RUNNING.sql}
                                     WHEN g.active_operation_count > 0 OR {member_turn_running("g")} THEN {GroupState.RUNNING.sql}
-                                    WHEN {group_has_live_peer("g", excluding="$4")} THEN {GroupState.RUNNING.sql}
+                                    WHEN {_keeps_container("$4")} THEN {GroupState.RUNNING.sql}
                                     ELSE {GroupState.STOPPING.sql}
                                 END,
                                 last_activity_at = NOW(),
                                 idle_deadline = CASE
-                                    WHEN (
-                                        $2 OR {group_has_live_peer("g", excluding="$4")}
-                                     )
+                                    WHEN ($2 OR {_keeps_container("$4")})
                                      AND {group_is_quiet("g")}
                                     THEN COALESCE(
                                         g.idle_deadline,

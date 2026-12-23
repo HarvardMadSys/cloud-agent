@@ -10,6 +10,7 @@ import httpx
 from cloud_agent_host.claimed_job import ClaimUnreachable
 from cloud_agent_host.control_plane_client import _log_control_failure
 from cloud_agent_host.logging_utils import get_logger
+from cloud_agent_shared.shared_protocol import CLAIM_REQUEST_TIMEOUT_S
 
 logger = get_logger(__name__)
 
@@ -117,11 +118,12 @@ def claim_payload(
             f"{base_url.rstrip('/')}/v1/agent/worker/claim",
             json=payload,
             headers={"Authorization": f"Bearer {host_credential}"},
-            timeout=30.0,
+            timeout=CLAIM_REQUEST_TIMEOUT_S,
         )
     except httpx.TransportError as exc:
-        # Tagged here, the one place where an unreachable gateway also means that
-        # no job was claimed.
+        # Tagged here, where it means that this host has no turn to run. A job may have
+        # been claimed all the same: the control plane returns one it could not hand over
+        # in time, and one whose answer was lost waits out its lease.
         raise ClaimUnreachable(str(exc)) from exc
     response.raise_for_status()
     body = response.json()

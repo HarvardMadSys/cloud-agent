@@ -6,6 +6,7 @@ fence the store checks. A 409 tells the worker to stop: its lease is gone.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import contextlib
 import os
@@ -47,6 +48,7 @@ from cloud_agent.attachments.models import AttachmentLeaseLost, AttachmentView
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution import QUEUED, RUNNING, TERMINAL_STATES
 from cloud_agent.domain.goals import GoalReportEnvelope
+from cloud_agent.domain.reservation_refusals import ReservationDeferred
 from cloud_agent.goals.controller import continue_after_finish
 from cloud_agent.goals.report import parse_goal_report, source_digest, unavailable
 from cloud_agent.logging_utils import get_logger
@@ -100,6 +102,7 @@ from cloud_agent.tokens import (
     parse_worker_token,
 )
 from cloud_agent.workers.work_signal import WorkSignal  # noqa: TC001 — FastAPI resolves it.
+from cloud_agent_shared.shared_protocol import CLAIM_REQUEST_TIMEOUT_S
 from cloud_agent_shared.subscriptions import is_subscription_source
 
 if TYPE_CHECKING:
@@ -123,6 +126,10 @@ if TYPE_CHECKING:
 
 
 MAX_TURN_RESOURCES_BODY_BYTES = 16 * 1024
+
+#: How long after its request a claim may still be handed over. The rest of the host's wait is
+#: for returning the claim to the queue and telling the host so.
+CLAIM_HAND_OVER_DEADLINE_S = CLAIM_REQUEST_TIMEOUT_S - 10
 
 
 class _BoundedTurnResourcesRoute(HostBodyLimitRoute):
@@ -278,11 +285,12 @@ async def worker_claim(
     app_credentials: Any | None = Depends(get_agent_app_credentials),
     owners: Any = Depends(get_owner_directory),
     signal: WorkSignal | None = Depends(get_work_signal),
-) -> WorkerClaimResponse | None:
+) -> Response | None:
     """Claim the next queued job and mint its attempt's tokens; ``null`` when there is none.
 
     Enrolled hosts only: the answer carries the job's repository, prompt and tokens.
     """
+    deadline = asyncio.get_running_loop().time() + CLAIM_HAND_OVER_DEADLINE_S
     job_store = require_store(store)
     from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
     from cloud_agent.settings import integer_setting, setting_env
@@ -310,14 +318,18 @@ async def worker_claim(
     if claim is None:
         return None
     try:
-        return await hand_over_claim(
-            job_store,
-            claim,
-            app_credentials=app_credentials,
-            owners=owners,
-            attestation=body.attestation,
-            host=claiming_host["host"],
-        )
+        async with asyncio.timeout_at(deadline):
+            answer = await hand_over_claim(
+                job_store,
+                claim,
+                app_credentials=app_credentials,
+                owners=owners,
+                attestation=body.attestation,
+                host=claiming_host["host"],
+            )
+        # Serialized here, not by FastAPI once this has returned: a stored value that JSON
+        # cannot carry must return the claim too.
+        return Response(answer.model_dump_json(by_alias=True), media_type="application/json")
     except (Refused, Unavailable) as exc:
         # The claim is already released or ended.
         raise as_http_exception(exc) from exc
@@ -595,6 +607,23 @@ async def worker_reserve_thread_sandbox(
             stop_timeout_seconds=body.stop_timeout_seconds,
             fork_helper_version=body.fork_helper_version,
         )
+    except ReservationDeferred as exc:
+        # The host takes any 409 for a lost lease and stops without a word, so the turn would
+        # otherwise wait out a lease nothing uses and be charged an attempt.
+        if not await job_store.attempt_commands.release_claim(
+            job_id=job_id, **claims, reason=exc.type
+        ):
+            raise _lease_lost() from exc
+        logger.info(
+            "agent_turn_released",
+            extra={
+                "event": "agent_turn_released",
+                "job_id": job_id,
+                "attempt_id": claims["attempt_id"],
+                "reason": exc.type,
+            },
+        )
+        raise as_http_exception(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if row is None:

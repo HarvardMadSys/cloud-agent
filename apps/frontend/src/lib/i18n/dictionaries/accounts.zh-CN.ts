@@ -86,6 +86,9 @@ export const accountsZhCN: Record<keyof typeof accountsEn, string> = {
   'waitlist.refresh': '刷新状态',
   'waitlist.openAgent': '进入 {app_name}',
   'waitlist.loadFailed': '无法加载申请，请尝试刷新状态。',
+  'integrations.refused.busy': '之前的连接更改仍在进行中。这次没有做任何更改，请一分钟后重试。',
+  'integrations.refused.connectBusy':
+    '之前的连接更改仍在进行中。这次没有做任何更改，请一分钟后重新开始连接。',
   'integrations.refused.expired': '代码托管授权已过期或无效。',
   'integrations.refused.failed': '无法完成代码托管授权，请重试。',
 };
