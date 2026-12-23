@@ -34,8 +34,6 @@ export const connectionStatusZhCN: Record<keyof typeof connectionStatusEn, strin
   'connections.kept.settings': '打开“设置 → 模型”',
   'connections.kept.new': '新',
   'connections.kept.title': '「{name}」还可以添加这些模型',
-  'connections.kept.hint':
-    '这些模型是服务商专门给本服务保留的。添加前会先用这个连接的密钥验证一下，计入每小时检查次数；这几次请求服务商可能会计费。',
   'connections.kept.full': '这个连接的模型已经加满了，先删掉一个才能再添加。',
   'connections.kept.add': '添加 {model}',
   'connections.kept.adding': '正在添加 {model}…',

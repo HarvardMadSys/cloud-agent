@@ -2,6 +2,8 @@
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
+import type { RoomUnder } from '@/components/ui/anchoredPopover';
+import { ComposerRoom } from './composerFrame';
 
 /** The room the suggestions take under the box: a row of chips and two lines of advice. */
 export const SUGGESTIONS_ROOM = 'mt-5 min-h-[78px]';
@@ -75,7 +77,14 @@ export function roomHoldingBox(
  * It is placed by what it holds as it opens, and again when the pane's height changes. The room is
  * the column's padding, so that the column itself stays put as the room changes.
  */
-export function NewTaskFrame({ children }: { children: ReactNode }) {
+export function NewTaskFrame({
+  room,
+  children,
+}: {
+  /** Makes room under the box for its popovers (`useRoomUnderBox`). */
+  room?: RoomUnder;
+  children: ReactNode;
+}) {
   const frame = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLElement>(null);
   const [over, setOver] = useState<number | null>(null);
@@ -117,7 +126,7 @@ export function NewTaskFrame({ children }: { children: ReactNode }) {
         style={over === null ? undefined : { paddingTop: over }}
         className={`ui-new-task-column ${over === null ? 'ui-new-task-unplaced' : ''}`}
       >
-        {children}
+        <ComposerRoom.Provider value={room}>{children}</ComposerRoom.Provider>
       </section>
     </div>
   );
@@ -141,7 +150,7 @@ export function NewTaskHeading({
       className={`${still ? '' : 'ui-welcome-enter'} mx-auto flex w-fit flex-col items-center text-center`}
     >
       {avatar}
-      <h1 className="mt-5 text-balance text-[1.75rem] font-semibold leading-8 tracking-[-0.026em] text-foreground sm:text-[2.125rem] sm:leading-[39px]">
+      <h1 className="mt-3 text-balance text-[1.75rem] font-semibold leading-8 tracking-[-0.026em] text-foreground sm:text-[2.125rem] sm:leading-[39px] [@media(min-height:800px)]:mt-5">
         {t('composer.heading')}
       </h1>
       <p className="mt-2.5 max-w-md text-balance text-[15px] leading-[22px] text-secondary">

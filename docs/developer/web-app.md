@@ -401,21 +401,33 @@ as in a conversation.
 Every control in the row opens its popover the same way
 (`useComposerPlacement`): under the composer, 8px from it, lined up with the
 control's left edge, and moved left where it would pass the composer's right
-edge or the window's. It opens there when 160px are free under the composer,
-or when the popover is shorter than the room there is; a popover taller than
-the room scrolls inside. With less room under the composer it opens above it
-when there is more room there, and in a window too short on both sides it
-opens against its control, over part of the composer. An open popover keeps
-its side while its content changes height, and stays against its control once
-it is there. When the composer itself moves or changes size while a popover is
-open, as when a notice arrives beside it, the popover follows it and is placed
-again by the same rule, so it returns under the composer when the room is
-there. The draft stays in view and nothing under the popover moves. On a
-phone, where the agents are a row over the models, the run settings panel asks
-for more room than 160px: 180px for its models and 48px each for the agents'
-row and the reasoning row. In a
-phone's short window neither side of the composer has that, so there the panel
-opens against its chip, over the composer. The **+** menu is 280px wide; its **MCP servers**
+edge or the window's. A popover taller than the room scrolls inside. It needs
+160px, or its own height when that is less. On a phone, where the agents are a
+row over the models, the run settings panel needs 302px: 180px for its models
+and 122px for its other rows.
+
+On New task a popover is always under the box. Where the room there is less
+than it needs, as in a phone's window, the box and the popover rise together
+until the popover fits or the box is at the top of the page. In a window too
+short for that, as with a phone's keyboard up, the box goes on until the
+popover has what it needs, with the row of controls still in view. The box
+goes back once the popover has closed, and not while the pointer is still
+down, so what is pressed does not move before its click. The command list may
+be open with another popover: the box then rises for the one that needs more.
+When the window changes size, the rise is worked out anew. The page's column
+is offset for this and not scrolled, so no scrollbar appears and the page
+keeps its place. With reduced motion the box moves at once
+([`roomUnderBox.ts`](../../apps/frontend/src/components/features/agents/composer/roomUnderBox.ts)).
+
+On a task page the composer is at the bottom of the window and stays there. A
+popover opens above it when there is less room under it than the popover needs
+and more above, and in a window too short on both sides against its control,
+over part of the composer. An open popover keeps its side while its content
+changes height, and stays against its control once it is there.
+
+When the composer itself moves or changes size while a popover is open, as
+when a notice arrives beside it, the popover follows it and is placed again by
+the same rule. The **+** menu is 280px wide; its **MCP servers**
 list has a search field from six servers on, and with none, **Add MCP server**
 is its main action. **Prompt options** is 384px wide, the project list 560px,
 and the run settings panel 520px. The list of commands that `/` opens follows
@@ -425,8 +437,8 @@ tooltips show below the buttons, clear of the box's text
 ([`composerFrame.ts`](../../apps/frontend/src/components/features/agents/composer/composerFrame.ts),
 [`anchoredPopover.ts`](../../apps/frontend/src/components/ui/anchoredPopover.ts)).
 [`composer-popovers.spec.ts`](../../apps/frontend/e2e/composer-popovers.spec.ts)
-checks where each popover opens at 1440 x 900, 1084 x 685 and phone widths, on
-New task and on a task page.
+checks where each popover opens at 1440 x 900, 1084 x 685, phone widths and
+short windows, on New task and on a task page.
 
 The box is four lines high at rest, grows with the task to eight lines
 and then scrolls, and has no resize grip; its height eases over 160ms, and

@@ -10,6 +10,18 @@ export function scrollerOf(element: Element): HTMLElement | null {
   return null;
 }
 
+/** How much of what `element` holds is scrolled out of view, in it or in a list inside it. */
+export function hiddenHeight(element: HTMLElement): number {
+  let hidden = element.scrollHeight - element.clientHeight;
+  for (const part of Array.from(element.querySelectorAll('*'))) {
+    const more = part.scrollHeight - part.clientHeight;
+    if (more <= hidden) continue;
+    const { overflowY } = getComputedStyle(part);
+    if (overflowY === 'auto' || overflowY === 'scroll') hidden = more;
+  }
+  return Math.max(0, hidden);
+}
+
 export interface PlaceIn {
   top: number;
   left: number;

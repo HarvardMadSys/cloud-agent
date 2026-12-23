@@ -99,7 +99,6 @@ describe('new models in Settings → Models', () => {
     expect(rows(group)).toEqual(['kept-b New', 'kept-c']);
     expect(within(group).getByRole('button', { name: 'Add kept-b' })).toBeEnabled();
     expect(within(group).getByRole('button', { name: 'Add kept-c' })).toBeEnabled();
-    expect(group).toHaveTextContent('your provider may bill those few requests');
     await waitFor(() =>
       expect(
         screen.getByRole('button', { name: 'Agent, model and reasoning' }),

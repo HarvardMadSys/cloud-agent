@@ -858,9 +858,10 @@
 
   /*
    * The left edge is rounded down to a whole pixel: `auto` margins put the column's hairlines half
-   * a pixel off the grid in a pane an odd number of pixels wider.
+   * a pixel off the grid in a pane an odd number of pixels wider. `useRoomUnderBox` offsets it.
    */
   .ui-new-task-column {
+    position: relative;
     width: min(100%, 45rem);
     margin-inline: auto;
   }
@@ -917,6 +918,37 @@
   @media (min-width: 640px) and (min-height: 800px) {
     .ui-new-task-unplaced {
       --ui-new-task-over: 48px;
+    }
+  }
+
+  /*
+   * The avatar over New task's heading. It is smaller in a short window, where the task box has to
+   * start near the top.
+   */
+  .ui-new-task-avatar {
+    width: 64px;
+    height: 64px;
+    border-radius: 28%;
+  }
+
+  @media (max-width: 639px) and (min-height: 600px) {
+    .ui-new-task-avatar {
+      width: 88px;
+      height: 88px;
+    }
+  }
+
+  @media (min-width: 640px) and (min-height: 740px) {
+    .ui-new-task-avatar {
+      width: 80px;
+      height: 80px;
+    }
+  }
+
+  @media (min-width: 640px) and (min-height: 800px) {
+    .ui-new-task-avatar {
+      width: 96px;
+      height: 96px;
     }
   }
 

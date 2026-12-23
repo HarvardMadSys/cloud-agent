@@ -41,8 +41,6 @@ export const connectionStatusEn = {
   'connections.kept.settings': 'Open Settings → Models',
   'connections.kept.new': 'New',
   'connections.kept.title': 'Also available on {name}',
-  'connections.kept.hint':
-    'Your provider keeps these models for this service. Adding one first checks it with this connection’s key, which uses one of your hourly checks; your provider may bill those few requests.',
   'connections.kept.full':
     'This connection lists as many models as it can. Remove one to add another.',
   'connections.kept.add': 'Add {model}',

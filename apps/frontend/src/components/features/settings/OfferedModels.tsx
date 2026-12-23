@@ -94,6 +94,18 @@ function OfferedRow({ model, isNew, adding, disabled, focus, compact, onAdd }: R
   );
 }
 
+/** Why no model can be added to a connection that has all it can list. */
+function FullNote({ compact }: { compact: boolean }) {
+  const t = useT();
+  return (
+    <p
+      className={`leading-5 text-secondary ${compact ? 'text-xs' : 'mt-0.5 max-w-xl text-pretty text-[13px]'}`}
+    >
+      {t('connections.kept.full')}
+    </p>
+  );
+}
+
 /**
  * The models one connection could add from what its provider keeps for this service. Adding
  * verifies that model with the connection's saved key, which uses one hourly check. `add` answers
@@ -160,7 +172,7 @@ export function OfferedModels({
 
   const title =
     heading === undefined ? t('connections.kept.title', { name: offer.connection_name }) : heading;
-  const hint = t(full ? 'connections.kept.full' : 'connections.kept.hint');
+  const note = full ? <FullNote compact={compact} /> : null;
   const rows = models.map((model) => (
     <OfferedRow
       key={model}
@@ -192,11 +204,11 @@ export function OfferedModels({
       {compact ? (
         <>
           <ul className="divide-y divide-border">{rows}</ul>
-          <p className="text-xs leading-5 text-secondary">{hint}</p>
+          {note}
         </>
       ) : (
         <>
-          <p className="mt-0.5 max-w-xl text-pretty text-[13px] leading-5 text-secondary">{hint}</p>
+          {note}
           <SettingsGroup as="ul" rows={models}>
             {rows}
           </SettingsGroup>
