@@ -77,6 +77,9 @@ _MAX_ENTRY_CONFIGURATION_BYTES = 1024 * 1024
 # _BATCH_BYTES.
 _BATCH = 4096
 _BATCH_BYTES = 8 * 1024 * 1024
+# The different words a search looks for: a typed search or a pasted server name has one to five, and
+# each reads every entry that still matches.
+_MAX_SEARCH_WORDS = 8
 
 
 # One validated entry as a scan keeps it: its compact JSON, its search text, and the key that orders
@@ -938,13 +941,16 @@ class McpCatalog:
     def search(
         self, query: str = "", offset: int = 0, limit: int = 24, *, recommended: bool = False
     ) -> dict[str, Any]:
-        """Search only local metadata; requests never depend on Registry availability."""
+        """Search only local metadata; requests never depend on Registry availability.
+
+        An entry matches when it holds the first eight different words of ``query``.
+        """
         snapshot = self.snapshot
         matches: Sequence[int] = ()
         entries: list[dict[str, Any]] = []
         if snapshot is not None:
             matches = snapshot.recommended if recommended else range(snapshot.size)
-            for term in query.casefold().split():
+            for term in list(dict.fromkeys(query.casefold().split()))[:_MAX_SEARCH_WORDS]:
                 matches = snapshot.matching(term, matches)
             entries = [snapshot.entry(position) for position in matches[offset : offset + limit]]
         synced_at = snapshot.synced_at if snapshot else None

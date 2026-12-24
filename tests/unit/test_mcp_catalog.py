@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import gc
 import json
+import threading
+import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -17,7 +19,13 @@ from fastapi.testclient import TestClient
 
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.mcp_connections import router
-from cloud_agent.mcp.catalog import _RECOMMENDED_RANK, McpCatalog, catalog_entry, fetch_catalog
+from cloud_agent.mcp.catalog import (
+    _RECOMMENDED_RANK,
+    CatalogSnapshot,
+    McpCatalog,
+    catalog_entry,
+    fetch_catalog,
+)
 from cloud_agent.mcp.config_import import parse_import
 from cloud_agent.ports.mcp_catalog import McpCatalogSave, McpCatalogSync, StoredMcpCatalog
 from cloud_agent.settings import number_setting
@@ -218,6 +226,24 @@ def test_recommended_view_uses_exact_publishers():
     assert catalog.search(offset=2, recommended=True)["entries"][0]["name"] == "app.linear/linear"
     assert catalog.search()["total"] == 5
     assert catalog.search("com.example/github")["total"] == 1
+
+
+def test_a_search_uses_each_word_once_and_its_first_eight_words(monkeypatch):
+    catalog = holding([catalog_entry(record())])  # "com.example/docs Docs Team knowledge"
+    looked_for = []
+    matching = CatalogSnapshot.matching
+
+    def counted(snapshot, term, positions):
+        looked_for.append(term)
+        return matching(snapshot, term, positions)
+
+    monkeypatch.setattr(CatalogSnapshot, "matching", counted)
+    assert catalog.search("team docs Docs TEAM docs")["total"] == 1
+    assert looked_for == ["team", "docs"]
+
+    looked_for.clear()
+    assert catalog.search("d o c s t e a m missing")["total"] == 1
+    assert looked_for == list("docsteam")
 
 
 def test_remote_choices_and_secret_headers_round_trip_through_importer():
@@ -1086,6 +1112,30 @@ def test_catalog_route_requires_owner_and_validates_pagination():
     assert client.get("/v1/agent/mcp/catalog?recommended=false").json()["total"] == 1
     app.dependency_overrides.clear()
     assert client.get("/v1/agent/mcp/catalog").status_code == 401
+
+
+async def test_catalog_route_searches_in_a_thread_one_search_at_a_time():
+    running, most, threads = 0, 0, set()
+
+    def search(*_args, **_kwargs):
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        threads.add(threading.get_ident())
+        time.sleep(0.02)
+        running -= 1
+        return {"entries": [], "total": 0, "next_offset": None, "synced_at": None, "stale": True}
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[require_agent_owner] = lambda: "owner"
+    app.state.mcp_catalog = SimpleNamespace(search=search)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        answers = await asyncio.gather(*(client.get("/v1/agent/mcp/catalog") for _ in range(4)))
+    assert [answer.status_code for answer in answers] == [200] * 4
+    assert threading.get_ident() not in threads, "a search kept the event loop from other requests"
+    assert most == 1
 
 
 def searched_before(entries, synced_at, query="", offset=0, limit=24, *, recommended=False):

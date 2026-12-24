@@ -8,6 +8,7 @@ conflict when it has moved.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
 from typing import Any, Literal
@@ -63,6 +64,9 @@ from cloud_agent_shared.storable_fields import DbBigint
 logger = get_logger(__name__)
 
 router = APIRouter(prefix="/v1/agent/mcp", tags=["agent-mcp"])
+
+#: A directory search keeps a CPU busy, so one runs at a time.
+_CATALOG_SEARCH = asyncio.Semaphore(1)
 
 
 def _templates() -> list[dict[str, Any]]:
@@ -427,7 +431,11 @@ async def _view(store: _McpConnectionsStorage, row: Mapping[str, Any]) -> Connec
 @router.get("/catalog", response_model=CatalogResponse)
 async def list_catalog(
     request: Request,
-    search: str = Query(default="", max_length=200),
+    search: str = Query(
+        default="",
+        max_length=200,
+        description="Words a server must match; only the first eight different ones are used.",
+    ),
     offset: int = Query(default=0, ge=0, le=100000),
     limit: int = Query(default=24, ge=1, le=100),
     recommended: bool = Query(default=False),
@@ -437,7 +445,11 @@ async def list_catalog(
     catalog = getattr(request.app.state, "mcp_catalog", None)
     if catalog is None:
         return {"entries": [], "total": 0, "next_offset": None, "synced_at": None, "stale": True}
-    return catalog.search(search, offset, limit, recommended=recommended)
+    # In a thread: a search reads every entry, and this loop also answers the hosts' heartbeats.
+    async with _CATALOG_SEARCH:
+        return await asyncio.to_thread(
+            catalog.search, search, offset, limit, recommended=recommended
+        )
 
 
 async def _owned_connection(
