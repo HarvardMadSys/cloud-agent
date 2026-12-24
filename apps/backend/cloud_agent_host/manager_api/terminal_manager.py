@@ -7,6 +7,7 @@ import re
 import secrets
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
@@ -35,6 +36,11 @@ MAX_TERMINAL_SESSIONS_PER_WORKSPACE = _DEFAULT_SETTINGS["terminal_max_sessions_p
 
 #: How long input still being written may hold up a pause, whatever the number of terminals.
 _INPUT_PAUSE_S = 3.0
+#: How long an ending sandbox manager waits for all its terminals, before it stops the sandboxes.
+#: One close takes well under a second, and 3 s more when its program ignores the hangup.
+CLOSE_ALL_S = 5.0
+#: How many terminals it closes at once. Each close starts a ``docker exec`` or two.
+MAX_CLOSES_AT_ONCE = 16
 
 
 @contextlib.contextmanager
@@ -127,20 +133,37 @@ class _TerminalManager:
             self._reaper.start()
 
     def close(self) -> None:
-        """Stop cleanup and close every live terminal transport."""
+        """Stop cleanup and close every live terminal, several at once and for a limited time.
+
+        The sandboxes are stopped after this, because a hangup lets an editor save its text and a
+        shell its history. What is still open after :data:`CLOSE_ALL_S` ends with its sandbox.
+        """
+        ends_at = time.monotonic() + CLOSE_ALL_S
         self._stop.set()
         with self._lock:
             sessions = [session for group in self._sessions.values() for session in group.values()]
             self._sessions.clear()
             self._suspended_workspaces.clear()
             self._workspace_suspensions.clear()
-        for session in sessions:
-            try:
-                session.close(mark_activity=False)
-            except (SandboxError, OSError):
-                logger.exception("workspace_terminal_shutdown_cleanup_failed")
+        closes = ThreadPoolExecutor(
+            max_workers=MAX_CLOSES_AT_ONCE, thread_name_prefix="workspace-terminal-close"
+        )
+        closing = [closes.submit(self._close_at_end, session) for session in sessions]
+        if left := wait(closing, timeout=CLOSE_ALL_S).not_done:
+            logger.warning(
+                "terminals are still open and end with their sandboxes",
+                extra={"event": "workspace_terminals_left_open", "count": len(left)},
+            )
+        closes.shutdown(wait=False, cancel_futures=True)
         if self._reaper is not None:
-            self._reaper.join(timeout=5)
+            self._reaper.join(timeout=max(0.0, ends_at - time.monotonic()))
+
+    @staticmethod
+    def _close_at_end(session: _TerminalSession) -> None:
+        try:
+            session.close(mark_activity=False)
+        except Exception:
+            logger.exception("workspace_terminal_shutdown_cleanup_failed")
 
     @contextlib.contextmanager
     def _serialized(self, workspace_id: str) -> Iterator[None]:

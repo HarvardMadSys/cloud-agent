@@ -19,7 +19,7 @@ import httpx
 import pytest
 import uvicorn
 import yaml
-from tests.support.sandbox_manager_stand_ins import QuestionlessTurn
+from tests.support.sandbox_manager_stand_ins import QuestionlessTurn, RunningTerminalProcess
 from tests.unit.test_sandbox_checkpoints import BASE, NEW, _FakeDocker, _Image
 from tests.unit.test_shared_session_supervisor import _launch, _members
 from tests.unit.test_superseded_archive_lifecycle import (
@@ -40,6 +40,7 @@ from cloud_agent_host.archive.sandbox_archive_runtime import (
     _FinalArchiveMarker,
 )
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.manager_api import terminal_manager
 from cloud_agent_host.resident_transport import ResidentTransport
 
 if TYPE_CHECKING:
@@ -282,13 +283,13 @@ def machine(tmp_path: Path) -> Iterator[_Machine]:
     machine.storage.open.set()
 
 
-def _shut_down(host: _Host) -> None:
+def _shut_down(host: _Host, *, terminals_started: bool = False) -> None:
     """End the manager as its app's lifespan does."""
     asyncio.run(
         sandbox_manager._shut_down(
             host.app.state.context,
             archive_started=True,
-            terminals_started=False,
+            terminals_started=terminals_started,
             resource_collector=None,
         )
     )
@@ -355,6 +356,63 @@ def test_a_shutdown_stops_every_running_group_before_it_waits_for_an_upload(mach
         machine.storage.open.set()
 
     assert machine.storage.finals == Counter(spec.sandbox_id for spec in expired + running)
+
+
+def _open_terminal(host: _Host, spec: ChatSandboxSpec, kill: Callable[[], None]) -> None:
+    """Open a terminal in the chat of ``spec``; ``kill`` runs before its close can end."""
+
+    class Terminal(RunningTerminalProcess):
+        def kill(self) -> None:
+            kill()
+            super().kill()
+
+    host.app.state.context.terminals.create(
+        spec.thread_id,
+        rows=24,
+        cols=80,
+        backend=SimpleNamespace(base_env=dict, spawn_terminal=lambda *_args, **_kwargs: Terminal()),
+    )
+
+
+def test_a_shutdown_closes_all_terminals_together_before_it_stops_their_sandbox(machine) -> None:
+    """A close can take seconds. The hangup it sends lets an editor save its text."""
+    (spec,) = machine.groups("chat")
+    host = machine.started()
+    machine.used(host, spec)
+    together = threading.Barrier(3, timeout=_WAIT_S)
+    running: list[set[str]] = []
+
+    def kill() -> None:
+        together.wait()
+        running.append(machine.containers.running())
+
+    for _ in range(3):
+        _open_terminal(host, spec, kill)
+    _shut_down(host, terminals_started=True)
+
+    assert running == [{spec.container_name}] * 3
+    assert machine.containers.running() == set()
+
+
+def test_a_terminal_that_does_not_close_holds_up_no_stop(machine, monkeypatch, caplog) -> None:
+    """Its program can keep the close waiting; the stop of its sandbox is what ends it."""
+    monkeypatch.setattr(terminal_manager, "CLOSE_ALL_S", 0.05)
+    specs = machine.groups("with-the-terminal", "without-one")
+    host = machine.started()
+    machine.used(host, *specs)
+    stopped = threading.Event()
+
+    def kill() -> None:
+        _wait_until(lambda: not machine.containers.running())
+        stopped.set()
+
+    _open_terminal(host, specs[0], kill)
+    _shut_down(host, terminals_started=True)
+
+    assert stopped.wait(timeout=_WAIT_S)
+    assert {machine.state(spec) for spec in specs} == {"uploaded"}
+    events = [(getattr(row, "event", ""), getattr(row, "count", 0)) for row in caplog.records]
+    assert ("workspace_terminals_left_open", 1) in events
 
 
 def test_the_next_manager_takes_every_checkpoint_a_shutdown_left(machine) -> None:
@@ -880,7 +938,10 @@ def test_a_shutdown_archives_the_sandbox_of_a_turn_whose_stream_it_cuts(
 
 
 def test_open_requests_leave_a_direct_compose_stop_the_time_for_its_sandboxes(monkeypatch) -> None:
-    """A terminal's stream never ends by itself, and nothing is stopped while uvicorn waits for it."""
+    """A terminal's stream never ends by itself, and nothing is stopped while uvicorn waits for it.
+
+    The terminals are then closed before the sandboxes stop, out of the same time.
+    """
     served: list[dict[str, Any]] = []
     monkeypatch.setattr(sandbox_manager, "configure_process_logging", lambda: None)
     monkeypatch.setattr(sandbox_manager, "create_app", lambda: None)
@@ -893,4 +954,6 @@ def test_open_requests_leave_a_direct_compose_stop_the_time_for_its_sandboxes(mo
     )
     assert grace is not None
 
-    assert 0 < served[0]["timeout_graceful_shutdown"] <= int(grace[1]) / 3
+    for_requests = served[0]["timeout_graceful_shutdown"]
+    assert for_requests > 0
+    assert for_requests + terminal_manager.CLOSE_ALL_S <= int(grace[1]) / 3

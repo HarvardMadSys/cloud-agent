@@ -5748,10 +5748,17 @@ msgstr ""
 
 #: ../developer/operations.md:2514
 msgid ""
-"It stops the running sandboxes, up to eight at once, and tries once more "
-"those that Docker refused to stop. It uploads no archive of these "
-"sandboxes yet; the upload of archives queued earlier goes on meanwhile."
-msgstr "停止正在运行的沙箱，最多同时停止八个；Docker 拒绝停止的沙箱会再试一次。此时还不上传这些沙箱的归档；更早排队的归档继续上传。"
+"It closes the open terminals together and waits at most 5 seconds for all"
+" of them. Their programs get a hangup signal first, so an editor can save"
+" its text. A terminal still open after that ends with its sandbox "
+"(`workspace_terminals_left_open`). Then it stops the running sandboxes, "
+"up to eight at once, and tries once more those that Docker refused to "
+"stop. It uploads no archive of these sandboxes yet; the upload of "
+"archives queued earlier goes on meanwhile."
+msgstr ""
+"同时关闭所有打开的终端，总共最多等待 5 "
+"秒。终端里的程序会先收到挂断信号，编辑器因此来得及保存文本。到时仍未关闭的终端会随沙箱一起结束（`workspace_terminals_left_open`）。然后停止正在运行的沙箱，最多同时停止八个；Docker"
+" 拒绝停止的沙箱会再试一次。此时还不上传这些沙箱的归档；更早排队的归档继续上传。"
 
 #: ../developer/operations.md:2517
 msgid ""

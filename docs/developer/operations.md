@@ -2550,9 +2550,13 @@ deploy, works in this order:
    between two of its steps. Only the packing or the upload of a deletion's
    archive is stopped. The next Sandbox Manager goes on with a packed archive, and
    packs the sandbox again if it was not packed to the end.
-2. It stops the running sandboxes, up to eight at once, and tries once more those
-   that Docker refused to stop. It uploads no archive of these sandboxes yet; the
-   upload of archives queued earlier goes on meanwhile.
+2. It closes the open terminals together and waits at most 5 seconds for all of
+   them. Their programs get a hangup signal first, so an editor can save its
+   text. A terminal still open after that ends with its sandbox
+   (`workspace_terminals_left_open`). Then it stops the running sandboxes, up to
+   eight at once, and tries once more those that Docker refused to stop. It
+   uploads no archive of these sandboxes yet; the upload of archives queued
+   earlier goes on meanwhile.
 3. It finishes the archives queued earlier, tries again to stop a sandbox that
    still runs, and then stores the final archives of its own stops. The deploy
    script gives it the time that takes.
