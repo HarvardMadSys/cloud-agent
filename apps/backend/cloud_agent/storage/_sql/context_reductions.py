@@ -23,8 +23,8 @@ if TYPE_CHECKING:
 #: Bytes all kept reductions may take together; past it the longest unread go first.
 MAX_KEPT_BYTES = 64 * 1024 * 1024
 #: Bytes one may take, some 8,000 requests; a longer attempt is read from its first event.
-#: Pickling holds up the event loop, about 20 ms for this much, and would from a thread too:
-#: it keeps the interpreter lock.
+#: Pickling this much holds up the event loop for some 15 ms each way, and would from a thread
+#: too: it keeps the interpreter lock.
 MAX_ATTEMPT_BYTES = 1024 * 1024
 
 #: The events of attempt ``$1`` up to ``$2`` as :attr:`ContextReduction.covered` counts them.
