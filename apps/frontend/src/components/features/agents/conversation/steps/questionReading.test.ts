@@ -104,6 +104,15 @@ describe('a question to the owner', () => {
       expect(several(`${long(1500)}, b`, [...lengthy, ...labels])).toEqual(text);
       const many = Array.from({ length: 9000 }, (_, index) => `${index}`);
       expect(several(many.join(', '), many)).toEqual(text);
+      // Nothing more is compared after that, not even the last label, which is the answer.
+      const whole = `${long(100)}, b`;
+      expect(several(whole, [...labels, whole])).toEqual(text);
+    });
+
+    it('and looks for a label that is there many times only once', () => {
+      const chosen = Array(200).fill('Unit, '.repeat(1000));
+      const read = choose(chosen[0], chosen, { multiSelect: true });
+      expect(read).toEqual({ chosen, written: false });
     });
   });
 

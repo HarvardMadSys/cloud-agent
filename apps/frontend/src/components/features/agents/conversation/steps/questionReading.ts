@@ -56,8 +56,8 @@ function namedOptions(
   compared: { left: number },
 ): string[] | null {
   compared.left -= labels.reduce((sum, { length }) => sum + length, 0);
-  if (compared.left < 0) return null;
   for (const label of labels) {
+    if (compared.left < 0) return null;
     if (answer === label) return [label];
     if (!answer.startsWith(`${label}, `)) continue;
     const others = labels.filter((other) => other !== label);
@@ -92,7 +92,7 @@ function readQuestion(
     return label ? [{ label, description: firstText(option.description) }] : [];
   });
   const answer = answerTo(question, asked, event);
-  const labels = options.map(({ label }) => label);
+  const labels = [...new Set(options.map(({ label }) => label))];
   // Claude Code's field, and OpenCode's and Kilo's.
   const several = entry.multiSelect === true || entry.multiple === true;
   const named = several
