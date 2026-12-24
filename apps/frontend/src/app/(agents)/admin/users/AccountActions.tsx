@@ -5,7 +5,7 @@
 // console calls the stored `delete` Close account and `resume` Reopen account;
 // erasing a closed account is the only permanent delete. Withdrawing access,
 // suspending, closing and erasing say what they reach before they apply.
-import { useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
@@ -13,7 +13,8 @@ import { useT } from '@/components/providers/LocaleProvider';
 import { updateAccount, type AccountAction, type AccountEntry } from '@/lib/api/accounts';
 import { eraseAccount, type ErasureResult } from '@/lib/api/accountAdmin';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { useAction } from '@/lib/useAction';
+import { APIError, worded } from '@/lib/utils/errors';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { DETAIL_COLUMN, Notice } from '../console';
 import { SECTION_HEADING, Section } from '@/components/ui/Section';
@@ -170,27 +171,18 @@ export function ActionEditor({
   const [action, setAction] = useState<AccountAction | ''>('');
   const [confirming, setConfirming] = useState(false);
   const [reason, setReason] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [stale, setStale] = useState(false);
-  const submitting = useRef(false);
+  const { busy, error, cause, run } = useAction();
+  // Nothing more can be sent then, so it stays so until the account is read again.
+  const stale = cause instanceof APIError && cause.code === 'version_conflict';
   async function apply() {
-    if (submitting.current || stale || !action) return;
-    submitting.current = true;
-    setBusy(true);
-    setError(null);
+    if (!action) return;
     try {
-      await updateAccount(account, action, reason.trim());
+      await updateAccount(account, action, reason.trim()).catch(
+        worded({ version_conflict: 'adminAccounts.stale' }),
+      );
       onDone();
-    } catch (cause) {
-      if (cause instanceof APIError && cause.code === 'version_conflict') {
-        setStale(true);
-        setError(t('adminAccounts.stale'));
-      } else setError(getErrorMessage(cause));
     } finally {
-      submitting.current = false;
       setConfirming(false);
-      setBusy(false);
     }
   }
   function choose(next: AccountAction | '') {
@@ -250,7 +242,7 @@ export function ActionEditor({
             busy={busy}
             stale={stale}
             label={label}
-            onApply={() => void apply()}
+            onApply={() => void run(apply)}
             onConfirm={setConfirming}
             onCancel={onCancel}
           />
@@ -278,9 +270,8 @@ function ErasePanel({
   onErased?: (result: ErasureResult) => void;
 }) {
   const t = useT();
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
   const [result, setResult] = useState<ErasureResult | null>(null);
-  const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
   // Counted again after a refusal or a handover, which change what erasure
   // waits for, and every few seconds while its work is still being stopped.
@@ -288,19 +279,15 @@ function ErasePanel({
   const id = useId();
   const counted = useAccountImpact(account.id, true, reload + recount, stillStopping);
   async function erase(typed: string) {
-    setBusy(true);
-    setError(null);
     try {
       const erased = await eraseAccount(account.id, typed);
       if (onErased) onErased(erased);
       else setResult(erased);
       onDone();
     } catch (cause) {
-      setError(getErrorMessage(cause));
       // A refusal may name teams to hand over: show them as they are now.
       setReload((value) => value + 1);
-    } finally {
-      setBusy(false);
+      throw cause;
     }
   }
   return (
@@ -322,7 +309,7 @@ function ErasePanel({
             phrase={account.id}
             confirm={t('adminAccounts.erase.button')}
             busy={busy}
-            onConfirm={(typed) => void erase(typed)}
+            onConfirm={(typed) => void run(() => erase(typed))}
           />
         </div>
         {error && <Notice error>{error}</Notice>}
@@ -387,8 +374,10 @@ function ActionButtons({
     <div className="flex flex-wrap gap-2 pt-1">
       {offered && (
         <button
-          className={`ui-button ${takes ? 'ui-button-danger' : 'ui-button-primary'}`}
-          disabled={busy || stale || !action}
+          className={`ui-button ${takes ? 'ui-button-danger' : 'ui-button-primary'} ui-button-held`}
+          disabled={stale || !action}
+          aria-disabled={busy}
+          aria-busy={busy}
           onClick={() => (takes ? onConfirm(true) : onApply())}
         >
           {busy

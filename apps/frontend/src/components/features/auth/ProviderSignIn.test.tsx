@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as api from '@/lib/api/accounts';
@@ -15,6 +15,7 @@ import { LocalLogin } from './LocalLogin';
 import { SignupPage } from './SignupPage';
 import { takeProviderTrip } from './providerTrip';
 import { accountIdentity, authOptions } from '@/test/accounts';
+import { expectReady, expectWaiting, press } from '@/test/heldRequest';
 
 const nav = vi.hoisted(() => ({ params: new URLSearchParams() }));
 vi.mock('next/navigation', () => ({ useSearchParams: () => nav.params }));
@@ -151,9 +152,24 @@ describe('the sign-in page', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Could not start signing in with Example Inference. Try again.',
     );
-    expect(screen.getByRole('button', CONTINUE)).toBeEnabled();
+    expectReady(screen.getByRole('button', CONTINUE));
     expect(leaveFor).not.toHaveBeenCalled();
     expect(takeProviderTrip()).toBeNull();
+  });
+
+  it('waits until the page has gone, and works again when Back returns to it', async () => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue(WITH_PROVIDER);
+    vi.mocked(api.startProviderSignIn).mockResolvedValue('https://provider.example/authorize');
+    render(<LocalLogin signupEnabled provider={PROVIDER} />);
+    press(await screen.findByRole('button', CONTINUE));
+    await waitFor(() => expect(leaveFor).toHaveBeenCalledOnce());
+    expectWaiting(
+      screen.getByRole('button', { name: 'Opening Example Inference…' }),
+      api.startProviderSignIn,
+    );
+
+    await act(async () => window.dispatchEvent(new Event('pageshow')));
+    expectReady(screen.getByRole('button', CONTINUE));
   });
 });
 
@@ -407,7 +423,7 @@ describe('the provider on the Account page', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Add a phone number, or an email address and a password, first',
     );
-    expect(screen.getByRole('button', { name: 'Unlink' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Unlink' }));
   });
 
   it('says once that a link was just made, and takes that out of the address', async () => {

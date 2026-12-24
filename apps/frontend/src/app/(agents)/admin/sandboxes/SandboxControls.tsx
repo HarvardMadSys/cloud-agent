@@ -50,8 +50,9 @@ function StopControl({ actionState, pendingAction, busy, loading, onAction }: Co
     <div className="flex flex-wrap items-center gap-3 border-t border-border/60 pt-3">
       <button
         type="button"
-        className={BUTTON}
-        disabled={busy || loading || stopBlocked !== null}
+        className={`${BUTTON} ui-button-held`}
+        disabled={stopBlocked !== null}
+        aria-disabled={busy || loading}
         onClick={() => void onAction('stop')}
       >
         {pendingAction === 'stop' ? 'Requesting stop…' : 'Stop idle sandbox'}
@@ -75,8 +76,9 @@ function InventoryControl({
     <div className="flex flex-wrap items-center gap-3">
       <button
         type="button"
-        className={BUTTON}
-        disabled={busy || loading || inventoryBlocked !== null}
+        className={`${BUTTON} ui-button-held`}
+        disabled={inventoryBlocked !== null}
+        aria-disabled={busy || loading}
         onClick={() => void onAction(sandbox.archived_at ? 'restore' : 'archive')}
       >
         {pendingAction === 'archive'
@@ -107,8 +109,9 @@ function DeleteControl({ actionState, pendingAction, busy, loading, onAction }: 
     <div className="flex flex-wrap items-center gap-3 border-t border-border/60 pt-3">
       <button
         type="button"
-        className={DANGER_BUTTON}
-        disabled={busy || loading || deleteBlocked !== null}
+        className={`${DANGER_BUTTON} ui-button-held`}
+        disabled={deleteBlocked !== null}
+        aria-disabled={busy || loading}
         onClick={() => void onAction('delete')}
       >
         {pendingAction === 'delete'
@@ -154,10 +157,13 @@ function DiscardControl({
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
-          className={DANGER_BUTTON}
+          className={`${DANGER_BUTTON} ui-button-held`}
           aria-expanded={typing}
-          disabled={busy || loading || blocked}
-          onClick={() => setTyping(true)}
+          disabled={blocked}
+          aria-disabled={busy || loading}
+          onClick={() => {
+            if (!busy && !loading) setTyping(true);
+          }}
         >
           {pendingAction === 'discard' ? 'Requesting deletion…' : 'Delete without archive'}
         </button>

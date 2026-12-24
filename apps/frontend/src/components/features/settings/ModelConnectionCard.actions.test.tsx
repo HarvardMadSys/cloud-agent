@@ -6,7 +6,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import * as api from '@/lib/api/modelConnections';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
-import { held } from '@/test/heldRequest';
+import { expectReady, held } from '@/test/heldRequest';
 import { connectionList, modelConnection, readyModel } from '@/test/modelConnections';
 
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
@@ -171,7 +171,7 @@ describe('a model’s row', () => {
     expect(row).toHaveTextContent('Codex only');
     expect(within(row).getByText('Claude Code')).toBeVisible();
     expect(within(row).getByText(/^Responses check: /)).toHaveClass('text-status-warning');
-    expect(within(row).getByRole('button', { name: 'Re-check a-model' })).toBeEnabled();
+    expectReady(within(row).getByRole('button', { name: 'Re-check a-model' }));
     expect(within(card(first.name)).getByText('b-model').closest('li')).toHaveTextContent(
       'All agents',
     );

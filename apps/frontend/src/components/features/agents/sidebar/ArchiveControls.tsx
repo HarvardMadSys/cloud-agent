@@ -57,13 +57,14 @@ export function ArchiveIcon({
 export function ArchiveProjectMenu({
   project,
   count,
-  disabled,
+  held,
   onUnarchive,
   onDelete,
 }: {
   project: string;
   count: number;
-  disabled: boolean;
+  /** While the list is read or changed. */
+  held: boolean;
   onUnarchive: () => void;
   onDelete: () => void;
 }) {
@@ -88,9 +89,11 @@ export function ArchiveProjectMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        disabled={disabled}
-        onClick={() => setOpen(!open)}
-        onKeyDown={popup.triggerKeyDown}
+        aria-disabled={held}
+        onClick={() => {
+          if (!held) setOpen(!open);
+        }}
+        onKeyDown={held ? undefined : popup.triggerKeyDown}
       >
         <MoreIcon />
       </IconButton>

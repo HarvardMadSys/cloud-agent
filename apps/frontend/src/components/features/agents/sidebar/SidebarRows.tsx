@@ -67,13 +67,13 @@ function DropIndicator({ position }: { position?: 'before' | 'after' }) {
  * comes back.
  */
 const SHOWN_ON_HOVER =
-  'opacity-0 group-[:not(:hover):not(:focus-within)]:transition-none focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 disabled:cursor-wait group-hover:disabled:opacity-60 group-focus-within:disabled:opacity-60';
+  'opacity-0 group-[:not(:hover):not(:focus-within)]:transition-none focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100';
 /**
  * 32 px to hit, 28 px painted. Pin and Archive give up the 4 px of edge they share with the next
  * button, so the painted squares touch.
  */
-const ROW_QUICK_ACTION = `${SIDEBAR_ROW_ICON_BUTTON} ${SHOWN_ON_HOVER} -mr-1 max-md:hidden [@media(pointer:coarse)]:hidden`;
-const ROW_MORE = `${SIDEBAR_ROW_ICON_BUTTON} ${SHOWN_ON_HOVER} max-md:h-11 max-md:w-11 max-md:opacity-100 max-md:disabled:opacity-60 [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:disabled:opacity-60`;
+const ROW_QUICK_ACTION = `${SIDEBAR_ROW_ICON_BUTTON} ${SHOWN_ON_HOVER} disabled:cursor-wait group-hover:disabled:opacity-60 group-focus-within:disabled:opacity-60 -mr-1 max-md:hidden [@media(pointer:coarse)]:hidden`;
+const ROW_MORE = `${SIDEBAR_ROW_ICON_BUTTON} ${SHOWN_ON_HOVER} aria-disabled:cursor-wait group-hover:aria-disabled:opacity-60 group-focus-within:aria-disabled:opacity-60 max-md:h-11 max-md:w-11 max-md:opacity-100 max-md:aria-disabled:opacity-60 [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:aria-disabled:opacity-60`;
 /**
  * Not moved with a transform: More's menu is drawn inside at a fixed position, which a transformed
  * ancestor would re-anchor.
@@ -367,7 +367,7 @@ export function TaskRow({
         <TaskRowMenu
           title={job.title}
           // Not held while its confirmation is open: focus goes back here when that closes.
-          disabled={off.busy}
+          busy={off.busy}
           open={menuOpen}
           onOpenChange={setMenuOpen}
           pinned={Boolean(job.pinnedAt)}

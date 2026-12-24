@@ -3,16 +3,14 @@
 import { FormField } from '@/components/ui/FormField';
 import { formatFileSize } from '@/lib/metricFormat';
 
-import { getErrorMessage } from '@/lib/utils/errors';
-
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useState } from 'react';
 import { createSkill, updateSkill, type SkillApi } from '@/lib/api/skills';
+import { useAction } from '@/lib/useAction';
 import { useSkillLimits } from './useSkillLimits';
 import {
   SkillDefault,
   SkillDialog,
   SkillErrorMessage,
-  SKILL_BUSY,
   SKILL_BUTTON,
   SKILL_PRIMARY,
 } from './SkillDialog';
@@ -34,34 +32,23 @@ export function SkillEditor({
   const [description, setDescription] = useState(skill?.description ?? '');
   const [instructions, setInstructions] = useState(skill?.instructions ?? '');
   const [defaultEnabled, setDefaultEnabled] = useState(skill?.default_enabled ?? false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
 
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    if (busy) return;
-    setError(null);
+  async function save() {
     if (limits && new TextEncoder().encode(instructions).length > limits.max_skill_bytes) {
-      setError(`Skill instructions must be no larger than ${largest}.`);
-      return;
+      throw new Error(`Skill instructions must be no larger than ${largest}.`);
     }
-    setBusy(true);
     const content = {
       name: name.trim(),
       description: description.trim(),
       instructions: instructions.trim(),
       default_enabled: defaultEnabled,
     };
-    try {
-      const result = skill
+    onSaved(
+      skill
         ? await updateSkill(skill.id, { ...content, revision: skill.revision })
-        : await createSkill({ ...content, source: 'created' });
-      onSaved(result);
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-    } finally {
-      setBusy(false);
-    }
+        : await createSkill({ ...content, source: 'created' }),
+    );
   }
 
   return (
@@ -77,15 +64,23 @@ export function SkillEditor({
           <button
             type="submit"
             form={formId}
-            className={`${SKILL_PRIMARY} ${SKILL_BUSY}`}
+            className={`${SKILL_PRIMARY} ui-button-held`}
             aria-disabled={busy}
+            aria-busy={busy}
           >
             {busy ? 'Saving…' : editing ? 'Save changes' : 'Create skill'}
           </button>
         </>
       }
     >
-      <form id={formId} onSubmit={(event) => void save(event)} className="space-y-4">
+      <form
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void run(save);
+        }}
+        className="space-y-4"
+      >
         <FormField label="Name">
           {/* Read-only, not disabled, while the skill is saved: Enter here submits it, and a
               disabled field would lose focus. */}

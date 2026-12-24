@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { expectReady } from '@/test/heldRequest';
 import { answerQueue } from '@/test/jobDetailPage';
 import { deferred } from '@/test/deferred';
 import { trajectoryLink } from '@/test/chatSteps';
@@ -49,7 +50,7 @@ async function optimizeDraft({
   fireEvent.change(followUp(), { target: { value: DRAFT } });
   fireEvent.click(screen.getByRole('button', { name: 'Prompt options' }));
   const trigger = await screen.findByRole('button', { name: 'Improve prompt' });
-  await waitFor(() => expect(trigger).toBeEnabled());
+  await waitFor(() => expectReady(trigger));
   if (clarify) {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Ask clarification questions first' }));
   }
@@ -98,7 +99,10 @@ describe('Improve prompt in a conversation', () => {
     vi.mocked(rewritePrompt).mockReturnValueOnce(request.promise);
     await optimizeDraft();
     // The button shows the work; a screen reader hears it from a status.
-    expect(screen.getByRole('button', { name: 'Improving…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Improving…' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     expect(screen.getByText('Improving…', { selector: '[role="status"]' })).toBeInTheDocument();
     expect(sendButton()).toBeEnabled();
     const signal = vi.mocked(rewritePrompt).mock.calls[0][1];

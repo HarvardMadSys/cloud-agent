@@ -8,7 +8,7 @@ import { loadDictionary } from '@/lib/i18n/translate';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
-import { held } from '@/test/heldRequest';
+import { expectReady, held } from '@/test/heldRequest';
 import { connectionList, modelConnection, readyModel } from '@/test/modelConnections';
 
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
@@ -448,7 +448,7 @@ describe('editing a connection', () => {
 
     fireEvent.change(screen.getByLabelText('Base URL'), { target: { value: moved } });
     fireEvent.change(key, { target: { value: 'key-for-elsewhere' } });
-    expect(save).toBeEnabled();
+    expectReady(save);
     fireEvent.click(save);
     await waitFor(() =>
       expect(api.updateModelConnection).toHaveBeenCalledWith(

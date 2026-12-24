@@ -24,7 +24,7 @@ interface PlacementControlProps {
   /** Every server by its physical name, for the option labels. */
   servers: { name: string; members: { host: string }[] }[];
   computeInventory: ComputeServerSnapshot | null;
-  onPin: (host: string | null) => Promise<void>;
+  onPin: (host: string | null) => void;
 }
 
 export default function PlacementControl({
@@ -51,7 +51,7 @@ export default function PlacementControl({
         id="server-placement"
         disabled={busy || !loaded}
         value={activeHost ? (selectionUnavailable ? '__unavailable__' : activeHost) : ''}
-        onValueChange={(next) => void onPin(next || null)}
+        onValueChange={(next) => onPin(next || null)}
         className="ui-input w-full sm:w-auto sm:min-w-56"
         options={[
           { value: '', label: 'Automatic — available servers' },
@@ -67,9 +67,9 @@ export default function PlacementControl({
           The selected server cannot accept new chats.
           <button
             type="button"
-            disabled={busy}
-            onClick={() => void onPin(null)}
-            className="ml-2 underline"
+            aria-disabled={busy}
+            onClick={() => onPin(null)}
+            className="ml-2 underline ui-button-held"
           >
             Clear unavailable selection
           </button>

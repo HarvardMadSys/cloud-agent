@@ -9,7 +9,7 @@ import * as api from '@/lib/api/modelConnections';
 import { agentConfig } from '@/test/connectionConfig';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 import { DISMISSED_KEPT_MODELS } from './newModels';
-import { held } from '@/test/heldRequest';
+import { expectReady, held } from '@/test/heldRequest';
 import { connectionList, modelConnection } from '@/test/modelConnections';
 
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
@@ -97,8 +97,8 @@ describe('new models in Settings → Models', () => {
       name: 'Also available on Example Inference',
     });
     expect(rows(group)).toEqual(['kept-b New', 'kept-c']);
-    expect(within(group).getByRole('button', { name: 'Add kept-b' })).toBeEnabled();
-    expect(within(group).getByRole('button', { name: 'Add kept-c' })).toBeEnabled();
+    expectReady(within(group).getByRole('button', { name: 'Add kept-b' }));
+    expectReady(within(group).getByRole('button', { name: 'Add kept-c' }));
     await waitFor(() =>
       expect(
         screen.getByRole('button', { name: 'Agent, model and reasoning' }),

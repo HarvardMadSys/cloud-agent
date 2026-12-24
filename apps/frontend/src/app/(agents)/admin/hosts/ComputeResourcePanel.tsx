@@ -18,8 +18,8 @@ import {
   type RenewalPolicy,
   type RetirementImpact,
 } from '@/lib/api/compute';
-import { getErrorMessage } from '@/lib/utils/errors';
 import { LiveText } from '@/lib/liveClock';
+import { useAction } from '@/lib/useAction';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { Section } from '@/components/ui/Section';
 
@@ -58,8 +58,7 @@ export default function ComputeResourcePanel({
   const [target, setTarget] = useState('');
   const [reason, setReason] = useState('');
   const [impact, setImpact] = useState<RetirementImpact | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run, clear } = useAction();
   const [notice, setNotice] = useState<string | null>(null);
   const requestIds = useRef<{ extend?: string; retire?: string; rotate?: string }>({});
   const allows = (action: string) => allocation.allowed_actions.includes(action);
@@ -67,9 +66,6 @@ export default function ComputeResourcePanel({
     allocation.management_mode === 'observe' && !allocation.nodes.some((node) => node.hosts.length);
 
   async function intent(kind: 'extend' | 'retire' | 'rotate') {
-    if (busy) return;
-    setBusy(kind);
-    setError(null);
     const requestId = requestIds.current[kind] ?? crypto.randomUUID();
     requestIds.current[kind] = requestId;
     try {
@@ -103,10 +99,23 @@ export default function ComputeResourcePanel({
       } catch {
         /* Preserve the same intent ID when the result is not yet known. */
       }
-      setError(getErrorMessage(error));
-    } finally {
-      setBusy(null);
+      throw error;
     }
+  }
+
+  async function savePolicy() {
+    setNotice(null);
+    const { allocation: saved } = await setComputePolicy(
+      allocation.id,
+      policy,
+      revision,
+      adoptManagement ? 'manage' : undefined,
+    );
+    setRevision(saved.revision);
+    setPolicy(saved.policy);
+    setNodeTypes(saved.policy.node_types.join(', '));
+    onSaved(saved);
+    setNotice('Policy saved. The expiry updates after the provider confirms an extension.');
   }
 
   return (
@@ -171,31 +180,9 @@ export default function ComputeResourcePanel({
       )}
       {(section === 'all' || section === 'lease') && allows('policy') && (
         <form
-          onSubmit={async (event) => {
+          onSubmit={(event) => {
             event.preventDefault();
-            if (busy) return;
-            setBusy('policy');
-            setError(null);
-            setNotice(null);
-            try {
-              const result = await setComputePolicy(
-                allocation.id,
-                policy,
-                revision,
-                adoptManagement ? 'manage' : undefined,
-              );
-              setRevision(result.allocation.revision);
-              setPolicy(result.allocation.policy);
-              setNodeTypes(result.allocation.policy.node_types.join(', '));
-              onSaved(result.allocation);
-              setNotice(
-                'Policy saved. The expiry updates after the provider confirms an extension.',
-              );
-            } catch (error) {
-              setError(getErrorMessage(error));
-            } finally {
-              setBusy(null);
-            }
+            void run(savePolicy);
           }}
         >
           <Section level={3} title="Automatic renewal">
@@ -375,7 +362,7 @@ export default function ComputeResourcePanel({
                     setRevision(allocation.revision);
                     setPolicy(allocation.policy);
                     setNodeTypes(allocation.policy.node_types.join(', '));
-                    setError(null);
+                    clear();
                   }}
                 >
                   Discard edits and load current policy
@@ -383,7 +370,12 @@ export default function ComputeResourcePanel({
               </div>
             )}
             <div className="mt-4 flex justify-end">
-              <button className={primaryClass} disabled={busy !== null} type="submit">
+              <button
+                className={`${primaryClass} ui-button-held`}
+                aria-disabled={busy}
+                aria-busy={busy}
+                type="submit"
+              >
                 Save renewal policy
               </button>
             </div>
@@ -401,7 +393,7 @@ export default function ComputeResourcePanel({
             className="mt-2"
             onSubmit={(event) => {
               event.preventDefault();
-              void intent('extend');
+              void run(() => intent('extend'));
             }}
           >
             <FormField layout="setting" label="Requested expiry (your local time)">
@@ -429,7 +421,11 @@ export default function ComputeResourcePanel({
               />
             </FormField>
             <div className="mt-3 flex justify-end">
-              <button className={buttonClass} type="submit" disabled={busy !== null}>
+              <button
+                className={`${buttonClass} ui-button-held`}
+                type="submit"
+                aria-disabled={busy}
+              >
                 Request extension
               </button>
             </div>
@@ -450,9 +446,9 @@ export default function ComputeResourcePanel({
             </p>
             <button
               type="button"
-              className={buttonClass}
-              disabled={busy !== null}
-              onClick={() => void intent('rotate')}
+              className={`${buttonClass} ui-button-held`}
+              aria-disabled={busy}
+              onClick={() => void run(() => intent('rotate'))}
             >
               Start replacement
             </button>
@@ -482,20 +478,14 @@ export default function ComputeResourcePanel({
             <BlockedMove rotation={allocation.rotation} />
             <button
               type="button"
-              className={buttonClass}
-              disabled={busy !== null}
-              onClick={async () => {
-                setBusy('preview');
-                setError(null);
-                try {
+              className={`${buttonClass} ui-button-held`}
+              aria-disabled={busy}
+              onClick={() =>
+                void run(async () => {
                   setImpact(await getRetirementImpact(allocation.id));
                   delete requestIds.current.retire;
-                } catch (error) {
-                  setError(getErrorMessage(error));
-                } finally {
-                  setBusy(null);
-                }
-              }}
+                })
+              }
             >
               Preview retirement impact
             </button>
@@ -520,10 +510,11 @@ export default function ComputeResourcePanel({
                 <Reasons reasons={impact.blocked_reasons} />
                 <p>The server takes no new sandboxes once this starts.</p>
                 <button
-                  className={confirmDangerClass}
+                  className={`${confirmDangerClass} ui-button-held`}
                   type="button"
-                  disabled={busy !== null || !impact.allowed_actions.includes('retire')}
-                  onClick={() => void intent('retire')}
+                  disabled={!impact.allowed_actions.includes('retire')}
+                  aria-disabled={busy}
+                  onClick={() => void run(() => intent('retire'))}
                 >
                   Start retirement for entire resource
                 </button>

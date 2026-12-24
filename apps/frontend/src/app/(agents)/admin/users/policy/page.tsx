@@ -15,7 +15,7 @@ import {
   removeSignupDomain,
   type SignupDomains,
 } from '@/lib/api/accountAdmin';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { useAction } from '@/lib/useAction';
 import { Section } from '@/components/ui/Section';
 import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -46,20 +46,12 @@ function DomainList({ onDenied }: { onDenied: () => void }) {
     replace,
   } = useAdminRead(useAdminView(signupDomains), 0, onDenied);
   const [entry, setEntry] = useState('');
-  const [changeError, setChangeError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  async function change(action: () => Promise<SignupDomains>) {
-    setBusy(true);
-    setChangeError(null);
-    try {
+  const { busy, error: changeError, run } = useAction();
+  const change = (action: () => Promise<SignupDomains>) =>
+    run(async () => {
       replace(await action());
       setEntry('');
-    } catch (cause) {
-      setChangeError(getErrorMessage(cause));
-    } finally {
-      setBusy(false);
-    }
-  }
+    });
   function add(event: FormEvent) {
     event.preventDefault();
     void change(() => addSignupDomain(entry.trim()));
@@ -87,7 +79,12 @@ function DomainList({ onDenied }: { onDenied: () => void }) {
           value={entry}
           onChange={(e) => setEntry(e.target.value)}
         />
-        <button className="ui-button ui-button-primary" disabled={busy || !entry.trim()}>
+        <button
+          className="ui-button ui-button-primary ui-button-held"
+          disabled={!entry.trim()}
+          aria-disabled={busy}
+          aria-busy={busy}
+        >
           {t('adminAccounts.policy.addDomain')}
         </button>
       </form>
@@ -105,8 +102,8 @@ function DomainList({ onDenied }: { onDenied: () => void }) {
               {row.is_wildcard ? `*.${row.domain}` : row.domain}
             </code>
             <button
-              className="ui-button ui-button-ghost"
-              disabled={busy}
+              className="ui-button ui-button-ghost ui-button-held"
+              aria-disabled={busy}
               aria-label={t('adminAccounts.policy.removeDomain', {
                 domain: row.is_wildcard ? `*.${row.domain}` : row.domain,
               })}
@@ -125,7 +122,7 @@ function SignInRetention() {
   const t = useT();
   const [days, setDays] = useState('90');
   const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
   const [confirming, setConfirming] = useState(false);
   function ask(event: FormEvent) {
     event.preventDefault();
@@ -134,15 +131,9 @@ function SignInRetention() {
   }
   async function purge() {
     setConfirming(false);
-    setError(null);
-    try {
-      const result = await purgeLoginEvents({ olderThanDays: Number(days) });
-      const count = result.deleted;
-      const key = count === 1 ? 'adminAccounts.policy.purgedOne' : 'adminAccounts.policy.purged';
-      setMessage(t(key, { count }));
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-    }
+    const { deleted: count } = await purgeLoginEvents({ olderThanDays: Number(days) });
+    const key = count === 1 ? 'adminAccounts.policy.purgedOne' : 'adminAccounts.policy.purged';
+    setMessage(t(key, { count }));
   }
   // The days as asked about, the same digits the administrator types again.
   const asked = String(Number(days));
@@ -207,7 +198,8 @@ function SignInRetention() {
               }
               cancel={t('adminAccounts.confirm.keep')}
               autoFocus
-              onConfirm={() => void purge()}
+              busy={busy}
+              onConfirm={() => void run(purge)}
               onCancel={() => setConfirming(false)}
             />
           </div>

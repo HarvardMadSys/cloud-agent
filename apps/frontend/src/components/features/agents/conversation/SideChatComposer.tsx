@@ -133,9 +133,11 @@ export function SideChatComposer({
               <button
                 type="button"
                 aria-label={t('sideChat.stop')}
-                disabled={stopping}
-                onClick={() => void stop()}
-                className="ui-icon-button ui-button-secondary shrink-0"
+                aria-disabled={stopping}
+                onClick={() => {
+                  if (!stopping) void stop();
+                }}
+                className="ui-icon-button ui-button-secondary shrink-0 ui-button-held"
               >
                 <span className="h-2.5 w-2.5 rounded-sm bg-current" />
               </button>

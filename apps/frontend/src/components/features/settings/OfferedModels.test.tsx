@@ -8,7 +8,7 @@ import type { KeptModelOffer, ModelConnection } from '@/lib/api/modelConnections
 import { APIError } from '@/lib/utils/errors';
 
 import { OfferedModels } from './OfferedModels';
-import { held } from '@/test/heldRequest';
+import { expectReady, held } from '@/test/heldRequest';
 
 afterEach(cleanup);
 
@@ -32,8 +32,8 @@ describe('OfferedModels', () => {
     render(<OfferedModels offer={offer()} add={add} onAdded={onAdded} />);
     const group = screen.getByRole('group', { name: 'Also available on Example Inference' });
     expect(group.textContent).toBe('Also available on Example Inferencekept-bAddkept-cAdd');
-    expect(screen.getByRole('button', { name: 'Add kept-b' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Add kept-c' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Add kept-b' }));
+    expectReady(screen.getByRole('button', { name: 'Add kept-c' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Add kept-b' }));
 
@@ -51,7 +51,7 @@ describe('OfferedModels', () => {
 
     expect(onAdded).toHaveBeenCalledWith(saved, 'kept-b');
     expect(screen.queryByRole('button', { name: /kept-b/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add kept-c' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Add kept-c' }));
   });
 
   it('draws nothing once every model has been added', async () => {
@@ -94,7 +94,7 @@ describe('OfferedModels', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add kept-b' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
-    expect(screen.getByRole('button', { name: 'Add kept-b' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Add kept-b' }));
   });
 
   it('cannot add to a connection that lists all it can', () => {
@@ -124,11 +124,11 @@ describe('OfferedModels', () => {
 
     // Read again: kept-b is listed now, and the offer's room counts it.
     rerender(<OfferedModels offer={offer({ models: ['kept-c'], room: 1 })} add={add} />);
-    expect(screen.getByRole('button', { name: 'Add kept-c' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Add kept-c' }));
     expect(screen.getByRole('group')).not.toHaveTextContent('lists as many models as it can');
 
     rerender(<OfferedModels offer={offer({ models: ['kept-b', 'kept-c'], room: 2 })} add={add} />);
-    expect(screen.getByRole('button', { name: 'Add kept-b' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Add kept-b' }));
   });
 
   it('waits while its card is busy with something else', () => {

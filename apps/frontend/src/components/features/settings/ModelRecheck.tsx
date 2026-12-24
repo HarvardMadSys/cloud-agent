@@ -59,7 +59,7 @@ export function RecheckButton({
         model,
       })}
       title={t('connections.recheckHint')}
-      className="ui-button ui-button-secondary aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+      className="ui-button ui-button-secondary ui-button-held"
       aria-disabled={busy}
       onClick={() => {
         if (!busy) onRecheck();

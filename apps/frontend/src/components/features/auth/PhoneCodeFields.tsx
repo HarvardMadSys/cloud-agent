@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
 import { sendPhoneCode, type PhonePurpose } from '@/lib/api/accounts';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { useAction } from '@/lib/useAction';
 import { TurnstileWidget } from './TurnstileWidget';
 
 export function PhoneCodeFields({
@@ -27,7 +27,8 @@ export function PhoneCodeFields({
   code: string;
   onPhone: (value: string) => void;
   onCode: (value: string) => void;
-  onError: (message: string | null) => void;
+  /** Why the code was not sent; null as another is asked for. */
+  onError: (cause: unknown) => void;
   defaultCountryCode?: string;
   /** The deployment's Turnstile site key: a code is then sent only with a token. */
   siteKey?: string | null;
@@ -40,7 +41,7 @@ export function PhoneCodeFields({
 }) {
   const t = useT();
   const [wait, setWait] = useState(0);
-  const [sending, setSending] = useState(false);
+  const { busy: sending, run } = useAction();
   const [sent, setSent] = useState(false);
   const shared = captchaToken !== undefined;
   const [ownToken, setOwnToken] = useState<string | null>(null);
@@ -53,22 +54,20 @@ export function PhoneCodeFields({
     const timer = window.setTimeout(() => setWait((value) => value - 1), 1000);
     return () => window.clearTimeout(timer);
   }, [wait]);
+  const waiting = sending || wait > 0;
   async function send() {
-    setSending(true);
     onError(null);
     try {
       const answer = await sendPhoneCode(fixedPhone ?? phone, purpose, token ?? undefined);
       setSent(true);
       setWait(answer.retry_after);
     } catch (cause) {
-      onError(getErrorMessage(cause));
-    } finally {
-      setSending(false);
-      // The token went with this request, answered or not: never send it again.
-      if (needsToken) {
-        if (shared) onCaptchaUsed?.();
-        else setResetKey((value) => value + 1);
-      }
+      onError(cause);
+    }
+    // The token went with this request, answered or not: never send it again.
+    if (needsToken) {
+      if (shared) onCaptchaUsed?.();
+      else setResetKey((value) => value + 1);
     }
   }
   return (
@@ -112,9 +111,12 @@ export function PhoneCodeFields({
         </div>
         <button
           type="button"
-          className="ui-button ui-button-secondary shrink-0"
-          disabled={sending || wait > 0 || !(fixedPhone ?? phone).trim() || (needsToken && !token)}
-          onClick={() => void send()}
+          className="ui-button ui-button-secondary ui-button-held shrink-0"
+          disabled={!waiting && (!(fixedPhone ?? phone).trim() || (needsToken && !token))}
+          aria-disabled={waiting}
+          onClick={() => {
+            if (!waiting) void run(send);
+          }}
         >
           {wait > 0
             ? t('phone.resendIn', { seconds: wait })

@@ -5,7 +5,8 @@ import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountIdentity, AuthOptions, SignInProvider } from '@/lib/api/accounts';
 import type { OwnerProof } from '@/lib/api/accountSelf';
 import { isComposingText } from '@/lib/keyboardShortcuts';
-import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { useAction } from '@/lib/useAction';
+import { APIError } from '@/lib/utils/errors';
 import { StatusLine } from '@/components/ui/ErrorText';
 import { SettingsRow } from '@/components/features/settings/layout';
 import { PasswordInput } from './PasswordInput';
@@ -145,21 +146,18 @@ function FormActions({
   const t = useT();
   return (
     <div className="flex flex-wrap items-center gap-2 pt-1">
-      {/* Busy, a filled button keeps its colour: it is working, not unavailable. */}
       <button
         type="submit"
-        className={`ui-button ${danger ? 'ui-button-danger' : 'ui-button-primary'} aria-disabled:cursor-not-allowed aria-disabled:opacity-80`}
+        className={`ui-button ui-button-held ${danger ? 'ui-button-danger' : 'ui-button-primary'}`}
         disabled={disabled}
         aria-disabled={busy}
-        onClick={(event) => {
-          if (busy) event.preventDefault();
-        }}
+        aria-busy={busy}
       >
         {submit}
       </button>
       <button
         type="button"
-        className="ui-button ui-button-ghost aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        className="ui-button ui-button-ghost ui-button-held"
         aria-disabled={busy}
         onClick={() => {
           if (!busy) onCancel();
@@ -184,7 +182,7 @@ function OwnerProofFields({
   purpose: ProofPurpose;
   proof: OwnerProof;
   onProof: (proof: OwnerProof) => void;
-  onError: (message: string | null) => void;
+  onError: (cause: unknown) => void;
   siteKey?: string | null;
 }) {
   const t = useT();
@@ -220,48 +218,23 @@ function OwnerProofFields({
   return <p className="text-sm text-secondary">{t('security.noProof')}</p>;
 }
 
-/** One request at a time: a second submit while one is out sends nothing. */
-function useAction(describe: (cause: unknown) => string) {
-  const [failed, setFailed] = useState<{ error: string | null; code: string | null }>({
-    error: null,
-    code: null,
-  });
-  const [busy, setBusy] = useState(false);
-  // Set at once, where `busy` waits for the next render: two quick submits see it.
-  const out = useRef(false);
-  const setError = (error: string | null) => setFailed({ error, code: null });
-  async function run(action: () => Promise<void>) {
-    if (out.current) return;
-    out.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      await action();
-    } catch (cause) {
-      setFailed({ error: describe(cause), code: cause instanceof APIError ? cause.code : null });
-    } finally {
-      out.current = false;
-      setBusy(false);
-    }
-  }
-  return { error: failed.error, code: failed.code, setError, busy, run };
-}
-
 /** A form's error, with the way to sign in again when the server wants that as the proof. */
 function ActionError({
   error,
-  code,
+  cause,
   provider,
 }: {
   error: string | null;
-  code: string | null;
+  cause: unknown;
   provider: SignInProvider | null | undefined;
 }) {
   if (!error) return null;
   return (
     <>
       <RowNotice error>{error}</RowNotice>
-      {code === 'proof_required' && provider && <ProviderSignInAgain name={provider.name} />}
+      {cause instanceof APIError && cause.code === 'proof_required' && provider && (
+        <ProviderSignInAgain name={provider.name} />
+      )}
     </>
   );
 }
@@ -275,8 +248,7 @@ export function OwnerForm({
   disabled,
   danger,
   proofFirst = false,
-  check,
-  describe = getErrorMessage,
+  describe,
   send,
   onCancel,
   children,
@@ -288,24 +260,21 @@ export function OwnerForm({
   disabled?: boolean;
   danger?: boolean;
   proofFirst?: boolean;
-  /** Why the form cannot be sent, asked before `send`. */
-  check?: () => string | null;
   describe?: (cause: unknown) => string;
   send: (proof: OwnerProof) => Promise<void>;
   onCancel: () => void;
-  children: (setError: (error: string | null) => void) => ReactNode;
+  /** The form's own fields, given how to show an error of theirs. */
+  children: (fail: (cause: unknown) => void) => ReactNode;
 }) {
-  const { error, code, setError, busy, run } = useAction(describe);
+  const { error, cause, fail, busy, run } = useAction(describe);
   const [proof, setProof] = useState<OwnerProof>({});
-  const fields = children(setError);
+  const fields = children(fail);
   return (
     <form
       className="space-y-3"
       onSubmit={(event) => {
         event.preventDefault();
-        const problem = check?.();
-        if (problem) setError(problem);
-        else void run(() => send(proof));
+        void run(() => send(proof));
       }}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || busy || isComposingText(event.nativeEvent)) return;
@@ -315,7 +284,7 @@ export function OwnerForm({
     >
       <ActionError
         error={error}
-        code={code}
+        cause={cause}
         provider={account.provider_linked ? options?.sign_in_provider : null}
       />
       {proofFirst ? null : fields}
@@ -324,7 +293,7 @@ export function OwnerForm({
         purpose={purpose}
         proof={proof}
         onProof={setProof}
-        onError={setError}
+        onError={fail}
         siteKey={options?.turnstile_site_key}
       />
       {proofFirst ? fields : null}

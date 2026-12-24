@@ -302,9 +302,11 @@ export function GitPanel({
         <GitReadChip read={read} />
         <button
           type="button"
-          onClick={() => setRefreshKey((value) => value + 1)}
-          disabled={loading}
-          className="ui-focus-ring ml-auto min-h-8 rounded-md px-2.5 text-xs font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          onClick={() => {
+            if (!loading) setRefreshKey((value) => value + 1);
+          }}
+          aria-disabled={loading}
+          className="ui-focus-ring ml-auto min-h-8 rounded-md px-2.5 text-xs font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11 ui-button-held"
         >
           {t(loading ? 'gitPanel.refreshing' : 'gitPanel.refresh')}
         </button>

@@ -51,10 +51,10 @@ export function TypedConfirmation({
 }) {
   const id = useId();
   const [typed, setTyped] = useState('');
-  const ready = typed.trim() === phrase && !busy && !blocked;
+  const ready = typed.trim() === phrase && !blocked;
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (ready) onConfirm(typed.trim());
+    if (ready && !busy) onConfirm(typed.trim());
   }
   return (
     <form
@@ -97,7 +97,13 @@ export function TypedConfirmation({
         )}
       </FormField>
       <div className="flex flex-wrap gap-2">
-        <button type="submit" className={DANGER_BUTTON} disabled={!ready}>
+        <button
+          type="submit"
+          className={`${DANGER_BUTTON} ui-button-held`}
+          disabled={!ready}
+          aria-disabled={busy}
+          aria-busy={busy}
+        >
           {confirm}
         </button>
         {onCancel && cancel && (

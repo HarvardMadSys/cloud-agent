@@ -105,7 +105,7 @@ export function ContextBar({
                 removed.current = { key: chip.key, index: removable.indexOf(chip) };
                 chip.onRemove?.();
               }}
-              className="ui-focus-ring inline-flex h-full w-6 shrink-0 items-center justify-center rounded-md text-muted ui-press hover:text-foreground disabled:opacity-50 aria-disabled:opacity-50 [@media(pointer:coarse)]:w-11"
+              className="ui-focus-ring inline-flex h-full w-6 shrink-0 items-center justify-center rounded-md text-muted ui-press hover:text-foreground disabled:opacity-50 ui-button-held [@media(pointer:coarse)]:w-11"
             >
               <CloseIcon size={12} />
             </button>

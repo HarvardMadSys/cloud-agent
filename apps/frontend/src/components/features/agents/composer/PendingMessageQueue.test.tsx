@@ -26,6 +26,7 @@ import {
 import { readAnswered } from '@/lib/api/serverReach';
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
+import { expectReady } from '@/test/heldRequest';
 
 import {
   PUSH_BATCH_MS,
@@ -463,12 +464,12 @@ describe('PendingMessageQueue', () => {
 
     queueWith([message()], { mid_turn_input_supported: true, latest_job_state: 'queued' });
     const second = render(<Harness />);
-    expect(await screen.findByRole('button', { name: 'Add to this run now' })).toBeEnabled();
+    expectReady(await screen.findByRole('button', { name: 'Add to this run now' }));
     second.unmount();
 
     queueWith([message()], { mid_turn_input_supported: true, latest_job_state: 'running' });
     const third = render(<Harness />);
-    expect(await screen.findByRole('button', { name: 'Add to this run now' })).toBeEnabled();
+    expectReady(await screen.findByRole('button', { name: 'Add to this run now' }));
     third.unmount();
 
     queueWith([message()], {
@@ -584,7 +585,7 @@ describe('PendingMessageQueue', () => {
       const card = (await screen.findAllByRole('listitem'))[0];
       const send = within(card).getByRole('button', { name: 'Add to this run now' });
       if (allowed) {
-        expect(send).toBeEnabled();
+        expectReady(send);
       } else {
         expect(send).toBeDisabled();
         expect(send).toHaveAttribute(
@@ -969,7 +970,7 @@ describe('the queue with the owner change stream', () => {
 
       queueWith([message()], { mid_turn_input_supported: true });
       await pushed(() => receiveHint('queue', 'athr_1'));
-      expect(add()).toBeEnabled();
+      expectReady(add()!);
 
       // The owner stopped the turn: it still runs, and takes nothing more.
       queueWith([message()], { mid_turn_input_supported: false });

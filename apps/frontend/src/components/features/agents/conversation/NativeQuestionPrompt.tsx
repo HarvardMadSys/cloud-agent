@@ -87,9 +87,9 @@ function QuestionDialog({
         <>
           <button
             type="button"
-            disabled={submitting}
+            aria-disabled={submitting}
             onClick={() => onAnswer({}, true)}
-            className="ui-button ui-button-ghost -ml-3 mr-auto"
+            className="ui-button ui-button-ghost -ml-3 mr-auto ui-button-held"
           >
             {t('nativeQuestion.skip')}
           </button>
@@ -104,8 +104,10 @@ function QuestionDialog({
             </button>
             <button
               type="submit"
-              disabled={submitting || !complete}
-              className="ui-button ui-button-primary"
+              disabled={!complete}
+              aria-disabled={submitting}
+              aria-busy={submitting}
+              className="ui-button ui-button-primary ui-button-held"
             >
               {t(submitting ? 'nativeQuestion.sending' : 'nativeQuestion.send')}
             </button>

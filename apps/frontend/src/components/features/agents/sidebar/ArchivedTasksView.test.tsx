@@ -8,6 +8,7 @@ import { APIError } from '@/lib/utils/errors';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { soleTurnConversationState } from '@/test/conversationState';
+import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 import { setPageHidden } from '@/test/pageVisibility';
 
 const mocks = vi.hoisted(() => ({
@@ -252,10 +253,61 @@ describe('archived session management', () => {
     expect(await screen.findByText('1 task returned to its original project')).toBeVisible();
     expect(screen.queryByRole('link', { name: /Session one/ })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'View' })).toHaveAttribute('href', '/job-one');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled());
+    await waitFor(() => expectReady(screen.getByRole('button', { name: 'Undo' })));
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(await screen.findByRole('link', { name: /Session one/ })).toBeVisible();
     expect(mocks.setArchived).toHaveBeenLastCalledWith(['thread-one'], true);
+  });
+
+  it('sends one unarchive however often it is pressed, then moves focus to the next task', async () => {
+    sessions = [session('one'), session('two'), session('three', {}, { repo: 'other/beta' })];
+    render(<ArchivedTasksView />);
+    const button = (name: string) => screen.getByRole('button', { name });
+    await screen.findByRole('button', { name: 'Unarchive Session three' });
+    const answer = mocks.setArchived.getMockImplementation()!;
+    const out = held<void>();
+    mocks.setArchived.mockImplementationOnce((...args) => out.promise.then(() => answer(...args)));
+    const two = button('Unarchive Session two');
+    press(two);
+    fireEvent.click(button('Unarchive Session one'));
+    expectWaiting(two, mocks.setArchived);
+
+    await out.answer();
+    expect(button('Unarchive Session three')).toHaveFocus();
+    await waitFor(() => expectReady(button('Unarchive Session three')));
+    // Nothing follows the last one: back to the one before.
+    press(button('Unarchive Session three'));
+    await waitFor(() => expect(button('Unarchive Session one')).toHaveFocus());
+    await waitFor(() => expectReady(button('Unarchive Session one')));
+    press(button('Unarchive Session one'));
+    await waitFor(() => expect(button('Undo')).toHaveFocus());
+    await waitFor(() => expectReady(button('Undo')));
+    press(button('Undo'));
+    await waitFor(() => expect(button('Dismiss notification')).toHaveFocus());
+  });
+
+  it('moves focus to the next task once one has been deleted', async () => {
+    sessions = [session('one'), session('two')];
+    render(<ArchivedTasksView />);
+    press(await screen.findByRole('button', { name: 'Permanently delete Session one' }));
+    const dialog = await screen.findByRole('dialog');
+    press(within(dialog).getByRole('button', { name: 'Permanently delete 1 task' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Unarchive Session two' })).toHaveFocus(),
+    );
+  });
+
+  it('leaves the keyboard on a button while the list is read again', async () => {
+    render(<ArchivedTasksView />);
+    const button = await screen.findByRole('button', { name: 'Unarchive Session one' });
+    await waitFor(() => expectReady(button));
+    button.focus();
+    const reading = held<ReturnType<typeof listing>>();
+    mocks.list.mockReturnValueOnce(reading.promise);
+    act(() => announceAgentSessionsChanged({ threadIds: ['thread-other'], archived: true }));
+    expectWaiting(button, mocks.setArchived, 0);
+    await reading.answer(listing({ limit: 1 }));
+    await waitFor(() => expectReady(button));
   });
 
   it('keeps complete group counts, loaded rows, and collapsed groups after a mutation', async () => {
@@ -377,7 +429,10 @@ describe('archived session management', () => {
     expect(search).toHaveFocus();
     expect(status).toBeEnabled();
     expect(project).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Permanently delete filtered' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Permanently delete filtered' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
 
     fireEvent.change(search, { target: { value: 'failure' } });
     await waitFor(() => expect(pending).toHaveLength(2));
@@ -404,7 +459,7 @@ describe('archived session management', () => {
 
     expect(screen.getByRole('link', { name: /Deployment failure/ })).toBeVisible();
     expect(screen.queryByRole('link', { name: /Session latest/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Permanently delete filtered' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Permanently delete filtered' }));
     expect(mocks.deleteSessions).not.toHaveBeenCalled();
   });
 
@@ -423,7 +478,7 @@ describe('archived session management', () => {
     await screen.findByRole('link', { name: /Maintenance 1 / });
     chooseOption(screen.getByRole('combobox', { name: 'Filter by project' }), 'owner/alpha');
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Permanently delete filtered' })).toBeEnabled(),
+      expectReady(screen.getByRole('button', { name: 'Permanently delete filtered' })),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Permanently delete filtered' }));
     const dialog = await screen.findByRole('dialog', { name: 'Permanently delete 100 tasks?' });
@@ -463,7 +518,7 @@ describe('archived session management', () => {
     sessions = [session('one')];
     render(<ArchivedTasksView />);
     const trigger = await screen.findByRole('button', { name: 'Actions for owner/alpha' });
-    await waitFor(() => expect(trigger).toBeEnabled());
+    await waitFor(() => expectReady(trigger));
     trigger.focus();
     fireEvent.keyDown(trigger, { key: 'ArrowDown' });
     const menu = screen.getByRole('menu', { name: 'Actions for owner/alpha' });
@@ -479,7 +534,7 @@ describe('archived session management', () => {
     sessions = [session('one', {}, { repo: ':temporary', published_pr_url: null })];
     render(<ArchivedTasksView />);
     const actions = await screen.findByRole('button', { name: 'Actions for Scratch' });
-    await waitFor(() => expect(actions).toBeEnabled());
+    await waitFor(() => expectReady(actions));
     fireEvent.click(actions);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Permanently delete group (1)' }));
     const dialog = await screen.findByRole('dialog');
@@ -549,7 +604,7 @@ describe('archived session management', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('Review the refreshed list');
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       await waitFor(() =>
-        expect(screen.getByRole('button', { name: 'Permanently delete all' })).toBeEnabled(),
+        expectReady(screen.getByRole('button', { name: 'Permanently delete all' })),
       );
       fireEvent.click(screen.getByRole('button', { name: 'Permanently delete all' }));
       const refreshed = await screen.findByRole('dialog');
@@ -565,7 +620,7 @@ describe('archived session management', () => {
       await screen.findByRole('button', { name: 'Unarchive Session one' });
       if (action === 'undo') {
         fireEvent.click(screen.getByRole('button', { name: 'Unarchive Session one' }));
-        await waitFor(() => expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled());
+        await waitFor(() => expectReady(screen.getByRole('button', { name: 'Undo' })));
       }
       sessions = [];
       mocks.setArchived.mockRejectedValueOnce(new APIError('not_found', 'Unavailable', 404));
@@ -652,7 +707,7 @@ describe('archived session management', () => {
     expect(screen.queryByRole('button', { name: /Permanently delete/ })).not.toBeInTheDocument();
     sessions = [session('one')];
     act(() => announceAgentSessionsChanged({ threadIds: ['thread-one'], archived: true }));
-    expect(await screen.findByRole('button', { name: 'Permanently delete all' })).toBeEnabled();
+    expectReady(await screen.findByRole('button', { name: 'Permanently delete all' }));
     expect(screen.queryByText('No archived tasks yet')).not.toBeInTheDocument();
   });
 
@@ -690,9 +745,7 @@ describe('archived session management', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });
-    expect(
-      screen.getByRole('button', { name: 'Permanently delete Session running' }),
-    ).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Permanently delete Session running' }));
     expect(
       within(screen.getByRole('link', { name: /Session running/ })).queryByText('Running'),
     ).not.toBeInTheDocument();

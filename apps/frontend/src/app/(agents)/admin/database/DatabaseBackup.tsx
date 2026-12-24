@@ -52,8 +52,8 @@ export function DatabaseBackupButton({ backup }: { backup: DatabaseBackupState }
     <button
       type="button"
       onClick={() => void backup.start()}
-      disabled={backup.downloading}
-      className="ui-button ui-button-ghost"
+      aria-disabled={backup.downloading}
+      className="ui-button ui-button-ghost ui-button-held"
     >
       {backup.downloading ? 'Preparing backup…' : 'Download backup'}
     </button>

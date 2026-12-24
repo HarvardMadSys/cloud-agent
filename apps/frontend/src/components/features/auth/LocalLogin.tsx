@@ -1,6 +1,6 @@
 'use client';
 // Sessions are HttpOnly cookies; there is no browser token storage.
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { FormField } from '@/components/ui/FormField';
@@ -17,6 +17,7 @@ import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { safeReturnTo } from '@/lib/auth/signin';
 import { announceSession } from '@/lib/auth/sessionSync';
+import { leaving, useAction } from '@/lib/useAction';
 import { AccountNotice } from './AccountFrame';
 import { AuthFormFrame } from './AuthFormFrame';
 import { EmailCodeForm } from './EmailCodeForm';
@@ -34,6 +35,7 @@ function useSignedIn() {
         ? safeReturnTo(params?.get('return_to') ?? '/')
         : '/waiting-list';
     window.location.assign(destination);
+    return leaving();
   };
 }
 
@@ -67,18 +69,10 @@ function PhoneLogin({
   const signedIn = useSignedIn();
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  async function submit(event: FormEvent) {
+  const { busy, error, run, fail } = useAction((cause) => refusal(cause, t, maxAccounts));
+  function submit(event: FormEvent) {
     event.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      signedIn(await loginPhone(phone.trim(), code));
-    } catch (cause) {
-      setError(refusal(cause, t, maxAccounts));
-      setBusy(false);
-    }
+    void run(async () => signedIn(await loginPhone(phone.trim(), code)));
   }
   return (
     <form onSubmit={submit} className="space-y-4">
@@ -89,11 +83,16 @@ function PhoneLogin({
         code={code}
         onPhone={setPhone}
         onCode={setCode}
-        onError={setError}
+        onError={fail}
         defaultCountryCode={countryCode}
         siteKey={siteKey}
       />
-      <button className="ui-button ui-button-primary w-full" disabled={busy || code.length !== 6}>
+      <button
+        className="ui-button ui-button-primary ui-button-held w-full"
+        disabled={code.length !== 6}
+        aria-disabled={busy}
+        aria-busy={busy}
+      >
         {busy ? t('account.signingIn') : t('account.login')}
       </button>
     </form>
@@ -128,28 +127,15 @@ function PasswordLogin({
   const signedIn = useSignedIn();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [unverified, setUnverified] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const submitting = useRef(false);
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  const { busy, error, cause, run } = useAction((why) => refusal(why, t, maxAccounts));
+  const unverified = cause instanceof APIError && cause.code === 'email_not_verified';
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current) return;
-    submitting.current = true;
-    setBusy(true);
-    setError(null);
-    setUnverified(false);
-    try {
+    void run(async () => {
       const user = await loginAccount(email.trim(), password);
       setPassword('');
-      signedIn(user);
-    } catch (cause) {
-      setError(refusal(cause, t, maxAccounts));
-      setUnverified(cause instanceof APIError && cause.code === 'email_not_verified');
-    } finally {
-      submitting.current = false;
-      setBusy(false);
-    }
+      return signedIn(user);
+    });
   }
   return (
     <>
@@ -180,7 +166,11 @@ function PasswordLogin({
             onChange={(e) => setPassword(e.target.value)}
           />
         </FormField>
-        <button className="ui-button ui-button-primary w-full" disabled={busy} aria-busy={busy}>
+        <button
+          className="ui-button ui-button-primary ui-button-held w-full"
+          aria-disabled={busy}
+          aria-busy={busy}
+        >
           {busy ? t('account.signingIn') : t('account.login')}
         </button>
       </form>

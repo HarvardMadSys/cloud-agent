@@ -21,7 +21,8 @@ import {
   type MailPreview,
 } from '@/lib/api/accountAdmin';
 import { say, type Message, type TranslationKey } from '@/lib/i18n/translate';
-import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { useAction } from '@/lib/useAction';
+import { APIError, Refusal } from '@/lib/utils/errors';
 import { Section } from '@/components/ui/Section';
 import { dateTime } from '../../shared';
 import { FORM_ACTIONS, Notice } from '../../console';
@@ -87,8 +88,8 @@ function isTooLate(scheduledAt: Date | null): boolean {
 
 // Send at's own refusals, which choosing another time answers. Send at knows
 // them as these objects, not by their words, which change with the language.
-const WHEN_PAST: Message = { key: 'adminAccounts.mail.whenPast' };
-const WHEN_LATE: Message = { key: 'adminAccounts.mail.whenLate' };
+const WHEN_PAST = new Refusal('adminAccounts.mail.whenPast');
+const WHEN_LATE = new Refusal('adminAccounts.mail.whenLate');
 
 /** What a request on its way does: show a preview, or send the message or a test of it. */
 type RequestKind = 'preview' | 'send';
@@ -312,23 +313,28 @@ function ComposerActions({
   return (
     <div className={`${FORM_ACTIONS} border-t border-border/60 pb-3.5 pt-3.5`}>
       <button
-        className="ui-button ui-button-secondary"
-        disabled={busy || !ready}
+        className="ui-button ui-button-secondary ui-button-held"
+        disabled={!ready}
+        aria-disabled={busy}
         onClick={onPreview}
       >
         {t('adminAccounts.mail.preview')}
       </button>
       <button
-        className="ui-button ui-button-secondary"
-        disabled={busy || !ready || !canMail}
+        className="ui-button ui-button-secondary ui-button-held"
+        disabled={!ready || !canMail}
+        aria-disabled={busy}
         onClick={onTest}
       >
         {t('adminAccounts.mail.test')}
       </button>
       <button
-        className="ui-button ui-button-primary"
-        disabled={busy || !sendable || !canMail}
-        onClick={onSend}
+        className="ui-button ui-button-primary ui-button-held"
+        disabled={!sendable || !canMail}
+        aria-disabled={busy}
+        onClick={() => {
+          if (!busy) onSend();
+        }}
       >
         {scheduled ? t('adminAccounts.mail.schedule') : t('adminAccounts.mail.send')}
       </button>
@@ -353,32 +359,27 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
   const [shown, setShown] = useState<{ preview: MailPreview; key: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
   // Said in the language on screen as they are shown, not when they are set.
-  const [error, setError] = useState<Message | null>(null);
   const [notice, setNotice] = useState<Message | null>(null);
   // The request on its way, if any. Every action waits for it, and the fields
   // wait while the message or a test of it is sent: an edit then would not be
   // what is sent. An edit during a preview only makes that preview stale.
-  const [pending, setPending] = useState<RequestKind | null>(null);
-  const busy = pending !== null;
-  const sending = pending === 'send';
+  const { busy, error, cause, run, fail, clear } = useAction<RequestKind>();
+  const sending = busy === 'send';
   // Send at has passed: say so in place of a confirmation the server would refuse.
   const refusePast = () => {
     setConfirming(false);
-    setError(WHEN_PAST);
+    fail(WHEN_PAST);
   };
-  async function run(kind: RequestKind, action: () => Promise<Message | null>) {
-    setPending(kind);
-    setError(null);
-    setNotice(null);
-    try {
-      setNotice(await action());
-    } catch (cause) {
-      if (cause instanceof APIError && cause.code === 'scheduled_in_past') refusePast();
-      else setError({ text: getErrorMessage(cause) });
-    } finally {
-      setPending(null);
-    }
-  }
+  const send = (kind: RequestKind, action: () => Promise<Message | null>) =>
+    run(async () => {
+      setNotice(null);
+      try {
+        setNotice(await action());
+      } catch (refused) {
+        if (!(refused instanceof APIError && refused.code === 'scheduled_in_past')) throw refused;
+        refusePast();
+      }
+    }, kind);
   const ready = message.target_statuses.length > 0 && message.target_admissions.length > 0;
   const key = JSON.stringify(message);
   const current = shown?.key === key ? shown.preview : null;
@@ -411,15 +412,13 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
             // A new time is confirmed afresh, and answers "That time has passed"
             // or "later than the server can store".
             setConfirming(false);
-            setError((previous) =>
-              previous === WHEN_PAST || previous === WHEN_LATE ? null : previous,
-            );
+            if (cause === WHEN_PAST || cause === WHEN_LATE) clear();
           }}
         />
       </FormField>
       {error && (
         <div className="pb-3">
-          <Notice error>{say(t, error)}</Notice>
+          <Notice error>{error}</Notice>
         </div>
       )}
       {notice && (
@@ -428,20 +427,20 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
         </div>
       )}
       <ComposerActions
-        busy={busy}
+        busy={busy !== false}
         ready={ready}
         sendable={sendable && !confirming}
         canMail={canMail}
         scheduled={Boolean(when)}
         onPreview={() =>
-          void run('preview', async () => {
+          void send('preview', async () => {
             setShown({ preview: await previewMail(message), key });
             setConfirming(false);
             return null;
           })
         }
         onTest={() =>
-          void run('send', async () => {
+          void send('send', async () => {
             await testMail(message);
             return { key: 'adminAccounts.mail.testSent' };
           })
@@ -454,7 +453,7 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
             : isTooLate(scheduledAt)
               ? WHEN_LATE
               : null;
-          setError(refusal);
+          fail(refusal);
           setConfirming(refusal === null);
         }}
       />
@@ -464,13 +463,13 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
           <SendConfirmation
             count={current.recipient_count}
             scheduledAt={scheduledAt}
-            busy={busy}
+            busy={busy !== false}
             onBack={() => setConfirming(false)}
             onConfirm={() => {
               // The server measures Send at when the message is created, so the
               // time spent confirming counts.
               if (hasPassed(scheduledAt)) return refusePast();
-              void run('send', async () => {
+              void send('send', async () => {
                 const created = await createMail(message, scheduledAt?.toISOString() ?? null);
                 setConfirming(false);
                 setShown(null);
