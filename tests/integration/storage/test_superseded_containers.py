@@ -339,6 +339,7 @@ async def test_an_authorization_recorded_first_stands_once_the_group_is_lost(
     assert await job_store.compute_resources.recorded_host_state(host="runner-c") == {
         "checkpoints": {},
         "removals": {},
+        "deletions": {},
     }
     async with job_pool.acquire() as conn:
         row = await conn.fetchrow(

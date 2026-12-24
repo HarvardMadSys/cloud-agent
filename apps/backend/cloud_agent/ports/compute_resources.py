@@ -672,8 +672,9 @@ class ComputeResourceRepository(Protocol):
     async def recorded_host_state(self, *, host: str) -> dict[str, Any]:
         """The receipts ``host`` keeps on disk that the control plane recorded.
 
-        Each sandbox's latest checkpoint captured there, and each confirmed
-        removal of a container left behind there. See ``RecordedHostState``.
+        Each sandbox's latest checkpoint captured there, each confirmed
+        removal of a container left behind there, and each finished deletion of
+        a sandbox there. See ``RecordedHostState``.
         """
         ...
 

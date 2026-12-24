@@ -928,9 +928,13 @@ Release requires complete scope, no global placement reference, no running,
 in-flight or retained dependencies, and a fresh inventory of the sandbox manager
 and the machine; there is no force. Stopped or unknown containers, orphan
 networks or volumes, an offline sandbox manager, and any file under the Host's
-state directory other than its enrollment credential, checkpoint receipts and
-confirmed removal receipts block it. Only a CloudLab node whose host-key
-registration never completed needs no inventory.
+state directory other than its enrollment credential, checkpoint receipts,
+confirmed removal receipts and the receipts of a finished sandbox deletion block
+it. A receipt counts only when it matches what the control plane recorded; the
+audit log keeps a deletion's record after its account is erased. A deletion that
+is not finished, or left a part of its archive on the disk, blocks the release.
+Only a CloudLab node whose host-key registration never completed needs no
+inventory.
 
 While the provider does not list every node of the server, as during a restart of
 the server or maintenance at the provider, the release waits

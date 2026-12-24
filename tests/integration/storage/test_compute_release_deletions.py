@@ -1,0 +1,125 @@
+"""What the control plane still knows of a finished deletion when its server is released.
+
+Each deletion runs through the real store and the shipped Host code, and the shipped inventory then
+compares the Host's receipts with the store's record.
+"""
+
+from __future__ import annotations
+
+import pytest
+from tests.support.admin_sandboxes import member, seed
+from tests.support.sandbox_deletions import request_delete, worker_fence
+from tests.unit.test_compute_host_bootstrap import INTENT, _host_archives, _run_inventory
+from tests.unit.test_sandbox_deletion_backup import _Manager, _upload
+
+from cloud_agent.sandbox_archive.sandbox_archive import (
+    DELETION_ARCHIVE_PREFIX,
+    deletion_archive_key,
+)
+from cloud_agent.storage._sql.local_erasure import erase_owner_rows
+from cloud_agent_host.archive.sandbox_deletion_backup import (
+    ArchiveIdentity,
+    SandboxDeletionBackupService,
+)
+from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
+from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
+from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
+
+pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
+
+HOST = INTENT.host
+SANDBOX = "asbx_release"
+
+
+async def _delete(db, store, archives, how) -> str:
+    """Delete one chat's sandbox at the store and on its Host; the chat's owner."""
+    origin = await seed(db, store, SANDBOX, state="stopped", host=HOST)
+    await member(db, SANDBOX, origin, 0)
+    assert await request_delete(store, SANDBOX, discard=how == "discarded") == "accepted"
+    claim = await store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600)
+    fence = worker_fence(claim)
+    spec = ChatSandboxSpec(
+        thread_id=origin["thread_id"],
+        sandbox_id=SANDBOX,
+        generation=fence["generation"],
+        runtime_id="claude-code",
+    )
+    supervisor = SharedChatSessionSupervisor(manager := _Manager(spec))
+    manager.current = manager.current.__class__(
+        **{**vars(manager.current), "container_id": fence["container_id"]}
+    )
+    supervisor.register_manifest(
+        spec,
+        [
+            SharedMemberManifest(
+                thread_id=origin["thread_id"], native_session_id="native", resident_slot_id=0
+            )
+        ],
+        expected_container_id=fence["container_id"],
+    )
+    service = SandboxDeletionBackupService(supervisor, state_dir=archives)
+    key = deletion_archive_key(SANDBOX, fence["request_id"], prefix=DELETION_ARCHIVE_PREFIX)
+    request = (origin["thread_id"], fence["request_id"], fence["generation"], fence["container_id"])
+    if how != "discarded":
+        identity = ArchiveIdentity(*request, key)
+        receipt = service.prepare(identity)
+        _upload(service, identity, receipt)
+    if how == "archived":
+        stored = {"sha256": receipt["sha256"], "size_bytes": receipt["size_bytes"]}
+        assert await store.sandbox.record_admin_sandbox_archive(
+            **fence, archive_key=f"s3://bucket/{key}", **stored
+        )
+        service.commit(identity, **stored)
+        # The container is gone, but the store does not know it yet.
+        assert await _deletions(store) == {}
+        assert await store.sandbox.complete_admin_sandbox_deletion(**fence)
+        return origin["user_id"]
+    if how == "given_up":
+        decision = await store.sandbox.fail_admin_sandbox_deletion(
+            **fence, error="no answer", retain_pending=True, retry_class="transient"
+        )
+        assert decision.recorded
+        assert await request_delete(store, SANDBOX, discard=True) == "accepted"
+        claim = await store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600)
+        fence = worker_fence(claim)
+    service.discard(ArchiveIdentity(*request, ""), sandbox_id=SANDBOX)
+    assert await _deletions(store) == {}
+    assert await store.sandbox.complete_admin_sandbox_discard(**fence)
+    return origin["user_id"]
+
+
+async def _deletions(store) -> dict:
+    return (await store.compute_resources.recorded_host_state(host=HOST))["deletions"]
+
+
+@pytest.mark.parametrize("how", ["archived", "discarded", "given_up"])
+async def test_a_finished_deletion_is_still_known_once_its_account_is_erased(
+    ledger_db, ledger_store, tmp_path, monkeypatch, capsys, how
+):
+    archives = _host_archives(tmp_path)
+    owner = await _delete(ledger_db, ledger_store, archives, how)
+
+    async def orphaned() -> bool:
+        recorded = await ledger_store.compute_resources.recorded_host_state(host=HOST)
+        return _run_inventory(tmp_path, monkeypatch, capsys, recorded)["orphan_state"]
+
+    known = await _deletions(ledger_store)
+    assert len(known) == 1
+    assert await orphaned() is False
+
+    async with ledger_db.acquire() as conn, conn.transaction():
+        await erase_owner_rows(conn, owner)
+    async with ledger_db.acquire() as conn:
+        assert await conn.fetchval("SELECT count(*) FROM agent_sandboxes") == 0
+    # From the audit trail, which outlives the account.
+    assert await _deletions(ledger_store) == known
+    assert await orphaned() is False
+    assert (await ledger_store.compute_resources.recorded_host_state(host="other"))[
+        "deletions"
+    ] == {}
+
+    # A request that ended another way is not a finished deletion.
+    async with ledger_db.acquire() as conn:
+        await conn.execute("UPDATE agent_admin_audit_outcomes SET outcome = 'cancelled'")
+    assert await _deletions(ledger_store) == {}
+    assert await orphaned() is True
