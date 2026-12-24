@@ -44,6 +44,7 @@ from cloud_agent.domain.compute import (
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import (
+    LEASE_ERROR,
     AcquireRequest,
     ExtendRequest,
     NodeObservation,
@@ -218,6 +219,7 @@ class ComputeReconciler:
         self._move_out_blocked_reported: set[str] = set()
         self._release_fenced_since: dict[str, datetime] = {}
         self._release_fence_reported: set[str] = set()
+        self._lease_error_reported: set[str] = set()
         # In memory: a restarted or second worker tries each once more, then waits again.
         self._ended_kept: dict[str, _Kept] = {}
         self._ended_tries = 0
@@ -1179,6 +1181,7 @@ class ComputeReconciler:
         """Store a provider read, refusing one whose node scope changed under a release."""
         if allocation.get("desired_state") != "present" and observation.state != "terminated":
             self._require_known_nodes(allocation, observation)
+        await self._report_lease_error(allocation, observation)
         saved = await self.repository.observe_allocation(
             allocation_id=allocation["id"],
             observation={
@@ -1239,6 +1242,32 @@ class ComputeReconciler:
             ),
             **self.steps.fence(operation),
         )
+
+    async def _report_lease_error(
+        self, allocation: dict[str, Any], observation: ResourceObservation
+    ) -> None:
+        """Alert once when a server runs on under a failed lease, until it is ready again.
+
+        Renewal and moves may be off, and nothing else tells an administrator. The saved state
+        shows a restarted worker that the alert was sent. Memory covers the states between, such
+        as another update of the lease.
+        """
+        key = allocation["id"]
+        if observation.state == "ready":
+            self._lease_error_reported.discard(key)
+            return
+        if (
+            observation.raw_state != LEASE_ERROR
+            or observation.state != "unknown"
+            or allocation.get("desired_state") != "present"
+        ):
+            return
+        told = (allocation.get("provider_state"), allocation.get("observed_state"))
+        if key not in self._lease_error_reported and told != (LEASE_ERROR, "unknown"):
+            await self.steps.notify(
+                "compute_lease_error", allocation, "lease in ERROR while its instance runs"
+            )
+        self._lease_error_reported.add(key)
 
     @staticmethod
     def resource_ref(allocation: dict[str, Any]) -> ResourceRef:

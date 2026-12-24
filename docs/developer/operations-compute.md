@@ -737,7 +737,8 @@ Blazar puts a lease in `ERROR` when an update of it, such as an extension, fails
 inside Blazar. While the lease's instance still runs, the server shows `unknown`:
 it takes no new chats, and its chats go on until the lease ends. A server of the
 auto-scaling pool takes no turns in that state, as in any state other than
-`ready`. A lease in `ERROR` without a running instance has failed.
+`ready`. `compute_lease_error` alerts once, and again only after the server has
+been `ready` in between. A lease in `ERROR` without a running instance has failed.
 
 To grow the autoscaling pool with Chameleon leases, choose **Chameleon** as the
 **Provider** under **Auto-scaling** in **Admin → Settings → Compute**, with a
@@ -1078,7 +1079,8 @@ the move, and no other type is tried. Each case sends
 
 A replacement that failed after its copy began is released only once a heartbeat
 of the source Host has arrived after the failure, or the source Host was started
-again and serves. The move waits for that heartbeat. When none has come for 90
+again and serves. The move waits for that heartbeat, and **Cancel** asks for the
+same confirmation during the wait. When none has come for 90
 seconds, it keeps the replacement and blocks (`source_silent_copy_kept`): the
 provider may not have reported the end of the source server yet. **Retry** once the Host answers, or
 **Cancel**, with the same confirmation, to release the replacement and delete

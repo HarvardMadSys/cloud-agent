@@ -545,6 +545,53 @@ async def test_a_copy_is_kept_when_the_old_server_died_a_moment_ago(move, monkey
     assert move.r.cloud.created == ["first", "t1"]
 
 
+async def _waits_for_the_old_host(move, monkeypatch) -> dict:
+    monkeypatch.setattr(compute_rotation, "_PRECOPY_FRESHNESS", timedelta(0))
+    await move.until(move.staged)
+    move.dead = True
+    await _last_heartbeat(move, 60)
+    rotation = await _steps(move)
+    assert (rotation["state"], rotation["step"]) == ("waiting", "releasing_candidate")
+    return rotation
+
+
+async def test_a_cancel_while_waiting_for_the_old_host_has_to_acknowledge_the_copy(
+    move, monkeypatch
+):
+    rotation = await _waits_for_the_old_host(move, monkeypatch)
+    assert "deletes that copy" in rotation["message"]
+
+    with pytest.raises(StorageConflict) as unread:
+        await move.r.repo.cancel_operation(rotation["id"])
+
+    assert unread.value.code is ConflictCode.ROTATION_COPY_UNACKNOWLEDGED
+    assert await move.r.repo.list_operations(kinds=["discard"]) == []
+    await move.cancel_acknowledged(rotation, "source_silent_copy_kept")
+    await run_all(move.r, move.db)
+    assert (await move.candidate())["observed_state"] == "terminated"
+
+
+async def test_a_cancel_asks_nothing_once_a_new_heartbeat_ended_the_wait(move, monkeypatch):
+    rotation = await _waits_for_the_old_host(move, monkeypatch)
+    waiting = await move.candidate()
+    move.dead = False
+    await move.r.hosts.record_host_heartbeat(host=move.host)
+    abandon = move.r.repo.abandon_candidate
+
+    async def still_working(**kwargs):
+        return None
+
+    # The replacement's own work has to end first, so nothing is released yet.
+    monkeypatch.setattr(move.r.repo, "abandon_candidate", still_working)
+    rotation = await _steps(move, 4)
+    assert (rotation["state"], rotation["step"]) == ("waiting", "releasing_candidate")
+    assert (await move.candidate())["id"] == waiting["id"]
+    assert public_operation(rotation)["cancel_acknowledgement"] is None
+
+    monkeypatch.setattr(move.r.repo, "abandon_candidate", abandon)
+    assert (await move.r.repo.cancel_operation(rotation["id"]))["state"] == "cancelled"
+
+
 async def test_an_end_seen_while_waiting_for_the_old_host_keeps_the_copy(move, monkeypatch):
     monkeypatch.setattr(compute_rotation, "_PRECOPY_FRESHNESS", timedelta(0))
     await move.until(move.staged)

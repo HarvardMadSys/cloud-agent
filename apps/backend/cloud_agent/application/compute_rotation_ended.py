@@ -44,6 +44,12 @@ def _last_copy(current: dict[str, Any], reason: LastCopyReason) -> dict[str, str
     return {"candidate": current["id"], "reason": reason}
 
 
+def _is_later(heartbeat: datetime | None, failing: dict[str, Any]) -> bool:
+    """Whether a heartbeat arrived after the one known when the replacement failed."""
+    seen = moment(failing["heartbeat"])
+    return heartbeat is not None and (seen is None or heartbeat > seen)
+
+
 class EndedSource:
     """What a move does once its old server has ended, or may have."""
 
@@ -150,7 +156,7 @@ class EndedSource:
                 operation,
                 "releasing_candidate",
                 "The replacement failed. Waiting for a sign that the old server still runs "
-                "before its copy is deleted.",
+                "before its copy is deleted. Cancelling the move now deletes that copy.",
             )
             return True
         # A retry goes on with this replacement once the old Host answers.
@@ -177,6 +183,7 @@ class EndedSource:
         """Whether nothing is copied yet, or the old Host answered after the replacement failed.
 
         The first look saves the failure and the heartbeat known then: only a later one counts.
+        Until it arrives, a cancel has to acknowledge that this may be the last copy.
         """
         acquire = await self.rotation.repository.get_operation(current["operation_id"])
         if not _copy_started(acquire) or has_left(await self.steps.allocation(current["id"])):
@@ -189,9 +196,12 @@ class EndedSource:
                 "failure": list(failure),
                 "heartbeat": heartbeat.isoformat() if heartbeat else None,
             }
-            await self.steps.checkpoint(operation, "releasing_candidate", {"failing": failing})
-        seen = moment(failing["heartbeat"])
-        return heartbeat is not None and (seen is None or heartbeat > seen)
+            await self.steps.checkpoint(
+                operation,
+                "releasing_candidate",
+                {"failing": failing, "last_copy": _last_copy(current, SOURCE_SILENT_COPY_KEPT)},
+            )
+        return _is_later(heartbeat, failing)
 
     async def _only_copy_left(self, slot: dict[str, Any], current: dict[str, Any]) -> bool:
         """Whether a replacement holds files of a Host that does not answer on its old server."""
@@ -225,9 +235,19 @@ class EndedSource:
         return _last_copy(current, SOURCE_SILENT_COPY_KEPT)
 
     async def forget_last_copy(self, operation: dict[str, Any], slot: dict[str, Any]) -> None:
-        """Forget the last copy once the old server's Host answers: it holds everything itself."""
-        if operation["result"].get("last_copy") and await self._host_answers(slot):
-            await self.steps.checkpoint(operation, operation["step"], {"last_copy": None})
+        """Forget the last copy once the old server's Host answers: it holds everything itself.
+
+        After a failure of the replacement, only a heartbeat that arrived since is an answer.
+        """
+        result = operation["result"]
+        if not result.get("last_copy") or not await self._host_answers(slot):
+            return
+        failing = result.get("failing") or {}
+        if failing.get("candidate") == result["last_copy"]["candidate"] and not _is_later(
+            await self._heartbeat(slot), failing
+        ):
+            return
+        await self.steps.checkpoint(operation, operation["step"], {"last_copy": None})
 
     async def keep_old_copy(
         self, operation: dict[str, Any], slot: dict[str, Any], candidate: dict[str, Any]
