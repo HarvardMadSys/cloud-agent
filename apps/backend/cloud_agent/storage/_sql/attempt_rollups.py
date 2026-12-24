@@ -9,6 +9,7 @@ events after it, or is reduced from its first event when the state is unusable.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -245,6 +246,20 @@ def _log_rebuild(target: dict[str, Any], *, cause: str, state_seq: int | None = 
     )
 
 
+def _fold(accumulator: AttemptStatsAccumulator, events: list[Any]) -> None:
+    accumulator.extend(
+        {
+            "job_id": row["job_id"],
+            "attempt_id": row["attempt_id"],
+            "seq": row["seq"],
+            "event_type": row["event_type"],
+            "created_at": row["created_at"],
+            "payload": load_json(row["payload"]),
+        }
+        for row in events
+    )
+
+
 async def _reduce_pages(
     conn: Any,
     accumulator: AttemptStatsAccumulator,
@@ -263,17 +278,8 @@ async def _reduce_pages(
         )
         if not events:
             break
-        accumulator.extend(
-            {
-                "job_id": row["job_id"],
-                "attempt_id": row["attempt_id"],
-                "seq": row["seq"],
-                "event_type": row["event_type"],
-                "created_at": row["created_at"],
-                "payload": load_json(row["payload"]),
-            }
-            for row in events
-        )
+        # On a thread: a long turn's pages would hold up every other request.
+        await asyncio.to_thread(_fold, accumulator, events)
         page_end = int(events[-1]["seq"])
         if after_seq is not None and page_end <= after_seq:
             raise RuntimeError("thread stats event cursor did not advance")

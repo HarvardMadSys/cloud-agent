@@ -2072,6 +2072,20 @@ msgstr ""
 "3），并与归并的状态一起保存，之后的读取只归并该状态之后的事件：每次模型调用后推送给运行用量行的用量不会再把整个轮次读一遍。重复的报告只计一次，重试的"
 " attempt 算作它自己的报告，Fork 复制过来的历史不会重复计算。没有报告任何数据的轮次显示为待定，之后显示为不可用，永远不会显示为零。"
 
+#: ../developer/operations.md:925
+msgid ""
+"The control plane builds this rollup and the context profile behind "
+"Context insights within about 15 seconds of an attempt's end, so that "
+"opening the Usage page does not wait for them. After a release that "
+"changes how either is reduced, it builds them again, the newest attempts "
+"first and up to 10,000 events in 15 seconds. A page opened before that is"
+" done builds what it needs itself: the token history waits for all of it,"
+" and Context insights fills in as it asks again."
+msgstr ""
+"控制平面会在一个 attempt 结束后约 15 秒内生成这份汇总和“上下文洞察”所用的上下文概况，因此打开“用量”页面时无需等待它们。如果某个版本改变了其中任一项的归并方式，"
+"部署后控制平面会重新生成它们，从最新的 attempt 开始，每 15 秒最多读取 10,000 "
+"个事件。在此完成之前打开的页面会自行生成所需的部分：token 历史会等到全部生成，“上下文洞察”则在页面再次请求时逐步补全。"
+
 #: ../developer/operations.md
 msgid "Agent"
 msgstr "智能体"

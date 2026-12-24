@@ -598,6 +598,15 @@ checkpoint, so such a checkpoint keeps the archive bucket from being changed,
 also when the sandbox was lost before this release. **Delete without archive** on
 the sandbox's page gives the checkpoint up.
 
+### A Fork that was given up is over after a fixed time
+
+`0176_fork_end_due` adds a nullable column to `agent_session_forks`: when a Fork
+whose host did not answer is failed without the host's word. It is empty for
+every Fork that exists, and those are failed 15 minutes after their last request,
+as before. The control plane being replaced serves on the revision. The revision
+waits at most five seconds for its lock and fails without a change when it cannot
+get it; apply it again. The downgrade drops the column.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier
