@@ -876,8 +876,8 @@ replacement node. The operation repeats the step after the same waits. At the
 sixth run in a row that ends this way, after about 15 minutes, it ends as
 `blocked` for you to retry. While a create is not settled, or a deletion has
 begun, it goes on instead, because a server at the provider may still be paid
-for. Three cases are not repeated: the first contact with a server that you add,
-the copy to a replacement node, and the restore of the previous release. An
+for. Two cases are not repeated: the first contact with a server that you add,
+and the copy to a replacement node. An
 update whose deployment lost its connection goes on even while its Host is
 offline, because the deployment may be the reason: it finishes when the Host runs
 the new release, and restores the previous one when the deployment failed. The
