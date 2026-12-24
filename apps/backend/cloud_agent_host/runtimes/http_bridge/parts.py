@@ -1,13 +1,16 @@
 """Message parts of the OpenCode/Kilo HTTP bridge, turned into turn events.
 
 The part-level pieces of :class:`~cloud_agent_host.runtimes.http_bridge.session.HttpAgentLiveSession`:
-a tool part's call, an answer's preview, and the Context events: a text part of a *user*
-message marked ``synthetic`` is text the server injected itself, and a completed tool part
-re-sent with ``state.time.compacted`` is the server pruning that output from context.
+a tool part's call, a running command's output, an answer's preview, and the Context events: a
+text part of a *user* message marked ``synthetic`` is text the server injected itself, and a
+completed tool part re-sent with ``state.time.compacted`` is the server pruning that output from
+context.
 """
 
 from __future__ import annotations
 
+import json
+import math
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -17,12 +20,14 @@ from cloud_agent_host.runtimes.events import (
     CONTEXT_TEXT_CHARS,
     LIFECYCLE,
     RAW,
+    RAW_TEXT_CHARS,
     TOOL_USE,
     context_payload,
     cut_by_runner,
     raw_payload,
     reported_compaction,
 )
+from cloud_agent_host.runtimes.preview import ReplyPreview
 
 if TYPE_CHECKING:
     from cloud_agent_host.runtimes.http_bridge.session import HttpAgentLiveTurn
@@ -130,6 +135,38 @@ def answer_preview(
     if piece is None:
         return HarnessEvent(LINE, raw_line=line)
     return HarnessEvent(RAW, piece, raw_line=line)
+
+
+class RunningOutput:
+    """Which updates of the running calls are stored.
+
+    Each repeats all that its command has printed. A call's first output goes out at once, the
+    rest at most once per :attr:`ReplyPreview.INTERVAL_S`, and none after one whose cut took the
+    newest output: what later ones store would lack theirs too.
+    """
+
+    def __init__(self) -> None:
+        #: When the next update of each running call is due.
+        self._due: dict[str, float] = {}
+
+    def due(self, call_id: str, state: dict[str, Any], line: str) -> bool:
+        """Whether to store this update; the call's next one then waits."""
+        now = time.monotonic()
+        if now < self._due.get(call_id, now):
+            return False
+        metadata = state.get("metadata")
+        output = metadata.get("output") if isinstance(metadata, dict) else None
+        if output == "":
+            # Sent as the command starts, often a moment before its first line, which must not wait.
+            return True
+        # The output, not the line: a long command after it can fill the line as well.
+        cut = isinstance(output, str) and json.dumps(output) not in line[:RAW_TEXT_CHARS]
+        self._due[call_id] = math.inf if cut else now + ReplyPreview.INTERVAL_S
+        return True
+
+    def ended(self, call_id: str) -> None:
+        """Forget a call that no longer runs."""
+        self._due.pop(call_id, None)
 
 
 class ContextRecords:
