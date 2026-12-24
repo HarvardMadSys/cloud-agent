@@ -252,9 +252,65 @@ def test_a_long_answer_streamed_a_token_at_a_time_arrives_exactly():
     assert "".join(e["delta"] for e in by_type["response.output_text.delta"]) == text
     assert [e["text"] for e in by_type["response.output_text.done"]] == [text]
     assert [e["arguments"] for e in by_type["response.function_call_arguments.done"]] == [arguments]
-    message, call = by_type["response.completed"][0]["response"]["output"]
+    output = by_type["response.completed"][0]["response"]["output"]
+    # The reasoning that came with the text did not cut it up: it follows in one piece.
+    first, message, rest, call = output
+    assert first["summary"][0]["text"] + rest["summary"][0]["text"] == text
     assert message["content"][0]["text"] == text
     assert call["arguments"] == arguments
+
+
+def _responses_items(payloads: list[Any]) -> list[tuple[str, str]]:
+    """What a client is given, in order, checking that only one item is open at a time.
+
+    Codex gives a text or reasoning delta to the item it was told of last.
+    """
+    open_item, items = None, []
+    for event in _run("responses", payloads):
+        item = event.get("item") or {}
+        if item.get("type") == "function_call":
+            continue
+        if event["type"] == "response.output_item.added":
+            assert open_item is None
+            open_item = item["id"]
+        elif event["type"] == "response.output_item.done":
+            assert open_item == item["id"]
+            open_item = None
+            part = (item.get("summary") or item.get("content"))[0]
+            items.append((item["type"], part["text"]))
+        elif event["type"].endswith("_text.delta"):
+            assert event["item_id"] == open_item
+    return items
+
+
+@pytest.mark.parametrize("field", ["reasoning_content", "reasoning", "thinking"])
+def test_codex_is_told_of_thinking_as_it_comes_and_in_its_place(field):
+    """A silent stream is one Codex gives up on, however busy the provider is."""
+    stream = ClientStream("responses", model="m", request_body={"model": "m"})
+    stream.feed(_chunk({"role": "assistant"}))
+    assert all("summary_text.delta" in stream.feed(_chunk({field: "a"}))[-1] for _ in range(3))
+    assert _responses_items(
+        [
+            _chunk({field: "plan "}),
+            _chunk({field: "it"}),
+            _chunk({"content": "Doing it."}),
+            _chunk({field: "check"}),
+            _chunk({"tool_calls": [{"index": 0, "id": "c", "function": {"name": "f"}}]}),
+            _chunk(finish="tool_calls"),
+        ]
+    ) == [("reasoning", "plan it"), ("message", "Doing it."), ("reasoning", "check")]
+
+
+def test_a_provider_without_reasoning_sends_no_reasoning_item():
+    empty = {"content": "hi", "reasoning_content": "", "reasoning": None}
+    assert _responses_items([_chunk(empty), _chunk(finish="stop")]) == [("message", "hi")]
+
+
+def test_thinking_cut_off_midway_is_not_passed_on_as_finished():
+    """Codex keeps each finished item, and it sends the request again."""
+    events = _run("responses", [_chunk({"reasoning_content": "half a"}), BREAK])
+    assert _outcome("responses", events) == "failure"
+    assert "response.output_item.done" not in [event["type"] for event in events]
 
 
 def _piece(index=None, call_id=None, name=None, arguments=""):

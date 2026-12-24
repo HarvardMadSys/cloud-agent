@@ -286,7 +286,8 @@ def test_chat_response_text():
     }
 
 
-def test_stream_reasoning_is_not_output():
+def test_stream_reasoning_is_an_item_of_its_own_and_never_text():
+    # Changed from upstream, which drops it; see NOTICE.md.
     # Each of the three field names upstreams put reasoning under.
     chunks = [
         'data: {"choices":[{"index":0,"delta":{"reasoning_content":"think "}}]}\n\n',
@@ -296,9 +297,13 @@ def test_stream_reasoning_is_not_output():
         'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n',
     ]
     final, joined = _collect(chunks)
-    assert final["output"][0]["content"][0]["text"] == "hi"
-    assert "think" not in joined
-    assert "ponder" not in joined
+    reasoning, message = final["output"]
+    assert reasoning["type"] == "reasoning"
+    assert reasoning["summary"] == [{"type": "summary_text", "text": "think ponder more"}]
+    assert message["content"][0]["text"] == "hi"
+    assert joined.index("response.reasoning_summary_text.done") < joined.index(
+        "response.output_text.delta"
+    )
 
 
 def test_chat_response_nested_usage_details_preserved():

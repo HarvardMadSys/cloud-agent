@@ -400,6 +400,80 @@ def test_pinned_codex_runs_a_namespaced_tool_under_its_own_name(tmp_path: Path) 
         upstream.close()
 
 
+def test_pinned_codex_shows_a_chat_models_thinking_and_waits_for_it(tmp_path: Path) -> None:
+    """Codex ends a silent answer after its idle limit, so the thinking must reach it as it comes.
+
+    Each of the two answers thinks for longer than the limit set here, and both are shown in
+    their place around the tool call. Codex's own copy of the thinking goes no further than the
+    helper: the provider is sent plain Chat Completions messages.
+    """
+    binary = _pinned("codex")
+    thinking = tuple(f"thought {n}. " for n in range(10))
+    upstream = FakeChatUpstream(_KEY, thinking=thinking)
+    home = tmp_path / "home"
+    codex_home = home / ".codex"
+    codex_home.mkdir(parents=True)
+    argv, env = CodexRuntime().prepare_live(
+        workdir=str(tmp_path / "work"),
+        model=_MODEL,
+        model_base_url=ResponsesViaChatUrl(_UPSTREAM),
+        credential=_KEY,
+        session_state_dir=str(codex_home),
+    )
+    limit = f"stream_idle_timeout_ms={CodexRuntime.TRANSLATED_IDLE_TIMEOUT_MS}"
+    argv = [arg.replace(limit, "stream_idle_timeout_ms=2000") for arg in argv]
+    assert any("stream_idle_timeout_ms=2000" in arg for arg in argv)
+    process = _launch(argv, env, binary, tmp_path, upstream.port, home)
+    seen: list[dict[str, Any]] = []
+
+    def done(value: dict[str, Any]) -> bool:
+        seen.append(value)
+        return value.get("method") == "turn/completed"
+
+    try:
+        lines = _Lines(process)
+        thread = _codex_thread(process, lines, tmp_path)
+        _codex_send(
+            process,
+            {
+                "id": 3,
+                "method": "turn/start",
+                "params": {
+                    "threadId": thread,
+                    "input": [{"type": "text", "text": "Write the proof file."}],
+                    "model": _MODEL,
+                },
+            },
+        )
+        completed = lines.until(done)
+        assert completed["params"]["turn"]["status"] == "completed", completed
+        _record("codex-thinking", upstream)
+    finally:
+        process.kill()
+        process.wait(timeout=30)
+        upstream.close()
+
+    assert not [value for value in seen if value.get("method") == "error"]
+    _assert_tool_round_trip(upstream, tmp_path / "work")
+    items = [v["params"]["item"] for v in seen if v.get("method") == "item/completed"]
+    assert [i["type"] for i in items if i["type"] != "userMessage"] == [
+        "reasoning",
+        "commandExecution",
+        "reasoning",
+        "agentMessage",
+    ]
+    assert [i["summary"] for i in items if i["type"] == "reasoning"] == [["".join(thinking)]] * 2
+    deltas = [
+        v["params"]["delta"] for v in seen if v.get("method") == "item/reasoning/summaryTextDelta"
+    ]
+    assert "".join(deltas) == "".join(thinking) * 2
+    # Two answers took two requests, and the second holds no trace of the thinking.
+    first, second = upstream.chat_requests()
+    assert "thought" not in json.dumps(second["body"])
+    added = second["body"]["messages"][len(first["body"]["messages"]) :]
+    assert [message["role"] for message in added] == ["assistant", "tool"]
+
+
 def _codex_send(process: subprocess.Popen[str], value: dict[str, Any]) -> None:
     assert process.stdin is not None
     process.stdin.write(json.dumps(value) + "\n")

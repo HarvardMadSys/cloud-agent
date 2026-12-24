@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, Any
 
@@ -83,9 +84,15 @@ def _tool_call(
 class FakeChatUpstream:
     """Just enough Chat Completions to run one tool and answer with its result."""
 
-    def __init__(self, key: str, *, prefer_tool: str | None = None) -> None:
-        """Serve on a loopback port; ``key`` is the bearer it expects."""
+    def __init__(
+        self, key: str, *, prefer_tool: str | None = None, thinking: tuple[str, ...] = ()
+    ) -> None:
+        """Serve on a loopback port; ``key`` is the bearer it expects.
+
+        Each streamed answer begins with ``thinking``, one piece of reasoning every half second.
+        """
         self.key = key
+        self.thinking = thinking
         self.prefer_tool = prefer_tool
         self.requests: list[dict[str, Any]] = []
         self.unauthorized = 0
@@ -164,6 +171,10 @@ class FakeChatUpstream:
         handler.send_response(200)
         handler.send_header("content-type", "text/event-stream")
         handler.end_headers()
+        for piece in self.thinking:
+            handler.wfile.write(_chunk({"reasoning_content": piece}))
+            handler.wfile.flush()
+            time.sleep(0.5)
         for frame in [*frames, _usage(), b"data: [DONE]\n\n"]:
             handler.wfile.write(frame)
             handler.wfile.flush()
