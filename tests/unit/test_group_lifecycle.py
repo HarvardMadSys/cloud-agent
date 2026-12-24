@@ -200,7 +200,7 @@ _CASES: list[tuple[Operation, dict[str, Any], bool, type[Exception] | None, str 
     ),
     (Operation.IDLE_DELETION, {"lifecycle_check": HELD_CHECK}, True, None, None),
     (Operation.IDLE_DELETION, {"lifecycle_check": HELD_CHECK}, False, SessionInTransition, CHECK),
-    # START: its own order, the retry before the block.
+    # START: its own order. A blocked final is owed too, so a start names the retry.
     (
         Operation.START,
         {"lifecycle_check": HELD_CHECK, "stopping": True},
@@ -222,7 +222,6 @@ _CASES: list[tuple[Operation, dict[str, Any], bool, type[Exception] | None, str 
         SessionBusy,
         RETRY,
     ),
-    (Operation.START, {"stop_archive_blocked": True}, False, SessionBusy, BLOCKED),
     (Operation.START, {"orphan_finalization_pending": True}, False, SessionBusy, ORPHAN),
     (Operation.START, {"starting": True, "start_failed": True}, False, None, None),
     (Operation.START, {"snapshotting": True}, False, None, None),
@@ -291,7 +290,8 @@ _CASES: list[tuple[Operation, dict[str, Any], bool, type[Exception] | None, str 
         RETRY,
     ),
     (Operation.RUN, {"orphan_finalization_pending": True}, False, SessionBusy, ORPHAN),
-    (Operation.RUN, {"stop_archive_blocked": True, "stopping": True}, False, None, None),
+    (Operation.RUN, {"stopping": True}, False, None, None),
+    (Operation.RUN, {"stop_archive_blocked": True, "stopping": True}, False, SessionBusy, RETRY),
     (
         Operation.JOIN_RUN,
         {"stopping": True},

@@ -11,7 +11,6 @@ from tests.unit.test_shared_session_supervisor import (
     ChatSandboxInspection,
     ProcessBackend,
     RetainedChatLost,
-    SharedChatSessionSupervisor,
     SimpleNamespace,
     _Manager,
     _members,
@@ -34,7 +33,7 @@ if TYPE_CHECKING:
 def test_a_lease_claims_a_bridge_proof_only_for_a_call_that_made_one():
     """The runner's commands rely on it for their turn, so a repeat must not claim it."""
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
 
     def acquire() -> SharedSessionLease:
@@ -165,7 +164,7 @@ def _counting_inspections(manager: _Manager) -> list[str]:
 async def test_terminal_keystrokes_reach_the_shell_without_inspecting_the_container():
     """The browser sends about one input per keystroke, and each inspected the container first."""
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     inspected = _counting_inspections(manager)
     app = create_app(

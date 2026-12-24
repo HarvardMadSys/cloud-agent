@@ -12,7 +12,3 @@ class SourceRefused(SandboxError):
 
     It names a limit or a file of the owner's own, and nothing Docker or the host said.
     """
-
-
-class SandboxArchiveBlocked(SandboxError):
-    """Raised when unflushed native history permanently forbids final archival."""

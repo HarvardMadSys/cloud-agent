@@ -43,7 +43,6 @@ from cloud_agent_host.supervisor.shared_session_state import (
     _LifecycleCheck,
     _Member,
 )
-from cloud_agent_shared.errors import SandboxArchiveBlocked
 
 if TYPE_CHECKING:
     import builtins
@@ -115,7 +114,6 @@ class GroupReconciler:
         self._state = state
         self._manager = state.manager
         self._archive = state.archive
-        self._archives_finals = state.archives_finals
         self._lifecycle = lifecycle
         #: What the last reconciliation could not read.
         self._unreadable: tuple[UnreadableSandbox, ...] = ()
@@ -341,7 +339,7 @@ class GroupReconciler:
         """Whether a final marker stands, and whether unflushed history is unknown."""
         live = _may_hold_unflushed_history(inspection, bridge)
         present = payload is not None or (live and marker.prepared)
-        return present, self._archives_finals and not present and live
+        return present, not present and live
 
     def _plan_discovered_locked(
         self,
@@ -367,9 +365,7 @@ class GroupReconciler:
             return plan
         # With a marker, its original policy and phase are authoritative even
         # if an external actor removed the bridge.
-        plan.finalize = present or (
-            not self._archives_finals and (inspection.running or bridge in inspection.networks)
-        )
+        plan.finalize = present
         if plan.finalize:
             group.life.owe_orphan_locked()
             plan.stop = group.life.begin_stop_locked(StopHolder.FINALIZE, check=check)
@@ -557,38 +553,16 @@ class GroupReconciler:
                 inspection = self._manager.stop(
                     spec,
                     expected_container_id=inspection.container_id,
-                    release_networks=not self._archives_finals,
+                    release_networks=False,
                 )
                 inspection = self._lifecycle.persist_stopped_archive(group, inspection, members)
                 with self._state.lock:
                     group.life.settle_orphan_locked()
-        except SandboxArchiveBlocked:
-            with self._state.lock:
-                group.life.owe_final_locked(members, blocked=True)
-                group.life.settle_orphan_locked()
-            try:
-                if inspection.running:
-                    inspection = self._manager.stop(
-                        spec,
-                        expected_container_id=inspection.container_id,
-                        release_networks=False,
-                    )
-                with self._state.lock:
-                    self._state.accept_inspection_locked(group, inspection)
-            except Exception:
-                logger.exception(
-                    "durably blocked sandbox could not be exact-stopped",
-                    extra={
-                        "event": "sandbox_archive_durable_block_stop_failed",
-                        "sandbox_id": spec.sandbox_id,
-                        "generation": spec.generation,
-                    },
-                )
         except Exception as exc:
             # The orphan stays fenced and is reclassified from its marker on the
             # next reconciliation; later groups still get theirs.
             with self._state.lock:
-                group.life.owe_orphan_locked(marker_unreadable=self._archives_finals)
+                group.life.owe_orphan_locked(marker_unreadable=True)
             if inspection.running:
                 try:
                     inspection = self._manager.stop(

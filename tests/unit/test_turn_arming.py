@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import threading
 from dataclasses import replace
+from typing import TYPE_CHECKING
 
 import pytest
+from tests.support.archive_policy import hooked_supervisor
 from tests.unit.test_shared_session_supervisor import (
-    SharedChatSessionSupervisor,
     _launch,
     _Manager,
     _members,
@@ -22,6 +23,9 @@ from cloud_agent_host.runtimes import registered_runtimes
 from cloud_agent_host.runtimes.live import member_launch
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
 
+if TYPE_CHECKING:
+    from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
+
 _CENSUS_THREAD = "turn-member-census"
 
 
@@ -33,7 +37,7 @@ def _resident(
 ):
     """A supervisor whose source member holds a lease and a live CLI."""
     factory = factory or _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
+    supervisor = hooked_supervisor(manager, transport_factory=factory)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",

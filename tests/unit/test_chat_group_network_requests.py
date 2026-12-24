@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from tests.support.archive_policy import hooked_supervisor
 from tests.unit.test_chat_group_network import _NAMESPACE, FakeDocker, FakeGuard, _config
 
 from cloud_agent_host.container import chat_sandbox_members
@@ -24,7 +25,6 @@ from cloud_agent_host.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.network.guest_network_check import _GUEST_NETWORK_CHECK
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 
 class _KataExecDocker(FakeDocker):
@@ -93,7 +93,7 @@ def _hot_kata_workspace(monkeypatch, *, stopped_groups: int = 0):
     network = docker.network(name)
     network["Created"] = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
     docker.connect(network["Id"], "sandbox-container", [])
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(
         spec,
         [

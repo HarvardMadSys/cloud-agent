@@ -26,6 +26,7 @@ from tests.integration.servers.test_fork_source_release import (
     _settled_chat,
 )
 from tests.integration.servers.test_pending_message_queue import api as api
+from tests.support.archive_policy import hooked_supervisor
 from tests.support.supervisor_stand_ins import StandInManager, StandInTransportFactory
 
 from cloud_agent.application import session_fork
@@ -35,7 +36,6 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerCli
 from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.driver_errors import DriverError
 from cloud_agent_host.sandbox_manager import create_app
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
@@ -82,7 +82,7 @@ class _Host(httpx.AsyncBaseTransport):
 
     def __init__(self) -> None:
         self.processes = _Processes()
-        self.supervisor = SharedChatSessionSupervisor(
+        self.supervisor = hooked_supervisor(
             _Docker(),  # type: ignore[arg-type]
             transport_factory=self.processes,  # type: ignore[arg-type]
             native_forker=self._native_fork,

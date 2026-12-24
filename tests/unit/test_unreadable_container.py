@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from tests.support.archive_policy import hooked_supervisor
 from tests.support.docker_listing import damaged, failing_inspects
 from tests.unit.test_chat_group_network import _NAMESPACE, _group_bridge, _spec, _world
 
@@ -29,12 +30,12 @@ from cloud_agent_host.container.chat_sandbox_models import ENVIRONMENT_TEST_LABE
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.service import host_service
-from cloud_agent_host.supervisor.group_archive_policy import NullArchivePolicy
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 #: The damaged container, and the two that are fine.
 DAMAGED, *HEALTHY = SPECS = [_spec(thread=f"athr_{i}", sandbox=f"asbx_{i}") for i in range(3)]
@@ -74,7 +75,7 @@ class _Host:
             self.bridges.append(name)
 
     def supervisor(self, *, clock=None) -> SharedChatSessionSupervisor:
-        return SharedChatSessionSupervisor(
+        return hooked_supervisor(
             self.manager, **({"clock": clock} if clock else {}), idle_timeout_s=60
         )
 
@@ -207,12 +208,12 @@ def test_a_final_archive_that_waits_for_disk_space_keeps_waiting_while_unreadabl
     host.damage()
     listed = []
 
-    class Recording(NullArchivePolicy):
-        def finals_waiting_for_space(self, container_ids):
-            listed.append(set(container_ids))
-            return frozenset()
+    def recording(_policy, container_ids):
+        listed.append(set(container_ids))
+        return frozenset()
 
-    monkeypatch.setattr(supervisor._reconciler, "_archive", Recording())
+    policy = type(supervisor._reconciler._archive)
+    monkeypatch.setattr(policy, "finals_waiting_for_space", recording)
     supervisor.list()
 
     assert listed == [{"container-0", "container-1", "container-2"}]

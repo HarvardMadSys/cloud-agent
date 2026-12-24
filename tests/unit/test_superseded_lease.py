@@ -16,25 +16,26 @@ from dataclasses import asdict, replace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.support.archive_policy import hooked_supervisor
 from tests.support.sandbox_manager_stand_ins import manager_app
 from tests.support.supervisor_stand_ins import StandInManager, StandInTransportFactory
 from tests.unit.test_shared_session_supervisor import _launch, _members, _spec
 
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
 from cloud_agent_host.supervisor.group_lifecycle_state import ExclusiveHolder, StartOutcome
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent_host.supervisor.shared_session_state import SharedSessionLease
+    from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 _CHAT = "athr_source"
 
 
 @pytest.fixture
 def supervisor() -> SharedChatSessionSupervisor:
-    return SharedChatSessionSupervisor(
+    return hooked_supervisor(
         StandInManager(),  # type: ignore[arg-type]
         idle_timeout_s=600,
         transport_factory=StandInTransportFactory(),

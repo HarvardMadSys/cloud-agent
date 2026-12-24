@@ -115,12 +115,9 @@ class Hold:
 
 @dataclass(frozen=True)
 class FinalArchive:
-    """The final archive a stop still owes.
+    """The final archive a stop still owes."""
 
-    ``blocked`` without ``members`` is a blocked stop where no final archives are configured.
-    """
-
-    members: tuple[SharedMemberManifest, ...] | None
+    members: tuple[SharedMemberManifest, ...]
     blocked: bool = False
 
 
@@ -171,8 +168,6 @@ class GroupLifecycleState:
 
     #: The condition of the lock every transition runs under.
     condition: threading.Condition = field(repr=False)
-    #: Whether this supervisor archives a group's final state.
-    archives_finals: bool
     start: Hold | None = None
     stop: Hold | None = None
     exclusive: Hold | None = None
@@ -202,7 +197,7 @@ class GroupLifecycleState:
     @property
     def final_archive_pending(self) -> bool:
         """Whether a final archive upload is owed."""
-        return self.final_archive is not None and self.final_archive.members is not None
+        return self.final_archive is not None
 
     @property
     def final_archive_blocked(self) -> bool:
@@ -262,10 +257,6 @@ class GroupLifecycleState:
     def check_invariants(self) -> list[str]:
         """The invariants that this state breaks, by name."""
         broken: list[str] = []
-        owed = self.final_archive
-        if self.archives_finals and owed is not None and owed.blocked and owed.members is None:
-            # I1: with final archives, a blocked final archive is still owed.
-            broken.append("I1")
         if self.start is not None and self.stop is not None:
             broken.append("U1")
         exclusive = self.exclusive
@@ -534,30 +525,18 @@ class GroupLifecycleState:
 
     @_transition
     def owe_final_locked(
-        self, members: tuple[SharedMemberManifest, ...] | None, *, blocked: bool = False
+        self, members: tuple[SharedMemberManifest, ...], *, blocked: bool = False
     ) -> None:
-        """Record the final archive a stop owes for ``members``, blocked or as it was.
-
-        ``members`` is ``None`` when no final archive is configured: only a block is recorded.
-        """
+        """Record the final archive a stop owes for ``members``, blocked or as it was."""
         self._expect(self._holding_any(), "a final archive was owed outside a lifecycle operation")
-        self._expect(
-            members is not None or not self.archives_finals,
-            "a final archive was owed without its members while final archives are configured",
-        )
-        was_blocked = self.final_archive is not None and self.final_archive.blocked
-        blocked = blocked or was_blocked
-        self.final_archive = (
-            None if members is None and not blocked else FinalArchive(members, blocked)
-        )
+        self.final_archive = FinalArchive(members, blocked or self.final_archive_blocked)
 
     @_transition
     def refresh_final_members_locked(self, members: tuple[SharedMemberManifest, ...]) -> None:
         """Replace the membership an owed final archive is for."""
         owed = self.final_archive
         if self._expect(
-            owed is not None and owed.members is not None,
-            "final archive members were refreshed with no final archive owed",
+            owed is not None, "final archive members were refreshed with no final archive owed"
         ):
             assert owed is not None
             self.final_archive = replace(owed, members=members)

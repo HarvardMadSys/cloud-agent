@@ -5,8 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
-from cloud_agent_host.container.chat_sandbox_models import SandboxRestoreFailed
-
 if TYPE_CHECKING:
     from collections.abc import Collection
 
@@ -19,16 +17,6 @@ if TYPE_CHECKING:
 
 class GroupArchivePolicy(Protocol):
     """The archive transitions that bracket one group's start and stop."""
-
-    @property
-    def archives_finals(self) -> bool:
-        """Whether a clean stop is archived; without it stops release their bridge at once."""
-        ...
-
-    @property
-    def restores_checkpoints(self) -> bool:
-        """Whether a moved group can be recreated here from its checkpoint."""
-        ...
 
     def prepare_final(
         self,
@@ -55,16 +43,16 @@ class GroupArchivePolicy(Protocol):
         """Archive one clean stop; ``start_seq`` labels the run the stop ended."""
         ...
 
-    def invalidate_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
-        """Durably skip this lifecycle's archive; ``False`` when no skip can be recorded."""
+    def invalidate_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
+        """Durably skip this lifecycle's archive."""
         ...
 
     def markerless_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
         """Fence a recovered markerless lifecycle; ``True`` once a marker authorizes it."""
         ...
 
-    def prepare_start(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
-        """Arm the start fail-stop fence; ``True`` when one was armed and must be completed."""
+    def prepare_start(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
+        """Arm the start fail-stop fence, which :meth:`started` clears."""
         ...
 
     def started(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
@@ -75,8 +63,8 @@ class GroupArchivePolicy(Protocol):
         """Load a moved group's checkpoint and name its local image."""
         ...
 
-    def environment_snapshot(self, snapshot: EnvironmentSnapshotRef) -> str | None:
-        """Load an installation snapshot's image; ``None`` when snapshots are not loaded here."""
+    def environment_snapshot(self, snapshot: EnvironmentSnapshotRef) -> str:
+        """Load an installation snapshot and name its local image."""
         ...
 
     def checkpoint_seq(
@@ -106,99 +94,10 @@ class GroupArchivePolicy(Protocol):
 
 
 @dataclass(frozen=True)
-class NullArchivePolicy:
-    """No archive: stops release their bridge, and nothing is restored or fenced."""
-
-    @property
-    def archives_finals(self) -> bool:
-        """No final archive."""
-        return False
-
-    @property
-    def restores_checkpoints(self) -> bool:
-        """No checkpoints to restore."""
-        return False
-
-    def prepare_final(
-        self,
-        spec: ChatSandboxSpec,
-        inspection: ChatSandboxInspection,
-        members: tuple[SharedMemberManifest, ...],
-        *,
-        start_seq: int | None,
-    ) -> None:
-        """Nothing to bind."""
-
-    def stopped(
-        self,
-        spec: ChatSandboxSpec,
-        inspection: ChatSandboxInspection,
-        members: tuple[SharedMemberManifest, ...],
-        *,
-        start_seq: int | None,
-    ) -> None:
-        """Nothing to archive."""
-
-    def invalidate_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
-        """No skip can be recorded."""
-        return False
-
-    def markerless_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
-        """No authority to fence a markerless lifecycle."""
-        return False
-
-    def prepare_start(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
-        """No start fence to arm."""
-        return False
-
-    def started(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
-        """No start fence to clear."""
-
-    def restore_checkpoint(self, sandbox_id: str, restore: CheckpointRestore) -> str:
-        """Refuse: nothing here can restore a checkpoint."""
-        raise SandboxRestoreFailed("this sandbox manager cannot restore checkpoints")
-
-    def environment_snapshot(self, snapshot: EnvironmentSnapshotRef) -> str | None:
-        """Snapshots are not loaded here."""
-        return None
-
-    def checkpoint_seq(
-        self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
-    ) -> int | None:
-        """No checkpoint is kept here."""
-        return None
-
-    def owes_checkpoint(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
-        """No checkpoint is taken here."""
-        return False
-
-    def finals_waiting_for_space(self, container_ids: Collection[str]) -> frozenset[str]:
-        """No final needs space."""
-        return frozenset()
-
-    def final_waits_for_space(self, container_id: str) -> bool:
-        """No final needs space."""
-        return False
-
-    def forget(self, sandbox_id: str, *, before: int | None = None) -> None:
-        """Nothing is kept."""
-
-
-@dataclass(frozen=True)
 class ControllerArchivePolicy:
     """The dynamic archive controller, which owns every marker transition and checkpoint."""
 
     controller: SandboxArchiveController
-
-    @property
-    def archives_finals(self) -> bool:
-        """Clean stops are archived."""
-        return True
-
-    @property
-    def restores_checkpoints(self) -> bool:
-        """The controller restores with its current policy."""
-        return True
 
     def prepare_final(
         self,
@@ -222,19 +121,17 @@ class ControllerArchivePolicy:
         """Archive the clean stop, and checkpoint it under ``start_seq``."""
         self.controller.queue_final(spec, inspection, members, start_seq=start_seq)
 
-    def invalidate_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
+    def invalidate_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
         """Write the skipped-final marker."""
         self.controller.invalidate_final(spec, inspection)
-        return True
 
     def markerless_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
         """Let the controller fence the markerless lifecycle."""
         return self.controller.prepare_markerless_final(spec, inspection)
 
-    def prepare_start(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
+    def prepare_start(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
         """Write the start fail-stop fence."""
         self.controller.prepare_start(spec, inspection)
-        return True
 
     def started(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
         """Clear the start fail-stop fence."""
@@ -244,7 +141,7 @@ class ControllerArchivePolicy:
         """Load the checkpoint image with the current policy."""
         return self.controller.restore_checkpoint(sandbox_id, restore)
 
-    def environment_snapshot(self, snapshot: EnvironmentSnapshotRef) -> str | None:
+    def environment_snapshot(self, snapshot: EnvironmentSnapshotRef) -> str:
         """Load the snapshot image with the current policy."""
         return self.controller.load_environment_snapshot(snapshot)
 

@@ -10,6 +10,7 @@ import json
 
 import pytest
 from tests.support.admin_sandboxes import member, seed
+from tests.support.archive_policy import hooked_supervisor
 from tests.support.sandbox_deletions import request_delete, worker_fence
 from tests.unit.test_compute_host_bootstrap import (
     INTENT,
@@ -30,7 +31,6 @@ from cloud_agent_host.archive.sandbox_deletion_backup import (
 )
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -51,7 +51,7 @@ async def _delete(db, store, archives, how, *, host=HOST) -> str:
         generation=fence["generation"],
         runtime_id="claude-code",
     )
-    supervisor = SharedChatSessionSupervisor(manager := _Manager(spec))
+    supervisor = hooked_supervisor(manager := _Manager(spec))
     manager.current = manager.current.__class__(
         **{**vars(manager.current), "container_id": fence["container_id"]}
     )

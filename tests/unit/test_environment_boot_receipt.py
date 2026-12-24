@@ -7,11 +7,11 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
+from tests.support.archive_policy import hooked_supervisor
 from tests.unit.test_environment_idle_boot import _booted, _installed
 from tests.unit.test_shared_session_supervisor import (
     _HELD_S,
     _UNBLOCKED_S,
-    SharedChatSessionSupervisor,
     _in_thread,
     _Manager,
     _members,
@@ -132,7 +132,7 @@ def test_environment_preparation_reads_docker_outside_the_supervisor_lock(monkey
     manager.items[name] = replace(
         manager._inspection(_spec(), running=running), started_at="boot-one"
     )
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     other = replace(_spec(), thread_id="athr_other", sandbox_id="asbx_other")
     supervisor.register_manifest(other, [replace(_members()[0], thread_id=other.thread_id)])

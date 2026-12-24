@@ -19,6 +19,7 @@ import httpx
 import pytest
 from dotenv import dotenv_values
 from pydantic import SecretStr, ValidationError
+from tests.support.archive_policy import hooked_supervisor
 from tests.support.host_docker import Docker, probe, sandbox, service, work
 from tests.support.sigstore_signing import (
     Sigstore,
@@ -935,13 +936,12 @@ def _discarded(
     )
     from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
     from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
-    from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
     spec = ChatSandboxSpec(
         thread_id="thread-origin", sandbox_id="sandbox-1", generation=2, runtime_id="claude-code"
     )
     manager = _Manager(spec)
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     if absent:
         manager.current = None
     else:

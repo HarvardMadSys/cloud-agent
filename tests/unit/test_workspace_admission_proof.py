@@ -5,9 +5,10 @@ from __future__ import annotations
 import time
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.support.archive_policy import hooked_supervisor
 from tests.unit.test_shared_session_supervisor import _Manager, _members, _spec
 
 from cloud_agent_host.container.chat_sandbox import (
@@ -19,7 +20,9 @@ from cloud_agent_host.container.chat_sandbox_exec import network_proof, standing
 from cloud_agent_host.container.exact_container import ExactContainer
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.supervisor import shared_admission_proof
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
+
+if TYPE_CHECKING:
+    from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 STARTED_AT = "2026-11-03T10:00:00.000000000Z"
 
@@ -210,7 +213,7 @@ class _ProvingManager(_Manager):
 
 def _supervised() -> tuple[_ProvingManager, SharedChatSessionSupervisor, ChatSandboxSpec]:
     manager = _ProvingManager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     spec = _spec()
     supervisor.register_manifest(spec, _members())
     manager.items[spec.container_name] = _running(spec)

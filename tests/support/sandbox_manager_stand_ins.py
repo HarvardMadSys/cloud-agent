@@ -14,11 +14,12 @@ import threading
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
+from tests.support.archive_policy import archives_turned_off
+
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError, TerminalProcess
 from cloud_agent_host.drivers import InputOutcome
 from cloud_agent_host.sandbox_manager import create_app
-from cloud_agent_host.supervisor.group_archive_policy import NullArchivePolicy
 from cloud_agent_host.supervisor.shared_session_state import (
     SharedSessionDescriptor,
     SharedSessionLease,
@@ -233,7 +234,7 @@ class SharedSupervisor:
         self.idle_timeout_s = idle_timeout_s
 
     def __init__(self, *, events: list[str] | None = None, archive_policy=None) -> None:
-        self.archive_policy = archive_policy or NullArchivePolicy()
+        self.archive_policy = archive_policy or archives_turned_off()
         self.workspace_backend = _WorkspaceBackend()
         self.calls: list[tuple] = []
         # The proof time the last backend was handed, from its admission.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import TYPE_CHECKING
 
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.group_lifecycle import set_flags
@@ -25,7 +26,6 @@ from tests.unit.test_shared_session_supervisor import (
     SandboxError,
     SessionBusy,
     SessionLeaseLost,
-    SharedChatSessionSupervisor,
     SimpleNamespace,
     _gated_inspect,
     _in_thread,
@@ -48,6 +48,9 @@ from cloud_agent_host.manager_api.models import SharedTurnRequest
 from cloud_agent_host.observe.guest_observer import GuestObserverCursor
 from cloud_agent_host.observe.member_resources import CheckpointSchedule
 from cloud_agent_host.session_lifecycle import SessionInTransition, StaleStartFence
+
+if TYPE_CHECKING:
+    from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 
 def test_http_observations_and_runner_heartbeats_do_not_wait_for_final_archive(monkeypatch):
@@ -237,7 +240,7 @@ def test_background_final_archive_failure_preserves_fence_and_retries():
 def test_lifecycle_io_leaves_other_groups_available(monkeypatch, operation):
     """A slow lifecycle check must fence its group without stalling siblings."""
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     spec = _spec()
     supervisor.register_manifest(spec, _members())
     other = replace(spec, thread_id="athr_other", sandbox_id="asbx_other")
@@ -338,7 +341,7 @@ def test_lifecycle_io_leaves_other_groups_available(monkeypatch, operation):
 def test_lifecycle_check_rejects_superseded_observations(monkeypatch, caplog, operation, fence):
     """An observation cannot commit to a group whose authority changed."""
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     spec = _spec()
     supervisor.register_manifest(spec, _members())
     group = supervisor.state.members[spec.thread_id]
@@ -397,7 +400,7 @@ def test_lifecycle_check_rejects_superseded_observations(monkeypatch, caplog, op
 @pytest.mark.parametrize("operation", ["begin_archive"])
 def test_failed_lifecycle_proof_releases_only_its_temporary_reservation(monkeypatch, operation):
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     spec = _spec()
     supervisor.register_manifest(spec, _members())
     group = supervisor.state.members[spec.thread_id]
@@ -429,7 +432,7 @@ def test_failed_lifecycle_proof_releases_only_its_temporary_reservation(monkeypa
 
 def test_absence_proof_rechecks_registration_after_slow_docker_reads(monkeypatch):
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     spec = _spec()
     entered, release = _gated_inspect(manager, monkeypatch, spec.container_name)
     worker, outcome = _in_thread(
@@ -456,7 +459,7 @@ def test_absent_cleanup_fences_registration_until_callback_returns():
             return super().create(spec, facts=facts, observer=observer)
 
     manager = Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     spec = _spec()
     cleanup_entered, release_cleanup = threading.Event(), threading.Event()
 
@@ -502,7 +505,7 @@ def test_deletion_retries_upload_receipt_cleanup_after_failure(monkeypatch):
     from cloud_agent_host.supervisor import group_lifecycle_controller as supervisor_module
 
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     spec = _spec()
     supervisor.register_manifest(spec, _members())
     group = supervisor.state.members[spec.thread_id]
@@ -559,7 +562,7 @@ def test_deletion_proves_both_container_identities_absent_before_forgetting_grou
     monkeypatch, replacement
 ):
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     spec = _spec()
     supervisor.register_manifest(spec, _members())
     group = supervisor.state.members[spec.thread_id]
@@ -600,7 +603,7 @@ def test_deletion_proves_both_container_identities_absent_before_forgetting_grou
 
 def test_refused_busy_deletion_does_not_invalidate_active_lifecycle(monkeypatch):
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     spec = _spec()
     supervisor.register_manifest(spec, _members())
     token, _descriptor = supervisor.operation_opened(spec.thread_id)
@@ -643,7 +646,7 @@ class _RecheckingStartManager(_Manager):
 def _rechecking_activation():
     manager = _RecheckingStartManager()
     factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
+    supervisor = hooked_supervisor(manager, transport_factory=factory)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -803,11 +806,11 @@ def test_prompt_wait_does_not_accept_a_failed_bridge_recheck(monkeypatch):
     assert len(factory.transports[0].turns) == 1
 
 
-def test_failed_idle_stop_keeps_its_automatic_retry_deadline(monkeypatch):
-    """A temporary inspection reservation must not suppress the stop retry."""
+def test_a_failed_idle_stop_is_tried_again_by_reconciliation(monkeypatch):
+    """It owes a final archive, so no inactivity deadline is needed to finish it."""
     manager = _Manager()
     now = {"value": 100.0}
-    supervisor = SharedChatSessionSupervisor(manager, clock=lambda: now["value"])
+    supervisor = hooked_supervisor(manager, clock=lambda: now["value"])
     spec = _spec()
     supervisor.register_manifest(spec, _members())
     group = supervisor.state.members[spec.thread_id]
@@ -822,12 +825,14 @@ def test_failed_idle_stop_keeps_its_automatic_retry_deadline(monkeypatch):
         supervisor.stop_if_idle(spec.thread_id, generation=spec.generation)
     assert group.life.check is None
     assert group.life.stop is None
-    assert group.idle_deadline == now["value"] + supervisor.idle_timeout_s
+    assert group.life.final_archive_pending
+    assert group.idle_deadline is None
     monkeypatch.setattr(manager, "stop", stop)
     now["value"] += supervisor.idle_timeout_s + 1
-    stopped = supervisor.sweep()
-    assert len(stopped) == 1
-    assert stopped[0].running is False
+    assert supervisor.sweep() == []
+
+    assert {member.running for member in supervisor.list()} == {False}
+    assert not group.life.final_archive_pending
 
 
 @pytest.mark.parametrize(
@@ -1092,7 +1097,7 @@ def test_the_census_reads_the_journal_only_for_a_checkpoint():
     """A census writes its cycle; only a checkpoint reads the journal back."""
     manager = _JournalReadCountingManager()
     manager.backend.runtime = KATA_RUNTIME
-    supervisor = SharedChatSessionSupervisor(
+    supervisor = hooked_supervisor(
         manager,
         transport_factory=_TransportFactory(),
         window_sample_interval_s=10.0,
@@ -1179,7 +1184,7 @@ class _CensusOverlapManager(_Manager):
 def test_separate_containers_are_censused_at_once_and_one_container_in_order():
     """One slow guest must not stretch every other container's census period."""
     manager = _CensusOverlapManager()
-    supervisor = SharedChatSessionSupervisor(
+    supervisor = hooked_supervisor(
         manager,
         transport_factory=_TransportFactory(),
         window_sample_interval_s=10.0,
@@ -1238,7 +1243,7 @@ def test_separate_containers_are_censused_at_once_and_one_container_in_order():
 
 def _windowed_supervisor(manager: _Manager, factory: _TransportFactory | None = None):
     manager.backend.runtime = KATA_RUNTIME
-    supervisor = SharedChatSessionSupervisor(
+    supervisor = hooked_supervisor(
         manager,
         transport_factory=factory or _TransportFactory(),
         window_sample_interval_s=10.0,
@@ -1667,7 +1672,7 @@ def test_a_turns_start_whose_lease_a_stop_cleared_starts_nothing():
     manager = _BridgeRecordingManager()
     spec = _spec()
     manager.items[spec.container_name] = manager._inspection(spec, running=False)
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(spec, _members())
     group = supervisor.state.groups[spec.sandbox_id]
 
@@ -1696,7 +1701,7 @@ def test_a_terminal_that_fails_to_open_for_any_reason_stops_holding_its_group(mo
     from fastapi.testclient import TestClient
 
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     app = create_app(
         backend=ProcessBackend(acknowledged_unsafe=True),

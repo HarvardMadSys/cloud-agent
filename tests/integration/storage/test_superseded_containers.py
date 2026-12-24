@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.archive_policy import hooked_supervisor
 from tests.support.compute_workflow import rig, run_next
 from tests.support.follow_ups import append_follow_up
 from tests.support.host_docker import Docker, probe, service as host_service
@@ -52,7 +53,6 @@ from cloud_agent_host.archive.sandbox_deletion_backup import (
 )
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_shared.sandbox_restore import INVALID_REPORTS_OF_ONE_HOST, RESTORE_RETRY_DELAYS_S
 
 if TYPE_CHECKING:
@@ -539,7 +539,7 @@ def _host_manager(group: dict, archives: Path) -> tuple[_Manager, SandboxDeletio
     )
     manager = _Manager(spec)
     manager.current = replace(manager.current, container_id=group["container_id"])
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(
         spec,
         [

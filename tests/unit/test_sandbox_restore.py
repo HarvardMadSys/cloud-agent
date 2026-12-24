@@ -58,7 +58,6 @@ from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.network.chat_sandbox_network import ChatSandboxNetwork
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
 from cloud_agent_host.supervisor.group_lifecycle_state import ExclusiveHolder
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_shared.environment_snapshots import (
     EnvironmentSnapshotRef,
     owner_hash,
@@ -772,7 +771,7 @@ class _RestoringManager(_Manager):
 
 def test_a_moved_group_is_created_only_from_its_checkpoint():
     manager = _RestoringManager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
 
     with pytest.raises(SandboxError, match="only be recreated from its checkpoint"):
         supervisor.register_manifest(_moved_spec(), _members())
@@ -827,8 +826,8 @@ def test_a_failed_restore_says_so_without_losing_the_chat(error, valid):
     assert manager.kept == [_CHECKPOINT, None]
     # Nothing is left registered: the next attempt starts from the checkpoint again.
     assert "asbx_shared" not in supervisor.state.groups
-    with pytest.raises(SandboxRestoreFailed, match="cannot restore"):
-        SharedChatSessionSupervisor(_RestoringManager()).register_manifest(
+    with pytest.raises(SandboxRestoreFailed, match="archives are disabled"):
+        hooked_supervisor(_RestoringManager()).register_manifest(
             _moved_spec(), _members(), restore=_restore()
         )
 
@@ -1060,7 +1059,7 @@ def test_an_older_acquire_takes_no_lease_on_the_generation_that_replaced_it(monk
 
 def test_a_checkpoint_names_the_start_that_actually_ran():
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",

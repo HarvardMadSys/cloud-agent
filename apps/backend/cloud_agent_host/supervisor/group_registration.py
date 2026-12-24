@@ -207,8 +207,6 @@ class GroupRegistration:
         rather than marking the chat lost: the checkpoint is unchanged. The image
         this restore loaded is removed, since any host may claim the next try.
         """
-        if not self._archive.restores_checkpoints:
-            raise SandboxRestoreFailed("this sandbox manager cannot restore checkpoints")
         valid: bool | None = None
         try:
             self._manager.remove_superseded(spec, keep_checkpoint=restore.checkpoint_id)
@@ -263,16 +261,15 @@ class GroupRegistration:
         failure = "unavailable"
         try:
             image = self._archive.environment_snapshot(snapshot)
-            if image is not None:
-                with self._manager.network.prepared_beside(spec, observer=observer):
-                    created = self._manager.create(
-                        spec,
-                        image=image,
-                        environment_snapshot=(snapshot.owner, snapshot.snapshot_id),
-                        facts=facts,
-                        observer=observer,
-                    )
-                return created, None
+            with self._manager.network.prepared_beside(spec, observer=observer):
+                created = self._manager.create(
+                    spec,
+                    image=image,
+                    environment_snapshot=(snapshot.owner, snapshot.snapshot_id),
+                    facts=facts,
+                    observer=observer,
+                )
+            return created, None
         except CheckpointArchiveInvalid:
             failure = "invalid"
         except Exception as exc:

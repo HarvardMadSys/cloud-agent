@@ -24,6 +24,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from botocore.exceptions import ClientError
+from tests.support.archive_policy import hooked_supervisor
 from tests.support.fake_s3 import (
     ACCESS_KEY_ID,
     SECRET_ACCESS_KEY,
@@ -66,7 +67,6 @@ from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.sandbox_manager import _shut_down, create_app
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_shared.sandbox_archive_settings import GIB, SandboxArchivePolicy
 
 PART_BYTES = 1024
@@ -283,7 +283,7 @@ class Deletion:
 
         Its runner has not told it of the sandbox yet without ``told``.
         """
-        supervisor = SharedChatSessionSupervisor(self.docker)
+        supervisor = hooked_supervisor(self.docker)
         if self.docker.current is not None and told:
             member = SharedMemberManifest(
                 thread_id="thread-origin", native_session_id="native", resident_slot_id=0

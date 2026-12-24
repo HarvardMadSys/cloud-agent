@@ -7,8 +7,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from cloud_agent_host.supervisor.group_archive_policy import NullArchivePolicy
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
+from cloud_agent_shared.errors import SandboxError
 
 Hook = Callable[..., Any]
 
@@ -28,14 +28,6 @@ class _Hooks:
     on_checkpoint_seq: Hook | None
     on_forget: Hook | None
 
-    @property
-    def archives_finals(self) -> bool:
-        return self.on_stopped is not None
-
-    @property
-    def restores_checkpoints(self) -> bool:
-        return self.on_restore_checkpoint is not None
-
     def prepare_final(self, spec, inspection, members, *, start_seq) -> None:
         if self.on_prepare_final is not None:
             self.on_prepare_final(spec, inspection)
@@ -48,22 +40,19 @@ class _Hooks:
         else:
             self.on_stopped(spec, inspection, members)
 
-    def invalidate_final(self, spec, inspection) -> bool:
+    def invalidate_final(self, spec, inspection) -> None:
         if self.on_invalidate_final is None:
-            return False
+            raise SandboxError("no skipped final can be recorded")
         self.on_invalidate_final(spec, inspection)
-        return True
 
     def markerless_final(self, spec, inspection) -> bool:
         if self.on_markerless_final is None:
             return False
         return self.on_markerless_final(spec, inspection)
 
-    def prepare_start(self, spec, inspection) -> bool:
-        if self.on_prepare_start is None:
-            return False
-        self.on_prepare_start(spec, inspection)
-        return True
+    def prepare_start(self, spec, inspection) -> None:
+        if self.on_prepare_start is not None:
+            self.on_prepare_start(spec, inspection)
 
     def started(self, spec, inspection) -> None:
         if self.on_started is not None:
@@ -71,12 +60,12 @@ class _Hooks:
 
     def restore_checkpoint(self, sandbox_id, restore) -> str:
         if self.on_restore_checkpoint is None:
-            return NullArchivePolicy().restore_checkpoint(sandbox_id, restore)
+            raise SandboxError("sandbox archives are disabled; a checkpoint cannot be restored")
         return self.on_restore_checkpoint(sandbox_id, restore)
 
-    def environment_snapshot(self, snapshot) -> str | None:
+    def environment_snapshot(self, snapshot) -> str:
         if self.on_environment_snapshot is None:
-            return None
+            raise SandboxError("sandbox checkpoints are disabled; snapshots are unavailable")
         return self.on_environment_snapshot(snapshot)
 
     def checkpoint_seq(self, spec, inspection) -> int | None:
@@ -96,6 +85,14 @@ class _Hooks:
     def forget(self, sandbox_id, *, before=None) -> None:
         if self.on_forget is not None:
             self.on_forget(sandbox_id, before)
+
+
+def archives_turned_off() -> _Hooks:
+    """What the archive controller answers while an admin has archives turned off."""
+    return archive_hooks(
+        invalidate_final=lambda _spec, _inspection: None,
+        markerless_final=lambda _spec, _inspection: True,
+    )
 
 
 def archive_hooks(
@@ -130,6 +127,10 @@ _HOOK_NAMES = frozenset(inspect.signature(archive_hooks).parameters)
 
 
 def hooked_supervisor(manager: Any, **options: Any) -> SharedChatSessionSupervisor:
-    """A supervisor whose policy is the :func:`archive_hooks` named among ``options``."""
+    """A supervisor whose policy is the :func:`archive_hooks` named among ``options``.
+
+    With none named its archives are turned off, as an admin can have them.
+    """
     hooks = {name: options.pop(name) for name in _HOOK_NAMES & options.keys()}
-    return SharedChatSessionSupervisor(manager, archive_policy=archive_hooks(**hooks), **options)
+    policy = archive_hooks(**hooks) if hooks else archives_turned_off()
+    return SharedChatSessionSupervisor(manager, archive_policy=policy, **options)

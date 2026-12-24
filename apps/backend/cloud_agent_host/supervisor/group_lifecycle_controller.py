@@ -111,7 +111,6 @@ class GroupLifecycleController:
         self._state = state
         self._manager = state.manager
         self._archive = state.archive
-        self._archives_finals = state.archives_finals
         self._idle_host_rules = IdleHostRules(state.manager)
         #: The finals of the groups a shutdown stopped, not uploaded yet.
         self._shutdown_finals: builtins.list[StoppedFinal] = []
@@ -127,8 +126,6 @@ class GroupLifecycleController:
         inspection: ChatSandboxInspection,
     ) -> bool:
         """Ask the archive policy to durably authorize a markerless group's cleanup."""
-        if not self._archives_finals:
-            return False
         try:
             return self._archive.markerless_final(spec, inspection)
         except Exception:
@@ -333,9 +330,6 @@ class GroupLifecycleController:
             raise SandboxError("refusing to archive a running shared sandbox as stopped")
         with self._state.lock:
             self._state.accept_inspection_locked(group, inspection)
-            if not self._archives_finals:
-                group.life.settle_archive_locked()
-                return inspection
             group.life.owe_final_locked(members)
             start_seq = group.life.run.checkpoint_seq
         with logged_stopped_archive_failure("final_archive", group.spec, inspection.container_id):
@@ -360,8 +354,7 @@ class GroupLifecycleController:
         """
         with self._state.lock:
             members = group.life.final_archive_members
-            pending = group.life.final_archive_pending
-        if not pending or members is None:
+        if members is None:
             return
         inspection = self._state.require_current_inspection(group)
         if inspection.running:
@@ -381,7 +374,7 @@ class GroupLifecycleController:
             inspection = self._manager.stop(
                 group.spec,
                 expected_container_id=inspection.container_id,
-                release_networks=not self._archives_finals,
+                release_networks=False,
             )
             with self._state.lock:
                 self._state.accept_inspection_locked(group, inspection)
@@ -411,7 +404,8 @@ class GroupLifecycleController:
         current = inspection or self._state.require_current_inspection(group)
         marker_persisted = False
         try:
-            marker_persisted = self._archive.invalidate_final(group.spec, current)
+            self._archive.invalidate_final(group.spec, current)
+            marker_persisted = True
         except Exception:
             logger.exception(
                 "blocked sandbox marker retry failed",
@@ -425,13 +419,14 @@ class GroupLifecycleController:
             current = self._manager.stop(
                 group.spec,
                 expected_container_id=current.container_id,
-                release_networks=not self._archives_finals,
+                release_networks=False,
             )
             with self._state.lock:
                 self._state.accept_inspection_locked(group, current)
         if not marker_persisted:
             try:
-                marker_persisted = self._archive.invalidate_final(group.spec, current)
+                self._archive.invalidate_final(group.spec, current)
+                marker_persisted = True
             except Exception:
                 logger.exception(
                     "stopped sandbox block marker retry failed",
@@ -441,7 +436,7 @@ class GroupLifecycleController:
                         "generation": group.spec.generation,
                     },
                 )
-        if not marker_persisted and self._archives_finals:
+        if not marker_persisted:
             return current
         with self._state.lock:
             members = group.life.final_archive_members or self._state.archive_members_locked(group)
@@ -483,8 +478,7 @@ class GroupLifecycleController:
             if start_seq is not _SAME_RUN:
                 with self._state.lock:
                     group.life.begin_run_locked(start_seq)
-            if not self._archive.prepare_start(group.spec, current):
-                return
+            self._archive.prepare_start(group.spec, current)
             with self._state.lock:
                 self._state.accept_inspection_locked(group, current)
                 group.life.owe_start_completion_locked()
@@ -500,7 +494,7 @@ class GroupLifecycleController:
                 facts=facts,
                 observer=observer,
                 expected_container_id=expected_container_id,
-                defer_network_release_on_fail_stop=self._archives_finals,
+                defer_network_release_on_fail_stop=True,
                 before_stopped_start=prepare_stopped_start,
             )
         except StaleStartFence:
@@ -590,13 +584,13 @@ class GroupLifecycleController:
         so that state is never reused. If stopping fails, the pending barrier remains.
         """
         with self._state.lock:
-            group.life.owe_final_locked(members if self._archives_finals else None)
+            group.life.owe_final_locked(members)
         uncertain = self._state.require_current_inspection(group)
         if uncertain.running:
             uncertain = self._manager.stop(
                 group.spec,
                 expected_container_id=expected_container_id,
-                release_networks=not self._archives_finals,
+                release_networks=False,
             )
         self.persist_stopped_archive(group, uncertain, members)
 
@@ -726,7 +720,6 @@ class GroupLifecycleController:
             self._state.accept_inspection_locked(group, current)
             read_marker = (
                 not current.running
-                and self._archives_finals
                 and not group.life.final_archive_blocked
                 and not group.life.final_archive_pending
             )
@@ -808,12 +801,7 @@ class GroupLifecycleController:
             ),
             quarantine_unreadable=current.running and group.life.orphan_marker_unreadable,
         )
-        if (
-            not current.running
-            and self._archives_finals
-            and not plan.blocked
-            and not group.life.final_archive_pending
-        ):
+        if not current.running and not plan.blocked and not group.life.final_archive_pending:
             self._classify_stopped_marker_locked(
                 group, current, marker_payload, marker_prepared, plan
             )
@@ -822,9 +810,7 @@ class GroupLifecycleController:
             and not group.life.final_archive_pending
             and not plan.quarantine_unreadable
         ):
-            group.life.owe_final_locked(
-                self._state.archive_members_locked(group) if self._archives_finals else None
-            )
+            group.life.owe_final_locked(self._state.archive_members_locked(group))
             plan.retry_pending = group.life.final_archive_pending
         return plan
 
@@ -959,9 +945,7 @@ class GroupLifecycleController:
     ) -> None:
         """Record a skipped final for history that may not have flushed, and exact-stop."""
         with self._state.lock:
-            group.life.owe_final_locked(
-                detached.archive_members if self._archives_finals else None, blocked=True
-            )
+            group.life.owe_final_locked(detached.archive_members, blocked=True)
         progress.inspection = self.stop_blocked_group(group, current)
         with self._state.lock:
             skip_persisted = not group.life.final_archive_blocked
@@ -982,9 +966,8 @@ class GroupLifecycleController:
         """Prepare, exact-stop and archive the final, or hand it off still owed."""
         group = check.group
         members = detached.archive_members
-        if self._archives_finals:
-            with self._state.lock:
-                group.life.owe_final_locked(members)
+        with self._state.lock:
+            group.life.owe_final_locked(members)
         try:
             self._prepare_final(group, current, members)
         except Exception:
@@ -1004,10 +987,10 @@ class GroupLifecycleController:
         progress.inspection = self._manager.stop(
             group.spec,
             expected_container_id=detached.expected_container_id,
-            release_networks=not self._archives_finals,
+            release_networks=False,
         )
         # Fail-closed from here: the stopped container and its network are the retry marker.
-        if request.hand_off and self._archives_finals:
+        if request.hand_off:
             assert plan.stop is not None
             progress.final = StoppedFinal(
                 check, plan.stop, request.requested, request.reason, progress.inspection, members
@@ -1052,8 +1035,6 @@ class GroupLifecycleController:
                             "restarting" if member.native_session_id else "stopped"
                         )
             group.life.end_stop_locked(stop)
-            if inspection is None:
-                self._state.arm_idle_if_quiescent(group, allow_lifecycle_check=True)
 
     def _stopped_locked(
         self, group: _Group, inspection: ChatSandboxInspection, reason: StopReason
@@ -1275,9 +1256,7 @@ class GroupLifecycleController:
     def _exact_stop_unguarded(self, workload: GuardedWorkload) -> bool:
         """Stop one discovered container by exact id, retaining archive state when needed."""
         return exact_stop_unguarded(
-            self._manager,
-            workload,
-            release_networks=workload.environment_run or not self._archives_finals,
+            self._manager, workload, release_networks=workload.environment_run
         )
 
     def _known_groups_locked(self) -> builtins.list[KnownGuardedGroup]:
