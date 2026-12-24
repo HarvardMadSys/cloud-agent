@@ -170,8 +170,9 @@ async def test_a_server_an_erased_sandbox_had_moved_away_from_can_be_released(
         recorded = await ledger_store.compute_resources.recorded_host_state(host=HOST)
         return _run_inventory(tmp_path, monkeypatch, capsys, recorded)["orphan_state"]
 
-    # Its row still says where it was, and nothing says that its container was removed here.
+    # Its row is still there, and nothing on record says that it was ever on this Host.
     assert await _deletions(ledger_store, "erased") == {}
+    assert await _deletions(ledger_store, "deleted") == {}
     assert await orphaned() is True
 
     async with ledger_db.acquire() as conn, conn.transaction():

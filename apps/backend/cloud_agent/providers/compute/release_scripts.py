@@ -121,9 +121,10 @@ else:
         removals, deletions = by_directory(recorded.get('removals')), by_directory(recorded.get('deletions'))
         aborts = by_directory(recorded.get('aborted'))
         erased = recorded.get('erased') or {}
-        # Deleted for good: by digest, the last generation of each sandbox.
-        ends = {digest(sandbox): generation for sandbox, generation in erased.items()}
-        ends.update({digest(done['sandbox_id']): done['generation'] for done in deletions.values()})
+        # Deleted for good, here or on another server: the last generation of
+        # each sandbox, and the same by digest.
+        gone = {**{done['sandbox_id']: done['generation'] for done in deletions.values()}, **erased, **(recorded.get('deleted') or {})}
+        ends = {digest(sandbox): generation for sandbox, generation in gone.items()}
         def receipt(path):
             try:
                 value = json.loads(path.read_text())
@@ -211,8 +212,7 @@ else:
             # The request deleted nothing itself. Its container must be gone,
             # and a later deletion or removal of the same sandbox recorded.
             present = names(directory)
-            ended = [*removals.values(), *deletions.values()]
-            ended += [{'sandbox_id': sandbox, 'generation': generation} for sandbox, generation in erased.items()]
+            ended = [*removals.values(), *({'sandbox_id': sandbox, 'generation': generation} for sandbox, generation in gone.items())]
             return (
                 'abort.json' in present and given_up(directory, present, expected)
                 and expected['container_id'] not in containers
@@ -239,6 +239,10 @@ else:
             # one only once the checkpoint is in object storage. Its container
             # must be gone, and the sandbox deleted for good or a container of
             # it removed here, of that generation or a later one.
+            # A removed container was left behind by a move. The sandbox moved
+            # only with a recorded checkpoint of this server that holds its last
+            # settled turn, and it was started from that one elsewhere. So a
+            # receipt that was refused names nothing newer.
             value = receipt(path) or {}
             sandbox, generation = value.get('sandbox_id'), value.get('generation')
             if not all(isinstance(value.get(key), str) and value[key] for key in ('sandbox_id', 'container_id', 'object_key', 'version_id')):

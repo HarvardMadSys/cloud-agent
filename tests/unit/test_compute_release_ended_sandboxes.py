@@ -31,6 +31,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 ONE = "asbx_one"
+#: Where the end of a sandbox may be recorded besides a deletion on this Host.
+ENDED = ("erased", "deleted")
 #: Files of ``checkpoints`` that hold no whole receipt.
 LEFT = ("owed", "temporary receipt", "temporary owed")
 
@@ -87,15 +89,16 @@ def archives(tmp_path) -> Path:
     return _host_archives(tmp_path)
 
 
-def test_a_receipt_without_a_record_does_not_keep_the_server_of_an_erased_sandbox(
-    archives, orphaned
+@pytest.mark.parametrize("ended", ENDED)
+def test_a_receipt_without_a_record_does_not_keep_the_server_of_a_sandbox_that_is_gone(
+    archives, orphaned, ended
 ):
     saved = _saved_checkpoint(archives)
 
     assert orphaned() is True
-    assert orphaned(erased={"asbx_two": 9}) is True
-    assert orphaned(erased={ONE: saved["generation"] - 1}) is True
-    assert orphaned(erased={ONE: saved["generation"]}) is False
+    assert orphaned(**{ended: {"asbx_two": 9}}) is True
+    assert orphaned(**{ended: {ONE: saved["generation"] - 1}}) is True
+    assert orphaned(**{ended: {ONE: saved["generation"]}}) is False
 
 
 def test_a_refused_receipt_does_not_keep_the_server_its_sandbox_was_deleted_on(archives, orphaned):
@@ -132,6 +135,7 @@ def test_a_receipt_whose_container_is_still_there_is_counted(archives, orphaned)
         docker = Docker({**container, "labels": labels})
         for recorded in (
             {"erased": {ONE: 9}},
+            {"deleted": {ONE: 9}},
             {"deletions": {"delete-1": _deletion(saved)}},
             {"removals": {"removal-1": {**removal, "thread_id": "thread"}}},
         ):
@@ -160,20 +164,24 @@ def test_a_receipt_that_does_not_name_its_sandbox_and_its_object_is_counted(
         assert orphaned(erased={ONE: 9, "asbx_two": 9}) is True
 
 
+@pytest.mark.parametrize("ended", ENDED)
 @pytest.mark.parametrize("what", LEFT)
 def test_an_unfinished_checkpoint_is_excused_only_once_its_sandbox_is_gone_for_good(
-    archives, orphaned, what
+    archives, orphaned, what, ended
 ):
     _leave(archives, what)
     saved = {"sandbox_id": ONE, "generation": 1, "container_id": "container-1"}
 
     assert orphaned() is True
-    assert orphaned(erased={ONE: 1}) is False
+    assert orphaned(**{ended: {ONE: 1}}) is False
     assert orphaned(deletions={"delete-1": _deletion(saved)}) is False
-    assert orphaned(erased={"asbx_two": 1}) is True
+    assert orphaned(**{ended: {"asbx_two": 1}}) is True
     # The sandbox lives elsewhere, and nothing says that this checkpoint was ever stored.
     assert orphaned(removals={"removal-1": {**saved, "thread_id": "thread"}}) is True
-    assert orphaned(erased={ONE: 1}, docker=Docker(sandbox("container-1", "sandboxes"))) is True
+    # Any sandbox container left here, also of another sandbox.
+    for left in ("container-1", "container-2"):
+        docker = Docker(sandbox(left, "sandboxes"))
+        assert orphaned(**{ended: {ONE: 1}}, docker=docker) is True
 
 
 @pytest.mark.parametrize("name", ["note", ".note.tmp", "{0}.tmp", ".{0}.json", ".{0}.tar.x.tmp"])
@@ -193,6 +201,8 @@ def test_a_removal_forgotten_with_its_account_does_not_keep_its_server(archives,
     assert orphaned(erased={"sandbox-1": _REMOVAL["generation"]}) is False
     assert orphaned(erased={"sandbox-1": _REMOVAL["generation"] - 1}) is True
     assert orphaned(erased={"sandbox-2": 9}) is True
+    # While the sandbox has a row, the removal has its record too.
+    assert orphaned(deleted={"sandbox-1": 9}) is True
     docker = Docker(sandbox("container-1", "sandboxes"))
     assert orphaned(erased={"sandbox-1": 9}, docker=docker) is True
 
@@ -230,14 +240,15 @@ def test_a_forgotten_removal_that_is_not_exactly_finished_is_counted(archives, o
     assert orphaned(erased=erased) is True
 
 
+@pytest.mark.parametrize("ended", ENDED)
 @pytest.mark.parametrize("step", STEPS)
-def test_an_aborted_request_does_not_keep_the_server_of_a_sandbox_erased_since(
-    archives, orphaned, step
+def test_an_aborted_request_does_not_keep_the_server_of_a_sandbox_gone_since(
+    archives, orphaned, step, ended
 ):
     """It was deleted on another server, after it had moved there."""
     _abort(archives, step)
     aborted = {"delete-1": ABORTED}
 
     assert orphaned(aborted=aborted) is True
-    assert orphaned(aborted=aborted, erased={"sandbox-1": 2}) is False
-    assert orphaned(aborted=aborted, erased={"sandbox-1": 1}) is True
+    assert orphaned(aborted=aborted, **{ended: {"sandbox-1": 2}}) is False
+    assert orphaned(aborted=aborted, **{ended: {"sandbox-1": 1}}) is True

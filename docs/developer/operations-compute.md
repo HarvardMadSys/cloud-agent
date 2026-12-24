@@ -936,7 +936,8 @@ receipt that the control plane never recorded, or that was erased with its
 account, also counts once its container is gone and the sandbox was deleted, or
 its container was removed from that server on record. For an erased sandbox the
 removal receipts count in the same way. A checkpoint that was never finished
-blocks the release until its sandbox is deleted. A deletion that is not finished, or left a part of its archive on the disk, blocks the release.
+blocks the release until its sandbox is deleted. A deletion that is not
+finished, or left a part of its archive on the disk, blocks the release.
 The receipts of an aborted deletion block it too, until the sandbox is deleted
 or removed. [Earlier releases](upgrade-notes.md#archives-deleted-by-earlier-releases-keep-their-server-from-being-released)
 left receipts that always block it.
