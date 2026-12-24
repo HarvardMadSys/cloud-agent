@@ -1197,25 +1197,25 @@ msgid ""
 "release bundle. These two locations now have their own limits:"
 msgstr "此前，通过 API 保存文件和手动填写服务器设置时，edge 最多接受 1 MiB，因此会拒绝较大的文件和所有发布包。这两个位置现在有各自的上限："
 
-#: ../developer/upgrade-notes.md:566
-msgid "`/api/v1/agent/jobs/<job>/files`: 5 MiB."
-msgstr "`/api/v1/agent/jobs/<job>/files`：5 MiB。"
+#: ../developer/upgrade-notes.md:679
+msgid "`/api/v1/agent/jobs/<job>/files`: 13 MiB."
+msgstr "`/api/v1/agent/jobs/<job>/files`：13 MiB。"
 
 #: ../developer/upgrade-notes.md:567
 msgid "`/api/admin/agent/compute-deployment-profiles`: 16 MiB."
 msgstr "`/api/admin/agent/compute-deployment-profiles`：16 MiB。"
 
-#: ../developer/upgrade-notes.md:569
+#: ../developer/upgrade-notes.md:682
 msgid ""
 "The sign-in is checked before the body is read: `auth_request` asks `POST"
 " /v1/session/file-save-access` or `POST /admin/agent/compute-deployment-"
-"profiles/access`, which answer `204`, `401` or `403`. A new edge in front"
-" of the earlier control plane answers these two paths with `503` until "
-"the control plane is replaced."
+"profiles/access`, which answer `204`, `401`, `403` or `409`. A new edge "
+"in front of the earlier control plane answers these two paths with `503` "
+"until the control plane is replaced."
 msgstr ""
 "读取正文之前会先检查登录状态：`auth_request` 询问 `POST /v1/session/file-save-access` 或 "
-"`POST /admin/agent/compute-deployment-profiles/access`，它们返回 `204`、`401` 或"
-" `403`。如果新的 edge 先于控制平面替换，在控制平面替换之前，这两个路径会返回 `503`。"
+"`POST /admin/agent/compute-deployment-profiles/access`，它们返回 "
+"`204`、`401`、`403` 或 `409`。如果新的 edge 先于控制平面替换，在控制平面替换之前，这两个路径会返回 `503`。"
 
 #: ../developer/upgrade-notes.md:575
 msgid "With the shipped edge there is nothing to do."

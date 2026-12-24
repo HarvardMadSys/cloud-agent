@@ -406,8 +406,9 @@ def test_edge_allows_the_largest_supported_attachment_json(file, prefix, upstrea
     ).encode()
     assert len(body) <= maximum <= 8 * 1024 * 1024
     assert f"proxy_pass {upstream}/v1/agent/uploads;" in block
-    # Two of them twice: for the route and for the question asked before its body.
-    assert config.count("client_max_body_size") == 6, "other routes retain the default"
+    # The two with a question before the body name theirs again for the question, and once
+    # for the location both are handed to.
+    assert config.count("client_max_body_size") == 7, "other routes retain the default"
 
 
 @pytest.mark.parametrize(
@@ -451,14 +452,17 @@ def test_a_large_body_has_the_api_s_limit_and_is_taken_only_after_a_check(
     block = match.group(1)
     assert f"auth_request {check};" in block
     assert f"client_max_body_size {limit >> 20}m;" in block and limit % (1 << 20) == 0
-    assert re.search(r"limit_conn \w+ \d+;", block)
+    # The count is where only an admitted request arrives.
+    assert "limit_conn" not in block and "try_files /.admitted @large_body;" in block
+    assert re.search(r"location @large_body \{\n        limit_conn \w+ \d+;", config)
 
 
-def test_a_file_of_line_ends_at_the_limit_fits_its_request():
-    """Each is two bytes in JSON."""
+def test_any_file_at_the_limit_fits_its_request():
+    """A character takes at most six bytes in JSON for each byte it takes in the file."""
     field = AgentWorkspaceWriteRequest.model_fields["content"]
     longest = next(rule.max_length for rule in field.metadata if hasattr(rule, "max_length"))
-    assert len(json.dumps({"content": "\n" * longest})) <= MAX_WORKSPACE_WRITE_REQUEST_BYTES
+    for text in ("\0" * longest, "й" * (longest // 2), "😀" * (longest // 4)):
+        assert len(json.dumps({"content": text})) <= MAX_WORKSPACE_WRITE_REQUEST_BYTES
 
 
 def test_a_server_setup_with_this_release_s_bundle_fits_twice(tmp_path):

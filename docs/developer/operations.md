@@ -291,17 +291,21 @@ either header, only this saving is lost.
 
 Two routes take a larger body than the others:
 
-| Path under `/api` | Request | Limit | At a time per address |
-|---|---|---|---|
-| `/v1/agent/jobs/<job>/files` | An API client saves a file of up to 2 MiB of text | 5 MiB | 4 |
-| `/admin/agent/compute-deployment-profiles` | An administrator enters a server setup by hand, release bundle included | 16 MiB | 2 |
+| Path under `/api` | Request | Limit |
+|---|---|---|
+| `/v1/agent/jobs/<job>/files` | An API client saves a file of up to 2 MiB of text | 13 MiB |
+| `/admin/agent/compute-deployment-profiles` | An administrator enters a server setup by hand, release bundle included | 16 MiB |
+
+The limit is on the request as JSON, where a character can take six bytes.
 
 The sign-in is checked before the body is read. The edge asks the API with
 `auth_request`, a request that carries the caller's session or token and no body,
-and answers `401` or `403` when the API refuses. If the API cannot be asked, the
-answer is `503`. The API checks again, and holds the body to the same limit. A
-proxy that takes the edge's place should raise its own limit for these two paths
-only, and only behind the same check.
+and answers `401`, `403` or `409` when the API refuses. If the API cannot be
+asked, the answer is `503`. The API checks again, and holds the body to the same
+limit. One address may have four of these bodies in progress, and more are
+answered with `429`; a refused request does not count. A proxy that takes the
+edge's place should raise its own limit for these two paths only, and only behind
+the same check.
 
 There are two request logs:
 

@@ -26,7 +26,7 @@ from tests.support.owners import use_session_secret
 
 from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.accounts.tokens import admin_token_hash, new_admin_token
-from cloud_agent.api import admin_token_access, deps
+from cloud_agent.api import admin_compute, admin_token_access, deps
 from cloud_agent.api.deps import verify_admin_access
 
 pytestmark = pytest.mark.asyncio
@@ -369,6 +369,35 @@ async def test_every_write_with_the_shared_token_is_alerted(door, caplog) -> Non
     assert [(r.method, r.route) for r in alerts] == [
         ("POST", "/admin/agent/runner-hosts/{host}/drain")
     ] * 2
+
+
+async def test_a_server_setup_with_the_shared_token_is_recorded_once(door, caplog) -> None:
+    """The edge asks first, and the route confirms its caller before the body and again after."""
+    caplog.set_level(logging.WARNING, logger="cloud_agent.api.admin_token_access")
+    door.app.state.compute_commands = object()
+    door.app.include_router(admin_compute.router)
+    path = "/admin/agent/compute-deployment-profiles"
+
+    question = await door.client.post(f"{path}/access", headers=_bearer(SHARED))
+    assert question.status_code == 204
+    assert not door.tokens.shared
+    # The body is refused only after the second confirmation.
+    sent = await door.client.post(path, headers=_bearer(SHARED), json={})
+    assert sent.status_code == 422
+
+    assert [use["details"]["route"] for use in door.tokens.shared] == [path]
+    alerts = [r for r in caplog.records if r.getMessage() == "admin_token_shared_use"]
+    assert [(r.method, r.route) for r in alerts] == [("POST", path)]
+
+
+async def test_a_named_token_is_looked_up_once_for_a_server_setup(door) -> None:
+    door.app.include_router(admin_compute.router)
+    secret = door.tokens.add(scope="servers")
+
+    for path in ("compute-deployment-profiles/access", "compute-deployment-profiles"):
+        refused = await door.client.post(f"/admin/agent/{path}", headers=_bearer(secret), json={})
+        assert refused.status_code == 403
+    assert door.tokens.lookups == 2
 
 
 async def test_a_use_that_cannot_be_recorded_is_asked_again_next_time(door, caplog) -> None:

@@ -60,6 +60,7 @@ server {
         if ($http_transfer_encoding) { return 500; }
         if ($request_method != POST) { return 500; }
         if ($http_cookie = "session=broken") { return 503; }
+        if ($http_cookie = "session=switched") { return 409; }
         if ($http_cookie = "session=owner") { return 204; }
         if ($http_cookie) { return 403; }
         return 401;
@@ -197,10 +198,40 @@ def test_shipped_edges_accept_advertised_uploads_and_enforce_bounded_limits(edge
     assert other_route.status_code == 413, "the larger caps are confined to their routes"
 
 
+def _unfinished(base: str, method: str, path: str, length: int, cookie: str) -> socket.socket:
+    """A connection on which only the head of a request with a body has been sent."""
+    url = httpx.URL(base)
+    head = (
+        f"{method} {url.path}{path} HTTP/1.1\r\nHost: edge\r\n"
+        f"Content-Type: application/json\r\nContent-Length: {length}\r\n"
+    ) + (f"Cookie: {cookie}\r\n" if cookie else "")
+    connection = socket.create_connection((url.host, url.port), timeout=5)
+    connection.sendall(head.encode() + b"\r\n")
+    return connection
+
+
+#: The size of each request body that nginx holds on disk. It removes a file's name as soon as
+#: it made the file, so only the descriptors show them.
+KEPT_BODIES = """
+for file in /proc/[0-9]*/fd/*; do
+    case "$(readlink "$file" 2>/dev/null)" in
+        */client_temp/*|*/client_body/*) stat -Lc %s "$file" ;;
+    esac
+done
+"""
+
+
+def _kept_body_bytes(network: str) -> int:
+    container = docker("ps", "--quiet", "--filter", f"network={network}").stdout.strip()
+    # Privileged, to read the descriptors of the workers, which are another user's.
+    sizes = docker("exec", "--privileged", container, "sh", "-c", KEPT_BODIES).stdout
+    return sum(int(size) for size in sizes.split())
+
+
 LARGE_BODIES = pytest.mark.parametrize(
     ("method", "path", "largest"),
     [
-        ("PUT", "/v1/agent/jobs/ajob_1/files?path=src%2Fa%20b.txt", 5 << 20),
+        ("PUT", "/v1/agent/jobs/ajob_1/files?path=src%2Fa%20b.txt", 13 << 20),
         ("POST", "/admin/agent/compute-deployment-profiles", 16 << 20),
     ],
 )
@@ -224,23 +255,57 @@ def test_shipped_edges_pass_a_large_body_of_a_signed_in_caller(edge, method, pat
 @LARGE_BODIES
 @pytest.mark.parametrize(
     ("cookie", "status"),
-    [("", 401), ("session=other", 403), ("session=broken", 503)],
+    [("", 401), ("session=other", 403), ("session=switched", 409), ("session=broken", 503)],
 )
 def test_shipped_edges_answer_a_refused_caller_before_the_body(
     edge, method, path, largest, cookie, status
 ):
     """Only the head is sent; the answer does not wait for the rest."""
-    _client, base = edge
-    url = httpx.URL(base)
-    head = (
-        f"{method} {url.path}{path} HTTP/1.1\r\nHost: edge\r\n"
-        f"Content-Type: application/json\r\nContent-Length: {largest}\r\n"
-    ) + (f"Cookie: {cookie}\r\n" if cookie else "")
-    with socket.create_connection((url.host, url.port), timeout=5) as connection:
-        connection.sendall(head.encode() + b"\r\n")
+    with _unfinished(edge[1], method, path, largest, cookie) as connection:
         answer = connection.recv(65536).decode()
     assert answer.startswith(f"HTTP/1.1 {status} "), answer
-    assert "application/json" in answer and '{"detail":"' in answer
+    assert "application/json" in answer and '{"detail":' in answer
+    # The web app reads this type and shows that another account signed in.
+    assert ('"type":"account_switched"' in answer) is (status == 409)
+
+
+@LARGE_BODIES
+def test_shipped_edges_keep_nothing_of_a_refused_body(edge, nginx_network, method, path, largest):
+    """However many wait with an unfinished body, and none takes a place of a signed-in caller."""
+    client, base = edge
+    waiting = [_unfinished(base, method, path, largest, "") for _ in range(10)]
+    try:
+        for connection in waiting:
+            assert connection.recv(65536).startswith(b"HTTP/1.1 401 ")
+            connection.sendall(bytes(largest // 2))
+        assert _kept_body_bytes(nginx_network) == 0
+        accepted = client.request(
+            method, base + path, content=bytes(largest), headers={"Cookie": "session=owner"}
+        )
+        assert accepted.status_code == 201
+    finally:
+        for connection in waiting:
+            connection.close()
+
+
+@LARGE_BODIES
+def test_shipped_edges_keep_four_bodies_of_an_address(edge, nginx_network, method, path, largest):
+    waiting = [_unfinished(edge[1], method, path, largest, "session=owner") for _ in range(10)]
+    try:
+        for connection in waiting:
+            connection.sendall(bytes(largest - 1))
+        answers = []
+        for connection in waiting:
+            connection.settimeout(1)
+            try:
+                answers.append(connection.recv(65536).split(b" ")[1])
+            except TimeoutError:
+                answers.append(b"waits for the rest")
+        assert sorted(answers) == [b"429"] * 6 + [b"waits for the rest"] * 4
+        assert 0 < _kept_body_bytes(nginx_network) <= 4 * largest
+    finally:
+        for connection in waiting:
+            connection.close()
 
 
 @pytest.mark.parametrize("edge", [CASES[0]], ids=["standalone"], indirect=True)

@@ -84,8 +84,8 @@ class AgentWorkspaceImagesResponse(BaseModel):
     truncated: bool = False
 
 
-#: Saving one file: 2 MiB of text, whose quotes and line ends take two bytes each in JSON.
-MAX_WORKSPACE_WRITE_REQUEST_BYTES = 5 * 1024 * 1024
+#: Saving one file: 2 MiB of text, of which a character can take six bytes in JSON.
+MAX_WORKSPACE_WRITE_REQUEST_BYTES = 13 * 1024 * 1024
 
 
 class AgentWorkspaceWriteRequest(BaseModel):

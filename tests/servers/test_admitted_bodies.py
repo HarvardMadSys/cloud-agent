@@ -7,12 +7,15 @@ import tracemalloc
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from fastapi import Depends
 from tests.support.jobs import _build_app, store as store
 
 from cloud_agent.api import _body_limits, admin_compute, session
 from cloud_agent.api._body_limits import MAX_STRUCTURE_BYTES, mostly_text
 from cloud_agent.api._owner_auth import authenticate_agent_owner
+from cloud_agent.api._parameters import refuse_unstorable_parameters
 from cloud_agent.api.deps import verify_admin_access
+from cloud_agent.app import install_admin_no_store
 from cloud_agent.schemas.compute import MAX_DEPLOYMENT_PROFILE_REQUEST_BYTES
 from cloud_agent.schemas.workspace import MAX_WORKSPACE_WRITE_REQUEST_BYTES
 
@@ -29,6 +32,10 @@ ROUTES = pytest.mark.parametrize(("method", "path", "limit"), [SETUP, SAVE])
 @pytest.fixture
 def app(store) -> FastAPI:
     app = _build_app(store)
+    # As the application does: its answers repeat nothing of a refused body.
+    app.router.dependencies.append(Depends(refuse_unstorable_parameters))
+    install_admin_no_store(app)
+    app.state.compute_commands = object()
     app.include_router(admin_compute.router)
     app.include_router(session.router)
     return app
@@ -95,8 +102,34 @@ async def test_a_large_structure_is_refused_unparsed(app, method, path, limit, m
     parsed: list[Any] = []
     monkeypatch.setattr(json, "loads", lambda *args, **_kwargs: parsed.append(args))
     body = b'{"content":[' + b"[]," * (limit // 4) + b"[]]}"
-    status = (await _call(app, method, path, [body]))[0]
+    status, peak = await _peak(app, method, path, body)
     assert (status, parsed) == (422, [])
+    assert peak < 2 * limit
+
+
+async def _peak(app: FastAPI, method: str, path: str, body: bytes) -> tuple[int, int]:
+    """The answer's status, and the most memory the request took beside its own bytes."""
+    tracemalloc.start()
+    try:
+        status = (await _call(app, method, path, [body]))[0]
+        return status, tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+
+@ROUTES
+async def test_the_largest_text_takes_a_bounded_amount_of_memory(app, method, path, limit) -> None:
+    """One character outside the Basic Multilingual Plane makes Python hold four bytes for each.
+
+    The decoded body and the string in it are such copies. A parse is not interrupted, so no two
+    requests hold the first at a time.
+    """
+    app.dependency_overrides[verify_admin_access] = lambda: "admin"
+    head, tail = '{"content":"😀'.encode(), b'"}'
+    body = head + b"x" * (limit - len(head) - len(tail)) + tail
+    status, peak = await _peak(app, method, path, body)
+    assert status == 422
+    assert peak < 12 * limit
 
 
 @pytest.mark.parametrize(

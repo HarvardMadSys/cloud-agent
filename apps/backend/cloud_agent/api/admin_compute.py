@@ -15,6 +15,7 @@ from cloud_agent.api._compute_route_policy import (
     ComputeSensitiveRoute,
     compute_storage_error_message,
 )
+from cloud_agent.api.admin_token_access import SETUP_QUESTION
 from cloud_agent.api.deps import app_storage, get_client_ip, log_admin_action, verify_admin_access
 from cloud_agent.application.compute_resources import (
     ComputeCommands,  # noqa: TC001 - FastAPI resolves annotations.
@@ -133,7 +134,7 @@ async def providers(
     return await commands.catalog()
 
 
-@router.post("/compute-deployment-profiles/access", status_code=204, include_in_schema=False)
+@router.post(SETUP_QUESTION, status_code=204, include_in_schema=False)
 async def may_create_deployment_profile() -> None:
     """Confirm an administrator, for the edge, before it takes the body of the route below.
 

@@ -292,8 +292,19 @@ async def verify_admin_access(
 ) -> str:
     """Admit ``ADMIN_TOKEN``, a named admin token its scope allows, or an ``agent.admin`` session.
 
-    ``ADMIN_TOKEN`` is the operator's recovery door, and every use of it is recorded.
+    ``ADMIN_TOKEN`` is the operator's recovery door, and every use of it is recorded, once
+    per request: ``AdmittedBodyRoute`` asks before the body and the route asks again.
     """
+    admitted: str | None = getattr(request.state, "admitted_admin", None)
+    if admitted is None:
+        admitted = await _admit_admin(request, authorization, owners, storage)
+        request.state.admitted_admin = admitted
+    return admitted
+
+
+async def _admit_admin(
+    request: Request, authorization: str | None, owners: Any, storage: Any
+) -> str:
     from cloud_agent.accounts.tokens import looks_like_admin_token
     from cloud_agent.api import admin_token_access
 
