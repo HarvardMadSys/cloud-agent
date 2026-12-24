@@ -2,6 +2,8 @@
 // nothing an SVG names. A `blob:` address would do the same there, but it belongs to this app's
 // origin, where opening the picture in a tab of its own would run an SVG's scripts.
 
+import { drawsTooMuch } from './svgReferences';
+
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
 /** Null where `base64` is no such thing. */
@@ -10,7 +12,9 @@ export function imageDataUrl(type: string, base64: string): string | null {
   return BASE64.test(packed) ? `data:${type};base64,${packed}` : null;
 }
 
-export function svgDataUrl(source: string): string {
+/** Null where drawing `source` would hold the page. */
+export function svgDataUrl(source: string): string | null {
+  if (drawsTooMuch(source)) return null;
   // Half of a character pair, which JSON can hold, cannot be encoded.
   const text = source.replace(/\p{Surrogate}/gu, '\ufffd');
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`;

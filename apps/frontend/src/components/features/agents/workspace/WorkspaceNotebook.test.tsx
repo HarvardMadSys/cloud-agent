@@ -53,6 +53,17 @@ describe('a notebook', () => {
     expect(container.querySelector('script')).toBeNull();
   });
 
+  it('shows the text saved beside a drawing whose references draw too much', () => {
+    const parts = `<g id="a">${'<g/>'.repeat(1000)}</g>${'<use href="#a"/>'.repeat(60)}`;
+    const data = {
+      'image/svg+xml': `<svg xmlns="http://www.w3.org/2000/svg">${parts}</svg>`,
+      'text/plain': '<Figure size 640x480>',
+    };
+    show([{ cell_type: 'code', source: 'x', outputs: [{ output_type: 'display_data', data }] }]);
+    expect(screen.getByText('<Figure size 640x480>')).toBeInTheDocument();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  });
+
   it('follows a link to a heading in another cell and to a file beside it', () => {
     const scrolled: Element[] = [];
     Element.prototype.scrollIntoView = function (this: Element) {

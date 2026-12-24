@@ -306,6 +306,7 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'gitPanel.pictureAfter': '改动后的 {path}',
   'gitPanel.pictureFailed': '无法显示此图片。',
   'gitPanel.pictureInLfs': '此图片存储在 Git LFS 中，不在这里显示。',
+  'gitPanel.pictureTooComplex': '此图形过于复杂，不在这里显示。',
   'gitPanel.retryPicture': '重试 {name}',
   'gitPanel.diffLimited': '差异只显示了 {total} 行中的前 {shown} 行。',
   'gitPanel.showMore': '再显示 {count} 行',

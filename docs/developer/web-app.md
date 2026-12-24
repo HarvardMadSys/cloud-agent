@@ -2115,9 +2115,10 @@ its lines under them. An added file has only **After**, a deleted one only
 **Before**
 ([`DiffImages.tsx`](../../apps/frontend/src/components/features/agents/workspace/DiffImages.tsx)).
 **Before** is the file in the commit the diff is measured from, read by
-`GET /v1/agent/jobs/{job_id}/git/file` up to 10 MiB; an image
-stored in Git LFS is not shown. A recorded turn's diff shows no images, since
-the workspace may have changed since.
+`GET /v1/agent/jobs/{job_id}/git/file` up to 10 MiB. An image stored in Git
+LFS is not shown, nor an SVG whose references draw too much
+([Workspace files](#workspace-files)). A recorded turn's diff shows no images,
+since the workspace may have changed since.
 
 ### Workspace pane keyboard
 
@@ -2500,6 +2501,9 @@ the bytes the pane already read
 - An **SVG** is drawn by an `<img>` from a `data:` address, so its scripts never
   run and nothing it names is loaded. A `blob:` address would belong to the
   app's origin, where opening the picture in a tab of its own could run them.
+  Each reference in it, such as a `<use>`, draws what it names once more. Where
+  that adds more than about 50,000 elements, the file shows as its source
+  ([`svgReferences.ts`](../../apps/frontend/src/components/features/agents/workspace/svgReferences.ts)).
 - A **CSV or TSV** file is a table whose header row stays in view. A press on a
   heading sorts by it, up, then down, then back to the file's order. The first
   5,000 rows and 100 columns load, 500 rows are drawn at a time, and a line

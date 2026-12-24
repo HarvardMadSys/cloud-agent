@@ -16,8 +16,10 @@ export function filePreviewOf(file: AgentJobFileApi): FilePreview | null {
   const { content, path } = file;
   if (file.binary || content == null) return null;
   if (/\.(?:md|markdown|mdown|mkdn?)$/i.test(path)) return { kind: 'markdown' };
-  if (/\.svg$/i.test(path) && content.trim())
-    return { kind: 'svg', url: svgDataUrl(content), fill: !svgHasWidth(content) };
+  if (/\.svg$/i.test(path) && content.trim()) {
+    const url = svgDataUrl(content);
+    return url ? { kind: 'svg', url, fill: !svgHasWidth(content) } : null;
+  }
   if (/\.[ct]sv$/i.test(path)) {
     const table = parseDelimited(content, path);
     return table && { kind: 'table', table };
