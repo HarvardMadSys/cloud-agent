@@ -228,7 +228,7 @@ async def test_a_connection_is_only_ever_read_or_written_by_its_owner(
 
 
 async def test_disconnecting_clears_the_secret_and_bumps_the_epoch(
-    mcp_store: Storage,
+    mcp_store: Storage, mcp_pool
 ) -> None:
     """A tombstone that still holds a token is not a disconnect."""
     row = await _connect(
@@ -238,6 +238,12 @@ async def test_disconnecting_clears_the_secret_and_bumps_the_epoch(
         client_secret="ciphertext-client-secret",
         expires_at=datetime.now(UTC) + timedelta(hours=1),
     )
+    async with mcp_pool.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO agent_mcp_capabilities (connection_id, capability_revision, "
+            "config_revision, protocol_version) VALUES ($1, 1, 1, '2025-11-25')",
+            row["id"],
+        )
 
     assert (
         await mcp_store.mcp.disconnect_mcp_connection(connection_id=row["id"], user_id=_OWNER)
@@ -252,6 +258,10 @@ async def test_disconnecting_clears_the_secret_and_bumps_the_epoch(
     assert gone["refresh_token_ciphertext"] is None
     assert gone["client_secret_ciphertext"] is None
     assert gone["expires_at"] is None
+    # An address can carry a key in its path or query.
+    assert gone["url"] == "https://mcp.example.com"
+    assert gone["resource"] is None
+    assert await mcp_store.mcp.get_mcp_capabilities(connection_id=row["id"]) is None
     assert gone["authorization_epoch"] == row["authorization_epoch"] + 1
     assert gone["credential_version"] == row["credential_version"] + 1
     assert gone["oauth_generation"] == row["oauth_generation"] + 1
