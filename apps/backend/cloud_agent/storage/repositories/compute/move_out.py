@@ -83,6 +83,9 @@ _FINISHED_DELETIONS_SQL = f"""
 
 #: The deletion requests for Host ``$1``'s sandboxes that ended without success. A sandbox's row
 #: names only its latest request. A request recorded without its conversation takes it from there.
+#: A request that was resumed after a failure and still runs is listed too. That does no harm: its
+#: directory is excused only with ``abort.json``, without a file of the archive or of a later step,
+#: and once a deletion or removal of the sandbox is recorded and its container is gone.
 _ABORTED_DELETIONS_SQL = """
     SELECT DISTINCT ON (l.details->>'request_id')
            l.details->>'request_id' AS request_id,

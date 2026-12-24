@@ -930,52 +930,64 @@ msgid ""
 "Archives deleted by earlier releases keep their server from being released"
 msgstr "早期版本删除的归档会阻止服务器释放"
 
-#: ../developer/upgrade-notes.md:508
+#: ../developer/upgrade-notes.md:513
 msgid ""
 "A release of a server excuses the receipts of a finished sandbox deletion, "
 "but only in the form this release writes. **Archive to S3 and delete**, "
 "carried out or aborted by a release that did not yet upload archives in "
 "parts, left a `prepare.json` of another form. The release of such a server "
-"stops with `orphan_state_present`. The server keeps working and nothing is "
-"lost. List these directories on the server, with its Host name in place of "
-"`HOST`:"
-msgstr "释放服务器时，已完成的沙箱删除留下的回执可以放行，但只限于本版本写入的格式。如果 **Archive to S3 and delete** 是由尚未分段上传归档的版本执行或中止的，留下的 `prepare.json` 格式不同。释放这样的服务器会停在 `orphan_state_present`。服务器仍可正常工作，也不会丢失任何数据。在服务器上列出这些目录，并把 `HOST` 换成它的 Host 名称："
+"stops with `orphan_state_present`. Nothing is lost, and no chat is "
+"affected: a server gets this far only when it runs no turn and every "
+"sandbox on it is deleted or handed over. But its runner is stopped by then "
+"and the release can no longer be cancelled, so the server takes no new "
+"turns and stays leased until these directories are dealt with and the "
+"release is retried. List them on the server, with its Host name in place of"
+" `HOST`:"
+msgstr "释放服务器时，已完成的沙箱删除留下的回执可以放行，但只限于本版本写入的格式。如果 **Archive to S3 and delete** 是由尚未分段上传归档的版本执行或中止的，留下的 `prepare.json` 格式不同。释放这样的服务器会停在 `orphan_state_present`。此时不会丢失任何数据，也不影响任何对话：只有在服务器上没有运行中的轮次，而且其中每个沙箱都已删除或移交之后，释放才会进行到这一步。但这时它的 runner 已经停止，释放也不能再取消，所以在处理完这些目录并重试释放之前，服务器不接收新的轮次，并继续占用租约。在服务器上列出这些目录，并把 `HOST` 换成它的 Host 名称："
 
-#: ../developer/upgrade-notes.md:508
+#: ../developer/upgrade-notes.md:513
 msgid ""
 "Look at each one with `sudo ls -A DIRECTORY` and compare the complete "
-"listing:"
-msgstr "用 `sudo ls -A DIRECTORY` 查看每个目录，并核对完整的文件列表："
+"listing. Remove files only in the first two cases, by name as shown, and "
+"never with `rm -r`: `rmdir` refuses a directory that still holds something."
+" Finish one directory before the next, because the search finds only those "
+"that still have their `prepare.json`."
+msgstr "用 `sudo ls -A DIRECTORY` 查看每个目录，并核对完整的文件列表。只有前两种情况才能移除文件，而且要像示例那样逐个写出文件名，绝不要使用 `rm -r`：目录中还有内容时，`rmdir` 会拒绝移除。处理完一个目录再处理下一个，因为上面的查找只会列出仍有 `prepare.json` 的目录。"
 
-#: ../developer/upgrade-notes.md:508
+#: ../developer/upgrade-notes.md:513
 msgid ""
-"Exactly `commit.json`, `deleted.json`, `prepare.json` and `upload.json`: "
-"the deletion finished. The archive was verified in S3 before the container "
-"was removed, and only the receipts are left."
-msgstr "恰好只有 `commit.json`、`deleted.json`、`prepare.json` 和 `upload.json`：删除已完成。容器是在归档通过 S3 校验之后才移除的，剩下的只有回执。"
+"**The deletion finished.** The directory holds exactly `commit.json`, "
+"`deleted.json`, `prepare.json` and `upload.json`. The archive was verified "
+"in S3 before the container was removed, and only the receipts are left:"
+msgstr "**删除已完成。** 目录中恰好只有 `commit.json`、`deleted.json`、`prepare.json` 和 `upload.json`。容器是在归档通过 S3 校验之后才移除的，剩下的只有回执："
 
-#: ../developer/upgrade-notes.md:508
+#: ../developer/upgrade-notes.md:513
 msgid ""
-"Exactly `abort.json` and `prepare.json`, with or without `upload.json`: the"
-" request was aborted, and its archive is gone from the server. The receipts"
-" can go once **Admin → Sandboxes** shows the sandbox that `sandbox_id` in "
-"`prepare.json` names as deleted."
-msgstr "恰好只有 `abort.json` 和 `prepare.json`，有没有 `upload.json` 都可以：请求已中止，服务器上已没有它的归档。`prepare.json` 中 `sandbox_id` 指明的沙箱在 **Admin → Sandboxes** 中显示为已删除后，才可以移除这些回执。"
+"**The request was aborted.** The directory holds exactly `abort.json` and "
+"`prepare.json`, with or without `upload.json`. Its archive is gone from the"
+" server, and the request deleted nothing. First check that the sandbox is "
+"gone: **Admin → Sandboxes** shows the one that `sandbox_id` in "
+"`prepare.json` names as deleted. If its account was erased, the page does "
+"not have it. Then check instead that `sudo docker ps -aq --no-trunc "
+"--filter id=CONTAINER_ID`, with the `container_id` in `prepare.json`, "
+"prints neither a container nor an error. If neither check succeeds, leave "
+"the directory as it is. Otherwise remove the receipts, without "
+"`upload.json` if it is not there:"
+msgstr "**请求已中止。** 目录中恰好只有 `abort.json` 和 `prepare.json`，有没有 `upload.json` 都可以。服务器上已没有它的归档，而这个请求没有删除任何内容。先确认沙箱已经不在：**Admin → Sandboxes** 把 `prepare.json` 中 `sandbox_id` 指明的沙箱显示为已删除。如果它的账号已被清除，该页面中就没有这个沙箱，这时改为确认 `sudo docker ps -aq --no-trunc --filter id=CONTAINER_ID`（使用 `prepare.json` 中的 `container_id`）既不输出容器，也不报错。如果两项检查都不成立，不要改动该目录。否则移除这些回执；没有 `upload.json` 时，从命令中去掉它："
 
-#: ../developer/upgrade-notes.md:508
+#: ../developer/upgrade-notes.md:513
 msgid ""
-"Anything else: leave the directory as it is and keep the server. "
-"`archive.head`, `container-rootfs.tar` and `rootfs.partial` are the archive"
-" itself, and may be the only copy of a sandbox. Without `deleted.json` the "
-"deletion may not have finished."
-msgstr "其他任何情况：不要改动该目录，并保留服务器。`archive.head`、`container-rootfs.tar` 和 `rootfs.partial` 就是归档本身，可能是某个沙箱的唯一副本。没有 `deleted.json` 时，删除可能并未完成。"
+"**Anything else.** Leave the directory as it is. The server then stays "
+"leased and takes no new turns, because the release cannot finish while the "
+"directory is there. `archive.head`, `container-rootfs.tar` and "
+"`rootfs.partial` are the archive itself, and may be the only copy of a "
+"sandbox. Without `deleted.json` the deletion may not have finished."
+msgstr "**其他任何情况。** 不要改动该目录。只要该目录还在，释放就无法完成，服务器会继续占用租约，也不接收新的轮次。`archive.head`、`container-rootfs.tar` 和 `rootfs.partial` 就是归档本身，可能是某个沙箱的唯一副本。没有 `deleted.json` 时，删除可能并未完成。"
 
-#: ../developer/upgrade-notes.md:508
+#: ../developer/upgrade-notes.md:513
 msgid ""
-"In the first two cases, remove the listed files by name, then the empty "
-"directory, and retry the release. Do not use `rm -r`: `rmdir` refuses a "
-"directory that still holds something."
-msgstr "对于前两种情况，按文件名逐个移除列出的文件，再移除空目录，然后重试释放。不要使用 `rm -r`：目录中还有内容时，`rmdir` 会拒绝移除。"
+"Once every directory of the first two kinds is removed, retry the release."
+msgstr "前两种目录都移除后，重试释放。"
 
 #: ../developer/upgrade-notes.md:473
 msgid "Requests that span the upgrade"
