@@ -4,7 +4,7 @@
 // head, then its status, execution slots, CPU, memory, storage and retained
 // sandboxes as fact rows, and its actions at the end. It is a table row, drawn
 // flat by `host-controls.module.css`. The details band under an open row is
-// the page's, which holds the history it shows.
+// drawn by `HostGroupRows`, from the history the page holds.
 
 import type { AgentRunnerHost } from '@/lib/api/admin';
 import { MAX_HOST_SLOTS, MIN_HOST_SLOTS } from '@/lib/api/admin';

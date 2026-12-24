@@ -31,7 +31,7 @@
 // observation `groupCapacityFacts` picked for CPU and memory, never a source
 // of its own.
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
@@ -58,13 +58,11 @@ import { useLiveClock } from '@/lib/liveClock';
 import { awaitsRead, startRead, usePoll } from '@/lib/usePoll';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { TableDetailRow } from '@/components/ui/TableDetailRow';
 
-import CapacityPanel from './CapacityPanel';
 import ComputeResources from './ComputeResources';
-import HostRow from './HostRow';
+import HostGroupRows from './HostGroupRows';
 import HostsBanners from './HostsBanners';
-import { ServerDefaultsNote, ServerSettingsPanel } from './HostSettings';
+import { ServerDefaultsNote } from './HostSettings';
 import { HostTableHead, StaleReadNote, TableSkeleton } from './HostTableHead';
 import PlacementControl from './PlacementControl';
 import UnavailableServers from './UnavailableServers';
@@ -111,10 +109,6 @@ function sameTarget(a: HistoryTarget | null, b: HistoryTarget | null): boolean {
   return (
     a !== null && b !== null && a.host === b.host && a.epoch === b.epoch && a.range === b.range
   );
-}
-
-function panelIdFor(name: string): string {
-  return `capacity-panel-${name.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
 }
 
 // Why a removal would leave sandboxes on the host, by the server's refusal.
@@ -586,79 +580,40 @@ function HostsView() {
             <table className={`${hostStyles.table} w-full text-left text-sm`}>
               <HostTableHead />
               <tbody>
-                {scopedVisible.map(({ name, host, members }) => {
-                  if (!host) return null;
-                  const facts = groupCapacityFacts(members, elapsedMs);
-                  const open = expanded === name;
-                  const panelId = panelIdFor(name);
-                  return (
-                    <Fragment key={name}>
-                      <HostRow
-                        name={name}
-                        host={host}
-                        facts={facts}
-                        open={open}
-                        panelId={panelId}
-                        computeInventory={computeInventory}
-                        busy={busy}
-                        onToggle={() => toggleServer(name, facts)}
-                        onSlots={handleSlots}
-                        onUndrain={() =>
-                          void run(
-                            () => undrainAgentRunnerHost(host.host),
-                            `${name} is taking work again.`,
-                          )
-                        }
-                        onRemove={() => handleRemoveClick(host)}
-                      />
-                      {/* The band is the detail surface, and the panel draws on it directly. */}
-                      <TableDetailRow open={open} columns={8} className="pb-6 pt-4">
-                        {() =>
-                          openFacts && (
-                            <>
-                              <CapacityPanel
-                                id={panelId}
-                                name={name}
-                                source={openSource?.host ?? null}
-                                sources={openSources}
-                                onSourceChange={selectSource}
-                                sandboxes={openFacts.sandboxes}
-                                stale={openFacts.stale}
-                                range={range}
-                                onRangeChange={setRange}
-                                history={
-                                  sameTarget(history?.key ?? null, historyTarget)
-                                    ? (history?.data ?? null)
-                                    : null
-                                }
-                                loading={historyLoading}
-                                error={historyError}
-                                onRetry={() => void loadHistory()}
-                                restarted={
-                                  panelEpoch !== null &&
-                                  openSource?.capacity_epoch != null &&
-                                  openSource.capacity_epoch !== panelEpoch
-                                }
-                              />
-                              {settingDefinitions.length > 0 && (
-                                <ServerSettingsPanel
-                                  name={name}
-                                  host={host}
-                                  definitions={settingDefinitions}
-                                  globalValues={hostSettings}
-                                  busy={busy}
-                                  onChange={(key, value) =>
-                                    handleServerSetting(host.host, key, value)
-                                  }
-                                />
-                              )}
-                            </>
-                          )
-                        }
-                      </TableDetailRow>
-                    </Fragment>
-                  );
-                })}
+                <HostGroupRows
+                  servers={scopedVisible}
+                  elapsedMs={elapsedMs}
+                  expanded={expanded}
+                  openFacts={openFacts}
+                  panel={{
+                    source: openSource?.host ?? null,
+                    sources: openSources,
+                    onSourceChange: selectSource,
+                    range,
+                    onRangeChange: setRange,
+                    history: sameTarget(history?.key ?? null, historyTarget)
+                      ? (history?.data ?? null)
+                      : null,
+                    loading: historyLoading,
+                    error: historyError,
+                    onRetry: () => void loadHistory(),
+                    restarted:
+                      panelEpoch !== null &&
+                      openSource?.capacity_epoch != null &&
+                      openSource.capacity_epoch !== panelEpoch,
+                  }}
+                  computeInventory={computeInventory}
+                  busy={busy}
+                  settingDefinitions={settingDefinitions}
+                  hostSettings={hostSettings}
+                  onToggle={toggleServer}
+                  onSlots={handleSlots}
+                  onUndrain={(name, host) =>
+                    void run(() => undrainAgentRunnerHost(host), `${name} is taking work again.`)
+                  }
+                  onRemove={handleRemoveClick}
+                  onServerSetting={handleServerSetting}
+                />
               </tbody>
             </table>
           </div>
