@@ -38,6 +38,7 @@ export function groupAttachments(entries: AttachmentEntry[]): Group[] {
       existing.members.push(entry);
       existing.bytes += entry.size;
       existing.label = name;
+      existing.folder = true;
       continue;
     }
     const folder = slash >= 0 && !rejected;
@@ -91,7 +92,7 @@ function FileChip({
 }) {
   const t = useT();
   const entry = group.members[0]!;
-  const rejected = entry.status === 'rejected' && !group.folder;
+  const rejected = entry.status === 'rejected';
   const uploading = group.members.some((member) => member.status === 'uploading');
   const count = group.members.length;
   return (
@@ -120,7 +121,7 @@ function FileChip({
         }`}
       >
         {rejected
-          ? `${count > 1 ? `${fileCountText(t, count)} · ` : ''}${entry.error}`
+          ? `${group.folder ? `${fileCountText(t, count)} · ` : ''}${entry.error}`
           : group.folder
             ? fileCountText(t, count)
             : uploading
@@ -202,7 +203,7 @@ export function AttachmentStrip({
   disabled = false,
 }: {
   entries: AttachmentEntry[];
-  onRemove: (key: string) => void;
+  onRemove: (keys: string[]) => void;
   disabled?: boolean;
 }) {
   // Where focus goes once the removed item's button is gone: the button now in its place, the one
@@ -244,7 +245,7 @@ export function AttachmentStrip({
       const buttons = [...scope.querySelectorAll('[data-attachment-remove]')];
       pending.current = { scope, index: buttons.indexOf(button) };
     }
-    group.members.forEach((member) => onRemove(member.key));
+    onRemove(group.members.map((member) => member.key));
   };
   if (!mounted) return null;
   return (

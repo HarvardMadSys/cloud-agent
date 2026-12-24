@@ -34,15 +34,27 @@ describe('groupAttachments', () => {
     expect(groups.map((group) => group.label)).toEqual(['specs/', 'specs/huge.bin']);
   });
 
-  it('shows the files of a folder rejected for one reason as one chip', () => {
-    const rejected = (key: number, error: string) =>
-      entry({ key: String(key), path: `app/${key}.ts`, status: 'rejected', error });
-    const many = Array.from({ length: 300 }, (_, key) => rejected(key, 'over 50 files'));
-    render(<AttachmentStrip entries={[...many, rejected(300, 'empty')]} onRemove={() => {}} />);
+  it('shows the files of a folder rejected for one reason as one chip, removed at once', () => {
+    const rejected = (key: number, path: string, error: string) =>
+      entry({ key: String(key), path, status: 'rejected', error });
+    const many = Array.from({ length: 300 }, (_, key) =>
+      rejected(key, `app/${key}.ts`, 'over 50 files'),
+    );
+    const others = [
+      rejected(300, 'app/300.ts', 'empty'),
+      rejected(301, 'a.txt', 'over 50 files'),
+      rejected(302, 'b.txt', 'over 50 files'),
+    ];
+    const removed = vi.fn();
+    render(<AttachmentStrip entries={[...many, ...others]} onRemove={removed} />);
     expect(screen.getAllByRole('listitem').map((chip) => chip.textContent)).toEqual([
       'app/300 files · over 50 files',
       'app/300.tsempty',
+      'a.txtover 50 files',
+      'b.txtover 50 files',
     ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove app/' }));
+    expect(removed).toHaveBeenCalledExactlyOnceWith(many.map(({ key }) => key));
   });
 
   it('preserves the order files were picked in', () => {
@@ -144,7 +156,7 @@ describe('AttachmentStrip', () => {
     button.focus();
     expect(button).toHaveFocus();
     fireEvent.click(button);
-    expect(removed).toHaveBeenCalledExactlyOnceWith('1');
+    expect(removed).toHaveBeenCalledExactlyOnceWith(['1']);
   });
 
   it('shows upload progress over the thumbnail until the file lands', () => {
@@ -176,7 +188,7 @@ describe('AttachmentStrip', () => {
         <div>
           <AttachmentStrip
             entries={entries}
-            onRemove={(key) => setEntries((old) => old.filter((row) => row.key !== key))}
+            onRemove={(keys) => setEntries((old) => old.filter((row) => !keys.includes(row.key)))}
           />
           <textarea aria-label="Message" />
         </div>
@@ -211,7 +223,7 @@ describe('AttachmentStrip', () => {
       />,
     );
     screen.getByRole('button', { name: 'Remove specs/' }).click();
-    expect(removed.mock.calls.map(([key]) => key)).toEqual(['1', '2']);
+    expect(removed).toHaveBeenCalledExactlyOnceWith(['1', '2']);
   });
 });
 
