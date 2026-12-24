@@ -2511,8 +2511,10 @@ the bytes the pane already read
 - A **Jupyter notebook** (format 4) shows its cells in order: Markdown,
   highlighted code, printed text, errors and pictures. HTML and JavaScript
   outputs never run. The plain text saved beside one is shown in its place, and
-  without any it says **HTML output, not shown**. A notebook that cannot be read
-  shows as text.
+  without any it says **HTML output, not shown**. All its Markdown together may
+  hold three times what is drawn of one text; beyond that, the cells and outputs
+  that hold the most are shown as written. A notebook that cannot be read shows
+  as text.
 
 The pane's file list has two tabs: **All files**, the workspace's tree, and
 **Changes**, the files the diff names. A folder with nothing in it says so.
