@@ -63,6 +63,9 @@ class StandInManager:
         self.initial_archive_marker: bytes | None = None
         self.exact = self  # The stand-in is its own identity gate.
 
+    def ensure_fork_helper(self, spec: ChatSandboxSpec) -> None:
+        """The stand-in's container already holds it."""
+
     @staticmethod
     def _inspection(spec: ChatSandboxSpec, *, running: bool = True) -> ChatSandboxInspection:
         return ChatSandboxInspection(

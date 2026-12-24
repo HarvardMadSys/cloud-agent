@@ -859,6 +859,8 @@ class ResidentTransportFactory:
                 return child_id
             baseline, child_id = self._recover_preparing_fork(spec, source, existing, source_id)
         else:
+            # A failure here made no child, so nothing of it is journaled.
+            member_launch(runtime_id).prepare_fork(self._manager, spec)
             baseline = self._begin_fork_journal(spec, source, operation_id, expected, source_id)
             child_id = ""
 

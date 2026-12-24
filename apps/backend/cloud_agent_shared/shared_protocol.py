@@ -8,6 +8,9 @@ from __future__ import annotations
 SHARED_SANDBOX_CAPABILITY = "shared-sandbox-v1"
 #: Advertised once per runtime whose running turn can take a message.
 MID_TURN_INPUT_CAPABILITY_PREFIX = "mid-turn-input-v1:"
+#: Advertised by a host that puts its own ``claude-session-fork`` into a chat's container
+#: before a fork, so the one of the container's image does not matter.
+FORK_HELPER_CAPABILITY = "fork-helper-v1"
 #: A binding to a tool the platform serves, not a connection the owner made. A
 #: host with no MCP relay runs the turn without these.
 PLATFORM_MCP_SERVER_PREFIX = ":platform:"
@@ -105,9 +108,10 @@ SHARED_SANDBOX_RUNTIME_PINS = {
     "kilo": "7.4.17",
     "grok": "1.0.92",
 }
-#: The in-image helper that forks a native Claude session. Asked for only before
-#: a replica creates a group, so a host keeps serving its groups while a changed
-#: helper rolls forward.
+#: The helper that forks a native Claude session. A host replaces the image's by its own
+#: (``FORK_HELPER_CAPABILITY``), so a change of the script alone keeps its version. Asked for
+#: only before a replica creates a group, so a host keeps serving its groups while a new
+#: version rolls forward.
 FORK_HELPER = "claude-session-fork"
 SHARED_SANDBOX_HELPER_PINS = {
     "claude-agent-sdk": "0.2.148",

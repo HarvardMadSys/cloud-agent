@@ -2242,11 +2242,12 @@ them. See
 #### Fork compatibility and turn ordering
 
 The claiming process must advertise `shared-sandbox-v1`. Forking from an earlier
-point also needs the host's current image to be the group's own, or else the
-group's recorded `claude-session-fork` helper
-(`agent_sandboxes.fork_helper_version`) to be the reviewed one and the host's
-image to still ship the CLI version the container runs. A group with an older or
-unknown helper needs the exact image.
+point also needs the host's image to still ship the CLI version the container
+runs, or to be the group's own. Before it forks a Claude Code chat, the host
+puts its own `claude-session-fork` helper into the container, so a chat in an
+older image uses the current one. A host that does this advertises
+`fork-helper-v1`. On another host, a group whose image is not the host's needs
+the reviewed helper version (`agent_sandboxes.fork_helper_version`).
 Sending a message into a running turn follows the same CLI-version rule.
 
 The Docker socket (or a reviewed mTLS Engine endpoint) is the host's only

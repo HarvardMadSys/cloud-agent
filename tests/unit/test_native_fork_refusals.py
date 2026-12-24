@@ -11,6 +11,7 @@ from tests.support.owners import launch_connection
 from tests.support.supervisor_stand_ins import StandInManager
 
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
 
@@ -104,6 +105,25 @@ def test_a_fork_that_cannot_be_made_is_refused_before_it_is_journaled(
         transport.fork_native(_spec(), source, _OPERATION, target, 1)
 
     assert read == []
+    assert writes == []
+
+
+def test_a_fork_whose_helper_cannot_be_installed_is_not_journaled(
+    factory: tuple[ResidentTransportFactory, list[Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It made no child, so the chat can be forked again."""
+    transport, writes = factory
+
+    def fail(_spec: Any) -> None:
+        raise SandboxError("could not install the fork helper")
+
+    monkeypatch.setattr(transport._manager, "ensure_fork_helper", fail)
+    source = _source(_launch("athr_source", native_session_id="native-source", slot=0))
+    target = _launch("athr_child", native_session_id=None, slot=2)
+
+    with pytest.raises(SandboxError, match="could not install"):
+        transport.fork_native(_spec(), source, _OPERATION, target, 1)
+
     assert writes == []
 
 
