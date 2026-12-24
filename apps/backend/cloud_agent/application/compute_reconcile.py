@@ -19,6 +19,7 @@ from cloud_agent.application.compute_creation_progress import missed_read
 from cloud_agent.application.compute_diagnostic_values import (
     provider_diagnostic_result,
 )
+from cloud_agent.application.compute_extension import ComputeExtension
 from cloud_agent.application.compute_passing_errors import (
     PASSING_ERRORS,
     PASSING_TRIES,
@@ -27,11 +28,8 @@ from cloud_agent.application.compute_passing_errors import (
 )
 from cloud_agent.application.compute_release import EXPIRED_NOT_FOUND, ComputeRelease
 from cloud_agent.application.compute_renewal import (
-    CONFIRMATION,
     ComputeRenewal,
-    not_needed,
     renewal_window,
-    repeats_now,
     retry_before_end,
 )
 from cloud_agent.application.compute_retirement import (
@@ -68,7 +66,6 @@ from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import (
     LEASE_ERROR,
     AcquireRequest,
-    ExtendRequest,
     NodeObservation,
     OperationIntent,
     ProviderError,
@@ -100,8 +97,6 @@ _RELEASE_ACTIVE = {"pending", "running", "waiting", "unknown"}
 _RELEASE_FENCE_ALERT_AFTER = timedelta(minutes=30)
 # How long past its recorded deadline a missing resource is taken as ended.
 _EXPIRY_GRACE = timedelta(minutes=10)
-# How long an extension the provider neither applies nor refuses is awaited. The
-# allocation's other operations wait meanwhile, so it then blocks.
 # An operation that found no node free checks again this often: each check asks the
 # provider about every preferred node type.
 _CAPACITY_RECHECK_SECONDS = 300
@@ -234,6 +229,7 @@ class ComputeReconciler:
         self.release = ComputeRelease(self)
         self.acquisition = ComputeAcquisition(self)
         self.retirement = ComputeRetirement(self)
+        self.extension = ComputeExtension(self)
         self.renewal = ComputeRenewal(commands, self.steps)
         self._move_out_reminded: set[str] = set()
         self._move_out_blocked_reported: set[str] = set()
@@ -448,7 +444,7 @@ class ComputeReconciler:
                     operation, "succeeded", "observed", "Resource state refreshed."
                 )
             elif kind == "extend":
-                await self._extend(operation, allocation)
+                await self.extension.run(operation, allocation)
             elif kind == "retire":
                 await self.retirement.retire(operation, allocation)
             elif kind == "rotate":
@@ -1005,141 +1001,6 @@ class ComputeReconciler:
             lease_known=True,
             scope_complete=True,
         )
-
-    async def _extend(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
-        self.commands._require_managed(allocation, "extend")
-        request = ExtendRequest.model_validate(
-            {key: operation["parameters"][key] for key in ("target_expires_at", "reason")}
-        )
-        observation = await self.inspect(operation, allocation)
-        if await self._extension_granted(operation, request, observation):
-            return
-        if observation.state == "terminated":
-            raise ProviderError("resource_terminated", "The resource can no longer be renewed")
-        asked = operation.get("result") or {}
-        if asked.get("extension_requested") and not repeats_now(asked, observation, _now()):
-            # A known smaller deadline is a partial approval, not a reason to add more time.
-            initial = _moment(operation.get("result", {}).get("extension_initial_expires_at"))
-            progressed = (
-                initial is not None
-                and observation.expires_at is not None
-                and observation.expires_at > initial
-            )
-            requested_at = datetime.fromisoformat(asked["extension_requested_at"])
-            if operation.get("result", {}).get("extension_response_received") or progressed:
-                await self.steps.finish(
-                    operation,
-                    "blocked",
-                    "partial_extension",
-                    "The provider approved a shorter lease than requested.",
-                    result={
-                        "external_pending": False,
-                        "extension_requested": False,
-                        "extension_response_received": False,
-                        "actual_expires_at": observation.expires_at.isoformat()
-                        if observation.expires_at
-                        else None,
-                    },
-                )
-            elif _now() - requested_at >= CONFIRMATION:
-                # Stop holding the allocation's other work: the target is absolute, so a
-                # retry may safely send the same request again.
-                message = (
-                    "The provider neither applied nor refused the extension. "
-                    "Check the provider, then retry to request the same expiration."
-                )
-                await self.steps.finish(
-                    operation,
-                    "blocked",
-                    "extension_unconfirmed",
-                    message,
-                    result={
-                        "external_pending": False,
-                        "extension_requested": False,
-                        "extension_response_received": False,
-                        "blocked_reasons": [{"code": "extension_unconfirmed", "message": message}],
-                    },
-                )
-            else:
-                await self.steps.wait(
-                    operation,
-                    "confirming_extension",
-                    "Waiting to confirm the previous extension request.",
-                    result={"external_pending": True},
-                )
-            return
-        reason = not_needed(operation, allocation, observation.expires_at, _now())
-        if reason is not None:
-            await self.steps.finish(
-                operation,
-                "succeeded",
-                "not_needed",
-                reason,
-                result={
-                    "external_pending": False,
-                    "extension_requested": False,
-                    "blocked_reasons": [],
-                },
-            )
-            return
-        await self.steps.checkpoint(
-            operation,
-            "extending",
-            {
-                "extension_requested": True,
-                "extension_requested_at": _now().isoformat(),
-                "external_pending": True,
-                "extension_response_received": False,
-                "extension_initial_expires_at": observation.expires_at.isoformat()
-                if observation.expires_at
-                else None,
-            },
-        )
-        provider = self.commands.registry.get(allocation["provider_id"]).provider
-        try:
-            receipt = await provider.extend(self.resource_ref(allocation), request)
-        except (ProviderError, ComputeSecretError) as exc:
-            if getattr(exc, "code", "credential_unavailable") != "result_unknown":
-                await self.steps.checkpoint(
-                    operation,
-                    "extension_rejected",
-                    {"extension_requested": False, "external_pending": False},
-                )
-            raise
-        await self.steps.checkpoint(
-            operation,
-            "confirming_extension",
-            {"extension_response_received": receipt.outcome == "confirmed"},
-        )
-        observed = receipt.observation or await provider.inspect(self.resource_ref(allocation))
-        await self.save_observation(operation, allocation, observed)
-        if not await self._extension_granted(operation, request, observed):
-            await self.steps.wait(
-                operation,
-                "confirming_extension",
-                "Extension submitted; waiting for the actual expiration.",
-                result={"external_pending": True},
-            )
-
-    async def _extension_granted(
-        self, operation: dict[str, Any], request: ExtendRequest, observation: ResourceObservation
-    ) -> bool:
-        """Finish the extension if the observed lease end satisfies the request."""
-        if observation.expires_at is None or not request.granted_by(observation.expires_at):
-            return False
-        await self.steps.finish(
-            operation,
-            "succeeded",
-            "extended",
-            "Provider confirmed the requested expiration.",
-            result={
-                "target_expires_at": request.target_expires_at.isoformat(),
-                "actual_expires_at": observation.expires_at.isoformat(),
-                "external_pending": False,
-                "blocked_reasons": [],
-            },
-        )
-        return True
 
     @staticmethod
     def _require_known_nodes(allocation: dict[str, Any], observation: ResourceObservation) -> None:

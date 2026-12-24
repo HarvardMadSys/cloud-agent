@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 from tests.unit.test_compute_reconcile import NOW, REF, harness, observed
 
-from cloud_agent.application import compute_reconcile
+from cloud_agent.application import compute_extension
 from cloud_agent.application.compute_clock import moment
 from cloud_agent.application.compute_renewal import (
     next_request,
@@ -381,7 +381,7 @@ def lost(monkeypatch):
     h.provider.extend.return_value = ProviderReceipt(outcome="unknown", resource=REF)
 
     async def run(minutes: float) -> None:
-        monkeypatch.setattr(compute_reconcile, "_now", lambda: NOW + timedelta(minutes=minutes))
+        monkeypatch.setattr(compute_extension, "_now", lambda: NOW + timedelta(minutes=minutes))
         h.operation["state"] = "running"
         await h.reconciler.execute(h.operation)
 

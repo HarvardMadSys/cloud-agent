@@ -17,6 +17,7 @@ from tests.support.saved_settings import adopt_settings
 from cloud_agent.application import (
     compute_acquisition,
     compute_diagnostic_values,
+    compute_extension,
     compute_reconcile,
     compute_retirement,
     compute_steps,
@@ -95,7 +96,12 @@ def observed(*, state="ready", expires=NOW + timedelta(hours=4)):
 def harness(monkeypatch, *, kind="acquire", identified=False):
     # Fixture timestamps and readiness checks share a clock even when a full
     # suite reaches these tests long after module collection.
-    for module in (compute_reconcile, compute_acquisition, compute_diagnostic_values):
+    for module in (
+        compute_reconcile,
+        compute_acquisition,
+        compute_extension,
+        compute_diagnostic_values,
+    ):
         monkeypatch.setattr(module, "_now", lambda: NOW)
     operation = {
         "id": "operation-a",
@@ -503,10 +509,10 @@ async def test_an_extension_never_applied_stops_holding_the_allocation(
         h.provider.extend.return_value = ProviderReceipt(outcome="unknown", resource=REF)
     await h.reconciler.execute(h.operation)
     assert (h.operation["state"], h.operation["result"]["external_pending"]) == ("waiting", True)
-    monkeypatch.setattr(compute_reconcile, "_now", lambda: NOW + timedelta(minutes=9))
+    monkeypatch.setattr(compute_extension, "_now", lambda: NOW + timedelta(minutes=9))
     await h.reconciler.execute(h.operation)
     assert (h.operation["state"], h.operation["result"]["external_pending"]) == ("waiting", True)
-    monkeypatch.setattr(compute_reconcile, "_now", lambda: NOW + timedelta(minutes=11))
+    monkeypatch.setattr(compute_extension, "_now", lambda: NOW + timedelta(minutes=11))
     await h.reconciler.execute(h.operation)
     assert (h.operation["state"], h.operation["step"]) == ("blocked", "extension_unconfirmed")
     assert h.operation["result"]["external_pending"] is False
