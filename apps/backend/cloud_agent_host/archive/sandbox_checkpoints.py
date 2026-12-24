@@ -30,6 +30,11 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
     SandboxArchiveDownloadCut,
     SandboxArchiveDownloadError,
 )
+from cloud_agent_host.archive.sandbox_archives import (
+    RAW_BYTES_PER_ARCHIVE_BYTE,
+    ArchiveNoSpace,
+    free_scratch_bytes,
+)
 from cloud_agent_host.archive.sandbox_checkpoint_oci import (
     _DIGEST_RE,
     _MAX_METADATA_BYTES,
@@ -50,7 +55,10 @@ from cloud_agent_host.archive.sandbox_checkpoint_store import (
     SandboxCheckpointStore,
     checkpoint_members,
 )
-from cloud_agent_host.container.chat_sandbox_models import CHAT_NAMESPACE_LABEL
+from cloud_agent_host.container.chat_sandbox_models import (
+    CHAT_NAMESPACE_LABEL,
+    ArchiveExportTooLarge,
+)
 from cloud_agent_shared.environment_snapshots import (
     SNAPSHOT_IMAGE_REPOSITORY,
     snapshot_image_reference,
@@ -79,6 +87,8 @@ _T = TypeVar("_T")
 DEFAULT_CONTAINERD_CONTENT_DIR: Final = "/var/lib/hybridinference/containerd-content"
 CHECKPOINT_IMAGE_REPOSITORY: Final = "freeinference-checkpoint"
 _COMMIT_TIMEOUT_S: Final = 600.0
+_COMMIT_WATCH_INTERVAL_S: Final = 0.25
+_SIZE_TIMEOUT_S: Final = 300.0
 _IMAGE_REMOVE_TIMEOUT_S: Final = 120.0
 _IMAGE_LIST_TIMEOUT_S: Final = 30.0
 _PULL_TIMEOUT_S: Final = 1800.0
@@ -153,6 +163,13 @@ class _Watchdog:
 
     def __exit__(self, *_exc: object) -> None:
         self._timer.cancel()
+
+
+def _require_room(needed: int = 1) -> None:
+    """Refuse to take more of the disk than archives may."""
+    free = free_scratch_bytes()
+    if free < needed:
+        raise ArchiveNoSpace(free, free_bytes=free)
 
 
 def checkpoint_image_reference(sandbox_id: str, checkpoint_id: str) -> str:
@@ -334,27 +351,31 @@ class SandboxCheckpointCapture:
         or upload fails.
         """
         started = self._clock()
-        timeout = min(_COMMIT_TIMEOUT_S, self._remaining(deadline))
+        largest = RAW_BYTES_PER_ARCHIVE_BYTE * max_bytes
+        # The commit writes out every file at its full length, which is what overlay2 counts. Its
+        # daemon also finishes a commit whose client is gone, so the files must fit beforehand.
+        container = ["container", "inspect", "--size", "--format", "{{.SizeRw}}", container_id]
+        _require_room(self._own_bytes(container, largest, deadline))
         try:
-            committed = self._run(
-                [self._docker, "container", "commit", "--pause=false", container_id, reference],
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                check=False,
-            )
+            committed = self._commit(container_id, reference, deadline)
+            if committed:
+                # containerd's store counted only the blocks in use until the files were written.
+                layers = ["image", "history", "--human=false", "--format", "{{.Size}}", reference]
+                self._own_bytes(layers, largest, deadline)
         except BaseException:
             # A timeout kills only the client: the daemon may still finish the commit and tag the
             # image, which nothing else would remove.
             self._remove_image(reference)
             raise
-        if committed.returncode != 0:
+        if not committed:
             raise SandboxCheckpointError("sandbox checkpoint commit failed")
         durations["commit"] = self._elapsed_ms(started)
         try:
             self._spool_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
             with tempfile.TemporaryFile(dir=self._spool_dir, prefix="checkpoint-") as spool:
-                sink = BoundedDigestWriter(spool, limits=(), what="a checkpoint", source="export")
+                sink = BoundedDigestWriter(
+                    spool, limits=(), what="a checkpoint", source="export", check=_require_room
+                )
                 archive = self._export_from_content(
                     reference, base_image, sink, max_bytes, deadline, durations
                 )
@@ -374,6 +395,44 @@ class SandboxCheckpointCapture:
         if not keep_image:
             self._remove_image(reference)
         return uploaded, archive
+
+    def _own_bytes(self, command: list[str], limit: int, deadline: float) -> int:
+        """What a sandbox holds besides its image, refused above ``limit``.
+
+        It is the first line that the Docker ``command`` prints.
+        """
+        counted = self._run(
+            [self._docker, *command],
+            capture_output=True,
+            text=True,
+            timeout=min(_SIZE_TIMEOUT_S, self._remaining(deadline)),
+            check=False,
+        )
+        size = counted.stdout.partition("\n")[0]
+        if not size.isdecimal():
+            raise SandboxCheckpointError("Docker did not say how large the sandbox is")
+        if int(size) > limit:
+            raise ArchiveExportTooLarge("sandbox checkpoint exceeds the archive size limit")
+        return int(size)
+
+    def _commit(self, container_id: str, reference: str, deadline: float) -> bool:
+        """Commit a stopped container while the disk has room; return whether Docker did it."""
+        until = self._clock() + min(_COMMIT_TIMEOUT_S, self._remaining(deadline))
+        process = self._popen(
+            [self._docker, "container", "commit", "--pause=false", container_id, reference],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            while True:
+                try:
+                    return process.wait(timeout=_COMMIT_WATCH_INTERVAL_S) == 0
+                except subprocess.TimeoutExpired:
+                    _require_room()
+                    if self._clock() >= until:
+                        raise
+        finally:
+            self._reap(process)
 
     def _export_from_content(
         self,
