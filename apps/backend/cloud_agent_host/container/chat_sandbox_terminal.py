@@ -6,6 +6,7 @@ import contextlib
 import errno
 import fcntl
 import os
+import select
 import shlex
 import signal
 import struct
@@ -23,6 +24,17 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
     from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+
+
+#: How long one input may wait for the program to read it. The next turn cannot pause the terminal
+#: meanwhile.
+_INPUT_WAIT_S = 10.0
+
+
+def _wait_until_ready(fd: int, event: int, timeout_s: float | None = None) -> None:
+    poll = select.poll()
+    poll.register(fd, event)
+    poll.poll(None if timeout_s is None else timeout_s * 1000)
 
 
 def _set_pty_size(fd: int, rows: int, cols: int) -> None:
@@ -76,6 +88,8 @@ class _RetainedTerminalProcess(TerminalProcess):
         self._operation_uid = operation_uid
         # Only the member's UID can signal its sign-in terminal's process group.
         self._member_uid = member_uid
+        # A blocking write would wait for good on a program that never reads its input.
+        os.set_blocking(input_fd, False)
         self._input_fd: int | None = input_fd
         self._state_lock = threading.Lock()
         self._write_lock = threading.Lock()
@@ -93,6 +107,9 @@ class _RetainedTerminalProcess(TerminalProcess):
             while True:
                 try:
                     chunk = os.read(output_fd, 64 * 1024)
+                except BlockingIOError:
+                    _wait_until_ready(output_fd, select.POLLIN)
+                    continue
                 except OSError as exc:
                     # EIO: the Docker client closed the last descriptor for the PTY's other end.
                     if exc.errno == errno.EIO:
@@ -108,10 +125,21 @@ class _RetainedTerminalProcess(TerminalProcess):
         with self._write_lock:
             if self._process.poll() is not None or self._input_fd is None:
                 raise SandboxError("terminal is closed")
+            deadline = time.monotonic() + _INPUT_WAIT_S
             try:
                 remaining = memoryview(data)
                 while remaining:
-                    written = os.write(self._input_fd, remaining)
+                    try:
+                        written = os.write(self._input_fd, remaining)
+                    except BlockingIOError:
+                        left = deadline - time.monotonic()
+                        if left <= 0:
+                            raise SandboxError(
+                                "The program in the terminal is not reading its input. "
+                                "The rest of what you typed or pasted was not sent."
+                            ) from None
+                        _wait_until_ready(self._input_fd, select.POLLOUT, left)
+                        continue
                     if written == 0:
                         raise OSError("terminal input closed")
                     remaining = remaining[written:]

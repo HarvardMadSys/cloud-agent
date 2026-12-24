@@ -2258,11 +2258,11 @@ def test_retained_terminal_signal_must_be_confirmed_while_client_is_live():
         manager=Manager(),  # type: ignore[arg-type]
         spec=spec,
         pidfile=f"{ACTIVATION_TMPFS}/terminal-test.pid",
-        input_fd=None,
+        input_fd=os.open(os.devnull, os.O_WRONLY),
     )
-
     with pytest.raises(SandboxError, match="terminal cannot receive STOP"):
         terminal.suspend()
+    terminal._close_input()
 
     script = calls[0][2]
     assert "while [ ! -r" in script
