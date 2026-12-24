@@ -335,24 +335,19 @@ prepare_storage_verdict() {
 
 verify_storage_probe() {
   # Nonfatal, and last, so it spends only time no fatal proof needed.
-  local runner_ids="$1" deadline="$2" fenced="$3"
-  local probe remaining id
-  local -a runner_arguments=()
+  local runner_id="$1" deadline="$2" fenced="$3" probe remaining
   probe="$(env_or_dotenv AGENT_HOST_STORAGE_PROBE overlay_root)"
   remaining="$STORAGE_ATTEST_BUDGET_S"
   if (( fenced && deadline - SECONDS < remaining )); then
     remaining=$((deadline - SECONDS))
   fi
-  for id in $runner_ids; do
-    runner_arguments+=(--runner "$id")
-  done
   python3 "$STORAGE_ATTESTATION_SCRIPT" verify \
     --verdict-file "$(storage_verdict_file)" \
     --deployment-sha "${AGENT_DEPLOYMENT_SHA:-}" \
     --daemon-json "${DOCKER_DAEMON_JSON:-/etc/docker/daemon.json}" \
     --probe "$probe" \
     --budget-seconds "$remaining" \
-    "${runner_arguments[@]}" \
+    --runner "$runner_id" \
     || warn "storage attestation failed unexpectedly; storage attestation not refreshed"
 }
 
@@ -411,16 +406,6 @@ probe_sandbox_relay() {
   done
 }
 
-# Not `local` to check_shared_live_stack: a local is gone when its trap runs.
-ATTEST_DIR=""
-
-cleanup_attest_dir() {
-  if [[ -n "${ATTEST_DIR}" ]]; then
-    rm -rf -- "${ATTEST_DIR}"
-    ATTEST_DIR=""
-  fi
-}
-
 wait_for_sandbox_manager_health() {
   # The runners' preflight asks the sandbox manager for its sandboxes exactly
   # once, and `compose up -d` returns before it has finished reconciling them.
@@ -452,77 +437,31 @@ check_shared_live_stack() {
   # The runner completes the preflight its turns' processes run, then attests.
   # Reading capabilities alone could publish the marker just before a runner
   # still in its own probe crash-looped.
-  local runner_ids id capability first_id="" turn_probe
-  runner_ids="$(compose ps -q runner)" \
+  local runner_id capability turn_probe
+  runner_id="$(compose ps -q runner)" \
     || die "could not list the runner container for shared-live verification"
-  [[ -n "$runner_ids" ]] || die "no running runner container is available to attest shared-sandbox-v1"
+  [[ -n "$runner_id" ]] || die "no running runner container is available to attest shared-sandbox-v1"
+  [[ "$runner_id" != *$'\n'* ]] \
+    || die "more than one runner container is listed (${runner_id//$'\n'/, }); a host runs one: run activate again, or remove the older one"
 
   wait_for_sandbox_manager_health "$deadline"
 
-  # Every listed container attests at once: a rollout can list the old one
-  # beside the new. Each exit status goes to a file, captured with `|| rc=$?`,
-  # because `set -e` ends the subshell at a failing `docker exec`.
-  ATTEST_DIR="$(mktemp -d)" \
-    || die "could not create a directory for per-container attestation output"
-  # Here, not at the top of the script: cmd_activate runs this in a subshell,
-  # which resets traps.
-  trap cleanup_attest_dir EXIT
-  local -a attest_ids=() attest_pids=()
-  local index attest_status
-  for id in $runner_ids; do
-    [[ -n "$first_id" ]] || first_id="$id"
-    (
-      attest_rc=0
-      docker exec "$id" python -c '
+  capability="$(docker exec "$runner_id" python -c '
 from cloud_agent_host.container.sandbox import build_backend_from_env
 from cloud_agent_host.service.host_capabilities import _shared_live_host_capabilities as capabilities
 backend = build_backend_from_env()
 backend.preflight()
-print(",".join(capabilities(backend, backend.version_stamp())))' \
-        >"${ATTEST_DIR}/${id}.capability" 2>"${ATTEST_DIR}/${id}.stderr" || attest_rc=$?
-      printf '%s' "${attest_rc}" >"${ATTEST_DIR}/${id}.status"
-    ) &
-    attest_ids+=("$id")
-    attest_pids+=("$!")
-  done
-  for index in "${!attest_pids[@]}"; do
-    wait "${attest_pids[index]}" || true
-  done
-  local -a verdicts=()
-  for index in "${!attest_ids[@]}"; do
-    id="${attest_ids[index]}"
-    attest_status=""
-    if [[ -r "${ATTEST_DIR}/${id}.status" ]]; then
-      attest_status="$(<"${ATTEST_DIR}/${id}.status")"
-    fi
-    if [[ "$attest_status" != "0" ]]; then
-      verdicts+=("runner $id could not complete sandbox preflight and shared-live capability attestation (docker exec status: ${attest_status:-not written})")
-      continue
-    fi
-    capability="$(<"${ATTEST_DIR}/${id}.capability")"
-    case ",${capability}," in
-      *,shared-sandbox-v1,*) ;;
-      *) verdicts+=("runner $id did not attest shared-sandbox-v1 (reported '${capability:-no capability}'); check slots, runtime/helper pins, sandbox image labels and sandbox manager configuration") ;;
-    esac
-  done
-  if [[ "${#verdicts[@]}" -gt 0 ]]; then
-    # The tail, since a Python traceback ends with its message.
-    for index in "${!attest_ids[@]}"; do
-      id="${attest_ids[index]}"
-      if [[ -s "${ATTEST_DIR}/${id}.stderr" ]]; then
-        printf '[sandbox-host] %s said:\n' "$id" >&2
-        tail -n 40 "${ATTEST_DIR}/${id}.stderr" >&2 || true
-      fi
-    done
-    die "$(printf '%s\n' "${verdicts[@]}")"
-  fi
+print(",".join(capabilities(backend, backend.version_stamp())))')" \
+    || die "runner $runner_id could not complete sandbox preflight and shared-live capability attestation (docker exec status: $?)"
+  [[ ",${capability}," == *,shared-sandbox-v1,* ]] \
+    || die "runner $runner_id did not attest shared-sandbox-v1 (reported '${capability:-no capability}'); check slots, runtime/helper pins, sandbox image labels and sandbox manager configuration"
   # Prove the image can start a turn before the marker is published: with
   # nothing on standard input it runs the preflight a real turn does, then
   # declines. Nothing is claimed.
-  while ! turn_probe="$(docker exec "$first_id" python -m cloud_agent_host.runner \
+  while ! turn_probe="$(docker exec "$runner_id" python -m cloud_agent_host.runner \
     --turn --handover-fd 1 2>&1)"; do
     (( SECONDS < deadline )) \
-      || die "runner $first_id cannot start a turn process: ${turn_probe:-no output}"
+      || die "runner $runner_id cannot start a turn process: ${turn_probe:-no output}"
     log "waiting for the runner to be able to start a turn: ${turn_probe:-no output}"
     sleep 3
   done
@@ -532,16 +471,16 @@ print(",".join(capabilities(backend, backend.version_stamp())))' \
   if [[ -n "$turn_answer" ]]; then
     log "turn processes start: ${turn_answer}"
   else
-    die "runner $first_id started a turn process that answered '${turn_probe:-nothing}' instead of declining an empty turn; the image cannot run turns"
+    die "runner $runner_id started a turn process that answered '${turn_probe:-nothing}' instead of declining an empty turn; the image cannot run turns"
   fi
 
   # Dial the sandbox manager too, which catches a crash-loop or a DockerRootDir
   # mismatch.
   local sandbox_manager_root expected_root control_status recent_runner_logs
-  while ! sandbox_manager_root="$(docker exec "$first_id" python -c \
+  while ! sandbox_manager_root="$(docker exec "$runner_id" python -c \
     'import json, os, urllib.request; url = os.environ["AGENT_SANDBOX_MANAGER_URL"].rstrip("/") + "/health"; request = urllib.request.Request(url, headers={"X-Agent-Workspace-Token": os.environ["AGENT_SANDBOX_MANAGER_TOKEN"]}); print(json.load(urllib.request.urlopen(request, timeout=10)).get("retained_docker_data_root") or "")')"; do
     (( SECONDS < deadline )) \
-      || die "runner $first_id cannot authenticate to the sandbox manager health endpoint"
+      || die "runner $runner_id cannot authenticate to the sandbox manager health endpoint"
     log "sandbox manager is not ready yet; retrying"
     sleep 3
   done
@@ -553,10 +492,10 @@ print(",".join(capabilities(backend, backend.version_stamp())))' \
 
   # A different tunnel from the MCP relay's. The control-plane deployment proves
   # the way back.
-  while ! control_status="$(docker exec "$first_id" python -c \
+  while ! control_status="$(docker exec "$runner_id" python -c \
     'import os, urllib.request; url = os.environ["AGENT_CONTROL_PLANE_URL"].rstrip("/") + "/healthz"; print(urllib.request.urlopen(url, timeout=10).status)')"; do
     (( SECONDS < deadline )) \
-      || die "runner $first_id cannot reach the control-plane health endpoint"
+      || die "runner $runner_id cannot reach the control-plane health endpoint"
     log "control plane is not ready through its tunnel yet; waiting for the parallel deployment"
     sleep 3
   done
@@ -572,8 +511,7 @@ print(",".join(capabilities(backend, backend.version_stamp())))' \
 
   # Nonfatal, so after every check that can refuse this host: they retry against
   # this same deadline.
-  verify_storage_probe "$runner_ids" "$deadline" "$fenced"
-  cleanup_attest_dir
+  verify_storage_probe "$runner_id" "$deadline" "$fenced"
 
   log "host-local shared-live ready: the runner attests shared-sandbox-v1, can start a turn process, reaches the control plane, and sandbox manager storage is ${sandbox_manager_root}"
 }

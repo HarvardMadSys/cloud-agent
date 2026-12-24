@@ -9,7 +9,6 @@ directory is a separate, fatal command.
 from __future__ import annotations
 
 import argparse
-import concurrent.futures
 import datetime
 import json
 import os
@@ -171,7 +170,7 @@ class AttestationConfig:
     deployment_sha: str
     daemon_json: Path
     probe: str
-    runners: tuple[str, ...]
+    runner: str
     budget_seconds: int
 
 
@@ -516,9 +515,6 @@ class StorageAttestor:
             )
             write_verdict(self.config.verdict_file, self.config.deployment_sha, {})
             return 0
-        if not self.config.runners:
-            warn("no runner replica is available to attest storage against")
-            return 0
         if not self.commands.available():
             warn(
                 "coreutils 'timeout' is not on PATH; skipping storage attestation rather "
@@ -532,18 +528,14 @@ class StorageAttestor:
             )
             return 0
 
-        results = self._describe_all()
+        runner = self.config.runner
         entries: dict[str, VerdictEntry] = {}
-        for runner in self.config.runners:
-            if self._out_of_time():
-                warn(
-                    "the storage attestation ran out of its budget; the remaining "
-                    "replicas keep reporting unverified"
-                )
-                break
-            reading = _container_reading(runner, results[runner])
-            if reading is None:
-                continue
+        described = self._describe(runner)
+        if self._out_of_time():
+            warn(
+                "the storage attestation ran out of its budget; the runner keeps reporting unverified"
+            )
+        elif (reading := _container_reading(runner, described)) is not None:
             entries[reading.key] = self._attest_runner(runner, reading)
         write_verdict(self.config.verdict_file, self.config.deployment_sha, entries)
         return 0
@@ -551,17 +543,9 @@ class StorageAttestor:
     def _out_of_time(self) -> bool:
         return self.deadline - self.monotonic() <= KILL_AFTER_SECONDS
 
-    def _describe_all(self) -> dict[str, CommandResult]:
-        command = ["python", "-m", "cloud_agent_host.host_capacity", "describe"]
-        workers = max(1, len(self.config.runners))
-        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-            futures = {
-                runner: pool.submit(
-                    self.commands.run, self.deadline, ["docker", "exec", runner, *command]
-                )
-                for runner in self.config.runners
-            }
-            return {runner: future.result() for runner, future in futures.items()}
+    def _describe(self, runner: str) -> CommandResult:
+        module = ["python", "-m", "cloud_agent_host.host_capacity", "describe"]
+        return self.commands.run(self.deadline, ["docker", "exec", runner, *module])
 
     def _attest_runner(self, runner: str, reading: ContainerReading) -> VerdictEntry:
         measurement, failure = self._locate_host_filesystem(runner, reading)
@@ -730,18 +714,7 @@ class StorageAttestor:
                     "the attestation ran out of its budget before the occupancy could be compared",
                 )
             if attempt > 1:
-                result = self.commands.run(
-                    self.deadline,
-                    [
-                        "docker",
-                        "exec",
-                        runner,
-                        "python",
-                        "-m",
-                        "cloud_agent_host.host_capacity",
-                        "describe",
-                    ],
-                )
+                result = self._describe(runner)
                 container_payload = result.stdout if result.returncode == 0 else b""
                 if measurement.helper_upper is not None:
                     helper = _run_helper(
@@ -818,7 +791,7 @@ def _parser() -> argparse.ArgumentParser:
     verify.add_argument("--daemon-json", type=Path, default=Path("/etc/docker/daemon.json"))
     verify.add_argument("--probe", required=True)
     verify.add_argument("--budget-seconds", type=int, required=True)
-    verify.add_argument("--runner", action="append", default=[])
+    verify.add_argument("--runner", required=True)
     return parser
 
 
@@ -832,7 +805,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         deployment_sha=arguments.deployment_sha,
         daemon_json=arguments.daemon_json,
         probe=arguments.probe,
-        runners=tuple(arguments.runner),
+        runner=arguments.runner,
         budget_seconds=arguments.budget_seconds,
     )
     return StorageAttestor(config).run()
