@@ -86,6 +86,12 @@ class TestJsonRpc:
             jsonrpc.decode(deep)
         assert raised.value.code == jsonrpc.PARSE_ERROR
 
+    def test_a_message_of_too_many_values_is_refused_before_it_is_parsed(self) -> None:
+        """This one is cut off, which parsing would have found first."""
+        crowded = '{"jsonrpc":"2.0","id":1,"result":[' + "0," * jsonrpc.MAX_MESSAGE_VALUES
+        with pytest.raises(jsonrpc.ProtocolViolation, match="more than 250,000 JSON values"):
+            jsonrpc.decode(crowded)
+
 
 class TestSse:
     """Framing rules a naive split gets wrong."""

@@ -64,6 +64,7 @@ async def test_an_answer_over_the_cap_is_refused() -> None:
         (b"<!doctype html>", "is not JSON"),
         (b"[" * 100_000 + b"]" * 100_000, "is not JSON"),
         (b"[1, 2]", "is not a JSON object"),
+        pytest.param(b"[" + b"0," * 250_000, "holds more than 250,000 JSON values", id="values"),
     ],
 )
 def test_a_body_that_is_not_a_json_object(payload: bytes, reason: str) -> None:
@@ -73,6 +74,10 @@ def test_a_body_that_is_not_a_json_object(payload: bytes, reason: str) -> None:
 
 def test_an_empty_body_reads_as_an_empty_object() -> None:
     assert Reply(200, b"").document() == {}
+
+
+def test_a_byte_order_mark_is_not_part_of_the_document() -> None:
+    assert Reply(200, b'\xef\xbb\xbf{"issuer": "i"}').document() == {"issuer": "i"}
 
 
 async def test_a_connection_never_made_still_says_that_nothing_was_sent() -> None:

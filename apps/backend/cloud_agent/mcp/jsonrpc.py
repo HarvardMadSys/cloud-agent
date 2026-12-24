@@ -11,6 +11,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from cloud_agent_shared.json_values import count_values
+
 PARSE_ERROR = -32700
 INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
@@ -23,8 +25,9 @@ UNSUPPORTED_PROTOCOL_VERSION = -32022
 #: The codes reserved for MCP itself: a reply carrying one is a stateless-era server's.
 MCP_RESERVED_CODES: frozenset[int] = frozenset(range(-32099, -32019))
 
-#: Checked before a frame is parsed.
+#: Checked before a frame is parsed. That many bytes of ordinary tools hold at most 144,000 values.
 MAX_MESSAGE_BYTES = 4 * 1024 * 1024
+MAX_MESSAGE_VALUES = 250_000
 
 
 class JsonRpcError(Exception):
@@ -57,6 +60,10 @@ class ProtocolViolation(JsonRpcError):
 
     def __init__(self, message: str) -> None:
         super().__init__(INVALID_REQUEST, message)
+
+
+class MessageTooLarge(ProtocolViolation):
+    """A message past a bound, refused before it is parsed."""
 
 
 def id_key(value: Any) -> str:
@@ -156,7 +163,8 @@ def decode(body: bytes | str) -> list[Incoming]:
     if not text.strip():
         raise ProtocolViolation("an empty payload is not a JSON-RPC message")
     if len(text.encode()) > MAX_MESSAGE_BYTES:
-        raise ProtocolViolation("this message is larger than the protocol allows")
+        raise MessageTooLarge("this message is larger than the protocol allows")
+    check_values(text)
     try:
         document = json.loads(text)
     except ValueError as exc:
@@ -169,6 +177,13 @@ def decode(body: bytes | str) -> list[Incoming]:
     if not items:
         raise ProtocolViolation("an empty batch is not a JSON-RPC message")
     return [parsed_message(item) for item in items]
+
+
+def check_values(text: str) -> None:
+    """Refuse a frame that holds more values than :data:`MAX_MESSAGE_VALUES`."""
+    # No text holds more values than characters, so most messages need no count.
+    if len(text) > MAX_MESSAGE_VALUES and count_values(text) > MAX_MESSAGE_VALUES:
+        raise MessageTooLarge(f"this message holds more than {MAX_MESSAGE_VALUES:,} JSON values")
 
 
 def parsed_message(item: object) -> Incoming:

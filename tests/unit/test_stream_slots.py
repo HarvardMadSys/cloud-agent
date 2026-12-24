@@ -75,6 +75,16 @@ def test_another_kind_of_stream_has_its_own_ceiling_and_its_own_refusal():
     assert slots.acquire("owner")
 
 
+def test_a_kind_may_have_a_ceiling_for_all_accounts_together():
+    slots = StreamSlots(limit=2, total=3, error_type="too_many_checks", message="Try again.")
+    held = [slots.acquire("one"), slots.acquire("one"), slots.acquire("two")]
+    with pytest.raises(HTTPException) as refused:
+        slots.acquire("three")
+    assert refused.value.detail["error"]["type"] == "too_many_checks"
+    held.pop().release()
+    assert slots.acquire("three")
+
+
 async def test_a_slot_comes_back_when_its_stream_runs_out_is_closed_or_fails():
     slots = StreamSlots()
     assert [item async for item in slots.acquire("owner").hold(_items(1, 2))] == [1, 2]

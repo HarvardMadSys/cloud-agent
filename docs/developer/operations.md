@@ -1285,13 +1285,18 @@ the connection's diagnostics mark them unsupported.
 Discovery runs when a connection is tested
 (`POST /v1/agent/mcp/connections/{connection_id}/test`, which the
 **Plugins & MCPs** page calls), and it is bounded, because the relay reloads the
-stored snapshot with every message it routes to that server. The whole discovery, connecting
-included, has 240 seconds. It keeps at most 2,000 entries per surface (tools,
-resources, resource templates, prompts) and 4,000 in all, at most 4 MiB of
-them, and reads at most 16 MiB across all pages. An entry without a name, URI
-or URI template is dropped before it counts. A catalogue past a bound is
-refused, not cut short: the test fails with a message that names the bound,
-the connection is marked failed, and its earlier snapshot is not replaced.
+stored snapshot with every message it routes to that server. An account has one
+test running at a time and the service four; one more is answered `429` with
+`Retry-After: 5`. The whole discovery, connecting included, has 240 seconds, and
+reads at most 16 MiB of what the server sends, notifications included. It keeps
+at most 2,000 entries per surface (tools, resources, resource templates,
+prompts) and 4,000 in all, at most 4 MiB and 250,000 JSON values of them. An
+entry without a name, URI or URI template is dropped before it counts. No single
+message of a server, in a discovery or in the answer to a call, may hold more
+than 250,000 JSON values either; 4 MiB of ordinary tools hold up to 144,000. A
+catalogue past a bound is refused, not cut short: the test fails with a message
+that names the bound, the connection is marked failed, and its earlier snapshot
+is not replaced.
 
 ### Authorization and routing
 

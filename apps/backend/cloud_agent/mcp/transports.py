@@ -10,7 +10,8 @@ import asyncio
 import contextlib
 import json
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -19,11 +20,13 @@ import httpx
 
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent.mcp.jsonrpc import (
+    MAX_MESSAGE_VALUES,
     MCP_RESERVED_CODES,
     METHOD_NOT_FOUND,
     Incoming,
     JsonRpcError,
     UnsupportedProtocolVersion,
+    check_values,
     decode,
     encode_error,
     encode_notification,
@@ -56,6 +59,7 @@ from cloud_agent.mcp.protocol import (
 from cloud_agent.mcp.sse import SseDecoder, SseError, SseEvent
 from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent.settings import number_setting
+from cloud_agent_shared.json_values import count_values
 
 PROTOCOL_VERSION_HEADER = "mcp-protocol-version"
 SESSION_ID_HEADER = "mcp-session-id"
@@ -79,6 +83,28 @@ NOT_JSON_REPLY = (
 )
 
 
+@dataclass
+class _Reads:
+    """How many bytes the replies to one discovery may have together, and how many are left."""
+
+    limit: int
+    left: int
+
+
+#: Set in the task of a discovery. The replies to any other call are bounded one by one.
+_READS: ContextVar[_Reads | None] = ContextVar("mcp_discovery_reads", default=None)
+
+
+@contextlib.contextmanager
+def reading_at_most(limit: int) -> Iterator[None]:
+    """Refuse the replies read inside past ``limit`` bytes together, whatever the server sends."""
+    token = _READS.set(_Reads(limit, limit))
+    try:
+        yield
+    finally:
+        _READS.reset(token)
+
+
 async def read_bounded(response: httpx.Response) -> bytes:
     """Read a streamed reply under :data:`MAX_RESPONSE_BYTES`, then release it."""
     try:
@@ -89,6 +115,7 @@ async def read_bounded(response: httpx.Response) -> bytes:
 
 async def _bounded_chunks(response: httpx.Response) -> AsyncIterator[bytes]:
     total = 0
+    reads = _READS.get()
     try:
         async for chunk in iter_response_bytes(response):
             total += len(chunk)
@@ -97,6 +124,14 @@ async def _bounded_chunks(response: httpx.Response) -> AsyncIterator[bytes]:
                     "this server sent more data than the platform will read for one request",
                     kind="protocol_incompatible",
                 )
+            if reads is not None:
+                reads.left -= len(chunk)
+                if reads.left < 0:
+                    raise TransportError(
+                        f"the server sent more than {reads.limit // (1024 * 1024)} MiB in answer "
+                        "to one test; refusing to read on",
+                        kind="protocol_incompatible",
+                    )
             yield chunk
     except httpx.HTTPError as exc:
         raise TransportError(
@@ -492,6 +527,7 @@ def _messages(event: SseEvent) -> list[Incoming]:
     """The JSON-RPC messages one SSE event carries; what is not one is skipped."""
     if not event.data:
         return []
+    check_values(event.data)
     try:
         payload = event.json()
     except SseError:
@@ -586,13 +622,17 @@ class Reply:
         """The body as a JSON object; an empty body reads as ``{}``.
 
         Raises :class:`ValueError` whose message completes "the answer ...": it
-        ``is not JSON`` or ``is not a JSON object``. Nesting too deep to parse is
-        not JSON either.
+        ``is not JSON``, ``is not a JSON object`` or holds too many values. Nesting too
+        deep to parse is not JSON either.
         """
         try:
-            document = json.loads(self.payload or b"{}")
+            text = self.payload.decode("utf-8-sig")
+            crowded = count_values(text) > MAX_MESSAGE_VALUES
+            document = None if crowded else json.loads(text or "{}")
         except (ValueError, RecursionError) as exc:
             raise ValueError("is not JSON") from exc
+        if crowded:
+            raise ValueError(f"holds more than {MAX_MESSAGE_VALUES:,} JSON values")
         if not isinstance(document, Mapping):
             raise ValueError("is not a JSON object")
         return document

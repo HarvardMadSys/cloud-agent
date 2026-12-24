@@ -17,7 +17,7 @@ from weakref import WeakValueDictionary
 
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp import protocol
-from cloud_agent.mcp.jsonrpc import JsonRpcError
+from cloud_agent.mcp.jsonrpc import JsonRpcError, MessageTooLarge
 from cloud_agent.mcp.models import (
     CapabilitySnapshot,
     McpConnection,
@@ -29,6 +29,7 @@ from cloud_agent.mcp.transports import (
     RemoteTransportConfig,
     TransportError,
     connect_streamable,
+    reading_at_most,
 )
 from cloud_agent_shared.storable_text import encodable_json, finite_json, storable_text
 
@@ -490,15 +491,16 @@ class McpHost:
         deadline = asyncio.timeout(DISCOVERY_TIMEOUT_S)
         try:
             async with deadline:
-                session = await self.open(connection, secret=secret, key=key)
-                async with session.using():
-                    return await protocol.discover(
-                        session.transport,
-                        session.handshake,
-                        connection_id=connection.connection_id,
-                        config_revision=connection.config_revision,
-                        capability_revision=capability_revision,
-                    )
+                with reading_at_most(protocol.MAX_DISCOVERY_READ_BYTES):
+                    session = await self.open(connection, secret=secret, key=key)
+                    async with session.using():
+                        return await protocol.discover(
+                            session.transport,
+                            session.handshake,
+                            connection_id=connection.connection_id,
+                            config_revision=connection.config_revision,
+                            capability_revision=capability_revision,
+                        )
         except TimeoutError as exc:
             if not deadline.expired():
                 raise
@@ -522,9 +524,12 @@ class McpHost:
         params: dict[str, Any] = base
         async with session.using():
             for _ in range(_MAX_CONTINUATIONS + 1):
-                result = await session.transport.request(
-                    protocol.TOOLS_CALL, params, input_schema=input_schema
-                )
+                try:
+                    result = await session.transport.request(
+                        protocol.TOOLS_CALL, params, input_schema=input_schema
+                    )
+                except MessageTooLarge as exc:
+                    return _ran_without_result(str(exc))
                 if not protocol.input_required(result):
                     return self._finished(result)
                 params = {**base, "inputResponses": _input_responses(result.get("inputRequests"))}
@@ -609,10 +614,8 @@ class McpHost:
                 extra={"event": "agent_mcp_result_left_out", "reason": reason},
                 exc_info=exc,
             )
-        text = f"The tool ran, but its result is left out: {reason}."
-        return ToolResult(
-            content=(ContentBlock(type="text", text=text),),
-            is_error=isinstance(result, Mapping) and bool(result.get("isError")),
+        return _ran_without_result(
+            reason, is_error=isinstance(result, Mapping) and bool(result.get("isError"))
         )
 
     def render_result(self, result: Any) -> ToolResult:
@@ -714,6 +717,11 @@ class McpHost:
 
     def _oversized(self, value: str) -> bool:
         return len(value.encode()) > self._limits.max_content_bytes
+
+
+def _ran_without_result(reason: str, *, is_error: bool = False) -> ToolResult:
+    text = f"The tool ran, but its result is left out: {reason}."
+    return ToolResult(content=(ContentBlock(type="text", text=text),), is_error=is_error)
 
 
 def _writable(result: Any) -> Any:

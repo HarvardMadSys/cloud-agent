@@ -50552,7 +50552,7 @@
     },
     "/v1/agent/mcp/connections/{connection_id}/test": {
       "post": {
-        "description": "Handshake, authenticate and read what the server offers, without calling any tool.",
+        "description": "Handshake, authenticate and read what the server offers, without calling any tool.\n\n429 while the account has another test running, or the service as many as it runs at a time.",
         "operationId": "test_connection_v1_agent_mcp_connections__connection_id__test_post",
         "parameters": [
           {

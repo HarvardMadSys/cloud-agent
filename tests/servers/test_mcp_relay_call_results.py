@@ -151,6 +151,15 @@ async def test_a_result_that_cannot_be_passed_on_still_says_the_tool_ran(
     assert reply["result"]["isError"] is failed
 
 
+async def test_an_answer_of_too_many_values_still_says_the_tool_ran(client, store, upstream):
+    upstream.result = json.dumps({"structuredContent": {"rows": [0] * 250_000}})
+    reply = await _call(client)
+    assert upstream.ran == 1
+    (block,) = reply["result"]["content"]
+    reason = "this message holds more than 250,000 JSON values"
+    assert block["text"] == f"The tool ran, but its result is left out: {reason}."
+
+
 async def test_a_web_search_snippet_cut_through_an_emoji_is_returned(client, store, monkeypatch):
     async def search(_arguments: Any, *, client: Any = None) -> dict[str, Any]:
         return {"organic": [{"snippet": "Released today \ud83d"}]}
