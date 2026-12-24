@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import secrets
 import threading
 from typing import TYPE_CHECKING, Any
 
@@ -22,6 +21,11 @@ from cloud_agent_host.supervisor.shared_session_state import (
     _Group,
     _Member,
     _SameRun,
+)
+from cloud_agent_host.supervisor.unresumed_writers import (
+    finish_thaw,
+    freeze_writers,
+    thaw_writers,
 )
 
 if TYPE_CHECKING:
@@ -55,6 +59,9 @@ class GroupEnvironmentPreparation:
         """
         if start_seq is None and activation_owner is not None:
             start_seq = _SAME_RUN
+        with self._state.lock:
+            group, _member = self._state.member(thread_id)
+        finish_thaw(self._state, group)
         ready = ready_boot(self._state, thread_id, environment, preparer, activation_owner)
         if ready is not None:
             return ready
@@ -97,10 +104,11 @@ class GroupEnvironmentPreparation:
             manifest = (
                 None
                 if runs_no_script(receipt, environment, expected)
-                else self._manager.freeze_shared_writers(
+                else freeze_writers(
+                    self._state,
+                    group,
                     group.spec,
-                    slot_ids=slots,
-                    token=secrets.token_hex(16),
+                    slots=slots,
                     expected_container_id=expected,
                 )
             )
@@ -116,9 +124,10 @@ class GroupEnvironmentPreparation:
             try:
                 if manifest is not None:
                     # The only intentional new writers are registered environment services.
-                    self._manager.thaw_shared_writers(
-                        group.spec,
-                        slot_ids=slots,
+                    thaw_writers(
+                        self._state,
+                        group,
+                        slots=slots,
                         manifest=manifest,
                         require_exact_census=False,
                         expected_container_id=expected,

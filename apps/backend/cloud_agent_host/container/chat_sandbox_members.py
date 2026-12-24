@@ -581,6 +581,7 @@ class MemberExecMixin(GuestRootExec):
         manifest: str,
         require_exact_census: bool = True,
         expected_container_id: str | None = None,
+        until: float | None = None,
     ) -> None:
         """Resume exactly the frozen processes (:func:`writers.thaw`)."""
         writers.thaw(
@@ -590,6 +591,7 @@ class MemberExecMixin(GuestRootExec):
             manifest=manifest,
             require_exact_census=require_exact_census,
             expected_container_id=expected_container_id,
+            until=until,
         )
 
     def kill_member_process(
