@@ -51,6 +51,15 @@ export function queueNoticeText(
   if (status.alarm === 'queue_not_starting') {
     return { text: `${queued} waiting past the alert age and none is running.`, ...SERVERS };
   }
+  if (status.alarm === 'sandbox_restore_failing') {
+    const failing = queue.restore_failing ?? 0;
+    const sandboxes = failing === 1 ? '1 sandbox' : `${failing} sandboxes`;
+    return {
+      text: `Servers keep failing to restore ${sandboxes} that a message waits for. Each stays in its checkpoint and is tried again at least every 35 minutes.`,
+      href: '/admin/sandboxes',
+      action: 'Open Sandboxes',
+    };
+  }
   return {
     text: 'The queue could not be read, so whether turns are starting is unknown.',
     ...SERVERS,

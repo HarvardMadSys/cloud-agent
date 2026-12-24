@@ -1844,7 +1844,7 @@
         "description": "The queue monitor's decision, with the counts it was made from.",
         "properties": {
           "alarm": {
-            "description": "Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queue_not_starting` or `queue_health_unavailable` (the queue could not be read).",
+            "description": "Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queue_not_starting`, `sandbox_restore_failing` or `queue_health_unavailable` (the queue could not be read).",
             "title": "Alarm",
             "type": "string"
           },
@@ -1857,7 +1857,7 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "`queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `running`, and when the sandbox manager credential is empty `sandbox_manager_credential_missing` and `sandbox_manager_credential_in_environment`; when the host and worker signing key is, `control_signing_key_missing` and `control_signing_key_in_environment`.",
+            "description": "`queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `running`, and when the sandbox manager credential is empty `sandbox_manager_credential_missing` and `sandbox_manager_credential_in_environment`; when the host and worker signing key is, `control_signing_key_missing` and `control_signing_key_in_environment`.",
             "title": "Queue",
             "type": "object"
           }
@@ -2457,6 +2457,12 @@
                 "type": "null"
               }
             ]
+          },
+          "restore_failures": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Restore Failures",
+            "type": "integer"
           },
           "runtime_id": {
             "title": "Runtime Id",
@@ -19927,6 +19933,11 @@
             "title": "At Running Turn Cap",
             "type": "boolean"
           },
+          "sandbox_restore_failed": {
+            "description": "Whether the last server that tried to restore the sandbox of the turn named by `job_id` from its saved copy could not. The copy is kept, and it is tried again. Always false while `stalled` is set.",
+            "title": "Sandbox Restore Failed",
+            "type": "boolean"
+          },
           "stalled": {
             "anyOf": [
               {
@@ -19953,7 +19964,8 @@
         "required": [
           "stalled",
           "at_running_turn_cap",
-          "waits_for_disk_space"
+          "waits_for_disk_space",
+          "sandbox_restore_failed"
         ],
         "title": "OwnerQueueStatus",
         "type": "object"
@@ -28795,6 +28807,11 @@
             "minimum": 1.0,
             "title": "Activation Generation",
             "type": "integer"
+          },
+          "checkpoint_invalid": {
+            "default": false,
+            "title": "Checkpoint Invalid",
+            "type": "boolean"
           },
           "detail": {
             "anyOf": [

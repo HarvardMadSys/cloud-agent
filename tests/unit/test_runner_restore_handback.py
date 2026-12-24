@@ -98,16 +98,34 @@ def test_a_failed_restore_returns_the_group_to_its_checkpoint_and_the_turn_to_th
     assert kwargs["expected_container_id"] is None
     abandon = turn.control.abandon_chat_sandbox.call_args.kwargs
     assert abandon["lost"] is False
+    assert abandon["checkpoint_invalid"] is False
     assert abandon["sandbox_generation"] == 2
     turn.control.release_turn.assert_called_once_with("sandbox_restore_failed")
     turn.finish.assert_not_called()
     assert turn.result == 0
 
 
-def test_a_restore_out_of_attempts_fails_the_turn(monkeypatch):
+def test_an_invalid_checkpoint_is_reported_as_one(monkeypatch):
+    """The control plane may give up on it, unlike on a restore this host could not do."""
     turn = _restoring_turn(
         monkeypatch,
-        acquire_error=SandboxManagerError(424, "sandbox image could not be pulled"),
+        acquire_error=SandboxManagerError(
+            424, "checkpoint blob does not match its digest", checkpoint_invalid=True
+        ),
+        group_after_abandon={"state": "cold"},
+    )
+
+    abandon = turn.control.abandon_chat_sandbox.call_args.kwargs
+    assert (abandon["lost"], abandon["checkpoint_invalid"]) == (False, True)
+    turn.control.release_turn.assert_called_once_with("sandbox_checkpoint_invalid")
+
+
+def test_a_checkpoint_given_up_on_fails_the_turn(monkeypatch):
+    turn = _restoring_turn(
+        monkeypatch,
+        acquire_error=SandboxManagerError(
+            424, "checkpoint blob does not match its digest", checkpoint_invalid=True
+        ),
         group_after_abandon={"state": "lost"},
     )
 
@@ -127,6 +145,8 @@ def test_other_failures_of_a_restoring_turn_are_not_hand_backs(monkeypatch, stat
 
     turn.control.release_turn.assert_not_called()
     assert turn.result == 2
+    # Also for a container this restore made and then lost: the checkpoint has the chat.
+    assert turn.control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
 
 
 # ── an acquire that takes the host minutes ─────────────────────────────────

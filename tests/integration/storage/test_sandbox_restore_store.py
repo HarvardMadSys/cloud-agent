@@ -296,7 +296,7 @@ async def test_a_group_its_restores_lost_fails_every_chats_queued_turns(
             job_id=follow_up["id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
-            reason="sandbox_restore_failed",
+            reason="sandbox_checkpoint_invalid",
         )
         if attempt < MAX_RESTORE_ATTEMPTS:
             await _age_restore_failure(job_pool, RESTORE_RETRY_DELAYS_S[attempt - 1])
@@ -347,7 +347,7 @@ async def test_a_goal_round_its_last_restore_failed_under_pauses_its_goal(
             job_id=round_job["id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
-            reason="sandbox_restore_failed",
+            reason="sandbox_checkpoint_invalid",
         )
         if attempt < MAX_RESTORE_ATTEMPTS:
             assert (await job_store.goals.get_goal(thread_id=job["thread_id"]))["state"] == "active"

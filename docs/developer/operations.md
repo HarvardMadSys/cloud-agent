@@ -2584,8 +2584,24 @@ A restore that fails before the group starts removes what it created (logging
 `sandbox_create_cleanup_failed` or `sandbox_checkpoint_image_remove_failed` if it
 cannot; `docker rm --volumes` or `docker image rm` clears the rest). The group
 returns to `cold` and the turn to the queue without spending an attempt, and is
-not claimed again for 30 seconds, 5 minutes and 30 minutes after its first three
-failures; the fourth marks it lost and fails its queued turns.
+not claimed again for 30 seconds after its first failure, 5 minutes after its
+second and 30 minutes after each later one. While another enrolled host reports
+heartbeats, the host that just failed waits 5 minutes longer, so the others get
+the group first.
+
+Restores go on until one works. Only a checkpoint that is itself invalid ends
+them: when a host has downloaded the recorded version and finds its size, digest
+or content wrong, and at least three restores failed before that one, the group
+is marked lost and its queued turns fail. A failure of the host, such as a base
+image it cannot pull or a full disk, never marks a group lost.
+
+After the first failure the chat's owner reads under the waiting message that a
+server could not restore the sandbox, that its files are saved and that it is
+tried again. The sandbox's page in the admin console shows the number of failed
+restores and the host that tried last, whose log names the cause. After three
+failures with a turn waiting, the queue monitor reports
+[`sandbox_restore_failing`](deployment-reliability.md#detection-after-deployment)
+and every admin page shows it.
 
 The Sandbox Manager gives the load 12 minutes, including its wait for a capture
 slot. The runner waits 15 minutes for the whole request, and counts a restore

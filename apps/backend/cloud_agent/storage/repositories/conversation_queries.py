@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, cast, override
 
 from cloud_agent.domain.execution import EVENT_ATTEMPT_ABORTED
 from cloud_agent.domain.read_receipts import READ_RECEIPT_BATCH_SIZE
+from cloud_agent.domain.sandbox_group import GroupState, sql_list
 from cloud_agent.domain.thread_history import THREAD_PAGE_SIZE
 from cloud_agent.ports.conversation_queries import ConversationQueries
 from cloud_agent.storage._sql.jobs import (
@@ -20,7 +21,7 @@ from cloud_agent.storage._sql.jobs import (
 )
 from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
 from cloud_agent.storage._sql.rows import job_row_to_dict
-from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
+from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE, restore_failures
 from cloud_agent.storage._sql.sessions import (
     decode_conversation_cursor,
     decode_session_cursor,
@@ -209,6 +210,24 @@ class PostgresConversationQueries(ConversationQueries):
                     EVENT_ATTEMPT_ABORTED,
                     max_age_s,
                 ),
+            )
+
+    @override
+    async def sandbox_restore_failed(self, *, job_id: str, user_id: str) -> bool:
+        async with self._pool.acquire() as conn:
+            return bool(
+                await conn.fetchval(
+                    f"""
+                    SELECT {restore_failures("g")} > 0
+                    FROM agent_jobs j
+                    JOIN agent_thread_sandbox_memberships m ON m.thread_id = j.thread_id
+                    JOIN agent_sandboxes g ON g.id = m.sandbox_id
+                    WHERE j.id = $1 AND j.user_id = $2 AND j.state IN ('queued', 'running')
+                      AND g.state IN {sql_list(GroupState.COLD, GroupState.RESTORING)}
+                    """,
+                    job_id,
+                    user_id,
+                )
             )
 
     @override

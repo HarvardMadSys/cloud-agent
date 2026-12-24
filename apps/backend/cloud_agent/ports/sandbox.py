@@ -627,8 +627,13 @@ class SandboxRepository(Protocol):
         lost: bool,
         detail: str | None,
         idle_timeout_seconds: float,
+        checkpoint_invalid: bool = False,
     ) -> ThreadSandboxRow | None:
-        """Release a failed shared-member activation without replaying it."""
+        """Release a failed shared-member activation without replaying it.
+
+        ``checkpoint_invalid`` says that the activation was a restore, and that the stored
+        checkpoint is not what its record says.
+        """
         ...
 
     async def thread_sandbox(self, *, thread_id: str) -> ThreadSandboxRow | None:

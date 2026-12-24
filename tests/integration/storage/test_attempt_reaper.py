@@ -85,8 +85,8 @@ async def _settle_context(store: Storage, job: dict, claim: dict, sandbox: dict)
     )
 
 
-async def _last_restore(pool: Any, store: Storage) -> tuple[dict, dict]:
-    """A turn whose host reserved its chat's group for the last restore it may try."""
+async def _late_restore(pool: Any, store: Storage) -> tuple[dict, dict]:
+    """A turn whose host reserved its chat's group after several restores had failed."""
     job, _ = await _covered(pool, store)
     follow_up = await append_follow_up(
         pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
@@ -205,38 +205,27 @@ async def test_a_cancelled_turn_that_had_settled_keeps_its_context(job_pool, job
 
 
 @pytest.mark.parametrize("cancel", [False, True])
-async def test_the_last_restore_expiring_ends_the_turn_with_the_group(
-    job_pool, job_store: Storage, cancel: bool
-):
-    """The group is lost with its last restore, and no turn of the chat can run again."""
-    turn, claim = await _last_restore(job_pool, job_store)
+async def test_an_expired_restore_never_loses_the_group(job_pool, job_store: Storage, cancel: bool):
+    """A lease expires for the host's sake, however often: the checkpoint is still good."""
+    turn, claim = await _late_restore(job_pool, job_store)
     waiting = await append_follow_up(
         job_pool, parent_job_id=turn["id"], user_id="user-1", prompt="and then this"
     )
     assert waiting is not None and waiting["state"] == "queued"
     if cancel:
         assert await job_store.attempt_commands.request_cancel(job_id=turn["id"]) == "running"
-    await _set_detail(job_pool, turn["id"], _EARLIER)
     await _expire_attempt(job_pool, job_store, claim["attempt_id"])
 
     actions = await job_store.attempt_commands.reap_expired(max_attempts=3)
 
-    ended = "cancelled" if cancel else "failed"
+    ended = "cancelled" if cancel else "queued"
     # Nothing was admitted, so there is no residency for the host to clean up.
     assert actions == [{"job_id": turn["id"], "attempt_id": claim["attempt_id"], "action": ended}]
-    assert await _turn(job_pool, turn["id"]) == {
-        "state": ended,
-        "detail": (
-            _EARLIER
-            if cancel
-            else f"the sandbox could not be restored after {MAX_RESTORE_ATTEMPTS} attempts"
-        ),
-        "terminal_resume_pending": True,
-    }
-    assert (await _group_state(job_pool))["state"] == "lost"
+    assert (await _turn(job_pool, turn["id"]))["state"] == ("cancelled" if cancel else "queued")
+    assert (await _group_state(job_pool))["state"] == "cold"
     member = await job_store.sandbox.thread_sandbox(thread_id=turn["thread_id"])
     assert member is not None and member["active_attempt_id"] is None
-    assert (await _turn(job_pool, waiting["id"]))["state"] == "failed"
+    assert (await _turn(job_pool, waiting["id"]))["state"] == "queued"
     assert await _slots_used(job_pool, "runner-c") == 0
 
 

@@ -423,9 +423,10 @@ ABANDON_THREAD_SANDBOX_GROUP_SQL = f"""
                 UPDATE agent_sandboxes g
                 SET state = CASE
                         -- A failed restore leaves the group in its checkpoint,
-                        -- for another claim, until the attempts run out.
+                        -- for another claim, unless that is invalid ($6).
                         WHEN g.state = {GroupState.RESTORING.sql}
-                         AND ($3 OR g.restore_attempts >= {MAX_RESTORE_ATTEMPTS}) THEN {GroupState.LOST.sql}
+                         AND ($3 OR ($6::boolean AND g.restore_attempts >= {MAX_RESTORE_ATTEMPTS}))
+                        THEN {GroupState.LOST.sql}
                         WHEN g.state = {GroupState.RESTORING.sql} THEN {GroupState.COLD.sql}
                         WHEN $3 AND g.container_id IS NULL THEN {GroupState.LOST.sql}
                         WHEN g.container_id IS NULL THEN {GroupState.PROVISIONING.sql}

@@ -1563,8 +1563,8 @@ appears only after the owner's Stop, and adds a line on what lost the session:
 | The sandbox was deleted, or lost with its server | The turn kept the session, no later turn ran, and `native_state` is now `lost` |
 | The agent session was lost | Any other case, such as a turn that never ran or one with a later turn after it |
 
-A sandbox group in state `lost`, such as one whose checkpoint restores ran
-out, reports `native_state: lost` for each of its chats, since the server
+A sandbox group in state `lost`, such as one whose checkpoint is
+invalid, reports `native_state: lost` for each of its chats, since the server
 refuses their follow-ups with `sandbox_context_lost`.
 
 **Continue in a new task** takes the place of the message box. It opens New

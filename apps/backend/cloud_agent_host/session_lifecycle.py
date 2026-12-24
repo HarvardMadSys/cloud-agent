@@ -47,6 +47,9 @@ class StaleStartFence(SessionLeaseLost):
 
 #: On a sandbox manager's 409: which refusal it is (:func:`conflict_kind`).
 CONFLICT_HEADER = "X-Sandbox-Conflict"
+
+#: Set to ``1`` on the 424 of a restore whose stored checkpoint is not what its record says.
+CHECKPOINT_INVALID_HEADER = "X-Checkpoint-Invalid"
 CONFLICT_TRANSITION = "transition"
 CONFLICT_BUSY = "busy"
 CONFLICT_CHANGED = "changed"

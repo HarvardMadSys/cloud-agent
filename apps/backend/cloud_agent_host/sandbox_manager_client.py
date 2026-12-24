@@ -25,6 +25,7 @@ from cloud_agent_host.manager_api.models import (
     SharedTurnRequest,
 )
 from cloud_agent_host.session_lifecycle import (
+    CHECKPOINT_INVALID_HEADER,
     CONFLICT_HEADER,
     CONFLICTS,
     CONTAINER_ACTION_HEADER,
@@ -96,6 +97,8 @@ class SandboxManagerError(RuntimeError):
     timed_out: bool = False
     #: The sandbox manager says that ``message`` is written for the chat's owner.
     owner_readable: bool = False
+    #: A restore failed because the stored checkpoint is not what its record says.
+    checkpoint_invalid: bool = False
 
     def __str__(self) -> str:
         return self.message
@@ -315,6 +318,7 @@ class SandboxManagerClient:
                 container_action=_container_action(response),
                 listed_models=_listed_models(response),
                 owner_readable=_owner_readable(response),
+                checkpoint_invalid=response.headers.get(CHECKPOINT_INVALID_HEADER) == "1",
             )
         try:
             body = response.json()

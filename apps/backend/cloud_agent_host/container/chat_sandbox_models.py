@@ -179,8 +179,12 @@ class SandboxRestoreFailed(SandboxError):
     """A moved group's checkpoint could not become its container on this host.
 
     Unlike :class:`RetainedChatLost`, the chat is intact: another attempt may restore its
-    checkpoint.
+    checkpoint, unless ``checkpoint_invalid`` says that this is not what its record says.
     """
+
+    def __init__(self, detail: str, *, checkpoint_invalid: bool = False) -> None:
+        super().__init__(detail)
+        self.checkpoint_invalid = checkpoint_invalid
 
 
 class RetainedChatFailStopped(SandboxError):

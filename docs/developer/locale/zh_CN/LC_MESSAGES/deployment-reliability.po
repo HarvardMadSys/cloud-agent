@@ -363,6 +363,21 @@ msgid ""
 msgstr "队首已经等了很久，而且没有任何任务在运行，哪怕主机心跳看起来都正常。"
 
 #: ../developer/deployment-reliability.md
+msgid "`sandbox_restore_failing`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"Restores of at least one `cold` sandbox that a turn waits for have failed"
+" three times or more. `restore_failing` counts these sandboxes. The queue"
+" goes on; see [Restores on another host](operations.md#restoring-a"
+"-removed-hosts-sandboxes)."
+msgstr ""
+"至少有一个 `cold` 沙箱的恢复已失败三次或更多次，而且有轮次在等它。`restore_failing` "
+"是这些沙箱的数量。队列照常运行；见[在另一台主机上恢复](operations.md#restoring-a-removed-hosts-"
+"sandboxes)。"
+
+#: ../developer/deployment-reliability.md
 msgid "`queue_health_unavailable`"
 msgstr ""
 
@@ -378,22 +393,23 @@ msgstr ""
 msgid "A reported problem cleared."
 msgstr "之前报告的问题已经消失。"
 
-#: ../developer/deployment-reliability.md:163
+#: ../developer/deployment-reliability.md:164
 msgid ""
 "Follow-ups waiting behind an earlier turn are excluded, and occupied "
 "slots with running work are normal backpressure. So is a turn held back "
 "by its user's limit on [running turns](operations.md#running-turns-per-"
 "user): it waits for the user's own turns, and counts only once the user "
-"has been below the limit for ten minutes. The limit hides no turn that "
-"lacks a host: `queued_without_host` reports one that no host can run as "
-"soon as the turn is ten minutes old, whatever else its user runs. The "
-"monitor only reports: it never claims jobs, restarts hosts, changes "
-"scheduling or relaxes isolation. A dead API cannot monitor itself, so "
-"keep external process and HTTP monitoring."
+"has been below the limit for ten minutes. A turn waiting for the next try"
+" of a failed restore is left out the same way unless no host can run it. "
+"The limit hides no turn that lacks a host: `queued_without_host` reports "
+"one that no host can run as soon as the turn is ten minutes old, whatever"
+" else its user runs. The monitor only reports: it never claims jobs, "
+"restarts hosts, changes scheduling or relaxes isolation. A dead API "
+"cannot monitor itself, so keep external process and HTTP monitoring."
 msgstr ""
 "排在前一个轮次后面等待的后续消息不计入，槽位被运行中的工作占满是正常的背压。因用户自己的[同时运行的轮次](operations.md"
 "#running-turns-per-"
-"user)上限而等待的轮次也一样：它等的是该用户自己的其他轮次，只有当该用户低于上限满十分钟后才计入。上限不会掩盖缺少主机的轮次：没有任何主机能运行的轮次，只要满十分钟，就会以"
+"user)上限而等待的轮次也一样：它等的是该用户自己的其他轮次，只有当该用户低于上限满十分钟后才计入。等待下一次恢复尝试的轮次同样不计入，除非没有任何主机能运行它。上限不会掩盖缺少主机的轮次：没有任何主机能运行的轮次，只要满十分钟，就会以"
 " `queued_without_host` 报告，无论该用户还在运行什么。监控只报告：它从不认领任务、重启主机、改变调度或放宽隔离。挂掉的 "
 "API 无法监控自己，所以仍要保留外部的进程和 HTTP 监控。"
 
@@ -1047,4 +1063,3 @@ msgstr ""
 "`agent_github_relay_pull_request_lost`，并带上拉取请求的编号。GitHub "
 "自己的拒绝，比如分支保护、推送保护或缺少 "
 "App 权限，只会出现在对话记录中。见 [GitHub 中继](operations.md#the-github-relay)。"
-

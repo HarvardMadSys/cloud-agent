@@ -82,6 +82,10 @@ class SandboxArchiveDownloadError(RuntimeError):
     """A checkpoint object could not be read back exactly as recorded."""
 
 
+class SandboxArchiveDownloadCut(SandboxArchiveDownloadError):
+    """The connection ended early, so the object itself may still be as recorded."""
+
+
 class SandboxArchiveAlreadyExists(SandboxArchiveUploadError):
     """The object's key already holds the exact same archive."""
 
@@ -303,7 +307,9 @@ class SandboxArchiveS3Uploader:
                         check_deadline=partial(self._check_deadline, deadline),
                         what=what,
                     )
-            except (RangeMismatch, RangeTruncated) as exc:
+            except RangeTruncated as exc:
+                raise SandboxArchiveDownloadCut(str(exc)) from None
+            except RangeMismatch as exc:
                 raise SandboxArchiveDownloadError(str(exc)) from None
             return
         response = client.get_object(**arguments)
@@ -326,7 +332,7 @@ class SandboxArchiveS3Uploader:
         finally:
             body.close()
         if copied != size:
-            raise SandboxArchiveDownloadError(f"{what} object is shorter than its receipt")
+            raise SandboxArchiveDownloadCut(f"{what} object is shorter than its receipt")
         if hasher.hexdigest() != sha256:
             raise SandboxArchiveDownloadError(f"{what} object does not match its digest")
 

@@ -106,14 +106,16 @@ async def _deletion(pool, state: str) -> None:
         )
 
 
-async def _fail_restore(store: Storage, follow_up: dict) -> None:
+async def _fail_restore(
+    store: Storage, follow_up: dict, *, reason: str = "sandbox_checkpoint_invalid"
+) -> None:
     claim = await _claim(store, "runner-c", _RESTORE_HOST)
     assert claim is not None and claim["id"] == follow_up["id"]
     assert await store.attempt_commands.release_claim(
         job_id=follow_up["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        reason="sandbox_restore_failed",
+        reason=reason,
     )
 
 

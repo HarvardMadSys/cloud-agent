@@ -112,6 +112,8 @@ def queue_alarm(snapshot: dict[str, int]) -> str:
         return "queued_without_host"
     if snapshot["queued"] and not snapshot["running"]:
         return "queue_not_starting"
+    if snapshot.get("restore_failing"):
+        return "sandbox_restore_failing"
     return ""
 
 

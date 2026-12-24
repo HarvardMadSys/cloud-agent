@@ -67,6 +67,7 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'jobPage.queueStall.noHost': '目前没有能运行此任务的服务器在线，服务器恢复后即开始。',
   'jobPage.queueStall.notStarting': '本服务目前没有任何任务在运行，恢复后即开始。',
   'jobPage.queueStall.diskFull': '服务器有空间保存此对话上次运行后的文件后即开始。',
+  'jobPage.queueStall.restoreFailed': '有服务器未能恢复此对话的沙箱。文件已保存，系统会再次尝试。',
   'jobPage.terminal': '终端',
   'jobPage.files': '文件',
   'jobPage.loading': '正在加载任务…',

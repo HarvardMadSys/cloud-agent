@@ -225,7 +225,10 @@ class GroupRegistration:
                 self._manager.remove_superseded(spec)
             with contextlib.suppress(Exception):
                 self._manager.remove_checkpoint_image(spec, restore.checkpoint_id)
-            raise SandboxRestoreFailed(f"sandbox checkpoint could not be restored: {exc}") from exc
+            raise SandboxRestoreFailed(
+                f"sandbox checkpoint could not be restored: {exc}",
+                checkpoint_invalid=isinstance(exc, CheckpointArchiveInvalid),
+            ) from exc
 
     def _create_from_snapshot(
         self,
