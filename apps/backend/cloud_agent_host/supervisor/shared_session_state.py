@@ -270,7 +270,6 @@ class SharedSessionState:
     ) -> None:
         self.manager = manager
         self.archive = archive
-        self.archives_finals = archive.archives_finals
         self.clock = clock
         #: The one group inactivity timeout, changed only under :attr:`lock`.
         self.idle_timeout_s = idle_timeout_s
@@ -284,11 +283,7 @@ class SharedSessionState:
 
     def new_lifecycle(self, *, sealed_seq: int | None) -> GroupLifecycleState:
         """The lifecycle of a group this supervisor starts tracking, sealed at ``sealed_seq``."""
-        return GroupLifecycleState(
-            self.condition,
-            archives_finals=self.archives_finals,
-            run=RunLabel(sealed_seq=sealed_seq),
-        )
+        return GroupLifecycleState(self.condition, run=RunLabel(sealed_seq=sealed_seq))
 
     def holds_locked(self, group: _Group, member: _Member) -> bool:
         """Whether ``member`` is still exactly the one its thread has in ``group``."""
@@ -451,19 +446,13 @@ class SharedSessionState:
         group.lifecycle.admit(Operation.JOIN_RUN)
         group.life.join_run_locked(start_seq)
 
-    def arm_idle_if_quiescent(
-        self,
-        group: _Group,
-        *,
-        allow_lifecycle_check: bool = False,
-        last_activity: float | None = None,
-    ) -> None:
+    def arm_idle_if_quiescent(self, group: _Group, *, last_activity: float | None = None) -> None:
         """Arm the idle deadline from ``last_activity``, or from now, if nothing holds it off.
 
         A lost group may still read as running; armed, the sweep would pick it on every pass.
         """
         if (
-            group.lifecycle.is_quiescent(allow_lifecycle_check=allow_lifecycle_check)
+            group.lifecycle.is_quiescent()
             and group.inspection.running
             and not group.life.container_lost
             and not group.life.final_archive_pending

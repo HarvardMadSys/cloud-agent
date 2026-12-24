@@ -9,8 +9,8 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
+from tests.support.archive_policy import hooked_supervisor
 from tests.unit.test_shared_session_supervisor import (
-    SharedChatSessionSupervisor,
     _Manager,
     _members,
     _spec,
@@ -65,7 +65,7 @@ def _installed(**overrides) -> dict:
 def _booted(tmp_path, receipt: dict):
     """A leased member of a group on its second boot, with ``receipt`` on this host."""
     manager = _EnvironmentManager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",

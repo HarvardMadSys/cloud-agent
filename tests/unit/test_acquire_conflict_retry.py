@@ -7,11 +7,13 @@ import json
 import logging
 import time
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
 import httpx
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from tests.support.archive_policy import hooked_supervisor
 from tests.support.owners import residency_connection
 from tests.support.process_state import flush_profiling_sink, forget_profiling
 from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
@@ -27,7 +29,6 @@ from tests.unit.test_agent_runner import (
 from tests.unit.test_agent_sandbox_manager import _identity
 from tests.unit.test_runner_host_settings import _run_new_chat
 from tests.unit.test_shared_session_supervisor import (
-    SharedChatSessionSupervisor,
     _members,
     _spec,
 )
@@ -56,6 +57,9 @@ from cloud_agent_host.supervisor.group_lifecycle import GroupLifecycle, Operatio
 from cloud_agent_host.turn import acquire_retry, shared_live_attempt
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.profiling.schema import ENV_PROFILING_SINK
+
+if TYPE_CHECKING:
+    from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 
 @pytest.fixture(autouse=True)
@@ -136,7 +140,11 @@ _HELD = object()
         # And what lasts until someone acts.
         (Operation.MANIFEST, {"archive_request_id": "arch_1"}, SessionBusy),
         (Operation.RUN, {"orphan": _HELD}, SessionBusy),
-        (Operation.START, {"final_archive_blocked": True}, SessionBusy),
+        (
+            Operation.START,
+            {"final_archive_pending": True, "final_archive_blocked": True},
+            SessionBusy,
+        ),
         (Operation.MUTATION, {"start_completion_pending": True}, SessionBusy),
     ],
 )
@@ -152,7 +160,7 @@ def test_a_transition_is_still_a_busy_session_to_every_older_caller():
 
 
 def test_another_owners_turn_is_a_conflict_that_lasts():
-    supervisor = SharedChatSessionSupervisor(StandInManager())
+    supervisor = hooked_supervisor(StandInManager())
     supervisor.register_manifest(_spec(), _members())
     supervisor.acquire(
         _spec(),
@@ -342,7 +350,7 @@ def _acquire(supervisor: SharedChatSessionSupervisor):
 def test_a_group_that_moved_on_during_activation_can_be_asked_again(monkeypatch):
     """A lifecycle check that begins or ends while Docker answers changes nothing of the turn's."""
     manager = StandInManager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     group = supervisor.state.members["athr_source"]
     inspect = manager.inspect
@@ -362,7 +370,7 @@ def test_a_group_that_moved_on_during_activation_can_be_asked_again(monkeypatch)
 
 def test_a_member_replaced_during_activation_is_still_a_lost_lease(monkeypatch):
     manager = StandInManager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     group = supervisor.state.members["athr_source"]
     inspect = manager.inspect
@@ -381,7 +389,7 @@ def test_a_member_replaced_during_activation_is_still_a_lost_lease(monkeypatch):
 def test_a_container_lost_during_activation_is_lost_not_changed(monkeypatch):
     """Losing the container moves the group on too; asked again, it would only be lost."""
     manager = StandInManager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     state = supervisor.state
     group = state.members["athr_source"]
@@ -401,7 +409,7 @@ def test_a_container_lost_during_activation_is_lost_not_changed(monkeypatch):
 def test_a_member_a_newer_activation_took_during_activation_is_a_stale_lease(monkeypatch):
     """Whatever moved the member on moved the group too; asked again, the lease stays stale."""
     manager = StandInManager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     group = supervisor.state.members["athr_source"]
     inspect = manager.inspect
@@ -475,7 +483,7 @@ def _clocked(monkeypatch, supervisor: SharedChatSessionSupervisor, *, on_wait=No
 def test_a_repeats_conflict_waits_share_one_deadline(monkeypatch, wait_until, refused_at):
     """A lifecycle check holds registration, then a start holds the activation."""
     manager = StandInManager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     state = supervisor.state
     group = state.members["athr_source"]
@@ -526,7 +534,7 @@ async def test_a_repeats_wait_is_counted_from_its_arrival(monkeypatch, wait, ref
     spec = shared_spec(request)
     manager = StandInManager()
     manager.items[spec.container_name] = manager._inspection(spec)
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(
         spec, shared_manifest(request.members), expected_container_id="container-shared"
     )
@@ -909,7 +917,7 @@ def real_sandbox_manager(monkeypatch):
 
     def build(*, during_activation):
         manager = StandInManager()
-        supervisor = SharedChatSessionSupervisor(manager)
+        supervisor = hooked_supervisor(manager)
         clock = _clocked(monkeypatch, supervisor)
         created: list[str] = []
         create, inspect, acquire = manager.create, manager.inspect, supervisor.acquire

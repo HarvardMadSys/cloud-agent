@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.support.archive_policy import hooked_supervisor
 from tests.support.supervisor_stand_ins import StandInManager, StandInTransportFactory
 from tests.unit.test_shared_session_supervisor import _launch, _members, _spec
 
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
+
+if TYPE_CHECKING:
+    from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 _FORK: dict[str, Any] = {
     "source_native_session_id": "native-source",
@@ -31,7 +34,7 @@ def host() -> tuple[SharedChatSessionSupervisor, list[str]]:
         forks.append(operation_id)
         return f"native-of-{operation_id}"
 
-    supervisor = SharedChatSessionSupervisor(
+    supervisor = hooked_supervisor(
         StandInManager(),  # type: ignore[arg-type]
         transport_factory=StandInTransportFactory(),  # type: ignore[arg-type]
         native_forker=native_forker,

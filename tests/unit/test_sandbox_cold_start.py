@@ -18,6 +18,7 @@ import threading
 from typing import Any
 
 import pytest
+from tests.support.archive_policy import hooked_supervisor
 from tests.unit.test_chat_group_network import FakeDocker, _spec, _world
 
 from cloud_agent_host.container import guest_root_exec
@@ -30,7 +31,6 @@ from cloud_agent_host.container.guest_root_exec import GUEST_SYNC_FAILED
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
 from cloud_agent_host.network.guest_network_check import _GUEST_NETWORK_CHECK
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_shared.operation_profiling import StageRecorder
 
 _SETPRIV = "/usr/bin/setpriv"
@@ -39,7 +39,7 @@ _SPEC = _spec(generation=1)
 
 
 def _register(manager: ChatSandboxManager, **options: Any) -> None:
-    SharedChatSessionSupervisor(manager)._registration.register_manifest(
+    hooked_supervisor(manager)._registration.register_manifest(
         _SPEC,
         [
             SharedMemberManifest(

@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime, timedelta
 
+from tests.support.archive_policy import hooked_supervisor
 from tests.support.process_state import forget_profiling
 from tests.support.supervisor_stand_ins import sample_and_checkpoint
 from tests.unit.test_shared_session_supervisor import (
-    SharedChatSessionSupervisor,
     SharedMemberManifest,
     SimpleNamespace,
     _launch,
@@ -42,7 +42,7 @@ def test_shared_claude_turn_fences_and_returns_exact_tool_marks():
 
     manager = Manager()
     factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
+    supervisor = hooked_supervisor(manager, transport_factory=factory)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -85,7 +85,7 @@ def test_the_census_has_its_own_clock_and_honours_its_own_interval():
     """The census must not depend on the turn emitting events."""
     manager = _Manager()
     manager.backend.runtime = KATA_RUNTIME
-    supervisor = SharedChatSessionSupervisor(
+    supervisor = hooked_supervisor(
         manager,
         transport_factory=_TransportFactory(),
         window_sample_interval_s=10.0,
@@ -133,7 +133,7 @@ def test_a_member_without_an_open_window_is_never_censused():
     """Nothing is measured for a member that is not running a turn."""
     manager = _Manager()
     manager.backend.runtime = KATA_RUNTIME
-    supervisor = SharedChatSessionSupervisor(
+    supervisor = hooked_supervisor(
         manager,
         transport_factory=_TransportFactory(),
         window_sample_interval_s=10.0,
@@ -148,7 +148,7 @@ def test_the_final_report_sequence_stays_above_every_checkpoint():
     """A checkpoint produced while the turn closes must not block the final."""
     manager = _Manager()
     manager.backend.runtime = KATA_RUNTIME
-    supervisor = SharedChatSessionSupervisor(
+    supervisor = hooked_supervisor(
         manager,
         transport_factory=_TransportFactory(),
         window_sample_interval_s=10.0,
@@ -223,7 +223,7 @@ def test_acquire_reports_what_it_did_to_the_container(pre_existing, running, exp
     spec = _spec()
     if pre_existing:
         manager.items[spec.container_name] = manager._inspection(spec, running=running)
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
 
     lease = supervisor.acquire(
         spec,
@@ -246,7 +246,7 @@ def test_ensure_resident_reports_a_reopened_native_session():
     """Reopening a retained native session is a resume, not a fresh CLI."""
     manager = _Manager()
     factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
+    supervisor = hooked_supervisor(manager, transport_factory=factory)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -271,7 +271,7 @@ def test_ensure_resident_reports_a_first_process_as_new():
     """A member with no session to resume starts a new CLI."""
     manager = _Manager()
     factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
+    supervisor = hooked_supervisor(manager, transport_factory=factory)
     fresh = [
         SharedMemberManifest(
             thread_id="athr_source",
@@ -303,7 +303,7 @@ def test_ensure_resident_reports_reuse_for_a_hot_process():
     """The same live process accepting another turn is a reuse, not a start."""
     manager = _Manager()
     factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
+    supervisor = hooked_supervisor(manager, transport_factory=factory)
     launch = _launch("athr_source", native_session_id="native-source", slot=0)
     first = supervisor.acquire(
         _spec(),
@@ -350,7 +350,7 @@ def test_sandbox_manager_sub_stages_are_reported_when_this_process_is_profiling(
     )
     forget_profiling()
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
 
     lease = supervisor.acquire(
         _spec(),
@@ -402,7 +402,7 @@ def test_a_lapsed_selection_stops_the_sandbox_manager_recording(monkeypatch):
     """A run that already expired must not collect container sub-stages."""
     _enable_sandbox_manager_profiling(monkeypatch)
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
 
     lease = supervisor.acquire(
         _spec(),
@@ -431,7 +431,7 @@ def test_a_selection_for_another_run_is_refused(monkeypatch):
     """The sandbox manager honours only the run configured here."""
     _enable_sandbox_manager_profiling(monkeypatch)
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
 
     lease = supervisor.acquire(
         _spec(),
@@ -456,7 +456,7 @@ def test_a_reuse_with_no_stages_still_reports_that_it_collected(monkeypatch):
     _enable_sandbox_manager_profiling(monkeypatch)
     manager = _Manager()
     factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
+    supervisor = hooked_supervisor(manager, transport_factory=factory)
     live = {
         "run_id": "sandbox-manager-context-1",
         "measurement_id": "msm_x",
@@ -530,7 +530,7 @@ def test_a_collection_cut_short_by_the_deadline_says_so(monkeypatch):
 
     monkeypatch.setattr("cloud_agent_host.supervisor.member_sessions.start_stage_recording", lapsed)
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=_TransportFactory())
+    supervisor = hooked_supervisor(manager, transport_factory=_TransportFactory())
 
     lease = supervisor.acquire(
         _spec(),

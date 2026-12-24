@@ -18,6 +18,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from tests.support.archive_policy import hooked_supervisor
 
 from cloud_agent_host.archive import sandbox_deletion_backup as deletion_backup
 from cloud_agent_host.archive.sandbox_archive_presigned import SignedArchiveRequest
@@ -37,7 +38,6 @@ from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
 from cloud_agent_host.supervisor import group_lifecycle
 from cloud_agent_host.supervisor.group_lifecycle import Blocker
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_shared.sandbox_archive_settings import GIB
 
 
@@ -111,7 +111,7 @@ def archive_setup(tmp_path):
         thread_id="thread-origin", sandbox_id="sandbox-1", generation=2, runtime_id="claude-code"
     )
     manager = _Manager(spec)
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     members = [
         SharedMemberManifest(
             thread_id="thread-origin", native_session_id="native-origin", resident_slot_id=0
@@ -325,7 +325,7 @@ def test_discard_completes_stale_membership_after_proving_container_absent(
     manager, _supervisor, service, identity, spec, _members = archive_setup
     manager.current = None
     restarted = SandboxDeletionBackupService(
-        SharedChatSessionSupervisor(manager), state_dir=service._state_dir
+        hooked_supervisor(manager), state_dir=service._state_dir
     )
     discard = replace(identity, request_id="discard-absent", archive_key="")
     forgotten: list[str] = []
@@ -361,7 +361,7 @@ def test_absent_discard_retries_when_upload_receipt_cleanup_fails(archive_setup,
     manager, _supervisor, service, identity, spec, _members = archive_setup
     manager.current = None
     restarted = SandboxDeletionBackupService(
-        SharedChatSessionSupervisor(manager), state_dir=service._state_dir
+        hooked_supervisor(manager), state_dir=service._state_dir
     )
     discard = replace(identity, request_id="discard-cleanup-retry", archive_key="")
     forgotten: list[str] = []
@@ -390,7 +390,7 @@ def test_absent_discard_retries_when_upload_receipt_cleanup_fails(archive_setup,
 def test_discard_does_not_mistake_an_unregistered_container_for_absence(archive_setup, replacement):
     manager, _supervisor, service, identity, spec, _members = archive_setup
     restarted = SandboxDeletionBackupService(
-        SharedChatSessionSupervisor(manager), state_dir=service._state_dir
+        hooked_supervisor(manager), state_dir=service._state_dir
     )
     discard = replace(identity, request_id="discard-unregistered", archive_key="")
     if replacement:
@@ -560,35 +560,36 @@ def test_prepare_rejects_running_or_stale_identity(archive_setup, change):
 
 
 @pytest.mark.parametrize(
-    "flag",
+    "flags",
     [
-        "initial_archive_preservation_pending",
-        "stop_archive_pending",
-        "stop_archive_blocked",
-        "orphan_finalization_pending",
-        "start_archive_completion_pending",
+        ["initial_archive_preservation_pending"],
+        ["stop_archive_pending"],
+        ["stop_archive_pending", "stop_archive_blocked"],
+        ["orphan_finalization_pending"],
+        ["start_archive_completion_pending"],
     ],
+    ids=lambda flags: flags[-1],
 )
 def test_deletion_preserves_lifecycle_archive_fences(
-    archive_setup, monkeypatch, lifecycle_flags, flag
+    archive_setup, monkeypatch, lifecycle_flags, flags
 ):
     manager, supervisor, service, identity, spec, _members = archive_setup
     group = supervisor.state.groups[spec.sandbox_id]
-    if flag == "initial_archive_preservation_pending":
+    if "initial_archive_preservation_pending" in flags:
         # A preserved initial archive also holds the snapshot barrier (I5),
         # which refuses with the same message: blind it, so the preservation
         # row itself is what refuses here.
         monkeypatch.setitem(group_lifecycle._HOLDS, Blocker.SNAPSHOTTING, lambda *_args: False)
-    lifecycle_flags(group, **{flag: True})
+    lifecycle_flags(group, **dict.fromkeys(flags, True))
     with pytest.raises(SessionBusy, match="lifecycle archive"):
         service.prepare(identity)
     assert manager.exports == 0
-    lifecycle_flags(group, **{flag: False})
+    lifecycle_flags(group, **dict.fromkeys(flags, False))
     receipt = service.prepare(identity)
     _upload(service, identity, receipt)
     # The lifecycle barrier is rechecked on receipt replay and commit, even
     # though the matching admin request already holds its own admission fence.
-    lifecycle_flags(group, **{flag: True})
+    lifecycle_flags(group, **dict.fromkeys(flags, True))
     with pytest.raises(SessionBusy, match="lifecycle archive"):
         service.prepare(identity)
     with pytest.raises(SessionBusy, match="lifecycle archive"):
@@ -701,7 +702,7 @@ def test_durable_commit_receipt_recovers_crash_after_container_removal(archive_s
     assert manager.current is None
     assert (service._directory(identity) / "commit.json").exists()
     restarted = SandboxDeletionBackupService(
-        SharedChatSessionSupervisor(manager), state_dir=service._state_dir
+        hooked_supervisor(manager), state_dir=service._state_dir
     )
     result = restarted.commit(identity, sha256=receipt["sha256"], size_bytes=receipt["size_bytes"])
     assert result["deleted"]
@@ -908,7 +909,7 @@ def _until_ending(service, reached):
 def _next_manager(archive_setup):
     """The manager after this one, over the same state directory and container."""
     manager, _supervisor, service, _identity, spec, members = archive_setup
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(spec, members, expected_container_id="container-1")
     return SandboxDeletionBackupService(supervisor, state_dir=service._state_dir)
 
@@ -1362,7 +1363,7 @@ class _Sandboxes:
 def _sandboxes(tmp_path, count, export):
     """``count`` stopped sandboxes, a deletion identity for each, and the host's backup service."""
     manager = _Sandboxes(export)
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     identities = []
     for index in range(count):
         spec = ChatSandboxSpec(

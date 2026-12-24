@@ -15,7 +15,7 @@ import time
 from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -56,9 +56,10 @@ from cloud_agent_host.supervisor.shared_session_state import (
     SharedMemberManifest,
     SharedSessionDescriptor,
 )
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
-from cloud_agent_shared.errors import SandboxArchiveBlocked
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
+
+if TYPE_CHECKING:
+    from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 #: How long a call on another group may take while one group's Docker call or
 #: hook is held. Only a guard against a hang: a held call waits for the test
@@ -117,7 +118,7 @@ def _members() -> list[SharedMemberManifest]:
 def _question_activation():
     manager = _Manager()
     factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
+    supervisor = hooked_supervisor(manager, transport_factory=factory)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -155,7 +156,7 @@ def _pending_question() -> dict[str, Any]:
 
 def test_abandon_before_first_native_locator_keeps_member_stopped():
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     fresh_members = [
         SharedMemberManifest(
             thread_id="athr_source",
@@ -603,18 +604,17 @@ def test_malformed_orphan_marker_isolated_while_healthy_groups_reconcile() -> No
         supervisor.operation_opened("athr_bad")
 
 
-def test_durably_blocked_orphan_stop_failure_isolated_from_healthy_groups() -> None:
+def test_marked_orphan_stop_failure_isolated_from_healthy_groups() -> None:
     class MarkerManager(_Manager):
         def __init__(self) -> None:
             super().__init__()
-            self.fail_bad_stop_once = True
+            self.fail_bad_stop = True
 
         def read_running_final_archive_marker(self, spec, **_kwargs):
-            return b"durable-blocked-marker" if spec.sandbox_id == "asbx_bad" else None
+            return b"durable-pending-marker" if spec.sandbox_id == "asbx_bad" else None
 
         def stop(self, spec, **kwargs):
-            if spec.sandbox_id == "asbx_bad" and self.fail_bad_stop_once:
-                self.fail_bad_stop_once = False
+            if spec.sandbox_id == "asbx_bad" and self.fail_bad_stop:
                 raise SandboxError("docker stop failed")
             return super().stop(spec, **kwargs)
 
@@ -627,14 +627,8 @@ def test_durably_blocked_orphan_stop_failure_isolated_from_healthy_groups() -> N
         status=ChatSandboxStatus.CREATED,
     )
     archived: list[str] = []
-
-    def prepare(spec, _inspection) -> None:
-        if spec.sandbox_id == bad.sandbox_id:
-            raise SandboxArchiveBlocked("durable marker forbids final archive")
-
     supervisor = hooked_supervisor(
         manager,
-        prepare_final=prepare,
         stopped=lambda spec, *_args: archived.append(spec.sandbox_id),
     )
 
@@ -643,15 +637,15 @@ def test_durably_blocked_orphan_stop_failure_isolated_from_healthy_groups() -> N
     assert {item.thread_id for item in descriptors} == {"athr_bad", "athr_good"}
     assert manager.items[bad.container_name].running is True
     assert archived == []
-    with pytest.raises(SessionBusy, match="native flush failure"):
+    with pytest.raises(SessionBusy, match="orphan finalization"):
         supervisor.operation_opened("athr_bad")
 
+    manager.fail_bad_stop = False
     retried = supervisor.reconcile()
 
     assert {item.thread_id for item in retried} == {"athr_bad", "athr_good"}
     assert manager.items[bad.container_name].running is False
-    assert manager.items[bad.container_name].networks == ("agent-net",)
-    assert archived == []
+    assert archived == ["asbx_bad"]
 
 
 def test_committed_retry_clears_a_transient_unreadable_marker_fence() -> None:
@@ -755,7 +749,7 @@ def test_explicit_stop_cleans_up_a_registered_never_started_container_without_ar
 def test_orphan_stop_accepts_group_level_zero_activation_fence() -> None:
     manager = _Manager()
     spec = _spec()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     lease = supervisor.acquire(
         spec,
         thread_id="athr_source",
@@ -785,7 +779,8 @@ def test_orphan_stop_accepts_group_level_zero_activation_fence() -> None:
     )
 
     assert stopped.running is False
-    assert manager.stop_count == 1
+    # Docker's stop, and the network's release after the final archive.
+    assert manager.stop_count == 2
     duplicate = supervisor.stop_if_idle(
         "athr_source",
         generation=spec.generation,
@@ -794,7 +789,8 @@ def test_orphan_stop_accepts_group_level_zero_activation_fence() -> None:
         member_activation_generations=issued_member_fence,
     )
     assert duplicate.running is False
-    assert manager.stop_count == 1
+    # Already stopped: only the release again.
+    assert manager.stop_count == 3
 
     replacement = supervisor.acquire(
         spec,
@@ -814,7 +810,7 @@ def test_orphan_stop_accepts_group_level_zero_activation_fence() -> None:
             reason="orphaned_attempt",
             member_activation_generations=issued_member_fence,
         )
-    assert manager.stop_count == 1
+    assert manager.stop_count == 3
     supervisor.abandon("athr_source", replacement.token, lost=False)
     # The original broker lease was cleared as part of the orphan stop.
     with pytest.raises(SessionLeaseLost):
@@ -1005,7 +1001,7 @@ def test_status_listing_never_stops_a_managed_running_group():
     manager = _Manager()
     spec = _spec()
     manager.items[spec.container_name] = manager._inspection(spec, running=True)
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(
         spec,
         _members(),
@@ -1030,7 +1026,7 @@ def test_status_listing_never_stops_a_managed_running_group():
 
 def test_targeted_listing_refreshes_all_members_without_host_reconciliation(monkeypatch):
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     supervisor.terminal_opened("athr_peer")
     supervisor.terminal_opened("athr_peer")
@@ -1069,10 +1065,10 @@ def test_targeted_listing_refreshes_all_members_without_host_reconciliation(monk
 def test_a_restarted_supervisor_knows_a_group_by_its_origin_until_a_manifest_names_the_rest():
     """The chats a group-level request, such as an SSH push, can be addressed to."""
     manager = _Manager()
-    SharedChatSessionSupervisor(manager).register_manifest(_spec(), _members())
+    hooked_supervisor(manager).register_manifest(_spec(), _members())
     manager.items[_spec().container_name] = manager._inspection(_spec(), running=False)
 
-    restarted = SharedChatSessionSupervisor(manager)
+    restarted = hooked_supervisor(manager)
     restarted.reconcile()
 
     assert restarted.owns("athr_source")
@@ -1086,7 +1082,7 @@ def test_a_restarted_supervisor_knows_a_group_by_its_origin_until_a_manifest_nam
 
 def test_targeted_listing_unknown_member_does_not_discover_or_inspect_containers(monkeypatch):
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     monkeypatch.setattr(manager, "list", lambda: pytest.fail("unexpected inventory"))
     monkeypatch.setattr(manager, "inspect", lambda _name: pytest.fail("unexpected inspection"))
 
@@ -1097,7 +1093,7 @@ def test_targeted_listing_unknown_member_does_not_discover_or_inspect_containers
 @pytest.mark.parametrize("missing", [False, True])
 def test_targeted_listing_marks_missing_or_replaced_container_lost(missing):
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     original = manager.items[_spec().container_name]
     if missing:
@@ -1120,7 +1116,7 @@ def test_targeted_listing_marks_missing_or_replaced_container_lost(missing):
 
 def test_targeted_listing_rejects_changed_immutable_labels_without_accepting_inspection():
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     original = manager.items[_spec().container_name]
     manager.items[_spec().container_name] = replace(
@@ -1141,7 +1137,7 @@ def test_targeted_listing_rejects_a_stopped_observation_after_concurrent_start(m
     manager = _Manager()
     spec = _spec()
     manager.items[spec.container_name] = manager._inspection(spec, running=False)
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(spec, _members())
     group = supervisor.state.members[spec.thread_id]
     original_generation = group.life.generation
@@ -1189,7 +1185,7 @@ def test_targeted_listing_rejects_a_stopped_observation_after_concurrent_start(m
 )
 def test_targeted_listing_rejects_a_changed_fence_during_inspection(monkeypatch, changed_fence):
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     group = supervisor.state.members["athr_source"]
     original = group.inspection
@@ -1257,7 +1253,7 @@ def _in_thread(call):
 def test_a_member_inspection_does_not_block_another_groups_status(monkeypatch, call):
     """Docker inspect runs outside the supervisor-wide lock."""
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=_TransportFactory())
+    supervisor = hooked_supervisor(manager, transport_factory=_TransportFactory())
     supervisor.register_manifest(_spec(), _members())
     other = replace(_spec(), thread_id="athr_other", sandbox_id="asbx_other")
     supervisor.register_manifest(other, [replace(_members()[0], thread_id=other.thread_id)])
@@ -1400,7 +1396,7 @@ def test_a_retiring_cli_that_fails_to_close_still_settles_its_member():
 
 def test_a_capture_that_finds_its_container_missing_lifts_its_barrier():
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -1424,7 +1420,7 @@ def test_status_keeps_a_concurrent_starts_newer_observation(monkeypatch):
     manager = _Manager()
     spec = _spec()
     manager.items[spec.container_name] = manager._inspection(spec, running=False)
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(spec, _members())
     group = supervisor.state.members[spec.thread_id]
     entered, release = _gated_inspect(manager, monkeypatch, spec.container_name)
@@ -1464,7 +1460,7 @@ def test_creating_a_group_does_not_hold_the_supervisor_lock():
             return inspection
 
     manager = Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     other = replace(_spec(), thread_id="athr_other", sandbox_id="asbx_other")
     supervisor.register_manifest(other, [replace(_members()[0], thread_id=other.thread_id)])
 
@@ -1511,7 +1507,7 @@ def test_a_failed_group_creation_lets_the_next_registration_try_again():
                 raise SandboxError("docker create failed")
             return super().create(spec, facts=facts, observer=observer)
 
-    supervisor = SharedChatSessionSupervisor(Manager())
+    supervisor = hooked_supervisor(Manager())
 
     with pytest.raises(SandboxError, match="docker create failed"):
         supervisor.register_manifest(_spec(), _members())
@@ -1533,7 +1529,7 @@ def test_a_sandbox_still_being_created_is_never_proved_absent():
             assert proceed.wait(timeout=5)
             return super().create(spec, facts=facts, observer=observer)
 
-    supervisor = SharedChatSessionSupervisor(Manager())
+    supervisor = hooked_supervisor(Manager())
     registration, outcome = _in_thread(lambda: supervisor.register_manifest(_spec(), _members()))
     try:
         assert creating.wait(timeout=2)
@@ -1584,7 +1580,7 @@ def test_reconcile_refuses_an_externally_stopped_replacement_without_archiving_i
 async def test_a_lost_group_does_not_fail_the_host_listing_of_the_others():
     manager = _Manager()
     other = replace(_spec(), thread_id="athr_other", sandbox_id="asbx_other")
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     supervisor.register_manifest(other, [replace(_members()[0], thread_id=other.thread_id)])
     original = manager.items[_spec().container_name]
@@ -1628,7 +1624,7 @@ async def test_a_group_changed_while_it_is_reconciled_does_not_fail_the_host_lis
     """Reconciliation reads a group's archive marker outside the lock, under a check."""
     manager = _Manager()
     other = replace(_spec(), thread_id="athr_other", sandbox_id="asbx_other")
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     supervisor.register_manifest(other, [replace(_members()[0], thread_id=other.thread_id)])
     name = _spec().container_name
@@ -1873,7 +1869,7 @@ def test_one_failed_check_is_retried_before_anything_is_stopped():
 def test_while_nothing_runs_the_sweep_renews_the_rules_without_reading_them():
     """An empty host keeps the guard's pass fresh, so the next start need not renew it."""
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
 
     for _ in range(120):
         assert supervisor.guard_network() == []
@@ -1907,7 +1903,7 @@ def test_stale_activation_does_not_wake_a_stopped_shared_container():
         replace(member, activation_generation=2) if member.thread_id == "athr_source" else member
         for member in _members()
     ]
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
 
     with pytest.raises(SessionLeaseLost, match="activation generation is stale"):
         supervisor.acquire(
@@ -1926,7 +1922,7 @@ def test_stale_activation_does_not_wake_a_stopped_shared_container():
 
 def test_invalid_terminal_close_keeps_reference_for_a_valid_retry():
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(
+    supervisor = hooked_supervisor(
         manager,
         idle_timeout_s=30,
         clock=lambda: 100.0,
@@ -1960,7 +1956,7 @@ def test_a_token_still_closes_after_a_manifest_drops_its_opener(kind):
     """A deleted Fork child's PTY or workspace request can outlive its membership."""
     now = [1000.0]
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager, idle_timeout_s=60, clock=lambda: now[0])
+    supervisor = hooked_supervisor(manager, idle_timeout_s=60, clock=lambda: now[0])
     origin, child = _members()
     supervisor.register_manifest(_spec(), [origin, child])
     if kind == "terminal":
@@ -1992,7 +1988,7 @@ def test_a_token_still_closes_after_a_manifest_drops_its_opener(kind):
 def test_closing_a_terminal_does_not_arm_the_idle_deadline_of_a_lost_group():
     """A lost group still reads as running, but nothing will ever stop it again."""
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager, idle_timeout_s=30, clock=lambda: 100.0)
+    supervisor = hooked_supervisor(manager, idle_timeout_s=30, clock=lambda: 100.0)
     supervisor.register_manifest(_spec(), _members())
     token, _ = supervisor.terminal_opened("athr_source")
     manager.items.pop(_spec().container_name)
@@ -2010,7 +2006,7 @@ def test_closing_a_terminal_does_not_arm_the_idle_deadline_of_a_lost_group():
 
 def test_a_changed_idle_timeout_arms_the_next_quiet_moment_with_the_new_value():
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager, idle_timeout_s=30, clock=lambda: 100.0)
+    supervisor = hooked_supervisor(manager, idle_timeout_s=30, clock=lambda: 100.0)
     supervisor.register_manifest(_spec(), _members())
     token, _ = supervisor.terminal_opened("athr_source")
 
@@ -2815,7 +2811,7 @@ def test_a_prompt_waits_out_a_group_transition_and_names_it_at_the_deadline(
 ):
     """A prompt waits up to 30 s, in half-second slices, for the group to settle."""
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     register = supervisor._registration.register_manifest
 
     def register_then_transition(*args, **kwargs):
@@ -2845,7 +2841,7 @@ def test_a_reference_names_its_kind_when_membership_changes_before_admission(
     monkeypatch, opener, kind
 ):
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
 
     def rejoin(group):
@@ -2864,7 +2860,7 @@ def test_a_reference_names_its_kind_when_the_lifecycle_changes_during_admission(
     monkeypatch, opener, kind
 ):
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     ensure_running = supervisor._lifecycle.ensure_running
 
@@ -2883,7 +2879,7 @@ def test_a_reference_names_its_kind_when_the_lifecycle_changes_during_admission(
 @pytest.mark.parametrize("terminal", [True])
 def test_opening_a_reference_keeps_the_group_awake_under_its_own_token(terminal):
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     group = supervisor.state.groups[_spec().sandbox_id]
     group.idle_deadline = 123.0
@@ -2903,7 +2899,7 @@ def test_opening_a_reference_keeps_the_group_awake_under_its_own_token(terminal)
 
 def test_the_initial_archive_waits_out_a_lifecycle_check_begun_under_its_barrier(monkeypatch):
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=_TransportFactory())
+    supervisor = hooked_supervisor(manager, transport_factory=_TransportFactory())
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -2951,7 +2947,7 @@ def test_native_fork_tracks_activity_but_does_not_lock_a_sibling_operation(
         supervisor.operation_closed("athr_peer", token)
         return "native-child"
 
-    supervisor = SharedChatSessionSupervisor(
+    supervisor = hooked_supervisor(
         manager,
         transport_factory=factory,
         native_forker=native_forker,
@@ -3039,9 +3035,7 @@ async def test_sandbox_manager_fork_materializes_reserved_target_and_replays_sta
         fork_calls.append(operation_id)
         return "native-child"
 
-    supervisor = SharedChatSessionSupervisor(
-        manager, transport_factory=factory, native_forker=native_forker
-    )
+    supervisor = hooked_supervisor(manager, transport_factory=factory, native_forker=native_forker)
     spec = replace(_spec(), disk_limit_mib=disk_limit_mib)
     reserved = SharedMemberManifest(thread_id="athr_child", resident_slot_id=2)
     members = [*_members(), reserved]
@@ -3138,7 +3132,7 @@ def test_native_fork_retry_rotates_only_source_and_hidden_child_processes():
         fork_calls.append(operation_id)
         return "native-child"
 
-    supervisor = SharedChatSessionSupervisor(
+    supervisor = hooked_supervisor(
         manager,
         transport_factory=factory,
         native_forker=native_forker,
@@ -3220,7 +3214,7 @@ def test_native_fork_keeps_source_transport_ownership_during_cli_restart(observa
         assert not observer.is_alive(), "status polling blocked on the native fork"
         return "native-child"
 
-    supervisor = SharedChatSessionSupervisor(
+    supervisor = hooked_supervisor(
         manager,
         transport_factory=factory,
         native_forker=native_forker,
@@ -3278,7 +3272,7 @@ def test_native_fork_keeps_source_transport_ownership_during_cli_restart(observa
 def test_idle_sweep_stops_a_group_only_after_its_deadline():
     manager = _Manager()
     now = 100.0
-    supervisor = SharedChatSessionSupervisor(manager, idle_timeout_s=30, clock=lambda: now)
+    supervisor = hooked_supervisor(manager, idle_timeout_s=30, clock=lambda: now)
     supervisor.register_manifest(_spec(), _members())
     token, _ = supervisor.operation_opened("athr_source")
     closed = supervisor.operation_closed("athr_source", token)
@@ -3292,16 +3286,17 @@ def test_idle_sweep_stops_a_group_only_after_its_deadline():
     stopped = supervisor.sweep()
     assert len(stopped) == 1
     assert stopped[0].running is False
-    assert manager.stop_count == 1
+    # Docker's stop, and the network's release after the final archive.
+    assert manager.stop_count == 2
     assert supervisor.sweep() == []
-    assert manager.stop_count == 1
+    assert manager.stop_count == 2
 
 
 @pytest.mark.parametrize("activity", ["operation"])
 def test_idle_sweep_preserves_a_group_used_after_candidate_selection(monkeypatch, activity):
     manager = _Manager()
     now = 100.0
-    supervisor = SharedChatSessionSupervisor(manager, idle_timeout_s=30, clock=lambda: now)
+    supervisor = hooked_supervisor(manager, idle_timeout_s=30, clock=lambda: now)
     supervisor.register_manifest(_spec(), _members())
     token, _ = supervisor.operation_opened("athr_source")
     supervisor.operation_closed("athr_source", token)
@@ -3332,7 +3327,7 @@ def test_idle_sweep_preserves_a_group_used_after_candidate_selection(monkeypatch
 @pytest.mark.parametrize("reason", ["idle", "lost"])
 def test_direct_stop_does_not_wait_for_the_inactivity_deadline(reason):
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager, idle_timeout_s=30, clock=lambda: 100.0)
+    supervisor = hooked_supervisor(manager, idle_timeout_s=30, clock=lambda: 100.0)
     supervisor.register_manifest(_spec(), _members())
     token, _ = supervisor.operation_opened("athr_source")
     closed = supervisor.operation_closed("athr_source", token)
@@ -3341,14 +3336,15 @@ def test_direct_stop_does_not_wait_for_the_inactivity_deadline(reason):
     stopped = supervisor.stop_if_idle("athr_source", generation=1, reason=reason)
 
     assert stopped.running is False
-    assert manager.stop_count == 1
+    # Docker's stop, and the network's release after the final archive.
+    assert manager.stop_count == 2
 
 
 def test_idle_stop_releases_networks_after_docker_already_stopped_the_container():
     manager = _Manager()
     spec = _spec()
     manager.items[spec.container_name] = manager._inspection(spec, running=False)
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(
         spec,
         _members(),
@@ -3390,7 +3386,7 @@ def test_a_failed_stop_docker_cannot_inspect_leaves_the_group_unlost():
             return super().stop(spec, **kwargs)
 
     manager = DaemonDown()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
 
     with pytest.raises(SandboxError, match="timed out"):
@@ -3400,12 +3396,11 @@ def test_a_failed_stop_docker_cannot_inspect_leaves_the_group_unlost():
     group = supervisor.state.members["athr_source"]
     assert group.life.container_lost is False
     assert group.life.stop is None
-    assert group.idle_deadline is not None
+    # Its final archive is owed, so the next listing finishes the stop.
+    assert group.life.final_archive_pending is True
     assert {row.context_status for row in supervisor.list()} == {"live"}
-    stopped = supervisor.stop_if_idle("athr_source", generation=1)
-    assert stopped.running is False
-    assert manager.stop_count == 2
     assert manager.items[_spec().container_name].running is False
+    assert group.life.final_archive_pending is False
 
 
 def test_a_group_lost_in_a_failed_stop_is_never_armed_to_stop_again():
@@ -3421,7 +3416,7 @@ def test_a_group_lost_in_a_failed_stop_is_never_armed_to_stop_again():
             return super().stop(spec, **kwargs)
 
     manager = VanishOnStop()
-    supervisor = SharedChatSessionSupervisor(manager, idle_timeout_s=30, clock=lambda: now)
+    supervisor = hooked_supervisor(manager, idle_timeout_s=30, clock=lambda: now)
     other = replace(_spec(), thread_id="athr_other", sandbox_id="asbx_other")
     supervisor.register_manifest(_spec(), _members())
     supervisor.register_manifest(other, [replace(_members()[0], thread_id=other.thread_id)])
@@ -3449,7 +3444,7 @@ def test_one_group_the_sweep_cannot_stop_does_not_hold_up_the_others(caplog):
             return super().stop(spec, **kwargs)
 
     manager = StopFails()
-    supervisor = SharedChatSessionSupervisor(manager, idle_timeout_s=30, clock=lambda: now)
+    supervisor = hooked_supervisor(manager, idle_timeout_s=30, clock=lambda: now)
     other = replace(_spec(), thread_id="athr_other", sandbox_id="asbx_other")
     supervisor.register_manifest(_spec(), _members())
     supervisor.register_manifest(other, [replace(_members()[0], thread_id=other.thread_id)])
@@ -4165,7 +4160,7 @@ class _BlockingStartManager(_Manager):
 def test_initial_archive_waits_out_a_concurrent_start_and_workspace_request() -> None:
     """The chat page reads the workspace while a new chat prepares (staging 409)."""
     manager = _BlockingStartManager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",

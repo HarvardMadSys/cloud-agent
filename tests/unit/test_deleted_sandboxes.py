@@ -11,10 +11,12 @@ import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import httpx
 import pytest
+from tests.support.archive_policy import hooked_supervisor
 from tests.support.supervisor_stand_ins import StandInManager
 
 from cloud_agent_host.archive.deleted_sandboxes import DeletedSandboxes
@@ -28,7 +30,6 @@ from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -65,7 +66,7 @@ class _Docker(StandInManager):
 
 def _manager(state_dir: Path, docker: _Docker | None = None):
     """One Sandbox Manager process, as after a restart: its Docker and its state directory stay."""
-    supervisor = SharedChatSessionSupervisor(docker or _Docker())
+    supervisor = hooked_supervisor(docker or _Docker())
     return supervisor, SandboxDeletionBackupService(supervisor, state_dir=state_dir)
 
 
@@ -183,10 +184,12 @@ def test_a_restore_after_a_deletion_that_failed_is_not_refused(tmp_path):
     supervisor, service = _manager(tmp_path, docker)
     _discard(service)
     restored = replace(SPEC, generation=SPEC.generation + 1)
-    # The refusal comes first, so this answer shows that the restore was let through. This stand-in
-    # has no checkpoints.
-    with pytest.raises(SandboxRestoreFailed, match="cannot restore checkpoints"):
-        supervisor.register_manifest(restored, MEMBERS, restore=object())  # type: ignore[arg-type]
+    restore = SimpleNamespace(checkpoint_id="ckpt-1")
+    docker.remove_superseded = lambda *_args, **_kwargs: None  # type: ignore[attr-defined]
+    # The refusal comes first, so this answer shows that the restore was let through. Archives are
+    # turned off here.
+    with pytest.raises(SandboxRestoreFailed, match="archives are disabled"):
+        supervisor.register_manifest(restored, MEMBERS, restore=restore)  # type: ignore[arg-type]
 
 
 def test_the_leftover_of_a_moved_sandbox_does_not_keep_it_from_coming_back(tmp_path):

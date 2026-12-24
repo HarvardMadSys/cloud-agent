@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 from tests.support.agent_jobs import create_job
+from tests.support.archive_policy import hooked_supervisor
 from tests.support.follow_ups import append_follow_up
 from tests.support.host_pool import archive_settings
 from tests.support.local_accounts import LOCAL_SECRET, act, finish_termination, make_account
@@ -39,7 +40,6 @@ from cloud_agent_host.archive.sandbox_deletion_backup import SandboxDeletionBack
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec, RetainedChatLost
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_shared.sandbox_restore import (
     CHECKPOINT_INVALID_RELEASE_REASON,
     INVALID_REPORTS_OF_ONE_HOST,
@@ -64,7 +64,7 @@ class _Host:
 
     def __init__(self, state_dir: Path) -> None:
         self.docker = StandInManager()
-        self.supervisor = SharedChatSessionSupervisor(self.docker)
+        self.supervisor = hooked_supervisor(self.docker)
         self.service = SandboxDeletionBackupService(self.supervisor, state_dir=state_dir)
         self.asked = 0
         #: Raised instead of an answer: before the host acts, or after it.

@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 import pytest
+from tests.support.archive_policy import hooked_supervisor
 from tests.support.supervisor_stand_ins import (
     StandInManager,
     StandInTransport,
@@ -28,7 +29,6 @@ from cloud_agent_host.runtimes.live import get_driver
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host.session_lifecycle import SessionBusy, resident_start_deadline
 from cloud_agent_host.supervisor import member_sessions
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 _WAIT_S = 5.0
 
@@ -160,7 +160,7 @@ def test_a_start_waits_for_a_held_turn_lock_only_until_its_deadline(monkeypatch)
             assert release.wait(_WAIT_S)
             return super().open(spec, launch, deadline=deadline)
 
-    supervisor = SharedChatSessionSupervisor(
+    supervisor = hooked_supervisor(
         StandInManager(),  # type: ignore[arg-type]
         transport_factory=_HeldFactory(),  # type: ignore[arg-type]
     )

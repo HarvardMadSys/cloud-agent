@@ -33,7 +33,7 @@ TEST_BASELINE = {
     "tests/unit/test_host_pool_api.py": 2327,
     "tests/unit/test_mcp_connections_api.py": 2050,
     "tests/unit/test_runner_host_service.py": 2191,
-    "tests/unit/test_shared_session_supervisor.py": 4213,
+    "tests/unit/test_shared_session_supervisor.py": 4208,
 }
 
 

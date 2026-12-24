@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx
 import pytest
-from tests.support.archive_policy import archive_hooks
+from tests.support.archive_policy import archive_hooks, hooked_supervisor
 from tests.unit.test_sandbox_deletion_backup import _Manager as _ArchivingDocker
 from tests.unit.test_shared_session_supervisor import _Manager, _members, _spec
 
@@ -171,7 +171,7 @@ def test_a_request_that_prepared_an_archive_shows_its_receipt(tmp_path, caplog, 
         thread_id="athr_origin", sandbox_id="asbx_one", generation=2, runtime_id="claude-code"
     )
     docker = _ArchivingDocker(spec)
-    supervisor = SharedChatSessionSupervisor(docker)
+    supervisor = hooked_supervisor(docker)
     supervisor.register_manifest(
         spec,
         [SharedMemberManifest(thread_id="athr_origin", native_session_id="n", resident_slot_id=0)],

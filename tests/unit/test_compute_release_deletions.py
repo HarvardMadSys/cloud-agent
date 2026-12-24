@@ -12,6 +12,7 @@ import json
 from dataclasses import replace
 
 import pytest
+from tests.support.archive_policy import hooked_supervisor
 from tests.support.host_docker import Docker, sandbox
 from tests.unit.test_compute_host_bootstrap import INTENT, _host_archives, _run_inventory
 from tests.unit.test_sandbox_deletion_backup import _Manager, _upload
@@ -22,7 +23,6 @@ from cloud_agent_host.archive.sandbox_deletion_backup import (
 )
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 KEY = "sandbox-archives/deletion/sandbox-1/delete-1/archive.tar"
 IDENTITY = ArchiveIdentity("thread-origin", "delete-1", 2, "container-1", KEY)
@@ -36,7 +36,7 @@ def _service(archives, *, registered=True):
         thread_id="thread-origin", sandbox_id="sandbox-1", generation=2, runtime_id="claude-code"
     )
     manager = _Manager(spec)
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     if registered:
         members = [
             SharedMemberManifest(

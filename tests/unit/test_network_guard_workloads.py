@@ -14,7 +14,6 @@ from tests.unit.test_shared_session_supervisor import _Manager, _members, _spec
 from cloud_agent_host.container.chat_sandbox_models import CHAT_PROBE_LABEL
 from cloud_agent_host.environment_tests import environment_run_spec
 from cloud_agent_host.network.guarded_workloads import running_guarded_workloads
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_shared.errors import SandboxError
 
 
@@ -104,12 +103,13 @@ def test_malformed_owned_workload_is_stopped_without_hiding_valid_workloads() ->
     manager.inspect = inspect_one  # type: ignore[method-assign]
     manager.host_rule_failures = 2
 
-    assert SharedChatSessionSupervisor(manager).guard_network() == []
+    assert hooked_supervisor(manager).guard_network() == []
 
     assert raw_stops == ["malformed-container"]
     assert manager.host_rule_checks == 2
     assert manager.host_rule_renewals == 0
-    assert manager.exact_stops == [(good.sandbox_id, "container-shared", True)]
+    # A chat's stop keeps its network, which marks the final archive it still owes.
+    assert manager.exact_stops == [(good.sandbox_id, "container-shared", False)]
 
 
 def test_exact_stop_follows_a_renamed_original_not_its_name_replacement(monkeypatch) -> None:
@@ -140,7 +140,7 @@ def test_environment_run_only_host_is_checked_and_exact_stopped() -> None:
         container_id="environment-container",
     )
     manager.items[spec.container_name] = inspection
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     manager.host_rule_failures = 2
 
     assert supervisor.guard_network() == []
@@ -169,7 +169,7 @@ def test_structurally_invalid_host_rule_readback_stops_the_workload() -> None:
 
     manager.verify_host_rules = invalid_readback  # type: ignore[method-assign]
 
-    assert SharedChatSessionSupervisor(manager).guard_network() == []
+    assert hooked_supervisor(manager).guard_network() == []
 
     assert checks == 2
     assert manager.exact_stops == [(spec.sandbox_id, "environment-container", True)]
@@ -209,7 +209,7 @@ def test_failed_structured_stop_falls_back_to_the_raw_exact_id() -> None:
     manager.stop = invalid_structured_stop  # type: ignore[method-assign]
     manager.host_rule_failures = 2
 
-    assert SharedChatSessionSupervisor(manager).guard_network() == []
+    assert hooked_supervisor(manager).guard_network() == []
 
     assert manager.exact_stops == [(spec.sandbox_id, "environment-container", True)]
     assert raw_stops == ["environment-container"]
@@ -220,7 +220,7 @@ def test_unavailable_workload_inventory_requires_fresh_rule_check() -> None:
     manager = _RecordingManager()
 
     manager.exact.run = lambda *_args, **_kwargs: SimpleNamespace(returncode=1, stdout="")  # type: ignore[method-assign]
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
 
     assert supervisor.guard_network() == []
 
@@ -231,7 +231,7 @@ def test_unavailable_workload_inventory_requires_fresh_rule_check() -> None:
 
 def test_unavailable_inventory_and_failed_rule_check_stops_starting_group() -> None:
     manager = _RecordingManager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     group = supervisor.state.groups[_spec().sandbox_id]
     group.inspection = replace(group.inspection, running=False)
@@ -243,13 +243,13 @@ def test_unavailable_inventory_and_failed_rule_check_stops_starting_group() -> N
 
     assert manager.host_rule_checks == 2
     assert manager.host_rule_renewals == 0
-    assert manager.exact_stops == [(_spec().sandbox_id, "container-shared", True)]
+    assert manager.exact_stops == [(_spec().sandbox_id, "container-shared", False)]
     assert manager.items[_spec().container_name].running is False
 
 
 def test_failed_malformed_stop_and_rule_check_exact_stops_known_id() -> None:
     manager = _RecordingManager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     listed = manager.exact.run
     raw_stops: list[str] = []
@@ -284,7 +284,7 @@ def test_failed_malformed_stop_and_rule_check_exact_stops_known_id() -> None:
 
     assert raw_stops == ["container-shared"] * 3
     assert manager.host_rule_checks == 2
-    assert manager.exact_stops == [(_spec().sandbox_id, "container-shared", True)]
+    assert manager.exact_stops == [(_spec().sandbox_id, "container-shared", False)]
     assert manager.items[_spec().container_name].running is False
 
 
@@ -306,7 +306,7 @@ def test_post_failure_rescan_stops_a_same_name_replacement_too(caplog) -> None:
 
     manager.verify_host_rules = replace_after_check  # type: ignore[method-assign]
     manager.host_rule_failures = 2
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
 
     assert supervisor.guard_network() == []
 
@@ -345,7 +345,7 @@ def test_post_failure_rescan_stops_a_new_environment_run() -> None:
 
     manager.verify_host_rules = pause_second_check  # type: ignore[method-assign]
     manager.host_rule_failures = 2
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
 
     def guard() -> None:
         try:

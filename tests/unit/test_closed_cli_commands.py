@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.support.archive_policy import hooked_supervisor
 from tests.support.model_urls import connection_url
 from tests.support.supervisor_stand_ins import StandInManager, StandInTransportFactory
 from tests.unit.test_claude_turn_settlement import _ResidentProcess
@@ -27,10 +28,11 @@ from cloud_agent_host.resident_transport import (
 )
 from cloud_agent_host.runtimes import EMPTY_RUNTIME_MCP_CONFIG, ClaudeCodeRuntime
 from cloud_agent_host.runtimes.live import driver_for
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 _SLOT = 0
 
@@ -104,7 +106,7 @@ def _acquire(owner: SharedChatSessionSupervisor, attempt: int) -> str:
 def host(tmp_path):
     """A chat between turns, whose CLI runs."""
     factory = _Factory(str(tmp_path))
-    owner = SharedChatSessionSupervisor(
+    owner = hooked_supervisor(
         StandInManager(),  # type: ignore[arg-type]
         transport_factory=factory,  # type: ignore[arg-type]
     )

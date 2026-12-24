@@ -13,7 +13,6 @@ from cloud_agent_host.supervisor.group_lifecycle_state import (
     FLAG_NAMES,
     START,
     ExclusiveHolder,
-    FinalArchive,
     GroupLifecycleState,
     Hold,
     LifecycleInvariantError,
@@ -360,21 +359,9 @@ _ROWS: list[tuple[str, dict[str, Any], Callable[[GroupLifecycleState], object], 
         ("start", "final_archive", "final_archive_blocked"),
     ),
     (
-        "owe_final/no_upload_owed",
-        {"archives_finals": False, "starting": True, "stop_archive_pending": True},
-        lambda life: life.owe_final_locked(None),
-        ("start",),
-    ),
-    (
         "owe_final/outside_any_operation",
         {"snapshotting": True},
         lambda life: life.owe_final_locked(MEMBERS),
-        AssertionError,
-    ),
-    (
-        "owe_final/no_members_with_final_archives",
-        {"stopping": True},
-        lambda life: life.owe_final_locked(None, blocked=True),
         AssertionError,
     ),
     (
@@ -619,12 +606,13 @@ def test_in_production_a_violation_is_logged_and_the_transition_goes_on(
             # Not this caller's stop: the old code cleared ``stopping`` anyway.
             life.begin_stop_locked(StopHolder.STOP, check=CHECK)
             life.end_stop_locked(Hold(StopHolder.STOP))
-            # Breaks I1; under strict checks a LifecycleInvariantError.
-            life.owe_final_locked(None, blocked=True)
+            assert life.stop is None
+            # Breaks U1; under strict checks a LifecycleInvariantError.
+            life.begin_stop_locked(StopHolder.STOP, check=CHECK)
+            start = life.begin_start_locked()
     finally:
         set_strict_checks(True)
-    assert life.stop is None
-    assert life.final_archive == FinalArchive(None, blocked=True)
+    assert life.start is start
     violations = [
         getattr(record, "violation", None)
         for record in caplog.records
@@ -632,6 +620,6 @@ def test_in_production_a_violation_is_logged_and_the_transition_goes_on(
     ]
     assert violations == [
         "a stop ended that is not the one in progress",
-        "a final archive was owed without its members while final archives are configured",
+        "a start began while the group was stopping",
     ]
-    assert life.check_invariants() == ["I1"]
+    assert life.check_invariants() == ["U1"]

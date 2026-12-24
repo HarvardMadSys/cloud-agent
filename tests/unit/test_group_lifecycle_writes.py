@@ -120,7 +120,7 @@ def test_the_scan_finds_each_kind_of_write(tmp_path: Path) -> None:
         "setattr(group.life, name, value)\n"
         "_Group(spec=spec, sealed_seq=3)\n"
         "worker.stop = event\n"
-        "GroupLifecycleState(condition, archives_finals=True, generation=2)\n"
+        "GroupLifecycleState(condition, generation=2)\n"
     )
     assert lifecycle_writes(source) == [
         "1: stopping",

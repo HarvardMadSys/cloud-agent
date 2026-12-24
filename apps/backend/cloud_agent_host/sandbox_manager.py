@@ -56,10 +56,7 @@ from cloud_agent_host.manager_api.turns import TurnRoutes
 from cloud_agent_host.manager_api.workspaces import WorkspaceRoutes
 from cloud_agent_host.observe.sandbox_resources import SandboxResourceCollector
 from cloud_agent_host.sandbox_incident_routes import IncidentRoutes, sandbox_incidents_for
-from cloud_agent_host.supervisor.group_archive_policy import (
-    ControllerArchivePolicy,
-    NullArchivePolicy,
-)
+from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_host.terminal_session import _TerminalLimits
 from cloud_agent_shared.host_settings import (
@@ -183,18 +180,17 @@ def _shared_supervisor(
     archive_controller: SandboxArchiveController | None,
 ) -> SharedChatSessionSupervisor:
     """The supervisor this app serves, holding the app's archive policy."""
-    archive_policy = (
-        NullArchivePolicy()
-        if archive_controller is None
-        else ControllerArchivePolicy(archive_controller)
-    )
     if injected is None:
-        if retained_manager is None:
+        if retained_manager is None or archive_controller is None:
             raise ValueError("shared-live chat sandboxes require the container or kata backend")
         return SharedChatSessionSupervisor(
-            retained_manager, idle_timeout_s=idle_timeout_s, archive_policy=archive_policy
+            retained_manager,
+            idle_timeout_s=idle_timeout_s,
+            archive_policy=ControllerArchivePolicy(archive_controller),
         )
-    if archive_controller is not None and injected.archive_policy != archive_policy:
+    if archive_controller is not None and injected.archive_policy != ControllerArchivePolicy(
+        archive_controller
+    ):
         # Clean stops would otherwise never reach the archive this app starts and closes.
         raise ValueError("an injected shared supervisor must hold the sandbox archive policy")
     return injected

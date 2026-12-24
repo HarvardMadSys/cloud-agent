@@ -5,10 +5,10 @@ Tests describe a group's state as the wire and the logs name it --
 these helpers write the equivalent state directly, the way a test arranges
 any other field. A ``stopping`` group is stopped by a shutdown retry, the one
 holder that needs no lifecycle check, and an ``archive_request_id`` holds the
-stop for that request. ``orphan_marker_unreadable`` implies the orphan
-finalization it belongs to (I3 in the A2 spec), and
-``initial_archive_preservation_pending`` the initial archive's exclusive
-workspace (I5) unless ``snapshotting`` is given too.
+stop for that request. ``stop_archive_blocked`` implies the final archive that
+is blocked, ``orphan_marker_unreadable`` the orphan finalization it belongs to
+(I3 in the A2 spec), and ``initial_archive_preservation_pending`` the initial
+archive's exclusive workspace (I5) unless ``snapshotting`` is given too.
 
 :func:`set_strict_checks` makes a violation fail the test that caused it; the
 unit tests' ``conftest.py`` turns it on for the whole session.
@@ -67,11 +67,9 @@ def set_strict_checks(enabled: bool) -> None:
     _Checks.strict = enabled
 
 
-def new_state(*, archives_finals: bool = True, **flags: Any) -> GroupLifecycleState:
+def new_state(**flags: Any) -> GroupLifecycleState:
     """A lifecycle under a fresh lock, set by :func:`apply_flags`."""
-    life = GroupLifecycleState(
-        threading.Condition(threading.RLock()), archives_finals=archives_finals
-    )
+    life = GroupLifecycleState(threading.Condition(threading.RLock()))
     apply_flags(life, **flags)
     return life
 
@@ -119,13 +117,7 @@ def apply_flags(life: GroupLifecycleState, **flags: Any) -> None:
         pending = flags.get("stop_archive_pending", life.final_archive_pending)
         blocked = flags.get("stop_archive_blocked", life.final_archive_blocked)
         members = flags.get("stop_archive_members", owed.members if owed is not None else None)
-        if pending and members is None:
-            members = ()
-        if not pending:
-            members = None
-        life.final_archive = (
-            None if members is None and not blocked else FinalArchive(members, blocked)
-        )
+        life.final_archive = FinalArchive(members or (), blocked) if pending or blocked else None
     if {"orphan_finalization_pending", "orphan_marker_unreadable"} & set(flags):
         unreadable = flags.get("orphan_marker_unreadable", life.orphan_marker_unreadable)
         pending = flags.get("orphan_finalization_pending", life.orphan is not None) or unreadable

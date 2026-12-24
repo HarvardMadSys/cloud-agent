@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from tests.support.archive_policy import hooked_supervisor
 from tests.support.model_urls import connection_url
 from tests.support.pi_process import PiProcess
 from tests.support.supervisor_stand_ins import StandInTransport, StandInTransportFactory
@@ -41,7 +42,6 @@ from cloud_agent_host.runtimes.codex import session as codex_session
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.supervisor.member_sessions import HELD_INPUT_TTL_S, MemberSessions
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
     INPUT_REFUSED,
@@ -870,7 +870,7 @@ def test_messages_held_for_a_codex_turn_start_it_without_waiting_for_their_answe
     monkeypatch.setattr(
         drivers._ProtocolReply, "wait", lambda _reply, timeout: waits.append(timeout)
     )
-    supervisor = SharedChatSessionSupervisor(_Manager(), transport_factory=Factory())
+    supervisor = hooked_supervisor(_Manager(), transport_factory=Factory())
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",

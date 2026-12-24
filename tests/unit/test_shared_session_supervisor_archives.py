@@ -10,7 +10,6 @@ from tests.unit.test_shared_session_supervisor import (
     SandboxError,
     SessionBusy,
     SessionLeaseLost,
-    SharedChatSessionSupervisor,
     SharedMemberManifest,
     SimpleNamespace,
     _archive_shutdown_group,
@@ -54,7 +53,7 @@ class _HeldStartManager(_Manager):
 def test_initial_archive_waits_out_a_start_that_begins_under_its_barrier(monkeypatch) -> None:
     """A request admitted before the barrier may begin its bridge check under it."""
     manager = _HeldStartManager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -105,7 +104,7 @@ def test_initial_archive_waits_out_a_start_that_begins_under_its_barrier(monkeyp
 
 def test_initial_archive_reports_busy_once_a_request_outlasts_its_wait() -> None:
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor._initial_archive.initial_archive_wait_s = 0.05
     lease = supervisor.acquire(
         _spec(),
@@ -692,7 +691,7 @@ def test_delayed_admin_stop_cannot_stop_changed_members(generations):
     manager = _Manager()
     spec = _spec()
     manager.create(spec)
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(spec, _members(), expected_container_id="container-shared")
     with pytest.raises(SessionLeaseLost, match="activation changed"):
         supervisor.stop_if_idle(
@@ -733,7 +732,7 @@ def test_new_activation_waits_for_an_inflight_idle_stop_then_restarts_exact_cont
 
     manager = BlockingStopManager()
     factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
+    supervisor = hooked_supervisor(manager, transport_factory=factory)
     manifest = _members()
     manager.create(_spec())
     lease = supervisor.acquire(
@@ -809,7 +808,7 @@ def test_new_activation_waits_for_an_inflight_idle_stop_then_restarts_exact_cont
 def test_settlement_ack_replays_only_for_the_same_completed_activation():
     manager = _Manager()
     factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
+    supervisor = hooked_supervisor(manager, transport_factory=factory)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -876,7 +875,7 @@ def test_settlement_ack_replays_only_for_the_same_completed_activation():
 def test_status_downgrades_a_dead_resident_process_without_losing_native_context():
     manager = _Manager()
     factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
+    supervisor = hooked_supervisor(manager, transport_factory=factory)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -908,7 +907,7 @@ def test_status_downgrades_a_dead_resident_process_without_losing_native_context
 def test_retry_retirement_settles_native_locator_then_restores_same_session():
     manager = _Manager()
     factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
+    supervisor = hooked_supervisor(manager, transport_factory=factory)
     first = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -1039,7 +1038,7 @@ def test_github_placeholder_is_kept_by_a_probe_and_replaced_only_by_another_resi
 
 def test_missing_launch_locator_restores_the_known_member_instead_of_starting_fresh():
     factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(_Manager(), transport_factory=factory)
+    supervisor = hooked_supervisor(_Manager(), transport_factory=factory)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -1065,7 +1064,7 @@ def test_wrong_native_resume_is_rejected_without_replacing_the_saved_locator(run
             return transport
 
     factory = WrongResumeFactory()
-    supervisor = SharedChatSessionSupervisor(_Manager(), transport_factory=factory)
+    supervisor = hooked_supervisor(_Manager(), transport_factory=factory)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -1090,7 +1089,7 @@ def test_wrong_native_resume_is_rejected_without_replacing_the_saved_locator(run
 
 def test_settlement_cannot_overwrite_the_previously_retained_native_session():
     factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(_Manager(), transport_factory=factory)
+    supervisor = hooked_supervisor(_Manager(), transport_factory=factory)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -1121,7 +1120,7 @@ def test_turn_boundary_preserves_reviewed_resident_tree_and_reaps_new_processes(
     """The member remains resident and settled context survives local cleanup."""
     manager = _Manager()
     factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
+    supervisor = hooked_supervisor(manager, transport_factory=factory)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -1161,7 +1160,7 @@ def test_the_commands_a_turn_leaves_in_the_background_outlive_the_turns_after_it
     """What the CLI ran on before its first prompt tells its commands from its own processes."""
     manager = _Manager()
     factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
+    supervisor = hooked_supervisor(manager, transport_factory=factory)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -1207,7 +1206,7 @@ def test_kata_observer_failure_keeps_the_source_and_reports_a_gap():
 
     manager = Manager()
     manager.backend.runtime = KATA_RUNTIME
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=_TransportFactory())
+    supervisor = hooked_supervisor(manager, transport_factory=_TransportFactory())
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -1239,7 +1238,7 @@ def test_lost_shared_residency_preserves_observation_until_turn_closes():
     manager = _Manager()
     manager.backend.runtime = KATA_RUNTIME
     factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
+    supervisor = hooked_supervisor(manager, transport_factory=factory)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -1286,7 +1285,7 @@ def test_a_reaped_activation_ends_with_its_residency_so_its_group_can_idle(turn)
     """A runner that dies mid-activation never settles or abandons its member."""
     now = [1000.0]
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(
+    supervisor = hooked_supervisor(
         manager, transport_factory=_TransportFactory(), idle_timeout_s=60, clock=lambda: now[0]
     )
     dead = supervisor.acquire(
@@ -1338,7 +1337,7 @@ def test_a_loss_its_activation_rotated_past_meanwhile_leaves_the_new_process_run
     """A loss names the generation its beat sampled, which can be rotated past meanwhile."""
     manager = _Manager()
     factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
+    supervisor = hooked_supervisor(manager, transport_factory=factory)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -1384,7 +1383,7 @@ def test_a_residency_its_activation_is_replacing_leaves_that_activation_running(
     """A host beat can name the generation a live activation is rotating away from."""
     manager = _Manager()
     factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
+    supervisor = hooked_supervisor(manager, transport_factory=factory)
     first = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -1428,7 +1427,7 @@ def test_a_residency_its_activation_is_replacing_leaves_that_activation_running(
 def _hung_turn_with_a_live_sibling(now: list[float]):
     """A member's turn is running for a runner that hangs; its Fork sibling has settled."""
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(
+    supervisor = hooked_supervisor(
         manager, transport_factory=_TransportFactory(), idle_timeout_s=60, clock=lambda: now[0]
     )
     hung = supervisor.acquire(
@@ -1513,7 +1512,7 @@ def test_a_lost_turn_whose_stream_never_closes_it_is_closed_by_the_guard_pass():
 def test_supervisor_close_releases_an_active_turn_observation_and_member_lock():
     manager = _Manager()
     manager.backend.runtime = KATA_RUNTIME
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=_TransportFactory())
+    supervisor = hooked_supervisor(manager, transport_factory=_TransportFactory())
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -1545,7 +1544,7 @@ def test_supervisor_close_releases_an_active_turn_observation_and_member_lock():
 
 def test_supervisor_close_does_not_steal_an_initialization_lock():
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=_TransportFactory())
+    supervisor = hooked_supervisor(manager, transport_factory=_TransportFactory())
     supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -1565,7 +1564,7 @@ def test_supervisor_close_does_not_steal_an_initialization_lock():
 
 def test_abandon_releases_the_member_lock_of_the_turn_it_detaches(monkeypatch):
     """With normal cleanup failed, abandon owns the attached turn's release."""
-    supervisor = SharedChatSessionSupervisor(_Manager(), transport_factory=_TransportFactory())
+    supervisor = hooked_supervisor(_Manager(), transport_factory=_TransportFactory())
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -1627,7 +1626,7 @@ def test_a_turn_detached_by_complete_turn_releases_its_lock_even_if_it_then_fail
             return transport
 
     factory = Factory()
-    supervisor = SharedChatSessionSupervisor(_Manager(), transport_factory=factory)
+    supervisor = hooked_supervisor(_Manager(), transport_factory=factory)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -1666,7 +1665,7 @@ def test_abandon_leaves_a_resident_start_its_own_member_lock():
             return super().open(spec, launch, deadline=deadline)
 
     factory = SlowFactory()
-    supervisor = SharedChatSessionSupervisor(_Manager(), transport_factory=factory)
+    supervisor = hooked_supervisor(_Manager(), transport_factory=factory)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -1718,7 +1717,7 @@ def test_abandon_leaves_a_turn_in_admission_its_own_member_lock():
             return super().capture_member_processes(spec, **kwargs)
 
     factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(SlowCensus(), transport_factory=factory)
+    supervisor = hooked_supervisor(SlowCensus(), transport_factory=factory)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",

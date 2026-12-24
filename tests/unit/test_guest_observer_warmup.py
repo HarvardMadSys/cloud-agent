@@ -10,9 +10,9 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
+from tests.support.archive_policy import hooked_supervisor
 from tests.unit.test_guest_observer import _LocalObserver
 from tests.unit.test_shared_session_supervisor import (
-    SharedChatSessionSupervisor,
     _Manager,
     _members,
     _spec as _shared_spec,
@@ -257,7 +257,7 @@ def test_acquire_warms_only_a_guest_it_booted(pre_existing, running, warmed):
     spec = _shared_spec()
     if pre_existing:
         manager.items[spec.container_name] = manager._inspection(spec, running=running)
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
 
     lease = supervisor.acquire(
         spec,
@@ -274,7 +274,7 @@ def test_acquire_warms_only_a_guest_it_booted(pre_existing, running, warmed):
 
 def test_a_manager_without_the_hook_still_activates():
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
 
     lease = supervisor.acquire(
         _shared_spec(),

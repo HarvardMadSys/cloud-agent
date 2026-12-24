@@ -8,8 +8,6 @@ import threading
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Final
 
-import pytest
-
 from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxInspection,
     ChatSandboxSpec,
@@ -132,8 +130,7 @@ def _old_flags(group: _Group) -> SimpleNamespace:
         stopping=life.stop is not None,
         container_lost=life.container_lost,
         initial_archive_preservation_pending=life.initial_preservation,
-        stop_archive_pending=life.final_archive is not None
-        and life.final_archive.members is not None,
+        stop_archive_pending=life.final_archive is not None,
         stop_archive_blocked=life.final_archive is not None and life.final_archive.blocked,
         orphan_finalization_pending=life.orphan is not None,
         start_archive_completion_pending=life.start_completion_pending,
@@ -153,7 +150,6 @@ _FINALS: Final = (
     None,
     FinalArchive(()),
     FinalArchive((), blocked=True),
-    FinalArchive(None, blocked=True),
 )
 _ORPHANS: Final = (None, OrphanFinalization(), OrphanFinalization(marker_unreadable=True))
 
@@ -190,14 +186,12 @@ def _stop_hold(kind: StopHolder | None) -> Hold | None:
 
 
 def every_state() -> Iterator[_Group]:
-    """Each of the 92,160 states, written into one reused group in turn."""
+    """Each of the 34,560 states, written into one reused group in turn."""
     spec = _spec()
     inspections = {running: _inspection(spec, running=running) for running in (True, False)}
     condition = threading.Condition(threading.RLock())
-    lives = {
-        finals: GroupLifecycleState(condition, archives_finals=finals) for finals in (True, False)
-    }
-    group = _Group(spec=spec, inspection=inspections[True], life=lives[True])
+    life = GroupLifecycleState(condition)
+    group = _Group(spec=spec, inspection=inspections[True], life=life)
     member = _Member(thread_id="athr_source")
     group.members[member.thread_id] = member
     for (
@@ -213,7 +207,6 @@ def every_state() -> Iterator[_Group]:
         orphan,
         occupied,
         running,
-        finals,
     ) in itertools.product(
         (False, True),
         _STOPS,
@@ -227,9 +220,7 @@ def every_state() -> Iterator[_Group]:
         _ORPHANS,
         (False, True),
         (False, True),
-        (False, True),
     ):
-        life = lives[finals]
         life.start = Hold(START) if start else None
         life.stop = _stop_hold(stop)
         life.exclusive = None if exclusive is None else Hold(exclusive)
@@ -240,7 +231,6 @@ def every_state() -> Iterator[_Group]:
         life.start_completion_pending = completion
         life.final_archive = final
         life.orphan = orphan
-        group.life = life
         group.inspection = inspections[running]
         member.lease_token = "lease" if occupied else None
         yield group
@@ -263,7 +253,7 @@ def test_every_state_admits_every_operation_as_the_flags_it_replaced_did() -> No
                 if new != was:
                     mismatches.append((operation, allow, group.life.combination()))
     assert mismatches == []
-    assert states == 92_160
+    assert states == 34_560
 
 
 def test_the_initial_archive_waits_name_what_the_hand_written_waits_named() -> None:
@@ -336,14 +326,13 @@ def _closure_calls() -> list[tuple[str, Callable[[GroupLifecycleState], object]]
                 lambda life, h=holder: life.begin_exclusive_locked(h),
             )
         )
-    for members in (_MEMBERS, None):
-        for blocked in (False, True):
-            calls.append(
-                (
-                    f"owe_final/{members is not None}/{blocked}",
-                    lambda life, m=members, b=blocked: life.owe_final_locked(m, blocked=b),
-                )
+    for blocked in (False, True):
+        calls.append(
+            (
+                f"owe_final/{blocked}",
+                lambda life, b=blocked: life.owe_final_locked(_MEMBERS, blocked=b),
             )
+        )
     for unreadable in (None, False, True):
         calls.append(
             (
@@ -355,7 +344,7 @@ def _closure_calls() -> list[tuple[str, Callable[[GroupLifecycleState], object]]
 
 
 def _lifecycle_states() -> Iterator[tuple[Any, ...]]:
-    """The 23,040 lifecycle parts of the enumeration: no occupant or inspection."""
+    """The 8,640 lifecycle parts of the enumeration: no occupant or inspection."""
     return itertools.product(
         (False, True),
         _STOPS,
@@ -367,17 +356,13 @@ def _lifecycle_states() -> Iterator[tuple[Any, ...]]:
         (False, True),
         _FINALS,
         _ORPHANS,
-        (False, True),
     )
 
 
 def _build(condition: threading.Condition, parts: tuple[Any, ...]) -> GroupLifecycleState:
-    start, stop, exclusive, check, failed, lost, preservation, completion, final, orphan, finals = (
-        parts
-    )
+    start, stop, exclusive, check, failed, lost, preservation, completion, final, orphan = parts
     return GroupLifecycleState(
         condition,
-        archives_finals=finals,
         start=Hold(START) if start else None,
         stop=_stop_hold(stop),
         exclusive=None if exclusive is None else Hold(exclusive),
@@ -410,10 +395,10 @@ def test_no_transition_from_a_valid_state_breaks_a_proven_invariant() -> None:
                 except (AssertionError, StaleStartFence):
                     pass
     assert broken == []
-    # 23,040 less those breaking I1, with a stop of a stop or reconciliation but
-    # no check, with a start and a stop in progress (U1), or with a preserved
-    # initial archive whose barrier is not the initial archive's (I5).
-    assert valid == 6_720
+    # 8,640 less those with a stop of a stop or reconciliation but no check, with
+    # a start and a stop in progress (U1), or with a preserved initial archive
+    # whose barrier is not the initial archive's (I5).
+    assert valid == 2_880
 
 
 # Reachable combinations (A2 spec section 7.2, check 3). Starting from an idle
@@ -453,7 +438,6 @@ def _group_for(key: _Key, template: _Group) -> _Group:
         inspection=template.inspection,
         life=GroupLifecycleState(
             life.condition,
-            archives_finals=life.archives_finals,
             start=Hold(START) if start else None,
             stop=_stop_hold(stop),
             exclusive=None if exclusive is None else Hold(exclusive),
@@ -484,7 +468,6 @@ def _steps(group: _Group) -> Iterator[Callable[[], object]]:
     owner = None if life.check is None else _CHECK_NAMES[id(life.check)]
     stop = None if life.stop is None else life.stop.kind
     exclusive = None if life.exclusive is None else life.exclusive.kind
-    members = _MEMBERS if life.archives_finals else None
     # Anyone, at any time: a container loss, an accepted STOPPED inspection,
     # a workspace operation opening (admitted as a mutation) and closing.
     yield life.mark_lost_locked
@@ -504,7 +487,7 @@ def _steps(group: _Group) -> Iterator[Callable[[], object]]:
     if life.start is not None:
         yield life.owe_start_completion_locked
         yield life.settle_start_completion_locked
-        yield lambda: life.owe_final_locked(members)
+        yield lambda: life.owe_final_locked(_MEMBERS)
         yield life.settle_archive_locked
         for outcome in (StartOutcome.COMPLETED, StartOutcome.FAILED):
             yield lambda o=outcome: life.end_start_locked(life.start, o)  # type: ignore[arg-type]
@@ -533,13 +516,13 @@ def _steps(group: _Group) -> Iterator[Callable[[], object]]:
             yield lambda: life.owe_orphan_locked(marker_unreadable=True)
             yield life.marker_read_locked
             yield life.settle_orphan_locked
-            yield lambda: life.owe_final_locked(members, blocked=True)
-            yield lambda: life.owe_final_locked(members)
+            yield lambda: life.owe_final_locked(_MEMBERS, blocked=True)
+            yield lambda: life.owe_final_locked(_MEMBERS)
             if _admits(group, Operation.TAKE_STOP):
                 yield lambda k=kind: life.begin_stop_locked(k, check=life.check)
             yield lambda: life.end_check_locked(life.check)  # type: ignore[arg-type]
         if stop is kind:
-            yield lambda: life.owe_final_locked(members, blocked=True)
+            yield lambda: life.owe_final_locked(_MEMBERS, blocked=True)
             yield lambda: life.owe_orphan_locked()
             yield life.settle_orphan_locked
             yield life.settle_archive_locked
@@ -548,7 +531,7 @@ def _steps(group: _Group) -> Iterator[Callable[[], object]]:
     if life.final_archive_pending and _admits(group, _SHUTDOWN_TAKE_STOP):
         yield lambda: life.begin_stop_locked(StopHolder.SHUTDOWN_RETRY)
     if stop is StopHolder.SHUTDOWN_RETRY:
-        yield lambda: life.owe_final_locked(members, blocked=True)
+        yield lambda: life.owe_final_locked(_MEMBERS, blocked=True)
         yield life.settle_archive_locked
         yield lambda: life.end_stop_locked(life.stop)
     # An archive request: begin, then abort or commit.
@@ -591,14 +574,14 @@ def _in_progress(key: _Key) -> str:
     return "+".join(names) or "idle"
 
 
-def reachable_combinations(*, archives_finals: bool) -> dict[str, bool]:
+def reachable_combinations() -> dict[str, bool]:
     """Each combination of operations in progress reached, and whether only with a lost container."""
     spec = _spec()
     condition = threading.Condition(threading.RLock())
     template = _Group(
         spec=spec,
         inspection=_inspection(spec, running=True),
-        life=GroupLifecycleState(condition, archives_finals=archives_finals),
+        life=GroupLifecycleState(condition),
     )
     template.members["athr_source"] = _Member(thread_id="athr_source")
     seen = {_key(template)}
@@ -629,22 +612,18 @@ def reachable_combinations(*, archives_finals: bool) -> dict[str, bool]:
     return only_lost
 
 
-#: The operations in progress that can hold at once whatever the configuration
-#: (section 4.2), each reached with the container identity still known.
+#: The operations in progress that can hold at once (section 4.2), each reached
+#: with the container identity still known.
 _ALWAYS: Final = dict.fromkeys(("idle", "S", "T", "N", "C", "S+N", "N+C", "T+C", "T+N+C"), False)
 #: Reached only once the container identity is lost: an archive commit then
 #: checks the group without an admission that refuses a start.
 _LOST: Final = dict.fromkeys(("S+C", "S+N+C"), True)
 #: Reached only through the shutdown's final archive retry, the one stop held
-#: without a lifecycle check: with no final archives configured nothing is
-#: owed for it to retry. Its admission refuses a start and a check (step 4),
+#: without a lifecycle check. Its admission refuses a start and a check (step 4),
 #: so no start and stop are ever in progress at once.
 _SHUTDOWN_RETRY: Final = {"T+N": False}
 
-REACHABLE: Final = {
-    True: {**_ALWAYS, **_LOST, **_SHUTDOWN_RETRY},
-    False: {**_ALWAYS, **_LOST},
-}
+REACHABLE: Final = {**_ALWAYS, **_LOST, **_SHUTDOWN_RETRY}
 
 #: Section 4.2's table of pairs: whether each can hold at once, and whether only
 #: once the container is lost. Absent: unreachable.
@@ -667,9 +646,8 @@ def _pairs(reached: dict[str, bool]) -> dict[str, bool]:
     return pairs
 
 
-@pytest.mark.parametrize("archives_finals", [True, False])
-def test_the_reachable_combinations_are_the_specs(archives_finals: bool) -> None:
-    reached = reachable_combinations(archives_finals=archives_finals)
-    assert reached == REACHABLE[archives_finals]
-    # The pairs that hold at once are section 4.2's, in either configuration.
+def test_the_reachable_combinations_are_the_specs() -> None:
+    reached = reachable_combinations()
+    assert reached == REACHABLE
+    # The pairs that hold at once are section 4.2's.
     assert _pairs(reached) == PAIRS

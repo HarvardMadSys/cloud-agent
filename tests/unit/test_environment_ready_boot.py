@@ -8,9 +8,9 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
+from tests.support.archive_policy import hooked_supervisor
 from tests.support.group_lifecycle import set_flags
 from tests.unit.test_shared_session_supervisor import (
-    SharedChatSessionSupervisor,
     _Manager,
     _members,
     _spec,
@@ -46,7 +46,7 @@ def _ready(**overrides) -> dict:
 def _leased():
     """A leased member of a running group on its second boot."""
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",

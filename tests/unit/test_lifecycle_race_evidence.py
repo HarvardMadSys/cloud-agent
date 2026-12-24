@@ -6,19 +6,22 @@ import contextlib
 import logging
 import threading
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
 import pytest
 from tests.support.archive_policy import hooked_supervisor
 from tests.unit.test_shared_session_supervisor import (
     SessionBusy,
     SessionLeaseLost,
-    SharedChatSessionSupervisor,
     _Manager,
     _members,
     _spec,
 )
 
 from cloud_agent_shared.environment import BoundEnvironment
+
+if TYPE_CHECKING:
+    from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 _WAIT_S = 5.0
 
@@ -69,7 +72,7 @@ class _ThawingManager(_Manager):
 
 def _supervisor(manager: _Manager, archives: str) -> SharedChatSessionSupervisor:
     if archives == "disabled":
-        return SharedChatSessionSupervisor(manager)
+        return hooked_supervisor(manager)
     # Final archives on, every hook succeeding: the competing stop finishes
     # its final archive and clears ``stop_archive_pending``.
     return hooked_supervisor(

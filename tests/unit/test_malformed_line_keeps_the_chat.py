@@ -7,6 +7,7 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
+from tests.support.archive_policy import hooked_supervisor
 from tests.support.bridge_clock import pass_bridge_close_at_once
 from tests.support.owners import launch_connection
 from tests.support.runtime_lines import (
@@ -23,7 +24,6 @@ from tests.unit.test_shared_session_supervisor import _members, _spec
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
 from cloud_agent_host.manager_api import turns
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_host.turn import shared_live_attempt, turn_stream
 from cloud_agent_host.turn.run_failure import SANDBOX_FAILED
 
@@ -47,7 +47,7 @@ class _Host:
     """The sandbox manager's supervisor and turn route, as the runner's client calls them."""
 
     def __init__(self, runtime_id: str, state_dir: str, lines: list[dict[str, Any]]) -> None:
-        self.owner = SharedChatSessionSupervisor(
+        self.owner = hooked_supervisor(
             StandInManager(),  # type: ignore[arg-type]
             transport_factory=_Factory(state_dir, lines),  # type: ignore[arg-type]
         )

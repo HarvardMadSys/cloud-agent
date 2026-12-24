@@ -31,7 +31,6 @@ from cloud_agent_host.supervisor.final_archive_worker import (
     FinalArchiveWorker,
     FinalArchiveWorkerUnavailable,
 )
-from cloud_agent_host.supervisor.group_archive_policy import GroupArchivePolicy, NullArchivePolicy
 from cloud_agent_host.supervisor.group_environment import GroupEnvironmentPreparation
 from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
 from cloud_agent_host.supervisor.group_reconciliation import GroupReconciler
@@ -50,6 +49,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.supervisor.group_archive_policy import GroupArchivePolicy
     from cloud_agent_host.supervisor.group_lifecycle_controller import StoppedFinal
 
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
@@ -62,6 +62,7 @@ class SharedChatSessionSupervisor:
         self,
         manager: ChatSandboxManager,
         *,
+        archive_policy: GroupArchivePolicy,
         idle_timeout_s: float = DEFAULT_CHAT_IDLE_TIMEOUT_S,
         sweep_interval_s: float = DEFAULT_SWEEP_INTERVAL_S,
         clock: Callable[[], float] = time.monotonic,
@@ -69,7 +70,6 @@ class SharedChatSessionSupervisor:
         native_forker: NativeForker | None = None,
         checkpoint_interval_s: float = RUNNING_CHECKPOINT_INTERVAL_S,
         window_sample_interval_s: float = MEMBER_WINDOW_SAMPLE_INTERVAL_MS / 1000,
-        archive_policy: GroupArchivePolicy | None = None,
     ) -> None:
         if idle_timeout_s <= 0 or sweep_interval_s <= 0:
             raise ValueError("shared sandbox timeout values must be positive")
@@ -80,7 +80,7 @@ class SharedChatSessionSupervisor:
         self._sweep_interval_s = sweep_interval_s
         transport_factory = transport_factory or ResidentTransportFactory(manager)
         # Fixed for the supervisor's lifetime.
-        self._archive = archive_policy if archive_policy is not None else NullArchivePolicy()
+        self._archive = archive_policy
         self._state = SharedSessionState(
             manager, archive=self._archive, clock=clock, idle_timeout_s=idle_timeout_s
         )
@@ -197,7 +197,7 @@ class SharedChatSessionSupervisor:
         # Reconciliation may upload a final archive, so it runs without the metadata lock.
         self._recovery.start()
         self._finals.start()
-        self.reconcile(background_finals=self._archive.archives_finals)
+        self.reconcile(background_finals=True)
         with self._state.lock:
             if self._thread is not None and self._thread.is_alive():
                 return

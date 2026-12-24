@@ -58,7 +58,8 @@ def test_native_answer_delivery_releases_owner_fence_during_transport_io(monkeyp
         assert stop_started.wait(timeout=1)
         stopping.join(timeout=1)
         assert not stopping.is_alive()
-        assert manager.stop_count == 1
+        # Docker's stop, and the network's release after the final archive.
+        assert manager.stop_count == 2
     finally:
         release.set()
         answering.join(timeout=2)
@@ -67,7 +68,7 @@ def test_native_answer_delivery_releases_owner_fence_during_transport_io(monkeyp
     assert not answering.is_alive() and not stopping.is_alive()
     assert errors == []
     assert outcomes == [InputOutcome(True)]
-    assert manager.stop_count == 1
+    assert manager.stop_count == 2
     assert supervisor.pending_questions("athr_source", owner="attempt:1") == []
     assert supervisor.answer_question(
         "athr_source", owner="attempt:1", request_id="native-request", answers={}

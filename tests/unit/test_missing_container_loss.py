@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import pytest
+from tests.support.archive_policy import hooked_supervisor
 from tests.unit.test_shared_session_supervisor import _Manager, _members, _spec
 
 from cloud_agent_host.container.chat_sandbox import RetainedChatLost
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 
 @pytest.mark.parametrize("read", ["status", "list_for_thread"])
 def test_a_missing_container_is_lost_to_the_whole_group(read: str) -> None:
     manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     manager.items.pop(_spec().container_name)
 

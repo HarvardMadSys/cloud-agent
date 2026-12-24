@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+from tests.support.archive_policy import hooked_supervisor
 from tests.unit.test_chat_group_network import (
     _NAMESPACE,
     _group_bridge,
@@ -16,7 +17,6 @@ from cloud_agent_host.container.chat_sandbox import CHAT_NAMESPACE_LABEL
 from cloud_agent_host.container.chat_sandbox_listing import SandboxListing
 from cloud_agent_host.container.chat_sandbox_models import CHAT_NETWORK_LABEL
 from cloud_agent_host.environment_tests import environment_run_spec
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 
 def test_prune_keeps_a_young_bridge_and_the_live_bridge_of_a_retained_chat(monkeypatch):
@@ -124,7 +124,7 @@ def test_a_running_environment_runs_bridge_is_not_an_orphan(monkeypatch, caplog)
     docker.connect(network["Id"], "sandbox-container", [])
     # What ChatSandboxManager.list() finds: it never adopts an environment run.
     monkeypatch.setattr(manager, "list", SandboxListing)
-    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor = hooked_supervisor(manager)
 
     with caplog.at_level(logging.WARNING):
         assert supervisor.list() == []

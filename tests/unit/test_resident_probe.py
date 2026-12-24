@@ -6,6 +6,7 @@ import json
 from dataclasses import replace
 
 import pytest
+from tests.support.archive_policy import hooked_supervisor
 from tests.support.process_state import flush_profiling_sink
 from tests.support.sandbox_manager_stand_ins import (
     SharedSupervisor,
@@ -33,7 +34,6 @@ from tests.unit.test_shared_session_supervisor import (
 from cloud_agent_host import resident_probe
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
-from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_host.turn import shared_live_attempt
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.model_connections import ModelConnectionAccess
@@ -50,7 +50,7 @@ from cloud_agent_shared.profiling.schema import ENV_PROFILING_SINK
 )
 def test_a_refused_probe_names_what_differs_without_its_value(change, reason, borrow_only):
     """A credential-less probe that cannot borrow the live process says why."""
-    supervisor = SharedChatSessionSupervisor(_Manager(), transport_factory=_TransportFactory())
+    supervisor = hooked_supervisor(_Manager(), transport_factory=_TransportFactory())
     first = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -99,7 +99,7 @@ def _signed_in(launch):
 
 def _settled_member(factory, launch):
     """A supervisor whose member settled a turn on ``launch``, and the next turn's lease."""
-    supervisor = SharedChatSessionSupervisor(_Manager(), transport_factory=factory)
+    supervisor = hooked_supervisor(_Manager(), transport_factory=factory)
     lease = None
     for generation in (1, 2):
         lease = supervisor.acquire(
