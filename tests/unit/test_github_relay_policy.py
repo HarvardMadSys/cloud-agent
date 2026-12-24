@@ -13,12 +13,13 @@ from cloud_agent.source_control.github_relay_policy import (
     Outcome,
     PushRefused,
     RefUpdate,
-    check_lfs_answer,
     check_lfs_request,
     check_pull_request_head,
     check_push_commands,
     check_ref_creation,
     decide,
+    is_lfs_request,
+    lfs_download_answer,
     split_push_commands,
 )
 from cloud_agent.tokens import (
@@ -546,7 +547,10 @@ def test_a_git_lfs_request_of_the_conversation_s_repository_speaks_as_the_owner(
         ("POST", "/other/repo.git" + _LFS, _REPO),
         ("POST", "/owner/repo.git" + _LFS, None),
         ("POST", "/owner/other.git/info/lfs/locks/verify", _REPO),
+        # The credential goes to the one spelling that ``git lfs`` uses.
         ("POST", "/owner/repo" + _LFS, _REPO),
+        ("POST", "/owner/repo.GIT" + _LFS, _REPO),
+        ("POST", "/owner/repo.git/INFO/lfs/objects/batch", _REPO),
         ("POST", "/owner/repo.git/x" + _LFS, _REPO),
     ],
 )
@@ -598,37 +602,105 @@ def test_only_a_git_lfs_download_is_asked_for(document):
     check_lfs_request({"operation": "download", "objects": []})
 
 
+_ADDRESS = "https://objects.example/1?X-Amz-Signature=abc"
+
+
+def _lfs_entry(**fields) -> dict:
+    return {"objects": [{"oid": "1" * 64, "size": 3, **fields}]}
+
+
 def _lfs_answer(**action) -> dict:
-    step = {"href": "https://objects.example/1?X-Amz-Signature=abc", "expires_in": 3600, **action}
-    return {"objects": [{"oid": "1" * 64, "size": 3, "actions": {"download": step}}]}
+    return _lfs_entry(actions={"download": {"href": _ADDRESS, "expires_in": 3600, **action}})
+
+
+def _relayed(answer: object) -> object:
+    return json.loads(lfs_download_answer(json.dumps(answer).encode(), token="ghu_owner"))
 
 
 @pytest.mark.parametrize(
     "answer",
     [
         _lfs_answer(),
-        _lfs_answer(header={}),
-        {"objects": [{"oid": "1" * 64, "size": 3, "error": {"code": 404, "message": "gone"}}]},
-        {"transfer": "basic", "objects": []},
+        _lfs_answer(expires_at="2026-12-24T00:00:00Z"),
+        _lfs_entry(error={"code": 404, "message": "gone"}),
+        _lfs_entry(authenticated=True),
+        {"transfer": "basic", "hash_algo": "sha256", "objects": []},
     ],
 )
 def test_the_signed_addresses_of_git_lfs_objects_are_passed_on(answer):
-    check_lfs_answer(json.dumps(answer).encode(), token="ghu_owner")
+    assert _relayed(answer) == answer
 
 
 @pytest.mark.parametrize(
     "answer",
     [
-        _lfs_answer(header={"Authorization": "Basic eDp5"}),
+        _lfs_answer(note="x", header={}),
+        _lfs_answer() | {"note": "x"},
+        {"objects": [_lfs_answer()["objects"][0] | {"_links": {"download": {"href": "x"}}}]},
+        {"objects": [_lfs_answer()["objects"][0] | {"Actions": {"download": {"href": "x"}}}]},
+        _lfs_entry(actions={**_lfs_answer()["objects"][0]["actions"], "verify": {"href": "x"}}),
+    ],
+)
+def test_only_known_fields_of_a_git_lfs_answer_are_passed_on(answer):
+    """``git lfs`` also reads other names, and names in any letter case."""
+    assert _relayed(answer) == _lfs_answer()
+
+
+_HEADER = {"Authorization": "Basic eDp5"}
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _lfs_answer(header=_HEADER),
         _lfs_answer(header={"X-Anything": "x"}),
-        _lfs_answer(href="https://x:ghu_owner@objects.example/1"),
-        {"objects": [{"actions": {"upload": {"href": "https://objects.example/1"}}}]},
-        {"objects": [{"actions": {"download": None}}]},
+        _lfs_answer(Header=_HEADER),
+        _lfs_answer(HEADER=_HEADER),
+        _lfs_answer() | {"header": _HEADER},
+        _lfs_entry(_links={"download": {"href": _ADDRESS, "header": _HEADER}}),
+        _lfs_entry(Actions={"Download": {"href": _ADDRESS, "header": _HEADER}}),
+        _lfs_entry(actions={"verify": {"href": _ADDRESS, "header": _HEADER}}),
+        _lfs_answer(href="https://x:y@objects.example/1"),
+        _lfs_answer(href="http://objects.example/1"),
+        _lfs_answer(href="https://objects.example/1?token=ghu_owner"),
+    ],
+)
+def test_a_git_lfs_answer_that_could_hold_a_credential_is_withheld(answer):
+    with pytest.raises(AnswerWithheld, match="could hold a credential"):
+        _relayed(answer)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _lfs_answer(expires_in="soon"),
+        _lfs_answer(href="https://[broken"),
+        _lfs_entry(actions={"download": "x"}),
+        _lfs_entry(size=True),
+        _lfs_entry(error="gone"),
         {"objects": None},
+        {"objects": ["x"]},
         {},
         [],
     ],
 )
-def test_a_git_lfs_answer_that_could_hold_a_credential_is_withheld(answer):
-    with pytest.raises(AnswerWithheld):
-        check_lfs_answer(json.dumps(answer).encode(), token="ghu_owner")
+def test_an_unreadable_git_lfs_answer_is_withheld(answer):
+    with pytest.raises(AnswerWithheld, match="unreadable"):
+        _relayed(answer)
+    with pytest.raises(AnswerWithheld, match="unreadable"):
+        lfs_download_answer(b"", token="ghu_owner")
+
+
+@pytest.mark.parametrize(
+    ("path", "accept", "expected"),
+    [
+        ("/owner/repo.git/info/lfs/objects/batch", "", True),
+        ("/owner/repo/info/lfs/objects/batch", "", True),
+        ("/owner/repo.GIT/INFO/LFS", "", True),
+        ("/owner/repo.git/objects/batch", "application/vnd.git-lfs+json; charset=utf-8", True),
+        ("/owner/repo.git/info/refs", "*/*", False),
+        ("/owner/repo.git/info/lfsx", "", False),
+    ],
+)
+def test_a_git_lfs_request_is_known_in_any_spelling(path, accept, expected):
+    assert is_lfs_request(path=path, accept=accept) is expected

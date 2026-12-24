@@ -23,6 +23,7 @@ import json
 import re
 import time
 import zlib
+from functools import partial
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -48,6 +49,7 @@ from cloud_agent.settings import application_name
 from cloud_agent.source_control.github_app import GitHubAppError
 from cloud_agent.source_control.github_relay_policy import (
     API_HOST,
+    LFS_MEDIA_TYPE,
     MAX_PUSH_COMMAND_BYTES,
     RELAY_HOSTS,
     WEB_HOST,
@@ -55,12 +57,13 @@ from cloud_agent.source_control.github_relay_policy import (
     Decision,
     Outcome,
     PushRefused,
-    check_lfs_answer,
     check_lfs_request,
     check_pull_request_head,
     check_push_commands,
     check_ref_creation,
     decide,
+    is_lfs_request,
+    lfs_download_answer,
     split_push_commands,
 )
 from cloud_agent.source_control.github_user_token import (
@@ -73,7 +76,7 @@ from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_resid
 from cloud_agent_shared.shared_protocol import is_residency_github_credential
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Hashable
+    from collections.abc import AsyncIterator, Awaitable, Callable, Hashable
 
     from starlette.types import Scope
 
@@ -122,7 +125,9 @@ _UPSTREAM_LIMITS = httpx.Limits(
 _MAX_JSON_BODY = 1 << 20
 #: How long such a body may take to arrive: carries the largest at 17 KB/s.
 _JSON_BODY_DEADLINE_S = 60.0
-_LFS_MEDIA_TYPE = "application/vnd.git-lfs+json"
+#: The most of an answer about Git LFS objects held: ``git lfs`` asks for 100 at a time, at about
+#: 1 KB each.
+_MAX_LFS_ANSWER = 2 << 20
 _PULL_REQUEST_URL = re.compile(
     r"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/([0-9]+)"
 )
@@ -229,7 +234,7 @@ def _push_refusal(message: str) -> Response:
 
 def _lfs_refusal(status: int, message: str) -> Response:
     """Refuse a Git LFS request the way ``git lfs`` shows: it prints only a JSON ``message``."""
-    return JSONResponse({"message": message}, status_code=status, media_type=_LFS_MEDIA_TYPE)
+    return JSONResponse({"message": message}, status_code=status, media_type=LFS_MEDIA_TYPE)
 
 
 def _refused(host: str, decision: Decision) -> Response:
@@ -241,20 +246,21 @@ def _refused(host: str, decision: Decision) -> Response:
     return _refusal(host, 403, decision.reason)
 
 
-async def _lfs_as_nobody(response: Response) -> Response:
-    """GitHub's answer about another repository's Git LFS objects, but never its 401.
+async def _lfs_without_401(response: Response) -> Response:
+    """The 401 that a credential met, as a 403.
 
-    ``git lfs`` answers a 401 with the placeholder it holds, again and without end.
+    ``git lfs`` answers a 401 with the credential it holds, again and without end.
     """
-    if response.status_code != 401:
-        return response
+    said = (
+        "GitHub asks for a credential it accepts for this Git LFS request. A session has one only "
+        "for its own repository, at the address that ends in .git/info/lfs. If this is that "
+        f"address, the chat's owner must reconnect GitHub in {application_name()}."
+    )
     if isinstance(response, RelayedAnswer):
         await response.close()
-    return _lfs_refusal(
-        403,
-        "GitHub asks for a credential for these Git LFS objects, and this session has one only "
-        "for its own repository",
-    )
+    elif response.media_type == "text/plain":
+        said = bytes(response.body).decode().strip()  # the relay's own refusal
+    return _lfs_refusal(403, said)
 
 
 def _presented_credential(header: str | None) -> str | None:
@@ -344,6 +350,15 @@ def _downstream_headers(response: httpx.Response) -> dict[str, str]:
         name: value
         for name, value in response.headers.items()
         if name.lower() not in _HOP_HEADERS or name.lower() == "content-length"
+    }
+
+
+def _decoded_headers(response: httpx.Response) -> dict[str, str]:
+    """Without the encoding and length GitHub sent, which a body that was read no longer has."""
+    return {
+        name: value
+        for name, value in _downstream_headers(response).items()
+        if name.lower() not in {"content-encoding", "content-length"}
     }
 
 
@@ -525,6 +540,28 @@ async def relay(
 ) -> Response:
     """Forward one request to GitHub as the conversation's owner, as nobody, or not at all."""
     del path  # The decision reads the decoded path from the request itself.
+    response = await _relayed(request, store, app_credentials, http, limits, records)
+    if (
+        response.status_code == 401
+        # Without a credential, a 401 makes ``git lfs`` ask its helper for one.
+        and "authorization" in request.headers
+        and is_lfs_request(
+            path=request.scope.get("path") or "", accept=request.headers.get("accept", "")
+        )
+    ):
+        return await _lfs_without_401(response)
+    return response
+
+
+async def _relayed(
+    request: Request,
+    store: _RelayStorage | None,
+    app_credentials: Any,
+    http: httpx.AsyncClient | None,
+    limits: RelayLimits,
+    records: PullRequestRecords,
+) -> Response:
+    """GitHub's answer to the request, or the relay's refusal of it."""
     host = (request.headers.get("host") or "").split(":", 1)[0].lower()
     if host not in RELAY_HOSTS:
         return _refusal(host, 421, "This relay serves github.com and api.github.com only.")
@@ -577,8 +614,7 @@ async def relay(
         _log_refusal(caller, request.method, host)
         return _refused(host, decision)
     if decision.outcome is Outcome.ANONYMOUS:
-        response = await _forward_as_sent(request, http, limits, key, host=host, authorization=None)
-        return await _lfs_as_nobody(response) if decision.lfs else response
+        return await _forward_as_sent(request, http, limits, key, host=host, authorization=None)
 
     token = await _owner_token(host, caller, store, app_credentials)
     if isinstance(token, Response):
@@ -698,7 +734,8 @@ async def _forward_as_owner(
         authorization=_authorization_for(host, token.value),
         content=content,
         content_type=_checked_body_type(decision),
-        buffer=decision.records_pull_request or decision.inspect_lfs,
+        buffer=decision.records_pull_request,
+        read=partial(_lfs_answer, caller, token.value) if decision.inspect_lfs else None,
     )
     try:
         if response.status_code == 401 and await _token_refused(http, token.value):
@@ -712,24 +749,37 @@ async def _forward_as_owner(
         created = _created_pull_request(caller, response)
         if created is not None:
             await records.record(store, created)
-    if decision.inspect_lfs:
-        return _checked_lfs_answer(caller, response, token.value)
     return response
 
 
 def _checked_body_type(decision: Decision) -> str | None:
     """What a body the relay wrote out again is sent as; ``None`` for the request's own."""
     if decision.inspect_lfs:
-        return _LFS_MEDIA_TYPE
+        return LFS_MEDIA_TYPE
     return "application/json" if decision.inspect_json else None
 
 
-def _checked_lfs_answer(caller: dict[str, Any], response: Response, token: str) -> Response:
-    """GitHub's answer to a Git LFS request, unless it holds more than addresses."""
-    if response.status_code != 200:
-        return response
+async def _lfs_answer(caller: dict[str, Any], token: str, answer: httpx.Response) -> Response:
+    """GitHub's answer to a Git LFS download, written out again from what may be relayed."""
     try:
-        check_lfs_answer(bytes(response.body), token=token)
+        body = bytearray()
+        async for chunk in answer.aiter_bytes():
+            body += chunk
+            if len(body) > _MAX_LFS_ANSWER:
+                raise AnswerWithheld(
+                    "GitHub's answer about these Git LFS objects is too large to be passed on. Ask "
+                    "for fewer at a time (git config lfs.transfer.batchSize)."
+                )
+        if answer.is_success:
+            return Response(
+                lfs_download_answer(bytes(body), token=token),
+                status_code=answer.status_code,
+                media_type=LFS_MEDIA_TYPE,
+            )
+    except httpx.HTTPError:
+        return _lfs_refusal(
+            502, "GitHub's answer about these Git LFS objects broke off. Try again."
+        )
     except AnswerWithheld as exc:
         logger.warning(
             "agent_github_relay_lfs_answer_withheld",
@@ -740,7 +790,12 @@ def _checked_lfs_answer(caller: dict[str, Any], response: Response, token: str) 
             },
         )
         return _lfs_refusal(502, str(exc))
-    return response
+    # ``git lfs`` reads a body below 400 as an answer.
+    return Response(
+        bytes(body) if answer.is_error else b"",
+        status_code=answer.status_code,
+        headers=_decoded_headers(answer),
+    )
 
 
 async def _checked_body(
@@ -841,11 +896,13 @@ async def _forward(
     content: AsyncIterator[bytes] | bytes | None = None,
     content_type: str | None = None,
     buffer: bool = False,
+    read: Callable[[httpx.Response], Awaitable[Response]] | None = None,
 ) -> Response:
     """Send the request to GitHub and stream GitHub's answer back unchanged.
 
     ``slot`` is given back once the answer has been relayed, or the request refused or failed.
     ``content`` replaces the body, and ``content_type`` all the request said of it.
+    ``read`` makes the response from GitHub's answer, in place of the answer itself.
     """
     try:
         url = _upstream_url(request, host)
@@ -883,18 +940,17 @@ async def _forward(
         finally:
             slot.release()
 
+    if read is not None:
+        try:
+            return await read(answer)
+        finally:
+            await close()
     if buffer:
         try:
             body = await answer.aread()
         finally:
             await close()
-        # Decoded by the read, so it no longer has the encoding or length GitHub sent.
-        headers = {
-            name: value
-            for name, value in _downstream_headers(answer).items()
-            if name.lower() not in {"content-encoding", "content-length"}
-        }
-        return Response(body, status_code=answer.status_code, headers=headers)
+        return Response(body, status_code=answer.status_code, headers=_decoded_headers(answer))
     return RelayedAnswer(
         answer.aiter_raw(),
         status_code=answer.status_code,

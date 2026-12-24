@@ -686,21 +686,90 @@ async def test_a_refused_git_lfs_request_says_why_in_json():
     assert github.requests == []
 
 
-@pytest.mark.parametrize(("status", "answered"), [(200, 200), (401, 403), (404, 404)])
-async def test_git_lfs_of_another_repository_is_never_asked_for_a_credential(status, answered):
-    """``git lfs`` met GitHub's 401 with the same placeholder, thousands of times."""
+@pytest.mark.parametrize(
+    "address",
+    [
+        "owner/repo.git/info/lfs/objects/batch",
+        "owner/repo.git/info/lfs/locks/verify",
+        "owner/repo/info/lfs/objects/batch",
+        "owner/repo.GIT/info/lfs/locks/verify",
+        "other/repo.git/info/lfs/objects/batch",
+    ],
+)
+@pytest.mark.parametrize(("status", "answered"), [(401, 403), (404, 404)])
+async def test_git_lfs_never_gets_a_401_for_a_credential_it_sent(address, status, answered):
+    """It met each 401 with the same placeholder, thousands of times."""
     github, limits = _GitHub(status, {"message": "GitHub"}), RelayLimits()
     response = await _send(
         _Store(),
         github,
         "POST",
-        "https://github.com/other/repo.git/info/lfs/objects/batch",
+        f"https://github.com/{address}",
         auth=_basic(_placeholder()),
         json={"operation": "download", "objects": []},
         limits=limits,
     )
     assert response.status_code == answered
-    assert "authorization" not in github.requests[0].headers
+    if status == 401:
+        assert "reconnect GitHub" in response.json()["message"]
+    assert limits.in_flight == 0
+
+
+async def test_git_lfs_that_outlives_its_turn_gets_a_403_with_the_reason():
+    github = _GitHub()
+    store = _Store(running=False)
+    response = await _send(store, github, "POST", _LFS_BATCH, auth=_basic(_placeholder()), json={})
+    assert response.status_code == 403
+    assert "no running turn" in response.json()["message"]
+    assert github.requests == []
+
+
+@pytest.mark.parametrize("status", [200, 201, 203])
+async def test_a_git_lfs_answer_of_any_success_is_written_out_again(status):
+    github = _GitHub(status, {**_lfs_objects(), "note": "x"}, {"x-note": "x"})
+    response = await _lfs(github, {"operation": "download", "objects": []})
+    assert response.status_code == status
+    assert response.json() == _lfs_objects()
+    assert "x-note" not in response.headers
+
+
+async def test_a_redirect_of_a_git_lfs_request_holds_no_objects():
+    """``git lfs`` reads the body of any answer below 400."""
+    github = _GitHub(307, _lfs_objects(), {"location": "https://github.com/a/b.git/info/lfs"})
+    response = await _lfs(github, {"operation": "download", "objects": []})
+    assert (response.status_code, response.content) == (307, b"")
+    assert response.headers["location"] == "https://github.com/a/b.git/info/lfs"
+
+
+async def test_a_git_lfs_answer_without_end_is_not_held(monkeypatch):
+    monkeypatch.setattr(github_relay, "_MAX_LFS_ANSWER", 100)
+    response = await _lfs(_GitHub(body=_lfs_objects()), {"operation": "download", "objects": []})
+    assert response.status_code == 502
+    assert "too large" in response.json()["message"]
+
+
+async def test_a_git_lfs_answer_that_breaks_off_is_a_502():
+    class _BreaksOff(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'{"objects": ['
+            raise httpx.ReadError("gone")
+
+    class _Breaking(_GitHub):
+        async def handle(self, request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, stream=_BreaksOff())
+
+    limits = RelayLimits()
+    response = await _send(
+        _Store(),
+        _Breaking(),
+        "POST",
+        _LFS_BATCH,
+        auth=_basic(_placeholder()),
+        json={"operation": "download"},
+        limits=limits,
+    )
+    assert response.status_code == 502
+    assert "broke off" in response.json()["message"]
     assert limits.in_flight == 0
 
 

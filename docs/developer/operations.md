@@ -1694,13 +1694,20 @@ refuses:
 sends the download request, and the list of locks that `git lfs` reads before a
 push, with the owner's token. GitHub's answer to a download holds an address for
 each object, signed for an hour, and the sandbox reads the object there directly.
-An answer that names a header to send as well could hold a credential, so the
-relay withholds it (`502`, logged as `agent_github_relay_lfs_answer_withheld`).
-Uploads are refused, because the answer to one can hold a credential for GitHub:
-a commit that adds a file to Git LFS cannot be pushed from a chat. Taking and
-breaking locks is refused too. A download is asked for by the object's hash, and
-counts toward the repository owner's Git LFS bandwidth. Git LFS of another
-repository works where GitHub needs no credential for it.
+The relay writes that answer out again from the fields it knows. An answer that
+names a header to send could hold a credential, so it is withheld (`502`, logged
+as `agent_github_relay_lfs_answer_withheld`). A download is asked for by the
+object's hash, and counts toward the repository owner's Git LFS bandwidth. Git LFS
+of another repository works where GitHub needs no credential for it. A `401` on
+any Git LFS request reaches the sandbox as a `403`, because `git lfs` repeats a
+request that got a `401` without end.
+
+**Git LFS uploads are refused**, because the answer to one can hold a credential
+for GitHub. A push from a chat fails when its commits add a file to Git LFS or
+change one. It also fails when they restore an earlier version of one, or when
+the clone has no remote branches to compare with, although GitHub has the
+objects: `git lfs` asks to upload them all the same. Taking and breaking locks is
+refused too.
 
 Reviewing a pull request is on the allowlist, approving and dismissing reviews
 included. Accepted: an agent can therefore approve, or dismiss a review of, any
