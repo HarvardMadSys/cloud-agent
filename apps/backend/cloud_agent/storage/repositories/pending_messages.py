@@ -52,6 +52,7 @@ from cloud_agent.storage._sql.pending_messages import (
     list_pending_messages,
     pending_message_row,
     read_pending_message,
+    remove_pending_message,
 )
 from cloud_agent.storage._sql.queued_turns import queued_turn_limit_reached
 from cloud_agent.storage._sql.rows import load_json
@@ -700,7 +701,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                 message_id=message_id,
                 revision=revision,
             )
-            await conn.execute("DELETE FROM agent_pending_messages WHERE id = $1", message_id)
+            await remove_pending_message(conn, thread_id=thread_id, message_id=message_id)
         return {"deleted": message_id}
 
     @override

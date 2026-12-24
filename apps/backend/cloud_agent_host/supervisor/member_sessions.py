@@ -888,7 +888,10 @@ class MemberSessions:
                     for entry in self._state.held_inputs.get(thread_id, [])
                     if now - entry.held_at < HELD_INPUT_TTL_S
                 ]
-                if all(entry.pending.message_id != message_id for entry in held):
+                # An earlier attempt's copy is not this one's: that attempt may have ended.
+                if all(
+                    (entry.owner, entry.pending.message_id) != (owner, message_id) for entry in held
+                ):
                     held.append(_HeldInput(owner, PendingInput(message_id, text), now))
                 self._state.held_inputs[thread_id] = held
                 return InputOutcome(True)

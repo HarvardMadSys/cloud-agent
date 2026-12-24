@@ -520,6 +520,88 @@ async def test_recovery_requeues_a_target_that_never_acquired_a_host_with_status
     assert "did not acquire a host within ten minutes" in message["last_error"]
 
 
+async def _sent_into_a_starting_turn(api: Api, prompt: str):
+    """A claimed turn whose agent has not started, and a message waiting behind it."""
+    first = await api.create()
+    thread_id = first["thread_id"]
+    await api.run(first)
+    turn = (await api.send(thread_id, "next step")).json()["job"]
+    claim = await api.claim(turn["id"])
+    return thread_id, turn, claim, (await api.send(thread_id, prompt)).json()["pending"]
+
+
+async def _hand_back(api: Api, claim: dict[str, Any], how: str) -> None:
+    """The attempt gives its turn back before its agent started, and another may take it."""
+    if how == "released":
+        response = await api.client.post(
+            f"/v1/agent/worker/jobs/{claim['job_id']}/release",
+            json={"reason": "sandbox_busy"},
+            headers={"Authorization": f"Bearer {claim['worker_token']}"},
+        )
+        assert response.status_code == 200, response.text
+        await api.pool.execute("UPDATE agent_jobs SET claim_retry_at = NULL")
+        return
+    await api.pool.execute(
+        "UPDATE agent_attempts SET lease_expires_at = NOW() - INTERVAL '1 second' WHERE id = $1",
+        claim["attempt_id"],
+    )
+    (action,) = await api.store.attempt_commands.reap_expired()
+    assert action["action"] == "queued"
+
+
+@pytest.mark.parametrize("how", ["released", "lease_expired"])
+async def test_a_turn_handed_back_takes_its_message_to_the_next_attempt(api, monkeypatch, how):
+    await _steerable(api)
+    host = _SandboxManager()
+    _route_input_to(monkeypatch, host)
+    thread_id, turn, claim, waiting = await _sent_into_a_starting_turn(api, "mind the tests")
+    assert (await _send_now(api, thread_id, waiting)).json()["pending"]["state"] == "sending"
+    await _hand_back(api, claim, how)
+    # No attempt runs the turn, so nothing can take the message yet.
+    assert (await send_now_delivery.recover_handoffs(api.store))["claimed"] == 0
+
+    running = await api.start(turn)
+    recovered = await send_now_delivery.recover_handoffs(api.store)
+
+    assert recovered == {"claimed": 1, "accepted": 1, "requeued": 0}
+    assert [call[1] for call in host.calls] == [
+        f"attempt:{claim['attempt_id']}",
+        f"attempt:{running['attempt_id']}",
+    ]
+    assert (await send_now_delivery.recover_handoffs(api.store))["claimed"] == 0
+    taken = {"text": waiting["prompt"], "pending_message_id": waiting["id"]}
+    assert (await _report(api, running, "user_message", taken, 1)).status_code == 201
+    await api.finish(running)
+    assert [row["task_prompt"] for row in await api.turns(thread_id)] == ["fix it", "next step"]
+    assert (await api.queue(thread_id))["messages"] == []
+
+
+@pytest.mark.parametrize(
+    "late",
+    [
+        {"accepted": True, "reason": None},
+        {"accepted": False, "reason": "turn_ended"},
+        SandboxManagerError(503, "answer lost"),
+    ],
+    ids=["accepted", "refused", "lost"],
+)
+async def test_a_late_answer_for_the_attempt_before_does_not_count(api, monkeypatch, late):
+    await _steerable(api)
+    thread_id, turn, claim, waiting = await _sent_into_a_starting_turn(api, "mind the tests")
+    host = _SandboxManager(late, during=lambda: _hand_back(api, claim, "released"))
+    _route_input_to(monkeypatch, host)
+
+    sent = await _send_now(api, thread_id, waiting)
+
+    assert (sent.status_code, sent.json()["pending"]["state"]) == (200, "sending")
+    running = await api.start(turn)
+    host = _SandboxManager()
+    _route_input_to(monkeypatch, host)
+    recovered = await send_now_delivery.recover_handoffs(api.store)
+    assert recovered == {"claimed": 1, "accepted": 1, "requeued": 0}
+    assert [call[1] for call in host.calls] == [f"attempt:{running['attempt_id']}"]
+
+
 @pytest.mark.parametrize("operation", ["claim", "accept", "return"])
 async def test_send_now_authority_rechecks_expiry_after_a_plain_attempt_row_lock(
     api, operation: str
