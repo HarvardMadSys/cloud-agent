@@ -354,7 +354,9 @@ async def test_environment_repository_reads_without_app_installation_and_never_w
     def respond(request):
         requests.append(request)
         if "/commits/" in request.url.path:
-            return httpx.Response(200, json={"sha": "a" * 40})
+            # GitHub's answer to this media type is the hash alone.
+            assert request.headers["accept"] == "application/vnd.github.sha"
+            return httpx.Response(200, text="a" * 40)
         if "/git/trees/" in request.url.path:
             return httpx.Response(
                 200,
@@ -406,6 +408,39 @@ async def test_environment_metadata_size_limit_is_enforced_before_json(monkeypat
         await environment_source.resolve_test_commit("owner/public", None, None)
     assert caught.value.status_code == 422
     assert "metadata exceeds size limit" in caught.value.detail
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "answered", "said"),
+    [
+        (404, 422, "no commit for 'tpyo' in owner/public"),
+        (409, 422, "repository is not empty"),
+        (422, 422, "no commit for 'tpyo' in owner/public"),
+        (500, 503, "unavailable"),
+        (403, 503, "unavailable"),
+    ],
+)
+async def test_a_branch_that_does_not_exist_is_not_reported_as_an_outage(
+    monkeypatch, status, answered, said
+):
+    """Retrying cannot help a mistyped branch, so the answer names it instead of asking for that."""
+    import httpx
+    from fastapi import HTTPException
+
+    from cloud_agent.environments import environment_source
+
+    factory = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda _request: httpx.Response(status, json={"message": "x"}))
+    monkeypatch.setattr(
+        environment_source.httpx,
+        "AsyncClient",
+        lambda **kwargs: factory(transport=transport, **kwargs),
+    )
+    with pytest.raises(HTTPException) as caught:
+        await environment_source.resolve_test_commit("owner/public", "tpyo", None)
+    assert caught.value.status_code == answered
+    assert said in caught.value.detail
 
 
 def test_wait_reads_foreground_failure_even_while_a_guest_wait_is_in_flight():

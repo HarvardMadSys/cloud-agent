@@ -22,12 +22,17 @@ from typing import TYPE_CHECKING
 from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import setting_env
-from cloud_agent.source_control.github_app import AppNotInstalled, UserAuthorizationRevoked
+from cloud_agent.source_control.github_app import (
+    AppNotInstalled,
+    RepositoryMoved,
+    UserAuthorizationRevoked,
+)
 from cloud_agent.source_control.github_user_token import forget_revoked_token, user_access_token
 
 if TYPE_CHECKING:
     from cloud_agent.ports import SourceControlRepository
     from cloud_agent.source_control.github_app import GitHubAppCredentials
+    from cloud_agent.source_control.github_user_token import LiveUserToken
 
 logger = get_logger(__name__)
 
@@ -49,6 +54,23 @@ class RepoAccessUnavailable(Exception):
 
 class GitHubReconnectRequired(RepoNotAllowed):
     """The user connected GitHub, but GitHub can no longer be asked as them."""
+
+
+class RepoRenamed(RepoNotAllowed):
+    """The repository was renamed or transferred, and the user may push to it where it is now.
+
+    Raised only once the repository behind GitHub's redirect passed the checks the old name
+    would have: one of the user's installations covers it, and GitHub reports their push
+    permission. The workspace of a chat that started under the old name therefore stays open to
+    its owner. Nothing else accepts the old name: credentials and the GitHub relay go by name.
+    """
+
+    def __init__(self, repo: str, name: str) -> None:
+        super().__init__(
+            f"{repo!r} is now {name!r} on GitHub. Start a new chat with {name!r}. A chat that "
+            "started under the old name cannot continue, but its files, changes and terminals "
+            "stay open."
+        )
 
 
 def allowed_repos(env: dict[str, str] | None = None) -> list[str]:
@@ -153,6 +175,16 @@ async def _connected_repo(
         # Not the cached id: reinstalling the App creates a new installation while the user's
         # authorization can remain valid.
         installation_id = await app_credentials.installation_id_for(repo, fresh=True)
+    except RepositoryMoved as moved:
+        return await _moved_repo(
+            repo,
+            moved.repository_id,
+            user_id,
+            token=token,
+            installation_ids=installation_ids,
+            store=store,
+            app_credentials=app_credentials,
+        )
     except AppNotInstalled:
         return False, False, True
     except Exception:
@@ -182,6 +214,37 @@ async def _connected_repo(
         return False, False, False
     app_credentials.remember_user_repository_permission(user_id, installation_id, repo, allowed)
     return allowed, False, True
+
+
+async def _moved_repo(
+    repo: str,
+    repository_id: int | None,
+    user_id: str,
+    *,
+    token: LiveUserToken,
+    installation_ids: tuple[int, ...],
+    store: SourceControlRepository,
+    app_credentials: GitHubAppCredentials,
+) -> tuple[bool, bool, bool]:
+    """Answer as :func:`_connected_repo` for a name GitHub redirects: never authorized.
+
+    Raises :class:`RepoRenamed` when the user may push to the repository where it is now.
+    """
+    if repository_id is None:
+        return False, False, True
+    try:
+        name = await app_credentials.moved_repository_name(
+            token.value, repository_id, installation_ids
+        )
+    except UserAuthorizationRevoked:
+        await forget_revoked_token(user_id, token, store=store)
+        app_credentials.forget_user(user_id)
+        return False, True, True
+    except Exception:
+        return False, False, False
+    if name is None:
+        return False, False, True
+    raise RepoRenamed(repo, name)
 
 
 async def repos_for_user(
@@ -217,7 +280,11 @@ async def require_entitled_repo(
     app_credentials: GitHubAppCredentials | None = None,
     env: dict[str, str] | None = None,
 ) -> None:
-    """Verify access, distinguishing a definitive refusal from temporary unavailability."""
+    """Verify access, distinguishing a definitive refusal from temporary unavailability.
+
+    Raises :class:`RepoRenamed`, a refusal too, for the old name of a repository that the user
+    may push to under its present one.
+    """
     if not _REPO_RE.fullmatch(repo or ""):
         raise RepoNotAllowed(f"repo must be 'owner/name', got {repo!r}")
     if repo_is_allowed(repo, env):
@@ -230,6 +297,8 @@ async def require_entitled_repo(
             authorized, reconnect, complete = await _connected_repo(
                 repo, user_id, store=store, app_credentials=app_credentials
             )
+        except RepoRenamed:
+            raise
         except Exception:
             raise RepoAccessUnavailable("Repository access is temporarily unavailable.") from None
     if authorized:
@@ -244,5 +313,5 @@ async def require_entitled_repo(
     raise RepoNotAllowed(
         f"You have not connected {repo!r} with access to push to it. Give the GitHub "
         "App access to that repository, or ask an operator to add it to this "
-        "deployment's allowlist."
+        "deployment's allowlist. If it was renamed or moved on GitHub, use its present name."
     )

@@ -85,7 +85,11 @@ from cloud_agent.schemas.workspace import (
     AgentWorkspaceResponse,
     AgentWorkspaceWriteRequest,
 )
-from cloud_agent.source_control.entitlement import RepoNotAllowed, require_entitled_repo
+from cloud_agent.source_control.entitlement import (
+    RepoNotAllowed,
+    RepoRenamed,
+    require_entitled_repo,
+)
 from cloud_agent_shared.subscriptions import subscription_runtime
 from cloud_agent_shared.workspace_browser import WorkspacePathError, normalize_workspace_path
 
@@ -152,7 +156,11 @@ async def _require_workspace_entitlement(
     store: Any,
     app_credentials: Any | None,
 ) -> None:
-    """Recheck that the owner may still access the workspace repository, if it has one."""
+    """Recheck that the owner may still access the workspace repository, if it has one.
+
+    A repository renamed or moved since the chat started keeps its workspace open to an owner
+    who may still push to it: a workspace operation asks GitHub for nothing by name.
+    """
     if job["repo"] is None:
         return
     try:
@@ -162,6 +170,8 @@ async def _require_workspace_entitlement(
             store=store.source_control,
             app_credentials=app_credentials,
         )
+    except RepoRenamed:
+        return
     except RepoNotAllowed as exc:
         raise typed_error(403, "repo_not_allowed", str(exc)) from exc
 

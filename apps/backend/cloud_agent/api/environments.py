@@ -33,7 +33,11 @@ from cloud_agent.environments.environments import (
     EnvironmentNotFound,
 )
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
-from cloud_agent.source_control.entitlement import RepoNotAllowed, require_entitled_repo
+from cloud_agent.source_control.entitlement import (
+    RepoNotAllowed,
+    RepoRenamed,
+    require_entitled_repo,
+)
 from cloud_agent.workers.work_signal import WorkSignal  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent_shared.environment import (
     MAX_IMPORT_BYTES,
@@ -186,6 +190,8 @@ async def _entitled(store: Any, user_id: str, repo: str, credentials: Any) -> No
         await require_entitled_repo(
             repo, user_id, store=store.source_control, app_credentials=credentials
         )
+    except RepoRenamed as exc:
+        raise HTTPException(403, str(exc)) from None
     except RepoNotAllowed:
         raise HTTPException(403, "Repository is not available to this owner") from None
 
