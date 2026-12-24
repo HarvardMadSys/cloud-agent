@@ -107,6 +107,22 @@ class AllCapabilities:
             team_access_revoked=job.get("environment_binding_id") in self._revoked_team_bindings(),
         )
 
+    async def get_mcp_capability_summaries(
+        self, *, connection_ids: list[int]
+    ) -> dict[int, dict[str, Any]]:
+        """What the database counts in the stored lists, from the fake's full read of each."""
+        summaries: dict[int, dict[str, Any]] = {}
+        for connection_id in connection_ids:
+            row = await self.get_mcp_capabilities(connection_id=connection_id)  # type: ignore[attr-defined]
+            if row is not None:
+                summaries[connection_id] = {
+                    **{key: value for key, value in row.items() if not isinstance(value, list)},
+                    "tool_count": len(row["tools"]),
+                    "resource_count": len(row["resources"]),
+                    "prompt_count": len(row["prompts"]),
+                }
+        return summaries
+
     def _revoked_team_bindings(self) -> set[str]:
         """Team bindings whose owner a test made leave the team; none unless it did."""
         return set(getattr(self, "revoked_team_bindings", ()))
