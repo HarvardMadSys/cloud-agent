@@ -245,6 +245,10 @@ async def test_only_the_runs_own_receipt_makes_a_snapshot_ready(job_store, job_p
         is None
     )
     assert await record()
+    # The host sends the same receipt again when the answer to the first was lost.
+    assert await record()
+    assert not await record(version_id="another-version")
+    assert not await record(host="another-host")
     found = await snapshots.snapshot_for_claim(
         user_id="alice", binding_id=binding, base_image=IMAGE
     )

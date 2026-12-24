@@ -44,9 +44,16 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.service.host_control import WorkWait
 
+logger = logging.getLogger(__name__)
+
 #: One Sandbox Manager delete request takes as many snapshots.
 _RETIRED_IMAGES_BATCH = 100
 _HEARTBEAT_INTERVAL_S = 10.0
+#: The least time between two tries to reach a control plane that does not answer.
+_RETRY_S = 2.0
+#: How long after its last accepted report a run may still be taken to hold its lease. The control
+#: plane gives it 120 s; the rest is for a request that is still waiting for its answer.
+_LEASE_HELD_S = 90.0
 
 #: The least time between two claims without a wait's answer to go by, or after a claim
 #: that took a run or failed.
@@ -148,6 +155,9 @@ class _RunReporter:
         self._report_lock = threading.Lock()
         self._began = time.monotonic()
         self._last_reported_at = self._began
+        #: When the last accepted report was sent, from which its lease counts.
+        self._renewed_at = self._began
+        self._retry_at = self._began
         self._running_progress_reported = False
         self._ended = threading.Event()
         self._beat = threading.Thread(target=self._heartbeat, name="environment-test-heartbeat")
@@ -190,10 +200,54 @@ class _RunReporter:
                 self.cancelled.set()
             answer.raise_for_status()
             self._last_reported_at = time.monotonic()
+            self._renewed_at = now
             return True
 
+    def deliver(
+        self,
+        state: str = "running",
+        detail: str = "",
+        *,
+        cleanup_complete: bool = False,
+        snapshot: dict[str, Any] | None = None,
+    ) -> None:
+        """Send what no later report repeats, trying again while the lease holds.
+
+        A closing worker tries once.
+        """
+        while True:
+            try:
+                self.report(state, detail, cleanup_complete=cleanup_complete, snapshot=snapshot)
+                return
+            except httpx.HTTPError as exc:
+                if not self._outlasts(exc) or self._stop.wait(_RETRY_S):
+                    raise
+
+    def _outlasts(self, exc: httpx.HTTPError) -> bool:
+        """Whether the run still holds its lease after a report failed with ``exc``.
+
+        A refusal ends it. A control plane that cannot be reached, or fails, has not said so: a
+        deploy restarts it within a few seconds.
+        """
+        if isinstance(exc, httpx.HTTPStatusError):
+            status = exc.response.status_code
+            if status < 500 and status not in {408, 429}:
+                return False
+        now = time.monotonic()
+        if now - self._renewed_at >= _LEASE_HELD_S:
+            return False
+        self._retry_at = now + _RETRY_S
+        logger.warning(
+            "environment run report failed; its lease still holds",
+            extra={"event": "environment_run_report_failed", "error_type": type(exc).__name__},
+        )
+        return True
+
     def step(self, step: dict[str, Any]) -> None:
-        """Record a step's latest state, and report it at most twice a second while it runs."""
+        """Record a step's latest state, and report it at most twice a second while it runs.
+
+        One whose report fails is in the next report, as every step is in each.
+        """
         with self._lock:
             prior = next(
                 (i for i, s in enumerate(self._steps) if s["phase"] == step["phase"]), None
@@ -203,6 +257,8 @@ class _RunReporter:
             else:
                 self._steps[prior] = dict(step)
         if self._ended.is_set():
+            return
+        if step["state"] == "running" and time.monotonic() < self._retry_at:
             return
         try:
             sent = self.report(
@@ -214,9 +270,11 @@ class _RunReporter:
             )
             if sent and step["state"] == "running":
                 self._running_progress_reported = True
-        except httpx.HTTPStatusError as exc:
+        except httpx.HTTPError as exc:
+            if self._outlasts(exc):
+                return
             # A refused report has cancelled the run: run_setup stops the script itself.
-            if step["state"] != "running" or exc.response.status_code != 409:
+            if step["state"] != "running" or not self.cancelled.is_set():
                 raise
 
     def _heartbeat(self) -> None:
@@ -224,10 +282,16 @@ class _RunReporter:
         while not self._ended.wait(0.25):
             if self._stop.is_set() or time.monotonic() - self._began >= 1800:
                 self.cancelled.set()
+            if time.monotonic() < self._retry_at:
+                continue
             try:
                 # Every progress report renews the same lease.
                 self.report(minimum_interval_s=_HEARTBEAT_INTERVAL_S)
-            except (httpx.HTTPError, ValueError):
+            except httpx.HTTPError as exc:
+                if not self._outlasts(exc):
+                    self.cancelled.set()
+                    return
+            except ValueError:
                 self.cancelled.set()
                 return
 
@@ -301,7 +365,7 @@ def execute_test(
         if cancelled.is_set():
             raise RuntimeError("Environment test cancelled")
         if target is not None:
-            reporter.report(
+            reporter.deliver(
                 snapshot=_save_snapshot(
                     manager,
                     spec,
@@ -347,7 +411,7 @@ def _remove_run(
     if container_id:
         EnvironmentPreparation().forget(container_id)
     with contextlib.suppress(httpx.HTTPError):
-        reporter.report(outcome, detail, cleanup_complete=True)
+        reporter.deliver(outcome, detail, cleanup_complete=True)
 
 
 def _save_snapshot(
@@ -427,7 +491,7 @@ def _delete_retired_snapshots(client: httpx.Client) -> None:
             confirmed = client.post(f"/v1/agent/worker/environment-snapshots/{snapshot_id}/deleted")
             if confirmed.status_code == 409:
                 # Handed on after this host's lease ended; its new host closes it.
-                logging.getLogger(__name__).info(
+                logger.info(
                     "environment_snapshot_deletion_not_held",
                     extra={
                         "event": "environment_snapshot_deletion_not_held",
@@ -566,7 +630,7 @@ class EnvironmentTestWorker:
                     attestation=attestation,
                 )
             except Exception:
-                logging.getLogger(__name__).warning("environment_test_poll_failed")
+                logger.warning("environment_test_poll_failed")
             finally:
                 self._claims.answered(found=found)
                 self._in_flight = False
