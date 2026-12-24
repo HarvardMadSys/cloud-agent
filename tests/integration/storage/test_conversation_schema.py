@@ -145,8 +145,13 @@ async def _plan(pool, statement: Any) -> str:
     return "\n".join(row[0] for row in rows)
 
 
+@pytest.mark.usefixtures("new_table_files")
 async def test_the_admin_listings_read_the_window_through_the_index(job_store, job_pool):
-    """Newest-first runs and the oldest-first usage cohort both walk the index."""
+    """Newest-first runs walk the index in its order, and the usage cohort finds its runs there.
+
+    The window is a small part of the history. Reading a third of a table through an index
+    costs the planner as much as reading all of it, so there either plan may win.
+    """
     await _admin_job_listing_index_seed_history(job_pool)
     captured: list[Any] = []
 
@@ -157,7 +162,7 @@ async def test_the_admin_listings_read_the_window_through_the_index(job_store, j
         **db_config(), min_size=1, max_size=1, init=capture_queries
     )
     now = datetime.now(UTC)
-    since = now - timedelta(days=1)
+    since = now - timedelta(hours=6)
     try:
         page = await PostgresAdminRunQueries(listing_pool).list_runs(
             filters=RunFilters(), since=since, until=now, cursor=None, limit=50
@@ -180,7 +185,7 @@ async def test_the_admin_listings_read_the_window_through_the_index(job_store, j
             since,
             now,
         )
-    assert 50 < in_window < _TURNS
+    assert 50 < in_window < _TURNS / 10
     assert len(page.runs) == 50 and page.next_cursor is not None
     assert len(cohort) == in_window
 
@@ -194,6 +199,8 @@ async def test_the_admin_listings_read_the_window_through_the_index(job_store, j
         plan = await _plan(job_pool, statement)
         assert _ADMIN_JOB_LISTING_INDEX in plan, plan
         assert "Seq Scan on agent_jobs" not in plan, plan
+        if statement is runs:
+            assert f"Index Scan using {_ADMIN_JOB_LISTING_INDEX} on agent_jobs j" in plan, plan
 
 
 #: Settled turns still waiting for their terminals, oldest first.

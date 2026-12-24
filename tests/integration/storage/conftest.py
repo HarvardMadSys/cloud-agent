@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 import pytest_asyncio
-from tests.support.db import db_config, emptied_database
+from tests.support.db import db_config, emptied_database, reset_agent_tables
 from tests.support.migrations import apply_migrations
 
 from cloud_agent.storage.assembly import Storage
@@ -24,6 +24,13 @@ async def _storage_db(monkeypatch, request):
     monkeypatch.delenv("AGENT_DATABASE_URL", raising=False)
     async with emptied_database(request) as pool:
         yield pool
+
+
+@pytest_asyncio.fixture(name="new_table_files")
+async def _new_table_files(storage_db):
+    """For tests that check a plan's choice or an update in place: no earlier test's dead rows."""
+    async with storage_db.acquire() as conn:
+        await reset_agent_tables(conn, new_files=True)
 
 
 @pytest.fixture(name="job_pool")
