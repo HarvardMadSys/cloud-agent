@@ -45,6 +45,8 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
     #: A thread reads stdout, so that a turn can stop waiting for a line.
     _stdout: OutputPump[str] | None = None
     _stdout_ended = False
+    #: How many of the lines that pi wrote before a deadline are still to be read.
+    _late: int | None = None
     #: Whether pi has saved the session to its file, which it does from the first answer on.
     saved = False
 
@@ -89,26 +91,34 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
             yield line
         while (next_line := self._line_in_time(turn)) is not None:
             yield next_line
+        turn.expire()
         yield _OVERDUE
 
     def _line_in_time(self, turn: PiTurn) -> str | None:
         """The next line, or ``None`` once the turn's deadline has passed without one."""
         while self._stdout is not None and not self._stdout_ended and not self._closed:
             # Looked at again and again: a Stop sets a deadline while this waits.
+            turn.ask_after_silence()
             deadline = turn.deadline()
             left = _POLL_S if deadline is None else deadline - time.monotonic()
-            if left <= 0:
-                return None
+            if left > 0:
+                self._late = None
+            else:
+                # What pi wrote in time counts, though the reader comes to it late. A pi that
+                # goes on writing does not put the end off.
+                self._late = self._stdout.queue.qsize() if self._late is None else self._late - 1
+                if self._late <= 0:
+                    return None
             with contextlib.suppress(queue.Empty):
-                line = self._stdout.get(min(left, _POLL_S))
+                line = self._stdout.get(min(max(left, 0), _POLL_S))
                 if line is not None:
                     return line
                 self._stdout_ended = True
         return self._next_line()
 
-    def ask_state(self, turn: PiTurn) -> None:
+    def ask_state(self, turn: PiTurn, request_id: str) -> None:
         """Ask pi whether it is idle; ``turn`` reads the answer."""
-        self._write_from(turn, {"id": turn.state_request, "type": "get_state"})
+        self._write_from(turn, {"id": request_id, "type": "get_state"})
 
     def send_abort(self, turn: PiTurn) -> None:
         """Tell pi to abort what ``turn`` is doing now."""
@@ -215,7 +225,7 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
             # reports no model, tools or system prompt here: the event carries no harness.
             started = {"phase": "init", "session_id": self.runtime.session_id}
             return [HarnessEvent(LIFECYCLE, started, raw_line=line)]
-        if value is not None and value.get("id") == turn.state_request:
+        if value is not None and turn.is_state(value):
             return [turn.ending_event(line) if turn.over else HarnessEvent(LINE, raw_line=line)]
         if value is not None and one_of(value.get("command"), {"abort", "get_state"}):
             return [HarnessEvent(LINE, raw_line=line)]  # Maybe an earlier turn's.
@@ -238,7 +248,7 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         )
         assert isinstance(turn, PiTurn)
         # pi may have nothing to abort, and then says nothing more by itself.
-        self.ask_state(turn)
+        turn.ask()
 
     def close(self) -> None:
         """End pi, and the thread that reads what it wrote last."""

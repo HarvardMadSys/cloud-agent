@@ -102,13 +102,15 @@ the native session. A stopped turn without that evidence loses its context.
 
 Pi reports terminal API errors as failures, not as empty successful turns.
 After `agent_end`, Pi can wait and run a failed request again, or compact and
-go on, so its turn stays open until Pi says it is idle. A stopped Pi turn that is
-not over within ten seconds, such as one that is compacting on 0.73.1, ends with
-its process. The next message then resumes the session file, which holds every
-finished message. Only a chat whose first message never got an answer has no such
-file, and that chat loses its context. The turn fails with the provider's message
-once the provider has failed for five minutes without an answer, or when Pi would
-wait more than two minutes for its next try.
+go on, so its turn stays open until Pi says it is idle. Pi can also announce a
+run and never begin it, so the host asks again when Pi has been silent for longer
+than its last announcement explains. A stopped Pi turn that is not over within ten
+seconds, such as one that is compacting on 0.73.1, ends with its process, and so
+does a turn whose question Pi leaves unanswered. The next message then resumes the
+session file, which holds every finished message. Only a chat whose first message
+never got an answer has no such file, and that chat loses its context. The turn
+fails with the provider's message once the provider has failed for five minutes
+without an answer, or when Pi would wait more than two minutes for its next try.
 
 OpenCode and Kilo collect only assistant-owned text, by message role, so user
 text never appears in the assistant's output.

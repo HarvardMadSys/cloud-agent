@@ -6,6 +6,7 @@ here reads. ``PiProcess`` answers ``get_state`` after them, as both do.
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 from types import SimpleNamespace
@@ -121,7 +122,11 @@ class _Pi:
 
 
 @pytest.fixture
-def pi(tmp_path):
+def pi(tmp_path, monkeypatch):
+    monkeypatch.setattr(pi_session, "_POLL_S", 0.02)
+    monkeypatch.setattr(pi_turn, "PI_COMMAND_S", 0.05)
+    # No turn here ends by this silence unless its test says so.
+    monkeypatch.setattr(pi_turn, "PI_RESUME_S", 60.0)
     started = _Pi(tmp_path)
     yield started
     started.session.close()
@@ -176,7 +181,7 @@ def test_the_next_message_waits_for_the_compaction_after_an_answer(pi):
 
     pi.start()
     # What the turn before was still to hear is not this turn's.
-    pi.process.say(pi_answer("get_state", "idle-prompt-2", **pi.process.state))
+    pi.process.say(pi_answer("get_state", "idle-prompt-2-9", **pi.process.state))
     pi.accept(_START, disposition="started")
     pi.goes_on()
     pi.process.say(*_said("second"), _end(_ANSWERED))
@@ -267,6 +272,7 @@ def test_a_provider_that_failed_for_five_minutes_fails_the_turn(pi, monkeypatch)
         pi.until(lambda: len(pi.of_type("lifecycle")) > before)
         return len(pi.process.sent_of("abort"))
 
+    pi.process.state["isStreaming"] = True  # 1.2.0 says so while it waits, too.
     pi.accept(_START)
     pi.until(lambda: pi.of_type("lifecycle"))
     assert [fails_at(0), fails_at(299)] == [0, 0]
@@ -276,6 +282,7 @@ def test_a_provider_that_failed_for_five_minutes_fails_the_turn(pi, monkeypatch)
     # A run that begins all the same is stopped as well.
     pi.process.say(_START)
     pi.until(lambda: len(pi.process.sent_of("abort")) == 2)
+    pi.process.state["isStreaming"] = False
     pi.process.say(_end({"role": "assistant", "stopReason": "aborted"}))
 
     assert pi.ended().status == "failed"
@@ -406,7 +413,7 @@ def test_a_late_answer_does_not_end_a_run_that_goes_on(pi, monkeypatch):
     pi.accept(_START)
     pi.goes_on()
     time.sleep(0.3)
-    pi.process.say(pi_answer("get_state", pi.turn.state_request, **pi.process.state))
+    pi.process.say(pi_answer("get_state", "idle-prompt-2-1", **pi.process.state))
     pi.goes_on()
     pi.process.mute = False
     pi.process.say(*_said("the answer"), _end(_ANSWERED))
@@ -420,3 +427,152 @@ def test_closing_the_session_ends_a_turn_that_waits(pi):
     pi.session.close()
     with pytest.raises(DriverError, match="exited unexpectedly"):
         pi.ended()
+
+
+_REPEATS = [_COMPACTS, _compaction_end(will_retry=True, reason="overflow")]
+_COMPLETE = [_START, *_said("the answer"), _end(_ANSWERED)]
+
+
+def test_an_answer_that_pi_cannot_run_again_ends_the_turn(pi, monkeypatch):
+    """0.73.1 compacts after an answer that filled the context, and announces a new run.
+
+    It cannot go on from a finished answer, and says nothing about it.
+    """
+    monkeypatch.setattr(pi_turn, "PI_RESUME_S", 0.1)
+    pi.accept(*_COMPLETE, *_REPEATS)
+
+    result = pi.ended()
+
+    assert (result.status, result.final_output) == ("completed", "the answer")
+    assert result.native_turn_settled and not pi.session.retire_after_turn
+    pi.start()
+    pi.accept(_START, *_said("next"), _end(_ANSWERED))
+    assert pi.ended().final_output == "next"
+
+
+def test_an_announced_run_that_pi_has_begun_is_waited_for(pi, monkeypatch):
+    """A slow plugin holds its ``agent_start`` back, and pi says that it is busy."""
+    monkeypatch.setattr(pi_turn, "PI_RESUME_S", 0.05)
+    pi.process.state["isStreaming"] = True
+    pi.accept(_START, _end(_failed("full")), *_REPEATS)
+    pi.asked(2)
+    pi.goes_on()
+    pi.process.state["isStreaming"] = False
+    pi.process.say(*_COMPLETE)
+    assert pi.ended().final_output == "the answer"
+
+
+def test_a_run_that_a_command_starts_belongs_to_its_turn(pi, monkeypatch):
+    """0.73.1 says that it is idle while a slow plugin holds the run back."""
+    monkeypatch.setattr(pi_turn, "PI_COMMAND_S", 30.0)
+    pi.accept()
+    pi.asked(1)
+    pi.goes_on()
+    pi.process.say(*_COMPLETE)
+    assert pi.ended().final_output == "the answer"
+
+
+_BUSY = "pi stopped responding"
+_LOST = "pi ended its run without saying how"
+
+
+@pytest.mark.parametrize(
+    ("lines", "idle_error", "mute_error"),
+    [
+        pytest.param([], None, None, id="prompt-taken"),
+        pytest.param([_START], _LOST, _BUSY, id="run"),
+        pytest.param([_START, *_said("the answer")], _LOST, _BUSY, id="message"),
+        pytest.param(_COMPLETE, None, None, id="run-ended"),
+        pytest.param(
+            [_START, _end(_failed("503: down"), willRetry=True)],
+            "503: down",
+            "503: down",
+            id="retry-to-come",
+        ),
+        pytest.param(
+            [_START, _end(_failed("503: down")), _retry(delay_ms=50)],
+            "503: down",
+            "503: down",
+            id="retry",
+        ),
+        pytest.param([*_COMPLETE, _COMPACTS], None, _BUSY, id="compaction"),
+        pytest.param([*_COMPLETE, *_REPEATS], None, None, id="compacted-run-to-come"),
+        pytest.param(
+            [*_COMPLETE, _COMPACTS, _compaction_end(will_retry=False)], None, None, id="compacted"
+        ),
+        pytest.param([*_COMPLETE, _SETTLED], None, None, id="settled"),
+    ],
+)
+@pytest.mark.parametrize("mute", [False, True], ids=["idle", "mute"])
+def test_no_state_waits_for_ever_for_a_pi_that_says_nothing_more(
+    pi, monkeypatch, lines, idle_error, mute_error, mute
+):
+    for limit, seconds in {
+        "PI_SILENCE_S": 0.1,
+        "PI_RESUME_S": 0.1,
+        "PI_ANSWER_S": 0.2,
+        "PI_BUSY_S": 0.5,
+    }.items():
+        monkeypatch.setattr(pi_turn, limit, seconds)
+    pi.process.state["pendingMessageCount"] = 1
+    pi.process.mute = mute
+    # What a plugin shows is no news of the turn.
+    pi.accept(*lines, {"type": "extension_ui_request", "id": "u", "method": "setStatus"})
+
+    result = pi.ended()
+
+    error = mute_error if mute else idle_error
+    assert result.status == ("completed" if error is None else "failed")
+    assert pi.of_type("error") == ([] if error is None else [{"text": error}])
+    saved = any(line["type"] == "message_end" for line in lines)
+    assert pi.session.retire_after_turn == (mute and saved)
+
+
+def test_a_command_that_goes_on_is_asked_about_and_left_alone(pi, monkeypatch):
+    """pi does not count it as work: only that it answers shows that it is alive."""
+    monkeypatch.setattr(pi_turn, "PI_SILENCE_S", 0.02)
+    monkeypatch.setattr(pi_turn, "PI_BUSY_S", 0.1)
+    pi.accept()
+    pi.ended()
+    pi.start()
+    pi.asked(12)
+    pi.goes_on()
+    pi.process.mute = True
+    result = pi.ended()
+    assert (result.status, result.native_turn_settled) == ("failed", False)
+    assert pi.of_type("error") == [{"text": _BUSY}]
+
+
+def test_an_answer_that_was_there_in_time_counts_though_it_is_read_late(pi, monkeypatch):
+    monkeypatch.setattr(pi_turn, "PI_ANSWER_S", 0.1)
+    write_line = pi.process.write_line
+
+    def keep_the_reader(text: str) -> None:
+        write_line(text)
+        time.sleep(0.3)
+
+    monkeypatch.setattr(pi.session, "_write_from", lambda _turn, x: keep_the_reader(json.dumps(x)))
+    pi.accept(*_COMPLETE, disposition="started")
+    assert pi.ended().final_output == "the answer"
+    assert not pi.session.retire_after_turn
+
+
+def test_a_pi_that_goes_on_writing_does_not_put_the_end_off(pi, monkeypatch):
+    monkeypatch.setattr(pi_turn, "PI_STOP_S", 0.2)
+    pi.process.mute = True
+    pi.accept(_START)
+    pi.goes_on()
+    pi.turn.interrupt()
+    over = threading.Event()
+
+    def write() -> None:
+        while not over.wait(0.0005):
+            pi.process.say({"type": "turn_start"})
+
+    writer = threading.Thread(target=write, daemon=True)
+    writer.start()
+    try:
+        assert pi.ended().status == "cancelled"
+    finally:
+        over.set()
+        writer.join(5)

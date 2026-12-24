@@ -380,6 +380,7 @@ def test_a_line_is_parsed_once_for_all_that_read_it(tmp_path, monkeypatch, runti
     for line in turn.raw_lines():
         turn.events_for_line(line)
     if runtime_id == "pi":
-        # Its answer to the question whether it is idle, which ends the turn.
-        assert '"command": "get_state"' in parsed.pop()
+        # Its answers to the questions whether it is idle; the last one ends the turn.
+        assert '"command": "get_state"' in parsed[-1]
+        parsed = [line for line in parsed if '"command": "get_state"' not in line]
     assert parsed == lines
