@@ -23,7 +23,7 @@ _VERSION = "1.18.9"
 
 @pytest.fixture
 def wrapper(tmp_path, monkeypatch) -> ModuleType:
-    """The wrapper, with OpenCode at ``_VERSION`` on the PATH and nothing installed by it."""
+    """The wrapper, where OpenCode has installed nothing yet."""
     monkeypatch.setattr(sys, "dont_write_bytecode", True)
     loader = SourceFileLoader(
         "opencode_wrapper", str(_ROOT / "deploy/sandbox/opencode-freeinference")
@@ -32,13 +32,6 @@ def wrapper(tmp_path, monkeypatch) -> ModuleType:
     loader.exec_module(module)
     monkeypatch.setattr(module, "SUMMARY_PIECES", tmp_path / "pieces.ts")
     module.SUMMARY_PIECES.touch()
-    cli = tmp_path / "lib" / "opencode-ai"
-    (cli / "bin").mkdir(parents=True)
-    (cli / "package.json").write_text(json.dumps({"version": _VERSION}))
-    (cli / "bin" / "opencode").touch(mode=0o755)
-    (tmp_path / "bin").mkdir()
-    (tmp_path / "bin" / "opencode").symlink_to(cli / "bin" / "opencode")
-    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:{os.environ['PATH']}")
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.delenv("OPENCODE_CONFIG_DIR", raising=False)
@@ -92,9 +85,10 @@ def test_the_plugin_is_not_listed_beside_half_an_install(wrapper, tmp_path, spoi
     assert wrapper.summary_pieces() == []
 
 
-def test_the_plugin_is_not_listed_beside_the_package_of_another_version(wrapper, tmp_path) -> None:
-    _install(tmp_path / "config" / "opencode", "1.18.8")
-    assert wrapper.summary_pieces() == []
+def test_the_plugin_is_listed_beside_the_package_of_an_older_version(wrapper, tmp_path) -> None:
+    """OpenCode never updates it, as in a chat from before an image update."""
+    _install(tmp_path / "config" / "opencode", "1.0.100")
+    assert wrapper.summary_pieces() == [wrapper.SUMMARY_PIECES.as_uri()]
 
 
 @pytest.mark.parametrize("theirs", ["home", "variable"])
@@ -111,12 +105,6 @@ def test_every_directory_that_opencode_installs_into_counts(
 
     _install(directory)
     assert wrapper.summary_pieces() == [wrapper.SUMMARY_PIECES.as_uri()]
-
-
-def test_the_plugin_is_not_listed_for_an_opencode_of_unknown_version(wrapper, tmp_path) -> None:
-    _install(tmp_path / "config" / "opencode")
-    (tmp_path / "lib" / "opencode-ai" / "package.json").unlink()
-    assert wrapper.summary_pieces() == []
 
 
 def test_the_owners_plugins_stay_listed_with_and_without_ours(

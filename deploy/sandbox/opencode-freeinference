@@ -13,7 +13,6 @@ import contextlib
 import json
 import os
 import re
-import shutil
 import stat
 import sys
 from pathlib import Path
@@ -157,23 +156,20 @@ def summary_pieces() -> list[str]:
     With any plugin configured, OpenCode waits until ``@opencode-ai/plugin`` is installed
     in each of its config directories: about ten seconds in a new chat, and for good
     without a network. It installs nothing where the lock file names all that
-    ``package.json`` asks for. npm writes both last, so an install that was cut off has
-    none. Whatever else is found, or cannot be read, the plugin is left out.
+    ``package.json`` asks for, in whatever version. npm writes both last, so an install
+    that was cut off has none. Whatever else is found, or cannot be read, the plugin is
+    left out.
     """
     package = "@opencode-ai/plugin"
     config_home = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
     own = os.environ.get("OPENCODE_CONFIG_DIR")
     others = [Path(path) for path in (os.path.expanduser("~/.opencode"), own) if path]
     try:
-        cli = Path(shutil.which("opencode") or "").resolve(strict=True)
-        version = json.loads((cli.parents[1] / "package.json").read_text())["version"]
         for directory in (Path(config_home, "opencode"), *filter(Path.exists, others)):
             wanted = json.loads((directory / "package.json").read_text())
             locked = json.loads((directory / "package-lock.json").read_text())["packages"]
             installed = directory / "node_modules" / package / "package.json"
-            if not _names(wanted) | {package} <= _names(locked[""]):
-                return []
-            if json.loads(installed.read_text())["version"] != version:
+            if not installed.exists() or not _names(wanted) | {package} <= _names(locked[""]):
                 return []
         return [SUMMARY_PIECES.as_uri()] if SUMMARY_PIECES.exists() else []
     except (OSError, ValueError, LookupError, TypeError, AttributeError):

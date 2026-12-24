@@ -197,11 +197,10 @@ not about the length ends the pieces and is the turn's error.
 
 The limit of a piece is set by our plugin `opencode-summary-pieces.ts`. With a plugin,
 OpenCode does not start before it has installed `@opencode-ai/plugin` from npm, so
-the wrapper that starts it lists ours only where that is already installed, in the
-version of the CLI. It is therefore missing while a chat is in its first server
-process, in a sandbox that never had a network, and in a chat whose package an older
-CLI installed. A chat too long for the model then fails with the provider's error, at
-every message, until the owner goes back to a model that holds it.
+the wrapper that starts it lists ours only where that is already installed, in any
+version. It is therefore missing while a chat is in its first server process, and in a
+sandbox that never had a network. A chat too long for the model then fails with the
+provider's error, at every message, until the owner goes back to a model that holds it.
 
 Kilo reports idle for every failed piece of a summary. After such a failure the
 bridge ends a turn only once the server confirms that it no longer runs.
