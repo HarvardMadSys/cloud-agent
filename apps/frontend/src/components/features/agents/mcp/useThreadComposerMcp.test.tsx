@@ -139,8 +139,41 @@ it('offers recovery for an unavailable new-task choice without allowing selectio
   );
 });
 
-it('reenables an empty selection with ask-before-call defaults', async () => {
-  vi.mocked(getMcpThreadBindings).mockResolvedValue({ bindings: [binding()] });
+const RULES = { tools: { search: 'deny', fetch: 'allow' }, resources: {}, prompts: {} } as const;
+
+it.each([
+  ['a denial and an allowed tool', RULES],
+  ['only denials', { ...RULES, tools: { search: 'deny', fetch: 'deny' } }],
+  ['every tool but a denied one', { ...RULES, selection_pending: true }],
+  ['only a denied prompt', { tools: {}, resources: {}, prompts: { summarize: 'deny' } }],
+  ['a program with rules', { ...RULES, location: 'sandbox' }],
+] as Array<[string, Partial<McpBindingApi>]>)(
+  'changes no permission when it switches a server with %s off and on',
+  async (_name, chosen) => {
+    const saved = binding({ enabled: true, ...chosen });
+    vi.mocked(getMcpThreadBindings).mockResolvedValue({ bindings: [saved] });
+    vi.mocked(updateMcpThreadBinding).mockImplementation(async (_threadId, request) => ({
+      bindings: [{ ...saved, enabled: request.enabled }],
+    }));
+    const { result } = renderHook(() => useThreadComposerMcp('thread'));
+    await waitFor(() => expect(result.current.count).toBe(1));
+    for (const enabled of [false, true]) {
+      await act(async () => result.current.toggle(result.current.choices[0]!.connection, enabled));
+      expect(updateMcpThreadBinding).toHaveBeenLastCalledWith('thread', {
+        connection_id: 7,
+        alias: 'notes',
+        enabled,
+        use_defaults: saved.selection_pending,
+        tools: saved.tools,
+        resources: saved.resources,
+        prompts: saved.prompts,
+      });
+    }
+  },
+);
+
+it('enables a server without any rule with every tool allowed', async () => {
+  vi.mocked(getMcpThreadBindings).mockResolvedValue({ bindings: [binding({ tools: {} })] });
   vi.mocked(updateMcpThreadBinding).mockResolvedValue({
     bindings: [binding({ enabled: true, selection_pending: true, tools: {} })],
   });

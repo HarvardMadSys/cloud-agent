@@ -70,6 +70,8 @@ function sandboxDetail(overrides: Partial<AdminSandbox>, detail: Case['detail'])
     observed_at: OBSERVED_AT,
     members: [],
     deletion_attempts: [],
+    latest_checkpoint: null,
+    terminal_activity_error: null,
     ...detail,
     sandbox: {
       ...SANDBOX_DEFAULTS,

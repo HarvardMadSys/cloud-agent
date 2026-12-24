@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from pydantic import ValidationError
 
 from cloud_agent.application.mcp_binding_selection import prepare_bindings
 from cloud_agent.domain.errors import Refused
+from cloud_agent.mcp.registry import binding_from_row
 from cloud_agent.schemas.mcp import McpBindingInput
+
+if TYPE_CHECKING:
+    from cloud_agent.mcp.models import ThreadBinding
 
 _OWNER = "user-owner"
 BOTH = pytest.mark.parametrize("require_usable", [True, False], ids=["admission", "route"])
@@ -122,6 +126,88 @@ async def test_a_tool_the_server_did_not_list_is_refused(
         )
     assert refused.value.kind == "invalid"
     assert "does not offer: delete_all" in refused.value.message
+
+
+def _held(connection_id: int, tools: dict[str, str], **overrides: Any) -> dict[int, ThreadBinding]:
+    """The binding a session has now."""
+    row = {
+        "thread_id": "",
+        "connection_id": connection_id,
+        "rules": {name: {"policy": policy} for name, policy in tools.items()},
+        **overrides,
+    }
+    return {connection_id: binding_from_row(row)}
+
+
+@pytest.mark.parametrize("connected", [True, False], ids=["connection-on", "connection-off"])
+@pytest.mark.parametrize("enabled", [True, False], ids=["switched-on", "switched-off"])
+@pytest.mark.parametrize("everything", [True, False], ids=["allows-the-rest", "denies-the-rest"])
+async def test_a_switch_works_after_the_server_dropped_a_tool(
+    enabled: bool, connected: bool, everything: bool
+) -> None:
+    """The switch sends the rules the session holds back unchanged."""
+    store = _Store()
+    connection_id = store.add(tools=("search",), enabled=connected)
+    rules = {"search": "allow", "fetch": "allow", "delete": "deny"}
+    (stored,) = await _prepare(
+        store,
+        {
+            "connection_id": connection_id,
+            "tools": rules,
+            "enabled": enabled,
+            "use_defaults": everything,
+        },
+        require_usable=False,
+        held=_held(connection_id, rules, enabled=not enabled, selection_pending=everything),
+    )
+    assert stored["enabled"] is enabled
+    # A later tool named ``fetch`` is as any the session never saw: allowed only where every
+    # tool without a rule is.
+    assert {name: rule["policy"] for name, rule in stored["rules"].items()} == (
+        {"search": "allow", "delete": "deny"}
+        if everything
+        else {"search": "allow", "fetch": "deny", "delete": "deny"}
+    )
+    assert stored["selection_pending"] is everything
+
+
+async def test_a_dropped_tools_rule_can_be_sent_back_but_not_changed() -> None:
+    store = _Store()
+    connection_id = store.add()
+    with pytest.raises(Refused, match="does not offer: fetch"):
+        await _prepare(
+            store,
+            {"connection_id": connection_id, "tools": {"search": "allow", "fetch": "allow"}},
+            require_usable=False,
+            held=_held(connection_id, {"search": "allow", "fetch": "deny"}),
+        )
+
+
+async def test_denying_the_last_tool_turns_the_server_off() -> None:
+    """A change of permissions, not of the switch: it is stored, never refused."""
+    store = _Store()
+    connection_id = store.add()
+    (stored,) = await _prepare(
+        store,
+        {"connection_id": connection_id, "tools": {"search": "deny"}},
+        require_usable=False,
+        held=_held(connection_id, {"search": "allow"}),
+    )
+    assert stored["enabled"] is False
+
+
+async def test_a_switch_keeps_every_rule_while_the_new_address_is_unread() -> None:
+    """A new address drops the last discovery, which says nothing about any tool."""
+    store = _Store()
+    connection_id = store.add(tools=None)
+    rules = {"search": "allow", "fetch": "deny"}
+    (stored,) = await _prepare(
+        store,
+        {"connection_id": connection_id, "tools": rules, "enabled": False},
+        require_usable=False,
+        held=_held(connection_id, rules),
+    )
+    assert stored["rules"] == {name: {"policy": policy} for name, policy in rules.items()}
 
 
 async def test_a_turned_off_connection_is_checked_against_its_last_discovery() -> None:

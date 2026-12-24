@@ -425,6 +425,90 @@ def test_completed_policy_retry_validates_and_reloads_without_rewriting_files(tm
     assert validations == [["/usr/sbin/sshd", "-t"], ["/usr/sbin/sshd", "-t"]]
 
 
+def test_a_policy_with_another_probe_interval_is_rewritten_and_reloaded(tmp_path):
+    """An operator's own that sshd reads first stays in force."""
+    namespace = remote()
+    config = tmp_path / "sshd_config"
+    config.write_text("Match Address 192.0.2.0/24\nClientAliveInterval 300\n")
+    paths = {"/etc/ssh/sshd_config": config, "/etc/ssh/sshd_config.d": tmp_path}
+    namespace["Path"] = lambda path: paths.get(path) or Path(path)
+    desired, content = namespace["desired_policy"]("ca-m-test", 8101)
+    namespace["ssh_policy"] = lambda _: {**desired, "clientaliveinterval": "300"}
+    namespace["user_groups"] = lambda _: {"tunnel"}
+    namespace["atomic_write"] = lambda path, content, *args: path.write_text(content)
+    namespace["command"] = lambda args: ""
+    reloads = []
+    namespace["subprocess"] = SimpleNamespace(
+        run=lambda args, **_: reloads.append(args) or SimpleNamespace(returncode=0), DEVNULL=-3
+    )
+    namespace["ensure_policy"]("ca-m-test", 8101)
+    assert (tmp_path / "00-cloud-agent-tunnels-ca-m-test.conf").read_text() == content
+    assert reloads == [["systemctl", "reload", "ssh"]]
+
+
+@pytest.mark.parametrize(
+    ("earlier", "refused"),
+    [
+        ("Match User ca-m-test\n    ClientAliveInterval 0\nMatch all\n", True),
+        ("Match User ca-m-test\n    ClientAliveCountMax 0\nMatch all\n", True),
+        # Not in force for the localhost probe, but for a host at that address.
+        ("Match Address 192.0.2.0/24\n    ClientAliveInterval 0m\nMatch all\n", True),
+        ("Match Address 192.0.2.0/24\n    ClientAliveInterval +0\nMatch all\n", True),
+        ("Match Address 192.0.2.0/24\n    ClientAliveCountMax -0\nMatch all\n", True),
+        # This Include does not read setup's own file: sshd's `*` stops at a slash.
+        (
+            "Include /etc/ssh/*.conf\n"
+            "Match Address 192.0.2.0/24\n    ClientAliveInterval 0\nMatch all\n",
+            True,
+        ),
+        ("Match User ca-m-test\n    ClientAliveInterval 300\nMatch all\n", False),
+        ("ClientAliveInterval 0\n", False),
+    ],
+)
+def test_probes_an_earlier_block_turns_off_are_refused_by_name(tmp_path, earlier, refused):
+    """Read by the real sshd, which takes the first matching block's value."""
+    if not Path("/usr/sbin/sshd").is_file():
+        pytest.skip("OpenSSH server parser is not installed")
+    namespace = remote()
+    host_key = tmp_path / "host-key"
+    host_key.write_text(generate_tunnel_key().private_key.get_secret_value())
+    host_key.chmod(0o600)
+    fragments, config = tmp_path / "sshd_config.d", tmp_path / "sshd_config"
+    fragments.mkdir()
+    own = fragments / "00-cloud-agent-tunnels-ca-m-test.conf"
+    own.write_text("# before\n")
+    head = f"HostKey {host_key}\n"
+    # Below the Include, a 0 decides nothing: setup's own block came first.
+    tail = "Match Address 198.51.100.0/24\n    ClientAliveInterval 0\n"
+    config.write_text(head + earlier + f"Include {fragments}/*.conf\n" + tail)
+    # The parser's walk reads the paths sshd has by default.
+    walked = tmp_path / "walked_config"
+    walked.write_text(head + earlier + "Include /etc/ssh/sshd_config.d/*.conf\n" + tail)
+    paths = {"/etc/ssh/sshd_config": walked, "/etc/ssh/sshd_config.d": fragments}
+    namespace["Path"] = lambda path: paths.get(str(path)) or Path(path)
+    namespace["glob"] = SimpleNamespace(glob=lambda _: [])
+    namespace["user_groups"] = lambda _: {"tunnel"}
+    namespace["atomic_write"] = lambda path, content, *args: path.write_text(content)
+
+    def sshd(args):
+        command = [args[0], "-f", str(config), *args[1:]]
+        return subprocess.run(command, capture_output=True, text=True, check=True).stdout
+
+    namespace["command"] = sshd
+    reloads = []
+    namespace["subprocess"] = SimpleNamespace(
+        run=lambda args, **_: reloads.append(args) or SimpleNamespace(returncode=0), DEVNULL=-3
+    )
+    if refused:
+        with pytest.raises(namespace["Blocked"], match="ssh_probes_disabled"):
+            namespace["ensure_policy"]("ca-m-test", 8101)
+        assert own.read_text() == "# before\n" and reloads == []
+    else:
+        namespace["ensure_policy"]("ca-m-test", 8101)
+        assert "clientaliveinterval 15" in own.read_text()
+        assert reloads == [["systemctl", "reload", "ssh"]]
+
+
 def test_interrupted_policy_write_requires_successful_reload_before_authorizing_key(tmp_path):
     namespace = remote()
     directory = tmp_path / "sshd_config.d"

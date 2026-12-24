@@ -63,6 +63,7 @@ function trajectory(
     members: [],
     member_history_count: 0,
     member_history_truncated: false,
+    latest_checkpoint: null,
     events,
     observed_at: '2026-10-10T10:00:00Z',
     next_cursor: null,

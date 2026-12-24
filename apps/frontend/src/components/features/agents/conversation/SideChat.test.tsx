@@ -192,6 +192,7 @@ beforeEach(() => {
     latest_job_id: jobs.at(-1)?.id ?? null,
     latest_turn_no: jobs.at(-1)?.turn_no ?? null,
     latest_job_state: jobs.at(-1)?.state ?? null,
+    mid_turn_input_supported: false,
   }));
   vi.mocked(cancelAgentJob).mockImplementation(async (id) => {
     jobs = jobs.map((job) =>

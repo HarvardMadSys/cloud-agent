@@ -35,8 +35,12 @@ const server: SshServerApi = {
   pending_public_key: null,
   pending_install_command: null,
   last_check_error: null,
+  public_key: 'ssh-ed25519 AAAAkey',
+  last_check_at: null,
   last_check_message: null,
   revision: 3,
+  created_at: '2026-10-15T00:00:00Z',
+  updated_at: '2026-10-15T00:00:00Z',
 };
 
 function answer(body: unknown) {

@@ -196,7 +196,13 @@ describe('a change that waits when its page is left', () => {
 
 describe('the provider’s offer, pressed before its page is left', () => {
   const offering = (creates_account: boolean) =>
-    connectionList([], { sign_in: { name: 'Example Inference', creates_account } });
+    connectionList([], {
+      sign_in: {
+        name: 'Example Inference',
+        base_url: 'https://inference.example/v1',
+        creates_account,
+      },
+    });
 
   it('sets the models up, or says that it could not', async () => {
     vi.mocked(api.createModelAccount).mockRejectedValue(new APIError('SERVER_ERROR', 'down', 502));

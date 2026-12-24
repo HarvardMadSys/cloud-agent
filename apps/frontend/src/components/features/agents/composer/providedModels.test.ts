@@ -80,7 +80,11 @@ describe('provided sources in the configuration', () => {
 
 describe('what the composer’s models mode runs on, by name', () => {
   const house = providedSource(['house-fast']);
-  const signIn = { name: 'Example Models', base_url: 'https://models.example/v1' };
+  const signIn = {
+    name: 'Example Models',
+    base_url: 'https://models.example/v1',
+    creates_account: false,
+  };
   function mine(name: string, id = 'mconn_test') {
     return { id, name, models: [], model_runtimes: {}, model_efforts: undeclaredEfforts({}) };
   }
