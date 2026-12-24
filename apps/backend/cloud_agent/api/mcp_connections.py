@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -60,6 +60,9 @@ from cloud_agent.mcp.refresh import (
 )
 from cloud_agent.mcp.registry import McpRegistryError, connection_from_row, resolve_connection
 from cloud_agent_shared.storable_fields import DbBigint
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 logger = get_logger(__name__)
 
@@ -387,10 +390,24 @@ class TestResult(BaseModel):
     capabilities: list[CapabilityView] = Field(default_factory=list)
 
 
+async def _views(
+    store: _McpConnectionsStorage, rows: Sequence[Mapping[str, Any]]
+) -> list[ConnectionView]:
+    """The owner-facing views of connection rows, in one more query however many there are."""
+    summaries = await store.mcp.get_mcp_capability_summaries(
+        connection_ids=[int(row["id"]) for row in rows]
+    )
+    return [_rendered(row, summaries.get(int(row["id"]), {})) for row in rows]
+
+
 async def _view(store: _McpConnectionsStorage, row: Mapping[str, Any]) -> ConnectionView:
-    """Build the owner-facing view of one connection row."""
+    """The owner-facing view of one connection row."""
+    [view] = await _views(store, [row])
+    return view
+
+
+def _rendered(row: Mapping[str, Any], summary: Mapping[str, Any]) -> ConnectionView:
     connection = connection_from_row(row)
-    snapshot = await store.mcp.get_mcp_capabilities(connection_id=int(row["id"]))
     config = row.get("auth_config")
     settings = config if isinstance(config, Mapping) else {}
     return ConnectionView(
@@ -416,13 +433,13 @@ async def _view(store: _McpConnectionsStorage, row: Mapping[str, Any]) -> Connec
         authorization_epoch=connection.authorization_epoch,
         capability_revision=connection.capability_revision,
         request_timeout_s=connection.request_timeout_s,
-        server_name=str(snapshot.get("server_name") or "") or None if snapshot else None,
-        server_version=str(snapshot.get("server_version") or "") or None if snapshot else None,
-        protocol_version=str(snapshot.get("protocol_version") or "") or None if snapshot else None,
-        tool_count=len(snapshot.get("tools") or []) if snapshot else 0,
-        resource_count=len(snapshot.get("resources") or []) if snapshot else 0,
-        prompt_count=len(snapshot.get("prompts") or []) if snapshot else 0,
-        support=dict(snapshot.get("support") or {}) if snapshot else {},
+        server_name=summary.get("server_name") or None,
+        server_version=summary.get("server_version") or None,
+        protocol_version=summary.get("protocol_version") or None,
+        tool_count=summary.get("tool_count", 0),
+        resource_count=summary.get("resource_count", 0),
+        prompt_count=summary.get("prompt_count", 0),
+        support=summary.get("support", {}),
         created_at=row.get("created_at"),
         updated_at=row.get("updated_at"),
     )
@@ -470,9 +487,8 @@ async def list_connections(
     """Every MCP connection this user has added."""
     job_store = _require_store(store)
     rows = await job_store.mcp.list_mcp_connections(user_id=user["user_id"])
-    views = [await _view(job_store, row) for row in rows]
     return ConnectionsResponse(
-        connections=views,
+        connections=await _views(job_store, rows),
         templates=[TemplateView.model_validate(template) for template in _templates()],
     )
 

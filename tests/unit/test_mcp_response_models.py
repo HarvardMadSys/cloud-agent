@@ -10,6 +10,7 @@ import asyncio
 import json
 from datetime import UTC, datetime
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from tests.unit.test_mcp_connections_api import _OWNER, FakeStore, _client, _seed
@@ -100,6 +101,26 @@ def test_a_connection_is_sent_with_its_enum_values() -> None:
         "status": "error",
     }
     assert sent["error_kind"] == "needs_authorization"
+
+
+def test_a_listing_takes_its_counts_from_the_database(monkeypatch) -> None:
+    """In one query for all connections, and without any server's stored lists."""
+    store = FakeStore()
+    read, new = _seed(store), _seed(store)
+    server = {"server_name": "wiki", "server_version": "1", "protocol_version": "2025-11-25"}
+    counts = {"tool_count": 3, "resource_count": 2, "prompt_count": 1}
+    summaries = AsyncMock(return_value={read: {**server, **counts, "support": {"tools": "yes"}}})
+    monkeypatch.setattr(store, "get_mcp_capability_summaries", summaries, raising=False)
+    full_read = AsyncMock(side_effect=AssertionError("a stored list was read"))
+    monkeypatch.setattr(store, "get_mcp_capabilities", full_read)
+    with _client(store) as client:
+        sent = client.get("/v1/agent/mcp/connections").json()["connections"]
+    shown = [{key: view[key] for key in (*server, *counts, "support")} for view in sent]
+    assert shown == [
+        {**server, **counts, "support": {"tools": "yes"}},
+        {**dict.fromkeys(server), **dict.fromkeys(counts, 0), "support": {}},
+    ]
+    summaries.assert_awaited_once_with(connection_ids=[read, new])
 
 
 def test_capabilities_keep_the_form_the_selection_dialog_reads() -> None:

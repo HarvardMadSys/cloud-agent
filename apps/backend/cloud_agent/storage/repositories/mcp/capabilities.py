@@ -29,6 +29,27 @@ class CapabilitiesMixin(McpRepositoryBase, McpConnectionRepository):
         return record
 
     @override
+    async def get_mcp_capability_summaries(
+        self, *, connection_ids: list[int]
+    ) -> dict[int, dict[str, Any]]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT connection_id, server_name, server_version, protocol_version, support,
+                       jsonb_array_length(tools) AS tool_count,
+                       jsonb_array_length(resources) AS resource_count,
+                       jsonb_array_length(prompts) AS prompt_count
+                FROM agent_mcp_capabilities
+                WHERE connection_id = ANY($1::bigint[])
+                """,
+                connection_ids,
+            )
+        return {
+            row["connection_id"]: {**dict(row), "support": _load_json(row["support"]) or {}}
+            for row in rows
+        }
+
+    @override
     async def save_mcp_capabilities(
         self,
         *,

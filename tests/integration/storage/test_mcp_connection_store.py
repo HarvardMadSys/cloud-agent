@@ -634,6 +634,44 @@ async def test_saving_capabilities_moves_the_revision_it_is_fenced_against(
     assert [tool["name"] for tool in replaced["tools"]] == ["list_issues"]
 
 
+async def test_a_summary_counts_what_each_server_offers(mcp_store: Storage) -> None:
+    """For the connections asked about whose server was read, and for no other."""
+    offers, empty, unread, other = [await _connect(mcp_store, _OWNER) for _ in range(4)]
+    for row, names in ((offers, ["get_issue", "list_issues"]), (empty, []), (other, ["search"])):
+        assert await mcp_store.mcp.save_mcp_capabilities(
+            connection_id=row["id"],
+            config_revision=row["config_revision"],
+            protocol_version="2026-07-28",
+            server_name="github",
+            server_version="1.0",
+            tools=[{"name": name, "description": "", "input_schema": {}} for name in names],
+            resources=[{"name": f"{name}.md"} for name in names[:1]],
+            resource_templates=[],
+            prompts=[],
+            support={"tools": "supported"},
+        )
+    summaries = await mcp_store.mcp.get_mcp_capability_summaries(
+        connection_ids=[row["id"] for row in (offers, empty, unread)]
+    )
+    server = {
+        "server_name": "github",
+        "server_version": "1.0",
+        "protocol_version": "2026-07-28",
+        "support": {"tools": "supported"},
+        "prompt_count": 0,
+    }
+    assert summaries == {
+        offers["id"]: {
+            **server,
+            "connection_id": offers["id"],
+            "tool_count": 2,
+            "resource_count": 1,
+        },
+        empty["id"]: {**server, "connection_id": empty["id"], "tool_count": 0, "resource_count": 0},
+    }
+    assert await mcp_store.mcp.get_mcp_capability_summaries(connection_ids=[]) == {}
+
+
 @pytest.mark.parametrize("changed", ["config_revision", "credential_version"])
 async def test_late_discovery_and_status_cannot_overwrite_changed_connection(
     mcp_store, mcp_pool, changed

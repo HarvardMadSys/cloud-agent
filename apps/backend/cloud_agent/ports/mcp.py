@@ -292,6 +292,16 @@ class McpConnectionRepository(Protocol):
         """The stored capability snapshot for one connection."""
         ...
 
+    async def get_mcp_capability_summaries(
+        self, *, connection_ids: list[int]
+    ) -> dict[int, dict[str, Any]]:
+        """Each connection's server, and how many tools, resources and prompts it offers.
+
+        The database counts them, so no stored list is read or decoded. A connection whose
+        server was never read is left out.
+        """
+        ...
+
     async def save_mcp_capabilities(
         self,
         *,
