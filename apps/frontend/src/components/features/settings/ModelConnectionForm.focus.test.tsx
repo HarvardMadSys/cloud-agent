@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import * as edits from '@/lib/api/modelConnectionEdits';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
@@ -17,6 +18,9 @@ vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
   listModelConnections: vi.fn(),
   listKeptModels: vi.fn(),
+}));
+vi.mock('@/lib/api/modelConnectionEdits', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/modelConnectionEdits')>()),
   createModelConnection: vi.fn(),
   updateModelConnection: vi.fn(),
   deleteModelConnection: vi.fn(),
@@ -27,7 +31,7 @@ const connection = modelConnection({ id: `mconn_${'f'.repeat(32)}` });
 
 function heldSave() {
   let refuse!: () => void;
-  vi.mocked(api.updateModelConnection).mockImplementation(
+  vi.mocked(edits.updateModelConnection).mockImplementation(
     () =>
       new Promise((_resolve, reject) => {
         refuse = () => reject(new APIError('model_connection_name_taken', 'name taken', 409));
@@ -67,7 +71,7 @@ it('keeps focus on Save while the connection is saved, ignores a second press, a
   expect(save).toBeEnabled();
   expect(save).toHaveFocus();
   fireEvent.click(save);
-  expect(api.updateModelConnection).toHaveBeenCalledTimes(1);
+  expect(edits.updateModelConnection).toHaveBeenCalledTimes(1);
   await act(async () => refuse());
   expect(await screen.findByRole('alert')).toHaveTextContent(/already have a connection/);
   expect(save).toHaveTextContent('Save');
@@ -80,7 +84,7 @@ it('keeps focus in the field Enter was pressed in, which stays read-only until t
   const field = await renameTo('Taken name');
   field.focus();
   fireEvent.submit(field.closest('form')!);
-  expect(api.updateModelConnection).toHaveBeenCalledTimes(1);
+  expect(edits.updateModelConnection).toHaveBeenCalledTimes(1);
   expect(field).toBeEnabled();
   expect(field).toHaveAttribute('readonly');
   expect(field).toHaveFocus();
@@ -88,7 +92,7 @@ it('keeps focus in the field Enter was pressed in, which stays read-only until t
   expect(screen.getByLabelText('API key')).toHaveAttribute('readonly');
   expect(screen.getByLabelText('Model IDs')).toBeDisabled();
   fireEvent.submit(field.closest('form')!);
-  expect(api.updateModelConnection).toHaveBeenCalledTimes(1);
+  expect(edits.updateModelConnection).toHaveBeenCalledTimes(1);
   await act(async () => refuse());
   expect(await screen.findByRole('alert')).toBeVisible();
   expect(field).not.toHaveAttribute('readonly');

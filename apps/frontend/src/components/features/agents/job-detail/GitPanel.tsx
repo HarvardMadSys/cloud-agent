@@ -6,10 +6,11 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { ShowMore } from '@/components/ui/ShowMore';
 import type { AgentGitWorkspaceApi } from '@/lib/api/agents';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
+import { useLoadWhen } from '@/lib/onDemand';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { AgentDiffFile, AgentJob } from '../types';
-import { ChangedFilePreview } from '../workspace/ChangedFilePreview';
+import { DeferredChangedFilePreview } from '../workspace/DeferredChangedFilePreview';
 import { DiffFileFacts } from '../workspace/DiffFileFacts';
 import { useChangeCount, type ShownChangeCount } from '../workspace/changeCount';
 import { diffDisplay } from '../workspace/diffDisplay';
@@ -201,7 +202,9 @@ export function GitPanel({
   onShowFiles?: () => void;
 }) {
   const t = useT();
-  const views = isTemporaryWorkspace(job.repo) ? SCRATCH_VIEWS : REPOSITORY_VIEWS;
+  const scratch = isTemporaryWorkspace(job.repo);
+  const views = scratch ? SCRATCH_VIEWS : REPOSITORY_VIEWS;
+  useLoadWhen(scratch, DeferredChangedFilePreview);
   const [view, setView] = useState<GitView>(views[0]);
   const gitId = useId();
   const [live, setLive] = useState<AgentGitWorkspaceApi | null>(null);
@@ -327,11 +330,7 @@ export function GitPanel({
         ) : null}
       </div>
 
-      <GitReadNotice
-        failure={error}
-        scratch={isTemporaryWorkspace(job.repo)}
-        onShowFiles={onShowFiles}
-      />
+      <GitReadNotice failure={error} scratch={scratch} onShowFiles={onShowFiles} />
 
       <div id={`${gitId}-panel`} role="tabpanel" aria-labelledby={`${gitId}-tab-${view}`}>
         {view === 'review' ? (
@@ -414,7 +413,7 @@ export function GitPanel({
           >
             {(file) =>
               view === 'preview' ? (
-                <ChangedFilePreview
+                <DeferredChangedFilePreview
                   jobId={job.id}
                   file={file}
                   active={active}

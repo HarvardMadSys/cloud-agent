@@ -7,11 +7,13 @@ import { useT } from '@/components/providers';
 import { PasswordInput } from '@/components/features/auth/PasswordInput';
 import {
   createModelConnection,
+  updateModelConnection,
+  type ModelChecks,
+} from '@/lib/api/modelConnectionEdits';
+import {
   invalidFields,
   refusedModels,
   takenModel,
-  updateModelConnection,
-  type ModelChecks,
   type ModelConnection,
   type ModelStatus,
 } from '@/lib/api/modelConnections';
