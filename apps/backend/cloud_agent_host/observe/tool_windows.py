@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from cloud_agent_host.harness_event import LINE, STARTING_CALL
+from cloud_agent_shared.event_payloads import TRUNCATION_NOTICE
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -23,8 +24,13 @@ if TYPE_CHECKING:
 #: Windows kept per attempt; an overflow is reported through ``truncated``.
 MAX_TOOL_CALLS = 500
 
-#: Bounds a tool name: MCP servers name their own.
+#: Bounds a tool name in its row: MCP servers name their own.
 MAX_TOOL_NAME = 120
+#: How much of a longer name the runner gets, which masks it and then cuts it.
+_SENT_TOOL_NAME = 4 * MAX_TOOL_NAME
+#: A name the log may show. An ACP agent names a call after its command, which can hold a
+#: secret, and nothing masks the log.
+_PLAIN_NAME = re.compile(r"[\w.-]{1,120}")
 
 #: The bound of the worker request and the database row.
 MAX_TOOL_USE_ID = 200
@@ -159,6 +165,12 @@ def _text(value: Any) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+def _sent_name(value: Any) -> str:
+    """A call's name for the runner: whole, or cut with the notice that shows masking the cut."""
+    name = _text(value) or "tool"
+    return name if len(name) <= _SENT_TOOL_NAME else name[:_SENT_TOOL_NAME] + TRUNCATION_NOTICE
+
+
 class ToolWindowTracker:
     """Turns one attempt's driver event stream into one window per call; it holds no payloads."""
 
@@ -204,7 +216,7 @@ class ToolWindowTracker:
             self._windows.append(
                 ToolWindow(
                     tool_use_id=tool_use_id,
-                    tool=(_text(fields.get("name")) or "tool")[:MAX_TOOL_NAME],
+                    tool=_sent_name(fields.get("name")),
                     opened_mono=mono if starting_mono is None else starting_mono,
                     start_announced=starting_mono is not None,
                 )
@@ -307,7 +319,7 @@ def _adopt(
     def outcome(status: MarkStatus, **evidence: int | None) -> MarkOutcome:
         return MarkOutcome(
             call_seq=call_seq,
-            tool=window.tool,
+            tool=window.tool if _PLAIN_NAME.fullmatch(window.tool) else "tool",
             status=status,
             message_duration_ms=window.duration_ms,
             **evidence,

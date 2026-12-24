@@ -26,6 +26,7 @@ from cloud_agent_host.observe.tool_windows import (
     tool_call_rows,
     tool_time_ms,
 )
+from cloud_agent_shared.event_payloads import TRUNCATION_NOTICE
 
 
 def test_every_call_is_a_row_with_its_timing_and_no_sampled_number():
@@ -245,11 +246,30 @@ def test_a_turn_past_the_cap_says_so_rather_than_keeping_a_quiet_prefix(monkeypa
     assert tracker.truncated
 
 
-def test_a_hostile_tool_name_cannot_widen_the_row():
+def test_a_hostile_tool_name_cannot_widen_the_window():
+    """The runner cuts the row's name to 120 characters itself, once it has masked it."""
     tracker = ToolWindowTracker()
     tracker.observe("tool_use", {"id": "t1", "name": "x" * 5_000}, mono=1.0)
     (window,) = tracker.windows()
-    assert len(window.tool) == 120
+    assert window.tool == "x" * 480 + TRUNCATION_NOTICE
+
+
+@pytest.mark.parametrize(
+    ("name", "logged"),
+    [
+        ("mcp__docs__search", "mcp__docs__search"),
+        ("curl -H 'X-Key: made-up' https://example.com", "tool"),
+        ("Bash\ntool marks thread=other", "tool"),
+        ("x" * 5_000, "tool"),
+    ],
+    ids=["tool", "command", "second_line", "hostile"],
+)
+def test_the_log_shows_a_tools_name_and_no_command(name, logged):
+    """An ACP agent names a call after its command, and nothing masks the log."""
+    tracker = ToolWindowTracker()
+    tracker.observe("tool_use", {"id": "t1", "name": name}, mono=1.0)
+
+    assert f"calls=[1:{logged}:no_marks:" in tracker.apply_marks([]).describe()
 
 
 def test_a_tool_id_too_large_for_the_wire_is_not_retained():
