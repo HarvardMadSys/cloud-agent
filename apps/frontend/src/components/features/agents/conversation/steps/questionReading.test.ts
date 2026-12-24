@@ -87,6 +87,24 @@ describe('a question to the owner', () => {
       expect(several('Unit, and lint')).toEqual({ chosen: [], written: true });
       expect(several('Unit')).toEqual({ chosen: ['Unit'], written: false });
     });
+
+    it('whose labels begin with one another, unless that takes too long', () => {
+      const several = (answer: string, labels: string[]) =>
+        choose(answer, labels, { multiSelect: true });
+      expect(several('a, b, c, a', ['a', 'b, c', 'a, b', 'c'])).toEqual({
+        chosen: ['a', 'a, b', 'c'],
+        written: false,
+      });
+      const long = (count: number) => Array(count).fill('a').join(', ');
+      const labels = Array.from({ length: 11 }, (_, index) => long(index + 1));
+      const text = { chosen: [], written: true };
+      expect(several(`${long(100)}, b`, labels)).toEqual(text);
+      // Long labels cost more to compare than short ones.
+      const lengthy = Array.from({ length: 250 }, (_, index) => `${long(1300)}${index}`);
+      expect(several(`${long(1500)}, b`, [...lengthy, ...labels])).toEqual(text);
+      const many = Array.from({ length: 9000 }, (_, index) => `${index}`);
+      expect(several(many.join(', '), many)).toEqual(text);
+    });
   });
 
   it('has no answer where none is recorded, or the call did not go through', () => {
@@ -103,5 +121,12 @@ describe('a question to the owner', () => {
     expect(asked({}, [])).toBeNull();
     expect(asked({}, 'What now?')).toBeNull();
     expect(asked({}, [{ question: LEAN }, { header: 'No words' }])).toBeNull();
+  });
+
+  it('is not read when it holds more questions than the host passes on', () => {
+    const many = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({ question: `${LEAN} ${index}` }));
+    expect(asked({}, many(10))).toHaveLength(10);
+    expect(asked({}, many(11))).toBeNull();
   });
 });
