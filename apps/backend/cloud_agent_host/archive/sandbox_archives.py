@@ -38,6 +38,7 @@ from cloud_agent_shared.sandbox_archive_settings import MAX_ARCHIVE_BYTES, Sandb
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence
+    from pathlib import Path
 
     from cloud_agent_host.archive.sandbox_archive_bundle import ArchivePhase, SpooledSandboxArchive
     from cloud_agent_host.archive.sandbox_archive_runtime import _FinalArchiveMarker
@@ -149,9 +150,9 @@ def disk_was_full(error: BaseException) -> bool:
     return False
 
 
-def free_scratch_bytes() -> int:
-    """How much archives may take of the disk their scratch space is on."""
-    free = shutil.disk_usage(tempfile.gettempdir()).free
+def free_scratch_bytes(directory: Path | None = None) -> int:
+    """How much archives may take of the disk of ``directory``, or of the temporary files' disk."""
+    free = shutil.disk_usage(directory or tempfile.gettempdir()).free
     return max(0, free - SCRATCH_DISK_RESERVE_BYTES)
 
 
