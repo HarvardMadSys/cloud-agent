@@ -115,6 +115,9 @@ _WORK = {
     # An earlier run ended its hold, and stopped before it could record that the server is ready.
     "an earlier opening": """UPDATE agent_compute_operations
                              SET result=result||'{"host_opened":true}' WHERE $1::text<>''""",
+    # As above, but nothing was recorded. This run holds the Host again.
+    "an unrecorded opening": """DELETE FROM agent_host_admission_holds
+                                WHERE purpose='bootstrap' AND host=$1""",
     "a used slot": "UPDATE agent_runner_hosts SET slots_used=1 WHERE host=$1",
     "the global location": "UPDATE agent_runner_policy SET active_host=$1",
 }

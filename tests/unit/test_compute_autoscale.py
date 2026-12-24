@@ -668,7 +668,7 @@ async def test_an_unconfirmed_release_holds_only_its_place_in_the_maximum(
     repository = Repository(
         configured_policy=policy(min_hosts=1, max_hosts=maximum),
         configured_runtime=runtime(),
-        members=[{**leaving, "release_committed": True}],
+        members=[{**leaving, "leaving": True}],
     )
 
     await autoscaler(repository, HostPool()).reconcile()

@@ -789,10 +789,15 @@ gives the reason.
   Servers**, says which type CloudLab "could not place". A profile CloudLab cannot
   set up looks the same, so check the profile when this lasts.
 - **A release that its provider has not confirmed.** The server takes no work any
-  more, and the pool adds and releases others meanwhile. It may still exist, so it
-  counts toward the maximum until the release is confirmed. **Last decision** says
-  so when that keeps the pool from growing. A release that stops before it is
-  committed stops the pool, because its server may still hold chats.
+  more, is not renewed, and the pool adds and releases others meanwhile. The same
+  holds for a server that failed and that the pool deletes. It may still exist, so
+  it counts toward the maximum until the release is confirmed or its lease has
+  ended. **Last decision** says how many such servers there are when they keep the
+  pool from growing. `compute_operation_failing` alerts for each one whose release
+  stopped. If the provider no longer shows a failed server, the alert names it: look
+  for it there, delete it if it is still there, then
+  [force its removal](operations.md#removing-a-server). A release that stops before
+  it is committed stops the pool, because its server may still hold chats.
 - **A server without a confirmed slot limit** that still reports delays growth for
   the same 15 minutes, then no longer does while another server has one. It keeps
   counting toward the minimum.
@@ -925,8 +930,9 @@ its whole node list or failed six times in a row to stop a node's runner, and
 when the release of an abandoned replacement node stops for any reason. It is
 also sent at the sixth lost connection or unreadable answer in a row, when an
 acquisition or a release of a server of the auto-scaling pool stops for any
-reason, because the pool then adds no server, and when an update stops for any
-reason, because its Host takes no new chats. A release that stops after it is
+reason, because the pool then adds no server until that is settled, unless the
+server [is only waiting to be deleted](#when-the-auto-scaling-pool-grows), and
+when an update stops for any reason, because its Host takes no new chats. A release that stops after it is
 committed alerts for every server, because the server may cost money until its
 provider deletes it: the alert gives its name and ID there, to look for and delete.
 The alert names the Host or server and the kind of operation; the control plane's

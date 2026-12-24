@@ -92,11 +92,15 @@ def _autoscale_gate(
     """Decide whether a blocker or an in-flight operation holds this poll.
 
     Returns the blocker code and message, the decision to record, and the
-    member whose operation is still in flight. A release that is committed holds nothing up,
-    however long its provider takes to confirm it: the server takes no work any more, and it
-    counts toward the maximum until it is confirmed gone.
+    member whose operation is still in flight. A server that is leaving holds nothing up, however
+    long its provider takes to confirm it: it takes no work any more, and it counts toward the
+    maximum until it is confirmed gone.
     """
-    live = [member for member in members if member.get("state") != "released"]
+    live = [
+        member
+        for member in members
+        if member.get("state") != "released" and not member.get("leaving")
+    ]
 
     def acquire(states: frozenset[str]) -> dict[str, Any] | None:
         return next((m for m in live if m.get("latest_acquire_state") in states), None)
@@ -106,9 +110,7 @@ def _autoscale_gate(
             (
                 m
                 for m in live
-                if m.get("latest_retire_kind") in kinds
-                and m.get("latest_retire_state") in states
-                and not m.get("release_committed")
+                if m.get("latest_retire_kind") in kinds and m.get("latest_retire_state") in states
             ),
             None,
         )
@@ -223,6 +225,21 @@ def _staying(members: list[dict[str, Any]]) -> set[str]:
 
 def _minimum(policy: Mapping[str, Any]) -> int:
     return max(0, int(policy.get("min_hosts") or 0))
+
+
+def _unconfirmed(members: list[dict[str, Any]]) -> str:
+    """How many servers only wait for their release to be confirmed, for the pool at its maximum.
+
+    Their provider may still have them and charge for them.
+    """
+    count = sum(bool(m.get("leaving")) and m.get("state") == "retiring" for m in members)
+    if not count:
+        return ""
+    return (
+        " One of them is a server whose release its provider has not confirmed."
+        if count == 1
+        else f" {count} of them are servers whose release their provider has not confirmed."
+    )
 
 
 def _slot_limit_hold(slot_status: list[dict[str, Any]]) -> _Plan | None:
@@ -426,12 +443,7 @@ class CloudLabAutoscaler:
         minimum = _minimum(policy)
         maximum = max(minimum, int(policy.get("max_hosts") or minimum))
 
-        # Its provider may still have it and charge for it.
-        leaving = (
-            " One of them is a server whose release its provider has not confirmed."
-            if any(m.get("release_committed") and m.get("state") == "retiring" for m in members)
-            else ""
-        )
+        leaving = _unconfirmed(members)
 
         # Minimum capacity bypasses demand sustain and cooldown, never the gates above.
         if capacity < minimum:

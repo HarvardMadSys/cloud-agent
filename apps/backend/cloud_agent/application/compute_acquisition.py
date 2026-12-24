@@ -30,7 +30,7 @@ from cloud_agent.application.compute_diagnostic_values import (
     provider_receipt_diagnostic_result,
 )
 from cloud_agent.application.compute_release import acknowledged_release
-from cloud_agent.application.compute_steps import server_name
+from cloud_agent.application.compute_steps import name_at_provider, server_name
 from cloud_agent.application.host_commands import HostCommands
 from cloud_agent.domain.compute import OBSERVATION_FRESH_SECONDS, observation_error_blocks
 from cloud_agent.domain.host_pool import hash_secret
@@ -156,6 +156,16 @@ def unplaced_types(operation: dict[str, Any], now: datetime) -> list[dict[str, s
     return recent
 
 
+def deletes_failed_server(operations: list[dict[str, Any]]) -> bool:
+    """Whether a server's failed acquisition deletes it, or could not confirm that it did."""
+    return any(
+        op["kind"] == "acquire"
+        and op.get("step") == "releasing_failed"
+        and op["state"] not in {"succeeded", "failed", "cancelled"}
+        for op in operations
+    )
+
+
 class ComputeAcquisition:
     """The acquire and import workflows, executed by the compute reconciler."""
 
@@ -211,6 +221,7 @@ class ComputeAcquisition:
             return
         profile = DeploymentProfile.model_validate(allocation["deployment_profile"])
         intent = self.reconciler.bootstrap_intent(operation, allocation, node)
+        await self._note_opened_host(operation, allocation)
         if operation.get("parameters", {}).get("rotation_operation_id"):
             # A replacement node: staged and filled with a copy, never started here.
             await self.reconciler.rotation.stage_candidate(
@@ -263,7 +274,10 @@ class ComputeAcquisition:
                 # the end. The provider may no longer show it, so it is not read again.
                 await self.release_failed_acquisition(operation, allocation)
                 raise self._released_error(operation, allocation, acknowledged)
-            observation = await provider.inspect(ref)
+            if operation.get("step") == "releasing_failed":
+                observation = await self._inspect_deleted(operation, allocation, ref)
+            else:
+                observation = await provider.inspect(ref)
         elif operation.get("result", {}).get("resource_ref"):
             ref = ResourceRef.model_validate(operation["result"]["resource_ref"])
             if operation.get("step") == "releasing_unplaced":
@@ -460,16 +474,9 @@ class ComputeAcquisition:
     ) -> ProviderError:
         """Why an acquisition ended whose resource was released again."""
         gave_up = str((operation.get("result") or {}).get("gave_up") or "")
-        ended = {
-            BOOT_TIMEOUT: f"{provider_name(allocation.get('provider_id'))} did not make this "
-            "server ready within 2 hours",
-            REGISTRATION_EXPIRED: "This server did not register its SSH host keys in time",
-            HOST_NOT_ANSWERING: "The control plane did not reach this server's Host within 30 "
-            "minutes of its deployment",
-        }.get(gave_up, "The provider could not set up this resource")
         return ProviderError(
             "resource_failed",
-            f"{ended}; it was released",
+            f"{self._why_released(operation, allocation)}; it was released",
             # A stored reason the vocabulary lacks is dropped before it is saved.
             diagnostics=self._diagnostics(
                 allocation,
@@ -477,6 +484,17 @@ class ComputeAcquisition:
                 cast("DiagnosticReason", gave_up or "experiment_failed_no_provider_reason"),
             ),
         )
+
+    @staticmethod
+    def _why_released(operation: dict[str, Any], allocation: dict[str, Any]) -> str:
+        gave_up = str((operation.get("result") or {}).get("gave_up") or "")
+        return {
+            BOOT_TIMEOUT: f"{provider_name(allocation.get('provider_id'))} did not make this "
+            "server ready within 2 hours",
+            REGISTRATION_EXPIRED: "This server did not register its SSH host keys in time",
+            HOST_NOT_ANSWERING: "The control plane did not reach this server's Host within 30 "
+            "minutes of its deployment",
+        }.get(gave_up, "The provider could not set up this resource")
 
     async def _confirmed_resource(
         self, operation: dict[str, Any], allocation: dict[str, Any], provider: ComputeProvider
@@ -630,16 +648,15 @@ class ComputeAcquisition:
             diagnostics=self._diagnostics(allocation, observation, HOST_NOT_ANSWERING),
         )
 
-    async def _never_had_a_chat(self, operation: dict[str, Any], allocation_id: str) -> bool:
-        """Whether the records show that no work ever reached this acquisition's server.
+    async def _note_opened_host(
+        self, operation: dict[str, Any], allocation: dict[str, Any]
+    ) -> None:
+        """Record that the auto-scaling pool's Host, bound by an earlier run, is not held any more.
 
-        Its Host is held from all work from before it first registered until this acquisition
-        opens it, and nothing else ends that hold. The records must show none of the Host's own
-        work either: no chat, turn, copy or environment run may name it.
+        Read before this run binds the Host again, because that puts the hold back.
         """
-        if (operation.get("result") or {}).get(_HOST_OPENED):
-            return False
-        allocation = await self.steps.allocation(allocation_id)
+        if not allocation.get("autoscaling_owned"):
+            return
         held = {
             hold["host"]
             for hold in allocation.get("holds") or []
@@ -647,12 +664,24 @@ class ComputeAcquisition:
             and hold["source_id"] == operation["id"]
             and hold["scope"] == "all_claims"
         }
+        if any(host["host"] not in held for host in allocation.get("hosts") or []):
+            await self.steps.checkpoint(operation, operation["step"], {_HOST_OPENED: True})
+
+    async def _never_had_a_chat(self, operation: dict[str, Any], allocation_id: str) -> bool:
+        """Whether the records show that no work ever reached this acquisition's server.
+
+        Its Host is held from all work from before it first registered until this acquisition
+        opens it, and nothing else ends that hold. ``_HOST_OPENED`` says whether it ever ended. The
+        records must show none of the Host's own work either: no chat, turn, copy or environment
+        run may name it.
+        """
+        if (operation.get("result") or {}).get(_HOST_OPENED):
+            return False
         impact = await self.repository.retirement_impact(allocation_id)
         return (
             bool(impact["hosts"])
             and all(
-                host["host"] in held and not host["slots_used"] and not host["retained_groups"]
-                for host in impact["hosts"]
+                not host["slots_used"] and not host["retained_groups"] for host in impact["hosts"]
             )
             and set(impact["blocked_reasons"]) <= _UNREAD_REASONS
         )
@@ -906,12 +935,26 @@ class ComputeAcquisition:
         ref = self.reconciler.resource_ref(allocation)
         observation = acknowledged_release(operation, ref)
         if observation is None:
-            await self.steps.checkpoint(operation, "releasing_failed", {"external_pending": True})
+            await self.steps.checkpoint(
+                operation,
+                "releasing_failed",
+                {
+                    "external_pending": True,
+                    # The auto-scaling pool counts the failure from here, once.
+                    "server_failed": (operation.get("result") or {}).get("server_failed")
+                    or {
+                        "at": _now().isoformat(),
+                        "reason": self._why_released(operation, allocation),
+                    },
+                },
+            )
             receipt = await provider.release(
                 ref, self.reconciler.operation_intent(operation, allocation)
             )
             await self.reconciler.release.keep_receipt(operation, ref, receipt)
-            observation = receipt.observation or await provider.inspect(ref)
+            observation = receipt.observation or await self._inspect_deleted(
+                operation, allocation, ref
+            )
         await self.reconciler.save_observation(operation, allocation, observation)
         if observation.state != "terminated":
             raise ProviderError(
@@ -922,6 +965,40 @@ class ComputeAcquisition:
         await self.steps.checkpoint(
             operation, "failed_resource_released", {"external_pending": False}
         )
+
+    async def _inspect_deleted(
+        self, operation: dict[str, Any], allocation: dict[str, Any], ref: ResourceRef
+    ) -> ResourceObservation:
+        """Read a failed server after its DELETE; stop with an alert if it is not found.
+
+        Not found does not prove it gone: what the account sees can change. The server keeps its
+        place in the auto-scaling pool's maximum until its lease has ended or an administrator
+        says that it is gone.
+        """
+        try:
+            return await self.commands.registry.get(allocation["provider_id"]).provider.inspect(ref)
+        except ProviderError as exc:
+            if exc.code != "resource_visibility_unknown":
+                raise
+            provider = provider_name(allocation.get("provider_id"))
+            if not (operation.get("parameters") or {}).get("rotation_operation_id"):
+                # The move that asked for a replacement node has its own alert.
+                await self.steps.alert(
+                    operation,
+                    "compute_operation_failing",
+                    host=server_name(allocation),
+                    reason=f"acquire stopped: {exc.code}. Look for {name_at_provider(allocation)}, "
+                    "and delete it if it is still there: it may cost money until then",
+                    mark=f"compute_operation_failing:{exc.code}",
+                )
+            raise ProviderError(
+                exc.code,
+                f"This server failed. {provider} did not confirm that it deleted it, and does not "
+                f"show it now. Look for {name_at_provider(allocation)}, and delete it if it is "
+                "still there. Then choose Remove server and Force removal here. Until then, or until its "
+                "lease ends, it counts as a server.",
+                diagnostics=exc.diagnostics,
+            ) from None
 
     async def _submitting(self, operation: dict[str, Any]) -> None:
         """Record, before a create is sent, when it went and that it is unresolved.

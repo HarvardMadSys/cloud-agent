@@ -10,7 +10,10 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from cloud_agent.application.compute_acquisition import ComputeAcquisition
+from cloud_agent.application.compute_acquisition import (
+    ComputeAcquisition,
+    deletes_failed_server,
+)
 from cloud_agent.application.compute_clock import moment as _moment, now as _now
 from cloud_agent.application.compute_creation_progress import missed_read
 from cloud_agent.application.compute_diagnostic_values import (
@@ -264,7 +267,8 @@ class ComputeReconciler:
                     now,
                     REJECTED_RECHECK_SECONDS if rejected else observation_seconds,
                 )
-            if row.get("release_committed_at"):
+            # A server that is leaving is neither renewed nor updated.
+            if row.get("release_committed_at") or deletes_failed_server(operations):
                 continue
             if release is not None and row.get("desired_state") == "present":
                 await self._queue_host_release(row, operations, release, now)
