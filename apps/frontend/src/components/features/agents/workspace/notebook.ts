@@ -8,7 +8,8 @@ export type NotebookOutput =
   | { kind: 'hidden'; what: 'html' | 'other' };
 
 export type NotebookCell =
-  | { kind: 'markdown'; source: string }
+  /** `attachments` are the pictures pasted into the cell: their addresses, by name. */
+  | { kind: 'markdown'; source: string; attachments?: Map<string, string> }
   | { kind: 'raw'; source: string }
   | { kind: 'code'; source: string; count: number | null; outputs: NotebookOutput[] };
 
@@ -35,18 +36,21 @@ function textOf(value: unknown): string {
 
 const TERMINAL_CODE = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\))/g;
 
+/** `text` without the `mark`s it ends with. A pattern takes quadratic time on a run in its middle. */
+function withoutEnd(text: string, mark: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === mark) end -= 1;
+  return text.slice(0, end);
+}
+
 /** What a terminal would show: no colour codes, and only the last state of a progress bar. */
 function terminalText(text: string): string {
-  return text
-    .replace(TERMINAL_CODE, '')
-    .replace(/\r+\n/g, '\n')
-    .split('\n')
-    .map((line) => {
-      const shown = line.replace(/\r+$/, '');
-      return shown.slice(shown.lastIndexOf('\r') + 1);
-    })
-    .join('\n')
-    .replace(/\n+$/, '');
+  const lines = text.replace(TERMINAL_CODE, '').split('\n');
+  const shown = lines.map((line) => {
+    const last = withoutEnd(line, '\r');
+    return last.slice(last.lastIndexOf('\r') + 1);
+  });
+  return withoutEnd(shown.join('\n'), '\n');
 }
 
 /** What Python prints for an object that has nothing to say in text. */
@@ -54,12 +58,18 @@ const BARE_OBJECT = /^<[\w.]+(?: object)?(?: at 0x[\da-f]+)?>$/i;
 
 const RASTER_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 
-/** The richest form of one output that is safe to show. */
-function displayed(data: Fields): NotebookOutput | null {
+function rasterUrl(data: Fields): string | null {
   for (const type of RASTER_TYPES) {
     const url = imageDataUrl(type, textOf(data[type]));
-    if (url) return { kind: 'image', url, vector: false };
+    if (url) return url;
   }
+  return null;
+}
+
+/** The richest form of one output that is safe to show. */
+function displayed(data: Fields): NotebookOutput | null {
+  const url = rasterUrl(data);
+  if (url) return { kind: 'image', url, vector: false };
   const svg = textOf(data['image/svg+xml']);
   if (svg) return { kind: 'image', url: svgDataUrl(svg), vector: true };
   const markdown = textOf(data['text/markdown']);
@@ -104,9 +114,21 @@ function outputsOf(value: unknown): NotebookOutput[] {
   return outputs;
 }
 
+function attachmentsOf(value: unknown): Map<string, string> {
+  const urls = new Map<string, string>();
+  for (const [name, data] of Object.entries(fields(value))) {
+    const url = rasterUrl(fields(data));
+    if (url) urls.set(name, url);
+  }
+  return urls;
+}
+
 function cellOf(cell: Fields): NotebookCell {
   const source = textOf(cell.source);
-  if (cell.cell_type === 'markdown') return { kind: 'markdown', source };
+  if (cell.cell_type === 'markdown') {
+    const attachments = attachmentsOf(cell.attachments);
+    return { kind: 'markdown', source, ...(attachments.size ? { attachments } : {}) };
+  }
   if (cell.cell_type !== 'code') return { kind: 'raw', source };
   return {
     kind: 'code',

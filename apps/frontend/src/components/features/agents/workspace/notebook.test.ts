@@ -121,6 +121,30 @@ describe('reading a notebook', () => {
   });
 });
 
+it('reads hostile runs of one mark without stalling', () => {
+  const run = 250_000;
+  const started = performance.now();
+  outputs(
+    { output_type: 'stream', name: 'stdout', text: `${'\r'.repeat(run)}x` },
+    { output_type: 'stream', name: 'stderr', text: `${'\n'.repeat(run)}x` },
+  );
+  svgHasWidth('<svg '.repeat(run / 5));
+  // Quadratic patterns took over twenty seconds each.
+  expect(performance.now() - started).toBeLessThan(3000);
+});
+
+it('keeps the pictures pasted into a Markdown cell', () => {
+  expect(
+    notebook([
+      {
+        cell_type: 'markdown',
+        source: '![a](attachment:a.png)',
+        attachments: { 'a.png': { 'image/png': 'aGk=' }, 'b.html': { 'text/html': 'x' } },
+      },
+    ])?.cells[0],
+  ).toMatchObject({ attachments: new Map([['a.png', 'data:image/png;base64,aGk=']]) });
+});
+
 it('knows a drawing with a width of its own', () => {
   expect(svgHasWidth('<?xml?><svg xmlns="x" width="460.8pt" height="1">')).toBe(true);
   expect(svgHasWidth('<svg viewBox="0 0 1 1"><rect width="5"/></svg>')).toBe(false);
