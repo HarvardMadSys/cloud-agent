@@ -26,6 +26,7 @@ const marker = (id: string, content: string) => `<marker id="${id}">${content}</
 const image = (address: string) => `<image href="${address}"/>`;
 
 const FOUR_LEVELS = svg(nested(4, group, used));
+const ENCODED = `data:image/svg+xml,${encodeURIComponent(FOUR_LEVELS)}`;
 
 const TOO_MUCH: Record<string, string> = {
   'uses inside uses': nested(5, group, used),
@@ -72,7 +73,8 @@ const TOO_MUCH: Record<string, string> = {
   ].join(''),
   'a long text used often': `<text id="a">${'a'.repeat(3000)}</text>${used('a').repeat(60)}`,
   'a long list used often': `<text id="a" x="${'1 '.repeat(50_000)}"/>${used('a').repeat(120)}`,
-  'embedded drawings': image(`data:image/svg+xml,${encodeURIComponent(FOUR_LEVELS)}`).repeat(2),
+  'embedded drawings': image(ENCODED).repeat(2),
+  'embedded drawings in a style': `<rect style="mask-image: url('${ENCODED}')"/>`.repeat(2),
   'embedded drawings in Base64': image(`data:image/svg+xml;base64,${btoa(FOUR_LEVELS)}`).repeat(2),
 };
 
@@ -97,6 +99,7 @@ const DRAWN: Record<string, string> = {
     group('add', '<g/>'.repeat(5400)) +
     '<use href="#add" color="#add" style="fill: #add; stroke: url(#none)"/>'.repeat(9),
   'a link and an animation inside what they name': group('a', '<a href="#a"/><set href="#a"/>'),
+  'names with a bare percent sign': `<g id="100%" fill="url(#a%b)"/>${used('100%')}`,
   'a long text that nothing refers to': `<g id="a"/>${used('a')}<text>${'a'.repeat(200_000)}</text>`,
   'an embedded drawing with a bare percent sign': image(
     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100%'/%3E",

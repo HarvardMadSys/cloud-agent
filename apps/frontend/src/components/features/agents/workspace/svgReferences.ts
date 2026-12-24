@@ -41,10 +41,22 @@ const parse = (source: string) => new DOMParser().parseFromString(source, 'image
 const decoded = (text: string) =>
   text.replace(/%([\da-f]{2})/gi, (_, code) => String.fromCharCode(parseInt(code, 16)));
 
+/** A name with a `%` that encodes nothing is meant as written. */
+function nameIn(reference: string): string {
+  try {
+    return decodeURIComponent(reference);
+  } catch {
+    return reference;
+  }
+}
+
 function embeddedDrawing(attribute: string): Element {
   const [, type, data] = EMBEDDED.exec(attribute)!;
   const text = decoded(data);
-  const source = /;\s*base64/i.test(type) ? atob(/^[\w+/=\s]*/.exec(text)![0]) : text;
+  // The value may go on after the drawing, as in `url('…')`.
+  const source = /;\s*base64/i.test(type)
+    ? atob(/^[\w+/=\s]*/.exec(text)![0])
+    : text.slice(0, text.lastIndexOf('>') + 1);
   return parse(source).documentElement;
 }
 
@@ -58,7 +70,7 @@ function referencesOf(element: Element) {
     size += attribute.length / (CHARACTERS_OF.get(name) ?? CHARACTERS);
     if (!REFERENCE.test(attribute)) continue;
     for (const [, atEnd, ...names] of attribute.matchAll(NAMED)) {
-      const id = decodeURIComponent(names.join('').trim());
+      const id = nameIn(names.join('').trim());
       const named = element.ownerDocument.getElementById(id);
       // Nothing is drawn inside itself, but a link or an animation may name what it is in.
       if (!named || named.contains(element)) continue;
