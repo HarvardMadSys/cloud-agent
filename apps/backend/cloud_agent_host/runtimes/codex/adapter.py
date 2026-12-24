@@ -199,10 +199,12 @@ class CodexRuntime(AgentRuntime):
     #: refuses a request carrying one.
     TRANSLATED_ARGS = ("-c", 'web_search="disabled"')
 
-    #: Tries of one request after a connection failure or a 5xx, four by default. Codex sends a
-    #: request it gave up five more times, so a provider that stays away fails the turn after
-    #: about 70 seconds. By default that is 20, less than a control-plane release can keep the
-    #: model relay away.
+    #: Further tries of one request after a connection failure or a 5xx, four by default. Codex
+    #: starts a request it gave up five more times, so a lasting failure gets up to 42 tries in
+    #: about 70 seconds, not 30 in about 20, on the owner's own connection too: it has no
+    #: setting for connection failures alone. A control-plane release keeps the model relay away
+    #: until its slowest service has stopped, which can take 90 seconds, so this covers most
+    #: releases and not all.
     REQUEST_MAX_RETRIES = 6
 
     def __init__(self) -> None:

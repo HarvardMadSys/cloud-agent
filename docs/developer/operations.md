@@ -1267,9 +1267,12 @@ refresh. The runner's execution timeout still bounds the turn, owner
 cancellation still interrupts a backoff, and the chat shows each retry.
 
 Codex is started with `request_max_retries=6`: it sends a request that got a
-connection failure or a 5xx again for a little over a minute, long enough for a
-control-plane release to replace the model relay, and then fails the turn. An
-HTTP 400 or 429 fails it at once, and a 401 after a few seconds.
+connection failure or a 5xx again, up to 42 times in about 70 seconds, and then
+fails the turn. An HTTP 400 or 429 fails it at once, and a 401 after a few
+seconds. In a control-plane release the model relay is away until every replaced
+service has stopped, because Compose stops them all before it starts any. The
+control plane and the MCP relay may take 90 seconds when they have work to
+finish, and a Codex turn that needs the model in that time can then fail.
 
 The owner's Stop reaches the turn without waiting for the runner. The cancel
 request records it, then asks the sandbox manager of the attempt's host to
@@ -4505,7 +4508,8 @@ page warns while there are none.
   its recorded use. A `model-relay` restart, as in a control-plane release,
   takes no new requests and gives the answers in flight ten seconds. One still
   running then is cut and recorded by what it had named or by estimate, and the
-  agent's CLI sends its request again until the new relay answers.
+  agent's CLI sends its request again for as long as it retries
+  ([Runtime boundaries](#runtime-boundaries)).
 - **Use that could not be written** is retried after 1, 2, 5, 10, 30, 60 and 120
   seconds, then every 5 minutes (`agent_model_relay_charge_retry`,
   `agent_model_relay_charged_late`). A stopping relay logs
