@@ -134,6 +134,14 @@ without an answer, or when Pi would wait more than two minutes for its next try.
 OpenCode and Kilo collect only assistant-owned text, by message role, so user
 text never appears in the assistant's output.
 
+Both servers report a request that exceeds the model's context window as an
+error, compact the conversation and send the request again. The bridge fails the
+turn for that error only if no compaction follows. At the third such error
+without a finished answer in between it aborts the turn and says that the
+model's window is too small. It also removes a compaction the turn ended in:
+the server would take it up again in the next turn and answer the previous
+prompt. The summary is reported as a compaction, never as the agent's answer.
+
 Claude Code 2.1.220, the CLI pinned before 2.1.337, has a reproduced defect:
 on a later resume, a delayed `system/api_error` can bypass an assistant reply that
 succeeded on retry. So when the driver sees `system/api_retry`, it settles the

@@ -21,7 +21,8 @@ What each runtime reports:
   resumes, which is no request of this attempt. Codex's own estimate of the context, sent
   after compacting, is no request either. ``contextCompaction`` items.
 - pi: one ``usage`` event per assistant message, and ``compact_boundary``.
-- OpenCode and Kilo: ``step-finish`` parts and ``session.compacted`` raw events.
+- OpenCode and Kilo: ``step-finish`` parts, and ``compact_boundary``, which earlier chats hold
+  as ``session.compacted`` raw events.
 """
 
 from __future__ import annotations

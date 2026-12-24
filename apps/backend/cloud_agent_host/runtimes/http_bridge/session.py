@@ -31,6 +31,7 @@ from cloud_agent_host.runtimes.context_snapshot import bridge_report
 from cloud_agent_host.runtimes.http_bridge.parts import (
     ContextRecords,
     answer_preview,
+    compaction_event,
     tool_call_event,
 )
 from cloud_agent_host.runtimes.unreadable import OPTIONAL_FLAG, require, unreadable
@@ -49,6 +50,16 @@ def _http_agent_error_text(error: Any) -> str:
         message = data.get("message") if isinstance(data, dict) else None
         return str(message or error.get("name") or "session failed")
     return str(error or "session failed")
+
+
+#: The role kept for an assistant message that holds a compaction's summary.
+_SUMMARY = "summary"
+
+
+def _message_role(info: dict[str, Any]) -> str:
+    """Whose words a message holds; the CLI's notes to itself are not the agent's."""
+    role = str(info.get("role") or "")
+    return _SUMMARY if role == "assistant" and info.get("summary") is True else role
 
 
 def _raw_row(line: str) -> HarnessEvent:
@@ -76,6 +87,8 @@ class HttpAgentLiveTurn(JsonResidentTurn[ResidentLiveRuntime]):
         self.sent_commands: set[str] = set()
         #: Why the bridge is failing this turn, which it then settles as failed.
         self.bridge_failure: str | None = None
+        #: What the next compaction to finish was started for.
+        self.compaction_trigger: str | None = None
 
     def set_text(self, part_id: str, message_id: str, text: str) -> None:
         """Keep a text part's whole text so far, and the message it belongs to."""
@@ -90,6 +103,21 @@ class HttpAgentLiveTurn(JsonResidentTurn[ResidentLiveRuntime]):
         self._held.change(added=delta)
         message_id, text = self.text_parts[part_id]
         self.text_parts[part_id] = (message_id, text + delta)
+
+    def forget_message(self, message_id: str) -> None:
+        """Drop the text parts of a message."""
+        for part_id in [key for key, (owner, _) in self.text_parts.items() if owner == message_id]:
+            _, text = self.text_parts.pop(part_id)
+            self._held.change(added="", dropped=message_id + text)
+            self._held.release(part_id)
+
+    def take_summary(self) -> str:
+        """The finished compaction's summary, which is then no longer kept."""
+        owners = [m for m, _ in self.text_parts.values() if self.message_roles.get(m) == _SUMMARY]
+        written = [text for owner, text in self.text_parts.values() if owner in owners]
+        for owner in set(owners):
+            self.forget_message(owner)
+        return "\n\n".join(text for text in written if text.strip())
 
     def note(self, known: dict[str, str], native_id: str, value: str) -> None:
         """Remember a message's role or a part's kind."""
@@ -122,7 +150,7 @@ def _ends_turn(value: dict[str, Any], turn: JsonResidentTurn[ResidentLiveRuntime
 
 
 def _bridge_failure_event(detail: str, line: str, turn: HttpAgentLiveTurn) -> HarnessEvent:
-    """The bridge's own failure, except during a Stop.
+    """Why the bridge ended the turn, except during a Stop.
 
     A stopped turn's failure is the Stop's (an abort that timed out), whose cost the
     run's outcome already tells.
@@ -379,7 +407,9 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
             prefix = SERVER_FAILED_PREFIX if _ends_turn(value, turn) else ""
             return _bridge_failure_event(f"{prefix}{value.get('detail') or ''}", line, turn)
         if bridge == "diagnostic" and value.get("turn_id") == turn.protocol_turn_id:
-            turn.bridge_failure = str(value.get("detail") or "")
+            # What the bridge says of the model is not a failure of the agent's server.
+            prefix = "" if value.get("cause") == "model" else SERVER_FAILED_PREFIX
+            turn.bridge_failure = f"{prefix}{value.get('detail') or ''}"
         return _raw_row(line)
 
     def _native_event(self, event: Any, line: str, turn: HttpAgentLiveTurn) -> HarnessEvent:
@@ -397,7 +427,13 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         elif event_type == "message.updated":
             info = properties.get("info")
             if isinstance(info, dict) and info.get("id"):
-                turn.note(turn.message_roles, str(info["id"]), str(info.get("role") or ""))
+                turn.note(turn.message_roles, str(info["id"]), _message_role(info))
+        elif event_type == "message.removed":
+            # Kilo summarizes a long chat in pieces, each in a message it then removes.
+            turn.forget_message(str(properties.get("messageID") or ""))
+        elif event_type == "session.compacted":
+            trigger, turn.compaction_trigger = turn.compaction_trigger, None
+            return compaction_event(turn.take_summary(), trigger, line)
         elif event_type == "message.part.updated":
             return self._part_updated(properties.get("part"), line, turn)
         elif (
@@ -471,7 +507,12 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         if part_type == "text":
             return _text_part(part, part_id, line, turn)
         if part_type == "reasoning":
+            if turn.message_roles.get(str(part.get("messageID") or "")) == _SUMMARY:
+                return _raw_row(line)
             return _reasoning_part(part, line)
+        if part_type == "compaction":
+            automatic = "auto" if part.get("auto") is True else "manual"
+            turn.compaction_trigger = "overflow" if part.get("overflow") is True else automatic
         if part_type == "tool":
             return self._tool_part(part, part_id, line, turn)
         return _raw_row(line)
@@ -549,8 +590,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         ended = answer or [self.event_for_protocol_line(line, turn)]
         failed = value.get("status") != "completed"
         if failed and turn.bridge_failure is not None and not turn.stopped:
-            failure = f"{SERVER_FAILED_PREFIX}{turn.bridge_failure}"
-            ended.append(_bridge_failure_event(failure, line, turn))
+            ended.append(_bridge_failure_event(turn.bridge_failure, line, turn))
         return [*injected, *ended]
 
     def interrupt_turn(self, turn: JsonResidentTurn[ResidentLiveRuntime]) -> None:
