@@ -180,6 +180,53 @@ async def test_later_inspections_do_not_hide_the_newest_upgrade(host_pool_db):
     assert len(operations) == 201
 
 
+async def test_a_new_inspection_forgets_its_servers_ended_ones_after_a_day(host_pool_db):
+    await seed_inventory(host_pool_db, 2)
+    async with host_pool_db.acquire() as conn:
+        await conn.execute("""
+            INSERT INTO agent_compute_operations(id,request_id,fingerprint,allocation_id,kind,state,created_at)
+            SELECT 'old-'||state,'old-'||state,'f','allocation-1','inspect',state,
+                   NOW()-interval '25 hours'
+            FROM unnest(ARRAY['pending','running','waiting','unknown',
+                              'succeeded','failed','blocked','cancelled']) state
+        """)
+        await conn.execute("""
+            INSERT INTO agent_compute_operations(id,request_id,fingerprint,allocation_id,kind,state,created_at)
+            VALUES ('recent','recent','f','allocation-1','inspect','blocked',NOW()-interval '23 hours'),
+                   ('retried','retried','f','allocation-1','inspect','succeeded',NOW()-interval '25 hours'),
+                   ('upgrade','upgrade','f','allocation-1','upgrade','succeeded',NOW()-interval '25 hours'),
+                   ('other-server','other-server','f','allocation-2','inspect','succeeded',NOW()-interval '25 hours')
+        """)
+        # The audit log reads the result of this request from the operation.
+        await conn.execute("""
+            INSERT INTO agent_admin_audit_log
+                (action,admin_ip,actor_id,target_type,target_id,outcome,correlation_id)
+            VALUES ('agent.compute.operation.retry','127.0.0.1','admin:one','compute_operation',
+                    'retried','requested','retried')
+        """)
+    await PostgresComputeResourceRepository(host_pool_db).create_operation(
+        request_id="next",
+        fingerprint="f",
+        kind="inspect",
+        allocation_id="allocation-1",
+        parameters={},
+        requested_by=None,
+    )
+    async with host_pool_db.acquire() as conn:
+        rows = await conn.fetch("SELECT request_id FROM agent_compute_operations")
+    assert {row["request_id"] for row in rows} == {
+        "old-pending",
+        "old-running",
+        "old-waiting",
+        "old-unknown",
+        "recent",
+        "retried",
+        "upgrade",
+        "other-server",
+        "next",
+    }
+
+
 async def test_bulk_children_and_operations_use_the_allocation_snapshot(host_pool_db):
     await seed_inventory(host_pool_db, 1)
 

@@ -109,6 +109,8 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                         allocation_id,
                     ):
                         raise StorageConflict(ConflictCode.OPERATION_IN_FLIGHT)
+                if kind == "inspect":
+                    await self._forget_ended_inspections(conn, allocation_id)
             try:
                 async with conn.transaction():
                     return await self._insert_operation(
@@ -124,6 +126,25 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 if exc.constraint_name == "idx_compute_one_active_rotation":
                     raise StorageConflict(ConflictCode.ROTATION_IN_PROGRESS) from None
                 raise
+
+    @staticmethod
+    async def _forget_ended_inspections(conn: Any, allocation_id: str) -> None:
+        """Keep one day of a server's ended reads: each one's outcome is on the server's own row.
+
+        A read that an administrator retried or stopped stays: the audit log takes the result of
+        that request from it. The open states are named, because a refused read ends ``blocked``.
+        """
+        await conn.execute(
+            """DELETE FROM agent_compute_operations WHERE id IN (
+                   SELECT o.id FROM agent_compute_operations o
+                   WHERE o.allocation_id=$1 AND o.kind='inspect'
+                     AND o.state NOT IN ('pending','running','waiting','unknown')
+                     AND o.created_at<NOW()-INTERVAL '1 day'
+                     AND NOT EXISTS (SELECT 1 FROM agent_admin_audit_log l
+                                     WHERE l.correlation_id=o.id)
+                   FOR UPDATE OF o SKIP LOCKED)""",
+            allocation_id,
+        )
 
     @staticmethod
     async def _release_requested(conn: Any, allocation: Any) -> bool:
