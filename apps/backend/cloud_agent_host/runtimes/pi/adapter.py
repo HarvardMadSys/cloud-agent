@@ -46,6 +46,10 @@ if TYPE_CHECKING:
 PI_MCP_BRIDGE = "/usr/local/libexec/pi-mcp-bridge.ts"
 
 
+#: The error of a turn whose last answer the model did not finish, as for an ACP agent.
+_CUT_OFF = "pi stopped: the answer reached the model's output limit."
+
+
 class PiRuntime(AgentRuntime):
     """The pi coding agent, through the image's ``pi-freeinference`` wrapper.
 
@@ -245,6 +249,9 @@ class PiRuntime(AgentRuntime):
             if message.get("role") == "assistant":
                 if one_of(message.get("stopReason"), {"error", "aborted"}):
                     return _payload_text(message.get("errorMessage") or "Pi agent turn failed")
+                if message.get("stopReason") == "length":
+                    # pi goes on by itself after a cut tool call, so only a last answer counts.
+                    return _CUT_OFF
                 return None
         return None
 

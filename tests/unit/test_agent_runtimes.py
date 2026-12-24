@@ -1026,6 +1026,24 @@ def test_pi_a_run_it_retries_is_not_the_turns_outcome():
     ]
 
 
+@pytest.mark.parametrize(
+    ("reasons", "ends_as"),
+    [
+        (["length"], ("error", "pi stopped: the answer reached the model's output limit.")),
+        # pi answers a tool call that was cut off, and the model goes on.
+        (["length", "stop"], ("lifecycle", None)),
+        (
+            ["toolUse", "length"],
+            ("error", "pi stopped: the answer reached the model's output limit."),
+        ),
+    ],
+)
+def test_pi_says_that_its_answer_was_cut_off(reasons, ends_as):
+    messages = [{"role": "assistant", "stopReason": reason} for reason in reasons]
+    [event] = PiRuntime().parse_events(json.dumps({"type": "agent_end", "messages": messages}))
+    assert (event.event_type, event.payload.get("text")) == ends_as
+
+
 def test_pi_1x_blocks_of_a_message_that_never_ended_still_come_out():
     """A stream stopped before ``message_end`` shows what it completed."""
     runtime = PiRuntime()
