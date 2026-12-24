@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import secrets
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, NoReturn, Protocol
 
 from cloud_agent.application.model_connections import (
     access_for_job,
@@ -70,6 +71,14 @@ class _ForkMaterializationStorage(Protocol):
         """Environment persistence needed by this flow."""
         ...
 
+
+#: Why a Fork failed whose answer from the host was lost.
+_UNANSWERED = "The chat's sandbox did not answer, so the Fork was ended. Try again."
+
+#: What the owner reads while the host has not yet confirmed that such a Fork is over.
+_GIVEN_UP = (
+    "The chat's sandbox did not answer, so the Fork was given up. Try again in a few minutes."
+)
 
 # Past the host request's deadline, so a second API worker cannot take over while the
 # first records its receipt.
@@ -279,7 +288,7 @@ async def _end_on_host(
         )
     except SandboxManagerError as exc:
         if not exc.answered:
-            # The host may have ended it. A repeated request asks again before anything else.
+            # The host may have ended it, so no later request goes on with the Fork.
             await job_store.session_fork.note_session_fork_failure(
                 operation_id=operation_id, coordinator_token=coordinator_token, error=reason
             )
@@ -288,6 +297,67 @@ async def _end_on_host(
         operation_id=operation_id, coordinator_token=coordinator_token, error=reason
     ):
         raise _recorded_failure(reason) from failure
+
+
+async def _give_up(
+    job_store: _ForkMaterializationStorage,
+    sandbox_manager: SandboxManagerClient,
+    operation: dict[str, Any],
+    coordinator_token: str,
+    reason: str,
+) -> NoReturn:
+    """Refuse a Fork whose recorded failure is ``reason``, and end it on its host.
+
+    No request goes on with a Fork that has a recorded failure. Its host closes the child, if it
+    made one, and the owner forks again. Until the host has confirmed the end, the source chat
+    waits and `end_given_up_forks` asks again.
+
+    Raises:
+        Refused: always.
+    """
+    await _end_on_host(
+        job_store, sandbox_manager, operation, coordinator_token, _recorded_failure(reason)
+    )
+    raise _recorded_failure(_GIVEN_UP)
+
+
+async def end_given_up_forks(job_store: _ForkMaterializationStorage) -> None:
+    """Ask the hosts to end the Forks that were given up without their word on it."""
+    operations = await job_store.session_fork.given_up_session_forks()
+    await asyncio.gather(*(_end_given_up_fork(job_store, operation) for operation in operations))
+
+
+async def _end_given_up_fork(
+    job_store: _ForkMaterializationStorage, operation: dict[str, Any]
+) -> None:
+    operation_id = str(operation["id"])
+    try:
+        sandbox_manager = await sandbox_manager_for_job(
+            job_store.host_pool, str(operation["source_job_id"])
+        )
+        if sandbox_manager is None:
+            return
+        # Asked before the Fork is claimed: a claim puts off the reaper, which fails the Fork of a
+        # host that is gone.
+        await sandbox_manager.health()
+        await _give_up(
+            job_store,
+            sandbox_manager,
+            operation,
+            secrets.token_urlsafe(32),
+            str(operation["last_error"]),
+        )
+    except Refused:
+        logger.info(
+            "agent_given_up_fork_asked",
+            extra={"event": "agent_given_up_fork_asked", "operation_id": operation_id},
+        )
+    except Exception:
+        logger.warning(
+            "agent_given_up_fork_failed",
+            extra={"event": "agent_given_up_fork_failed", "operation_id": operation_id},
+            exc_info=True,
+        )
 
 
 async def materialize_session_fork(
@@ -326,14 +396,13 @@ async def materialize_session_fork(
         )
     coordinator_token = secrets.token_urlsafe(32)
     if operation.get("last_error"):
-        # An earlier request failed for this reason, and only the host's word that it has ended
-        # the Fork was lost.
-        await _end_on_host(
+        # An earlier request gave the Fork up, and its host has not confirmed the end.
+        await _give_up(
             job_store,
             sandbox_manager,
             operation,
             coordinator_token,
-            _recorded_failure(str(operation["last_error"])),
+            str(operation["last_error"]),
         )
     # Validate every immutable host input before rotating either residency.
     source_job = await _fork_source_job(job_store, operation)
@@ -424,11 +493,16 @@ async def materialize_session_fork(
             },
         )
     except SandboxManagerError as exc:
+        if not exc.answered:
+            if not await job_store.session_fork.note_session_fork_failure(
+                operation_id=operation_id, coordinator_token=coordinator_token, error=_UNANSWERED
+            ):
+                raise _HeldByAnotherRequest from exc
+            await _give_up(job_store, sandbox_manager, operation, coordinator_token, _UNANSWERED)
         failure = ForkHostFailed(exc)
-        if exc.answered:
-            await _end_on_host(job_store, sandbox_manager, operation, coordinator_token, failure)
-        # PREPARING is kept: the host may still fork, and a retry with the same key finds the
-        # child it made.
+        await _end_on_host(job_store, sandbox_manager, operation, coordinator_token, failure)
+        # PREPARING is kept: an earlier request may still fork, and a retry with the same key
+        # finds the child it made.
         raise failure from exc
     materialized = await job_store.session_fork.record_session_fork_materialized(
         operation_id=operation_id,

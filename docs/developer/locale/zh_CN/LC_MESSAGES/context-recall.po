@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-24 02:25+0000\n"
+"POT-Creation-Date: 2026-12-24 02:59+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -94,18 +94,33 @@ msgid ""
 "A Fork that fails on the host gives the source chat back once the host "
 "has ended the Fork: its next message runs, and it can be forked again. "
 "The host refuses to end a Fork while a request of it still runs, and one "
-"with an older sandbox manager cannot end any. If the host's answer was "
-"lost, or a repeated request fails before it reaches the Fork, the host "
-"may have made the new chat or still be making it, so the source chat "
-"waits. The same request sent again then returns the chat it made; without"
-" one, the Fork is given up after 15 minutes or more."
+"with an older sandbox manager cannot end any."
 msgstr ""
 "如果 Fork 在主机上失败，主机结束这次 Fork 之后，源会话就恢复可用：下一条消息可以运行，也可以重新 Fork。只要这次 Fork "
-"还有请求在运行，主机就会拒绝结束它；沙箱管理器版本较旧的主机则无法结束 Fork。如果主机的回复丢失，或者重复的请求还没进行到 Fork "
-"就失败了，主机可能已经创建了新会话，也可能仍在创建，源会话就需要等待。这时重新发送同一个请求，会得到已创建的会话；不再发送的话，至少 15 "
-"分钟后控制平面会放弃这次 Fork。"
+"还有请求在运行，主机就会拒绝结束它；沙箱管理器版本较旧的主机则无法结束 Fork。"
 
-#: ../developer/context-recall.md:49
+#: ../developer/context-recall.md:45
+msgid ""
+"If the host's answer was lost, the Fork is given up, since its owner "
+"never saw the new chat. The host is asked at once to end the Fork, which "
+"closes the new chat if it was made. Until the host confirms that, the "
+"source chat waits, and the control plane asks again about once a minute."
+msgstr ""
+"如果主机的回复丢失，这次 Fork 就作废，因为用户没有看到新会话。控制平面会立即请主机结束这次 "
+"Fork；如果新会话已经创建，主机会把它关闭。在主机确认之前，源会话需要等待，控制平面大约每分钟再问一次。"
+
+#: ../developer/context-recall.md:50
+msgid ""
+"If the control plane stopped while the host was forking, or a repeated "
+"request fails before it reaches the Fork, the source chat waits too. The "
+"same request sent again then returns the chat the host made. A Fork that "
+"no host ends and no request finishes is given up after 15 minutes or "
+"more."
+msgstr ""
+"如果主机正在 Fork 时控制平面停止了，或者重复的请求还没进行到 Fork 就失败了，源会话同样需要等待。这时重新发送同一个请求，会得到主机已创建的会话。既没有主机结束、也没有请求完成的"
+" Fork，至少 15 分钟后控制平面会放弃。"
+
+#: ../developer/context-recall.md:55
 msgid ""
 "The container's writable layer holds the workspace and the members' "
 "native sessions; nothing is mounted from the host. When an idle group "
@@ -117,7 +132,7 @@ msgstr ""
 "idle-clock-and-safety-watchdogs)；哪些主机可以对它执行 Fork，见 [Fork "
 "的兼容性](operations.md#fork-compatibility-and-turn-ordering)。"
 
-#: ../developer/context-recall.md ../developer/context-recall.md:55
+#: ../developer/context-recall.md ../developer/context-recall.md:61
 msgid "Context status"
 msgstr "上下文状态"
 
@@ -159,7 +174,7 @@ msgid ""
 "execution is refused"
 msgstr "无法确认所需的原生状态或容器完整性，拒绝执行"
 
-#: ../developer/context-recall.md:64
+#: ../developer/context-recall.md:70
 msgid ""
 "Stopping a container keeps its writable layer. Losing the container or "
 "the Docker data root loses the native state, unless the group was stopped"
@@ -171,11 +186,11 @@ msgstr ""
 "数据根目录就会丢失原生状态，除非该组是干净停止的，并且有当前可用的[可恢复检查点](operations.md#restoring-a"
 "-removed-hosts-sandboxes)：在本主机被移除、终止或在租约到期前迁出之后，另一台主机可以恢复它。"
 
-#: ../developer/context-recall.md:71
+#: ../developer/context-recall.md:77
 msgid "Session identity"
 msgstr "会话标识"
 
-#: ../developer/context-recall.md:73
+#: ../developer/context-recall.md:79
 msgid ""
 "After each turn settles, including one that settled normally after an API"
 " failure, the runner checks the native session ID before saving it. A "
@@ -185,7 +200,7 @@ msgstr ""
 "每个轮次结束后（包括在 API 失败后正常结束的轮次），runner 先检查原生会话 ID 再保存。续接时报告的 ID "
 "不同，该轮次就会失败，来不及替换已保存的定位信息。"
 
-#: ../developer/context-recall.md:77
+#: ../developer/context-recall.md:83
 msgid ""
 "When a launch omits the locator, the sandbox manager uses the member's "
 "saved one, rejects a conflict between the requested and observed "
@@ -195,7 +210,7 @@ msgstr ""
 "启动时没有给出定位信息，sandbox manager "
 "会使用该成员已保存的值，拒绝请求的与观察到的定位信息之间的冲突，并在结束时再检查一次。runner 会拒绝没有恢复定位信息的保留对话。"
 
-#: ../developer/context-recall.md:81
+#: ../developer/context-recall.md:87
 msgid ""
 "The Claude driver checks root stream events before normalizing them, so a"
 " child agent's events (`parent_tool_use_id`) cannot replace the root "
@@ -204,11 +219,11 @@ msgstr ""
 "Claude 驱动在规范化之前检查根流事件，所以子 agent 的事件（`parent_tool_use_id`）无法替换根会话 "
 "ID。其他适配器各自校验自己的恢复握手。"
 
-#: ../developer/context-recall.md:85
+#: ../developer/context-recall.md:91
 msgid "Failed turns"
 msgstr "失败的轮次"
 
-#: ../developer/context-recall.md:87
+#: ../developer/context-recall.md:93
 msgid ""
 "Every CLI keeps the native session after a failed turn, so a follow-up "
 "can continue it, but only when the native turn verifiably ended, "

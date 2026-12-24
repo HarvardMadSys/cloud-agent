@@ -121,11 +121,19 @@ class SessionForkRepository(Protocol):
 
     async def note_session_fork_failure(
         self, *, operation_id: str, coordinator_token: str, error: str
-    ) -> None:
-        """Keep why a Fork failed that its host may have ended without the answer arriving.
+    ) -> bool:
+        """Keep why a Fork failed that its host may still be making, or may have ended unheard.
 
-        The Fork stays PREPARING, and a replay reads ``error`` as its ``last_error``. Does
-        nothing when another coordinator has taken the Fork over.
+        The Fork stays PREPARING, and a replay reads ``error`` as its ``last_error``. Returns
+        False, and changes nothing, when another coordinator has taken the Fork over.
+        """
+        ...
+
+    async def given_up_session_forks(self) -> list[dict[str, Any]]:
+        """The Forks `note_session_fork_failure` left PREPARING that no request holds.
+
+        Only those of the last hour: a host that never confirms the end leaves the Fork to
+        `reap_stalled_session_forks`.
         """
         ...
 

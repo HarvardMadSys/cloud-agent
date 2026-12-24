@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -12,7 +13,6 @@ from tests.support.refusals import raises_http
 
 from cloud_agent.api import worker
 from cloud_agent.application import session_fork
-from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.schemas.workers import WorkerSandboxResidencyRequest
 from cloud_agent.tokens import ENV_SIGNING_SECRET
 
@@ -191,7 +191,7 @@ def _fork_store() -> SimpleNamespace:
     return store
 
 
-async def test_a_fork_retried_after_a_lost_host_answer_binds_both_members_again(monkeypatch):
+async def test_a_fork_retried_after_its_request_was_cut_off_binds_both_members_again(monkeypatch):
     """Takeover of the same operation binds each member's new generation to the connection."""
     store = _fork_store()
     launches: list[tuple[str, str]] = []
@@ -201,7 +201,7 @@ async def test_a_fork_retried_after_a_lost_host_answer_binds_both_members_again(
             tuple(kwargs[f"{role}_launch"]["credential"] for role in ("source", "target"))
         )
         if len(launches) == 1:
-            raise SandboxManagerError(503, "host response was lost", answered=False)
+            raise asyncio.CancelledError
         return {"operation_id": kwargs["operation_id"]}
 
     monkeypatch.setattr(
@@ -215,7 +215,7 @@ async def test_a_fork_retried_after_a_lost_host_answer_binds_both_members_again(
         ),
     )
 
-    with pytest.raises(session_fork.ForkHostFailed):
+    with pytest.raises(asyncio.CancelledError):
         await session_fork.materialize_session_fork(_FORK, job_id="ajob_1", job_store=store)
     await session_fork.materialize_session_fork(_FORK, job_id="ajob_1", job_store=store)
 

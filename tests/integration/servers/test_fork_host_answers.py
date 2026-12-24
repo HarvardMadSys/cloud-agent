@@ -19,6 +19,7 @@ import pytest_asyncio
 from tests.integration.servers.test_fork_source_release import (
     _EXPIRE_COORDINATOR_SQL,
     _children,
+    _claim_body,
     _claimed_next,
     _fork,
     _group,
@@ -72,6 +73,10 @@ class _Processes(StandInTransportFactory):
         return super().open(spec, launch, deadline=deadline)
 
 
+class _ProcessDied(Exception):
+    """The control plane stopped while its request waited for the host."""
+
+
 class _Host(httpx.AsyncBaseTransport):
     """The chat's host, and the network to it."""
 
@@ -94,6 +99,10 @@ class _Host(httpx.AsyncBaseTransport):
         self.cli_fails = False
         #: ``answer`` loses the answer to the next Fork, ``wait`` gives up on it while it runs.
         self.lose: str | None = None
+        #: The control plane dies when it would lose that answer, so it does nothing about it.
+        self.control_plane_dies = False
+        #: Refuses every connection.
+        self.down = False
         #: ``answer`` loses the answer to the next request to end a Fork, ``request`` that request.
         self.lose_end: str | None = None
         #: Runs once a Fork is answered, before its request reads the answer.
@@ -113,6 +122,8 @@ class _Host(httpx.AsyncBaseTransport):
 
     @override
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if self.down:
+            raise httpx.ConnectError("connection refused", request=request)
         if self.lose_end is not None and request.url.path.endswith("/fork/end"):
             lose_end, self.lose_end = self.lose_end, None
             if lose_end == "answer":
@@ -132,6 +143,8 @@ class _Host(httpx.AsyncBaseTransport):
             assert await asyncio.to_thread(self._cli_started.wait, 20)
         else:
             await answer
+        if self.control_plane_dies:
+            raise _ProcessDied
         raise httpx.ReadTimeout("no answer", request=request)
 
     async def finish_unread(self) -> None:
@@ -151,6 +164,11 @@ async def host(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[_Host]:
         )
         yield host
         await host.finish_unread()
+
+
+#: What the owner reads once a Fork whose answer was lost is over, and until then.
+_ENDED = {"type": "native_fork_failed", "message": session_fork._UNANSWERED}
+_GIVEN_UP = {"type": "native_fork_failed", "message": session_fork._GIVEN_UP}
 
 
 async def _forked(api: Api, job: dict[str, Any], key: str) -> str:
@@ -210,23 +228,117 @@ async def test_the_source_chat_takes_its_next_message_once_its_fork_has_failed(
     assert await _claimed_next(api, job["thread_id"])
 
 
-async def test_a_fork_whose_answer_was_lost_is_made_once(api: Api, host: _Host) -> None:
+async def test_a_fork_whose_answer_was_lost_is_ended_and_its_chat_goes_on(
+    api: Api, host: _Host
+) -> None:
     job = await _settled_chat(api)
     host.lose = "answer"
 
     lost = await _fork(api, job, "one")
 
-    assert lost["type"] == "workspace_unavailable"
-    assert (await _fork(api, job, "one"))["type"] == "fork_in_progress"
-    assert (await _fork(api, job, "two"))["type"] == "native_context_unavailable"
-    assert not await _claimed_next(api, job["thread_id"]), "the host may still be forking"
+    assert lost == _ENDED
+    unseen = host.processes.transports[-1]
+    assert unseen.launch.thread_id != job["thread_id"] and not unseen.alive
+    assert set(host.supervisor.state.members) == {job["thread_id"]}
+    assert await _children(api, job["thread_id"]) == [(True, None)]
+    assert await _open_residencies(api) == 0
+    assert await _fork(api, job, "one") == lost, "a replay reads the recorded failure"
+    child = await _forked(api, job, "two")
+    assert await _forks(api) == ["failed", "ready"]
+    assert set(host.supervisor.state.members) == {job["thread_id"], child}
+    assert await _claimed_next(api, job["thread_id"])
+
+
+async def test_a_fork_still_being_made_when_it_is_given_up_ends_once_it_is_made(
+    api: Api, host: _Host
+) -> None:
+    job = await _settled_chat(api)
+    host.lose = "wait"
+    host.cli_may_finish.clear()
+
+    assert await _fork(api, job, "one") == _GIVEN_UP
+
+    assert (await _fork(api, job, "two"))["type"] == "fork_in_progress"
+    assert not await _claimed_next(api, job["thread_id"]), "the host is still forking"
+    await api.pool.execute(_EXPIRE_COORDINATOR_SQL)
+    assert await _fork(api, job, "one") == _GIVEN_UP
+    await api.pool.execute(_EXPIRE_COORDINATOR_SQL)
+    await session_fork.end_given_up_forks(api.store)
+    assert await _forks(api) == ["preparing"]
+
+    await host.finish_unread()
+    await api.pool.execute(_EXPIRE_COORDINATOR_SQL)
+    await session_fork.end_given_up_forks(api.store)
+
+    assert await _forks(api) == ["failed"]
+    assert set(host.supervisor.state.members) == {job["thread_id"]}
+    assert not host.processes.transports[-1].alive
+    assert await _fork(api, job, "one") == _ENDED
+    assert len(host.native_forks) == 1
+    claim = await api.client.post("/v1/agent/worker/claim", json=_claim_body("w"))
+    assert claim.json()["thread_id"] == job["thread_id"], "the message sent meanwhile goes on"
+
+
+@pytest.mark.parametrize("lost", ["answer", "request"])
+async def test_a_fork_is_ended_later_when_the_request_to_end_it_was_lost_too(
+    api: Api, host: _Host, lost: str
+) -> None:
+    job = await _settled_chat(api)
+    host.lose, host.lose_end = "answer", lost
+    assert await _fork(api, job, "one") == _GIVEN_UP
+    await session_fork.end_given_up_forks(api.store)
+    assert await _forks(api) == ["preparing"], "the lost request may still arrive"
 
     await api.pool.execute(_EXPIRE_COORDINATOR_SQL)
-    child = await _forked(api, job, "one")
+    await session_fork.end_given_up_forks(api.store)
+
+    assert await _forks(api) == ["failed"]
+    assert set(host.supervisor.state.members) == {job["thread_id"]}
+    assert await _claimed_next(api, job["thread_id"])
+
+
+async def test_a_given_up_fork_of_a_host_that_is_gone_is_left_to_the_reaper(
+    api: Api, host: _Host
+) -> None:
+    """Each claim of the Fork would put the reaper off."""
+    job = await _settled_chat(api)
+    host.lose, host.lose_end = "answer", "request"
+    await _fork(api, job, "one")
+    await api.pool.execute(_EXPIRE_COORDINATOR_SQL)
+    touched = "SELECT updated_at FROM agent_session_forks"
+    before = await api.pool.fetchval(touched)
+    host.down = True
+
+    await session_fork.end_given_up_forks(api.store)
+
+    assert await api.pool.fetchval(touched) == before
+    host.down = False
+
+
+async def test_a_lost_answer_does_not_end_a_fork_that_another_request_took_over(
+    api: Api, host: _Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The request notices the loss only after its claim ran out and a repeat made the child."""
+    job = await _settled_chat(api)
+    host.lose = "answer"
+    made: list[str] = []
+    fork = SandboxManagerClient.fork_shared_session
+
+    async def stalled(self: SandboxManagerClient, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        monkeypatch.setattr(SandboxManagerClient, "fork_shared_session", fork)
+        try:
+            return await fork(self, *args, **kwargs)
+        finally:
+            await api.pool.execute(_EXPIRE_COORDINATOR_SQL)
+            made.append(await _forked(api, job, "one"))
+
+    monkeypatch.setattr(SandboxManagerClient, "fork_shared_session", stalled)
+
+    assert (await _fork(api, job, "one"))["type"] == "fork_in_progress"
 
     assert await _forks(api) == ["ready"]
-    assert len(host.native_forks) == 1
-    assert set(host.supervisor.state.members) == {job["thread_id"], child}
+    assert set(host.supervisor.state.members) == {job["thread_id"], *made}
+    assert host.processes.transports[-1].alive
 
 
 async def test_a_refusal_ends_no_fork_that_an_earlier_request_still_makes(
@@ -234,9 +346,10 @@ async def test_a_refusal_ends_no_fork_that_an_earlier_request_still_makes(
 ) -> None:
     """The host answers the repeated request with an error while it works on the first."""
     job = await _settled_chat(api)
-    host.lose = "wait"
+    host.lose, host.control_plane_dies = "wait", True
     host.cli_may_finish.clear()
-    await _fork(api, job, "one")
+    with pytest.raises(_ProcessDied):
+        await _fork(api, job, "one")
     await api.pool.execute(_EXPIRE_COORDINATOR_SQL)
 
     refused = await _fork(api, job, "one")
@@ -257,8 +370,9 @@ async def test_a_repeat_that_fails_leaves_no_child_of_the_request_whose_answer_w
     api: Api, host: _Host
 ) -> None:
     job = await _settled_chat(api)
-    host.lose = "answer"
-    await _fork(api, job, "one")
+    host.lose, host.control_plane_dies = "answer", True
+    with pytest.raises(_ProcessDied):
+        await _fork(api, job, "one")
     first_child = host.processes.transports[-1]
     await api.pool.execute(_EXPIRE_COORDINATOR_SQL)
     host.processes.broken = {job["thread_id"]}

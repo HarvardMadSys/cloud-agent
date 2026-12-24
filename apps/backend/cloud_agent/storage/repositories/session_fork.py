@@ -186,6 +186,8 @@ def _member_refusal(row: Any) -> ForkRefusalCode | None:
         return "native_fork_unavailable"
     if row["active_attempt_id"] is not None:
         return "source_busy"
+    if row["fork_operation_id"] is not None:
+        return "fork_in_progress"
     if row["native_state"] != "ready" or not str(row["native_session_id"] or "").strip():
         return "native_context_unavailable"
     return None
@@ -202,8 +204,6 @@ def _settled_group_refusal(row: Any, source: Any, latest_settled: Any) -> ForkRe
         return "native_context_unavailable"
     if row["resident_slot_id"] is None:
         return "sandbox_not_ready"
-    if row["fork_operation_id"] is not None:
-        return "fork_in_progress"
     if row["sandbox_state"] in {
         "lost",
         "provisioning",
@@ -1037,15 +1037,33 @@ class PostgresSessionForkRepository(SessionForkRepository):
     @override
     async def note_session_fork_failure(
         self, *, operation_id: str, coordinator_token: str, error: str
-    ) -> None:
+    ) -> bool:
         async with self._pool.acquire() as conn:
-            await conn.execute(
+            noted = await conn.fetchval(
                 "UPDATE agent_session_forks SET last_error = $3, updated_at = NOW() "
-                "WHERE id = $1 AND state = 'preparing' AND coordinator_token = $2",
+                "WHERE id = $1 AND state = 'preparing' AND coordinator_token = $2 RETURNING 1",
                 operation_id,
                 coordinator_token,
                 error,
             )
+        return noted is not None
+
+    @override
+    async def given_up_session_forks(self) -> list[dict[str, Any]]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT id, source_job_id, source_thread_id, target_thread_id, last_error
+                FROM agent_session_forks
+                WHERE state = 'preparing' AND last_error IS NOT NULL
+                  AND created_at > NOW() - INTERVAL '1 hour'
+                  AND (coordinator_lease_expires_at IS NULL
+                       OR coordinator_lease_expires_at <= clock_timestamp())
+                ORDER BY created_at, id
+                LIMIT 50
+                """
+            )
+        return [dict(row) for row in rows]
 
     @staticmethod
     async def _undo_failed_fork(conn: Any, operation: Any) -> list[dict[str, Any]]:
