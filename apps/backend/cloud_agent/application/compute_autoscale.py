@@ -92,7 +92,9 @@ def _autoscale_gate(
     """Decide whether a blocker or an in-flight operation holds this poll.
 
     Returns the blocker code and message, the decision to record, and the
-    member whose operation is still in flight.
+    member whose operation is still in flight. A release that is committed holds nothing up,
+    however long its provider takes to confirm it: the server takes no work any more, and it
+    counts toward the maximum until it is confirmed gone.
     """
     live = [member for member in members if member.get("state") != "released"]
 
@@ -104,7 +106,9 @@ def _autoscale_gate(
             (
                 m
                 for m in live
-                if m.get("latest_retire_kind") in kinds and m.get("latest_retire_state") in states
+                if m.get("latest_retire_kind") in kinds
+                and m.get("latest_retire_state") in states
+                and not m.get("release_committed")
             ),
             None,
         )
@@ -246,6 +250,7 @@ def _plan_under_load(
     live: int,
     minimum: int,
     maximum: int,
+    leaving: str,
     has_template: bool,
     cooling_down: bool,
     waited: timedelta,
@@ -254,7 +259,7 @@ def _plan_under_load(
     if live >= maximum:
         return _hold(
             "at_maximum",
-            f"Turns wait, but the pool is at its maximum number of servers ({maximum}).",
+            f"Turns wait, but the pool is at its maximum number of servers ({maximum}).{leaving}",
         )
     # Pressure must not fan out a pool before its first member shows a safe applied
     # slot limit: allow one probe above a zero minimum until then.
@@ -421,12 +426,20 @@ class CloudLabAutoscaler:
         minimum = _minimum(policy)
         maximum = max(minimum, int(policy.get("max_hosts") or minimum))
 
+        # Its provider may still have it and charge for it.
+        leaving = (
+            " One of them is a server whose release its provider has not confirmed."
+            if any(m.get("release_committed") and m.get("state") == "retiring" for m in members)
+            else ""
+        )
+
         # Minimum capacity bypasses demand sustain and cooldown, never the gates above.
         if capacity < minimum:
             below = f"The pool has fewer working servers than its minimum ({minimum}), but "
             if live >= maximum:
                 return _hold(
-                    "at_maximum", below + f"it is at its maximum number of servers ({maximum})."
+                    "at_maximum",
+                    below + f"it is at its maximum number of servers ({maximum}).{leaving}",
                 )
             # What failed the last one may fail the next at once.
             if cooling_down and last_failed:
@@ -444,6 +457,7 @@ class CloudLabAutoscaler:
                 live=live,
                 minimum=minimum,
                 maximum=maximum,
+                leaving=leaving,
                 has_template=has_template,
                 cooling_down=cooling_down,
                 waited=now - pressure_since,

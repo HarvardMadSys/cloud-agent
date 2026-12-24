@@ -110,6 +110,7 @@ async def test_a_new_server_is_recorded_created_confirmed_deployed_and_verified_
         "checkpoint verifying_host",
         *VERIFY,
         "health",
+        "checkpoint verifying_host",
         "clear_bootstrap_hold",
         "finish succeeded ready",
     ]
@@ -147,6 +148,7 @@ async def test_a_deployed_host_is_verified_without_deploying_again(monkeypatch):
         *BIND,
         *VERIFY,
         "health",
+        "checkpoint resource_ready",
         "clear_bootstrap_hold",
         "finish succeeded ready",
     ]
@@ -358,6 +360,8 @@ async def test_a_host_not_yet_online_is_waited_for(monkeypatch, change):
         *BIND,
         *DEPLOY,
         *VERIFY,
+        # How long it has been waited for.
+        "checkpoint verifying_host",
         "finish waiting waiting_for_heartbeat 15",
     ]
 

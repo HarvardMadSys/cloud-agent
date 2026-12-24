@@ -325,6 +325,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                         member["latest_operation_state"]
                     ),
                     "latest_operation_message": member["latest_operation_message"],
+                    "release_committed": member["release_committed_at"] is not None,
                     "latest_retire_kind": member["latest_retire_kind"],
                     "latest_retire_state": self._public_operation_state(
                         member["latest_retire_state"]
@@ -883,6 +884,8 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                      AND a.observed_state NOT IN ('terminated','absent')
                      AND o.kind IN ('acquire','retire','discard')
                      AND o.state IN ('pending','running','waiting','blocked','unknown')
+                     -- A committed release needs nothing more of the pool.
+                     AND (o.kind='acquire' OR a.release_committed_at IS NULL)
                    LIMIT 1"""
             )
             if in_flight:

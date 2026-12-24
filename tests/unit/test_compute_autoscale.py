@@ -652,6 +652,35 @@ async def test_failed_retirement_opens_the_circuit(operation_state: str) -> None
     assert repository.state["runtime"]["blocker_code"] == f"retire_{operation_state}"
 
 
+@pytest.mark.parametrize("operation_state", ["blocked", "unknown", "retry_wait"])
+@pytest.mark.parametrize(("maximum", "added"), [(2, 1), (1, 0)])
+@pytest.mark.asyncio
+async def test_an_unconfirmed_release_holds_only_its_place_in_the_maximum(
+    operation_state: str, maximum: int, added: int
+) -> None:
+    leaving = member(
+        "a",
+        state="retiring",
+        operation_kind="retire",
+        operation_state=operation_state,
+        acquire_state="succeeded",
+    )
+    repository = Repository(
+        configured_policy=policy(min_hosts=1, max_hosts=maximum),
+        configured_runtime=runtime(),
+        members=[{**leaving, "release_committed": True}],
+    )
+
+    await autoscaler(repository, HostPool()).reconcile()
+
+    assert len(repository.scale_ups) == added
+    assert repository.state["runtime"]["blocker_code"] is None
+    if not added:
+        decision = repository.state["runtime"]["last_decision"]
+        assert decision["code"] == "at_maximum"
+        assert "whose release its provider has not confirmed" in decision["message"]
+
+
 @pytest.mark.asyncio
 async def test_newer_inspection_cannot_hide_a_failed_acquisition() -> None:
     repository = Repository(

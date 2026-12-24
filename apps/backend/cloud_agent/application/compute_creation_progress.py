@@ -3,7 +3,8 @@
 A provider's API can miss a read or two in the minutes a creation takes. A missed
 read keeps the creation's progress message until reads have failed for
 ``CREATION_PATIENCE_SECONDS``. A provider that answers, but never shows the server
-ready, is waited for no longer than ``BOOT_LIMIT``.
+ready, is waited for no longer than ``BOOT_LIMIT``, and a deployed Host that the
+control plane cannot reach no longer than ``HOST_LIMIT``.
 """
 
 from __future__ import annotations
@@ -20,7 +21,12 @@ CREATION_PATIENCE_SECONDS = 600
 BOOT_LIMIT = timedelta(hours=2)
 #: An administrator's server still not ready after ``BOOT_LIMIT``; a retry waits as long again.
 BOOT_TIMEOUT: Final = "boot_timeout"
-#: The most that the time between two looks at the provider counts toward ``BOOT_LIMIT``. A
+#: How long a deployed Host may take to be reached. Its own checks have passed by then, and it
+#: sends its first heartbeat within a minute of starting.
+HOST_LIMIT = timedelta(minutes=30)
+#: A deployed Host that the control plane did not reach within ``HOST_LIMIT``.
+HOST_NOT_ANSWERING: Final = "host_not_answering"
+#: The most that the time between two looks counts toward ``BOOT_LIMIT`` or ``HOST_LIMIT``. A
 #: waiting acquisition looks every 30 seconds, and one whose requests fail every ten minutes.
 _LOOK_GAP = timedelta(minutes=10)
 #: How long each provider usually takes from the request to a booted node.
@@ -48,12 +54,21 @@ def boot_look(operation: dict[str, Any], now: datetime) -> dict[str, Any]:
     away or the operation was stopped, and nothing asked the provider for the next step of the
     boot.
     """
+    return _look(operation, "boot", now)
+
+
+def host_look(operation: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """The result of a look that does not reach the deployed Host, counted as ``boot_look`` does."""
+    return _look(operation, "host", now)
+
+
+def _look(operation: dict[str, Any], what: str, now: datetime) -> dict[str, Any]:
     result = operation.get("result") or {}
-    waited = float(result.get("boot_waited_seconds") or 0)
-    last = moment(result.get("boot_looked_at"))
+    waited = float(result.get(f"{what}_waited_seconds") or 0)
+    last = moment(result.get(f"{what}_looked_at"))
     if last is not None and now > last:
         waited += min(now - last, _LOOK_GAP).total_seconds()
-    return {"boot_looked_at": now.isoformat(), "boot_waited_seconds": waited}
+    return {f"{what}_looked_at": now.isoformat(), f"{what}_waited_seconds": waited}
 
 
 def boot_wait_begins(now: datetime) -> dict[str, Any]:
@@ -65,6 +80,12 @@ def boot_overdue(operation: dict[str, Any]) -> bool:
     """Whether the server was waited for as long as ``BOOT_LIMIT``."""
     waited = (operation.get("result") or {}).get("boot_waited_seconds") or 0
     return float(waited) >= BOOT_LIMIT.total_seconds()
+
+
+def host_overdue(operation: dict[str, Any]) -> bool:
+    """Whether the deployed Host was waited for as long as ``HOST_LIMIT``."""
+    waited = (operation.get("result") or {}).get("host_waited_seconds") or 0
+    return float(waited) >= HOST_LIMIT.total_seconds()
 
 
 def boot_retried(operation: dict[str, Any]) -> bool:

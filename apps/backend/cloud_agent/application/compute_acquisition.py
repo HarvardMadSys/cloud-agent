@@ -16,17 +16,21 @@ from pydantic import SecretStr
 from cloud_agent.application.compute_clock import moment as _moment, now as _now
 from cloud_agent.application.compute_creation_progress import (
     BOOT_TIMEOUT,
+    HOST_NOT_ANSWERING,
     boot_look,
     boot_overdue,
     boot_retried,
     boot_wait_begins,
     booting_message,
+    host_look,
+    host_overdue,
     provider_name,
 )
 from cloud_agent.application.compute_diagnostic_values import (
     provider_receipt_diagnostic_result,
 )
 from cloud_agent.application.compute_release import acknowledged_release
+from cloud_agent.application.compute_steps import server_name
 from cloud_agent.application.host_commands import HostCommands
 from cloud_agent.domain.compute import OBSERVATION_FRESH_SECONDS, observation_error_blocks
 from cloud_agent.domain.host_pool import hash_secret
@@ -95,6 +99,12 @@ def _provider_observation_is_fresh(observation: ResourceObservation) -> bool:
 
 #: A ready node did not register its SSH host keys while it could.
 REGISTRATION_EXPIRED: Final = "registration_expired"
+
+
+#: In the result once the Host passed every check and its hold is about to end.
+_HOST_OPENED = "host_opened"
+#: What a release impact says of a server whose Host was not read. No work is behind them.
+_UNREAD_REASONS = frozenset({"inventory_unverified", "host_observation_stale"})
 
 
 def _pool_gives_up(operation: dict[str, Any], allocation: dict[str, Any]) -> bool:
@@ -221,8 +231,10 @@ class ComputeAcquisition:
                 diagnostics=self._diagnostics(allocation, observation, "experiment_ready"),
             )
             return
-        if not await self._host_answers(operation, intent):
+        if not await self._host_answers(operation, allocation, observation, intent):
             return
+        # From here chats may reach the Host, whether or not this run gets to its end.
+        await self.steps.checkpoint(operation, operation["step"], {_HOST_OPENED: True})
         if not await self.repository.clear_bootstrap_hold(
             node_id=node["id"], host=intent.host, **self.steps.fence(operation)
         ):
@@ -452,6 +464,8 @@ class ComputeAcquisition:
             BOOT_TIMEOUT: f"{provider_name(allocation.get('provider_id'))} did not make this "
             "server ready within 2 hours",
             REGISTRATION_EXPIRED: "This server did not register its SSH host keys in time",
+            HOST_NOT_ANSWERING: "The control plane did not reach this server's Host within 30 "
+            "minutes of its deployment",
         }.get(gave_up, "The provider could not set up this resource")
         return ProviderError(
             "resource_failed",
@@ -554,19 +568,94 @@ class ComputeAcquisition:
         await self.steps.checkpoint(operation, "verifying_host", {"deployed": True})
         return None
 
-    async def _host_answers(self, operation: dict[str, Any], intent: BootstrapIntent) -> bool:
-        """Whether the Host is online and its sandbox manager answers; False while waiting for it."""
+    async def _host_answers(
+        self,
+        operation: dict[str, Any],
+        allocation: dict[str, Any],
+        observation: ResourceObservation,
+        intent: BootstrapIntent,
+    ) -> bool:
+        """Whether the Host is online and its sandbox manager answers; False while waiting for it.
+
+        Raises once it was waited for as long as ``HOST_LIMIT``.
+        """
         host = await self.host_pool.get_host(host=intent.host)
-        if host is None or host.get("status") != "online" or not host.get("enrolled"):
-            await self.steps.wait(
-                operation,
-                "waiting_for_heartbeat",
-                "Waiting for the deployed Host to register and heartbeat.",
-                retry=15,
-            )
+        refusal: ProviderError | None = None
+        if host is not None and host.get("status") == "online" and host.get("enrolled"):
+            try:
+                await self.reconciler.require_fresh_host(host)
+                return True
+            except ProviderError as exc:
+                refusal = exc
+        await self.steps.checkpoint(operation, operation["step"], host_look(operation, _now()))
+        if host_overdue(operation):
+            await self._give_up_host(operation, allocation, observation)
+        if refusal is not None:
+            raise refusal
+        await self.steps.wait(
+            operation,
+            "waiting_for_heartbeat",
+            "Waiting for the deployed Host to register and heartbeat.",
+            retry=15,
+        )
+        return False
+
+    async def _give_up_host(
+        self,
+        operation: dict[str, Any],
+        allocation: dict[str, Any],
+        observation: ResourceObservation,
+    ) -> None:
+        """Stop waiting for a deployed Host that the control plane does not reach; always raises.
+
+        The auto-scaling pool's server is released, so that the pool can add another, if it is
+        shown to hold no chat. Any other stops for its administrator, with an alert.
+        """
+        if allocation.get("autoscaling_owned") and await self._never_had_a_chat(
+            operation, allocation["id"]
+        ):
+            await self._give_up(operation, allocation, observation, HOST_NOT_ANSWERING)
+        await self.steps.alert(
+            operation,
+            "compute_operation_failing",
+            host=server_name(allocation),
+            reason=f"{operation['kind']} stopped: {HOST_NOT_ANSWERING}",
+            mark=f"compute_operation_failing:{HOST_NOT_ANSWERING}",
+        )
+        raise ProviderError(
+            HOST_NOT_ANSWERING,
+            "The Host is installed, but the control plane has not reached it for 30 minutes. "
+            "Check its tunnel settings and the network between the two. Retry to wait 30 more "
+            "minutes, or release the server.",
+            diagnostics=self._diagnostics(allocation, observation, HOST_NOT_ANSWERING),
+        )
+
+    async def _never_had_a_chat(self, operation: dict[str, Any], allocation_id: str) -> bool:
+        """Whether the records show that no work ever reached this acquisition's server.
+
+        Its Host is held from all work from before it first registered until this acquisition
+        opens it, and nothing else ends that hold. The records must show none of the Host's own
+        work either: no chat, turn, copy or environment run may name it.
+        """
+        if (operation.get("result") or {}).get(_HOST_OPENED):
             return False
-        await self.reconciler.require_fresh_host(host)
-        return True
+        allocation = await self.steps.allocation(allocation_id)
+        held = {
+            hold["host"]
+            for hold in allocation.get("holds") or []
+            if hold["purpose"] == "bootstrap"
+            and hold["source_id"] == operation["id"]
+            and hold["scope"] == "all_claims"
+        }
+        impact = await self.repository.retirement_impact(allocation_id)
+        return (
+            bool(impact["hosts"])
+            and all(
+                host["host"] in held and not host["slots_used"] and not host["retained_groups"]
+                for host in impact["hosts"]
+            )
+            and set(impact["blocked_reasons"]) <= _UNREAD_REASONS
+        )
 
     async def advance(
         self,
@@ -806,7 +895,7 @@ class ComputeAcquisition:
     async def release_failed_acquisition(
         self, operation: dict[str, Any], allocation: dict[str, Any]
     ) -> None:
-        """Delete a resource the provider failed to set up, on which no Host ever ran."""
+        """Delete a resource that was never set up, on which no Host ever took work."""
         if allocation["mode"] != "provision" or allocation.get("management_mode") != "manage":
             return
         provider = self.commands.registry.get(allocation["provider_id"]).provider
