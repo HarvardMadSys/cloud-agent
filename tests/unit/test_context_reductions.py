@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import pickle
+
 from tests.support.context_cuts import rows_of
 
 from cloud_agent.context.context_profile import ContextProfileAccumulator
+from cloud_agent.storage._sql import context_reductions
 from cloud_agent.storage._sql.context_reductions import ContextReduction, KeptReductions
 
 
@@ -44,6 +47,28 @@ def test_one_that_grew_past_the_bytes_is_not_kept_and_leaves_the_others():
     assert kept.load(2) is None
     assert kept.load(1) is not None
     assert 0 < kept.size < size
+
+
+def test_a_large_attempt_is_not_kept_nor_pickled_to_its_end(monkeypatch):
+    large = _reduction(1, 6_000)
+    whole = len(pickle.dumps(large, protocol=pickle.HIGHEST_PROTOCOL))
+    limit = whole // 3
+    written = []
+    write = context_reductions._Limited.write
+
+    def counted(self, data):
+        size = write(self, data)
+        written.append(size)
+        return size
+
+    monkeypatch.setattr(context_reductions._Limited, "write", counted)
+    kept = KeptReductions(max_attempt_bytes=limit)
+    kept.keep(_reduction(2, 10))
+    written.clear()
+    kept.keep(large)
+    assert 0 < sum(written) <= limit
+    assert kept.load(1) is None
+    assert kept.load(2) is not None
 
 
 def test_keeping_one_again_and_dropping_it_counts_its_bytes_once():

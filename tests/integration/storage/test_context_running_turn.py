@@ -98,8 +98,18 @@ async def _running(db, store, thread_id: str, rows: list, *, user_id: str = OWNE
     """A conversation whose one turn runs and has recorded ``rows``; the turn's id."""
     [job_id] = await _thread(db, store, thread_id, user_id=user_id)
     await db.execute("UPDATE agent_jobs SET state = 'running' WHERE id = $1", job_id)
+    await _set_status(db, job_id, "running")
     await _events(db, job_id, rows)
     return job_id
+
+
+async def _set_status(db, job_id: str, status: str) -> None:
+    await db.execute(
+        "UPDATE agent_attempts SET status = $2,"
+        " finished_at = CASE WHEN $2 <> 'running' THEN NOW() END WHERE job_id = $1",
+        job_id,
+        status,
+    )
 
 
 async def _target(db, job_id: str) -> dict[str, Any]:
@@ -191,13 +201,42 @@ async def test_a_poll_reads_only_the_events_since_the_last(ledger_db, ledger_sto
     await _events(ledger_db, job_id, [_claude("b", 2_000), _claude("c", 3_000)])
     polled = await _profile(ledger_store, job_id)
     await _events(ledger_db, job_id, [_claude("d", 4_000)])
-    await ledger_db.execute("UPDATE agent_jobs SET state = 'succeeded' WHERE id = $1", job_id)
+    await _set_status(ledger_db, job_id, "finished")
     ended = await _profile(ledger_store, job_id)
     assert reads == [30, 2, 1]
     assert (polled["summary"]["main_requests"], ended["summary"]["main_requests"]) == (3, 4)
-    # A turn that ended gets no more events.
+    # An attempt that ended gets no more events.
     assert ledger_store.context_queries._kept.size == 0
     assert ended == await _afresh(ledger_db, job_id)
+
+
+@pytest.mark.parametrize("status", ["finished", "superseded"])
+async def test_an_attempt_that_ends_without_another_event_is_not_kept(
+    ledger_db, ledger_store, reads, status
+):
+    """A superseded attempt's turn still runs, in the attempt after it."""
+    job_id = await _running(ledger_db, ledger_store, "athr_ends", [_claude("a", 1_000)] * 5)
+    profile = await _profile(ledger_store, job_id)
+    assert ledger_store.context_queries._kept.size > 0
+    await _set_status(ledger_db, job_id, status)
+    assert await _profile(ledger_store, job_id) == json.loads(json.dumps(profile, default=str))
+    assert reads == [5]
+    assert ledger_store.context_queries._kept.size == 0
+
+
+async def test_a_reader_behind_the_kept_reduction_answers_for_its_own_events(
+    ledger_db, ledger_store
+):
+    rows = [_claude(f"m{n}", 1_000 * n) for n in range(1, 9)]
+    job_id = await _running(ledger_db, ledger_store, "athr_behind", rows)
+    target = await _target(ledger_db, job_id)
+    derive = context_queries._profile_attempt
+    async with ledger_db.acquire() as conn:
+        kept = KeptReductions()
+        whole, _ = await derive(conn, target, kept)
+        behind, _ = await derive(conn, {**target, "event_seq": 3}, kept)
+        assert behind == (await derive(conn, {**target, "event_seq": 3}, None))[0] != whole
+        assert (await derive(conn, target, kept))[0] == whole
 
 
 @pytest.mark.parametrize(

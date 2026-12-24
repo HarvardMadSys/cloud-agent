@@ -7,10 +7,11 @@ memory: another process, or this one after a restart, reads the attempt from its
 
 from __future__ import annotations
 
+import io
 import pickle
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.storage._sql.rows import load_json
 
@@ -21,6 +22,10 @@ if TYPE_CHECKING:
 
 #: Bytes all kept reductions may take together; past it the longest unread go first.
 MAX_KEPT_BYTES = 64 * 1024 * 1024
+#: Bytes one may take, some 8,000 requests; a longer attempt is read from its first event.
+#: Pickling holds up the event loop, about 20 ms for this much, and would from a thread too:
+#: it keeps the interpreter lock.
+MAX_ATTEMPT_BYTES = 1024 * 1024
 
 #: The events of attempt ``$1`` up to ``$2`` as :attr:`ContextReduction.covered` counts them.
 COVERED_SQL = """
@@ -58,6 +63,24 @@ class ContextReduction:
         )
 
 
+class _TooLarge(Exception):
+    """The reduction being pickled takes more bytes than one may."""
+
+
+class _Limited(io.BytesIO):
+    """Stops the pickling at the limit, not after the whole of a large reduction."""
+
+    def __init__(self, limit: int) -> None:
+        super().__init__()
+        self._limit = limit
+
+    @override
+    def write(self, data: Any, /) -> int:
+        if self.tell() + len(data) > self._limit:
+            raise _TooLarge
+        return super().write(data)
+
+
 class KeptReductions:
     """Reductions by attempt, within a number of bytes.
 
@@ -65,9 +88,12 @@ class KeptReductions:
     fails, is cancelled or runs beside another leaves what is kept as it was.
     """
 
-    def __init__(self, max_bytes: int = MAX_KEPT_BYTES) -> None:
+    def __init__(
+        self, max_bytes: int = MAX_KEPT_BYTES, *, max_attempt_bytes: int = MAX_ATTEMPT_BYTES
+    ) -> None:
         """Start with nothing kept."""
         self._max_bytes = max_bytes
+        self._max_attempt_bytes = min(max_attempt_bytes, max_bytes)
         self._kept: OrderedDict[int, bytes] = OrderedDict()
         self.size = 0
 
@@ -87,9 +113,12 @@ class KeptReductions:
         """
         attempt_id = reduction.accumulator.attempt_id
         self.drop(attempt_id)
-        data = pickle.dumps(reduction, protocol=pickle.HIGHEST_PROTOCOL)
-        if len(data) > self._max_bytes:
+        out = _Limited(self._max_attempt_bytes)
+        try:
+            pickle.dump(reduction, out, protocol=pickle.HIGHEST_PROTOCOL)
+        except _TooLarge:
             return
+        data = out.getvalue()
         self._kept[attempt_id] = data
         self.size += len(data)
         while self.size > self._max_bytes:

@@ -67,7 +67,7 @@ _THREAD_ROWS_SQL = f"""
            (j.fork_source_job_id IS NOT NULL) AS copied,
            length(j.task_prompt) AS prompt_chars,
            {token_estimate_sql("COALESCE(j.task_prompt, '')")}::bigint AS prompt_tokens,
-           a.id AS attempt_id, a.attempt_no,
+           a.id AS attempt_id, a.attempt_no, a.status = 'running' AS attempt_running,
            latest.event_seq,
            p.event_seq AS profile_seq, p.reducer_version, p.profile
     FROM owned
@@ -518,6 +518,9 @@ async def _kept_reduction(
     reduction = kept.load(target["attempt_id"]) if kept is not None else None
     if kept is None or reduction is None:
         return None
+    if reduction.seq is None or reduction.seq > target["event_seq"]:
+        # A reader that listed the attempt later went further than this one answers for.
+        return None
     stored = await conn.fetchrow(COVERED_SQL, target["attempt_id"], reduction.seq)
     if reduction.covered == tuple(stored):
         return reduction
@@ -547,11 +550,8 @@ async def _profile_attempt(
         reduction.fold(rows)
         if len(rows) < CONTEXT_EVENT_PAGE_SIZE:
             break
-    if kept is not None:
-        if target["running"]:
-            kept.keep(reduction)
-        else:
-            kept.drop(target["attempt_id"])
+    if kept is not None and target["running"]:
+        kept.keep(reduction)
     return reduction.accumulator.finish(), read
 
 
@@ -607,7 +607,7 @@ class PostgresContextQueries(ContextQueries):
                     "attempt_id": int(row["attempt_id"]),
                     "job_id": str(row["job_id"]),
                     "event_seq": int(row["event_seq"]),
-                    "running": row["state"] == "running",
+                    "running": row["attempt_running"],
                 }
                 for row in rows
                 if row["attempt_id"] is not None
@@ -618,6 +618,9 @@ class PostgresContextQueries(ContextQueries):
                 )
             ]
             refreshed = await refresh_profiles(conn, stale, kept=self._kept) if stale else {}
+        for row in rows:
+            if row["attempt_id"] is not None and not row["attempt_running"]:
+                self._kept.drop(int(row["attempt_id"]))
         # On a thread: decoding every stored profile grows with the conversation.
         return await asyncio.to_thread(_thread_result, rows, refreshed)
 
