@@ -72,7 +72,6 @@ export function RunRawTab({
           </DetailSection>
         ))
       )}
-      <p className="text-[12px] text-secondary">{t('runDetails.exportNote', { number: turnNo })}</p>
     </>
   );
 }

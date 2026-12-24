@@ -98,8 +98,8 @@ shown takes the reader back to it at once (`sectionOpening.ts`,
 are `SectionLink`s. While one is in view it fetches the route's whole payload
 once, so a click usually sends the web server no request. The payload holds no
 account's data, as these pages read theirs from the API. A new settings page
-needs its heading and description in `SectionOutline.tsx`, where Usage has its
-own; the heading of an Admin page is its label in `adminSections.ts`.
+needs its heading in `SectionOutline.tsx`, where Usage has its own; the heading
+of an Admin page is its label in `adminSections.ts`.
 
 Tasks, Admin and **My settings** share this shell. Whether the sidebar is open
 is one remembered choice for all three, so its toggle and the account menu stay
@@ -208,10 +208,9 @@ button of the row, and it opens a confirmation that names the conversation;
 nothing is sent (`POST /v1/agent/sessions/delete`) until the owner confirms
 there. The **Archived** page offers its bulk delete only while its last read
 found archived conversations in scope. When a conversation without a
-repository is among those to delete, the confirmation says that its files are
-only in its workspace and go with it, and for a single conversation it offers
-**Download workspace**. The new-task page does not warn about this; the
-**Scratch** choice only says where the files stay.
+repository is among those to delete, the confirmation says that its files go
+with it, and for a single conversation it offers **Download workspace**. The
+new-task page does not warn about this.
 
 ### Creating a repository
 
@@ -1414,11 +1413,9 @@ and [`sandboxIncidentNotice.ts`](../../apps/frontend/src/components/features/age
 
 A turn that completed with no answer, no tool call, no command output and no
 pull request keeps its Done state, but says where its reply would be that
-**The agent finished without a reply.** The newest turn adds **Send a
-follow-up to try again.** unless the task can't take more messages. A turn
-that ran tools without closing text did its work and says nothing; one that
-only reasoned still counts as ending without a reply. A failed or stopped
-turn has its own card instead.
+**The agent finished without a reply.** A turn that ran tools without closing
+text did its work and says nothing; one that only reasoned still counts as
+ending without a reply. A failed or stopped turn has its own card instead.
 
 Sources: [`turnReply.ts`](../../apps/frontend/src/components/features/agents/conversation/turnReply.ts)
 and [`NoReplyNotice.tsx`](../../apps/frontend/src/components/features/agents/conversation/NoReplyNotice.tsx).
@@ -1455,15 +1452,15 @@ fork can start from and asks in the same dialog as Fork from here. It is shown
 and unavailable where that run's Fork from here is, with the same reason, as
 the next section describes. A failure that another message would meet again,
 such as a repository that is too large, offers none of these. When the
-workspace has changes, the card has **View changes** and says that it shows
-the whole workspace and not only this run's changes.
+workspace has changes, the card has **View changes**, and the (i) beside its
+title says that it shows the whole workspace and not only this run's changes.
 
 The card also says what the run left, only from its recorded events: how many
 of the agent's edit and write calls succeeded and in which files, such as **2
 edits to wordstats.py were saved.** It names three files and counts the rest,
 and leaves out files outside `/workspace`. What a command changed is in no
 record, and a command may also have undone an edit, so the line is in the past
-tense and the card adds that commands may have changed files too. An agent
+tense and the same (i) adds that commands may have changed files too. An agent
 whose edits are not recorded as edit or write calls, such as Codex, gets no
 such line. Neither does a workspace that a read found without changes, a task
 whose session is lost, since its workspace may be gone, or a run with a later
@@ -1548,12 +1545,10 @@ its files and the agent's session (see
 [the idle clock](operations.md#the-idle-clock-and-safety-watchdogs)). While a
 task's sandbox is stopped (`resident_state` is `stopped` and `native_state` is
 `ready`) and no turn is queued or running, a line under the message box says
-that the sandbox stopped after a period of inactivity and that the next
-message starts it again with its files and conversation. It shows once the
+that sending restarts the sandbox with its files. It shows once the
 owner types something other than spaces, and then stays for the visit. It sits
 in the margin the composer always has under the box, so it moves neither the
-box nor the transcript, and a composer of 36rem or less has a shorter wording
-that fits on the line. A screen reader reads the whole sentence with the box,
+box nor the transcript. A screen reader reads the whole sentence with the box,
 as its description, before and after the line shows.
 
 A task whose agent session is lost (the job's `native_state`, or its newest
@@ -1815,8 +1810,8 @@ OpenCode, Kilo, pi and Grok Build record nothing that tells a command in the
 background from a call whose result was lost, and show none.
 
 The output file is under `/tmp/claude-<uid>/`, which Claude Code makes
-readable by its member only. The Terminal runs as another user, so the note
-says that only the agent can read the file.
+readable by its member only. The Terminal runs as another user, so the
+note says that only the agent can read the file.
 
 Sources: [`TurnBackgroundCommands.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnBackgroundCommands.tsx),
 [`backgroundCommands.ts`](../../apps/frontend/src/components/features/agents/adapt/backgroundCommands.ts),
@@ -2156,14 +2151,13 @@ Under a provided model, one line gives the context size and the input and output
 prices its provider lists (*200K context · $0.30 in / $1.20 out per 1M
 tokens*). A part the provider does not list is left out, and a listed price of
 zero reads *$0.00*; prices whose unit is in doubt are left out
-([operations](operations.md#provided-models)). While a row shows either, a note under the last row says
-that, for included models, they are the provider's listed values, that the
-deployment pays, and that an agent may use a smaller window on them. Moving to the last row with the arrow keys
-brings the note into view, and a screen reader reads it with the list. A
-model with no description and nothing listed, and every model on the owner's own
-connection, shows its ID alone. The follow-up and Side chat model menus show the
+([operations](operations.md#provided-models)). While a row shows either, hovering
+over the group's heading or its models says that the deployment pays and that
+the figures are the provider's listed values, and a screen reader reads it with
+the group. A model with no description and nothing listed, and every model on
+the owner's own connection, shows its ID alone. The follow-up and Side chat model menus show the
 same. [`provided-model-facts.spec.ts`](../../apps/frontend/e2e/provided-model-facts.spec.ts)
-checks the line and the note at 1084 x 685 and 404 x 685 in both languages.
+checks both at 1084 x 685 and 404 x 685 in both languages.
 
 A connection card shows **Edit** and **Disable** (or **Enable**) beside its
 name. **Delete** is in the card's **More** menu, in the error colour, and

@@ -51,7 +51,8 @@ export function ReviewChangesDialog({
   onConfirm: () => void;
   returnFocus: RefObject<HTMLElement>;
   title?: string;
-  description: string;
+  /** What applying does that the values do not say. */
+  description?: string;
   /** Why the review cannot be applied: what it shows as current has changed, or may have. */
   stale?: string | null;
   refusal?: string | null;

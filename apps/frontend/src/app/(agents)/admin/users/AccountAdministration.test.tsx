@@ -13,6 +13,7 @@ import { APIError } from '@/lib/utils/errors';
 import { setBrowserLocale } from '@/test/browserLocale';
 import { LanguageMenu } from '@/test/locale';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+import { openAbout } from '../aboutTestFixtures';
 import { ActionEditor, actionsFor } from './AccountActions';
 import { AccountNotes, SignInHistory } from './AccountDetails';
 import AccountPolicyPage from './policy/page';
@@ -316,7 +317,9 @@ describe('account decisions', () => {
     );
     fireEvent.click(screen.getByRole('combobox', { name: 'Action' }));
     fireEvent.click(screen.getByRole('option', { name: 'Remove administrator' }));
-    expect(screen.getByText(/Administrator email addresses .* this is refused/)).toBeVisible();
+    expect(
+      screen.getByText(/Refused while its email is in Administrator email addresses/),
+    ).toBeVisible();
   });
   it('follows the administrator’s language (review F11)', async () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
@@ -541,7 +544,7 @@ describe('sign-in history', () => {
 });
 
 describe('sign-up policy', () => {
-  it('lists the allowlist, explains the policy and adds a wildcard', async () => {
+  it('says that an empty list approves everyone, explains the list and adds a wildcard', async () => {
     vi.mocked(admin.listSignupDomains).mockResolvedValue({
       domains: [],
       approval_policy: 'domains',
@@ -551,10 +554,15 @@ describe('sign-up policy', () => {
       approval_policy: 'domains',
     });
     render(<AccountPolicyPage />);
-    expect(await screen.findByText(/list is empty: every verified account/)).toBeInTheDocument();
+    const empty = 'This list is empty, so every verified account is approved automatically.';
+    expect(await screen.findByText(empty)).toBeInTheDocument();
+    expect(openAbout('Signup domain allowlist')).toHaveTextContent(
+      'Verified accounts from these domains are approved automatically; others wait for review.',
+    );
     fireEvent.change(screen.getByLabelText('Domain to add'), { target: { value: '*.lab.edu' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add domain' }));
     expect(await screen.findByText('*.lab.edu')).toBeInTheDocument();
+    expect(screen.queryByText(empty)).not.toBeInTheDocument();
     expect(admin.addSignupDomain).toHaveBeenCalledWith('*.lab.edu');
   });
   it('purges sign-in records older than a number of days', async () => {

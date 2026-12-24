@@ -10,21 +10,20 @@
     },
     {
       "files": [
+        "src/app/(agents)/admin/sandboxes/SandboxResults.tsx",
         "src/app/(agents)/admin/settings/settingValues.ts",
         "src/components/features/agents/sidebar/SidebarRows.tsx",
         "src/components/features/agents/skills/SkillsSection.tsx",
+        "src/components/features/agents/workspace/TerminalWorkspace.tsx",
         "src/lib/pluginConfiguration.ts"
       ],
       "rules": { "complexity": ["error", 16] }
     },
     {
       "files": [
-        "src/app/(agents)/admin/database/PgAdminTools.tsx",
         "src/app/(agents)/admin/measurements/SamplesPanel.tsx",
-        "src/app/(agents)/admin/sandboxes/SandboxResults.tsx",
         "src/components/features/agents/conversation/NativeQuestionPrompt.tsx",
-        "src/components/features/agents/conversation/useNativeQuestions.ts",
-        "src/components/features/agents/workspace/TerminalWorkspace.tsx"
+        "src/components/features/agents/conversation/useNativeQuestions.ts"
       ],
       "rules": { "complexity": ["error", 17] }
     },
@@ -44,6 +43,7 @@
         "src/app/(agents)/admin/measurements/present.ts",
         "src/components/features/agents/environment/EnvironmentDialog.tsx",
         "src/components/features/agents/environment/EnvironmentPicker.tsx",
+        "src/components/features/teams/JoinTeamView.tsx",
         "src/lib/api/client.ts",
         "src/lib/workspaceLink.ts"
       ],
@@ -54,7 +54,6 @@
         "src/app/(agents)/admin/measurements/Timeline.tsx",
         "src/components/features/agents/conversation/recordedTurnOutputs.ts",
         "src/components/features/agents/sidebar/useConversationReadState.ts",
-        "src/components/features/teams/JoinTeamView.tsx",
         "src/lib/api/agents/terminals.ts"
       ],
       "rules": { "complexity": ["error", 20] }
@@ -71,6 +70,10 @@
         "src/lib/api/agents/events.ts"
       ],
       "rules": { "complexity": ["error", 21] }
+    },
+    {
+      "files": ["src/components/features/agents/mcp/McpAddDialog.tsx"],
+      "rules": { "complexity": ["error", 22] }
     },
     {
       "files": ["src/components/features/agents/conversation/ToolActivityDetails.tsx"],
@@ -94,7 +97,6 @@
     {
       "files": [
         "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
-        "src/components/features/agents/mcp/McpAddDialog.tsx",
         "src/components/features/agents/sidebar/ArchivedTasksView.tsx"
       ],
       "rules": { "complexity": ["error", 27] }
@@ -106,6 +108,7 @@
     { "files": ["src/lib/codeHighlight.ts"], "rules": { "complexity": ["error", 30] } },
     {
       "files": [
+        "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx",
         "src/components/features/agents/job-detail/JobComposer.tsx",
         "src/components/features/agents/mcp/McpCatalogBrowser.tsx"
       ],
@@ -116,15 +119,14 @@
       "rules": { "complexity": ["error", 32] }
     },
     {
-      "files": ["src/components/features/agents/mcp/McpConnectionsSection.tsx"],
+      "files": [
+        "src/components/features/agents/composer/RepositoryPicker.tsx",
+        "src/components/features/agents/mcp/McpConnectionsSection.tsx"
+      ],
       "rules": { "complexity": ["error", 33] }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx",
-        "src/components/features/agents/composer/RepositoryPicker.tsx",
-        "src/components/features/agents/conversation/useSideChatSession.ts"
-      ],
+      "files": ["src/components/features/agents/conversation/useSideChatSession.ts"],
       "rules": { "complexity": ["error", 34] }
     },
     {
@@ -133,14 +135,11 @@
     },
     {
       "files": [
+        "src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx",
         "src/components/features/agents/goal/GoalBar.tsx",
         "src/components/features/agents/workspace/WorkspaceFiles.tsx"
       ],
       "rules": { "complexity": ["error", 38] }
-    },
-    {
-      "files": ["src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx"],
-      "rules": { "complexity": ["error", 39] }
     },
     {
       "files": ["src/app/(agents)/admin/settings/ApplicationSettingGroup.tsx"],

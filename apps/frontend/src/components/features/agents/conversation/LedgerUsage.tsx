@@ -7,6 +7,7 @@ import { formatTokens } from '@/lib/metricFormat';
 import { pollWhileVisible } from '@/lib/visiblePolling';
 
 import { useT } from '@/components/providers';
+import { About } from '@/components/ui/About';
 import type { AgentJob } from '../types';
 import { useJobUsageReads } from '../AgentReadProvider';
 import { isActiveJobState } from '../conversationJob';
@@ -143,10 +144,7 @@ export function useUsageNote(shown: boolean): ReactNode {
   ) : undefined;
 }
 
-/**
- * With `turnNo` it starts with the run it counts, as the Context tab shows it beside the whole
- * conversation's totals.
- */
+/** A run's reported token counts, as the Context tab shows them beside the whole conversation's. */
 export function LedgerUsage({ usage, turnNo }: { usage: LoadedUsage | null; turnNo?: number }) {
   const t = useT();
   const runtime = usage?.data?.runtime;
@@ -156,24 +154,24 @@ export function LedgerUsage({ usage, turnNo }: { usage: LoadedUsage | null; turn
   const hasValues = input !== null || output !== null;
   const sourceKey = usageSourceKey(usage?.data);
   if (!hasValues && !sourceKey) return null;
+  const title =
+    turnNo === undefined
+      ? t('conversationPage.runUsage')
+      : t('runDetails.usageTitle', { number: turnNo });
   return (
     <section
       aria-label={t('conversationPage.usage')}
-      className={`flex flex-wrap items-baseline gap-x-2 gap-y-1 ${USAGE_CLASS}`}
+      className={`flex flex-wrap items-center gap-x-2 gap-y-1 ${USAGE_CLASS}`}
     >
-      {turnNo !== undefined ? (
-        <span className="font-medium text-gray-700 dark:text-gray-300">
-          {t('runDetails.usageTitle', { number: turnNo })}
-        </span>
-      ) : null}
-      {hasValues ? (
-        <>
-          <UsageSummary input={input} output={output} />
-          <span title={t('conversationPage.reportedByAgentTitle')}>
-            {t('conversationPage.reportedByAgent')}
-          </span>
-        </>
-      ) : null}
+      <span className="flex items-center gap-1 font-medium text-gray-700 dark:text-gray-300">
+        {title}
+        {hasValues ? (
+          <About name={title}>
+            <p>{t('conversationPage.reportedByAgentTitle')}</p>
+          </About>
+        ) : null}
+      </span>
+      {hasValues ? <UsageSummary input={input} output={output} /> : null}
       {sourceKey ? <span>{t(sourceKey)}</span> : null}
     </section>
   );

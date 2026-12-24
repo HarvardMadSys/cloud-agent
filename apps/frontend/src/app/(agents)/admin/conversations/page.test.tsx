@@ -60,6 +60,7 @@ vi.mock('@/lib/api/adminRuns', async (importOriginal) => ({
   getAdminRuns: vi.fn(),
 }));
 
+import { openAbout } from '../aboutTestFixtures';
 import List from './page';
 import Detail from './[threadId]/page';
 import ActivityList from '../activity/page';
@@ -272,9 +273,6 @@ describe('session navigation', () => {
     // Until the session is read, the page is named for what it is.
     expect(screen.getByRole('heading', { level: 1, name: 'Session details' })).toBeInTheDocument();
     expect(await screen.findByRole('heading', { level: 1, name: 'Fix login' })).toBeInTheDocument();
-    expect(
-      screen.getByText('Inspect session activity, agent turns, and resource usage.'),
-    ).toBeInTheDocument();
     expect(screen.getAllByText('thread-1')).toHaveLength(1);
     expect(screen.queryByText(/titles taken from the owner/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Copy session ID' }));
@@ -292,7 +290,7 @@ describe('session navigation', () => {
     expect(await screen.findByRole('heading', { name: 'Session in org/repo' })).toBeInTheDocument();
     expect(screen.getAllByText('thread-1')).toHaveLength(1);
     expect(
-      screen.getByText('Admin pages do not show titles taken from the owner’s prompt.'),
+      within(openAbout('Session in org/repo')).getByText(/titles taken from the owner/),
     ).toBeInTheDocument();
     cleanup();
     vi.mocked(getAdminConversation).mockResolvedValue({

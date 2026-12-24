@@ -26,12 +26,9 @@ beforeAll(() => DeferredMcpSessionPanel.load());
 afterEach(cleanup);
 
 describe('McpPermissionsDialog', () => {
-  it("shows the conversation's per-tool permissions, and says nothing asks first", () => {
+  it("shows the conversation's per-tool permissions", () => {
     render(<McpPermissionsDialog threadId="thread-1" onClose={() => {}} />);
     const dialog = screen.getByRole('dialog', { name: 'Tool permissions' });
-    expect(dialog).toHaveAccessibleDescription(
-      'Agents call these tools without asking. Deny a tool to keep the agent from calling it.',
-    );
     expect(within(dialog).getByText('panel thread-1')).toBeInTheDocument();
   });
 

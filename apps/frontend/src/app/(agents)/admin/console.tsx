@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import type { InputHTMLAttributes, ReactNode } from 'react';
 
+import { About } from '@/components/ui/About';
 import { StatusLine } from '@/components/ui/ErrorText';
 
 import { CopyableId } from './CopyableId';
@@ -117,3 +118,58 @@ export const DETAIL_COLUMN = 'flex min-w-0 flex-col gap-9';
 
 /** A value there is none of ("None", "Never", "Not measured"), set quietly. */
 export const EMPTY_VALUE = 'text-muted';
+
+/** A heading that stands without a `Section`, with an (i) after it where there is more to say. */
+export function HeadingAbout({
+  name,
+  about,
+  children,
+}: {
+  /** The heading's words, for the (i)'s own name. */
+  name: string;
+  about?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex min-w-0 items-center gap-1">
+      {children}
+      {about ? <About name={name}>{about}</About> : null}
+    </div>
+  );
+}
+
+/**
+ * A tick box and its label, as a form row. What ticking it does goes behind an (i), outside the
+ * label, so that a press on it does not tick the box.
+ */
+export function CheckRow({
+  label,
+  mark,
+  about,
+  className = '',
+  ...input
+}: {
+  label: string;
+  /** A word after the label that is not in the box's name, such as "Changed". */
+  mark?: ReactNode;
+  about?: ReactNode;
+} & Omit<InputHTMLAttributes<HTMLInputElement>, 'about' | 'type'>) {
+  return (
+    <div
+      className={`flex items-start gap-1 border-t border-border/60 py-3.5 text-sm leading-6 text-foreground first:border-t-0 ${className}`}
+    >
+      <label className="flex min-w-0 items-start gap-3">
+        <input aria-label={label} {...input} type="checkbox" className="mt-1 h-4 w-4 shrink-0" />
+        <span className="min-w-0 font-medium">
+          {label}
+          {mark}
+        </span>
+      </label>
+      {about ? (
+        <span className="mt-0.5 inline-flex shrink-0">
+          <About name={label}>{about}</About>
+        </span>
+      ) : null}
+    </div>
+  );
+}

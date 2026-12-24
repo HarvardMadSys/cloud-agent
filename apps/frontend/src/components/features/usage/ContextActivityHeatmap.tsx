@@ -5,6 +5,7 @@
 
 import { useCallback, useState, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers';
+import { About } from '@/components/ui/About';
 import type { ContextActivityDay } from '@/lib/api/ownerUsage';
 import { compactCount } from '@/lib/metricFormat';
 import {
@@ -157,12 +158,12 @@ export function HeatmapFrame({
       aria-busy={!children}
       className="bg-surface px-4 py-4"
     >
-      <h3 className="text-sm font-medium leading-5 text-foreground">
-        {t('contextInsights.heatmap')}
-      </h3>
-      <p className="mt-0.5 max-w-lg text-pretty text-[13px] leading-5 text-secondary">
-        {t('contextInsights.heatmap.note')}
-      </p>
+      <div className="flex items-center gap-1">
+        <h3 className="text-sm font-medium leading-5 text-foreground">
+          {t('contextInsights.heatmap')}
+        </h3>
+        <About name={t('contextInsights.heatmap')}>{t('contextInsights.heatmap.note')}</About>
+      </div>
       <div
         className="mt-3 flex items-start gap-1 overflow-x-auto pb-1"
         onPointerOver={(event) => onPoint?.(event.target as Element)}

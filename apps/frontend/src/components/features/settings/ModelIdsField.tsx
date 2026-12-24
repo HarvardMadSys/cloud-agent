@@ -165,7 +165,12 @@ export function ModelIdsField({
     <div>
       <FormField
         label={t('connections.models')}
-        hint={t('connections.modelsHint', { max })}
+        about={
+          <>
+            <p>{t('connections.modelsHint', { max })}</p>
+            <p>{t('connections.billing')}</p>
+          </>
+        }
         error={problem ? t('connections.invalid.model') : undefined}
       >
         {(control) => (

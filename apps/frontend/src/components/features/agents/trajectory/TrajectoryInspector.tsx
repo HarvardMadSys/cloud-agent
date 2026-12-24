@@ -158,13 +158,10 @@ function EventStepDetails({
     return (
       <TabPanel idPrefix={idPrefix} tab="raw">
         {step.kind === 'user' && step.sourceEvents.length === 0 ? (
-          <>
-            <p className="text-[12px] text-secondary">{t('stepDetails.inputOnTurn')}</p>
-            <ValueBlock
-              value={{ job_id: step.jobId, task_prompt: step.inputText }}
-              what={t('stepDetails.userInput')}
-            />
-          </>
+          <ValueBlock
+            value={{ job_id: step.jobId, task_prompt: step.inputText }}
+            what={t('stepDetails.userInput')}
+          />
         ) : null}
         <TruncationNote payload={payload} />
         <div className="space-y-1.5">

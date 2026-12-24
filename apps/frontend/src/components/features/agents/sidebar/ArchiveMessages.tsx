@@ -81,7 +81,6 @@ export function ArchiveEmpty({ filtered, onClear }: { filtered: boolean; onClear
         <h2 className="text-sm font-medium text-foreground">
           {t(filtered ? 'archive.noResults' : 'archive.empty')}
         </h2>
-        <p className="mt-2">{t(filtered ? 'archive.noResultsHint' : 'archive.emptyHint')}</p>
         {filtered ? (
           <button type="button" onClick={onClear} className={`mt-3 ${TEXT_BUTTON}`}>
             {t('archive.clearFilters')}

@@ -19,14 +19,10 @@ import type { ReviewField } from './reviewRows';
 const RESOURCE_NAME = '[A-Za-z0-9][A-Za-z0-9_.:\\-]{0,127}';
 
 const RESOURCES = [
-  { key: 'image', label: 'Image', hint: 'The image each node boots.' },
-  { key: 'flavor', label: 'Flavor', hint: 'The bare-metal flavor; baremetal at both sites.' },
-  { key: 'network', label: 'Network', hint: 'The network each node joins.' },
-  {
-    key: 'public_network',
-    label: 'Floating IP network',
-    hint: 'Where each lease reserves its public address.',
-  },
+  { key: 'image', label: 'Image' },
+  { key: 'flavor', label: 'Flavor' },
+  { key: 'network', label: 'Network' },
+  { key: 'public_network', label: 'Floating IP network' },
 ] as const;
 
 const FIELDS: ReviewField<ChameleonDefaults>[] = [
@@ -46,9 +42,9 @@ export default function ChameleonSettings({
       {...page}
       provider="chameleon"
       name="Chameleon"
-      description="Set up Chameleon once for every new Chameleon server: its node types, image, networks and SSH access. Add server uses these and does not ask for them again; only the initial duration can change per server. An auto-scaling policy takes these for the fields it leaves blank when it is saved, then keeps its own values: change them in the policy."
-      reviewDescription="New Chameleon servers, and auto-scaling policies saved from now on, start from these defaults. Check the values before applying."
-      savedNotice="Chameleon defaults saved. New servers and new auto-scaling policies start from them; a saved policy keeps its own values."
+      about="New Chameleon servers start from these. Only the initial duration can be changed as a server is added. An auto-scaling policy copies them for the fields it leaves blank when it is saved, then keeps its own values."
+      reviewDescription="Servers already added and saved auto-scaling policies keep theirs."
+      savedNotice="Chameleon defaults saved."
       fields={FIELDS}
       read={getChameleonDefaults}
       write={saveChameleonDefaults}
@@ -61,15 +57,10 @@ export default function ChameleonSettings({
     >
       {(editor) => (
         <>
-          <Section
-            level={3}
-            ruled={false}
-            title="Lease"
-            description="How long a new lease lasts, and the bare-metal hardware it reserves."
-          >
+          <Section level={3} ruled={false} title="Lease">
             <DefaultField
               label="Initial duration (hours)"
-              hint={
+              about={
                 <>
                   {maxDuration === undefined ? '' : `A lease lasts at most ${maxDuration} hours. `}
                   Chameleon extends a lease only within 48 hours of its end.
@@ -89,21 +80,15 @@ export default function ChameleonSettings({
               editor={editor}
               name="Chameleon preferred node types (top to bottom)"
               rows={7}
-              hint="A lease reserves the first type with a node free for its whole length. Put one type per line, or separate with commas. Leave blank to take any bare-metal node."
+              about="A lease takes the first type with a node free for its whole length. One type per line. Leave blank to take any bare-metal node."
             />
           </Section>
 
-          <Section
-            level={3}
-            ruled={false}
-            title="Image and network"
-            description="What each node boots and how it is reached. The defaults suit both bare-metal sites."
-          >
-            {RESOURCES.map(({ key, label, hint }) => (
+          <Section level={3} ruled={false} title="Image and network">
+            {RESOURCES.map(({ key, label }) => (
               <DefaultField
                 key={key}
                 label={label}
-                hint={hint}
                 was={editor.was}
                 aria-label={`Chameleon ${label.toLowerCase()}`}
                 maxLength={128}
@@ -116,15 +101,10 @@ export default function ChameleonSettings({
             ))}
           </Section>
 
-          <Section
-            level={3}
-            ruled={false}
-            title="Access"
-            description="The user the control plane signs in as, with the SSH key in Settings → Compute."
-          >
+          <Section level={3} ruled={false} title="Access">
             <DefaultField
               label="Chameleon SSH user"
-              hint="cc on Chameleon’s own images."
+              about="cc on Chameleon’s own images."
               was={editor.was}
               maxLength={64}
               pattern="[a-zA-Z_][a-zA-Z0-9_.\-]*"

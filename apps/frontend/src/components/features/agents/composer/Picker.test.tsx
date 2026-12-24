@@ -415,8 +415,7 @@ describe('Picker', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('describes a row by its figures and explains them under the rows, in a wider menu', () => {
-    const note = 'Listed by the provider.';
+  it('describes a row by its figures, in a wider menu', () => {
     render(
       <Picker
         label="Model"
@@ -424,7 +423,6 @@ describe('Picker', () => {
         options={['glm-5.3', 'qwen-next']}
         optionNotes={{ 'glm-5.3': 'Strongest' }}
         optionFacts={{ 'glm-5.3': '200K context' }}
-        factsNote={note}
         onChange={vi.fn()}
       />,
     );
@@ -435,28 +433,22 @@ describe('Picker', () => {
     expect(screen.getByRole('option', { name: 'qwen-next' })).not.toHaveAttribute(
       'aria-describedby',
     );
-    expect(screen.getByText(note)).toBeVisible();
-    expect(screen.getByRole('listbox')).toHaveAccessibleDescription(note);
     expect(screen.getByRole('dialog', { name: 'Model' })).toHaveStyle({ minWidth: '320px' });
   });
 
-  it('does not search the figures, and drops their note with the last row that has any', () => {
+  it('does not search the figures', () => {
     render(
       <Picker
         label="Model"
         value={models[0]!}
         options={models}
         optionFacts={{ 'glm-5.3': '200K context' }}
-        factsNote="Listed by the provider."
         onChange={vi.fn()}
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Model' }));
     const search = screen.getByRole('combobox', { name: 'Search…' });
-    expect(search).toHaveAccessibleDescription('Listed by the provider.');
     fireEvent.change(search, { target: { value: 'context' } });
     expect(screen.queryAllByRole('option')).toEqual([]);
-    expect(screen.queryByText('Listed by the provider.')).toBeNull();
-    expect(search).not.toHaveAttribute('aria-describedby');
   });
 });

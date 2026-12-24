@@ -40,7 +40,7 @@ describe('ModelSignInCard', () => {
     const { container } = render(
       <ModelSignInCard list={list(oneClick)} editing={false} onChanged={onChanged} />,
     );
-    expect(container).toHaveTextContent('Get models to run your agents with, in one click.');
+    expect(container).toHaveTextContent('Add verified models to your connections');
     expect(container).not.toHaveTextContent('Example Inference');
 
     fireEvent.click(screen.getByRole('button', { name: 'Set up models' }));
@@ -67,7 +67,7 @@ describe('ModelSignInCard', () => {
     const { container } = render(
       <ModelSignInCard list={list({ name: 'Example Inference' })} editing={false} />,
     );
-    expect(container).toHaveTextContent('Sign up at Example Inference');
+    expect(container).toHaveTextContent('Example Inference');
     expect(
       screen.getByRole('button', { name: 'Create or link a Example Inference account' }),
     ).toBeInTheDocument();

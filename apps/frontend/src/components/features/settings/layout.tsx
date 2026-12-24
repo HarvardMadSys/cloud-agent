@@ -1,5 +1,6 @@
 'use client';
 
+import { About } from '@/components/ui/About';
 import { Badge } from '@/components/ui/Badge';
 import { Disclosing } from '@/components/ui/Disclosing';
 import { MovingRows } from '@/components/ui/MovingRows';
@@ -15,6 +16,7 @@ export function SettingsSection({
   id,
   formerId,
   title,
+  about,
   description,
   action,
   children,
@@ -25,6 +27,8 @@ export function SettingsSection({
   /** The id it had before, which links saved then name. They land on the section. */
   formerId?: string;
   title?: React.ReactNode;
+  /** What the (i) beside the label opens. */
+  about?: React.ReactNode;
   description?: React.ReactNode;
   /** One quiet control beside the label. */
   action?: React.ReactNode;
@@ -36,6 +40,7 @@ export function SettingsSection({
       id={id}
       frameId={formerId}
       title={title}
+      about={about}
       description={description}
       actions={action}
       ruled={false}
@@ -82,6 +87,7 @@ export function SettingsRow({
   as = 'div',
   title,
   titleId,
+  about,
   description,
   descriptionId,
   mono = false,
@@ -96,6 +102,8 @@ export function SettingsRow({
   as?: 'div' | 'li';
   title?: React.ReactNode;
   titleId?: string;
+  /** What the (i) beside the title opens. */
+  about?: React.ReactNode;
   description?: React.ReactNode;
   descriptionId?: string;
   /** The title is an identifier: a model ID, a host name. */
@@ -132,6 +140,12 @@ export function SettingsRow({
               <span id={titleId} className={`min-w-0 break-words text-foreground ${titleClass}`}>
                 {title}
               </span>
+              {about ? (
+                // As close to the title as in a section's heading.
+                <span className="-ml-1 inline-flex">
+                  <About name={title}>{about}</About>
+                </span>
+              ) : null}
               {badge ? <Badge>{badge}</Badge> : null}
             </div>
           ) : null}

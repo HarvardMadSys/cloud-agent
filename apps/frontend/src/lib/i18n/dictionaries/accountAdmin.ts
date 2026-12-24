@@ -1,13 +1,9 @@
 import { english } from '../english';
 
 export const accountAdminEn = english({
-  'adminAccounts.description':
-    'Everyone with an account: review applications, manage access, and see the teams each person is in.',
   'adminAccounts.tools': 'Account tools',
   'adminAccounts.tool.policy': 'Sign-up rules',
-  'adminAccounts.tool.policyHint': 'Auto-approve email domains, clear old sign-in records',
   'adminAccounts.tool.mail': 'Email announcements',
-  'adminAccounts.tool.mailHint': 'Write and schedule mail to accounts',
   'adminAccounts.views': 'Users views',
   'adminAccounts.view.people': 'People',
   'adminAccounts.view.teams': 'Teams',
@@ -82,7 +78,6 @@ export const accountAdminEn = english({
   'adminAccounts.column.lastActive': 'Last active',
   'adminAccounts.lastActiveHint':
     'When this account last signed in, sent a message that started a run, or made a change the audit log records. A goal’s automatic runs and viewing pages do not count.',
-  'adminAccounts.lastActiveNote': 'Last active: {hint}',
   'adminAccounts.neverActive': 'Never',
   'adminAccounts.column.joined': 'Joined',
   'adminAccounts.fact.email': 'Email',
@@ -112,19 +107,19 @@ export const accountAdminEn = english({
   'adminAccounts.action.delete': 'Close account',
   'adminAccounts.action.resume': 'Reopen account',
   'adminAccounts.explain.suspend':
-    'Signs this account out, withdraws Agent access, and stops its work. Restoring the account will not restore access automatically.',
+    'Signs this account out, stops its work and withdraws Agent access, which restoring the account does not give back.',
   'adminAccounts.explain.revoke':
-    'Stops this account’s Agent work. The user can still sign in to view the decision and reapply.',
+    'Stops this account’s Agent work; the user can still sign in to see the decision and reapply.',
   'adminAccounts.explain.reject': 'Declines the application; the user can reapply.',
   'adminAccounts.explain.revokeAdmin': 'Removes platform administration; Agent access stays.',
   'adminAccounts.explain.grantAdmin':
     'Grants platform administration, including account approvals and infrastructure management.',
   'adminAccounts.explain.delete':
-    'Signs the account out everywhere, takes it off every browser and stops its work. Its data is kept and it can be reopened, but Agent access then needs a new approval. Erasing it after closing deletes its data for good.',
+    'Signs the account out everywhere and stops its work. Its data is kept, and once reopened it needs a new approval for Agent access.',
   'adminAccounts.explain.resume':
-    'Lets the account sign in again. Agent access stays withdrawn until it is approved again.',
+    'Lets the account sign in again; Agent access needs a new approval.',
   'adminAccounts.explain.listed':
-    'If its email is in Administrator email addresses (Admin → Settings → Accounts), this is refused: remove the address there first, or suspend the account.',
+    'Refused while its email is in Administrator email addresses (Admin → Settings → Accounts): remove it there first, or suspend the account.',
   'adminAccounts.heading.details': 'Details',
   'adminAccounts.heading.decision': 'Decision',
   'adminAccounts.heading.notes': 'Notes',
@@ -144,7 +139,7 @@ export const accountAdminEn = english({
 
   'adminAccounts.erase.title': 'Erase permanently',
   'adminAccounts.erase.explain':
-    'Removes the account’s identity and all its Agent data. Only once its work has stopped, its sandboxes are deleted, every host has cleaned up its environment runs, and each team other members use has a new owner. This cannot be undone, and the account cannot be reopened after.',
+    'Removes the account’s identity and all its Agent data, once its work has stopped, its sandboxes are deleted and each team other members use has a new owner.',
   'adminAccounts.erase.confirm': 'Type the account id to confirm',
   'adminAccounts.erase.button': 'Erase account',
   'adminAccounts.erase.unrecoverable': 'The erased data cannot be recovered.',
@@ -158,8 +153,9 @@ export const accountAdminEn = english({
   'adminAccounts.erase.snapshotList': 'Retained environment snapshots',
 
   'adminAccounts.teams.title': 'Teams it owns',
-  'adminAccounts.teams.explain':
-    'Hand each team other members use to one of them before erasing. The previous owner stays a member until the account is erased; the team’s open invitations are closed.',
+  'adminAccounts.teams.explain': 'Hand each team other members use to one of them before erasing.',
+  'adminAccounts.teams.about':
+    'The previous owner stays a member until the account is erased. The team’s open invitations are closed.',
   'adminAccounts.teams.alone': 'No other member: it is deleted when the account is erased.',
   'adminAccounts.teams.newOwner': 'New owner',
   'adminAccounts.teams.teamAdmin': '{label} (team admin)',
@@ -168,10 +164,8 @@ export const accountAdminEn = english({
   'adminAccounts.teams.handOverTo': 'Hand {team} to {label}',
 
   'adminAccounts.credentials.title': 'Connected credentials',
-  'adminAccounts.credentials.description':
-    'What this account has connected. The secrets themselves are never shown, only what tells each one apart.',
-  'adminAccounts.credentials.lifecycle':
-    'Withdrawing access, suspending or closing this account stops its work, and none of these is used after that. They stay stored until the account is erased, and nothing is revoked at GitHub or any provider.',
+  'adminAccounts.credentials.about':
+    'The secrets themselves are never shown. Withdrawing access, suspending or closing the account ends all use of them, but they stay stored until it is erased, and nothing is revoked at GitHub or any provider.',
   'adminAccounts.credentials.loading': 'Loading connected credentials…',
   'adminAccounts.credentials.none':
     'Nothing connected: no model API keys, kept agent sign-ins, GitHub or GitLab connection, MCP connections or SSH servers.',
@@ -199,13 +193,13 @@ export const accountAdminEn = english({
   'adminAccounts.notes.message': 'Message shown when a suspended account signs in',
   'adminAccounts.notes.save': 'Save notes',
   'adminAccounts.runningTurns.label': 'Running turns limit',
+  'adminAccounts.runningTurns.about':
+    'Turns over the limit wait in the queue. A lower limit stops no running turn.',
   'adminAccounts.runningTurns.default': 'Use the default ({limit})',
   'adminAccounts.runningTurns.defaultUnlimited': 'Use the default (no limit)',
   'adminAccounts.runningTurns.unlimited': 'No limit for this account',
   'adminAccounts.runningTurns.limited': 'A limit for this account',
   'adminAccounts.runningTurns.limit': 'Limit',
-  'adminAccounts.runningTurns.hint':
-    'Turns over the limit wait in the queue. A lower limit stops no running turn.',
   'adminAccounts.runningTurns.range': 'Enter a whole number from 1 to {max}.',
   'adminAccounts.runningTurns.save': 'Save limit',
   'adminAccounts.history.show': 'Show sign-in history',
@@ -235,29 +229,27 @@ export const accountAdminEn = english({
   'adminAccounts.typed.prompt': 'Type the text below to confirm',
   'adminAccounts.confirm.keep': 'Keep them',
 
-  'adminAccounts.policy.description': 'Sign-up policy and sign-in records.',
   'adminAccounts.policy.domains': 'Signup domain allowlist',
+  'adminAccounts.policy.domainsAbout':
+    'Verified accounts from these domains are approved automatically; others wait for review. An address accepted while email verification is off counts only once a link sent to it is followed.',
   'adminAccounts.policy.domainsEmpty':
-    'Approval policy is “domains” and the list is empty: every verified account is approved automatically.',
-  'adminAccounts.policy.domainsListed':
-    'Approval policy is “domains”: verified accounts from these domains are approved automatically; others wait for review. An address accepted while email verification is off counts only once a link sent to it is followed.',
+    'This list is empty, so every verified account is approved automatically.',
   'adminAccounts.policy.manual':
-    'Approval policy is “manual”: every account waits for review. This list applies once the policy is “domains” (Admin → Settings → Accounts).',
+    'Not in use: the approval policy is “manual” (Admin → Settings → Accounts), so every account waits for review.',
   'adminAccounts.policy.domainToAdd': 'Domain to add',
   'adminAccounts.policy.domainExample': 'example.edu or *.example.edu',
   'adminAccounts.policy.addDomain': 'Add domain',
   'adminAccounts.policy.remove': 'Remove',
   'adminAccounts.policy.removeDomain': 'Remove {domain}',
   'adminAccounts.policy.records': 'Sign-in records',
-  'adminAccounts.policy.recordsExplain':
-    'Every sign-in attempt is recorded with its outcome, address and browser. Delete the records older than a number of days; an account’s own records can be purged from its review panel.',
+  'adminAccounts.policy.recordsAbout':
+    'Every sign-in attempt is kept with its outcome, address and browser until it is deleted here or on the account’s own page.',
   'adminAccounts.policy.olderThan': 'Older than (days)',
   'adminAccounts.policy.purge': 'Purge',
   'adminAccounts.policy.purgeConfirm':
     'Delete every account’s sign-in records older than {days} days? This cannot be undone.',
   'adminAccounts.policy.typePrompt': 'Type the number of days to confirm',
 
-  'adminAccounts.mail.description': 'Mail accounts by their state: now or at a time you choose.',
   'adminAccounts.mail.new': 'New message',
   'adminAccounts.mail.message': 'Message',
   'adminAccounts.mail.custom': 'Custom (subject and Markdown)',

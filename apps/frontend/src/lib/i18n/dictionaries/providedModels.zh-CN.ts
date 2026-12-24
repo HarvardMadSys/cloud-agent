@@ -3,15 +3,13 @@ import type { providedModelsEn } from './providedModels';
 export const providedModelsZhCN: Record<keyof typeof providedModelsEn, string> = {
   'provided.title': '可用模型',
   'adminModels.tab': '模型',
-  'adminModels.section':
-    '本部署向所有账号提供的模型、所有者在模型服务商处登录以获取自己的 key，以及所有者可接入的自有订阅。',
   'adminModels.title': '本部署提供的模型',
   'adminModels.description':
-    '所有已准入的账号无需任何设置，就能用这些连接运行任务。添加连接只需填写名称、Base URL 和 API key：服务商为这个 key 列出的模型都会提供出去，所以要提供哪些模型、花费上限是多少，都请在服务商那边对这个 key 设置。key 只留在控制面，不会进入沙箱。没有使用记录的账号，默认使用最早启用的那个连接的第一个模型。',
+    '有使用权限的账号不需要自己的 key，就能用这些连接运行任务。新账号默认使用最早启用的连接的第一个模型。服务商为 key 列出的模型都会提供出去，这里也不限制账号的花费，所以请在服务商那边给 key 设好可用模型和预算。',
   'adminModels.featureOff':
-    '此部署已关闭模型连接功能。这里的内容不会提供给任何人；重新开启之前，无法添加、验证或启用连接。',
+    '此部署已关闭模型连接功能，所以这里的内容不会提供给任何人，也无法添加或启用连接。',
   'adminModels.noRelayHosts':
-    '目前没有服务器可以运行本部署提供的模型。在有能连到模型中继的服务器加入之前，使用这些模型的运行会一直等待。',
+    '目前没有服务器可以运行本部署提供的模型：在能连到模型中继的服务器加入之前，使用这些模型的任务会一直等待。',
   'adminModels.add': '添加提供的连接',
   'adminModels.empty': '还没有提供的连接。',
   'adminModels.search.label': '提供的模型',
@@ -33,21 +31,19 @@ export const providedModelsZhCN: Record<keyof typeof providedModelsEn, string> =
   'adminModels.form.name': '名称',
   'adminModels.form.nameHint': '所有账号都会在模型选择器里看到这个名称。',
   'adminModels.form.keyHint':
-    '只写：加密保存，之后不再显示，也不会发到沙箱。请使用专供此部署的 key：服务商为它列出的模型都会提供出去，这里也不限制账号的花费，所以请在服务商那边给这个 key 设好可用模型和预算。',
-  'adminModels.form.keyAgainHint':
-    'Base URL 已修改，请重新填写 API key：已保存的 key 只会发送到保存它时的 Base URL。',
+    '请使用专供此部署的 key。它会加密保存，之后不再显示，也不会发到沙箱。',
   'adminModels.form.verifying':
-    '正在读取服务商为这个 key 列出的模型，并逐个验证……最长可能需要四分钟，请不要关闭此页面。',
+    '正在读取服务商的模型并逐个验证，最长可能需要四分钟。请不要关闭此页面。',
   'adminModels.form.createNote':
-    '保存时会读取服务商为这个 key 列出的模型，并为每个模型发几个小请求进行验证，服务商可能对此计费。没有任何 Agent 能用的模型会保留下来，但不提供给任何人。连接保存后处于停用状态，请在它的卡片上启用。',
+    '每个模型都会用几个小请求验证，服务商可能对此计费。连接保存后处于停用状态，请在它的卡片上启用。',
   'adminModels.form.verifyNote':
-    '更换 key 或 Base URL 时，会重新读取服务商的模型，并逐个向服务商验证后才保存，服务商可能对这几个小请求计费。',
+    '更换 key 或 Base URL 时，会重新用几个小请求验证每个模型，服务商可能对此计费。',
   'adminModels.accounts.account': '账号',
   'adminModels.accounts.model': '模型',
   'adminModels.usage.title': '用量',
   'adminModels.usage.table': '按日期、账号和模型统计的用量',
   'adminModels.usage.description':
-    '每个账号在每个 UTC 日、每个模型上的用量，数据来自服务商的应答。费用是每次应答报告的 token 数，按服务商当时给这个模型标的价格算出来的估计值，不是服务商的账单，也不用来限制使用。输入 token 包含缓存的部分。',
+    '每个账号在每个模型、每个 UTC 日的用量，数据来自服务商的应答。费用按服务商当时标的价格估算，不是服务商的账单；没有标价的模型不计费用。输入 token 包含缓存的部分。标为按估算的请求，是服务商的应答没有给出用量。',
   'adminModels.usage.showSection': '按天显示用量',
   'adminModels.usage.hide': '收起用量',
   'adminModels.usage.from': '起始日（UTC）',
@@ -64,8 +60,6 @@ export const providedModelsZhCN: Record<keyof typeof providedModelsEn, string> =
   'adminModels.usage.cost': '费用',
   'adminModels.usage.estimated': '其中 {count} 次按估算',
   'adminModels.usage.cacheWritten': '写入缓存 {count}',
-  'adminModels.usage.estimatedNote':
-    '按估算：服务商的应答没有给出用量，或在给出之前就中断了，所以这次请求按估算的输入和已经生成的输出记录。',
   'adminModels.usage.truncated': '匹配的行数超过了显示的数量。请缩短日期范围查看其余部分。',
   'adminModels.card.enableFeatureOff': '此部署已关闭模型连接功能，暂时无法启用。',
   'adminModels.card.keyRefused':
@@ -81,16 +75,12 @@ export const providedModelsZhCN: Record<keyof typeof providedModelsEn, string> =
   'adminModels.error.listingEmpty': '服务商没有为这个 key 列出任何模型。',
   'adminModels.error.listingTooLong':
     '服务商为这个 key 列出的模型超过了一个连接能提供的数量。请在服务商那边把这个 key 限制为本部署要提供的模型。',
-  'adminModels.card.modelsFromKey':
-    '这些是服务商为这个 key 列出的模型。要增减模型，请在服务商那边修改 key，再回到这里重新读取。',
   'adminModels.card.refresh': '重新读取模型',
   'adminModels.card.refreshing': '正在读取服务商的模型，并验证新增的模型……',
   'adminModels.card.priceInOut': '每百万 token：输入 {input}，输出 {output}',
   'adminModels.card.priceCacheRead': '缓存读取 {amount}',
   'adminModels.card.priceCacheWrite': '缓存写入 {amount}',
   'adminModels.card.noListedPrice': '服务商未标价',
-  'adminModels.card.unpricedNote':
-    '服务商没有给 {models} 标价：这些模型的用量只记 token 数，不计费用。',
   'adminModels.error.noneUsable':
     '未保存：服务商为这个 key 列出的模型，没有一个能通过任何 Agent 的验证。',
   'adminModels.form.notVerified': '没有 Agent 能使用此模型。',
@@ -98,7 +88,7 @@ export const providedModelsZhCN: Record<keyof typeof providedModelsEn, string> =
   'adminModels.notes.show': '为账号描述模型',
   'adminModels.notes.hide': '隐藏模型描述',
   'adminModels.notes.intro':
-    '所有账号都会在“新建任务”的“模型”菜单里看到模型下方的描述，你推荐的模型旁会显示“推荐”。描述请控制在几个词内，最多 {max} 个字符，例如“快速”或“最强”。没有描述的模型只显示名称。',
+    '所有账号都会在“新建任务”的“模型”菜单里，看到模型名称下方的描述，以及你推荐的模型旁的“推荐”。',
   'adminModels.notes.description': '{model} 的描述',
   'adminModels.notes.placeholder': '几个词，例如“快速”',
   'adminModels.notes.recommended': '推荐',

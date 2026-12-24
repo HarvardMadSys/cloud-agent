@@ -6,14 +6,11 @@ const REPLY = 'The settings page has a switch for the theme now, and the browser
 const COPY = {
   en: {
     run: 'View execution',
-    asleep:
-      'Sandbox stopped after inactivity. Your next message restarts it with its files and conversation.',
-    asleepShort: 'Sending restarts the sandbox with its files.',
+    asleep: 'Sending restarts the sandbox with its files.',
   },
   'zh-CN': {
     run: '查看执行过程',
-    asleep: '沙箱因无活动已停止。下一条消息会重新启动它，文件和对话都还在。',
-    asleepShort: '发送后会重启沙箱，文件和对话都还在。',
+    asleep: '发送后会重启沙箱，文件都还在。',
   },
 } as const;
 
@@ -174,7 +171,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
         const before = await places(parts);
 
         await page.keyboard.type('H');
-        const line = words.getByText(width === 400 ? copy.asleepShort : copy.asleep);
+        const line = words.getByText(copy.asleep);
         await expect(line).toBeVisible();
         expect(await places(parts)).toEqual(before);
         // All of it shows, on one line between the box and the page's end.
@@ -193,9 +190,8 @@ for (const locale of ['en', 'zh-CN'] as const) {
 
         // Nor is it cut on the narrowest phone.
         await page.setViewportSize({ width: 320, height: 685 });
-        const short = words.getByText(copy.asleepShort);
-        await expect(short).toBeVisible();
-        expect(await short.evaluate((text) => text.scrollWidth - text.clientWidth)).toBeLessThan(1);
+        await expect(line).toBeVisible();
+        expect(await line.evaluate((text) => text.scrollWidth - text.clientWidth)).toBeLessThan(1);
       });
     });
   }

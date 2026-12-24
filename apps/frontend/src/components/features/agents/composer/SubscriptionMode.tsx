@@ -2,6 +2,7 @@
 
 import { useT } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
+import { About } from '@/components/ui/About';
 import { CloseIcon } from '@/components/ui/icons';
 import { ModelConnectionNotice } from './ModelConnectionNotice';
 import { PLAN_SIGN_IN_HINT } from './planSignIn';
@@ -9,8 +10,8 @@ import { modelsModeName } from './providedModels';
 import type { ComposerModes } from './useComposerMode';
 
 // The new-task composer's own-subscription mode (`ComposerMode`): the badge beside the run settings
-// chip names the plan and offers the way back, and a line under the controls says whether the owner
-// signs in before the agent starts.
+// chip names the plan and offers the way back, and a line under the controls says how the owner
+// signs in.
 
 type Modes = Pick<
   ComposerModes,
@@ -74,23 +75,20 @@ export function PlanBadge({
 }
 
 /**
- * Under the controls while the agent runs on the owner's own plan. It describes the task box too
- * (`describedBy`).
+ * Under the controls while the agent runs on the owner's own plan: how they sign in. The line
+ * describes the task box too (`describedBy`).
  */
-export function PlanHint({ config, modes }: { config: AgentConfigApi | null; modes: Modes }) {
+export function PlanHint({ modes }: { modes: Modes }) {
   const t = useT();
   if (modes.mode !== 'subscription') return null;
-  const name = modelsModeName(config);
-  const description = name
-    ? t('subscription.modeDescriptionNamed', { name })
-    : t('subscription.modeDescription');
   const names = modes.plan ? { agent: modes.plan.agent, account: modes.plan.name } : null;
-  const signIn = names
-    ? t(PLAN_SIGN_IN_HINT[modes.planSignIn ?? 'unknown'], names)
-    : t('subscription.modeSignInFirst');
+  const hint = PLAN_SIGN_IN_HINT[modes.planSignIn ?? 'unknown'];
   return (
-    <p id={modes.hintId} className="px-1.5 pb-0.5 text-xs leading-5 text-secondary">
-      {t('subscription.modeHint', { description, signIn })}
-    </p>
+    <div className="flex items-center gap-0.5 px-1.5 pb-0.5 text-xs leading-5 text-secondary">
+      <p id={modes.hintId}>{names ? t(hint.line, names) : t('subscription.modeSignInFirst')}</p>
+      {names && hint.about ? (
+        <About name={t('subscription.signIn', names)}>{t(hint.about, names)}</About>
+      ) : null}
+    </div>
   );
 }

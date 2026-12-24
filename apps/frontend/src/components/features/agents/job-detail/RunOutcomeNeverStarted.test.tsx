@@ -15,7 +15,6 @@ import { OutcomeCard } from './RunOutcome';
 // A chat stopped while its first turn was queued never had a sandbox, so it offers no download.
 
 const STOPPED_BEFORE = 'It was stopped before it started, so nothing changed.';
-const SAVED_CHANGES = 'Send a follow-up to continue from any saved intermediate changes.';
 
 /** A turn stopped while queued, as the API sends it: no sandbox, no changes. */
 function stopped(overrides: Partial<AgentJobApi> = {}) {
@@ -44,15 +43,13 @@ describe('a chat stopped before it had a sandbox', () => {
   it('offers no download of a temporary workspace, and no saved changes', () => {
     card(stopped());
     expect(screen.getByText('Run stopped')).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(`^${STOPPED_BEFORE}`))).toBeInTheDocument();
-    expect(screen.queryByText(SAVED_CHANGES)).not.toBeInTheDocument();
+    expect(screen.getByText(STOPPED_BEFORE)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Download workspace' })).not.toBeInTheDocument();
   });
 
   it('says a repository chat changed nothing either', () => {
     card(stopped({ repo: 'o/n' }));
-    expect(screen.getByText(new RegExp(`^${STOPPED_BEFORE}`))).toBeInTheDocument();
-    expect(screen.queryByText(SAVED_CHANGES)).not.toBeInTheDocument();
+    expect(screen.getByText(STOPPED_BEFORE)).toBeInTheDocument();
   });
 
   it('promises the next message nothing to restore', () => {
@@ -63,9 +60,9 @@ describe('a chat stopped before it had a sandbox', () => {
 describe('a chat stopped after it had a sandbox', () => {
   const ran = { sandbox_id: 'asbx_1' };
 
-  it('keeps the download and the saved changes', () => {
+  it('keeps the download, and does not say that nothing changed', () => {
     card(stopped(ran));
-    expect(screen.getByText(SAVED_CHANGES)).toBeInTheDocument();
+    expect(screen.queryByText(STOPPED_BEFORE)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download workspace' })).toBeInTheDocument();
   });
 

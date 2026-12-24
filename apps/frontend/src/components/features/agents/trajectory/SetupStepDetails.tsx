@@ -6,6 +6,7 @@
 import { Fragment, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
+import { About } from '@/components/ui/About';
 import { Fact, Facts } from '@/components/ui/Facts';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';
@@ -143,13 +144,24 @@ function SetupStages({
 }) {
   const t = useT();
   const times = stageTimes(setup, claimedAt);
+  const scripts = setup.stages.some((stage) => stage.scripts.length > 0);
   const ended = ENDED[setup.state];
   const reason = endReason(t, setup, failureNote);
   return (
     <table className="w-full text-[12px]" aria-label={t('stepDetails.setup.stages')}>
       <thead>
         <tr className="text-secondary">
-          <Head>{t('stepDetails.setup.stage')}</Head>
+          <Head>
+            {t('stepDetails.setup.stage')}{' '}
+            <About name={t('stepDetails.setup.stages')}>
+              <p>
+                {t(
+                  claimedAt == null ? 'stepDetails.setup.fromFirst' : 'stepDetails.setup.fromClaim',
+                )}
+              </p>
+              {scripts ? <p>{t('stepDetails.setup.scriptsNote')}</p> : null}
+            </About>
+          </Head>
           <Head tip={t('stepDetails.setup.offsetTip')}>{t('stepDetails.setup.offset')}</Head>
           <Head tip={t('stepDetails.setup.tookTip')}>{t('stepDetails.setup.took')}</Head>
         </tr>
@@ -214,7 +226,6 @@ export function SetupStepDetails({
   const { setup } = step;
   const claimedAt = useClaimedAt(step.jobId, startedAt, setup.stages[0].at);
   const { container, workspace } = stageSpans(setup, claimedAt);
-  const scripts = setup.stages.some((stage) => stage.scripts.length > 0);
   return (
     <TabPanel idPrefix={idPrefix} tab="summary">
       <Facts look="small">
@@ -233,10 +244,6 @@ export function SetupStepDetails({
         </Fact>
       </Facts>
       <SetupStages {...{ setup, claimedAt, failureNote }} />
-      <p className="text-[12px] text-secondary">
-        {t(claimedAt == null ? 'stepDetails.setup.fromFirst' : 'stepDetails.setup.fromClaim')}
-        {scripts ? ` ${t('stepDetails.setup.scriptsNote')}` : null}
-      </p>
     </TabPanel>
   );
 }

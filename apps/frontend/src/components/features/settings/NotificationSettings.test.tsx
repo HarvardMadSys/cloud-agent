@@ -56,14 +56,16 @@ describe('notification settings', () => {
     renderSettings();
     const monitor = renderHook(() => useNotificationPreferences(auth.userId));
     expect(requestPermission).not.toHaveBeenCalled();
-    expect(screen.getByText(/Keep the app open/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'About Browser notifications' }));
+    expect(screen.getByRole('dialog', { name: 'About Browser notifications' })).toHaveTextContent(
+      'only while the app is open in your browser',
+    );
     fireEvent.click(screen.getByRole('switch', { name: 'Agent questions' }));
     expect(screen.getByRole('switch', { name: 'Agent questions' })).not.toBeChecked();
     expect(monitor.result.current[0].questions).toBe(false);
     expect(requestPermission).not.toHaveBeenCalled();
 
     expect(browser()).not.toBeChecked();
-    expect(browser()).toHaveAccessibleDescription(/Keep the app open/);
     fireEvent.click(browser());
 
     await waitFor(() => expect(browser()).toBeChecked());
@@ -94,7 +96,6 @@ describe('notification settings', () => {
       JSON.stringify({ enabled: true, questions: true, turns: true }),
     );
     renderSettings();
-    expect(screen.getByText('Browser notifications are off.')).toBeInTheDocument();
     expect(browser()).not.toBeChecked();
     expect(browser()).toBeEnabled();
     expect(requestPermission).not.toHaveBeenCalled();
@@ -102,10 +103,9 @@ describe('notification settings', () => {
 
     fireEvent.click(browser());
 
-    await screen.findByText('Browser notifications are enabled for this account.');
+    await waitFor(() => expect(browser()).toBeChecked());
     expect(requestPermission).toHaveBeenCalledOnce();
     expect(permissionChanged).toHaveBeenCalledOnce();
-    expect(browser()).toBeChecked();
     expect(browser()).toBeEnabled();
   });
 

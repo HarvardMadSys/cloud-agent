@@ -19,7 +19,7 @@ vi.mock('@/components/providers', async () => {
   const { translate } = await import('@/lib/i18n/translate');
   const t = (key: Parameters<typeof translate>[1], vars?: Parameters<typeof translate>[2]) =>
     translate('en', key, vars);
-  return { useT: () => t };
+  return { useT: () => t, useLocale: () => ({ t, locale: 'en' }) };
 });
 
 vi.mock('@/lib/api/agents', () => ({ downloadAgentWorkspace: vi.fn() }));

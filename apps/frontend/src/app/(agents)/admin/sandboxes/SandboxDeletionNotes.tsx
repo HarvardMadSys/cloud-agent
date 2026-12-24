@@ -24,20 +24,20 @@ export function SandboxDeletionNotes({
       {sandbox.deletion_state === 'pending' && !sandbox.deletion_retry_exhausted_at && (
         <Notice warning>
           {sandbox.deletion_discard
-            ? 'Deleting the retained container without an S3 archive. Workspace files will not be uploaded.'
-            : 'Archiving to S3. Waiting for the archive to be uploaded and verified before deletion.'}
+            ? 'Deleting the container without an S3 archive.'
+            : 'Archiving to S3. The container is deleted once the upload is verified.'}
         </Notice>
       )}
       {sandbox.deletion_state === 'archived' && !sandbox.deletion_retry_exhausted_at && (
         <Notice warning>
-          Archive verified in S3. Waiting for the host to delete the retained container.
+          Archive verified in S3. Waiting for the host to delete the container.
         </Notice>
       )}
       {deletionComplete && (
         <Notice>
           {sandbox.deletion_discard
-            ? 'Sandbox deleted without an S3 archive. Workspace files and native session history on the host are gone; live native resume is no longer available.'
-            : 'Sandbox deleted. Its files and native session history are archived in S3; live native resume is no longer available.'}
+            ? 'Sandbox deleted without an S3 archive. Its workspace files and native session history are gone.'
+            : 'Sandbox deleted. Its workspace files and native session history are archived in S3.'}
           {sandbox.deleted_at && (
             <>
               {' '}
@@ -48,8 +48,7 @@ export function SandboxDeletionNotes({
       )}
       {sandbox.deletion_retry_exhausted_at && (
         <Notice error>
-          Automatic deletion retries stopped. Resume deletion to continue the same request and
-          retain any verified archive receipt.
+          Automatic deletion retries stopped. Resume deletion to continue the same request.
         </Notice>
       )}
       {sandbox.deletion_state === 'failed' && (

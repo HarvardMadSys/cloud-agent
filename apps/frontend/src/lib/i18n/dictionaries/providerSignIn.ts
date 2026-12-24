@@ -8,9 +8,8 @@ export const providerSignInEn = english({
   'providerSignIn.termsLink': 'Terms of Service',
   'providerSignIn.termsAfter': '.',
   'providerSignIn.existingHint':
-    'Have an account here already? Sign in to it first, then link {name} from your Account page, so you do not get a second account.',
+    'Have an account here already? Sign in to it first, then link {name} on your Account page.',
   'providerSignIn.startFailed': 'Could not start signing in with {name}. Try again.',
-  'providerSignIn.signupDescription': 'Create your account by continuing with {name}.',
 
   'providerSignIn.finishing': 'Finishing signing in…',
   'providerSignIn.finishingLink': 'Linking your account…',
@@ -39,7 +38,7 @@ export const providerSignInEn = english({
   'providerSignIn.link': 'Link',
   'providerSignIn.linkName': 'Link a {name} account',
   'providerSignIn.linkExplain':
-    'Confirm it is you, then sign in at {name}. The {name} account you sign in with is linked to this one, and can then sign in to it.',
+    'Confirm it is you, then sign in at {name} with the account to link. It can then sign in to this one.',
   'providerSignIn.linkContinue': 'Continue to {name}',
   'providerSignIn.linkStartFailed': 'Could not start linking. Try again.',
   'providerSignIn.linkedNotice': '{name} is linked. You can now continue with {name} to sign in.',

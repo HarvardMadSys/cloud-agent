@@ -4,6 +4,7 @@ import { Switch } from '@/components/ui/Switch';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { Disclosing, DisclosingSlot } from '@/components/ui/Disclosing';
 import { MovingRows } from '@/components/ui/MovingRows';
+import { About } from '@/components/ui/About';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { ShowMore } from '@/components/ui/ShowMore';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
@@ -376,7 +377,6 @@ function ScopeSwitches({
   const enabledTitleId = useId();
   const pausedId = useId();
   const importTitleId = useId();
-  const importHintId = useId();
   return (
     <>
       <SettingsRow
@@ -398,15 +398,13 @@ function ScopeSwitches({
         <SettingsRow
           title={t('settings.memory.nativeImport')}
           titleId={importTitleId}
-          description={t('settings.memory.nativeImportHint')}
-          descriptionId={importHintId}
+          about={t('settings.memory.nativeImportHint')}
         >
           <Switch
             checked={scope.native_import ?? false}
             busy={pending}
             onChange={(enabled) => onChange((signal) => setNativeImport(repo, enabled, signal))}
             aria-labelledby={importTitleId}
-            aria-describedby={importHintId}
           />
         </SettingsRow>
       ) : null}
@@ -485,29 +483,23 @@ function ArchivedSection({
   const { archived } = scope;
   if (archived.length === 0) return null;
   const more = scope.archived_next_cursor ? '+' : '';
+  const label = t('settings.memory.archived', { count: `${archived.length}${more}` });
   const shown = open ? archived : [];
   return (
     <Disclosing open={open}>
       <SettingsSection>
         <SettingsGroup as="ul" rows={open ? archived.map((memory) => memory.id) : null}>
-          <li className="bg-surface">
+          <li className="flex items-center bg-surface pr-4">
             <button
               type="button"
               aria-expanded={open}
               onClick={() => setOpen((current) => !current)}
-              className="ui-focus-ring flex min-h-[3.25rem] w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 text-foreground -outline-offset-2 ui-press-wide hover:bg-surface-hover"
+              className="ui-focus-ring flex min-h-[3.25rem] min-w-0 flex-1 items-center justify-between gap-3 py-2.5 pl-4 pr-3 text-left text-sm font-medium leading-5 text-foreground -outline-offset-2 ui-press-wide hover:bg-surface-hover"
             >
-              {t('settings.memory.archived', { count: `${archived.length}${more}` })}
+              {label}
               <DisclosureChevron open={open} className="text-muted" />
             </button>
-            {open ? (
-              <p
-                data-disclosure-body=""
-                className="max-w-lg text-pretty px-4 pb-3 pt-1 text-[13px] leading-5 text-secondary"
-              >
-                {t('settings.memory.archivedHint')}
-              </p>
-            ) : null}
+            <About name={label}>{t('settings.memory.archivedHint')}</About>
           </li>
           {shown.map((memory, index) => {
             // The next archived memory to restore, else the one restored.

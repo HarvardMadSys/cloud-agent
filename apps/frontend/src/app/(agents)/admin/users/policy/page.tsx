@@ -29,6 +29,13 @@ import { TypedConfirmation } from '../../TypedConfirmation';
 import { FLAT_CONFIRMATION } from '../detail';
 import { useAdminRead } from '../../useAdminRead';
 
+/** Said while the list decides nothing: the policy does not read it, or it is empty. */
+function policyNote(domains: SignupDomains | null, t: ReturnType<typeof useT>) {
+  if (!domains) return undefined;
+  if (domains.approval_policy !== 'domains') return t('adminAccounts.policy.manual');
+  return domains.domains.length === 0 ? t('adminAccounts.policy.domainsEmpty') : undefined;
+}
+
 function DomainList({ onDenied }: { onDenied: () => void }) {
   const t = useT();
   const {
@@ -57,18 +64,12 @@ function DomainList({ onDenied }: { onDenied: () => void }) {
     event.preventDefault();
     void change(() => addSignupDomain(entry.trim()));
   }
-  const empty = domains?.domains.length === 0;
   return (
     <Section
       id="signup-domains"
       title={t('adminAccounts.policy.domains')}
-      description={
-        domains?.approval_policy === 'domains'
-          ? empty
-            ? t('adminAccounts.policy.domainsEmpty')
-            : t('adminAccounts.policy.domainsListed')
-          : t('adminAccounts.policy.manual')
-      }
+      about={t('adminAccounts.policy.domainsAbout')}
+      description={policyNote(domains, t)}
     >
       {changeError ? (
         <Notice error className="pb-3">
@@ -151,7 +152,7 @@ function SignInRetention() {
     <Section
       id="signin-records"
       title={t('adminAccounts.policy.records')}
-      description={t('adminAccounts.policy.recordsExplain')}
+      about={t('adminAccounts.policy.recordsAbout')}
     >
       {error && (
         <div className="pb-3">
@@ -226,7 +227,6 @@ export default function AccountPolicyPage() {
       <PageHeader
         back={<BackLink href="/admin/users">{t('adminAccounts.back')}</BackLink>}
         title={t('adminAccounts.tool.policy')}
-        description={t('adminAccounts.policy.description')}
       />
       <div className={`${DETAIL_COLUMN} max-w-3xl`}>
         <DomainList onDenied={onDenied} />

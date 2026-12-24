@@ -876,7 +876,8 @@ They stop the account's work ([above](#stopping-an-accounts-work)), and since
 only a running turn or the owner's own request uses a credential, none is used
 after that. Each stays stored until the account is erased, which removes it
 with the rest of the account's Agent data, and nothing is revoked at GitHub,
-GitLab, a model provider or a vendor. The page says this above the list.
+GitLab, a model provider or a vendor. The (i) beside the list's heading says
+this.
 Revoking a credential from here is not built.
 
 ## Models

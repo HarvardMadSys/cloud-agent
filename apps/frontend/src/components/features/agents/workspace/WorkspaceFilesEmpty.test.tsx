@@ -52,11 +52,7 @@ describe('an empty workspace', () => {
     const pane = screen.getByRole('region', { name: 'Workspace files' });
 
     expect(await within(pane).findByText('No files yet')).toBeVisible();
-    expect(
-      within(pane).getByText(
-        'Files the agent writes in this workspace appear here. You can also add files from a terminal, then refresh.',
-      ),
-    ).toBeVisible();
+    expect(within(pane).getByRole('button', { name: 'Refresh files' })).toBeVisible();
     expect(within(pane).queryByRole('tablist', { name: 'File list' })).not.toBeInTheDocument();
     expect(within(pane).queryByText('Select a file to preview it here.')).not.toBeInTheDocument();
     expect(within(pane).getByText('No file open')).toBeVisible();

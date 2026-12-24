@@ -5,8 +5,7 @@ export const contextRequestZhCN: Record<keyof typeof contextRequestEn, string> =
   'contextRequest.error': '无法读取这次请求的构成。',
   'contextRequest.noEvent': '这次请求没有可以对应的存储事件。',
   'contextRequest.provider': '服务商报告的输入',
-  'contextRequest.providerDetail':
-    '其中缓存读取 {read}，写入缓存 {write}，未缓存 {uncached}。这只是这部分输入的计费拆分，不是额外的内容。',
+  'contextRequest.providerDetail': '{read} 从缓存读取 · {write} 写入缓存 · {uncached} 未缓存',
   'contextRequest.native': 'CLI 自己的统计',
   'contextRequest.native.turnStart':
     '在第 {turn} 次运行开始时读取：CLI 的服务端列出的、这次请求发送的内容。',
@@ -16,23 +15,18 @@ export const contextRequestZhCN: Record<keyof typeof contextRequestEn, string> =
     '本次运行稍后发生了压缩，这里列出的部分内容已被替换。',
   'contextRequest.native.estimate': '大小按 CLI 列出的文本估算。',
   'contextRequest.native.namesOnly':
-    '第 {turn} 次运行开始时 Claude Code 列出的名称。它只在被询问时才报告大小，而回答会在任务等待期间向模型服务商发起计算 token 的请求，所以平台不询问。',
+    '由 Claude Code 在第 {turn} 次运行开始时列出。它需要额外调用模型服务商才能给出大小，因此平台不会请求。',
   'contextRequest.native.named': '{count} 个名称',
   'contextRequest.native.mcpServers': 'MCP 服务：{servers}',
   'contextRequest.native.notExposed': '这个 CLI 不提供',
-  'contextRequest.native.not_collected':
-    '这次运行没有 CLI 统计：它早于采集开始，或者读取没有在这次运行期间完成。',
-  'contextRequest.native.not_settled':
-    '没有 CLI 统计：这次尝试在读取完成之前被重试、失败或被取消。',
-  'contextRequest.native.pending': 'CLI 的服务端在运行开始时读取，结果还没有到达。',
-  'contextRequest.native.not_offered':
-    '{runtime} 没有受支持的方式读取它的上下文，所以只有下面的重建结果。',
-  'contextRequest.native.not_offered.pi':
-    'pi 只能通过这个任务自己的通道回答上下文问题，所以平台不询问，运行也从不为此等待。只有下面的重建结果。',
+  'contextRequest.native.not_collected': '这次运行没有读取。',
+  'contextRequest.native.not_settled': '没有读取：这次尝试在此之前已重试、失败或取消。',
+  'contextRequest.native.pending': '尚未读取。',
+  'contextRequest.native.not_offered': '{runtime} 不支持平台读取它的上下文。',
   'contextRequest.native.failed': '无法读取 CLI 的统计（{status}）。',
   'contextRequest.native.omitted': '另有 {count} 个较小的项目没有列出，合计已包含它们。',
   'contextRequest.reconstructed.note':
-    '按记录顺序挑出这次请求之前已存储的内容。这不是实际发出的请求：CLI 自己加入的内容（系统提示词、工具定义、指令）不在这里，存储的预览可能被截短，大小也是估算的。',
+    '为这次请求选取的已存内容，按记录顺序排列。CLI 自己添加的内容（例如它的指令）不在其中，保存的预览可能被截断，大小为估算值。',
   'contextRequest.reconstructed.boundary': '从第 {turn} 次运行的压缩之后开始。',
   'contextRequest.reconstructed.preserve':
     'CLI 压缩时可能保留最近的一些消息；这里把它们算作已压缩，所以显示的内容可能比请求实际带的少。',
@@ -41,7 +35,7 @@ export const contextRequestZhCN: Record<keyof typeof contextRequestEn, string> =
   'contextRequest.excluded.superseded_attempts': '被重试替换的尝试中的 {count} 项',
   'contextRequest.excluded.subagent': '子 Agent 自己上下文里的 {count} 项',
   'contextRequest.excluded.this_request_output': '这次请求自己回复的 {count} 项',
-  'contextRequest.copied': '从原任务复制来的 {count} 次运行由 CLI 带着，但存储在原任务里。',
+  'contextRequest.copied': '从原任务复制的运行：{count}。',
   'contextRequest.capped': '只读取了最近存储的内容。',
   'contextRequest.filter.all': '全部',
   'contextRequest.entry.prompt': '第 {turn} 次运行的提问',

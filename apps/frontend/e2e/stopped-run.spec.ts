@@ -96,9 +96,11 @@ test('a stopped run offers Resume, Retry and a fork from the run before it', asy
   await page.goto('/stopped');
   const transcript = page.getByRole('region', { name: 'Task progress' });
   await expect(transcript.getByText('Run stopped', { exact: true })).toBeVisible();
-  await expect(transcript).toContainText(
+  await transcript.getByRole('button', { name: 'About Run stopped' }).click();
+  await expect(page.getByRole('dialog', { name: 'About Run stopped' })).toContainText(
     'View changes shows every change in this task’s workspace, not only this run’s.',
   );
+  await page.keyboard.press('Escape');
 
   const resume = transcript.getByRole('button', { name: 'Resume', exact: true });
   await resume.hover();
@@ -139,9 +141,7 @@ for (const width of [1046, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto('/stopped');
     const transcript = page.getByRole('region', { name: 'Task progress' });
-    await expect(transcript).toContainText(
-      '2 edits to wordstats.py were saved. Commands may have changed files too.',
-    );
+    await expect(transcript).toContainText('2 edits to wordstats.py were saved.');
     const left = transcript.getByRole('region', { name: 'Commands started in the background' });
     await expect(left).toContainText('sleep 90 && echo warmup-done');
     await expect(left).toContainText('It ended when the run was stopped.');

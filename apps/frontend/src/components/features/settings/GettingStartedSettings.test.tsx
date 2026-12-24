@@ -97,15 +97,12 @@ describe('getting started on the Setting page', () => {
     expect(window.localStorage.getItem(SKIPPED)).toBe('0');
   });
 
-  it('explains the guide in the row, in view and as the description of Show again', async () => {
+  it('names what Show again brings back', async () => {
     window.localStorage.setItem(SKIPPED, '1');
     renderSettings(0);
 
-    const show = await screen.findByRole('button', { name: 'Show again' });
-    expect(show).toHaveAccessibleDescription(
-      'Takes you from connecting a model to your first task.',
-    );
-    expect(screen.getByText('Takes you from connecting a model to your first task.')).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Show again' })).toBeVisible();
+    expect(screen.getByText('Getting started')).toBeVisible();
   });
 
   it.each([

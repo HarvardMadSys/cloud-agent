@@ -2,6 +2,8 @@ import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import { GITHUB_APP_SETUP_PATH } from '@/lib/api/adminGitHubApp';
 import { SECTION_HEADING } from '@/components/ui/Section';
 
+import { HeadingAbout } from '../console';
+
 export const GITHUB_APP_CATEGORY = 'Integrations';
 
 /**
@@ -16,7 +18,14 @@ export default function GitHubAppSetupCard({ snapshot }: { snapshot: AgentAdminS
   const missing = github?.missing.map((field) => field.label) ?? [];
   return (
     <div className="mb-9">
-      <h3 className={`${SECTION_HEADING} border-b border-border pb-2`}>GitHub App</h3>
+      <div className="border-b border-border pb-2">
+        <HeadingAbout
+          name="GitHub App"
+          about="GitHub registers the App with the permissions this deployment needs. To use one you registered yourself, fill in the fields below."
+        >
+          <h3 className={SECTION_HEADING}>GitHub App</h3>
+        </HeadingAbout>
+      </div>
       {appId ? (
         <p className="mt-3 text-sm text-secondary">
           Uses GitHub App {appId}.
@@ -42,15 +51,9 @@ export default function GitHubAppSetupCard({ snapshot }: { snapshot: AgentAdminS
       {appId && missing.length > 0 && (
         <p className="mt-1 text-sm text-status-warning">Still missing: {missing.join(', ')}.</p>
       )}
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        <a href={GITHUB_APP_SETUP_PATH} className="ui-button ui-button-primary px-5">
-          {appId ? 'Replace the GitHub App' : 'Create the GitHub App'}
-        </a>
-        <span className="text-xs text-secondary">
-          GitHub registers it with the permissions this deployment needs. To use an App you
-          registered yourself, fill in the fields below.
-        </span>
-      </div>
+      <a href={GITHUB_APP_SETUP_PATH} className="ui-button ui-button-primary mt-3 px-5">
+        {appId ? 'Replace the GitHub App' : 'Create the GitHub App'}
+      </a>
     </div>
   );
 }

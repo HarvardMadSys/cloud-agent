@@ -130,7 +130,9 @@ describe('McpAddDialog', () => {
       'href',
       'https://github.com/settings/personal-access-tokens/new',
     );
-    expect(screen.getByText(template.notes[0])).toBeInTheDocument();
+    expect(
+      screen.getByText(/^Give the token access to the repositories your agents need/),
+    ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'GitHub setup guide ↗' })).toHaveAttribute(
       'href',
       template.documentation_url,
@@ -183,7 +185,7 @@ describe('McpAddDialog', () => {
       screen.getByText('npx -y @playwright/mcp@0.0.83 --cdp-endpoint ${CLOUD_AGENT_BROWSER_CDP}'),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText('Access token')).not.toBeInTheDocument();
-    expect(screen.getByText(/Nothing to sign in to/)).toBeInTheDocument();
+    expect(screen.getByText(/No sign-in is needed/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Connect Playwright browser' }));
     await waitFor(() =>
       expect(createMcpConnection).toHaveBeenCalledWith({
@@ -227,7 +229,9 @@ describe('McpAddDialog', () => {
     expect(screen.getByLabelText('Connect with')).toHaveTextContent(
       'Sign in with GitHub (recommended)',
     );
-    expect(screen.getByText(/No token or app setup needed/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/^GitHub asks you to sign in and choose the repositories/),
+    ).toBeInTheDocument();
     expect(screen.queryByLabelText('Access token')).not.toBeInTheDocument();
     expect(
       screen.queryByRole('link', { name: 'Create a token on GitHub ↗' }),

@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { SettingHelp, guideUrl } from './SettingHelp';
+import { SettingAbout, guideUrl } from './SettingHelp';
 
 afterEach(cleanup);
 
@@ -19,20 +19,17 @@ describe('guideUrl', () => {
   });
 });
 
-describe('SettingHelp', () => {
-  it('puts the id on the summary alone and opens the guide in a new tab', () => {
-    render(
-      <SettingHelp
-        id="field-help"
-        text="Where alerts are posted."
-        guide="deployment-reliability.md#detection-after-deployment"
-        about="Alert webhook URL"
-        className="help"
-      />,
-    );
+describe('SettingAbout', () => {
+  const guide = 'deployment-reliability.md#detection-after-deployment';
 
-    expect(document.getElementById('field-help')).toHaveTextContent(/^Where alerts are posted\.$/);
-    const link = screen.getByRole('link', {
+  it('opens the explanation with the guide, which leads to a new tab', () => {
+    render(<SettingAbout name="Alert webhook URL" text="Where alerts are posted." guide={guide} />);
+    expect(screen.queryByText('Where alerts are posted.')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'About Alert webhook URL' }));
+    const about = screen.getByRole('dialog', { name: 'About Alert webhook URL' });
+    expect(about).toHaveTextContent('Where alerts are posted.');
+    const link = within(about).getByRole('link', {
       name: 'Learn more about Alert webhook URL (opens in a new tab)',
     });
     expect(link).toHaveTextContent(/^Learn more/);
@@ -44,14 +41,16 @@ describe('SettingHelp', () => {
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
-  it('shows the link alone without a summary, and nothing without either', () => {
+  it('holds the link alone without an explanation, and is not there without either', () => {
     const { container, rerender } = render(
-      <SettingHelp id="field-help" text="" guide="pgadmin.md" about="pgAdmin" className="help" />,
+      <SettingAbout name="pgAdmin" text="" guide="pgadmin.md" />,
     );
-    expect(document.getElementById('field-help')).toBeNull();
-    expect(screen.getByRole('link', { name: /^Learn more about pgAdmin/ })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'About pgAdmin' }));
+    expect(
+      within(screen.getByRole('dialog')).getByRole('link', { name: /^Learn more about pgAdmin/ }),
+    ).toBeVisible();
 
-    rerender(<SettingHelp id="field-help" text="" about="pgAdmin" className="help" />);
+    rerender(<SettingAbout name="pgAdmin" text="" />);
     expect(container).toBeEmptyDOMElement();
   });
 });

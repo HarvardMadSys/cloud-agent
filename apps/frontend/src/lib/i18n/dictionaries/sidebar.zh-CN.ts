@@ -26,7 +26,7 @@ export const sidebarZhCN: Record<keyof typeof sidebarEn, string> = {
   'sidebar.allProjects': '所有项目',
   'sidebar.currentProject': '当前项目',
   'sidebar.includeArchived': '包含已归档',
-  'sidebar.noMatches': '没有匹配的任务，请尝试其他标题或仓库名。',
+  'sidebar.noMatches': '没有匹配的任务。',
   'sidebar.loadMore': '显示更多',
   'sidebar.retry': '重试',
   'sidebar.projectsFailed': '无法加载项目。',

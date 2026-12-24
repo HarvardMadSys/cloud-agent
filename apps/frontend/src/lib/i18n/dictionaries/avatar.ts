@@ -4,21 +4,21 @@ export const avatarEn = {
     'Your Pokémon stays the same while its habitat and orbiting badges reflect your recent work.',
   'avatarGuide.title': 'How your avatar is generated',
   'avatarGuide.choice':
-    'Your uploaded profile image is your avatar. When you have no uploaded image, your Pokémon companion is used instead.',
+    'Your uploaded profile image is your avatar. Without one, your Pokémon companion is used.',
   'avatarGuide.generation':
-    'Your Pokémon avatar is assembled from layered illustrated shapes, without a photo or an image-generation model. On New task, its habitat and work badges come from English keywords in up to your 50 most recent eligible requests across projects. On this page, your companion keeps its default habitat, with no badges.',
+    'Your companion is drawn from layered shapes, without a photo or an image-generation model. On New task, its habitat and badges come from English keywords in up to your 50 most recent eligible requests across projects. On this page it keeps its default habitat, with no badges.',
   'avatarGuide.character': 'Your Pokémon companion',
   'avatarGuide.characterDescription':
-    'Your account gets Pikachu, Bulbasaur, Charmander, Squirtle, Eevee, Gengar, or Jigglypuff with a consistent pose and expression. Silhouette, ears, tail, and face are layered together; familiar Pokémon colors stay the same.',
+    'Your account always gets the same one of Pikachu, Bulbasaur, Charmander, Squirtle, Eevee, Gengar and Jigglypuff, with the same pose and expression.',
   'avatarGuide.theme': 'Habitat palette',
   'avatarGuide.themeDescription':
-    'The backdrop, halo, and platform take their colors from your most frequently detected work area, creating a little habitat around your companion.',
+    'The backdrop, halo and platform take the colors of your most frequent work area.',
   'avatarGuide.badges': 'Work orbit',
   'avatarGuide.badgesDescription':
-    'The largest badge at the top right shows your leading work area; the left badge shows the second. Smaller badges below show the rest of your recent mix. They describe topics, not skill levels or achievements.',
+    'The largest badge, at the top right, is your leading work area, and the left badge the second. Smaller badges below are the rest. They show topics, not skill levels.',
   'avatarGuide.default': 'Default habitat',
   'avatarGuide.defaultDescription':
-    'When no work area is recognized, your companion keeps an account-specific default habitat with decorative details instead of work badges.',
+    'When no work area is recognized, decorative details take the place of the badges.',
   'avatarGuide.legend': 'Work area colors and badges',
   'avatarGuide.legend.backend': 'Code brackets · Blue · Backend and APIs',
   'avatarGuide.legend.frontend': 'Window · Rose · Frontend and UI',
@@ -28,5 +28,5 @@ export const avatarEn = {
   'avatarGuide.legend.data': 'Database · Teal · Data and storage',
   'avatarGuide.legend.deployment': 'Cloud · Peach · Deployment and infrastructure',
   'avatarGuide.controls':
-    'The habitat and badges are worked out from your latest requests each time you open New task. Nothing is stored, and memory settings do not affect them; your companion, pose, and expression never change.',
+    'The habitat and badges are worked out again each time you open New task. Nothing is stored, and memory settings do not affect them.',
 };

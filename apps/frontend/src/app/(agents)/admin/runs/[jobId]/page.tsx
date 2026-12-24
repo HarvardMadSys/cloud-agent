@@ -213,12 +213,7 @@ function TurnHead({
   actions: ReactNode;
 }) {
   return (
-    <PageHeader
-      back={back}
-      title={run ? `Turn ${run.turn_no}` : 'Turn details'}
-      description="Inspect execution results, inference requests, and resource usage for this turn."
-      actions={actions}
-    >
+    <PageHeader back={back} title={run ? `Turn ${run.turn_no}` : 'Turn details'} actions={actions}>
       <DetailLines
         states={
           run && (

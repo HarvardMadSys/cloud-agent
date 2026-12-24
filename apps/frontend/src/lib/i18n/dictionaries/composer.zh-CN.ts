@@ -10,8 +10,7 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'composer.options': '提示词选项',
   'composer.followUp': '添加后续消息',
   'composer.followUpPlaceholder': '给 Agent 添加消息；/ 输入命令',
-  'composer.sandboxAsleep': '沙箱因无活动已停止。下一条消息会重新启动它，文件和对话都还在。',
-  'composer.sandboxAsleepShort': '发送后会重启沙箱，文件和对话都还在。',
+  'composer.sandboxAsleep': '发送后会重启沙箱，文件都还在。',
   'composer.continueRepository':
     '此任务无法再接收消息。新任务会沿用它的仓库、Agent 和模型，但不包括这段对话和尚未推送的更改。',
   'composer.continueScratch':
@@ -26,14 +25,13 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'rewrite.hint': '用所选模型改进这份草稿，不会发送给智能体。',
   'rewrite.clarify': '先询问几个澄清问题',
   'rewrite.questionsTitle': '补充一些细节',
-  'rewrite.questionsHint': '回答这些问题，以生成更完整的提示词。',
   'rewrite.generate': '生成提示词',
   'rewrite.generating': '正在改进…',
   'rewrite.asking': '正在准备问题…',
   'rewrite.cancel': '取消',
   'rewrite.error': '无法改进提示词，请重试。',
   'rewrite.invalidResponse': '模型的回答不完整，请重试。',
-  'rewrite.applied': '提示词已改进，请检查后再发送。',
+  'rewrite.applied': '提示词已改进。',
   'rewrite.refused.running': '你还有一份提示词正在改进，请等它完成或将其取消。',
   'rewrite.refused.limit': '过去一小时内改进提示词的次数过多，请稍后再试。',
   'rewrite.refused.quota': '模型的额度或请求次数已达上限，请稍后再试。',
@@ -43,7 +41,6 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'rewrite.refused.incomplete': '模型没有返回完整的改进结果，请重试。',
   'rewrite.refused.request': '请检查草稿、模型和回答。',
   'rewrite.previewTitle': '改进后的提示词',
-  'rewrite.previewHint': '选择“使用这个”之前，草稿不会改变。',
   'rewrite.use': '使用这个',
   'rewrite.keep': '保留我的',
   'rewrite.revert': '还原',
@@ -66,14 +63,10 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'jobPage.waitingToStart': '等待开始',
   'jobPage.waitingForOwnTasks': '正在等待你的某个其他任务结束',
   'jobPage.queueStall.title': '暂未开始。',
-  'jobPage.queueStall.executionUnconfigured':
-    '管理员在「管理 › 设置」中完成配置之前，本服务无法把任务交给服务器。你的任务会继续排队，恢复后即开始。',
-  'jobPage.queueStall.noHost':
-    '目前没有能运行此任务的服务器在线。任务会继续排队，服务器恢复后即开始。',
-  'jobPage.queueStall.notStarting':
-    '本服务目前有任务在排队，但没有任何任务在运行。此任务会继续排队，恢复后即开始。',
-  'jobPage.queueStall.diskFull':
-    '服务器目前没有空间保存此对话上次运行后的文件。此任务会继续排队，文件保存后即开始。',
+  'jobPage.queueStall.executionUnconfigured': '管理员在「管理 › 设置」中完成配置后即开始。',
+  'jobPage.queueStall.noHost': '目前没有能运行此任务的服务器在线，服务器恢复后即开始。',
+  'jobPage.queueStall.notStarting': '本服务目前没有任何任务在运行，恢复后即开始。',
+  'jobPage.queueStall.diskFull': '服务器有空间保存此对话上次运行后的文件后即开始。',
   'jobPage.terminal': '终端',
   'jobPage.files': '文件',
   'jobPage.loading': '正在加载任务…',

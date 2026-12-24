@@ -65,9 +65,11 @@ describe('TerminalWorkspace sign-in', () => {
       />,
     );
     const signIn = await screen.findByRole('button', { name: 'Sign in to Claude' });
-    expect(screen.getByText(/this service never receives it/)).toBeInTheDocument();
-    expect(screen.getByText(/after the sandbox stops, sign in here again/)).toBeInTheDocument();
-    expect(screen.getByText(/paste the code Claude shows/)).toBeInTheDocument();
+    expect(screen.getByText(/paste the code Claude gives you/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'About Sign in to Claude' }));
+    const about = screen.getByRole('dialog', { name: 'About Sign in to Claude' });
+    expect(about).toHaveTextContent(/this service never receives it/);
+    expect(about).toHaveTextContent(/lasts until the sandbox stops/);
     await waitFor(() => expect(signIn).toBeEnabled());
     fireEvent.click(signIn);
     await screen.findByRole('application', { name: 'Terminal 1 terminal' });
@@ -97,7 +99,7 @@ describe('TerminalWorkspace sign-in', () => {
       />,
     );
     expect(await screen.findByRole('button', { name: 'Sign in to Grok' })).toBeInTheDocument();
-    expect(screen.getByText(/sign in to Grok, and enter the code it shows/)).toBeInTheDocument();
+    expect(screen.getByText(/sign in to Grok, and enter the code/)).toBeInTheDocument();
   });
 
   it('tells a chat whose sign-in is kept that the owner’s other chats start signed in', async () => {
@@ -109,12 +111,12 @@ describe('TerminalWorkspace sign-in', () => {
       />,
     );
     expect(await screen.findByRole('button', { name: 'Sign in to ChatGPT' })).toBeInTheDocument();
-    expect(
-      screen.getByText(/keeps the sign-in, encrypted, for your other tasks/),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/forget it under Settings → Models/)).toBeInTheDocument();
-    expect(screen.queryByText(/this service never receives it/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/after the sandbox stops/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'About Sign in to ChatGPT' }));
+    const about = screen.getByRole('dialog', { name: 'About Sign in to ChatGPT' });
+    expect(about).toHaveTextContent(/forget it under Settings → Models/);
+    expect(screen.getByText(/The sign-in is kept, encrypted, for your other tasks/)).toBeVisible();
+    expect(about).not.toHaveTextContent(/this service never receives it/);
+    expect(about).not.toHaveTextContent(/until the sandbox stops/);
   });
 
   it('offers no sign-in to a chat on a model connection', async () => {

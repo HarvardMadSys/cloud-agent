@@ -68,6 +68,7 @@ describe('a service the console cannot reach', () => {
     expect(screen.getByRole('heading', { name: 'Cannot reach the Agent service' })).toBeVisible();
     expect(screen.getByRole('alert')).toHaveTextContent('the request got no answer');
     expect(screen.getByRole('alert')).toHaveTextContent('You do not need to sign in again.');
+    expect(document.title).toMatch(/^Usage · Admin/);
     expect(within(sections()).getByRole('link', { name: 'Usage' })).toHaveAttribute(
       'aria-current',
       'page',

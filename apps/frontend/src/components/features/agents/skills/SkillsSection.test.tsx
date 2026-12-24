@@ -165,7 +165,7 @@ it('creates a skill from the empty state and saves its default', async () => {
   vi.mocked(api.listSkills).mockResolvedValue([]);
   vi.mocked(api.createSkill).mockResolvedValue({ ...skill, default_enabled: true });
   render(<SkillsSection />);
-  await screen.findByText('Your workflows, ready to reuse');
+  await screen.findByText('No skills yet.');
   fireEvent.click(screen.getByRole('button', { name: 'Create skill' }));
   const dialog = within(screen.getByRole('dialog', { name: 'Create skill' }));
   fireEvent.change(dialog.getByLabelText('Name'), { target: { value: skill.name } });
@@ -205,7 +205,7 @@ it('requires explicit removal and sends the inspected revision', async () => {
   fireEvent.click(screen.getByRole('menuitem', { name: 'Remove skill' }));
   expect(api.deleteSkill).not.toHaveBeenCalled();
   fireEvent.click(await screen.findByRole('button', { name: 'Confirm removal' }));
-  await screen.findByText('Your workflows, ready to reuse');
+  await screen.findByText('No skills yet.');
   expect(api.deleteSkill).toHaveBeenCalledWith(1, 1);
 });
 
@@ -285,7 +285,10 @@ it('previews GitHub content before writing and confirms the reviewed digest', as
   await screen.findByRole('dialog', { name: 'Review skill' });
   expect(api.importGitHubSkill).not.toHaveBeenCalled();
   expect(api.createSkill).not.toHaveBeenCalled();
-  expect(screen.getByText(/Referenced files and scripts are not included/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'About SKILL.md' }));
+  expect(screen.getByRole('dialog', { name: 'About SKILL.md' })).toHaveTextContent(
+    'Files and scripts it refers to are not included.',
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Import skill' }));
   await waitFor(() => expect(saved).toHaveBeenCalledWith(skill));
   expect(api.importGitHubSkill).toHaveBeenCalledWith({

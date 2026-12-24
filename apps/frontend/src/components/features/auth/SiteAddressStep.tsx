@@ -85,7 +85,11 @@ export function SiteAddressStep({ steps, onDone }: { steps: ReactNode; onDone: (
           </button>
         )}
         {loaded?.saved && <AccountNotice>{t('setup.siteSaved')}</AccountNotice>}
-        <FormField label={t('setup.siteUrl')} hint={t('setup.siteHint')}>
+        <FormField
+          label={t('setup.siteUrl')}
+          about={t('setup.siteAbout')}
+          hint={t('setup.siteHint')}
+        >
           <input
             id="web-base-url"
             className="ui-input w-full font-mono"

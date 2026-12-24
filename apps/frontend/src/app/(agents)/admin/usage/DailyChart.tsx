@@ -10,7 +10,6 @@ import { TabStrip } from '@/components/ui/TabStrip';
 import type { AdminUsageDay, AdminUsageFilters } from '@/lib/api/adminUsage';
 import { compactCount } from '@/lib/metricFormat';
 
-import { FINE_PRINT } from '../console';
 import { number } from '../shared';
 import { dayBarClass, isPartialDay, metricValue, shortDay, type UsageMetric } from './dashboard';
 import { activityHref, runsHref } from './present';
@@ -111,10 +110,6 @@ export function DailyChart({
           ) : null,
         )}
       </div>
-      <p className={`${FINE_PRINT} mt-3`}>
-        UTC days. A bar opens that day in Activity; a name in the lists below narrows the page to
-        it.
-      </p>
     </section>
   );
 }

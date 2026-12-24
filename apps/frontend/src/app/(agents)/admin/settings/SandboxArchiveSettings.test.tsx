@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -12,6 +12,7 @@ import type {
 } from '@/lib/api/adminArchiveSettings';
 import { applyChanges, startEditing } from '@/test/reviewedSettings';
 
+import { openAbout } from '../aboutTestFixtures';
 import type { ReviewOutcome } from './ReviewChangesDialog';
 import SandboxArchiveSettingsCard from './SandboxArchiveSettings';
 import { sandboxArchiveSettings } from './settingsTestFixtures';
@@ -58,18 +59,17 @@ describe('sandbox archive settings card', () => {
     expect(screen.getByLabelText('S3 bucket')).not.toHaveAttribute('readonly');
     expect(screen.getByLabelText('Enable sandbox archives')).toBeEnabled();
     expect(screen.getByLabelText('S3 bucket')).toHaveAttribute('placeholder', 'my-archive-bucket');
+    expect(openAbout('S3 bucket')).toHaveTextContent(
+      'Archives go to s3://archive-bucket/cloud-agent/sandbox.',
+    );
     expect(screen.getByLabelText('S3 bucket')).toHaveAccessibleDescription(
-      'Archives go to s3://archive-bucket/cloud-agent/sandbox. Choose the bucket once: it ' +
-        'cannot be changed after the first checkpoint or environment snapshot is stored ' +
-        'there, and moving a deployment to another bucket is not supported.',
+      'Cannot be changed once a checkpoint or an environment snapshot is stored there.',
     );
     expect(screen.getByLabelText('AWS access key ID')).toBeInTheDocument();
     expect(screen.getByLabelText('AWS secret access key')).toHaveAttribute('type', 'password');
     expect(screen.getByLabelText('AWS access key ID').closest('details')).toBeNull();
     expect(screen.getByRole('button', { name: `Review ${CARD} changes` })).toBeDisabled();
-    expect(screen.getByLabelText('Maximum archive bytes')).toHaveAccessibleDescription(
-      'Maximum compressed size of one archive. Hard limit: 4 GiB. Current: 2 GiB.',
-    );
+    expect(screen.getByLabelText('Maximum archive bytes')).toHaveAccessibleDescription('2 GiB');
     expect(screen.getByLabelText('Enable sandbox archives').closest('details')).toBeNull();
     expect(screen.getByLabelText('AWS region').closest('details')).toBeNull();
     expect(screen.getByLabelText('Expected bucket owner').closest('details')).toBeNull();
@@ -85,24 +85,29 @@ describe('sandbox archive settings card', () => {
     }
     fireEvent.click(screen.getByText('Advanced'));
     expect(screen.getByRole('heading', { name: 'Upload limits' })).toBeVisible();
+    expect(openAbout('Maximum archive bytes')).toHaveTextContent(
+      'The compressed size of one archive, at most 4 GiB.',
+    );
     expect(screen.getByLabelText('Maximum archive bytes')).toBeVisible();
     expect(screen.getByLabelText('Multipart threshold bytes')).toBeVisible();
     expect(screen.getByLabelText('Multipart part bytes')).toBeVisible();
   });
 
-  it('sums up the switch and the access key, and links the guide that explains the rest', () => {
+  it('explains the switch and the access key behind their (i)s, and links the guide', () => {
     render(<SandboxArchiveSettingsCard settings={settings()} busy={false} onSave={vi.fn()} />);
 
-    expect(screen.getByLabelText('Enable sandbox archives')).toHaveAccessibleDescription(
+    expect(openAbout('Enable sandbox archives')).toHaveTextContent(
       'Keeps an initial and a final copy of each sandbox in S3. While off, a deleted chat’s ' +
-        'sandbox is removed without one.',
+        'sandbox is removed without a copy.',
     );
-    expect(screen.getByLabelText('AWS access key ID')).toHaveAccessibleDescription(
+    expect(openAbout('AWS access key ID')).toHaveTextContent(
       'Optional. Without one, the control plane uses its own workload identity, which needs ' +
-        'the bucket owner and KMS key.',
+        'the bucket owner and the KMS key.',
     );
     expect(
-      screen.getByRole('link', { name: 'Learn more about sandbox archives (opens in a new tab)' }),
+      within(openAbout('Sandbox archives')).getByRole('link', {
+        name: 'Learn more about sandbox archives (opens in a new tab)',
+      }),
     ).toHaveAttribute(
       'href',
       'https://doc.agent.hybridinference.org/operations.html#sandbox-archives',

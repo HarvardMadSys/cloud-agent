@@ -69,7 +69,7 @@ function renderServer(change: Partial<ComputeAllocation>, offered?: typeof relea
 describe('a server whose release is not offered', () => {
   it('names the blocked move and the steps before a release', () => {
     renderServer({});
-    expect(screen.getByText(WAITS)).toHaveTextContent('resolve that acquisition before you cancel');
+    expect(screen.getByText(WAITS)).toHaveTextContent('resolve that before you cancel');
   });
 
   it.each([

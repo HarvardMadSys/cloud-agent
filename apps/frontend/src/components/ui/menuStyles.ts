@@ -50,7 +50,6 @@ export function menuRowClass({
   disabled = false,
   destructive = false,
   accent = false,
-  align = 'center',
   interactive = true,
 }: {
   selected?: boolean;
@@ -59,14 +58,11 @@ export function menuRowClass({
   destructive?: boolean;
   /** An ordinary row whose action carries emphasis, such as creating a repo. */
   accent?: boolean;
-  /** `start` for a two-line row whose checkmark belongs beside the title. */
-  align?: 'center' | 'start';
   /** False for a listbox option: focus stays in its combobox, so only `active` highlights it. */
   interactive?: boolean;
 } = {}): string {
-  const base = `flex min-h-9 w-full gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus [@media(pointer:coarse)]:min-h-11 ${
-    align === 'start' ? 'items-start' : 'items-center'
-  }`;
+  const base =
+    'flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus [@media(pointer:coarse)]:min-h-11';
   if (disabled) return `${base} cursor-not-allowed text-muted opacity-50`;
   // A row is too wide to scale, so a press answers with the tint one step past its hover.
   const hover = interactive
@@ -104,8 +100,3 @@ export const MENU_ROW_STATIC =
   'flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] leading-5 text-foreground [@media(pointer:coarse)]:min-h-11';
 
 export const MENU_ROW_SELECTED = menuRowClass({ selected: true });
-
-/** A two-line row whose checkmark belongs beside its title. */
-export const MENU_ROW_START = menuRowClass({ align: 'start' });
-
-export const MENU_ROW_SELECTED_START = menuRowClass({ selected: true, align: 'start' });

@@ -68,6 +68,7 @@ import {
   undrainAgentRunnerHost,
 } from '@/lib/api/admin';
 
+import { openAbout } from '../aboutTestFixtures';
 import AdminHostsPage from './page';
 import { chooseOption, openSelect, optionNames } from '@/components/ui/__tests__/select';
 import { answerConfirmations } from '@/test/dialogs';
@@ -733,9 +734,7 @@ describe('capacity columns', () => {
     mocked.list.mockResolvedValue(pool([host({ slots_total: 4, slots_used: 1 })]));
     renderPage();
 
-    const explanation = await screen.findByText(
-      'Slots are managed from fresh capacity by auto-scaling.',
-    );
+    const explanation = await screen.findByText('Set by auto-scaling');
     const row = screen.getByRole('rowheader', { name: 'runner-a' }).closest('tr')!;
     expect(within(row).getByText('1 / 4 in use')).toBeInTheDocument();
     expect(explanation).toBeInTheDocument();
@@ -1368,7 +1367,8 @@ describe('runtime settings', () => {
     await openPanel();
 
     const panel = screen.getByRole('region', { name: 'Sandbox settings for runner-a' });
-    expect(within(panel).getByRole('link', { name: 'Settings › Sandbox' })).toHaveAttribute(
+    const about = within(openAbout('Sandbox'));
+    expect(about.getByRole('link', { name: 'Settings › Sandbox' })).toHaveAttribute(
       'href',
       '/admin/settings?tab=sandbox',
     );

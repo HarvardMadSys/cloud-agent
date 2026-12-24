@@ -5,6 +5,7 @@
 
 import { Disclosure } from '@/components/ui/Disclosure';
 import { useT } from '@/components/providers';
+import { About } from '@/components/ui/About';
 import { Markdown } from '@/components/ui/Markdown';
 import { Fact, Facts } from '@/components/ui/Facts';
 
@@ -116,7 +117,6 @@ export function AssistantStepDetails({
             <ToolCallList tools={tools} onSelectStep={onSelectStep} />
           </DetailSection>
         ) : null}
-        <p className="text-[12px] text-secondary">{t('stepDetails.storedNote')}</p>
       </TabPanel>
     );
   }
@@ -131,7 +131,8 @@ export function AssistantStepDetails({
                 ? 'stepDetails.composedOf.one'
                 : 'stepDetails.composedOf.other',
               { count: step.sourceEvents.length },
-            )}
+            )}{' '}
+            <About name={t('stepDetails.records')}>{t('stepDetails.rawNote')}</About>
           </p>
           <CopyTextButton
             text={step.sourceEvents.map((event) => JSON.stringify(event)).join('\n')}
@@ -149,7 +150,6 @@ export function AssistantStepDetails({
             />
           ))}
         </div>
-        <p className="text-[12px] text-secondary">{t('stepDetails.rawNote')}</p>
       </TabPanel>
     );
   }

@@ -357,7 +357,7 @@ describe('local account model onboarding', () => {
       'href',
       '/settings/models#settings-connections',
     );
-    expect(screen.getByText(/Your provider manages billing and usage limits/)).toBeInTheDocument();
+    expect(screen.getByText(/^Add the Base URL, API key and model ID/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Run/ })).toBeDisabled();
   });
 

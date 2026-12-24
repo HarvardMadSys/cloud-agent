@@ -75,7 +75,6 @@ describe('ModelConnectionNotice', () => {
     expect(notice).toHaveTextContent(
       'House models, which this deployment provides, has no model this account can use right now.',
     );
-    expect(notice).toHaveTextContent('add a connection of your own');
     expect(screen.getByRole('link', { name: 'Set up a model connection' })).toBeInTheDocument();
   });
 

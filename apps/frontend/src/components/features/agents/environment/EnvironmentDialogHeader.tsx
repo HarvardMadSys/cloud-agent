@@ -11,13 +11,11 @@ import { OwnerSelect } from './OwnerSelect';
 /** The dialog's title and the line under it: what is edited, its repository and its version. */
 export function environmentHeading(t: Translator, value: EnvironmentConfig) {
   const global = value.repo === null;
-  const version = value.id
-    ? ` · ${t('environment.versionLabel', { revision: value.revision })}`
-    : '';
+  const version = value.id ? t('environment.versionLabel', { revision: value.revision }) : null;
   const named = value.id ? value.name : t('environment.new');
   return {
     title: global ? t('environment.globalVariables') : named,
-    description: `${global ? t('environment.globalDescription') : value.repo}${version}`,
+    description: [value.repo, version].filter(Boolean).join(' · ') || undefined,
   };
 }
 

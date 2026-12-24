@@ -194,7 +194,7 @@ export function ProviderFields({
             layout="setting"
             key={field.key}
             label={field.label}
-            hint={field.description}
+            about={field.description}
             error={errors[field.key]}
             announceError
           >
@@ -313,9 +313,6 @@ export function OperationDetails({ operation }: { operation: ComputeOperation })
       <Reasons reasons={operation.blocked_reasons} />
       <p className="text-xs text-muted">
         Last update: <Time value={operation.updated_at} fallback="Not observed" />
-      </p>
-      <p className="border-t border-border pt-3 text-xs text-secondary">
-        You can close this panel. The operation will continue.
       </p>
     </div>
   );

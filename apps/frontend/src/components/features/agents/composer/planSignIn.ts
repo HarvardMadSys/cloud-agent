@@ -21,13 +21,16 @@ export const PLAN_SIGN_IN_NOTE: Readonly<Record<PlanSignIn, TranslationKey>> = {
 };
 
 /**
- * The sign-in's half of the line under the controls while the agent runs on a plan (`PlanHint`).
+ * The line under the controls while the agent runs on a plan (`PlanHint`): what the owner does to
+ * sign in, and behind its (i) whether later tasks ask again.
  */
-export const PLAN_SIGN_IN_HINT: Readonly<Record<PlanSignIn, TranslationKey>> = {
-  kept: 'subscription.modeSignedIn',
-  once: 'subscription.modeSignInOnce',
-  each: 'subscription.modeSignInEach',
-  unknown: 'subscription.modeSignInFirstNamed',
+export const PLAN_SIGN_IN_HINT: Readonly<
+  Record<PlanSignIn, { line: TranslationKey; about?: TranslationKey }>
+> = {
+  kept: { line: 'subscription.modeSignedIn' },
+  once: { line: 'subscription.modeSignInFirstNamed', about: 'subscription.modeSignInOnce' },
+  each: { line: 'subscription.modeSignInFirstNamed', about: 'subscription.modeSignInEach' },
+  unknown: { line: 'subscription.modeSignInFirstNamed' },
 };
 
 /** The state's short form, beside an agent and a plan's label; none while it is unknown. */

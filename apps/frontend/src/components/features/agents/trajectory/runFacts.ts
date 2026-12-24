@@ -33,7 +33,7 @@ export function elapsedLabel(
   return formatDuration(to - from) ?? t('stepDetails.notRecorded');
 }
 
-/** What to do about a turn that failed, by why it failed. */
+/** What to do about a turn that failed, where its cause asks for something. */
 function failedGuidance(
   detail: string | null | undefined,
   cause: AgentJob['failureCause'],
@@ -41,7 +41,7 @@ function failedGuidance(
   | 'runDetails.repositoryLimit'
   | 'runDetails.siteMisconfigured'
   | 'runDetails.signInRequired'
-  | 'runDetails.followUp' {
+  | null {
   if (isRepositoryTooLarge(detail) || cause === 'repository_too_large') {
     return 'runDetails.repositoryLimit';
   }
@@ -50,7 +50,7 @@ function failedGuidance(
   }
   return (failureCauseOf(detail) ?? cause) === 'subscription_sign_in_required'
     ? 'runDetails.signInRequired'
-    : 'runDetails.followUp';
+    : null;
 }
 
 function lostContextOf(
@@ -88,13 +88,10 @@ function guidanceOf(
   turnFallback: AgentJob | null,
   t: Translator,
 ): string | null {
-  return contextLost
-    ? t('runDetails.contextLost')
-    : state === 'failed'
-      ? t(failedGuidance(job?.detail, turnFallback?.failureCause))
-      : state === 'cancelled'
-        ? t('runDetails.stoppedFollowUp')
-        : null;
+  if (contextLost) return t('runDetails.contextLost');
+  const guidance =
+    state === 'failed' ? failedGuidance(job?.detail, turnFallback?.failureCause) : null;
+  return guidance && t(guidance);
 }
 
 /**

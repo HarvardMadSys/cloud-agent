@@ -1,8 +1,6 @@
 import type { environmentActionsEn } from './environmentActions';
 
 export const environmentActionsZhCN: Record<keyof typeof environmentActionsEn, string> = {
-  'environment.actionsHelp':
-    '保存常用命令，之后在任务的「环境」面板里一键运行，例如运行测试、启动开发服务器。',
   'environment.noActions': '还没有快捷操作。',
   'environment.actionName': '操作名称',
   'environment.command': '命令',

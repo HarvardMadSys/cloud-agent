@@ -102,7 +102,7 @@ describe('the More menu', () => {
     fireEvent.click(within(card(first.name)).getByRole('menuitem', { name: 'Delete' }));
 
     const confirm = within(card(first.name)).getByRole('alertdialog');
-    expect(confirm).toHaveTextContent(/does not revoke the key at your provider/);
+    expect(confirm).toHaveTextContent(/The key is not revoked at your provider/);
     expect(api.deleteModelConnection).not.toHaveBeenCalled();
     expect(within(card(second.name)).queryByRole('alertdialog')).toBeNull();
     fireEvent.click(within(confirm).getByRole('button', { name: 'Confirm' }));

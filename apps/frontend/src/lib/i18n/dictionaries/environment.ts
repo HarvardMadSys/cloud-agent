@@ -51,12 +51,9 @@ export const environmentEn = {
   'environment.snapshot.building': 'Prebuilding',
   'environment.snapshot.failed': 'Prebuild failed',
   'environment.choose': 'Choose environment',
-  'environment.automaticHint':
-    'The repository default is selected. Change it only when this task needs a different environment.',
   'environment.temporaryHint':
-    'Scratch has no repository, so it cannot use a repository environment. It uses the platform base image and your personal global variables.',
+    'Scratch cannot use a repository environment. It uses the base image and your personal global variables.',
   'environment.none': 'No environment',
-  'environment.noneDescription': 'The platform base image with your personal global variables.',
   'environment.details': 'What this task will use',
   'environment.sourceGlobal': 'Global',
   'environment.editGlobals': 'Edit personal global variables',
@@ -72,7 +69,7 @@ export const environmentEn = {
   'environment.retryPreparation': 'Retry preparation',
   'environment.skipStart': 'Skip the start script next run',
   'environment.skipHint':
-    'After this run ends, your next run can proceed without the start script. Services it starts may be unavailable.',
+    'Your next run goes ahead without the start script. Services it starts may be unavailable.',
   'environment.skipArmed': 'Your next run will skip the start script once.',
   'environment.archived':
     'This environment has been removed. The workspace keeps the version it started with.',
@@ -88,7 +85,7 @@ export const environmentEn = {
   'environment.runtimeVariables': 'Current runtime variables',
   'environment.refreshRuntime': 'Update runtime variables',
   'environment.runtimeHint':
-    'Takes the latest saved variable values from the next run. Installed dependencies and scripts stay as they are; running services keep their current values.',
+    'Your next run takes the latest saved values. Installed dependencies and scripts stay as they are, and running services keep the old values.',
   'environment.editSaved': 'Edit saved environment',
   'environment.openTeamSaved': 'Open team environment',
   'environment.createForRepository': 'Create an environment for this repository',

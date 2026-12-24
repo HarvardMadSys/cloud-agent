@@ -14,14 +14,16 @@ const TEXT = {
     model: 'Model',
     facts: '1M context · $15.00 in / $75.00 out per 1M tokens',
     free: '$0.00 in / $0.00 out per 1M tokens',
-    note: /^For included models, .*this deployment pays\. .* on these models: Claude Code uses at most 200K\.$/,
+    group: 'Included · Campus',
+    note: 'This deployment pays for these models. Context sizes and prices are the provider’s listed values.',
   },
   'zh-CN': {
     chip: 'Agent、模型和推理强度',
     model: '模型',
     facts: '1M 上下文 · 每 1M token 输入 $15.00 / 输出 $75.00',
     free: '每 1M token 输入 $0.00 / 输出 $0.00',
-    note: /^“已包含”的模型，.*由本部署承担。.*在这些模型上.*Claude Code 最多使用 200K。$/,
+    group: '已包含 · Campus',
+    note: '这些模型的费用由本部署承担。上下文大小和价格是服务商列出的数值。',
   },
 } as const;
 
@@ -92,7 +94,10 @@ for (const locale of ['en', 'zh-CN'] as const) {
         expect(line.cut).toBe(false);
       }
 
-      await expect(list).toHaveAccessibleDescription(text.note);
+      // Whose figures they are is said with the group's heading, not drawn.
+      await expect(list.getByRole('group', { name: text.group })).toHaveAccessibleDescription(
+        text.note,
+      );
       expect((await list.locator('..').boundingBox())!.height).toBeGreaterThanOrEqual(180);
       await page.screenshot({
         path: info.outputPath(`provided-model-facts-${locale}-${viewport.width}.png`),
@@ -100,10 +105,9 @@ for (const locale of ['en', 'zh-CN'] as const) {
 
       await expect(list).toBeFocused();
       for (let press = 0; press < MODELS.length; press += 1) await page.keyboard.press('ArrowDown');
-      await expect(panel.getByText(text.note)).toBeInViewport({ ratio: 1 });
       await expect(list.getByRole('option').last()).toBeInViewport({ ratio: 1 });
       await page.screenshot({
-        path: info.outputPath(`provided-model-facts-${locale}-${viewport.width}-note.png`),
+        path: info.outputPath(`provided-model-facts-${locale}-${viewport.width}-end.png`),
       });
     });
   }

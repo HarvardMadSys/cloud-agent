@@ -60,7 +60,7 @@ test('the sections stay while the service is down, and the page opens by itself'
   await expect(page.getByRole('status')).toHaveText(/^Tried again \d+ times?\.$/);
 
   service.up = true;
-  await expect(page.getByText('Who did what, to whom, and what came of it.')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Cannot reach the Agent service' })).toBeHidden();
   expect(await kept(page)).toBe(true);
 });
@@ -73,7 +73,7 @@ test('Try again opens the page once the service is back', async ({ page }) => {
 
   service.up = true;
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByText(/^Review the token usage agents reported/)).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Usage' })).toBeVisible();
   expect(await kept(page)).toBe(true);
 });
 

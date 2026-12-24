@@ -99,7 +99,7 @@ describe('the sign-in page', () => {
       'href',
       '/terms',
     );
-    const hint = screen.getByText(/link Example Inference from your Account page/);
+    const hint = screen.getByText(/link Example Inference on your Account page/);
     expect(hint).toBeVisible();
     expect(hint.textContent).not.toMatch(/\b(?:below|above)\b/i);
     expect(providerSignInZhCN['providerSignIn.existingHint']).not.toMatch(/下方|上方/);
@@ -201,9 +201,7 @@ describe('the sign-up page', () => {
     await waitFor(() =>
       expect(leaveFor).toHaveBeenCalledWith('https://provider.example/authorize'),
     );
-    expect(
-      screen.getByText('Create your account by continuing with Example Inference.'),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Create account' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Email')).toBeNull();
     expect(screen.queryByText('or')).toBeNull();
     expect(screen.queryByText(/does not currently offer/)).toBeNull();
@@ -247,7 +245,9 @@ describe('the provider on the Account page', () => {
     expect(await screen.findByText('Not linked')).toBeVisible();
     await open('Link a Example Inference account');
     const form = screen.getByRole('group', { name: 'Link a Example Inference account' });
-    expect(form).toHaveTextContent('Confirm it is you, then sign in at Example Inference.');
+    expect(form).toHaveTextContent(
+      'Confirm it is you, then sign in at Example Inference with the account to link.',
+    );
     expect(within(form).getByLabelText('Current password')).toHaveFocus();
     fireEvent.change(within(form).getByLabelText('Current password'), {
       target: { value: 'Oldpass123' },

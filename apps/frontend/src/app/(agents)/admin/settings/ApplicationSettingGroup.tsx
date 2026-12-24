@@ -29,12 +29,11 @@ import {
   unlinkedIssuer,
   useProviderLinks,
 } from './IssuerChangeImpact';
-import { SettingHelp } from './SettingHelp';
+import { SettingAbout } from './SettingHelp';
 import {
   ChangedMark,
   SAVED_VALUE,
   SETTING_GROUP,
-  SETTING_HELP,
   SETTING_LABEL,
   SETTING_ROW,
   WasValue,
@@ -55,7 +54,7 @@ const NOT_READ =
  */
 function keySourceNote(key: string, configured: boolean): string {
   return key === GITHUB_APP_PRIVATE_KEY && configured
-    ? ' A saved key is configured and takes precedence over a mounted key when applied.'
+    ? ' The saved key takes precedence over a mounted one.'
     : '';
 }
 
@@ -134,8 +133,8 @@ function ReviewChanges({
       title={reset ? (reset.secret ? 'Clear saved secret?' : 'Restore default value?') : undefined}
       description={
         reset?.secret
-          ? 'This removes the saved credential. Features that use it may stop working until a new credential is configured.'
-          : 'These changes apply across the deployment after settings synchronize. Check the values before applying.'
+          ? 'Features that use it may stop working until a new one is saved.'
+          : undefined
       }
       confirmLabel={reset ? (reset.secret ? 'Clear secret' : 'Restore default') : undefined}
       stale={stale ? CHANGED_SINCE_REVIEW : unread ? NOT_READ : null}
@@ -159,14 +158,11 @@ function FieldWarning({ id, warning }: { id: string; warning: string | null }) {
 
 function describedBy(
   id: string,
-  help: string,
   error: string | undefined,
-  warning: string | null = null,
+  warning: string | null,
 ): string | undefined {
   return (
-    [help && `${id}-help`, warning && `${id}-warning`, error && `${id}-error`]
-      .filter(Boolean)
-      .join(' ') || undefined
+    [warning && `${id}-warning`, error && `${id}-error`].filter(Boolean).join(' ') || undefined
   );
 }
 
@@ -373,7 +369,7 @@ export function ApplicationSettingGroup({
           const value = drafts[key] ?? incoming(field);
           const options = selectOptions(field, value, incoming(field));
           const error = fieldErrors[key];
-          const help = `${field.description}${keySourceNote(key, configured)}`.trim();
+          const about = `${field.description}${keySourceNote(key, configured)}`.trim();
           const warning = fieldWarning(key, value);
           const was = savedIfChanged(field, changed, incoming(field), configured);
           const change = (next: string) => {
@@ -393,7 +389,7 @@ export function ApplicationSettingGroup({
             value,
             disabled: busy,
             'aria-invalid': !!error,
-            'aria-describedby': describedBy(id, help, error, warning),
+            'aria-describedby': describedBy(id, error, warning),
             className: INPUT_CLASS,
           };
           const selectProps = { ...fieldProps, onValueChange: change };
@@ -413,13 +409,7 @@ export function ApplicationSettingGroup({
                   {field.label}
                 </label>
                 <ChangedMark changed={was !== null} />
-                <SettingHelp
-                  id={`${id}-help`}
-                  text={help}
-                  guide={field.guide}
-                  about={field.label}
-                  className={SETTING_HELP}
-                />
+                <SettingAbout name={field.label} text={about} guide={field.guide} />
                 <WasValue was={was} />
                 {editable && !field.secret && (
                   <p className="break-words text-xs leading-5 text-secondary">
@@ -435,7 +425,7 @@ export function ApplicationSettingGroup({
                         id={id}
                         tabIndex={-1}
                         aria-labelledby={`${id}-label`}
-                        aria-describedby={describedBy(id, help, error, warning)}
+                        aria-describedby={describedBy(id, error, warning)}
                         className={SAVED_VALUE}
                       >
                         {field.secret ? (

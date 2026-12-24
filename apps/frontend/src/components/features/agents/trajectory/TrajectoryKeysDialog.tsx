@@ -17,9 +17,7 @@ function KeysPanel({ singleKeys, onClose }: { singleKeys: boolean; onClose: () =
       size="sm"
       title={t('trajectory.keys.title')}
       description={
-        singleKeys ? (
-          t('trajectory.keys.note')
-        ) : (
+        singleKeys ? undefined : (
           <span className="text-foreground">
             {t('trajectory.keys.off')}{' '}
             <Link href={SETTINGS_PATHS.shortcuts} className="ui-link ui-focus-ring rounded">

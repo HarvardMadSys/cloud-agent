@@ -96,7 +96,7 @@ describe('creating the App', () => {
 
     await screen.findByLabelText('App name');
     fireEvent.click(screen.getByLabelText('My own GitHub account'));
-    fireEvent.click(screen.getByLabelText(/Any GitHub account can install it/));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Any GitHub account can install it' }));
     fireEvent.click(screen.getByRole('button', { name: 'Continue on GitHub' }));
 
     await waitFor(() =>
@@ -110,7 +110,7 @@ describe('creating the App', () => {
     vi.mocked(getAgentAdminSettings).mockResolvedValue(snapshot({ github_app_id: '77' }));
     render(<GitHubAppSetupPage />);
 
-    expect(await screen.findByText(/already uses GitHub App 77/)).toBeInTheDocument();
+    expect(await screen.findByText(/This deployment uses GitHub App 77/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Organization login'), { target: { value: 'org' } });
     const submit = screen.getByRole('button', { name: 'Continue on GitHub' });
     expect(submit).toBeDisabled();

@@ -8,7 +8,7 @@ import '@/lib/i18n/dictionaries/settings';
 export function MemorySettingsView() {
   const t = useT();
   return (
-    <SettingsPage title={t('settings.memory.title')} description={t('settings.memory.description')}>
+    <SettingsPage title={t('settings.memory.title')}>
       <MemorySettings />
     </SettingsPage>
   );

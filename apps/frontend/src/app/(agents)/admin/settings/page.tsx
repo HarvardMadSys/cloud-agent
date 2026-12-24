@@ -266,7 +266,6 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
     {
       id: 'models',
       label: t('adminModels.tab'),
-      description: t('adminModels.section'),
       lang: modelsLang,
     },
   ]);
@@ -448,9 +447,11 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
       const target = document.getElementById(searchTarget);
       if (!target || !root.contains(target) || target.closest('[hidden]')) return false;
       openEnclosingDetails(target);
+      // The (i) beside a heading comes before the section's controls.
+      const controls = 'input, select, textarea, button:not([aria-haspopup="dialog"])';
       let control = target.matches('input, select, textarea, button, [tabindex]')
         ? target
-        : target.querySelector<HTMLElement>('input, select, textarea, button');
+        : target.querySelector<HTMLElement>(controls);
       if (control?.matches(':disabled')) {
         control = control.closest<HTMLElement>('[data-form-field], label, form') ?? target;
         control.tabIndex = -1;
@@ -472,10 +473,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
   return (
     <AdminPage section="settings">
       <PageHeader
-        oneLine
         title="Settings"
-        description="Configure the workspace, its integrations, and the servers its agents run on."
-        details="Each setting change is reviewed before it is saved, and applies to the whole deployment. Accounts, SSH keys, Server setup, provided models, and the GitHub App are saved when you add or change them."
         actions={
           <SettingsSearch
             items={searchItems}
@@ -541,7 +539,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
               name="admin:settings"
               loading={isUnread(applicationSettings)}
               label="Loading application settings…"
-              outline={<GroupOutline rows={4} row="h-20" />}
+              outline={<GroupOutline rows={4} row="h-[53px]" />}
               mounted
             >
               <ApplicationSettingsFeedback settings={applicationSettings} />
@@ -594,7 +592,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
                     runtime,
                     version || null,
                     version
-                      ? `New ${agentName(runtime)} sandboxes use ${version}. Existing sessions keep their version.`
+                      ? `New ${agentName(runtime)} sandboxes use ${version}.`
                       : `New ${agentName(runtime)} sandboxes use each server’s default version.`,
                   )
                 }
@@ -608,7 +606,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
                   saveVersion(
                     runtime,
                     version,
-                    `New ${agentName(runtime)} sandboxes use ${version ?? 'each server’s default version'} again. Existing sessions keep their version.`,
+                    `New ${agentName(runtime)} sandboxes use ${version ?? 'each server’s default version'} again.`,
                   )
                 }
               />

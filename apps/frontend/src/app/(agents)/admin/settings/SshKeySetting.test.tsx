@@ -60,7 +60,7 @@ describe('the SSH key new servers sign in with', () => {
     expect(saved).toHaveBeenCalledOnce();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(await screen.findByRole('status')).toHaveTextContent(
-      'New servers now sign in with Spare key. Servers already added keep their key.',
+      'New servers now sign in with Spare key.',
     );
   });
 
@@ -69,11 +69,7 @@ describe('the SSH key new servers sign in with', () => {
     expect(screen.getByLabelText('SSH key new servers sign in with')).toHaveTextContent(
       'No SSH key is saved yet',
     );
-    expect(
-      screen.getByText(
-        'Add or generate one under Accounts & SSH keys below, or let Server setup add one.',
-      ),
-    ).toBeVisible();
+    expect(screen.getByText('Add or generate one under Accounts & SSH keys below.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Review change' })).toBeDisabled();
 
     vi.mocked(setComputeSshKey).mockRejectedValueOnce(new Error('Choose a saved SSH key.'));

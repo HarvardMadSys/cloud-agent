@@ -152,7 +152,7 @@ export function CreateRepositoryDialog({
     <DialogFrame
       size="lg"
       title={t(created ? 'repositoryCreate.successTitle' : 'repositoryCreate.title')}
-      description={t(created ? 'repositoryCreate.accessNeeded' : 'repositoryCreate.description')}
+      description={created ? t('repositoryCreate.accessNeeded') : undefined}
       closeLabel={t('repositoryCreate.close')}
       onClose={onClose}
       busy={busy}
@@ -205,38 +205,25 @@ export function CreateRepositoryDialog({
           </FormField>
           <fieldset disabled={busy} className="space-y-2 text-sm text-gray-700 dark:text-gray-200">
             <legend className="mb-2 font-medium">{t('repositoryCreate.visibility')}</legend>
-            <label className="flex items-start gap-2">
+            <label className="flex items-center gap-2">
               <input
                 type="radio"
                 name="visibility"
                 checked={isPrivate}
                 onChange={() => setIsPrivate(true)}
-                className="mt-1"
               />
-              <span>
-                {t('repositoryCreate.private')}
-                <span className="block text-xs text-secondary">
-                  {t('repositoryCreate.privateDescription')}
-                </span>
-              </span>
+              {t('repositoryCreate.private')}
             </label>
-            <label className="flex items-start gap-2">
+            <label className="flex items-center gap-2">
               <input
                 type="radio"
                 name="visibility"
                 checked={!isPrivate}
                 onChange={() => setIsPrivate(false)}
-                className="mt-1"
               />
-              <span>
-                {t('repositoryCreate.public')}
-                <span className="block text-xs text-secondary">
-                  {t('repositoryCreate.publicDescription')}
-                </span>
-              </span>
+              {t('repositoryCreate.public')}
             </label>
           </fieldset>
-          <p className="text-xs text-secondary">{t('repositoryCreate.readme')}</p>
         </div>
       )}
       {error ? (

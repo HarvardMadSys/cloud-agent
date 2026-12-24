@@ -45,6 +45,7 @@ export const MORE_ROW = 'min-h-11 bg-surface px-4 text-[13px]';
 /** A list row, which `ShowMore` focuses when it was the first of the last page. */
 export const LIST_ROW = 'ui-focus-ring -outline-offset-2 bg-surface px-4 py-3';
 
+/** Under a group: a state of its figures, such as readings that are missing. */
 export const FOOTNOTE = 'max-w-2xl text-pretty px-4 text-[13px] leading-5 text-muted';
 
 export function LoadError({ error, onRetry }: { error: TranslationKey; onRetry: () => void }) {
@@ -83,14 +84,8 @@ export function RangeSelect({
   );
 }
 
-/** What interval the numbers cover, in UTC days, and for a chart what one bar stands for. */
-export function RangeNote({
-  period,
-  bars = true,
-}: {
-  period: UsageRange | null | undefined;
-  bars?: boolean;
-}) {
+/** What interval the numbers cover, in UTC days, and what one bar of the chart stands for. */
+export function RangeSpan({ period }: { period: UsageRange | null | undefined }) {
   const { t, locale } = useLocale();
   if (!period) return null;
   const span = rangeSpan(period, locale);
@@ -103,8 +98,8 @@ export function RangeNote({
     text = t('usage.range.span', span);
   }
   return (
-    <p role="note" className={FOOTNOTE}>
-      {bars ? `${text} ${t(BUCKET_NOTE[period.bucket])}` : text}
+    <p>
+      {text} {t(BUCKET_NOTE[period.bucket])}
     </p>
   );
 }
