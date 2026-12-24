@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.observers import parked_waits
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import environments, worker
 from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory, get_storage
 from cloud_agent.ports.change_wakes import environment_run_payload
@@ -30,9 +31,7 @@ def _app(signal: WorkSignal, runs: list[dict[str, Any] | None]) -> tuple[FastAPI
     )
     # The run's owner has lost access, so its preflight fails after the claim.
     owners = SimpleNamespace(
-        agent_access=AsyncMock(
-            return_value={"user_id": "alice", "allowed": False, "permissions": []}
-        )
+        agent_access=AsyncMock(return_value=AgentAccess(allowed=False, permissions=[]))
     )
     app = FastAPI()
     app.include_router(worker.router)

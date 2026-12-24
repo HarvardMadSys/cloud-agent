@@ -11,6 +11,7 @@ import pytest
 from fastapi import FastAPI
 from tests.support.owners import SESSIONS, use_session_secret
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import queue_status, worker
 from cloud_agent.api.deps import get_owner_directory, get_storage, verify_admin_access
 from cloud_agent.deployment import operational_health as health
@@ -40,11 +41,9 @@ def app(monkeypatch):
     application = FastAPI()
     application.include_router(queue_status.router)
     gateway = AsyncMock()
-    gateway.agent_access.side_effect = lambda owner: {
-        "user_id": owner,
-        "allowed": True,
-        "permissions": ["agent.use"],
-    }
+    gateway.agent_access.side_effect = lambda owner: AgentAccess(
+        allowed=True, permissions=["agent.use"]
+    )
     host_pool = SimpleNamespace(
         queue_health=AsyncMock(return_value={"queued": 0, "unavailable": 0, "running": 1}),
         waits_for_sandbox_storage=AsyncMock(return_value=True),

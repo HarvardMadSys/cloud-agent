@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -23,8 +24,8 @@ from tests.support.owners import (
 )
 
 from cloud_agent.accounts import config
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.directory import (
-    LocalDirectoryUnavailable,
     LocalOwnerDirectory,
     OwnerDirectoryError,
 )
@@ -110,14 +111,33 @@ async def test_a_job_on_the_owners_connection_is_admitted(monkeypatch):
     assert await _admit_effort(body, _OWNER, connections=FakeConnections()) is None
 
 
-async def test_the_directory_refuses_an_account_that_cannot_sign_in():
+async def test_an_account_that_cannot_sign_in_holds_nothing():
+    records = {
+        "suspended": account_record("suspended", admin=True, status="suspended"),
+        "unverified": replace(account_record("unverified"), identity_verified=False),
+    }
+
     class _Accounts:
         async def get_account(self, user_id):
-            return None
+            return records.get(user_id)
 
-    with pytest.raises(OwnerDirectoryError) as refused:
-        await LocalOwnerDirectory(_Accounts()).agent_access("missing")
-    assert (refused.value.status_code, refused.value.error_type) == (403, "subject_unavailable")
+    for user_id in ("missing", *records):
+        access = await LocalOwnerDirectory(_Accounts()).agent_access(user_id)
+        assert (access.allowed, access.permissions) == (False, [])
+
+
+@pytest.mark.parametrize(
+    ("allowed", "permissions"),
+    [
+        (True, []),
+        (False, ["agent.use"]),
+        (True, ["agent.admin"]),
+        (True, ["agent.use", "agent.use"]),
+    ],
+)
+async def test_an_answer_that_contradicts_itself_is_refused(allowed, permissions):
+    with pytest.raises(ValueError):
+        AgentAccess(allowed=allowed, permissions=permissions)
 
 
 async def test_an_unreadable_store_is_no_verdict():
@@ -125,9 +145,8 @@ async def test_an_unreadable_store_is_no_verdict():
         async def get_account(self, user_id):
             raise ConnectionError("database down")
 
-    with pytest.raises(LocalDirectoryUnavailable) as refused:
+    with pytest.raises(OwnerDirectoryError):
         await LocalOwnerDirectory(_Accounts()).agent_access("anyone")
-    assert refused.value.status_code == 503
 
 
 async def test_owner_directory_is_built_over_the_store_when_the_lifespan_did_not():
@@ -172,9 +191,8 @@ async def test_owner_directory_says_whether_an_account_may_use_agent_for_the_tea
     assert await owners.account_standing("member") == "active"
     assert await owners.account_standing("suspended") == "suspended"
     assert await owners.account_standing("waiting") == "no_access"
-    with pytest.raises(OwnerDirectoryError) as missing:
+    with pytest.raises(OwnerDirectoryError):
         await owners.account_standing("missing")
-    assert missing.value.status_code == 404
 
 
 async def test_owner_directory_names_an_account_by_its_chosen_or_login_name_never_its_phone():

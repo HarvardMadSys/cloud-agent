@@ -14,6 +14,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.servers.test_admin_surface_guards import _flatten
 from tests.support.owners import SESSIONS, use_session_secret
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
 from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.api._owner_auth import (
@@ -33,28 +34,16 @@ _OWNER = "user_1"
 
 
 class _Directory:
-    def __init__(
-        self,
-        permissions: list[str] | None = None,
-        error: int | None = None,
-        error_type: str | None = None,
-    ):
+    def __init__(self, permissions: list[str] | None = None, *, outage: bool = False):
         self.permissions = permissions if permissions is not None else ["agent.use"]
-        self.error = error
-        self.error_type = error_type
+        self.outage = outage
         self.asked: list[str] = []
 
-    async def agent_access(self, user_id: str) -> dict[str, Any]:
+    async def agent_access(self, user_id: str) -> AgentAccess:
         self.asked.append(user_id)
-        if self.error is not None:
-            raise OwnerDirectoryError(
-                "unavailable", status_code=self.error, error_type=self.error_type
-            )
-        return {
-            "user_id": user_id,
-            "allowed": "agent.use" in self.permissions,
-            "permissions": self.permissions,
-        }
+        if self.outage:
+            raise OwnerDirectoryError("unavailable")
+        return AgentAccess(allowed="agent.use" in self.permissions, permissions=self.permissions)
 
 
 def _app(directory: _Directory, role: str = "admin") -> FastAPI:
@@ -112,25 +101,14 @@ async def test_an_old_admin_session_cannot_bypass_a_denial(method):
     assert directory.asked == [_OWNER, _OWNER]
 
 
-@pytest.mark.parametrize(
-    "status, error_type, expected",
-    [
-        (401, None, 503),
-        (403, None, 503),
-        (403, "browser_check", 503),
-        (403, "subject_unavailable", 403),
-        (404, None, 503),
-        (503, None, 503),
-    ],
-)
-async def test_unavailable_policy_never_falls_back_to_session_role(status, error_type, expected):
-    directory = _Directory(error=status, error_type=error_type)
+async def test_unavailable_policy_never_falls_back_to_session_role():
+    directory = _Directory(outage=True)
     async with AsyncClient(
         transport=ASGITransport(app=_app(directory)), base_url="https://test"
     ) as client:
         first = await client.get("/probe")
         again = await client.get("/probe")
-    assert (first.status_code, again.status_code) == (expected, expected)
+    assert (first.status_code, again.status_code) == (503, 503)
     # Nothing is kept: the directory is asked again and admits nothing.
     assert directory.asked == [_OWNER, _OWNER]
 
@@ -408,7 +386,7 @@ async def test_admin_permission_is_scoped_separately(admin_env, permissions, exp
 
 
 async def test_the_machine_token_stays_independent_of_directory_permissions(admin_env):
-    directory = _Directory(error=503)
+    directory = _Directory(outage=True)
     async with AsyncClient(
         transport=ASGITransport(app=_app(directory)), base_url="https://test"
     ) as client:

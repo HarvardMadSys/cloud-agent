@@ -40,8 +40,8 @@ class TeamAdminQueries(Protocol):
         All from one snapshot. Active members are bounded by
         ``MAX_TEAM_MEMBERS``; departures are kept for good and are not, so only
         the latest :data:`LISTING_LIMIT` are listed and the rest are counted.
-        The page asks the Gateway for the email of everyone listed, so the
-        roster has to stay bounded.
+        The page asks the account directory for the email of everyone listed,
+        so the roster has to stay bounded.
         """
         ...
 

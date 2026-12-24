@@ -24,7 +24,7 @@ from fastapi import Depends, FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import use_session_secret
 
-from cloud_agent.accounts.directory import OwnerDirectoryError
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.tokens import admin_token_hash, new_admin_token
 from cloud_agent.api import admin_compute, admin_token_access, deps
 from cloud_agent.api.deps import verify_admin_access
@@ -109,13 +109,9 @@ class Owners:
     def __init__(self) -> None:
         self.permissions: dict[str, list[str]] = {OWNER: ["agent.use", "agent.admin"]}
 
-    async def agent_access(self, user_id: str) -> dict[str, Any]:
-        if user_id not in self.permissions:
-            raise OwnerDirectoryError(
-                "unavailable", status_code=403, error_type="subject_unavailable"
-            )
-        held = self.permissions[user_id]
-        return {"user_id": user_id, "allowed": bool(held), "permissions": held}
+    async def agent_access(self, user_id: str) -> AgentAccess:
+        held = self.permissions.get(user_id, [])
+        return AgentAccess(allowed=bool(held), permissions=held)
 
 
 @pytest.fixture(autouse=True)

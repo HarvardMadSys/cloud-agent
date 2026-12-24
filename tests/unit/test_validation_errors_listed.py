@@ -21,6 +21,7 @@ import pytest
 from fastapi.testclient import TestClient
 from tests.support.owners import use_session_secret
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api._parameters import MAX_PERSON_BODY_ENTRIES
 from cloud_agent.api._sensitive_routes import (
@@ -67,8 +68,8 @@ ROUTES: dict[str, tuple[str, str, dict[str, str], dict[str, Any]]] = {
 
 
 class _Gateway:
-    async def agent_access(self, user_id: str) -> dict[str, object]:
-        return {"user_id": user_id, "allowed": True, "permissions": ["agent.use"]}
+    async def agent_access(self, user_id: str) -> AgentAccess:
+        return AgentAccess(allowed=True, permissions=["agent.use"])
 
 
 @pytest.fixture(scope="module")

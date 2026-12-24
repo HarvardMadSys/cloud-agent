@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.domain.pending_messages import SettleOutcome
 from cloud_agent.goals.controller import (
     consume_wakeup,
@@ -412,17 +413,13 @@ class FakeOwners:
         self.unavailable = False
         self.asked: list[str] = []
 
-    async def agent_access(self, user_id: str) -> dict[str, Any]:
+    async def agent_access(self, user_id: str) -> AgentAccess:
         from cloud_agent.accounts.directory import OwnerDirectoryError
 
         self.asked.append(user_id)
         if self.unavailable:
             raise OwnerDirectoryError("account store unreachable")
-        return {
-            "user_id": user_id,
-            "allowed": self.allowed,
-            "permissions": ["agent.use"] if self.allowed else [],
-        }
+        return AgentAccess(allowed=self.allowed, permissions=["agent.use"] if self.allowed else [])
 
 
 class FakePendingMessages:

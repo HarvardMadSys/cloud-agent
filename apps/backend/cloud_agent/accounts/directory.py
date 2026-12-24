@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.accounts.agent_access import AgentAccessDecision
-from cloud_agent.domain.accounts import account_standing, may_sign_in, permissions_for
+from cloud_agent.accounts.agent_access import AgentAccess
+from cloud_agent.domain.accounts import account_standing, permissions_for
 from cloud_agent.logging_utils import get_logger
 
 if TYPE_CHECKING:
@@ -20,22 +20,7 @@ logger = get_logger(__name__)
 
 
 class OwnerDirectoryError(Exception):
-    """The directory's answer was a refusal, or it had none to give.
-
-    ``403 subject_unavailable`` is a verdict on the owner (unknown, unverified, suspended or
-    deleted); ``503`` means the store could not be read.
-    """
-
-    def __init__(
-        self, message: str, *, status_code: int = 503, error_type: str | None = None
-    ) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-        self.error_type = error_type
-
-
-class LocalDirectoryUnavailable(OwnerDirectoryError):
-    """The account store could not answer; no verdict on the owner."""
+    """The account store could not answer, or holds no such account; no verdict on access."""
 
 
 class LocalOwnerDirectory:
@@ -53,25 +38,21 @@ class LocalOwnerDirectory:
                 exc_info=True,
                 extra={"event": "agent_local_directory_unavailable"},
             )
-            raise LocalDirectoryUnavailable("account store unavailable") from exc
+            raise OwnerDirectoryError("account store unavailable") from exc
 
-    async def agent_access(self, user_id: str) -> AgentAccessDecision:
-        """The account's current permissions, or a refusal with ``subject_unavailable``."""
+    async def agent_access(self, user_id: str) -> AgentAccess:
+        """The account's current permissions; an unknown account holds none."""
         record = await self._account(user_id)
-        if record is None or not may_sign_in(record):
-            raise OwnerDirectoryError(
-                "account unavailable", status_code=403, error_type="subject_unavailable"
-            )
-        permissions = permissions_for(record)
-        return AgentAccessDecision.model_validate(
-            {"user_id": user_id, "allowed": bool(permissions), "permissions": permissions}
+        permissions = permissions_for(record) if record is not None else []
+        return AgentAccess.model_validate(
+            {"allowed": bool(permissions), "permissions": permissions}
         )
 
     async def user_email(self, user_id: str) -> str:
         """The account's email, for Profile and team rosters."""
         record = await self._account(user_id)
         if record is None:
-            raise OwnerDirectoryError("account not found", status_code=404)
+            raise OwnerDirectoryError("account not found")
         return str(record.email or "")
 
     async def user_name(self, user_id: str) -> str:
@@ -81,7 +62,7 @@ class LocalOwnerDirectory:
         """
         record = await self._account(user_id)
         if record is None:
-            raise OwnerDirectoryError("account not found", status_code=404)
+            raise OwnerDirectoryError("account not found")
         return str(record.user_name or record.login_name or "")
 
     async def account_standing(self, user_id: str) -> AccountStanding:
@@ -91,5 +72,5 @@ class LocalOwnerDirectory:
         """
         record = await self._account(user_id)
         if record is None:
-            raise OwnerDirectoryError("account not found", status_code=404)
+            raise OwnerDirectoryError("account not found")
         return account_standing(record)

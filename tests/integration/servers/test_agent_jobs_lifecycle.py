@@ -22,6 +22,7 @@ from tests.support.model_connections import (
 )
 from tests.support.owners import CONNECTION_ID, CONNECTION_MODELS, on_connection
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import routes as agent_jobs_router, worker
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import (
@@ -65,8 +66,8 @@ def _claim_body(worker_id: str) -> dict[str, Any]:
 class _FakeOwners:
     """Explicit Agent access, the only question job creation asks the directory."""
 
-    async def agent_access(self, user_id: str) -> dict[str, Any]:
-        return {"user_id": user_id, "allowed": True, "permissions": ["agent.use"]}
+    async def agent_access(self, user_id: str) -> AgentAccess:
+        return AgentAccess(allowed=True, permissions=["agent.use"])
 
 
 @pytest_asyncio.fixture()

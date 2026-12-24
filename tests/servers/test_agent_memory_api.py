@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from tests.support.owners import SESSIONS, use_session_secret
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import agent_memory
 from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.app import install_admin_no_store
@@ -63,11 +64,9 @@ def app(monkeypatch):
         id=memory_id, origin="native", version=kw["expected_version"] + 1
     )
     gateway = AsyncMock()
-    gateway.agent_access.side_effect = lambda owner: {
-        "user_id": owner,
-        "allowed": True,
-        "permissions": ["agent.use"],
-    }
+    gateway.agent_access.side_effect = lambda owner: AgentAccess(
+        allowed=True, permissions=["agent.use"]
+    )
     application.dependency_overrides[get_owner_directory] = lambda: gateway
     application.dependency_overrides[get_storage] = lambda: SimpleNamespace(
         local_accounts=SESSIONS, agent_memory=repository

@@ -181,15 +181,14 @@ msgstr ""
 #, python-brace-format
 msgid ""
 "A decision grants access only when it is well formed: its permissions are"
-" unique and recognized, `agent.admin` comes with `agent.use`, and it is "
-"for the account asked about. Account roles and profile fields are not "
-"authorization inputs. The session response carries `agent_access: "
-"{allowed, permissions}`, and the web app denies access when that field is"
-" missing."
+" unique and recognized, and `agent.admin` comes with `agent.use`. Account"
+" roles and profile fields are not authorization inputs. The session "
+"response carries `agent_access: {allowed, permissions}`, and the web app "
+"denies access when that field is missing."
 msgstr ""
-"只有格式正确的决定才会授予访问：权限不重复且可识别，`agent.admin` 必须与 `agent.use` "
-"同时出现，并且决定针对的正是被询问的账号。账号角色和资料字段不参与授权。会话响应带有 `agent_access: {allowed, "
-"permissions}`，缺少这个字段时 Web 应用会拒绝访问。"
+"只有格式正确的决定才会授予访问：权限不重复且可识别，并且 `agent.admin` 必须与 `agent.use` "
+"同时出现。账号角色和资料字段不参与授权。会话响应带有 `agent_access: {allowed, permissions}`，缺少这个字段时"
+" Web 应用会拒绝访问。"
 
 #: ../developer/local-accounts.md
 msgid "Condition"
@@ -221,9 +220,9 @@ msgstr "账号未知、未验证、已停用或已关闭"
 
 #: ../developer/local-accounts.md
 msgid ""
-"`subject_unavailable`: sign-in is refused and existing sessions get a "
+"No permission at all: sign-in is refused and existing sessions get a "
 "denial"
-msgstr "`subject_unavailable`：拒绝登录，已有会话收到拒绝决定"
+msgstr "没有任何权限：拒绝登录，已有会话收到拒绝决定"
 
 #: ../developer/local-accounts.md
 msgid "The account store cannot be read"

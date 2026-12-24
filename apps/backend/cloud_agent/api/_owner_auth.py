@@ -106,7 +106,7 @@ async def require_agent_owner(
 ) -> dict[str, Any]:
     """Require the account's current ``agent.use`` for every owner read and write."""
     decision = await require_agent_access(owners, user["user_id"])
-    return {**user, "agent_access": decision.public().model_dump()}
+    return {**user, "agent_access": decision.model_dump()}
 
 
 async def _owned_job(

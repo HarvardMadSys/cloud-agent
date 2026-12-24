@@ -57,10 +57,10 @@ class GoalWakeupRepository(Protocol):
         ``thread_id`` takes only that conversation's, which is what a finished
         turn drains; ``None`` takes the deployment's, which is the reaper's
         pass. The lease lasts two minutes. The decision under it commits in one
-        transaction, but its consumer may first ask the Gateway and GitHub
-        whether the owner and the repository still allow the work, so a lease
-        can be held across network calls. Each claim spends one attempt, which
-        stays spent only if the consumer backs off or its lease expires.
+        transaction, but its consumer may first ask the account directory and
+        GitHub whether the owner and the repository still allow the work, so a
+        lease can be held across network calls. Each claim spends one attempt,
+        which stays spent only if the consumer backs off or its lease expires.
 
         With ``max_queued_turns_per_user`` (0: no limit) the deployment's pass
         takes no more of an owner's wakeups than they may still queue turns,

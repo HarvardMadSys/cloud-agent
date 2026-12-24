@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from cloud_agent.accounts import tokens
-from cloud_agent.accounts.agent_access import AgentAccessDecision
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.application.model_connections import model_connection_cipher
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
@@ -95,16 +95,12 @@ class FakeOwners:
         self.asked.append(user_id)
         if self.outage:
             raise OwnerDirectoryError("account store unavailable")
-        if user_id in self.unavailable:
-            raise OwnerDirectoryError(
-                "account unavailable", status_code=403, error_type="subject_unavailable"
-            )
 
-    async def agent_access(self, user_id: str) -> AgentAccessDecision:
-        """The account's current permissions."""
+    async def agent_access(self, user_id: str) -> AgentAccess:
+        """The account's current permissions; an ``unavailable`` one holds none."""
         self._check(user_id)
-        held = self.permissions.get(user_id, ["agent.use"])
-        return AgentAccessDecision(user_id=user_id, allowed=bool(held), permissions=held)
+        held = [] if user_id in self.unavailable else self.permissions.get(user_id, ["agent.use"])
+        return AgentAccess(allowed=bool(held), permissions=held)
 
     async def user_email(self, user_id: str) -> str:
         """The account's email."""

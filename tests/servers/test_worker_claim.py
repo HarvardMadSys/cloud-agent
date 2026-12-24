@@ -12,6 +12,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.owners import CONNECTION_ID, connection_row
 from tests.support.storage import AllCapabilities, EmptyAttachments
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.api import routes as agent_jobs_router, worker as agent_worker
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
@@ -115,20 +116,18 @@ class _Owners:
     def __init__(
         self,
         *,
-        decision: dict[str, Any] | None = None,
+        permissions: tuple[str, ...] = ("agent.use",),
         error: OwnerDirectoryError | None = None,
     ) -> None:
-        self.decision = decision
+        self.permissions = list(permissions)
         self.error = error
         self.asked: list[str] = []
 
-    async def agent_access(self, user_id: str) -> dict[str, Any]:
+    async def agent_access(self, user_id: str) -> AgentAccess:
         self.asked.append(user_id)
         if self.error is not None:
             raise self.error
-        if self.decision is not None:
-            return {"user_id": user_id, **self.decision}
-        return {"user_id": user_id, "allowed": True, "permissions": ["agent.use"]}
+        return AgentAccess(allowed=bool(self.permissions), permissions=self.permissions)
 
 
 def _app(store: _ClaimStore, owners: _Owners | None = None) -> FastAPI:
@@ -248,21 +247,9 @@ async def test_claim_delivers_the_threads_plugins(claim, monkeypatch):
     assert response.json()["plugins"] == plugins
 
 
-@pytest.mark.parametrize(
-    "owners",
-    [
-        _Owners(decision={"allowed": False, "permissions": []}),
-        _Owners(
-            error=OwnerDirectoryError(
-                "account unavailable", status_code=403, error_type="subject_unavailable"
-            )
-        ),
-    ],
-    ids=["denied", "subject_unavailable"],
-)
-async def test_an_owner_whose_agent_access_was_withdrawn_is_not_run(claim, owners):
+async def test_an_owner_whose_agent_access_was_withdrawn_is_not_run(claim):
     """Queued work does not outlive its owner's access."""
-    store = _ClaimStore()
+    store, owners = _ClaimStore(), _Owners(permissions=())
 
     response = await claim(store, owners)
 
@@ -274,18 +261,10 @@ async def test_an_owner_whose_agent_access_was_withdrawn_is_not_run(claim, owner
     assert store.released == []
 
 
-@pytest.mark.parametrize(
-    "owners",
-    [
-        _Owners(error=OwnerDirectoryError("account store unreachable")),
-        _Owners(error=OwnerDirectoryError("account store unavailable", status_code=503)),
-        _Owners(decision={"allowed": True, "permissions": []}),
-    ],
-    ids=["unreachable", "unavailable", "malformed"],
-)
-async def test_an_unconfirmed_agent_access_hands_the_job_back(claim, owners):
+async def test_an_unconfirmed_agent_access_hands_the_job_back(claim):
     """No answer is not permission, and not a verdict on the owner either."""
     store = _ClaimStore()
+    owners = _Owners(error=OwnerDirectoryError("account store unreachable"))
 
     response = await claim(store, owners)
 

@@ -86,7 +86,7 @@ if TYPE_CHECKING:
 
     from fastapi import BackgroundTasks, Response
 
-    from cloud_agent.accounts.agent_access import AgentAccessDecision
+    from cloud_agent.accounts.agent_access import AgentAccess
     from cloud_agent.accounts.mail import AccountMailer
     from cloud_agent.accounts.sms import SmsSender
     from cloud_agent.domain.accounts import AccountRecord
@@ -533,11 +533,11 @@ def _running_turns(own: int | None) -> AccountRunningTurns:
     )
 
 
-def local_session_user(record: AccountRecord, decision: AgentAccessDecision) -> SessionUserResponse:
+def local_session_user(record: AccountRecord, access: AgentAccess) -> SessionUserResponse:
     """The session body for a local account: identity, current access and application."""
     return SessionUserResponse(
         id=record.id,
-        agent_access=decision.public(),
+        agent_access=access,
         email=record.email,
         waitlist=waitlist_entry(record),
         identity=account_identity(record),

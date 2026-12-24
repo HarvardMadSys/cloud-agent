@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from tests.support.owners import SESSIONS, use_session_secret
 from tests.support.ssh_keys import host_key, parses_as_ed25519
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import ssh_servers as api
 from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.application.ssh_servers import CheckFailed, ssh_key_cipher
@@ -192,7 +193,7 @@ def app(monkeypatch, repository, pushes):
 
     class Gateway:
         async def agent_access(self, owner):
-            return {"user_id": owner, "allowed": True, "permissions": ["agent.use"]}
+            return AgentAccess(allowed=True, permissions=["agent.use"])
 
     application.dependency_overrides[get_owner_directory] = Gateway
     application.dependency_overrides[get_storage] = lambda: SimpleNamespace(

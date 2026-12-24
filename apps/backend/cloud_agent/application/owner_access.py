@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from cloud_agent.accounts.agent_access import AgentAccessDecision
 from cloud_agent.accounts.directory import OwnerDirectoryError
 
 #: The sentence the request path gives for the same decision.
@@ -28,19 +27,12 @@ async def owner_may_use_agent(owners: Any, *, user_id: str) -> bool:
     ``False`` too for an account that is unknown or cannot sign in.
 
     Raises:
-        AgentAccessUnavailable: There is no directory to ask, or it gave no
-            usable answer. The caller must not proceed on it.
+        AgentAccessUnavailable: There is no directory to ask, or it could not
+            answer. The caller must not proceed on it.
     """
     if owners is None:
         raise AgentAccessUnavailable("no account directory is available to ask")
     try:
-        decision = AgentAccessDecision.model_validate(await owners.agent_access(user_id))
+        return (await owners.agent_access(user_id)).permits("agent.use")
     except OwnerDirectoryError as exc:
-        if exc.status_code == 403 and exc.error_type == "subject_unavailable":
-            return False
         raise AgentAccessUnavailable(str(exc)) from exc
-    except ValueError as exc:
-        raise AgentAccessUnavailable("the Agent access decision is invalid") from exc
-    if decision.user_id != user_id:
-        raise AgentAccessUnavailable("the directory answered for a different account")
-    return decision.permits("agent.use")

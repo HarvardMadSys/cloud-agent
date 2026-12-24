@@ -74,16 +74,16 @@ worker credentials, attempt lease fences and ownership checks are separate
 controls.
 
 A decision grants access only when it is well formed: its permissions are
-unique and recognized, `agent.admin` comes with `agent.use`, and it is for the
-account asked about. Account roles and profile fields are not authorization
-inputs. The session response carries `agent_access: {allowed, permissions}`,
-and the web app denies access when that field is missing.
+unique and recognized, and `agent.admin` comes with `agent.use`. Account roles
+and profile fields are not authorization inputs. The session response carries
+`agent_access: {allowed, permissions}`, and the web app denies access when that
+field is missing.
 
 | Condition | Result |
 | --- | --- |
 | No session, or a revoked or expired one | 401; the web app returns to sign-in |
 | Signed in without `agent.use` | 403; the web app shows the waiting list |
-| Account unknown, unverified, suspended or closed | `subject_unavailable`: sign-in is refused and existing sessions get a denial |
+| Account unknown, unverified, suspended or closed | No permission at all: sign-in is refused and existing sessions get a denial |
 | The account store cannot be read | 503; the web app hides protected content and offers a retry |
 | `AGENT_LOCAL_SESSION_SECRET` or `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` missing, or a retired Gateway variable set | The control plane does not start, and names what to set or remove |
 

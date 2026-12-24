@@ -34,6 +34,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 )
 from tests.support.owners import account_record
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import workspace as agent_workspace
 from cloud_agent.api.errors import typed_error
 from cloud_agent.sandbox_manager import sandbox_manager_routing
@@ -210,8 +211,8 @@ async def _someone_elses(store: FakeStorage, job_id: str, monkeypatch) -> None:
 
 
 async def _not_admitted(store: FakeStorage, job_id: str, monkeypatch) -> None:
-    async def withdrawn(self: Any, user_id: str) -> dict[str, Any]:
-        return {"user_id": user_id, "allowed": False, "permissions": []}
+    async def withdrawn(self: Any, user_id: str) -> AgentAccess:
+        return AgentAccess(allowed=False, permissions=[])
 
     monkeypatch.setattr(_FakeOwners, "agent_access", withdrawn)
 
