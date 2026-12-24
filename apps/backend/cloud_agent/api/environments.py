@@ -35,6 +35,22 @@ from cloud_agent.environments.environments import (
 )
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent.schemas.environments import (
+    EnvironmentActionRunView,
+    EnvironmentDefault,
+    EnvironmentImportPreview,
+    EnvironmentList,
+    EnvironmentRunView,
+    EnvironmentVersions,
+    EnvironmentView,
+    GlobalEnvironmentView,
+    RuntimeRefreshed,
+    ScriptSuggestions,
+    SnapshotQueued,
+    StartSkipped,
+    WorkspaceEnvironmentView,
+    described,
+)
 from cloud_agent.source_control.entitlement import (
     RepoAccessUnavailable,
     RepoNotAllowed,
@@ -208,7 +224,7 @@ async def _job_entitled(store: Any, user_id: str, job: JobRow, credentials: Any)
         await _entitled(store, user_id, job["repo"], credentials)
 
 
-@router.get("/environments")
+@router.get("/environments", response_model=described(EnvironmentList))
 async def list_environments(
     repo: str | None = Query(None, pattern=REPO_PATTERN),
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -236,7 +252,7 @@ async def list_environments(
     }
 
 
-@router.get("/environments/{environment_id}")
+@router.get("/environments/{environment_id}", response_model=described(EnvironmentView))
 async def read_environment(
     environment_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -271,7 +287,7 @@ async def _save(
     )
 
 
-@router.post("/environments", status_code=201)
+@router.post("/environments", status_code=201, response_model=described(EnvironmentView))
 async def create_environment(
     body: SaveEnvironment,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -282,7 +298,7 @@ async def create_environment(
     return await _save(body, None, user, require_store(store), credentials)
 
 
-@router.patch("/environments/{environment_id}")
+@router.patch("/environments/{environment_id}", response_model=described(EnvironmentView))
 async def save_environment(
     environment_id: str,
     body: SaveEnvironment,
@@ -327,7 +343,11 @@ class RebuildInput(BaseModel):
     ref: str | None = Field(None, min_length=1, max_length=255)
 
 
-@router.post("/environments/{environment_id}/snapshot", status_code=202)
+@router.post(
+    "/environments/{environment_id}/snapshot",
+    status_code=202,
+    response_model=described(SnapshotQueued),
+)
 async def rebuild_snapshot(
     environment_id: str,
     body: RebuildInput,
@@ -371,7 +391,7 @@ async def delete_snapshot(
     return Response(status_code=204)
 
 
-@router.get("/environment-globals")
+@router.get("/environment-globals", response_model=described(GlobalEnvironmentView))
 async def read_globals(
     user: dict[str, Any] = Depends(require_agent_owner), store: Any = Depends(get_storage)
 ) -> dict[str, Any]:
@@ -379,7 +399,7 @@ async def read_globals(
     return await require_store(store).environments.get_global_environment(user["user_id"])
 
 
-@router.patch("/environment-globals")
+@router.patch("/environment-globals", response_model=described(EnvironmentView))
 async def save_globals(
     body: GlobalInput,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -397,7 +417,7 @@ async def save_globals(
     )
 
 
-@router.put("/environment-default")
+@router.put("/environment-default", response_model=described(EnvironmentDefault))
 async def set_default(
     body: DefaultInput,
     repo: str = Query(pattern=REPO_PATTERN),
@@ -413,7 +433,7 @@ async def set_default(
     )
 
 
-@router.post("/environments/{environment_id}/copy")
+@router.post("/environments/{environment_id}/copy", response_model=described(EnvironmentView))
 async def copy_environment(
     environment_id: str,
     body: CopyInput,
@@ -436,7 +456,9 @@ async def copy_environment(
     )
 
 
-@router.get("/environments/{environment_id}/versions")
+@router.get(
+    "/environments/{environment_id}/versions", response_model=described(EnvironmentVersions)
+)
 async def environment_versions(
     environment_id: str,
     before: DbBigint | None = Query(None, ge=1),
@@ -451,7 +473,7 @@ async def environment_versions(
     }
 
 
-@router.post("/environments/{environment_id}/restore")
+@router.post("/environments/{environment_id}/restore", response_model=described(EnvironmentView))
 async def restore_environment(
     environment_id: str,
     body: RestoreInput,
@@ -467,7 +489,7 @@ async def restore_environment(
     )
 
 
-@router.get("/environment-globals/versions")
+@router.get("/environment-globals/versions", response_model=described(EnvironmentVersions))
 async def global_versions(
     before: DbBigint | None = Query(None, ge=1),
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -485,7 +507,7 @@ async def global_versions(
     }
 
 
-@router.post("/environment-globals/restore")
+@router.post("/environment-globals/restore", response_model=described(EnvironmentView))
 async def restore_globals(
     body: RestoreInput,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -510,7 +532,7 @@ def _imported_variables(body: ImportInput, current: dict[str, Any]) -> list[Envi
     ]
 
 
-@router.post("/environment-import/preview")
+@router.post("/environment-import/preview", response_model=described(EnvironmentImportPreview))
 async def preview_import(
     body: ImportInput,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -541,7 +563,7 @@ async def preview_import(
     }
 
 
-@router.post("/environment-import")
+@router.post("/environment-import", response_model=described(EnvironmentView))
 async def import_variables(
     body: ImportInput,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -578,7 +600,7 @@ async def import_variables(
     )
 
 
-@router.post("/environment-runs", status_code=201)
+@router.post("/environment-runs", status_code=201, response_model=described(EnvironmentRunView))
 async def test_environment(
     body: TestInput,
     idempotency_key: IdempotencyKey | None = Header(None, max_length=128),
@@ -618,7 +640,7 @@ async def test_environment(
     )
 
 
-@router.get("/environment-runs/{run_id}")
+@router.get("/environment-runs/{run_id}", response_model=described(EnvironmentRunView))
 async def read_run(
     run_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -628,7 +650,7 @@ async def read_run(
     return await require_store(store).environments.get_environment_run(user["user_id"], run_id)
 
 
-@router.post("/environment-runs/{run_id}/cancel")
+@router.post("/environment-runs/{run_id}/cancel", response_model=described(EnvironmentRunView))
 async def cancel_test(
     run_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -808,7 +830,7 @@ async def snapshot_deleted(
     return Response(status_code=204)
 
 
-@router.post("/environment-script-suggestions")
+@router.post("/environment-script-suggestions", response_model=described(ScriptSuggestions))
 async def suggest_script(
     body: SuggestInput,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -822,7 +844,7 @@ async def suggest_script(
     return await script_suggestions(body.repo, body.ref, credentials)
 
 
-@router.get("/jobs/{job_id}/thread/environment")
+@router.get("/jobs/{job_id}/thread/environment", response_model=described(WorkspaceEnvironmentView))
 async def workspace_environment(
     job_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -876,7 +898,10 @@ async def _action_context(
     )
 
 
-@router.post("/jobs/{job_id}/thread/environment/actions/{action_id}/runs")
+@router.post(
+    "/jobs/{job_id}/thread/environment/actions/{action_id}/runs",
+    response_model=described(EnvironmentActionRunView),
+)
 async def start_action(
     job_id: str,
     action_id: str,
@@ -953,7 +978,7 @@ def _missing_action_result() -> dict[str, Any]:
     }
 
 
-@router.get("/environment-action-runs/{run_id}")
+@router.get("/environment-action-runs/{run_id}", response_model=described(EnvironmentActionRunView))
 async def action_status(
     run_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -984,7 +1009,9 @@ async def action_status(
     return {**run, "job_id": job["id"]}
 
 
-@router.post("/environment-action-runs/{run_id}/stop")
+@router.post(
+    "/environment-action-runs/{run_id}/stop", response_model=described(EnvironmentActionRunView)
+)
 async def stop_action(
     run_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -1055,7 +1082,9 @@ class RuntimeRefreshInput(BaseModel):
     runtime_revision: DbBigint = Field(ge=0)
 
 
-@router.post("/jobs/{job_id}/thread/environment/runtime")
+@router.post(
+    "/jobs/{job_id}/thread/environment/runtime", response_model=described(RuntimeRefreshed)
+)
 async def refresh_runtime_environment(
     job_id: str,
     body: RuntimeRefreshInput,
@@ -1076,7 +1105,7 @@ async def refresh_runtime_environment(
     )
 
 
-@router.post("/jobs/{job_id}/thread/environment/skip-start")
+@router.post("/jobs/{job_id}/thread/environment/skip-start", response_model=described(StartSkipped))
 async def skip_environment_start(
     job_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),

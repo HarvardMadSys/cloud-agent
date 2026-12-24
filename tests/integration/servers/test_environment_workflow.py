@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -11,8 +12,30 @@ from tests.integration.servers.test_pending_message_queue import (
 )
 
 from cloud_agent.api import environments
+from cloud_agent.schemas.environments import (
+    EnvironmentDefault,
+    EnvironmentImportPreview,
+    EnvironmentList,
+    EnvironmentRunView,
+    EnvironmentVersions,
+    EnvironmentView,
+    GlobalEnvironmentView,
+    RuntimeRefreshed,
+    WorkspaceEnvironmentView,
+)
+
+if TYPE_CHECKING:
+    import httpx
+    from pydantic import BaseModel
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
+
+
+def _sent(model: type[BaseModel], response: httpx.Response, status: int = 200) -> Any:
+    """The body of ``response``, which ``model`` describes: no key it leaves out, none missing."""
+    assert response.status_code == status, response.text
+    model.model_validate_json(response.content)
+    return response.json()
 
 
 async def test_environment_create_test_bind_rotate_reuse_and_archive_via_http(api, monkeypatch):
@@ -49,8 +72,7 @@ async def test_environment_create_test_bind_rotate_reuse_and_archive_via_http(ap
         ],
     }
     response = await http.post("/v1/agent/environments", json=body)
-    assert response.status_code == 201, response.text
-    env = response.json()
+    env = _sent(EnvironmentView, response, 201)
     assert "http-secret-one" not in response.text
     assert env["revision"] == 1
     response = await http.post(
@@ -58,8 +80,7 @@ async def test_environment_create_test_bind_rotate_reuse_and_archive_via_http(ap
         headers={"Idempotency-Key": "test-key"},
         json={"environment_id": env["id"], "environment_revision": 1, "global_revision": 1},
     )
-    assert response.status_code == 201, response.text
-    test = response.json()
+    test = _sent(EnvironmentRunView, response, 201)
     assert test["state"] == "queued"
     attestation = _claim_body("test-worker")["attestation"]
     response = await http.post(
@@ -81,8 +102,7 @@ async def test_environment_create_test_bind_rotate_reuse_and_archive_via_http(ap
     )
     assert response.status_code == 200, response.text
     response = await http.get(f"/v1/agent/environment-runs/{test['id']}")
-    assert response.status_code == 200, response.text
-    assert response.json()["state"] == "succeeded"
+    assert _sent(EnvironmentRunView, response)["state"] == "succeeded"
     assert response.json()["cleanup_complete"] is True
     assert "http-secret-one" not in response.text
     assert "[secret:TOKEN]" in response.text
@@ -93,9 +113,7 @@ async def test_environment_create_test_bind_rotate_reuse_and_archive_via_http(ap
         global_revision=1,
     )
     path = f"/v1/agent/jobs/{first['id']}/thread/environment"
-    response = await http.get(path)
-    assert response.status_code == 200, response.text
-    original = response.json()
+    original = _sent(WorkspaceEnvironmentView, await http.get(path))
     assert original["revision"] == 1
     assert {v["name"]: v["source"] for v in original["variables"]} == {
         "APP_ENV": "environment",
@@ -129,8 +147,93 @@ async def test_environment_create_test_bind_rotate_reuse_and_archive_via_http(ap
     assert deleted.status_code == 204
     assert (await http.get("/v1/agent/environments?repo=owner/name")).json()["environments"] == []
     archived = await http.get(path)
-    assert archived.status_code == 200, archived.text
-    assert archived.json()["revision"] == 1
+    assert _sent(WorkspaceEnvironmentView, archived)["revision"] == 1
     assert archived.json()["environment_archived"] is True
     assert archived.json()["has_new_version"] is False
     assert "http-secret-one" not in archived.text
+
+
+async def test_environment_answers_are_what_their_published_models_describe(api, monkeypatch):
+    """Each answer validates against the model the API publishes for it, key for key."""
+    monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "http-environment-key")
+    api.app.include_router(environments.router)
+    monkeypatch.setattr(
+        "cloud_agent.environments.environment_source.resolve_test_commit",
+        AsyncMock(return_value="a" * 40),
+    )
+    http = api.client
+    unsaved = _sent(GlobalEnvironmentView, await http.get("/v1/agent/environment-globals"))
+    assert unsaved["id"] is None and "updated_at" not in unsaved
+    variables = [{"name": "REGION", "value": "east", "secret": False, "phase": "runtime"}]
+    response = await http.patch(
+        "/v1/agent/environment-globals", json={"revision": 0, "variables": variables}
+    )
+    _sent(EnvironmentView, response)
+    _sent(GlobalEnvironmentView, await http.get("/v1/agent/environment-globals"))
+    body = {
+        "name": "Development",
+        "repo": "owner/name",
+        "revision": 0,
+        "setup_script": "npm ci",
+        "actions": [{"id": "test", "name": "Run tests", "command": "npm test", "cwd": "."}],
+        "variables": [{"name": "TOKEN", "value": "http-secret-one"}],
+    }
+    env = _sent(EnvironmentView, await http.post("/v1/agent/environments", json=body), 201)
+    _sent(EnvironmentView, await http.get(f"/v1/agent/environments/{env['id']}"))
+    chosen = await http.put(
+        "/v1/agent/environment-default?repo=owner/name",
+        json={"environment_id": env["id"], "revision": 1},
+    )
+    _sent(EnvironmentDefault, chosen)
+    tested = await http.post(
+        "/v1/agent/environment-runs",
+        json={"environment_id": env["id"], "environment_revision": 1, "global_revision": 1},
+    )
+    run = _sent(EnvironmentRunView, tested, 201)
+    _sent(EnvironmentRunView, await http.post(f"/v1/agent/environment-runs/{run['id']}/cancel"))
+    listed = _sent(EnvironmentList, await http.get("/v1/agent/environments?repo=owner/name"))
+    assert listed["environments"][0]["is_default"] is True
+    assert listed["environments"][0]["latest_test"]["id"] == run["id"]
+    imported = {
+        "environment_id": env["id"],
+        "revision": 1,
+        "text": "MODE=fast",
+        "ordinary_names": ["MODE"],
+    }
+    preview = await http.post("/v1/agent/environment-import/preview", json=imported)
+    _sent(EnvironmentImportPreview, preview)
+    saved = await http.post("/v1/agent/environment-import", json=imported)
+    assert _sent(EnvironmentView, saved)["revision"] == 2
+    versions = await http.get(f"/v1/agent/environments/{env['id']}/versions")
+    assert len(_sent(EnvironmentVersions, versions)["versions"]) == 2
+    restored = await http.post(
+        f"/v1/agent/environments/{env['id']}/restore", json={"revision": 2, "source_revision": 1}
+    )
+    _sent(EnvironmentView, restored)
+    copied = await http.post(
+        f"/v1/agent/environments/{env['id']}/copy",
+        json={"revision": 3, "repo": "owner/name", "name": "Copy"},
+    )
+    _sent(EnvironmentView, copied)
+    copy_versions = await http.get(f"/v1/agent/environments/{copied.json()['id']}/versions")
+    assert _sent(EnvironmentVersions, copy_versions)["versions"][0]["changes"] == [
+        {"operation": "copy"}
+    ]
+    _sent(EnvironmentVersions, await http.get("/v1/agent/environment-globals/versions"))
+    _sent(
+        EnvironmentView,
+        await http.post(
+            "/v1/agent/environment-globals/restore", json={"revision": 1, "source_revision": 1}
+        ),
+    )
+    job = await api.create(
+        "Bound task", environment_id=env["id"], environment_revision=3, global_revision=2
+    )
+    path = f"/v1/agent/jobs/{job['id']}/thread/environment"
+    bound = _sent(WorkspaceEnvironmentView, await http.get(path))
+    refreshed = await http.post(
+        f"{path}/runtime", json={"runtime_revision": bound["runtime_revision"]}
+    )
+    _sent(RuntimeRefreshed, refreshed)
+    after = _sent(WorkspaceEnvironmentView, await http.get(path))
+    assert after["runtime_variables"] is not None
