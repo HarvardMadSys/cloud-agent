@@ -118,14 +118,38 @@ LIVE_ATTEMPT_HOST = """EXISTS (
 )"""
 
 
+#: Group ``g`` records no container: its first turn ended before there was one, or its last restore
+#: failed. ``starting`` too, for a claim given back without a word about the sandbox. A turn that is
+#: making the container is the caller's to refuse. The host may still hold one it never reported.
+UNCONTAINED_GROUP_SQL = (
+    "g.container_id IS NULL AND g.state IN "
+    f"{sql_list(GroupState.PROVISIONING, GroupState.STARTING, GroupState.LOST, GroupState.COLD)}"
+)
+
+#: Whether host ``{host}`` was removed from the pool (``disabled``) or forgotten. A silent host is
+#: neither: it may come back, and with it what it was doing.
+REMOVED_HOST_SQL = f"""NOT EXISTS (
+    SELECT 1 FROM agent_runner_hosts pooled
+    WHERE pooled.host = {{host}} AND pooled.status <> '{HOST_DISABLED}'
+)"""
+
 #: Whether group ``g`` still needs the host it names, so that forgetting the
 #: host must wait. Binds the group as ``g``; the caller supplies that alias.
 #:
 #: A deleted group is an audit row, and a ``cold`` one lives in its checkpoint:
 #: it keeps naming the host it last ran on, but nothing reads that name.
-HOST_RETAINED_GROUP = (
-    f"g.deletion_state <> {DeletionState.DELETED.sql} AND g.state <> {GroupState.COLD.sql}"
-)
+#: Neither does a group that never recorded a container, once its host was removed from the pool and
+#: no turn of it runs there: the host holds nothing the control plane knows of.
+HOST_RETAINED_GROUP = f"""(
+    g.deletion_state <> {DeletionState.DELETED.sql} AND g.state <> {GroupState.COLD.sql}
+    AND NOT (
+        {UNCONTAINED_GROUP_SQL} AND {REMOVED_HOST_SQL.format(host="g.host")}
+        AND NOT EXISTS (
+            SELECT 1 FROM agent_thread_sandbox_memberships running_member
+            WHERE running_member.sandbox_id = g.id AND running_member.active_attempt_id IS NOT NULL
+        )
+    )
+)"""
 
 #: :data:`HOST_RETAINED_GROUP` for a host whose machine the provider confirmed
 #: gone. Only that machine could have moved a ``lost`` group out of ``lost``.
@@ -437,6 +461,31 @@ RESTORE_POINT_SQL = """EXISTS (
       AND c.state IN ('reported', 'verified')
 )"""
 
+#: What a chat still waits for from group ``g``, which records no container, or NULL. A deleted chat
+#: waits for nothing, and neither does one of a deleted account, whose erasure needs its sandboxes gone. ``restore``: another try to restore it from its checkpoint. ``turn``: a queued message, which
+#: runs once the group is restored or its host makes the first container. An administrator may not
+#: delete the group meanwhile. A lost group is tried no more, and a removed host makes no container.
+AWAITED_GROUP_SQL = f"""CASE WHEN {UNCONTAINED_GROUP_SQL} THEN (
+    SELECT CASE
+        WHEN g.state = {GroupState.COLD.sql} AND {RESTORE_POINT_SQL} THEN 'restore'
+        WHEN bool_or(EXISTS (
+            SELECT 1 FROM agent_jobs waiting
+            WHERE waiting.thread_id = awaiting.id AND waiting.state = 'queued'
+        )) AND (
+            {RESTORE_POINT_SQL}
+            OR (g.state <> {GroupState.LOST.sql} AND NOT {REMOVED_HOST_SQL.format(host="g.host")})
+        ) THEN 'turn'
+    END
+    FROM agent_thread_sandbox_memberships awaiting_member
+    JOIN agent_threads awaiting ON awaiting.id = awaiting_member.thread_id
+    WHERE awaiting_member.sandbox_id = g.id AND awaiting.deleted_at IS NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM agent_local_accounts closed
+          WHERE closed.id = awaiting.user_id AND closed.status = 'deleted'
+      )
+    HAVING COUNT(*) > 0
+) END"""
+
 #: Whether group ``g`` was handed over and lives in its checkpoint.
 HANDED_OVER_GROUP_SQL = f"(g.state = {GroupState.COLD.sql} AND {RESTORE_POINT_SQL})"
 
@@ -653,6 +702,14 @@ GONE_HOST_SQL = f"""NOT EXISTS (
       AND COALESCE(present.last_heartbeat_at, present.first_seen_at)
           >= NOW() - make_interval(secs => {SILENT_HOST_HANDOVER_SECONDS})
 )"""
+
+
+#: Whether group ``g``, which only its checkpoint holds or which records no container, is deleted
+#: without asking the host it names.
+DELETED_WITHOUT_HOST_SQL = (
+    f"(({UNCONTAINED_GROUP_SQL} AND {REMOVED_HOST_SQL.format(host='g.host')}) "
+    f"OR (g.state = {GroupState.COLD.sql} AND {GONE_HOST_SQL.format(host='g.host')}))"
+)
 
 
 async def refuse_start_on_revoked_host(conn: Any, group: Any) -> str | None:

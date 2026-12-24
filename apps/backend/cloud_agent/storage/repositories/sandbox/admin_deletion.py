@@ -20,7 +20,12 @@ from cloud_agent.domain.sandbox_group import (
 from cloud_agent.ports.sandbox import DeletionFailureDecision, SandboxRepository
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 from cloud_agent.storage._sql.admin_audit import insert_audit_row, report_final_outcome
-from cloud_agent.storage._sql.hosts import GONE_HOST_SQL, RECLAIMED_HOST_SQL
+from cloud_agent.storage._sql.hosts import (
+    AWAITED_GROUP_SQL,
+    DELETED_WITHOUT_HOST_SQL,
+    RECLAIMED_HOST_SQL,
+    UNCONTAINED_GROUP_SQL,
+)
 from cloud_agent.storage._sql.jobs import (
     fail_unrunnable_follow_ups,
     try_lock_queued_turns,
@@ -64,6 +69,32 @@ _RETIRE_CHECKPOINTS_SQL = """
     UPDATE agent_sandbox_checkpoints SET state = 'superseded'
     WHERE sandbox_id = $1 AND state IN ('reported', 'verified')
     RETURNING id
+"""
+
+#: The requests for a group that recorded no container, and has one or another activity since. No
+#: attempt may act on them: the administrator reviewed something else.
+_CHANGED_UNCONTAINED_REQUESTS_SQL = f"""
+    SELECT * FROM agent_sandboxes
+    WHERE deletion_state = {DeletionState.PENDING.sql} AND deletion_container_id IS NULL
+      AND (container_id IS NOT NULL
+           OR generation IS DISTINCT FROM deletion_generation
+           OR last_activity_at IS DISTINCT FROM deletion_last_activity_at)
+      AND (deletion_claim_expires_at IS NULL OR deletion_claim_expires_at <= clock_timestamp())
+    ORDER BY deletion_requested_at, id
+    FOR UPDATE SKIP LOCKED LIMIT $1
+"""
+_CHANGED_SANDBOX_ERROR = (
+    "The sandbox changed after its deletion was requested, and nothing was deleted. "
+    "Refresh its details before deleting it."
+)
+
+#: Whether group ``$1``'s deletion can end without its host: the provider confirmed the host's
+#: machine gone, or the host is one such a group is not asked for.
+_WITHOUT_HOST_SQL = f"""
+    SELECT g.deletion_retry_exhausted_at IS NOT NULL
+               AND {RECLAIMED_HOST_SQL.format(host="g.host", quiet="$2")} AS reclaimed,
+           g.deletion_container_id IS NULL AND {DELETED_WITHOUT_HOST_SQL} AS uncontained
+    FROM agent_sandboxes g WHERE g.id = $1
 """
 
 
@@ -236,14 +267,13 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
     ) -> str:
         async with self._pool.acquire() as conn:
             # Without a lock, only to choose the path: each checks again under its own.
-            cold = await conn.fetchval(
-                f"SELECT state = {GroupState.COLD.sql} FROM agent_sandboxes WHERE id = $1",
+            without_container = await conn.fetchval(
+                f"SELECT g.state = {GroupState.COLD.sql} OR {UNCONTAINED_GROUP_SQL} "
+                "FROM agent_sandboxes g WHERE g.id = $1",
                 sandbox_id,
             )
-        if cold:
-            if not discard:
-                return "checkpoint_only"
-            return await self._discard_cold_group(
+        if without_container:
+            return await self._discard_without_container(
                 sandbox_id=sandbox_id,
                 generation=generation,
                 container_id=container_id,
@@ -251,6 +281,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 actor_id=actor_id,
                 admin_ip=admin_ip,
                 source=source,
+                discard=discard,
             )
         if container_id is None:
             return "no_container"
@@ -383,7 +414,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         )
         return "accepted"
 
-    async def _discard_cold_group(
+    async def _discard_without_container(
         self,
         *,
         sandbox_id: str,
@@ -393,29 +424,23 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         actor_id: str,
         admin_ip: str,
         source: str,
+        discard: bool,
     ) -> str:
-        """Delete a ``cold`` group whose host is gone, at once and without that host.
+        """Delete a ``cold`` group, or one that records no container.
 
-        Only its checkpoint holds the group, so no host has to remove anything, and the request
-        and its completion commit together. Its checkpoint objects stay in S3.
+        No host has to remove anything. One that records no container may still have one its host
+        never reported, or that a frozen runner is about to create. So the request waits for the
+        host, which proves that it holds none and refuses to create one later. A host that is gone
+        (``DELETED_WITHOUT_HOST_SQL``) is not asked: the request and its completion commit
+        together. Checkpoint objects stay in S3.
 
-        A restore claim is the one writer that can take a cold group, and it locks the queued
-        turn it hands out before the group. One that committed first advanced the generation
-        (``stale``), one still waiting for this group holds its turn and wins (``claimed``), and
-        a later one finds the group deleted.
+        A claim locks the queued turn it hands out before the group. One that committed first has a
+        running turn (``busy``) or advanced the generation (``stale``), one still waiting for this
+        group holds its turn and wins (``claimed``), and a later one finds the group in deletion.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute("SET LOCAL statement_timeout = '5s'")
-            # Conversations, then memberships, then the group, as every writer of these rows.
-            # ``NO KEY`` does not wait for a foreign-key check: a claim restoring the group
-            # checks its origin conversation again after the group, which would close a cycle.
-            await conn.fetch(
-                "SELECT t.id FROM agent_threads t "
-                "JOIN agent_thread_sandbox_memberships m ON m.thread_id = t.id "
-                "WHERE m.sandbox_id = $1 ORDER BY t.id FOR NO KEY UPDATE OF t",
-                sandbox_id,
-            )
-            members = await _lock_members(conn, sandbox_id)
+            members = await _lock_threads_and_members(conn, sandbox_id)
             group = await conn.fetchrow(
                 "SELECT * FROM agent_sandboxes WHERE id = $1 FOR UPDATE", sandbox_id
             )
@@ -429,19 +454,44 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 return "stale"
             if group["deletion_state"] == "deleted":
                 return "accepted"
-            if group["state"] != GroupState.COLD or group["deletion_state"] in {
-                "pending",
-                "archived",
-            }:
+            facts = await conn.fetchrow(
+                f"""
+                SELECT g.state = {GroupState.COLD.sql} AS cold,
+                       {UNCONTAINED_GROUP_SQL} AS uncontained,
+                       {DELETED_WITHOUT_HOST_SQL} AS without_host,
+                       {AWAITED_GROUP_SQL} AS awaited,
+                       EXISTS (
+                           SELECT 1 FROM agent_sandbox_checkpoints c
+                           WHERE c.sandbox_id = g.id AND c.state IN ('reported', 'verified')
+                       ) AS checkpointed
+                FROM agent_sandboxes g WHERE g.id = $1
+                """,
+                sandbox_id,
+            )
+            if not (facts["cold"] or facts["uncontained"]):
                 return "stale"
-            if not await conn.fetchval("SELECT " + GONE_HOST_SQL.format(host="$1"), group["host"]):
+            if not discard and (facts["cold"] or facts["checkpointed"]):
+                return "checkpoint_only"
+            if group["deletion_state"] in {"pending", "archived"}:
+                return await self._request_open_deletion(
+                    conn,
+                    group=group,
+                    discard=True,
+                    actor_id=actor_id,
+                    admin_ip=admin_ip,
+                    source=source,
+                )
+            if not (facts["uncontained"] or facts["without_host"]):
                 return "host_present"
             busy = await conn.fetchval(_GROUP_WORK_PENDING_SQL, sandbox_id)
             if busy or group["active_operation_count"]:
                 return "busy"
             if not await try_lock_queued_turns(conn, [member["thread_id"] for member in members]):
                 return "claimed"
+            if facts["awaited"]:
+                return f"{facts['awaited']}_awaited"
             request_id = str(uuid4())
+            evidence = {"checkpoint_only" if facts["cold"] else "never_created": True}
             await self._record_trajectory_event(
                 conn,
                 group=group,
@@ -450,7 +500,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 actor_id=actor_id,
                 from_state=str(group["deletion_state"]),
                 to_state="pending",
-                details={"request_id": request_id, "discard": True, "checkpoint_only": True},
+                details={"request_id": request_id, "discard": True} | evidence,
             )
             await conn.execute(REQUEST_ADMIN_DELETION_SQL, sandbox_id, request_id, False, True)
             await self._audit_admin_deletion(
@@ -461,18 +511,72 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 actor_id=actor_id,
                 admin_ip=admin_ip,
             )
-            retired = await conn.fetch(_RETIRE_CHECKPOINTS_SQL, sandbox_id)
-            await self._complete_admin_sandbox_discard_in_transaction(
-                conn,
-                group=dict(group) | {"deletion_request_id": request_id},
-                members=members,
-                attempt_correlation_id=None,
-                host_reclaimed=False,
-                retired_checkpoints=len(retired),
-                actor_id=actor_id,
-                source=source,
-            )
+            if facts["without_host"]:
+                await self._complete_admin_sandbox_discard_in_transaction(
+                    conn,
+                    group=dict(group) | {"deletion_request_id": request_id},
+                    members=members,
+                    attempt_correlation_id=None,
+                    evidence=evidence,
+                    actor_id=actor_id,
+                    source=source,
+                )
         return "accepted"
+
+    async def _end_changed_requests(self, conn: asyncpg.Connection) -> None:
+        """Fail each request whose sandbox recorded no container and has changed since."""
+        for group in await conn.fetch(
+            _CHANGED_UNCONTAINED_REQUESTS_SQL, _DELETION_RETRY_EXHAUSTION_BATCH
+        ):
+            request_id = str(group["deletion_request_id"])
+            await self._record_trajectory_event(
+                conn,
+                group=group,
+                event_type="deletion_failed",
+                source="system",
+                actor_id=_DELETION_WORKER,
+                from_state="pending",
+                to_state="failed",
+                details={"request_id": request_id, "error": _CHANGED_SANDBOX_ERROR},
+            )
+            await conn.execute(
+                FAIL_ADMIN_SANDBOX_DELETION_GROUP_SQL,
+                group["id"],
+                False,
+                _CHANGED_SANDBOX_ERROR,
+                None,
+                False,
+            )
+            await self._fail_running_attempts(conn, [request_id], "reviewed_sandbox_changed")
+            await self._report_deletion_result(conn, request_id=request_id, outcome="failed")
+
+    @staticmethod
+    async def _fail_running_attempts(
+        conn: asyncpg.Connection, request_ids: list[str], failure_code: str
+    ) -> None:
+        """Settle what a worker left running of requests that end without it.
+
+        In a savepoint: the attempt history is diagnostic and must not undo their end.
+        """
+        try:
+            async with asyncio.timeout(_DELETION_ATTEMPT_TELEMETRY_TIMEOUT_SECONDS):
+                async with conn.transaction():
+                    await conn.execute(
+                        """
+                        UPDATE agent_sandbox_deletion_attempts
+                        SET outcome='failed', failure_code=$2,
+                            retry_class='operator_action', retry_scheduled=FALSE,
+                            finished_at=NOW(), updated_at=NOW()
+                        WHERE request_id = ANY($1::text[]) AND outcome='running'
+                        """,
+                        request_ids,
+                        failure_code,
+                    )
+        except Exception:
+            logger.warning(
+                "Sandbox deletion exhaustion telemetry update failed",
+                extra={"request_count": len(request_ids)},
+            )
 
     @override
     async def claim_due_admin_sandbox_deletion(
@@ -481,6 +585,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         if ttl_seconds <= 0:
             raise ValueError("deletion claim TTL must be positive")
         async with self._pool.acquire() as conn, conn.transaction():
+            await self._end_changed_requests(conn)
             exhausted = await conn.fetch(
                 EXHAUST_SPENT_DELETIONS_SQL,
                 DELETION_RETRY_MAX_ATTEMPTS,
@@ -488,26 +593,11 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 _DELETION_RETRY_EXHAUSTION_BATCH,
             )
             if exhausted:
-                request_ids = [str(group["deletion_request_id"]) for group in exhausted]
-                try:
-                    async with asyncio.timeout(_DELETION_ATTEMPT_TELEMETRY_TIMEOUT_SECONDS):
-                        # Exhaustion is authoritative; its attempt history is diagnostic.
-                        async with conn.transaction():
-                            await conn.execute(
-                                """
-                                UPDATE agent_sandbox_deletion_attempts
-                                SET outcome='failed', failure_code='retry_budget_exhausted',
-                                    retry_class='operator_action', retry_scheduled=FALSE,
-                                    finished_at=NOW(), updated_at=NOW()
-                                WHERE request_id = ANY($1::text[]) AND outcome='running'
-                                """,
-                                request_ids,
-                            )
-                except Exception:
-                    logger.warning(
-                        "Sandbox deletion exhaustion telemetry update failed",
-                        extra={"request_count": len(request_ids)},
-                    )
+                await self._fail_running_attempts(
+                    conn,
+                    [str(group["deletion_request_id"]) for group in exhausted],
+                    "retry_budget_exhausted",
+                )
             for group in exhausted:
                 state = str(group["deletion_state"])
                 request_id = str(group["deletion_request_id"])
@@ -746,7 +836,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         request_id: str,
         claim_token: str,
         generation: int,
-        container_id: str,
+        container_id: str | None,
         ttl_seconds: float = 300,
         for_cleanup: bool = False,
         cleanup_archive_key: str | None = None,
@@ -875,7 +965,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         request_id: str,
         claim_token: str,
         generation: int,
-        container_id: str,
+        container_id: str | None,
         attempt_correlation_id: str | None = None,
         reclaimed_quiet_seconds: float | None = None,
     ) -> bool:
@@ -902,7 +992,13 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 group=group,
                 members=members,
                 attempt_correlation_id=attempt_correlation_id,
-                host_reclaimed=host_reclaimed,
+                evidence=(
+                    {"host_reclaimed": True}
+                    if host_reclaimed
+                    else {"container_absent": True}
+                    if container_id is None
+                    else {}
+                ),
             )
         return True
 
@@ -916,16 +1012,19 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 SELECT g.id, g.deletion_request_id, g.generation, g.container_id
                 FROM agent_sandboxes g
                 WHERE g.deletion_state = {DeletionState.PENDING.sql} AND g.deletion_discard
-                  AND g.deletion_retry_exhausted_at IS NOT NULL
                   AND g.deletion_request_id IS NOT NULL
                   AND g.generation = g.deletion_generation
-                  AND g.container_id = g.deletion_container_id
+                  AND g.container_id IS NOT DISTINCT FROM g.deletion_container_id
                   AND g.last_activity_at = g.deletion_last_activity_at
                   AND (g.deletion_claim_expires_at IS NULL
                        OR g.deletion_claim_expires_at <= clock_timestamp())
-                  AND """
-                + RECLAIMED_HOST_SQL.format(host="g.host", quiet="$1")
-                + " ORDER BY g.deletion_requested_at, g.id LIMIT 1",
+                  AND (
+                      (g.deletion_retry_exhausted_at IS NOT NULL
+                       AND {RECLAIMED_HOST_SQL.format(host="g.host", quiet="$1")})
+                      OR (g.deletion_container_id IS NULL AND {DELETED_WITHOUT_HOST_SQL})
+                  )
+                """
+                " ORDER BY g.deletion_requested_at, g.id LIMIT 1",
                 reclaimed_quiet_seconds,
             )
             if candidate is None:
@@ -937,11 +1036,10 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 f"""
                 SELECT * FROM agent_sandboxes
                 WHERE id = $1 AND deletion_request_id = $2
-                  AND generation = $3 AND container_id = $4
+                  AND generation = $3 AND container_id IS NOT DISTINCT FROM $4
                   AND deletion_state = {DeletionState.PENDING.sql} AND deletion_discard
-                  AND deletion_retry_exhausted_at IS NOT NULL
                   AND generation = deletion_generation
-                  AND container_id = deletion_container_id
+                  AND container_id IS NOT DISTINCT FROM deletion_container_id
                   AND last_activity_at = deletion_last_activity_at
                   AND (deletion_claim_expires_at IS NULL
                        OR deletion_claim_expires_at <= clock_timestamp())
@@ -952,11 +1050,10 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 candidate["generation"],
                 candidate["container_id"],
             )
-            if group is None or not await conn.fetchval(
-                "SELECT " + RECLAIMED_HOST_SQL.format(host="$1", quiet="$2"),
-                group["host"],
-                reclaimed_quiet_seconds,
-            ):
+            if group is None:
+                return False
+            gone = await conn.fetchrow(_WITHOUT_HOST_SQL, sandbox_id, reclaimed_quiet_seconds)
+            if not (gone["reclaimed"] or gone["uncontained"]):
                 return False
 
             await self._complete_admin_sandbox_discard_in_transaction(
@@ -964,7 +1061,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 group=group,
                 members=members,
                 attempt_correlation_id=None,
-                host_reclaimed=True,
+                evidence={"host_reclaimed" if gone["reclaimed"] else "host_gone": True},
             )
             running_attempts = await conn.fetch(
                 "SELECT correlation_id FROM agent_sandbox_deletion_attempts "
@@ -988,25 +1085,20 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         group: Any,
         members: Any,
         attempt_correlation_id: str | None,
-        host_reclaimed: bool,
-        retired_checkpoints: int | None = None,
+        evidence: dict[str, Any],
         actor_id: str = _DELETION_WORKER,
         source: str = "system",
     ) -> None:
         """Apply one locked discard finalization and its durable audit trail.
 
-        ``retired_checkpoints`` marks a ``cold`` group's discard, which its own
-        request completes, as ``actor_id``; it counts the receipts retired.
+        ``evidence`` is what shows that no container is left, when no host removed one. The
+        checkpoint receipts of a ``cold`` group, and of one without a container, are retired.
         """
         request_id = str(group["deletion_request_id"])
         sandbox_id = str(group["id"])
-        without_host = (
-            {"host_reclaimed": True}
-            if host_reclaimed
-            else {"checkpoint_only": True, "retired_checkpoints": retired_checkpoints}
-            if retired_checkpoints is not None
-            else {}
-        )
+        if group["state"] == GroupState.COLD or group["container_id"] is None:
+            retired = await conn.fetch(_RETIRE_CHECKPOINTS_SQL, sandbox_id)
+            evidence = evidence | {"retired_checkpoints": len(retired)}
         await self._record_trajectory_event(
             conn,
             group=group,
@@ -1015,7 +1107,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             actor_id=actor_id,
             from_state="pending",
             to_state="deleted",
-            details={"request_id": request_id, "discard": True} | without_host,
+            details={"request_id": request_id, "discard": True} | evidence,
         )
         await conn.execute(
             COMPLETE_ADMIN_DELETION_SQL,
@@ -1037,7 +1129,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             conn,
             request_id=request_id,
             outcome="applied",
-            details={"discarded": True} | without_host,
+            details={"discarded": True} | evidence,
             reported_by=actor_id,
         )
 
@@ -1049,7 +1141,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         request_id: str,
         claim_token: str,
         generation: int,
-        container_id: str,
+        container_id: str | None,
         error: str,
         retain_pending: bool = False,
         attempt_correlation_id: str | None = None,
@@ -1143,17 +1235,19 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         request_id: str,
         claim_token: str,
         generation: int,
-        container_id: str,
+        container_id: str | None,
     ) -> Any:
         """Reject stale workers, changed reviewed identity and expired claims."""
         group = await conn.fetchrow(
             f"""
-            SELECT * FROM agent_sandboxes
+            SELECT * FROM agent_sandboxes g
             WHERE id = $1 AND deletion_request_id = $2 AND deletion_claim_token = $3
-              AND generation = $4 AND container_id = $5
-              AND generation = deletion_generation AND container_id = deletion_container_id
+              AND generation = $4 AND container_id IS NOT DISTINCT FROM $5
+              AND generation = deletion_generation
+              AND container_id IS NOT DISTINCT FROM deletion_container_id
               AND last_activity_at = deletion_last_activity_at
-              AND (state = {GroupState.STOPPED.sql} OR deletion_state = {DeletionState.DELETED.sql})
+              AND (g.state = {GroupState.STOPPED.sql} OR {UNCONTAINED_GROUP_SQL}
+                   OR deletion_state = {DeletionState.DELETED.sql})
             FOR UPDATE
             """,
             sandbox_id,

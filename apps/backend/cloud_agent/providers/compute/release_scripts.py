@@ -110,7 +110,8 @@ else:
         # was then deleted or removed. An erased account leaves no record of its
         # checkpoints and removals, and a checkpoint may never have been
         # recorded: these are excused by the recorded end of their sandbox.
-        # Anything else in the archive state, finished or not, still counts.
+        # The refusals to create a deleted sandbox hold no data. Anything else
+        # in the archive state, finished or not, still counts.
         archives = state / 'sandbox-archives'
         recorded = json.loads(sys.stdin.read() or '{}')
         def digest(value):
@@ -268,6 +269,17 @@ else:
                     expected is not None and value is not None
                     and all(key in value and value[key] == expected[key] for key in expected)
                 ) or outlived(path)
+            if path.parent == archives / 'deleted-sandboxes':
+                # The Sandbox Manager's refusal to create a deleted sandbox. It
+                # names one this Host held no container of. A write that was cut
+                # short left a temporary file, and that deletion was not answered.
+                if re.fullmatch(r'\.[0-9a-f]{64}\.json\.\w+\.tmp', path.name):
+                    return True
+                value = receipt(path)
+                return (
+                    value is not None and set(value) == {'sandbox_id', 'generation'}
+                    and path.name == digest(value['sandbox_id']) + '.json'
+                )
             if path.parent.parent == archives and path.parent.name in removals:
                 return names(path.parent) == {'discard.json', 'discarded.json'} and discarded(path.parent, removals[path.parent.name])
             if path.parent.parent == archives and path.parent.name in deletions:

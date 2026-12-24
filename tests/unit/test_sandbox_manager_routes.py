@@ -233,6 +233,14 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
     ),
     (
         "POST",
+        "/shared-sandboxes/{thread_id}/admin-delete/discard-absent",
+        "discard_absent_sandbox",
+        _ANY,
+        "SandboxAbsentDiscardRequest",
+        (),
+    ),
+    (
+        "POST",
         "/shared-sandboxes/{thread_id}/admin-delete/abort",
         "abort_sandbox_archive",
         _ANY,
@@ -395,6 +403,9 @@ class _Supervisor:
 
     archive_policy = None
     idle_timeout_s = 30.0
+
+    def refuse_deleted(self, _deleted) -> None:
+        pass
 
 
 def _app() -> Any:

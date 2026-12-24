@@ -45,7 +45,7 @@ const ARCHIVE =
 const DISCARD =
   'Permanently delete sandbox sandbox-one, shared by 2 sessions, without uploading it to S3? Workspace files and native session history on the host are destroyed and cannot be restored. Chat history and the lifecycle audit remain.';
 const DISCARD_COLD =
-  'Permanently delete sandbox sandbox-one, shared by 2 sessions? Only its checkpoint in S3 holds this sandbox, so it is deleted at once. Its chats’ queued messages fail. Chat history remains, and the checkpoint stays in S3 under the bucket’s lifecycle rules.';
+  'Permanently delete sandbox sandbox-one, shared by 2 sessions? Only its checkpoint in S3 holds this sandbox, so it is deleted at once. The files saved in its checkpoint are lost to its chats, and the chats cannot continue. Their queued messages fail. Chat history remains, and the checkpoint stays in S3 under the bucket’s lifecycle rules.';
 
 describe('deletionConfirmation', () => {
   const plain = { discard: false, force: false, resume: false };

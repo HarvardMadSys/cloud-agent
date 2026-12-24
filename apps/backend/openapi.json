@@ -2173,6 +2173,21 @@
             ],
             "title": "Archived At"
           },
+          "awaited": {
+            "anyOf": [
+              {
+                "enum": [
+                  "restore",
+                  "turn"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Awaited"
+          },
           "container_id": {
             "anyOf": [
               {
@@ -2458,6 +2473,11 @@
               }
             ]
           },
+          "restorable": {
+            "default": false,
+            "title": "Restorable",
+            "type": "boolean"
+          },
           "runtime_id": {
             "title": "Runtime Id",
             "type": "string"
@@ -2668,7 +2688,7 @@
       },
       "AdminSandboxDeleteRequest": {
         "additionalProperties": false,
-        "description": "The exact sandbox and activity the administrator reviewed for deletion.\n\n``container_id`` may be ``None`` only for a ``cold`` sandbox.",
+        "description": "The exact sandbox and activity the administrator reviewed for deletion.\n\n``container_id`` is ``None`` for a sandbox that records no container.",
         "properties": {
           "container_id": {
             "anyOf": [

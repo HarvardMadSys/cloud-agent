@@ -14,6 +14,12 @@ DELETION_RETRY_WINDOW_SECONDS = 24 * 60 * 60
 DELETION_RETRY_BASE_SECONDS = 60
 DELETION_RETRY_MAX_SECONDS = 60 * 60
 
+#: How long a sandbox that never recorded a container stays unchanged before the sweep of deleted
+#: chats deletes it.
+NEVER_CREATED_QUIET_SECONDS = 15 * 60
+#: The longest the sweep of deleted chats waits before it asks a host again that refused.
+SWEEP_MAX_WAIT_SECONDS = 24 * 60 * 60
+
 #: Any other class is treated as needing an administrator.
 RETRY_CLASSES = frozenset({"transient", "permanent", "operator_action"})
 

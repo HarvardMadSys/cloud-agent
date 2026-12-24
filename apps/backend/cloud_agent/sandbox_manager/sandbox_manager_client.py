@@ -727,6 +727,17 @@ class SandboxManagerClient:
             "POST", thread_id, "admin-delete/discard", json=payload, timeout=120
         )
 
+    async def discard_absent_sandbox(
+        self, thread_id: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Have the host prove it holds no container of a sandbox and never create one.
+
+        A host too old for this answers 404: it could not refuse a late creation.
+        """
+        return await self._shared_sandbox_request(
+            "POST", thread_id, "admin-delete/discard-absent", json=payload, timeout=120
+        )
+
     async def register_shared_sandbox(self, sandbox: dict[str, Any]) -> dict[str, Any]:
         """Rehydrate durable member aliases after a sandbox manager process restart.
 

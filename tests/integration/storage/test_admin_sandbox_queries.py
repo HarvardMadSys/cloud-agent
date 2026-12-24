@@ -481,6 +481,8 @@ async def test_every_reader_shows_one_group_alike(ledger_db, ledger_store):
         values = sandbox.model_dump()
         # Aged against each read's own clock.
         assert values["resource_usage"].pop("age_seconds") >= 0
+        # Only a sandbox without a container is waited for.
+        assert values.pop("awaited") is None
         return values
 
     expected = shown(detail.sandbox)

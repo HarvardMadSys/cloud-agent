@@ -248,6 +248,9 @@ class SharedSupervisor:
         self.events = events if events is not None else []
         self.threads = {"athr_source", "athr_child"}
 
+    def refuse_deleted(self, deleted) -> None:
+        self.deleted = deleted
+
     def start(self):
         self.started = True
         self.events.append("supervisor.start")

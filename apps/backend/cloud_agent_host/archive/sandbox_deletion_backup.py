@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.archive.deleted_sandboxes import DeletedSandboxes
 from cloud_agent_host.archive.deletion_upload import (
     ARCHIVE_PART_BYTES,
     PartChecksums,
@@ -105,6 +106,8 @@ class SandboxDeletionBackupService:
         self._state_dir = state_dir or Path(
             os.environ.get("AGENT_SANDBOX_ARCHIVE_STATE_DIR") or DEFAULT_ARCHIVE_STATE_DIR
         )
+        self._deleted = DeletedSandboxes(self._state_dir)
+        supervisor.refuse_deleted(self._deleted.refuses)
         self._s3_transport = s3_transport
         # A larger sandbox stays retained instead of getting a partial backup.
         self._max_bytes = MAX_DELETION_ARCHIVE_BYTES
@@ -731,6 +734,33 @@ class SandboxDeletionBackupService:
                 )
             self._append(directory / "discarded.json", discarded)
             return self._discard_receipt(identity)
+
+    def discard_absent(
+        self, request_id: str, *, thread_id: str, sandbox_id: str, generation: int
+    ) -> dict[str, Any]:
+        """Prove that this host holds no container of a sandbox, and refuse to create one later.
+
+        For the deletion of a sandbox that never recorded a container. Nothing is removed: if there
+        is one after all, or it is being created, this refuses and it stays. Asking again is safe.
+
+        Only this records the sandbox as deleted. :meth:`discard` also removes what a moved sandbox
+        left behind, and that one may come back.
+        """
+
+        def forget(container_name: str) -> None:
+            self._deleted.add(sandbox_id, generation)
+            forget_deleted_container_uploads(container_name)
+
+        if not self._supervisor.admin_deletion_target_absent(
+            thread_id, sandbox_id=sandbox_id, container_id=None, on_absent=forget
+        ):
+            raise SessionLeaseLost("the host holds a container of this sandbox")
+        return {
+            "request_id": request_id,
+            "sandbox_id": sandbox_id,
+            "generation": generation,
+            "absent": True,
+        }
 
     def _discard_receipt(self, identity: ArchiveIdentity) -> dict[str, Any]:
         uploads = list(self._uploads(self._directory(identity)))

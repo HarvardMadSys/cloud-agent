@@ -156,7 +156,7 @@ CLAIM_DUE_DELETION_SQL = f"""
                            OR deletion_retry_started_at > clock_timestamp()
                                - make_interval(secs => $4))
                       AND generation = deletion_generation
-                      AND container_id = deletion_container_id
+                      AND container_id IS NOT DISTINCT FROM deletion_container_id
                       AND last_activity_at = deletion_last_activity_at
                       AND (deletion_retry_at IS NULL OR deletion_retry_at <= NOW())
                       AND (deletion_claim_expires_at IS NULL OR deletion_claim_expires_at <= clock_timestamp())

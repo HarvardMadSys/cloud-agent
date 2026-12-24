@@ -990,6 +990,27 @@ msgid ""
 msgstr "前两种目录都移除后，重试释放。"
 
 #: ../developer/upgrade-notes.md:473
+msgid "Sandboxes without a container can be deleted"
+msgstr "没有容器的沙箱可以删除"
+
+#: ../developer/upgrade-notes.md:473
+msgid ""
+"**Delete without archive** now also deletes a sandbox whose container was"
+" never created or never restored ([deleting a "
+"sandbox](operations.md#deleting-a-sandbox)). Its host has to run this "
+"release: an older one answers 404, the request fails, and nothing is "
+"deleted. Update the hosts soon after the control plane, then request the "
+"deletion again. For the sandboxes of deleted chats, the control plane "
+"asks again by itself, later each time, up to a day. Let these deletions "
+"finish before you go back to an earlier control plane, which leaves them "
+"pending."
+msgstr ""
+"**Delete without archive** 现在也能删除容器从未创建或从未恢复的沙箱（[删除沙箱](opera"
+"tions.md#deleting-a-sandbox)）。它的主机必须运行本版本：较旧的主机会返回 404，请求失败，"
+"不会删除任何内容。请在更新控制平面后尽快更新主机，然后重新请求删除。对于已删除对话的沙箱，控制平面会自动再次请求，间隔逐"
+"次加长，最长一天。退回较早的控制平面之前，请等这些删除完成，否则它们会一直处于待处理状态。"
+
+#: ../developer/upgrade-notes.md:473
 msgid "Requests that span the upgrade"
 msgstr "跨越升级的请求"
 

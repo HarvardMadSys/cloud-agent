@@ -115,6 +115,11 @@ class AdminSandbox(BaseModel):
     memory_limit: str
     cpu_limit: str
     disk_limit_mib: int = Field(0, ge=0, le=MAX_SANDBOX_DISK_MIB, strict=True)
+    #: Whether a recorded checkpoint can still restore its chats.
+    restorable: bool = False
+    #: What a chat still waits for from a sandbox without a container, which keeps it from being
+    #: deleted: another try to restore it, or a queued message.
+    awaited: Literal["restore", "turn"] | None = None
     member_count: int = Field(ge=0)
     active_attempt_count: int = Field(ge=0)
     resident_slot_capacity: int = Field(8, ge=1)
@@ -246,7 +251,7 @@ class AdminSandboxStopRequest(BaseModel):
 class AdminSandboxDeleteRequest(BaseModel):
     """The exact sandbox and activity the administrator reviewed for deletion.
 
-    ``container_id`` may be ``None`` only for a ``cold`` sandbox.
+    ``container_id`` is ``None`` for a sandbox that records no container.
     """
 
     model_config = ConfigDict(extra="forbid")
