@@ -726,6 +726,18 @@ credentials and `AGENT_GITHUB_APP_INSTALL_URL` are configured, the composer stil
 requires a connection before any repository can be chosen; until then a task
 runs in a [temporary workspace](#temporary-workspaces).
 
+**Renamed or moved repositories.** A chat keeps the `owner/name` it started
+with. When GitHub redirects that name, the check follows the one redirect, on the
+configured API only, and asks the same two questions of the repository behind it:
+whether one of the user's installations covers it, and whether the user can push
+to it. If both hold, the chat's files, changes and terminals stay open, and a new
+message is refused with the repository's present name, to start a new chat with.
+An active goal pauses with the same reason. A positive answer is kept for as long
+as a permission answer, and dropped with it.
+Nothing else follows the redirect: the allowlist, the installation tokens and the
+GitHub relay all go by name. A repository created later under the old name is
+checked for itself.
+
 **Disconnecting.** **Disconnect GitHub** under Integrations deletes the account,
 token and grants and asks GitHub to withdraw the authorization. Uninstalling the
 App revokes the platform's installation access.
@@ -1758,7 +1770,29 @@ refuses:
   repository's owner, are accepted;
 - an API path with an empty or a dot segment, also when whitespace or a `;`
   parameter sits beside it, or with a backslash, and anything but git's smart
-  HTTP protocol at the repository's Git address.
+  HTTP protocol at the repository's Git address, apart from the Git LFS requests
+  below.
+
+**Git LFS.** `git lfs pull` works in the conversation's repository: the relay
+sends the download request, and the list of locks that `git lfs` reads before a
+push, with the owner's token. GitHub's answer to a download holds an address for
+each object, signed for an hour, and the sandbox reads the object there directly.
+The relay writes that answer out again from the fields it knows. An answer that
+names a header to send could hold a credential, so it is withheld (`502`, logged
+as `agent_github_relay_lfs_answer_withheld`), and so is one with an address on
+`github.com` or `api.github.com`, which would need a credential. A download is asked for by the
+object's hash, and counts toward the repository owner's Git LFS bandwidth. Git LFS
+of another repository works where GitHub needs no credential for it. A `401` on
+any Git LFS request reaches the sandbox as a `403`, because `git lfs` repeats a
+request that got a `401` without end. So does GitHub's redirect of a repository
+that was renamed or moved, with the advice to start a new chat.
+
+**Git LFS uploads are refused**, because the answer to one can hold a credential
+for GitHub. A push from a chat fails when its commits add a file to Git LFS or
+change one. It also fails when they restore an earlier version of one, or when
+the clone has no remote branches to compare with, although GitHub has the
+objects: `git lfs` asks to upload them all the same. Taking and breaking locks is
+refused too.
 
 Reviewing a pull request is on the allowlist, approving and dismissing reviews
 included. Accepted: an agent can therefore approve, or dismiss a review of, any

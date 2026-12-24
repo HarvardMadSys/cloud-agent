@@ -101,7 +101,11 @@ beforeEach(() => {
       actions: [],
     },
   });
-  vi.mocked(listRepoBranches).mockResolvedValue({ default: 'dev', branches: ['dev'] });
+  vi.mocked(listRepoBranches).mockResolvedValue({
+    default: 'dev',
+    branches: ['dev'],
+    truncated: false,
+  });
   vi.mocked(getAgentConfig).mockResolvedValue(
     agentConfig({
       repos: ['owner/repository'],

@@ -23,9 +23,10 @@ if TYPE_CHECKING:
 
 #: Recorded when the provider refuses the saved credential itself (``credential_invalid``); a new
 #: credential, a passing check or an answered read clears it. Until then nothing is acquired,
-#: renewed or replaced with it, and its resources are read only every ``REJECTED_RECHECK_SECONDS``.
+#: renewed or replaced with it, and its resources are read only as often as ``rejected_recheck_seconds`` says.
 CONNECTION_REJECTED = "rejected"
-REJECTED_RECHECK_SECONDS = 3600
+_REJECTED_RECHECK_SECONDS = 3600
+_REJECTED_RECHECK_LEAST_SECONDS = 300
 CREDENTIAL_REJECTED_REASON = {
     "code": "credential_rejected",
     "message": (
@@ -178,6 +179,21 @@ def rotation_switching(result: dict[str, Any]) -> bool:
     From then on only its worker can bring the Host back, so the move cannot be cancelled.
     """
     return any(result.get(key) for key in ("source_stopping", "source_stopped", "rebound"))
+
+
+def rejected_recheck_seconds(lease_end: datetime | None, now: datetime) -> int:
+    """How often a server is read whose account the provider refuses: hourly, sooner near its end.
+
+    At most half the time left, so that a refusal that has passed is noticed while the lease can
+    still be renewed. It is halved in steps, because each value has a request of its own.
+    """
+    seconds = _REJECTED_RECHECK_SECONDS
+    if lease_end is None or lease_end <= now:
+        return seconds
+    longest = max(_REJECTED_RECHECK_LEAST_SECONDS, (lease_end - now).total_seconds() / 2)
+    while seconds > longest:
+        seconds = max(seconds // 2, _REJECTED_RECHECK_LEAST_SECONDS)
+    return seconds
 
 
 def rotation_stuck(move: Mapping[str, Any]) -> bool:

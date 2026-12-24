@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from tests.unit.test_compute_reconcile import NOW, REF, TARGET, harness, observed
 
-from cloud_agent.application import compute_reconcile
+from cloud_agent.application import compute_extension
 from cloud_agent.domain.compute import public_operation
 from cloud_agent.ports.external.compute_provider import (
     ProviderError,
@@ -269,7 +269,7 @@ async def test_a_sent_extension_is_settled_although_the_node_list_is_incomplete(
     if granted:
         h.provider.inspect.return_value = unlisted.model_copy(update={"expires_at": TARGET})
     else:
-        monkeypatch.setattr(compute_reconcile, "_now", lambda: NOW + timedelta(minutes=11))
+        monkeypatch.setattr(compute_extension, "_now", lambda: NOW + timedelta(minutes=11))
     await h.reconciler.execute(h.operation)
 
     assert (h.operation["state"], h.operation["step"]) == (

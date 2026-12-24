@@ -27,6 +27,7 @@ from cloud_agent.settings import integer_setting
 from cloud_agent.source_control.entitlement import (
     RepoAccessUnavailable,
     RepoNotAllowed,
+    RepoRenamed,
     require_entitled_repo,
 )
 from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable
@@ -368,7 +369,11 @@ async def _check_access(
         return GoalAction(
             kind="pause",
             reason="access_denied",
-            message="this conversation no longer has access to its repository",
+            message=(
+                str(exc)
+                if isinstance(exc, RepoRenamed)
+                else "this conversation no longer has access to its repository"
+            ),
         )
     return None
 

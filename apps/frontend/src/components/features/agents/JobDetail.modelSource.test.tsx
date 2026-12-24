@@ -172,6 +172,9 @@ describe('a conversation on a model the deployment provides', () => {
           models: ['shared', 'house-fast'],
           model_runtimes: { shared: ['codex'], 'house-fast': ['codex'] },
           model_efforts: undeclaredEfforts({ shared: ['codex'], 'house-fast': ['codex'] }),
+          model_prices: {},
+          model_context_lengths: {},
+          model_notes: {},
         },
       ],
     });

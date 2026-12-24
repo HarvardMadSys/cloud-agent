@@ -941,12 +941,12 @@ log has the type of an internal error under `compute_operation_failed`.
 | Result | Recovery |
 | --- | --- |
 | CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the **CloudLab API URL** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries after 30 seconds, then waits twice as long after each further failure, up to 10 minutes; **Check** on the account (`POST /admin/agent/compute-connections/{connection_id}/validate`) checks at once. |
-| CloudLab rejected the API token | CloudLab answers `401` for a revoked token and for one whose CloudLab user was removed or deactivated; the second says that CloudLab no longer has the token's user, although the token has not expired. The operation is `blocked` and the account is marked `rejected`, which renaming it does not clear. Until the account works again it is refused for new and imported servers, its servers say so, their renewals and node replacements wait, and they are read only hourly. A refusal that has passed is cleared by a read that CloudLab answers or, for an account without servers, by pressing **Check**. Otherwise, sign in to CloudLab as an active user, create a Portal API token, and save it with **Edit account** under the server's **Accounts & SSH keys**, which checks its servers again; then press **Check**. |
+| CloudLab rejected the API token | CloudLab answers `401` for a revoked token and for one whose CloudLab user was removed or deactivated; the second says that CloudLab no longer has the token's user, although the token has not expired. The operation is `blocked` and the account is marked `rejected`, which renaming it does not clear. Until the account works again it is refused for new and imported servers, its servers say so, their renewals and node replacements wait, and they are read only hourly, near the end of their lease after at most half the time left, but no more often than every 5 minutes. A refusal that has passed is cleared by a read that CloudLab answers or, for an account without servers, by pressing **Check**. Otherwise, sign in to CloudLab as an active user, create a Portal API token, and save it with **Edit account** under the server's **Accounts & SSH keys**, which checks its servers again; then press **Check**. |
 | SSH key or identity refused | Fix the machine or key, update the connection and retry the same operation. Host-key checks stay on. |
 | Cloud create unanswered, no UUID saved | On CloudLab the operation waits (`create_unconfirmed`) and reads the project's experiments. The one with the server's name, profile and SSH key, created after the server was added, is adopted. If none has appeared 15 minutes after the create was sent, it is sent again under the same name, which CloudLab refuses while an experiment holds it, so a late create can never make a second one. Two such experiments, one that appears only after the create was sent again (its node holds an older registration token), a missing create sent within an hour of a node type being skipped (its name carries the type, so one sent again could carry another), or a create under an experiment name set in the server's configuration (only a name made from the server's ID proves ownership) stop the operation as `unknown`; other providers stop as `unknown` at once. For an `unknown` one, find the experiment in the account and project and resolve it explicitly. If the portal has none, **Nothing was created** cancels the operation for good, and the server can be removed once a queued `discard` has freed what the acquisition had set aside, normally within seconds. That is your statement, not checked with the provider, so check the portal first. It is refused once anything names an experiment: a registered node, a saved UUID, node or Host, or a provider diagnostic. Autoscaled acquisitions cancel on their own. |
 | UUID saved, later observation failed | Repair access and resume. Releasing the server deletes that experiment by its UUID. |
 | Installation or readiness failed | Check the deployment checks, fix the prerequisites or profile and retry; the resource is not destroyed. |
-| Extension pending or unknown | Check the real expiry. Retries keep the fixed target; a shorter extension is not success, and the provider may refuse or limit it. An expiry unchanged ten minutes after the request blocks as `extension_unconfirmed`, so other operations and a replacement can proceed; retry sends the same target. |
+| Extension pending or unknown | Check the real expiry. Retries keep the fixed target; a shorter extension is not success, and the provider may refuse or limit it. An expiry unchanged ten minutes after the request blocks as `extension_unconfirmed`, so other operations and a replacement can proceed; retry sends the same target. With less than twenty minutes left, a request whose answer was lost is sent again with the same target after half the time left, once a read shows the expiry unchanged. |
 | Retained state remains | Keep the resource available or manage its chat lifecycle; stopped containers and archived chats count. |
 | Release committed, response unknown | Keep admission closed and confirm the exact resource ID; cancellation cannot undo a release. |
 
@@ -967,18 +967,25 @@ transaction enforces the last known lease cutoff even if the resource worker
 stops.
 
 An automatic renewal that the provider refuses or does not confirm ends as
-`blocked`. The control plane asks again after 5 minutes, then waits twice as long
-after each further refusal, up to an hour but never more than half the time left,
-until the lease is extended or ends. The last request goes out within 5 minutes of
-the end. A provider that is busy or gives no usable answer does not end the
-renewal: it stays open and is tried again at least every 10 minutes.
-`compute_operation_failing` is sent once for each lease end, at the first refusal
-or after 15 minutes without an answer; a restart of the control plane may repeat
-it. Each new request reads the lease first and asks for the current policy's
-horizon from the time it is made. It asks for nothing when the lease already ends
-later, when renewal was turned off meanwhile, or when the policy now allows less.
-Nothing is asked for a server whose release is committed, nor while the provider
-refuses the account's credential.
+`blocked`. The control plane asks again after 5 minutes, then waits twice as
+long after each further refusal, up to an hour but never more than half the time
+left, until the lease is extended or ends. The last request goes out within 5
+minutes of the end. A provider that is busy or gives no usable answer does not
+end the renewal: it stays open and is tried again at least every 10 minutes, and
+near the end after at most half the time left. `compute_operation_failing` is
+sent for each lease end at the first refusal, or after 15 minutes without an
+answer, or half the time the lease had left if that is shorter. It is sent once
+more when a renewal in trouble is still not granted 30 minutes before the end,
+or when half the renewal window is left if that is shorter, also while the
+provider refuses the account's credential. That alert names the cause, and when
+the server and everything that is only on it will be gone unless the lease is
+extended first. Trouble that begins that late sends only this one. A restart of
+the control plane may repeat either. Each new request reads the lease first and
+asks for the current policy's horizon from the time it is made. It asks for
+nothing when the lease already ends later, when renewal was turned off
+meanwhile, or when the policy now allows less. Nothing is asked for a server
+whose release is committed, nor while the provider refuses the account's
+credential.
 
 | Action | Effect |
 | --- | --- |
