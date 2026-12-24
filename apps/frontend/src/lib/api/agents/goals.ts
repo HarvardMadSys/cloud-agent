@@ -1,6 +1,6 @@
 import type { ApiSchemas } from '../generated';
-import type { Sent } from '../sent';
 import { jsonRequest, requestJson, requestOk } from '../request';
+import type { Sent } from '../sent';
 
 /** `max_rounds` is the owner's own bound; null when they stated none. */
 export type GoalApi = Sent<ApiSchemas['GoalView']>;

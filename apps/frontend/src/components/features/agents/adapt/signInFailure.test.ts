@@ -33,8 +33,8 @@ describe('a turn that failed for want of a sign-in', () => {
       {
         ...JOB,
         attachments: [
-          { path: 'data.csv', size_bytes: 12 },
-          { path: 'notes/plan.md', size_bytes: 40 },
+          { id: 1, path: 'data.csv', size_bytes: 12, content_type: 'text/csv' },
+          { id: 2, path: 'notes/plan.md', size_bytes: 40, content_type: 'text/markdown' },
         ],
       },
       {},

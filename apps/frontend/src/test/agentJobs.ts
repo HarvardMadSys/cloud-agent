@@ -19,9 +19,9 @@ export function threadFields(
   return { thread_id: threadId, title: 'Conversation', repo: null };
 }
 
-// Most turn rows the tests build start here. Typed against the published schema as well, a field
-// the API stops sending, or a required one it adds, fails the type check here.
-const running: AgentJobApi & ApiSchemas['AgentJobResponse'] = {
+// Most turn rows the tests build start here. Typed against the published schema, a field the API
+// stops sending, or a required one it adds, fails the type check here.
+const running = {
   id: 'ajob_1',
   thread_id: 'athr_1',
   parent_job_id: null,
@@ -31,7 +31,7 @@ const running: AgentJobApi & ApiSchemas['AgentJobResponse'] = {
   model: 'glm-5.1',
   base_sha: 'abcdef1234567890',
   output_branch: 'agent/athr_1',
-  state: 'running',
+  state: 'running' as const,
   conversation_state: 'running',
   cancel_requested: false,
   current_attempt_id: 1,
@@ -43,9 +43,9 @@ const running: AgentJobApi & ApiSchemas['AgentJobResponse'] = {
   turn_no: 1,
   revision: 1,
   thread_revision: 1,
-};
+} satisfies ApiSchemas['AgentJobResponse'];
 
-export const RUNNING_JOB: AgentJobApi = running;
+export const RUNNING_JOB = jobRow(running);
 
 /** An attempt as a turn row lists it, with nothing known about its context or timing. */
 export function attemptSummary(

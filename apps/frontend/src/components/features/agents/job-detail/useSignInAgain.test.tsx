@@ -158,7 +158,11 @@ describe('the sign-in a turn that failed for want of it offers', () => {
   });
 
   it('asks for a message with files to be sent again with them', () => {
-    const { result } = render(failedTurn({ attachments: [{ path: 'data.csv', size_bytes: 12 }] }));
+    const { result } = render(
+      failedTurn({
+        attachments: [{ id: 1, path: 'data.csv', size_bytes: 12, content_type: 'text/csv' }],
+      }),
+    );
     expect(result.current.outcome?.resend).toBe('files');
     act(() => result.current.outcome?.onSignIn());
     act(() => result.current.signedIn());
