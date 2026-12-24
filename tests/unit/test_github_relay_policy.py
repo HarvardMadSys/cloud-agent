@@ -671,6 +671,15 @@ def test_a_git_lfs_answer_that_could_hold_a_credential_is_withheld(answer):
 
 
 @pytest.mark.parametrize(
+    "host", ["github.com", "GitHub.com", "github.com:443", "github.com.", "api.github.com"]
+)
+def test_a_git_lfs_address_at_the_relay_s_own_hosts_is_withheld(host):
+    """``git lfs`` asked the relay for one as nobody, and repeated the 401 without end."""
+    with pytest.raises(AnswerWithheld, match="needs a credential"):
+        _relayed(_lfs_answer(href=f"https://{host}/owner/repo/object"))
+
+
+@pytest.mark.parametrize(
     "answer",
     [
         _lfs_answer(expires_in="soon"),

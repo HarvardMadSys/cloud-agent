@@ -712,6 +712,7 @@ async def test_git_lfs_never_gets_a_401_for_a_credential_it_sent(address, status
     assert response.status_code == answered
     if status == 401:
         assert "reconnect GitHub" in response.json()["message"]
+        assert "renamed" in response.json()["message"]
     assert limits.in_flight == 0
 
 
@@ -733,12 +734,28 @@ async def test_a_git_lfs_answer_of_any_success_is_written_out_again(status):
     assert "x-note" not in response.headers
 
 
-async def test_a_redirect_of_a_git_lfs_request_holds_no_objects():
-    """``git lfs`` reads the body of any answer below 400."""
-    github = _GitHub(307, _lfs_objects(), {"location": "https://github.com/a/b.git/info/lfs"})
-    response = await _lfs(github, {"operation": "download", "objects": []})
-    assert (response.status_code, response.content) == (307, b"")
-    assert response.headers["location"] == "https://github.com/a/b.git/info/lfs"
+@pytest.mark.parametrize("rest", ["objects/batch", "locks/verify"])
+@pytest.mark.parametrize("status", [301, 307, 308])
+async def test_git_lfs_is_told_that_its_repository_was_renamed(rest, status):
+    """It followed the redirect to a name the session has no credential for."""
+    location = f"https://github.com/owner/new.git/info/lfs/{rest}"
+    github, limits = _GitHub(status, _lfs_objects(), {"location": location}), RelayLimits()
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        f"https://github.com/owner/repo.git/info/lfs/{rest}",
+        auth=_basic(_placeholder()),
+        json={"operation": "download", "objects": []},
+        limits=limits,
+    )
+    assert response.status_code == 403
+    assert "location" not in response.headers
+    assert set(response.json()) == {"message"}
+    assert "'owner/repo' was renamed or moved" in response.json()["message"]
+    assert "Start a new chat" in response.json()["message"]
+    assert len(github.requests) == 1
+    assert limits.in_flight == 0
 
 
 async def test_a_git_lfs_answer_without_end_is_not_held(monkeypatch):

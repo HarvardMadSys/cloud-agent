@@ -1733,11 +1733,13 @@ push, with the owner's token. GitHub's answer to a download holds an address for
 each object, signed for an hour, and the sandbox reads the object there directly.
 The relay writes that answer out again from the fields it knows. An answer that
 names a header to send could hold a credential, so it is withheld (`502`, logged
-as `agent_github_relay_lfs_answer_withheld`). A download is asked for by the
+as `agent_github_relay_lfs_answer_withheld`), and so is one with an address on
+`github.com` or `api.github.com`, which would need a credential. A download is asked for by the
 object's hash, and counts toward the repository owner's Git LFS bandwidth. Git LFS
 of another repository works where GitHub needs no credential for it. A `401` on
 any Git LFS request reaches the sandbox as a `403`, because `git lfs` repeats a
-request that got a `401` without end.
+request that got a `401` without end. So does GitHub's redirect of a repository
+that was renamed or moved, with the advice to start a new chat.
 
 **Git LFS uploads are refused**, because the answer to one can hold a credential
 for GitHub. A push from a chat fails when its commits add a file to Git LFS or

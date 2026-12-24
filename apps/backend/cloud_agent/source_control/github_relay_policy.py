@@ -465,6 +465,10 @@ def check_lfs_request(document: object) -> None:
 _LFS_UNREADABLE = (
     "GitHub's answer about these Git LFS objects is unreadable, so it is not passed on"
 )
+_LFS_AT_GITHUB = (
+    "GitHub's answer about these Git LFS objects names an address that needs a credential this "
+    "session does not have, so it is not passed on. The files stay pointers in this session."
+)
 _LFS_HOLDS_MORE = (
     "GitHub's answer about these Git LFS objects holds more than their signed addresses, and "
     "could hold a credential, so it is not passed on. The files stay pointers in this session."
@@ -517,6 +521,10 @@ def _lfs_object(entry: dict[str, Any]) -> dict[str, Any]:
         address = urlsplit(step["href"])
         if address.scheme != "https" or "@" in address.netloc:
             raise AnswerWithheld(_LFS_HOLDS_MORE)
+        # Such an address comes back to the relay, which sends it as nobody. ``git lfs`` repeats
+        # the 401 it then gets without end.
+        if (address.hostname or "").rstrip(".") in RELAY_HOSTS:
+            raise AnswerWithheld(_LFS_AT_GITHUB)
         written["actions"] = {
             "download": _fields(step, href=str, expires_at=str, expires_in=int),
         }

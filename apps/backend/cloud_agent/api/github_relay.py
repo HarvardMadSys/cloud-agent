@@ -246,6 +246,20 @@ def _refused(host: str, decision: Decision) -> Response:
     return _refusal(host, 403, decision.reason)
 
 
+async def _lfs_moved(response: Response, repo: str) -> Response:
+    """GitHub's redirect of the conversation's repository, as a 403 that says what it means.
+
+    ``git lfs`` would follow it to the new name, where the session has no credential.
+    """
+    if isinstance(response, RelayedAnswer):
+        await response.close()
+    return _lfs_refusal(
+        403,
+        f"{repo!r} was renamed or moved on GitHub, and this session has access under the old name "
+        "only. Start a new chat with the repository's present name.",
+    )
+
+
 async def _lfs_without_401(response: Response) -> Response:
     """The 401 that a credential met, as a 403.
 
@@ -254,7 +268,8 @@ async def _lfs_without_401(response: Response) -> Response:
     said = (
         "GitHub asks for a credential it accepts for this Git LFS request. A session has one only "
         "for its own repository, at the address that ends in .git/info/lfs. If this is that "
-        f"address, the chat's owner must reconnect GitHub in {application_name()}."
+        f"address, the chat's owner must reconnect GitHub in {application_name()}. If the "
+        "repository was renamed or moved, start a new chat with its present name."
     )
     if isinstance(response, RelayedAnswer):
         await response.close()
@@ -745,6 +760,8 @@ async def _forward_as_owner(
         if isinstance(response, RelayedAnswer):
             await response.close()
         raise
+    if decision.lfs and 300 <= response.status_code < 400:
+        return await _lfs_moved(response, str(caller["repo"]))
     if decision.records_pull_request and response.status_code == 201:
         created = _created_pull_request(caller, response)
         if created is not None:
