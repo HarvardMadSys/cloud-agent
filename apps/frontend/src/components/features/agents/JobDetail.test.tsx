@@ -78,6 +78,7 @@ import { listSkills } from '@/lib/api/skills';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
 import { stubMedia } from '@/lib/mediaTestSupport';
+import { skillSummary } from '@/test/skills';
 
 /** Keeps Standard, which draws each step of a finished run; Compact folds them. */
 const READER = 'reader';
@@ -823,17 +824,13 @@ describe('JobDetail', () => {
   it('keeps the draft and its controls through a failed PR watch and a successful retry', async () => {
     const prUrl = 'https://github.com/owner/repository/pull/7';
     vi.mocked(listSkills).mockResolvedValue([
-      {
+      skillSummary({
         id: 7,
         name: 'Review',
         description: 'Review changes',
         revision: 2,
-        source: 'created',
-        source_url: null,
-        source_revision: null,
         default_enabled: true,
-        created_at: '',
-      },
+      }),
     ]);
     vi.mocked(uploadAttachment).mockResolvedValue({
       id: 42,

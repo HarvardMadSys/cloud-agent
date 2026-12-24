@@ -49,6 +49,7 @@ from cloud_agent_host.runtimes.claude.background import (
     json_object,
     require_readable,
 )
+from cloud_agent_host.runtimes.claude.usage import SessionUsage
 from cloud_agent_host.runtimes.unreadable import OPTIONAL_TEXT, unreadable, unreadable_text
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
@@ -242,6 +243,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             only_reports=lambda: _only_reports(record),
             runtime=self._runtime.name,
         )
+        event = self._session.usage.count(record, event)
         if record is not None:
             if record.get("type") == "system" and record.get("subtype") == "api_retry":
                 self._saw_api_retry = True
@@ -679,6 +681,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         self._live_turn: ClaudeCodeLiveTurn | None = None
         # Claude's background tasks across turns.
         self._claude_tasks = SessionTasks()
+        self.usage = SessionUsage(resumed=resume_session_id is not None)
         # Reads stdout between turns, while a command left in the background can end.
         self._idle_reader: threading.Thread | None = None
         self._idle_over = threading.Event()
@@ -914,6 +917,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             raise DriverError("the next turn requires a native session restart")
         self.ensure_started(model=turn_input.model, reasoning_effort=turn_input.reasoning_effort)
         assert self._process is not None
+        self.usage.start_turn()
         turn = ClaudeCodeLiveTurn(self, self._process, prompt=turn_input.prompt)
         try:
             self._write_line(

@@ -1,38 +1,14 @@
+import type { ApiSchemas } from './generated';
 import { jsonRequest, requestJson, requestOk } from './request';
 
-export interface SelectedSkillApi {
-  id: number;
-  name: string;
-  description: string;
-  revision: number;
-}
+export type SelectedSkillApi = ApiSchemas['SelectedSkill'];
 
-export interface SkillSummaryApi extends SelectedSkillApi {
-  content_revision?: number;
-  instruction_bytes?: number;
-  source: 'created' | 'uploaded' | 'github';
-  source_url: string | null;
-  source_revision: string | null;
-  default_enabled: boolean;
-  created_at: string;
-}
+/** Every field is sent, defaults included. */
+export type SkillSummaryApi = Required<ApiSchemas['SkillSummary']>;
 
-export interface SkillApi extends SkillSummaryApi {
-  instructions: string;
-}
+export type SkillApi = Required<ApiSchemas['SkillView']>;
 
-interface SkillContent {
-  name: string;
-  description: string;
-  instructions: string;
-}
-
-export interface SkillImportPreviewApi extends SkillContent {
-  source: 'uploaded' | 'github';
-  source_url: string | null;
-  source_revision: string | null;
-  content_digest: string | null;
-}
+export type SkillImportPreviewApi = ApiSchemas['SkillImportPreview'];
 
 const PATH = '/v1/agent/skills';
 
@@ -44,16 +20,11 @@ export function getSkill(id: number): Promise<SkillApi> {
   return requestJson(`${PATH}/${id}`);
 }
 
-export function createSkill(
-  body: SkillContent & { source?: 'created' | 'uploaded'; default_enabled: boolean },
-): Promise<SkillApi> {
+export function createSkill(body: ApiSchemas['CreateSkill']): Promise<SkillApi> {
   return requestJson(PATH, jsonRequest('POST', body));
 }
 
-export function updateSkill(
-  id: number,
-  body: Partial<SkillContent> & { revision: number; default_enabled?: boolean },
-): Promise<SkillApi> {
+export function updateSkill(id: number, body: ApiSchemas['UpdateSkill']): Promise<SkillApi> {
   return requestJson(`${PATH}/${id}`, jsonRequest('PATCH', body));
 }
 
@@ -67,11 +38,6 @@ export function previewSkillImport(
   return requestJson(`${PATH}/import/preview`, jsonRequest('POST', body));
 }
 
-export function importGitHubSkill(body: {
-  url: string;
-  content_digest: string;
-  name: string;
-  default_enabled: boolean;
-}): Promise<SkillApi> {
+export function importGitHubSkill(body: ApiSchemas['ImportGitHubSkill']): Promise<SkillApi> {
   return requestJson(`${PATH}/import`, jsonRequest('POST', body));
 }

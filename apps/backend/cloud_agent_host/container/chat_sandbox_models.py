@@ -89,6 +89,10 @@ CHAT_WORKDIR = "/workspace"
 CHAT_UPLOADS_DIR = "/uploads"
 CHAT_STATE_DIR = "/agent-state"
 CLAUDE_SHARED_PROJECTS_DIR = f"{CHAT_STATE_DIR}/claude/projects"
+#: The notes Claude Code keeps on the workspace. It names a project's directory after its
+#: path, with ``-`` for every character that is not an ASCII letter or digit, and every
+#: member's ``projects`` links to the group's shared root.
+CLAUDE_MEMORY_DIR = f"{CLAUDE_SHARED_PROJECTS_DIR}/{CHAT_WORKDIR.replace('/', '-')}/memory"
 
 
 def _member_state_dir(slot_id: int, thread_id: str, collection: str) -> str:

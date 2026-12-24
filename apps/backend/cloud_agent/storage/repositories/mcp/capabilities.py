@@ -102,9 +102,12 @@ class CapabilitiesMixin(McpRepositoryBase, McpConnectionRepository):
         return int(revision)
 
     @override
-    async def list_mcp_bindings(self, *, thread_id: str) -> list[dict[str, Any]]:
+    async def list_mcp_bindings(
+        self, *, thread_id: str, add_defaults: bool = True
+    ) -> list[dict[str, Any]]:
         async with self._pool.acquire() as conn, conn.transaction():
-            await ensure_mcp_bindings(conn, thread_id=thread_id)
+            if add_defaults:
+                await ensure_mcp_bindings(conn, thread_id=thread_id)
             rows = await conn.fetch(
                 """
                 SELECT b.thread_id, b.connection_id, b.alias, b.enabled, b.selection_pending,
