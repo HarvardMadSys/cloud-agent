@@ -24,7 +24,7 @@ export const sidebarEn = {
   'sidebar.allProjects': 'All projects',
   'sidebar.currentProject': 'Current project',
   'sidebar.includeArchived': 'Include archived',
-  'sidebar.noMatches': 'No matching tasks. Try another title or repository.',
+  'sidebar.noMatches': 'No matching tasks.',
   'sidebar.loadMore': 'Show more',
   'sidebar.retry': 'Retry',
   'sidebar.projectsFailed': 'Could not load projects.',

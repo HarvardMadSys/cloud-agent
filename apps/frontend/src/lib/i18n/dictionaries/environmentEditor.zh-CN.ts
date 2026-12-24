@@ -1,11 +1,10 @@
 import type { environmentEditorEn } from './environmentEditor';
 
 export const environmentEditorZhCN: Record<keyof typeof environmentEditorEn, string> = {
-  'environment.empty': '还没有环境。为仓库新建一个，新任务就会自动安装依赖、启动服务。',
+  'environment.empty': '还没有环境。新建一个，为仓库的新任务自动安装依赖。',
   'environment.everyProject': '所有项目',
   'environment.globalVariables': '个人全局变量',
-  'environment.globalScope': '在你所有的项目里可用，包括空白项目',
-  'environment.globalDescription': '在你所有的项目里可用，包括空白项目；环境里的同名变量优先。',
+  'environment.globalDescription': '空白项目也会使用。环境里的同名变量优先。',
   'environment.currentVersion': '当前',
   'environment.edit': '编辑',
   'environment.manageItem': '「{name}」的更多操作',
@@ -14,17 +13,16 @@ export const environmentEditorZhCN: Record<keyof typeof environmentEditorEn, str
   'environment.ownerSelf': '仅自己',
   'environment.ownerTeam': '团队「{team}」',
   'environment.copyTo': '复制到',
-  'environment.teamReadOnly':
-    '由团队「{team}」共享。只有团队 Owner 和管理员可以修改；你可以使用、测试它，或复制一份自己的。',
-  'environment.teamShared': '与「{team}」的所有成员共享。修改会用于成员之后新建的任务。',
-  'environment.teamNew': '「{team}」的所有成员都能在任务中选择它；只有 Owner 和管理员可以修改。',
+  'environment.teamReadOnly': '只有团队「{team}」的 Owner 和管理员可以修改。你可以复制一份自己的。',
+  'environment.teamShared': '修改会用于「{team}」所有成员之后新建的任务。',
+  'environment.teamNew': '「{team}」的所有成员都能使用它，只有 Owner 和管理员可以修改。',
   'environment.teamSecrets':
-    '「{team}」的所有成员都能在自己的任务中使用这个环境的 Secret，任务里的 Agent 和命令能读取它们的值。',
+    '「{team}」的所有成员都能使用这些 Secret，他们任务里的 agent 能读取它们的值。',
   'environment.teamGlobals':
-    '每位成员的个人全局变量只在任务运行时生效，安装阶段不使用；同名时以这个环境的值为准。',
+    '每位成员的个人全局变量只在任务运行时生效，安装阶段不使用。同名时以这个环境的值为准。',
   'environment.copy': '复制',
   'environment.copyName': '{name} 副本',
-  'environment.copySecrets': '副本包含脚本、快捷操作和 Secret，作为独立的环境保存。',
+  'environment.copySecrets': '副本包含 Secret。',
   'environment.makeDefault': '设为默认',
   'environment.remove': '删除',
   'environment.removeConfirm': '删除「{name}」？已经在使用它的任务不受影响。',
@@ -50,7 +48,7 @@ export const environmentEditorZhCN: Record<keyof typeof environmentEditorEn, str
   'environment.discardConfirm': '放弃未保存的修改？',
   'environment.keepEditing': '继续编辑',
   'environment.discard': '放弃修改',
-  'environment.variablesHint': '变量对项目代码和 agent 可见。Secret 保存后不会再显示。',
+  'environment.variablesHint': '代码和 agent 可以读取所有变量。Secret 保存后不会再显示。',
   'environment.noVariablesYet': '还没有变量。',
   'environment.variableName': '变量名',
   'environment.value': '变量值',
@@ -61,7 +59,7 @@ export const environmentEditorZhCN: Record<keyof typeof environmentEditorEn, str
   'environment.phase': '可用阶段',
   'environment.both': '安装和运行期',
   'environment.phaseHelp':
-    '「仅安装期」的变量不会提供给 agent 和启动脚本；「仅运行期」的变量不会提供给安装脚本。',
+    '「仅安装期」的变量不会提供给 agent 和启动脚本。「仅运行期」的变量不会提供给安装脚本。',
   'environment.fromGlobal': '来自个人全局变量',
   'environment.overrideHere': '在此覆盖',
   'environment.addVariable': '添加变量',
@@ -72,21 +70,20 @@ export const environmentEditorZhCN: Record<keyof typeof environmentEditorEn, str
     'OPENAI_API_KEY、OPENAI_BASE_URL、ANTHROPIC_API_KEY、ANTHROPIC_AUTH_TOKEN 和 ANTHROPIC_BASE_URL 会交给你的代码和 agent 运行的命令；agent 自己调用模型仍走平台。设置了某个提供方的任一名称后，这个提供方的几项都以你的设置为准，使用自定义地址时请一并填写 base URL。',
   'environment.shortSecret': 'Secret 至少需要 8 个字符。DEBUG=1 这类非敏感配置请选「普通」。',
   'environment.importEnv': '导入 .env',
-  'environment.importHint': '粘贴 .env 文件内容。默认作为 Secret 导入，可以逐个改成普通变量。',
   'environment.dotenv': '.env 内容',
   'environment.importSavesFirst': '预览前会先保存这个环境。',
   'environment.previewImport': '预览',
   'environment.importAdd': '新增',
   'environment.importReplace': '替换已有值',
   'environment.installHelp':
-    '每个新工作区运行一次，用来安装依赖，例如 npm ci。新工作区从已保存的安装结果启动时会跳过。最长 15 分钟。',
+    '每个新工作区运行一次，例如 npm ci。从已保存的安装结果启动时会跳过。最长 15 分钟。',
   'environment.updateScript': '更新脚本（可选）',
   'environment.updateHelp':
-    '新工作区从已保存的安装结果启动时，代替安装脚本运行，用于代码生成、数据库迁移等跟随源码的步骤。只有锁文件没变时才会使用已保存的安装结果。最长 15 分钟。',
+    '工作区从已保存的安装结果启动时，代替安装脚本运行，用于代码生成等步骤。只有锁文件没变时才会使用已保存的安装结果。最长 15 分钟。',
   'environment.startHelp':
-    '安装完成后、以及容器重启后运行。用来启动数据库等后台服务，等服务就绪后退出。最长 2 分钟。',
+    '安装完成后、以及容器重启后运行。启动后台服务，等服务就绪后退出。最长 2 分钟。',
   'environment.verifyScript': '验证命令',
-  'environment.verifyHelp': '只在测试环境时运行，用来确认环境可用，例如 npm test。最长 5 分钟。',
+  'environment.verifyHelp': '只在测试时运行，例如 npm test。最长 5 分钟。',
   'environment.scriptTooLong': '{script}：{count} 个字符，最多 {max} 个。',
   'environment.suggestScript': '根据锁文件建议',
   'environment.useSuggestion': '使用',
@@ -94,9 +91,8 @@ export const environmentEditorZhCN: Record<keyof typeof environmentEditorEn, str
   'environment.platformInfo': '平台环境说明',
   'environment.platformDescription':
     'Linux 沙盒；镜像工具与资源限制由平台管理。可访问公网 IPv4 TCP 80/443 及指定 DNS；私有网络与其他出口端口保持阻止。安装 15 分钟、启动 2 分钟、验证 5 分钟超时。容器停止后运行中的进程会丢失。CLAUDE_*、PATH 等平台名称保留。',
-  'environment.testHelp':
-    '在一个临时容器里依次运行安装脚本、启动脚本和验证命令，不会启动 agent。脚本会真实执行，可能影响外部服务。',
-  'environment.noTest': '这个环境还没有测试过。',
+  'environment.noTest': '还没有测试过。',
+  'environment.testEffects': '测试会真实执行这些脚本，可能影响外部服务。',
   'environment.cancelTest': '取消测试',
   'environment.olderTest': '这是之前版本的测试结果。',
   'environment.testedCommit': '基于提交 {sha}',
@@ -108,6 +104,5 @@ export const environmentEditorZhCN: Record<keyof typeof environmentEditorEn, str
   'environment.snapshot.delete': '删除安装快照',
   'environment.snapshot.deleteConfirm':
     '删除「{name}」的安装快照？重新预构建之前，新任务会从头安装。',
-  'environment.snapshot.prebuildAfterTest':
-    '测试通过后会为这份安装排一次预构建。锁文件不变时，新任务会直接从它开始。',
+  'environment.snapshot.prebuildAfterTest': '预构建完成后，新任务会直接从这份安装开始。',
 };

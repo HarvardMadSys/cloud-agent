@@ -104,7 +104,7 @@ describe('force removal', () => {
     await removeRefused(RELEASE_FIRST);
 
     expect(screen.getByRole('region', { name: 'Force removal' })).toHaveTextContent(
-      'Nothing is released at the provider',
+      'removes its records without asking the provider. Nothing is released there',
     );
     expect(screen.getByRole('button', { name: 'Force remove server' })).toBeDisabled();
     // Its loss is said, and the box alone does not enable it.
@@ -155,7 +155,7 @@ describe('force removal', () => {
     [
       'without an answer to its creation',
       'unknown',
-      /may have created one.* keeps running, and is billed.*A machine, a public IP address or a lease may stay/,
+      /may have created one, which runs and is billed.*A machine, a public IP address or a lease may stay/,
       'I will look for this machine at the provider and delete what I find there.',
     ],
   ])(

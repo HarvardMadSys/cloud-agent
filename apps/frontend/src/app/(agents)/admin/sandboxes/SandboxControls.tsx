@@ -13,13 +13,7 @@ import {
   discardSummary,
   sandboxActionButton,
 } from './actionLabels';
-import {
-  discardHint,
-  givesUpArchive,
-  type SandboxAction,
-  type sandboxActionState,
-} from './sandboxActions';
-import { deletedRemains } from './sandboxConfirmations';
+import { givesUpArchive, type SandboxAction, type sandboxActionState } from './sandboxActions';
 
 /** What each control reads: the reviewed sandbox, its rules, and the action in flight. */
 interface ControlProps {
@@ -50,14 +44,7 @@ export function SandboxControls(props: ControlProps) {
 }
 
 /** Stop idle sandbox, which stops the container for every member session. */
-function StopControl({
-  sandbox,
-  actionState,
-  pendingAction,
-  busy,
-  loading,
-  onAction,
-}: ControlProps) {
+function StopControl({ actionState, pendingAction, busy, loading, onAction }: ControlProps) {
   const { stopBlocked, controlsBlocked } = actionState;
   return (
     <div className="flex flex-wrap items-center gap-3 border-t border-border/60 pt-3">
@@ -69,12 +56,7 @@ function StopControl({
       >
         {pendingAction === 'stop' ? 'Requesting stop…' : 'Stop idle sandbox'}
       </button>
-      {!controlsBlocked && (
-        <p className="text-xs text-secondary">
-          {stopBlocked ??
-            `Affects ${sandbox.member_count === 1 ? 'its 1 member session' : `all ${sandbox.member_count} member sessions`}. The server checks that the sandbox is still idle.`}
-        </p>
-      )}
+      {!controlsBlocked && stopBlocked && <p className="text-xs text-secondary">{stopBlocked}</p>}
     </div>
   );
 }
@@ -88,7 +70,7 @@ function InventoryControl({
   loading,
   onAction,
 }: ControlProps) {
-  const { inventoryBlocked, controlsBlocked, staleInventoryEntry, deletionComplete } = actionState;
+  const { inventoryBlocked, controlsBlocked, staleInventoryEntry } = actionState;
   return (
     <div className="flex flex-wrap items-center gap-3">
       <button
@@ -107,17 +89,8 @@ function InventoryControl({
                 ? 'Remove stale entry'
                 : 'Remove from inventory'}
       </button>
-      {!controlsBlocked && (
-        <p className="text-xs text-secondary">
-          {inventoryBlocked ??
-            (sandbox.archived_at
-              ? 'Makes this sandbox visible in the admin inventory again.'
-              : deletionComplete
-                ? `Hides this deleted sandbox. ${deletedRemains(sandbox)}`
-                : staleInventoryEntry
-                  ? 'Removes only the offline host’s inventory entry. Retained containers and files are not deleted; chat history and recorded native state remain. If the host reports it running or new work resumes, the entry returns.'
-                  : 'Hides this stopped sandbox. Workspace files, native sessions, and chat history are retained.')}
-        </p>
+      {!controlsBlocked && inventoryBlocked && (
+        <p className="text-xs text-secondary">{inventoryBlocked}</p>
       )}
     </div>
   );
@@ -148,13 +121,8 @@ function DeleteControl({ actionState, pendingAction, busy, loading, onAction }: 
               ? 'Verify stopped and force delete'
               : 'Archive to S3 and delete'}
       </button>
-      {!controlsBlocked && (forceDelete || deleteBlocked !== stopBlocked) && (
-        <p className="text-xs text-secondary">
-          {deleteBlocked ??
-            (forceDelete
-              ? 'Asks the server to verify that this exact container is already stopped or dead, and idle. It will not stop a running container, and S3 archival is still required before deletion.'
-              : 'Uploads and verifies files and native session history in S3 before deleting the retained container. Live native resume will no longer be available.')}
-        </p>
+      {!controlsBlocked && deleteBlocked && (forceDelete || deleteBlocked !== stopBlocked) && (
+        <p className="text-xs text-secondary">{deleteBlocked}</p>
       )}
     </div>
   );
@@ -179,7 +147,7 @@ function DiscardControl({
   const { deleteBlocked, discardBlocked, controlsBlocked, deletionRetryExhausted } = actionState;
   const [typing, setTyping] = useState(false);
   const nameOf = useAccountNames([sandbox.user_id]);
-  const discardText = discardHint(sandbox, deleteBlocked, discardBlocked);
+  const discardText = discardBlocked === deleteBlocked ? null : discardBlocked;
   const blocked = discardBlocked !== null || (deletionRetryExhausted && !givesUpArchive(sandbox));
   return (
     <div className="space-y-3">

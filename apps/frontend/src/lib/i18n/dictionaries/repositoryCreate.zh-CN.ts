@@ -2,15 +2,11 @@ import type { repositoryCreateEn } from './repositoryCreate';
 
 export const repositoryCreateZhCN: Record<keyof typeof repositoryCreateEn, string> = {
   'repositoryCreate.title': '创建仓库',
-  'repositoryCreate.description': '在开始任务前，在你的 GitHub 个人账户中创建仓库。',
   'repositoryCreate.name': '仓库名称',
   'repositoryCreate.repositoryDescription': '描述（可选）',
   'repositoryCreate.visibility': '可见性',
   'repositoryCreate.private': '私有',
-  'repositoryCreate.privateDescription': '仅你和获授权的人可以查看。',
   'repositoryCreate.public': '公开',
-  'repositoryCreate.publicDescription': '互联网上的任何人都可以查看。',
-  'repositoryCreate.readme': '仓库将包含 README，可直接用于第一个任务。',
   'repositoryCreate.cancel': '取消',
   'repositoryCreate.close': '关闭仓库对话框',
   'repositoryCreate.creating': '创建中…',

@@ -23,21 +23,13 @@ export function oneSshKeyBlocker(key: ComputeConnection | undefined): string | n
 }
 
 /** The one key, shown where a form once asked for a key; changed only under SSH key. */
-export function OneSshKeyNote({
-  sshKey,
-  who,
-}: {
-  sshKey: ComputeConnection | undefined;
-  who: string;
-}) {
+export function OneSshKeyNote({ sshKey }: { sshKey: ComputeConnection | undefined }) {
   return (
     <div className={`${FORM_ROW} space-y-1 text-sm`}>
       <p className="font-medium text-foreground">SSH key</p>
       {sshKey && <SshKeyName sshKey={sshKey} />}
       <p className="text-xs leading-5 text-secondary">
-        {sshKey
-          ? `${who} sign in with this key, as every server does.`
-          : 'No SSH key is chosen yet.'}{' '}
+        {!sshKey && 'No SSH key is chosen yet. '}
         <a className={TEXT_LINK} href={`#${SSH_KEY_SECTION}`}>
           Change it under SSH key
         </a>

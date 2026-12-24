@@ -30,6 +30,8 @@ export const sshServersEn = english({
     'Up to 32 characters: letters, digits, dots, underscores and hyphens, not starting with a hyphen.',
   'ssh.note': 'Note for the agent (optional)',
   'ssh.notePlaceholder': 'For example: A100 box, data in /data',
+  'ssh.userRisk':
+    'Use a separate low-privilege user: an agent can run any command this user may run.',
   'ssh.reachChanged': 'Changing the address, port or username needs a new check.',
   'ssh.save': 'Save',
   'ssh.cancel': 'Cancel',

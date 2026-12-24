@@ -1110,12 +1110,8 @@ describe('ContextDashboard', () => {
     expect(row).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(row);
     expect(row).toHaveAttribute('aria-expanded', 'true');
-    expect(within(browser).getByText(/nothing measured it for these runs/)).toBeInTheDocument();
-    expect(
-      within(browser).getByText(
-        'The platform records only the system prompt’s size, never its text, so the text cannot be shown here.',
-      ),
-    ).toBeInTheDocument();
+    expect(within(browser).getByText('The text is not stored.')).toBeInTheDocument();
+    expect(notesOf(browser)).toHaveTextContent(/nothing measured it for these runs/);
     cleanup();
     const prefix: MeasuredPrefixApi = {
       system_chars: 6800,
@@ -1137,9 +1133,8 @@ describe('ContextDashboard', () => {
     expect(row).toHaveTextContent('1.7K');
     fireEvent.click(row);
     expect(
-      within(browser).getByText('6,800 characters in one part, measured as the request was sent.'),
+      within(browser).getByText('6,800 characters in one part. The text is not stored.'),
     ).toBeInTheDocument();
-    expect(within(browser).getByText(/never its text/)).toBeInTheDocument();
   });
 
   it('answers in Chinese', async () => {

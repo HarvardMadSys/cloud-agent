@@ -345,7 +345,7 @@ describe('the running call', () => {
     render(
       <LiveAgentStatus job={job({ ...cut, liveTool: { ...cut.liveTool!, outputCut: true } })} />,
     );
-    expect(outputLine()).toHaveTextContent(/^The output is too long to follow here\./);
+    expect(outputLine()).toHaveTextContent(/^The output shows when the command ends\./);
   });
 });
 

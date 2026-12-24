@@ -217,9 +217,7 @@ describe('DelegationReplyDetails', () => {
     const rendered = render(
       <DelegationReplyDetails reply={{ state: 'received', text: 'Partial', truncated: true }} />,
     );
-    expect(screen.getByRole('note')).toHaveTextContent(
-      'The stored reply was cut short; this is not the whole answer.',
-    );
+    expect(screen.getByRole('note')).toHaveTextContent('The stored reply was cut short.');
     rendered.rerender(<DelegationReplyDetails reply={{ state: 'received', text: 'Whole' }} />);
     expect(screen.queryByRole('note')).not.toBeInTheDocument();
     // A result that recorded no status is not given one.
@@ -270,7 +268,7 @@ describe('DelegationReplyDetails', () => {
     [{ state: 'not_recorded' } as const, 'The agent’s reply was not recorded.'],
     [
       { state: 'background', status: 'async_launched' } as const,
-      'Started in the background. This call returned only a launch notice, not the agent’s reply.',
+      'Started in the background, so this call has no reply.',
     ],
     [{ state: 'received' } as const, 'No text was returned.'],
   ])('says plainly when there is no answer to show: %o', (reply, note) => {

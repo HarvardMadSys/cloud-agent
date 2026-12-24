@@ -56,7 +56,7 @@ export function BrowserAccounts() {
   }
   const full = accounts ? accounts.accounts.length >= accounts.max_accounts : false;
   return (
-    <AccountFrame title={t('accounts.title')} description={t('accounts.description')}>
+    <AccountFrame title={t('accounts.title')}>
       {error && <AccountNotice error>{error}</AccountNotice>}
       {!accounts ? (
         <p role="status">{t('common.loading')}</p>

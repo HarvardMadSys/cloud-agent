@@ -42,7 +42,6 @@ export function TrajectorySection({
     <Section
       id="sandbox-trajectory-heading"
       title="Trajectory"
-      description="Recorded lifecycle, ordered from earliest to latest."
       actions={
         <p className="text-xs text-muted">
           Observed <Time value={observedAt} />

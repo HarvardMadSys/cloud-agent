@@ -2,8 +2,6 @@ import { english } from '../english';
 
 export const accountParityEn = english({
   'accounts.title': 'Accounts on this browser',
-  'accounts.description':
-    'Switch between the accounts signed in here without a password while each one stays signed in.',
   'accounts.active': 'In use',
   'accounts.ready': 'Signed in',
   'accounts.noAccess': 'Signed in · no Agent access',
@@ -15,9 +13,6 @@ export const accountParityEn = english({
   'accounts.signOutAll': 'Sign out of all accounts',
 
   'login.addAccount': 'Add another account',
-  'login.addDescription': 'Sign in with another account on this browser.',
-  'auth.artworkTitle': 'From prompt to pull request.',
-  'auth.artworkDescription': 'Run coding agents against your repositories.',
   'login.newAccount': 'New here?',
   'login.method': 'Sign-in method',
   'login.withPassword': 'Password',
@@ -39,8 +34,6 @@ export const accountParityEn = english({
   'phone.resendIn': 'Send again in {seconds}s',
   'phone.sentHint': 'If this number can use the code, it is on its way.',
 
-  'signup.description':
-    'Create your account and tell us how you plan to use {app_name}. An administrator reviews requests for access.',
   'signup.credentials': 'Sign-in details',
   'signup.application': 'Access request',
   'signup.name': 'Name',
@@ -56,8 +49,7 @@ export const accountParityEn = english({
   'account.resetReclaimed':
     'This address joined while email verification was off, so anyone could have signed it up. What was entered at sign-up (name, Terms acceptance, language and application) was cleared, any phone number or linked sign-in service was removed, and any agent sign-in kept for the account’s tasks was forgotten. If you want Agent access, apply again from the waiting list; if the account holds work that is not yours, contact the administrator.',
   'setup.title': 'Create the first administrator',
-  'setup.description':
-    'Use the one-time setup code from the control plane’s startup log. The administrator signs in with a username, no email needed.',
+  'setup.description': 'Use the one-time setup code from the control plane’s startup log.',
   'setup.code': 'Setup code',
   'setup.loginName': 'Username',
   'setup.create': 'Create administrator',
@@ -66,11 +58,11 @@ export const accountParityEn = english({
   'setup.stepSite': 'Site address',
   'setup.stepServer': 'First server',
   'setup.siteTitle': 'Confirm the site address',
-  'setup.siteDescription':
-    'Account emails link to this address, and sign-in and connection callbacks must come from it. Use the address people type to open this site.',
+  'setup.siteDescription': 'Use the address people type to open this site.',
   'setup.siteUrl': 'Web app URL',
-  'setup.siteHint':
-    'For example https://agent.example.edu. You can change it later in Admin → Settings.',
+  'setup.siteAbout':
+    'Links in account emails lead to this address, and sign-in and connection callbacks must come from it. You can change it later in Admin → Settings.',
+  'setup.siteHint': 'For example https://agent.example.edu',
   'setup.siteSaved':
     'This address is already saved. Change it only if people open the site somewhere else.',
   'setup.siteSave': 'Save and continue',

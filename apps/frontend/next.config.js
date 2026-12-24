@@ -56,6 +56,12 @@ const PRELOAD_NONCE_RULE = {
   loader: require.resolve('./scripts/preload-nonce-loader.js'),
 };
 
+/** Files PDF.js asks for by name while it draws. Each stays a file; an import is its address. */
+const PDF_DATA_RULE = {
+  test: /[\\/]pdfjs-dist[\\/](cmaps|standard_fonts|wasm)[\\/][^\\/]+\.(bcmap|pfb|ttf|wasm)$/,
+  type: 'asset/resource',
+};
+
 const nextConfig = {
   reactStrictMode: true,
   output: 'standalone',
@@ -72,6 +78,7 @@ const nextConfig = {
   typescript: { ignoreBuildErrors: skipBuildChecks },
   webpack(config, { dev, isServer }) {
     if (!dev && !isServer) sendShellOnce(config);
+    config.module.rules.push(PDF_DATA_RULE);
     // Only the server writes the links.
     if (isServer) config.module.rules.push(PRELOAD_NONCE_RULE);
     return config;

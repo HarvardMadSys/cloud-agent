@@ -84,25 +84,6 @@ export function discardBlockedReason(
   return hostGone(sandbox, serverNow) ? idleBlocked : coldWaitReason(sandbox, serverNow);
 }
 
-/** What Delete without archive does to a cold sandbox, and `otherwise` to any other. */
-export function discardDescription(sandbox: AdminSandbox | undefined, otherwise: string): string {
-  if (sandbox?.state !== 'cold') return otherwise;
-  return `${CHECKPOINT_ONLY}, so deleting it asks no host: once the host it names is gone, it is deleted at once. Its chats’ queued messages fail, and the checkpoint stays in S3 under the bucket’s lifecycle rules.`;
-}
-
-const DISCARD_DESCRIPTION =
-  'Removes the retained container without uploading workspace files or native session history. The host copy cannot be restored.';
-
-/** The hint under Delete without archive, unless the one above it already says it. */
-export function discardHint(
-  sandbox: AdminSandbox | undefined,
-  deleteBlocked: string | null,
-  discardBlocked: string | null,
-): string | null {
-  if (discardBlocked === null) return discardDescription(sandbox, DISCARD_DESCRIPTION);
-  return discardBlocked === deleteBlocked ? null : discardBlocked;
-}
-
 /** The confirmation for Delete without archive: `otherwise` unless the sandbox is cold. */
 export function discardConfirmation(
   sandbox: AdminSandbox,
@@ -110,7 +91,7 @@ export function discardConfirmation(
   otherwise: string,
 ): string {
   if (sandbox.state !== 'cold') return otherwise;
-  return `Permanently delete sandbox ${sandbox.id}, shared by ${sessions}? ${CHECKPOINT_ONLY} and its host is gone, so it is deleted at once and no host is asked. Its chats’ queued messages fail, and live native resume will no longer be available. Chat history remains. The checkpoint stays in S3 under the bucket’s lifecycle rules.`;
+  return `Permanently delete sandbox ${sandbox.id}, shared by ${sessions}? ${CHECKPOINT_ONLY}, so it is deleted at once. Its chats’ queued messages fail. Chat history remains, and the checkpoint stays in S3 under the bucket’s lifecycle rules.`;
 }
 
 /** Whether a deletion is in progress: pending or archived, and not out of retries. */

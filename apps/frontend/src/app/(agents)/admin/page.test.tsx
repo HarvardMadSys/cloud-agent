@@ -505,9 +505,7 @@ describe('the admin Overview', () => {
     render(<AdminOverviewPage />);
     const attention = card('Needs attention');
     expect(
-      await within(attention).findByText(
-        'Not checked, because the read failed: servers. Retry is below.',
-      ),
+      await within(attention).findByText('Not checked, because the read failed: servers.'),
     ).toBeInTheDocument();
     expect(within(attention).queryByText('Nothing needs attention.')).toBeNull();
     const strip = screen.getByLabelText('Headline figures');

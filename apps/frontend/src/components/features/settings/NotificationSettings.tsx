@@ -62,15 +62,13 @@ export function NotificationSettings() {
   }
 
   const enabled = preferences.enabled && permission === 'granted';
-  const guidance = error
+  const problem = error
     ? 'settings.notifications.error'
     : permission === null
       ? 'settings.notifications.unsupported'
       : permission === 'denied'
         ? 'settings.notifications.denied'
-        : enabled
-          ? 'settings.notifications.enabled'
-          : 'settings.notifications.off';
+        : null;
 
   return (
     <SettingsSection id="settings-notifications" title={t('settings.notifications.title')}>
@@ -78,14 +76,9 @@ export function NotificationSettings() {
         <SettingsRow
           title={t('settings.notifications.browser')}
           titleId="settings-notifications-browser"
-          description={
-            <>
-              <p id="settings-notifications-help">{t('settings.notifications.description')}</p>
-              <p aria-live="polite" className="mt-1">
-                {t(guidance)}
-              </p>
-            </>
-          }
+          about={t('settings.notifications.description')}
+          description={<span aria-live="polite">{problem ? t(problem) : null}</span>}
+          descriptionId="settings-notifications-problem"
         >
           <Switch
             checked={enabled}
@@ -97,7 +90,7 @@ export function NotificationSettings() {
             disabled={!enabled && (!userId || permission === null || permission === 'denied')}
             busy={requesting}
             aria-labelledby="settings-notifications-browser"
-            aria-describedby="settings-notifications-help"
+            aria-describedby={problem ? 'settings-notifications-problem' : undefined}
           />
         </SettingsRow>
         <SettingsRow

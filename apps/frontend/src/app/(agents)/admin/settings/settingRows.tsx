@@ -1,6 +1,6 @@
 import { cloneElement, useId, type ComponentProps, type ReactElement, type ReactNode } from 'react';
 
-import { FIELD_HINT, FIELD_LABEL, FIELD_LAYOUT, FormField } from '@/components/ui/FormField';
+import { FIELD_LABEL, FIELD_LAYOUT, FormField } from '@/components/ui/FormField';
 
 export const SETTINGS_COLUMNS =
   'flex flex-col gap-y-5 border-t border-border pt-5 lg:flex-row lg:items-start lg:gap-x-12';
@@ -11,12 +11,14 @@ export const SETTING_GROUP = 'mt-9 first:mt-0';
 export const GROUP_HEAD =
   'flex min-h-11 items-center justify-between gap-4 border-b border-border pb-1';
 
-export const SUBGROUP_HEADING = 'pt-4 text-xs font-semibold text-secondary';
+/** A small heading where nothing stands close above it, or with an (i) beside it. */
+export const SUBGROUP_LABEL = 'text-xs font-semibold text-secondary';
+
+export const SUBGROUP_HEADING = `pt-4 ${SUBGROUP_LABEL}`;
 
 // A `setting` FormField's parts, for a row that is not one: a tick box, or a value shown as text.
 export const SETTING_ROW = FIELD_LAYOUT.setting;
 export const SETTING_LABEL = FIELD_LABEL;
-export const SETTING_HELP = `mt-0.5 ${FIELD_HINT}`;
 
 export const SAVED_VALUE =
   'ui-focus-ring whitespace-pre-wrap break-words rounded text-sm leading-6 text-foreground [overflow-wrap:anywhere] sm:pt-px';
@@ -43,12 +45,13 @@ export function WasValue({ was }: { was: ReactNode }) {
 }
 
 /**
- * A setting that says it is changed and what it was, until it is saved. All its words are labels,
- * so a press on any of them focuses the field; the field names itself with `aria-label`, which
- * keeps the hint and the old value out of its name.
+ * A setting that says it is changed and what it was, until it is saved. Its name and its old value
+ * are labels, so a press on either focuses the field; the field names itself with `aria-label`,
+ * which keeps the old value out of its name.
  */
 export function FieldRow({
   label,
+  about,
   hint,
   was,
   children,
@@ -57,7 +60,7 @@ export function FieldRow({
   label: string;
   was?: ReactNode;
   children: ReactElement<{ id?: string; 'aria-label'?: string }>;
-} & Pick<ComponentProps<typeof FormField>, 'hint' | 'error' | 'announceError'>) {
+} & Pick<ComponentProps<typeof FormField>, 'about' | 'hint' | 'error' | 'announceError'>) {
   const generated = useId();
   const { id = generated, 'aria-label': name = label } = children.props;
   return (
@@ -65,6 +68,7 @@ export function FieldRow({
       {...field}
       layout="setting"
       label={label}
+      about={about}
       mark={
         was ? (
           <label htmlFor={id}>
@@ -74,9 +78,14 @@ export function FieldRow({
       }
       hint={
         hint || was ? (
-          <label htmlFor={id} className="block">
-            {hint} <WasValue was={was} />
-          </label>
+          <>
+            {hint}
+            {was ? (
+              <label htmlFor={id} className="block">
+                <WasValue was={was} />
+              </label>
+            ) : null}
+          </>
         ) : undefined
       }
     >

@@ -387,7 +387,10 @@ describe('TrajectoryInspector', () => {
     await waitFor(() => expect(screen.getAllByText('Not recorded').length).toBeGreaterThan(1));
     expect(screen.getByText('Duration').nextElementSibling).toHaveTextContent('Not recorded');
     expect(screen.queryByText('350ms')).not.toBeInTheDocument();
-    expect(screen.getByText(/records for this call disagree/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'About Timing source' }));
+    expect(screen.getByRole('dialog', { name: 'About Timing source' })).toHaveTextContent(
+      /records for this call disagree/,
+    );
   });
 
   it('keeps unrecorded assistant usage empty rather than zero', () => {
@@ -579,7 +582,7 @@ describe('TrajectoryInspector', () => {
       'aria-selected',
       'true',
     );
-    expect(screen.getByText(/builds its system prompt inside the CLI/)).toBeInTheDocument();
+    expect(screen.getByText('The runtime does not report its system prompt.')).toBeInTheDocument();
     expect(screen.getByText('2.1.220')).toBeInTheDocument();
     expect(screen.getByText('bypassPermissions')).toBeInTheDocument();
 
@@ -587,7 +590,11 @@ describe('TrajectoryInspector', () => {
     expect(screen.getByText('Bash')).toBeInTheDocument();
     expect(screen.getByText('mcp__relay__search')).toBeInTheDocument();
     expect(screen.getByText('connected')).toBeInTheDocument();
-    expect(screen.getByText(/does not report what each tool accepts/)).toBeInTheDocument();
+    const listed = 'About Names the CLI listed (3)';
+    fireEvent.click(screen.getByRole('button', { name: listed }));
+    expect(screen.getByRole('dialog', { name: listed })).toHaveTextContent(
+      /does not report what each tool accepts/,
+    );
   });
 
   it('says when the platform kept only part of the reported tool list', () => {
@@ -601,7 +608,7 @@ describe('TrajectoryInspector', () => {
     const key = buildTrajectorySteps(events)[0].key;
     render(<Harness events={events} initial={{ kind: 'step', stepKey: key, tab: 'tools' }} />);
 
-    expect(screen.getByText(/stored the first 1 tool name\./)).toBeInTheDocument();
+    expect(screen.getByText('Only the first 1 tool name was stored.')).toBeInTheDocument();
   });
 
   it('opens no harness view for a report the platform truncated to text', () => {
@@ -631,7 +638,7 @@ describe('TrajectoryInspector', () => {
     render(<Harness events={events} initial={{ kind: 'step', stepKey: key, tab: 'summary' }} />);
 
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Summary', 'Raw']);
-    expect(screen.getByText(/reported no system prompt and no tool list/)).toBeInTheDocument();
+    expect(screen.getByText(/reported no system prompt or tool list/)).toBeInTheDocument();
   });
 });
 

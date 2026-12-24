@@ -279,7 +279,11 @@ test('the bar that reviews an edited setting sticks above the notices', async ({
   const replies = { queue: ALARM, settings: settings(true) };
   await openInTurn(page, '/admin/settings', readsOf('/admin/settings'), 'few', replies);
   await page.getByRole('tabpanel').getByRole('button', { name: /^Edit/ }).first().click();
-  await page.getByRole('tabpanel').getByRole('textbox').first().fill('changed');
+  const field = page.getByRole('tabpanel').getByRole('textbox').first();
+  await field.fill('changed');
+  // The focus may bring the field only just into view. The bar does not rise above its group, which
+  // then has too little room over the notices.
+  await field.evaluate((input) => input.scrollIntoView({ block: 'center' }));
   const review = page.getByRole('button', { name: /^Review .* changes$/ });
   await expect(review).toBeInViewport({ ratio: 1 });
   const bar = (await review.locator('xpath=..').boundingBox())!;
@@ -313,10 +317,14 @@ test('a control that takes the focus is scrolled out from under the notices', as
 test('the end of a page is clear of the notices once it is scrolled to', async ({ page }) => {
   await page.setViewportSize(PHONE);
   const replies = { queue: ALARM, settings: settings(true) };
-  await openInTurn(page, '/admin/database', readsOf('/admin/database'), 'few', replies);
-  const last = page.getByText('Restore it with pg_restore 17 or newer.');
-  await page.locator('#agents-workspace').evaluate((main) => main.scrollTo(0, main.scrollHeight));
-  const text = (await last.boundingBox())!;
+  await openInTurn(page, '/admin/users', readsOf('/admin/users'), 'many', replies);
+  const last = page.getByRole('button', { name: 'Next', exact: true });
+  const scrolled = await page.locator('#agents-workspace').evaluate((main) => {
+    main.scrollTo(0, main.scrollHeight);
+    return main.scrollTop;
+  });
+  expect(scrolled).toBeGreaterThan(0);
+  const button = (await last.boundingBox())!;
   const notice = (await turnsNotStarting(page).boundingBox())!;
-  expect(text.y + text.height).toBeLessThanOrEqual(notice.y);
+  expect(button.y + button.height).toBeLessThanOrEqual(notice.y);
 });

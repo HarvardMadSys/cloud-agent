@@ -4,13 +4,10 @@ export const settingsEn = english({
   'settings.helpEnvironment': 'Optional: set up a repository environment',
   'settings.shortcuts.navigation': 'Navigation',
   'settings.shortcuts.recordingHelp':
-    'Click a shortcut and press {modifier} with a letter, optionally with Shift. Press Esc to cancel.',
+    'Click a shortcut, then press {modifier} with a letter, optionally with Shift. Esc cancels.',
   'settings.shortcuts.search': 'Search tasks',
-  'settings.shortcuts.searchHelp': 'Focus search while the task list is expanded.',
   'settings.shortcuts.sidebar': 'Toggle task list',
-  'settings.shortcuts.sidebarHelp': 'Expand or collapse the sidebar.',
   'settings.shortcuts.workspace': 'Toggle workspace',
-  'settings.shortcuts.workspaceHelp': 'Open or close the workspace in a task.',
   'settings.shortcuts.change': 'Change shortcut for {action}',
   'settings.shortcuts.record': 'New shortcut for {action}',
   'settings.shortcuts.pressKeys': 'Press your shortcut…',
@@ -25,7 +22,7 @@ export const settingsEn = english({
   'settings.shortcuts.builtIn': 'Built-in shortcuts',
   'settings.shortcuts.singleKeys': 'Single-key shortcuts',
   'settings.shortcuts.singleKeysHelp':
-    'Keys pressed alone on a task’s page, as listed here. Turn them off if speech input or a slip presses them. Esc, the arrow keys, and shortcuts with {modifier} keep working.',
+    'Turn these off if speech input or a slip presses them. Esc, the arrow keys and shortcuts with {modifier} keep working.',
   'settings.shortcuts.trajectory': 'In the Trajectory tab, outside text fields',
   'settings.shortcuts.send': 'Send or queue a message',
   'settings.shortcuts.newline': 'New line',
@@ -38,8 +35,6 @@ export const settingsEn = english({
   'settings.profile.upload': 'Upload image',
   'settings.profile.remove': 'Remove image',
   'settings.profile.imageHelp': 'PNG, JPEG, or WebP up to 2 MB',
-  'settings.profile.defaultImageHelp':
-    'Your Pokémon companion is used when you have no uploaded image.',
   'settings.profile.firstName': 'First name',
   'settings.profile.lastName': 'Last name',
   'settings.profile.signUpName':
@@ -72,19 +67,18 @@ export const settingsEn = english({
   'settings.memory.paused': 'Off: tasks do not see these memories and agents save no new ones.',
   'settings.memory.nativeImport': 'Import Claude Code notes',
   'settings.memory.nativeImportHint':
-    'On by default: the notes Claude Code keeps in this repository’s tasks are offered here after each run. Anything that runs in a task’s sandbox can write such a note, so each one waits for your approval before any task sees it.',
+    'Claude Code’s notes from tasks in this repository are listed here after each run. Any program in a task’s sandbox can write one, so no task sees a note until you approve it.',
   'settings.memory.addLabel': 'New memory',
   'settings.memory.addPlaceholder': 'A rule to follow from now on, such as: Reply in Chinese.',
   'settings.memory.add': 'Add',
   'settings.memory.pendingTitle': 'Waiting for your approval',
   'settings.memory.pendingHint':
-    'Imported from Claude Code notes in this repository. No task sees one until you approve it.',
+    'Any program in a task’s sandbox can write one of these, so read it before you approve it.',
   'settings.memory.approve': 'Approve',
   'settings.memory.discard': 'Discard',
   'settings.memory.memories': 'Saved memories',
   'settings.memory.count': '{count}/30',
-  'settings.memory.empty':
-    'No memories yet. Agents save one when you ask them to remember something or correct how they work.',
+  'settings.memory.empty': 'No memories yet. Add one, or ask an agent to remember something.',
   'settings.memory.originAgent': 'Saved by an agent',
   'settings.memory.originManual': 'Written by you',
   'settings.memory.originNative': 'Imported from an agent’s own notes',
@@ -99,7 +93,7 @@ export const settingsEn = english({
   'settings.memory.confirmRemove': 'Yes, delete',
   'settings.memory.archived': 'Archived ({count})',
   'settings.memory.archivedHint':
-    'Memories that were replaced, removed by an agent, or archived at the limit. They are deleted after 90 days.',
+    'Memories that were replaced, removed by an agent or over the limit. They are deleted after 90 days.',
   'settings.memory.restore': 'Restore',
   'settings.memory.clear': 'Clear',
   'settings.memory.confirmTitle': 'Clear memory for every project?',
@@ -126,12 +120,9 @@ export const settingsEn = english({
   'settings.projectMemory.confirmTitle': 'Clear the memory of {repo}?',
   'settings.notifications.title': 'Notifications',
   'settings.notifications.browser': 'Browser notifications',
-  'settings.notifications.description':
-    'Get browser notifications when an agent asks a question or finishes a run. Keep the app open to receive them.',
+  'settings.notifications.description': 'You get them only while the app is open in your browser.',
   'settings.notifications.questions': 'Agent questions',
   'settings.notifications.turns': 'Finished runs',
-  'settings.notifications.enabled': 'Browser notifications are enabled for this account.',
-  'settings.notifications.off': 'Browser notifications are off.',
   'settings.notifications.unsupported':
     'This browser cannot send notifications. Try a supported browser over HTTPS.',
   'settings.notifications.denied':
@@ -139,7 +130,6 @@ export const settingsEn = english({
   'settings.notifications.error':
     'Could not enable notifications. Check your browser settings and try again.',
 
-  'settings.gettingStarted.help': 'Takes you from connecting a model to your first task.',
   'settings.gettingStarted.show': 'Show again',
   'settings.gettingStarted.shown': 'Shown',
   'settings.gettingStarted.step': '{number}. {step}',

@@ -12,7 +12,7 @@ import { reportedInput } from '../conversation/reportedInput';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Fact, Facts } from '@/components/ui/Facts';
 
-/** A provided-model turn says it ran on this deployment's key; an owner's turn shows nothing. */
+/** A provided-model turn says who provided the model; an owner's turn shows nothing. */
 function UsageSourceRow({ usage }: { usage: Parameters<typeof usageSourceKey>[0] }) {
   const t = useT();
   const sourceKey = usageSourceKey(usage);
@@ -56,7 +56,7 @@ export function RunUsageTab({
       </h4>
       {error ? <ErrorText className="text-[12px]">{error}</ErrorText> : null}
       <UsageSourceRow usage={usage} />
-      <DetailSection title={t('runDetails.reported')}>
+      <DetailSection title={t('runDetails.reported')} about={t('runDetails.usageNote')}>
         <Facts look="small">
           <Fact
             label={t(own ? 'runDetails.inputRaw' : 'runDetails.inputTokens')}
@@ -74,7 +74,6 @@ export function RunUsageTab({
             {recordedCount(usage.runtime.cache_write_tokens, t)}
           </Fact>
         </Facts>
-        <p className="text-[12px] text-secondary">{t('runDetails.usageNote')}</p>
       </DetailSection>
     </>
   );

@@ -13,7 +13,7 @@ import { Bone } from '@/components/ui/Bone';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
 
-import { FILTER_ROW, FINE_PRINT, Meter } from '../console';
+import { FILTER_ROW, Meter } from '../console';
 import { Outlined, TableOutline } from '../outlines';
 import { timeTitle } from '../shared';
 import { buttonClass, inputClass, remainingTime } from './compute-ui';
@@ -422,10 +422,6 @@ export default function ComputeServerList({
           </table>
         </TableScroll>
       )}
-      <p className={FINE_PRINT}>
-        A server’s name opens its details: slot setting, capacity history, per-server sandbox
-        settings, lease, access and removal.
-      </p>
       <div className="mt-2 empty:hidden">{footer}</div>
     </Outlined>
   );

@@ -146,7 +146,10 @@ test('a PDF shows its pages with their fonts, and one past the limit is read who
     void dialog.dismiss();
   });
   page.on('console', (message) => {
-    if (message.type() === 'error') failures.push(message.text());
+    // The fixture has no telemetry to give, whatever is opened.
+    if (message.type() !== 'error' || message.location().url.endsWith('/trajectory-telemetry'))
+      return;
+    failures.push(message.text());
   });
   page.on('response', (response) => loaded.push(new URL(response.url()).pathname));
   const { workspace } = await openFiles(page, {

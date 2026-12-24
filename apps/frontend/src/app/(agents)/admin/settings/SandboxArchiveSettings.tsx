@@ -13,14 +13,14 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { Callout } from '@/components/ui/Callout';
 import { SECTION_HEADING, Section } from '@/components/ui/Section';
 
-import { FINE_PRINT } from '../console';
+import { CheckRow, FINE_PRINT, HeadingAbout } from '../console';
 import { AdvancedSettings } from '../AdvancedSettings';
 import { Time, countOf } from '../shared';
 import type { ReviewOutcome } from './ReviewChangesDialog';
 import { CardHeading, OpenReview, ReviewFooter, useReview } from './ReviewedEditing';
 import { archiveReviewRows, exactBytes } from './sandboxArchiveReview';
 import { LearnMore } from './SettingHelp';
-import { ChangedMark, FieldRow, SETTING_GROUP, SETTING_HELP, SETTING_LABEL } from './settingRows';
+import { ChangedMark, FieldRow, SETTING_GROUP } from './settingRows';
 import {
   validateSandboxArchiveSettings,
   type Draft,
@@ -70,8 +70,6 @@ const STALE_REVIEW =
 const INPUT =
   'ui-input w-full disabled:opacity-50 read-only:border-transparent read-only:bg-transparent read-only:px-0 read-only:shadow-none';
 
-const CHECK_ROW = 'flex items-start gap-3 border-t border-border/60 py-3.5 first:border-t-0';
-
 function secretState(configured: boolean): string {
   return configured ? 'Configured · value hidden' : 'Not configured';
 }
@@ -91,7 +89,8 @@ function ArchiveField({
   placeholder,
   empty = 'Not set',
   onChange,
-  note,
+  about,
+  hint,
   error,
 }: {
   id: string;
@@ -108,11 +107,12 @@ function ArchiveField({
   placeholder?: string;
   empty?: string;
   onChange: (value: string) => void;
-  note?: ReactNode;
+  about?: ReactNode;
+  hint?: string;
   error: string | undefined;
 }) {
   return (
-    <FieldRow label={label} was={was} hint={note} error={error} announceError>
+    <FieldRow label={label} was={was} about={about} hint={hint} error={error} announceError>
       <input
         id={id}
         type={type}
@@ -233,19 +233,19 @@ export default function SandboxArchiveSettingsCard({
       key: 'maxArchiveBytes' as const,
       targetId: 'archive-setting-max_archive_bytes',
       label: 'Maximum archive bytes',
-      description: 'Maximum compressed size of one archive. Hard limit: 4 GiB.',
+      about: 'The compressed size of one archive, at most 4 GiB.',
     },
     {
       key: 'multipartThresholdBytes' as const,
       targetId: 'archive-setting-multipart_threshold_bytes',
       label: 'Multipart threshold bytes',
-      description: 'Archives at or above this size use multipart upload. Maximum: 64 MiB.',
+      about: 'Archives of this size or more are uploaded in parts. At most 64 MiB.',
     },
     {
       key: 'multipartPartBytes' as const,
       targetId: 'archive-setting-multipart_part_bytes',
       label: 'Multipart part bytes',
-      description: 'Size of each uploaded part, from 5 MiB through 64 MiB.',
+      about: 'The size of each uploaded part, from 5 MiB to 64 MiB.',
     },
   ];
   // The collapsed limits stay in view while one of them holds an unsaved change or an error.
@@ -276,16 +276,22 @@ export default function SandboxArchiveSettingsCard({
           requestAnimationFrame(() => document.getElementById('archive-setting-enabled')?.focus());
         }}
       >
-        <h2 id="sandbox-archive-settings-title" className={SECTION_HEADING}>
-          Sandbox archives
-        </h2>
+        <HeadingAbout
+          name="Sandbox archives"
+          about={
+            <>
+              Archive to S3 and delete uses these settings too. Servers hold no S3 credential: the
+              control plane signs each of their requests.{' '}
+              <LearnMore guide="operations.md#sandbox-archives" about="sandbox archives" />
+            </>
+          }
+        >
+          <h2 id="sandbox-archive-settings-title" className={SECTION_HEADING}>
+            Sandbox archives
+          </h2>
+        </HeadingAbout>
       </CardHeading>
-      <p className={`pt-2 ${FINE_PRINT}`}>
-        Archive to S3 and delete uses these settings too. The control plane signs every archive
-        request, so hosts hold no S3 credential.{' '}
-        <LearnMore guide="operations.md#sandbox-archives" about="sandbox archives" />
-      </p>
-      <p className={FINE_PRINT}>{rolloutStatus(hosts, settings.revision)}</p>
+      <p className={`pt-2 ${FINE_PRINT}`}>{rolloutStatus(hosts, settings.revision)}</p>
       <form
         noValidate
         className="mt-5"
@@ -314,55 +320,26 @@ export default function SandboxArchiveSettingsCard({
           </Callout>
         )}
 
-        <Section
-          level={3}
-          ruled={false}
-          className="mt-4"
-          title="Archive storage"
-          description="Enable archives and configure their destination, ownership, and encryption."
-        >
+        <Section level={3} ruled={false} className="mt-4" title="Archive storage">
           <div>
-            <label className={CHECK_ROW}>
-              <input
-                id="archive-setting-enabled"
-                type="checkbox"
-                aria-label="Enable sandbox archives"
-                aria-describedby="archive-enabled-description"
-                checked={draft.enabled}
-                disabled={busy || !editing}
-                onChange={(event) => set('enabled', event.target.checked)}
-                className="mt-1"
-              />
-              <span className="min-w-0">
-                <span className={SETTING_LABEL}>Enable sandbox archives</span>
-                <ChangedMark changed={!!was('Enable sandbox archives')} />
-                <span id="archive-enabled-description" className={`block ${SETTING_HELP}`}>
-                  Keeps an initial and a final copy of each sandbox in S3. While off, a deleted
-                  chat’s sandbox is removed without one.
-                </span>
-              </span>
-            </label>
-            <label className={CHECK_ROW}>
-              <input
-                id="archive-setting-checkpoints"
-                type="checkbox"
-                aria-label="Save restorable checkpoints"
-                aria-describedby="archive-checkpoints-description"
-                checked={draft.enabled && draft.checkpointsEnabled}
-                disabled={busy || !editing || !draft.enabled}
-                onChange={(event) => set('checkpointsEnabled', event.target.checked)}
-                className="mt-1"
-              />
-              <span className="min-w-0">
-                <span className={SETTING_LABEL}>Save restorable checkpoints</span>
-                <ChangedMark changed={!!was('Save restorable checkpoints')} />
-                <span id="archive-checkpoints-description" className={`block ${SETTING_HELP}`}>
-                  On by default with archives. At each clean stop, also store the container’s
-                  changes over its image, so another server can restore the chat once this one is
-                  removed. Adds a commit and export to each stop.
-                </span>
-              </span>
-            </label>
+            <CheckRow
+              id="archive-setting-enabled"
+              label="Enable sandbox archives"
+              mark={<ChangedMark changed={!!was('Enable sandbox archives')} />}
+              about="Keeps an initial and a final copy of each sandbox in S3. While off, a deleted chat’s sandbox is removed without a copy."
+              checked={draft.enabled}
+              disabled={busy || !editing}
+              onChange={(event) => set('enabled', event.target.checked)}
+            />
+            <CheckRow
+              id="archive-setting-checkpoints"
+              label="Save restorable checkpoints"
+              mark={<ChangedMark changed={!!was('Save restorable checkpoints')} />}
+              about="Also stores the container’s changes over its image at each clean stop, so that another server can restore the chat once this one is removed. Each stop takes longer. On by default with archives."
+              checked={draft.enabled && draft.checkpointsEnabled}
+              disabled={busy || !editing || !draft.enabled}
+              onChange={(event) => set('checkpointsEnabled', event.target.checked)}
+            />
 
             <div>
               <ArchiveField
@@ -370,14 +347,12 @@ export default function SandboxArchiveSettingsCard({
                 {...field('bucket', 'S3 bucket')}
                 type="text"
                 placeholder="my-archive-bucket"
-                note={
+                about={
                   <>
                     Archives go to s3://{draft.bucket || '<bucket>'}/{SANDBOX_ARCHIVE_PREFIX}.
-                    Choose the bucket once: it cannot be changed after the first checkpoint or
-                    environment snapshot is stored there, and moving a deployment to another bucket
-                    is not supported.
                   </>
                 }
+                hint="Cannot be changed once a checkpoint or an environment snapshot is stored there."
                 error={bucketError}
               />
 
@@ -395,7 +370,7 @@ export default function SandboxArchiveSettingsCard({
                 autoComplete="off"
                 spellCheck={false}
                 placeholder="AKIAIOSFODNN7EXAMPLE"
-                note="Optional. Without one, the control plane uses its own workload identity, which needs the bucket owner and KMS key."
+                about="Optional. Without one, the control plane uses its own workload identity, which needs the bucket owner and the KMS key."
               />
 
               <ArchiveField
@@ -410,7 +385,6 @@ export default function SandboxArchiveSettingsCard({
                     ? 'Leave blank to keep the saved secret'
                     : 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'
                 }
-                note="Write-only. It is not shown again after saving."
               />
 
               <ArchiveField
@@ -431,16 +405,11 @@ export default function SandboxArchiveSettingsCard({
           </div>
         </Section>
 
-        <AdvancedSettings
-          count={numericFields.length}
-          description="Archive size limits and multipart uploads, which most deployments keep at their defaults."
-          pending={limitsPending}
-          className="mt-4"
-        >
+        <AdvancedSettings count={numericFields.length} pending={limitsPending} className="mt-4">
           <div>
             <h3 className={SECTION_HEADING}>Upload limits</h3>
             <div>
-              {numericFields.map(({ key, targetId, label, description }) => (
+              {numericFields.map(({ key, targetId, label, about }) => (
                 <ArchiveField
                   key={key}
                   id={targetId}
@@ -448,12 +417,8 @@ export default function SandboxArchiveSettingsCard({
                   type="number"
                   inputMode="numeric"
                   step="1"
-                  note={
-                    <>
-                      {description}{' '}
-                      {exactBytes(draft[key]) && `Current: ${exactBytes(draft[key])}.`}
-                    </>
-                  }
+                  about={about}
+                  hint={exactBytes(draft[key]) || undefined}
                 />
               ))}
             </div>
@@ -484,13 +449,7 @@ export default function SandboxArchiveSettingsCard({
           </p>
         )}
       </form>
-      <OpenReview
-        review={review}
-        busy={busy}
-        stale={stale && STALE_REVIEW}
-        description="Every server applies these settings from its next heartbeat. Check the values before applying."
-        save={onSave}
-      />
+      <OpenReview review={review} busy={busy} stale={stale && STALE_REVIEW} save={onSave} />
     </section>
   );
 }

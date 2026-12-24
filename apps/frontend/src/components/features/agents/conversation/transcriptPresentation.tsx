@@ -8,8 +8,8 @@ import {
   MENU_DIVIDER,
   MENU_HEADING,
   MENU_POSITIONED,
-  MENU_ROW_SELECTED_START,
-  MENU_ROW_START,
+  MENU_ROW,
+  MENU_ROW_SELECTED,
 } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { CheckIcon, TickIcon } from '@/components/ui/icons';
@@ -167,12 +167,13 @@ function TaskOnlyItem({
       aria-checked={value.taskOnly}
       aria-labelledby={`${id}-task-label`}
       aria-describedby={`${id}-task-description`}
+      title={description}
       tabIndex={-1}
       // The menu stays open, so a level can be chosen for this task next.
       onClick={() => onChange({ taskOnly: !value.taskOnly })}
-      className={MENU_ROW_START}
+      className={MENU_ROW}
     >
-      <span aria-hidden="true" className="flex w-4 shrink-0 pt-[3px]">
+      <span aria-hidden="true" className="flex w-4 shrink-0">
         <span
           className={`flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border ${
             value.taskOnly
@@ -183,18 +184,15 @@ function TaskOnlyItem({
           {value.taskOnly ? <TickIcon size={10} /> : null}
         </span>
       </span>
-      <span className="min-w-0">
-        <span id={`${id}-task-label`} className="block text-sm">
-          {t('transcript.taskOnly')}
-        </span>
-        <span id={`${id}-task-description`} className="mt-0.5 block text-xs text-secondary">
-          {description}
-        </span>
+      <span id={`${id}-task-label`}>{t('transcript.taskOnly')}</span>
+      <span id={`${id}-task-description`} hidden>
+        {description}
       </span>
     </button>
   );
 }
 
+/** What a level shows is said on hover and to a screen reader: the rows are its names alone. */
 export function TranscriptPresentationControl({
   value,
   onChange,
@@ -215,9 +213,8 @@ export function TranscriptPresentationControl({
     menuRef: menu,
     placement: {
       gap: 8,
-      width: 288,
+      width: 208,
       maxWidth: 320,
-      preferredHeight: 300,
       maxHeight: 400,
     },
     initialFocus: 'selected',
@@ -258,9 +255,8 @@ export function TranscriptPresentationControl({
             ref={menu}
             role="menu"
             aria-labelledby={`${id}-title`}
-            aria-describedby={`${id}-hint`}
             style={popup.style}
-            className={`${MENU_ACTIONS} ${MENU_POSITIONED} w-72 max-w-[calc(100vw-1rem)]`}
+            className={`${MENU_ACTIONS} ${MENU_POSITIONED} w-52 max-w-[calc(100vw-1rem)]`}
             onKeyDown={popup.onKeyDown}
           >
             <div id={`${id}-title`} className={MENU_HEADING}>
@@ -274,38 +270,26 @@ export function TranscriptPresentationControl({
                 aria-checked={value.mode === mode}
                 aria-labelledby={`${id}-${mode}-label`}
                 aria-describedby={`${id}-${mode}-description`}
+                title={t(`transcript.${mode}Description`)}
                 tabIndex={-1}
                 onClick={() => {
                   onChange({ mode });
                   setOpen(false);
                   trigger.current?.focus();
                 }}
-                className={value.mode === mode ? MENU_ROW_SELECTED_START : MENU_ROW_START}
+                className={value.mode === mode ? MENU_ROW_SELECTED : MENU_ROW}
               >
-                <span aria-hidden="true" className="mt-0.5 w-4 shrink-0">
+                <span aria-hidden="true" className="w-4 shrink-0">
                   {value.mode === mode ? <CheckIcon /> : null}
                 </span>
-                <span className="min-w-0">
-                  <span id={`${id}-${mode}-label`} className="block text-sm">
-                    {t(`transcript.${mode}`)}
-                  </span>
-                  <span
-                    id={`${id}-${mode}-description`}
-                    className="mt-0.5 block text-xs font-normal text-secondary"
-                  >
-                    {t(`transcript.${mode}Description`)}
-                  </span>
+                <span id={`${id}-${mode}-label`}>{t(`transcript.${mode}`)}</span>
+                <span id={`${id}-${mode}-description`} hidden>
+                  {t(`transcript.${mode}Description`)}
                 </span>
               </button>
             ))}
             <div role="separator" className={MENU_DIVIDER} />
             <TaskOnlyItem id={id} value={value} onChange={onChange} />
-            <div
-              id={`${id}-hint`}
-              className="mt-1.5 border-t border-border px-2.5 pb-2 pt-2.5 text-xs text-secondary"
-            >
-              {t('transcript.displayHint')}
-            </div>
           </div>,
           document.body,
         )}

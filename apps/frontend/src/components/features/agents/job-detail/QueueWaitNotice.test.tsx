@@ -79,8 +79,7 @@ it('says the server has no room for the files of the chat, before the owner limi
   renderNotice(true);
   const notice = await screen.findByRole('status');
   expect(notice).toHaveAttribute('data-stall', 'disk_full');
-  expect(notice).toHaveTextContent("no room right now to save this chat's files");
-  expect(notice).toHaveTextContent('starts once they are saved');
+  expect(notice).toHaveTextContent('once the server has room to save this chat’s files');
 });
 
 it('keeps the reason of a turn that a server took and handed back, and not for another', async () => {
@@ -113,7 +112,7 @@ it('says in Chinese that the server has no room', async () => {
     waits_for_disk_space: true,
   });
   renderNotice(true);
-  expect(await screen.findByText(/服务器目前没有空间保存此对话/)).toBeInTheDocument();
+  expect(await screen.findByText(/服务器有空间保存此对话/)).toBeInTheDocument();
 });
 
 it('says an owner at their limit waits for another of their tasks, as plain information', async () => {

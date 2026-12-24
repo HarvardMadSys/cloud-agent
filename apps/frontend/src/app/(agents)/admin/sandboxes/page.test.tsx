@@ -333,9 +333,7 @@ describe('running sandbox inventory', () => {
     expect(statValue('Running sandboxes')).toHaveTextContent('0');
     // #1722: the cards count running sandboxes only, and say so beside a list that holds others.
     expect(
-      screen.getByText(
-        'These figures count running sandboxes only; the list below also shows 1 sandbox that is not running.',
-      ),
+      screen.getByText('Running sandboxes only; the list also shows 1 not running.'),
     ).toBeInTheDocument();
   });
 

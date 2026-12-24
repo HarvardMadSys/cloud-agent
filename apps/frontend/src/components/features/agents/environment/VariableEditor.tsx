@@ -56,10 +56,13 @@ export function VariableEditor({
   values,
   onChange,
   inherited = [],
+  team = false,
 }: {
   values: VariableEdit[];
   onChange: (values: VariableEdit[]) => void;
   inherited?: EnvironmentVariable[];
+  /** The environment is a team's: the rules say when each member's own globals apply. */
+  team?: boolean;
 }) {
   const t = useT();
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
@@ -89,7 +92,6 @@ export function VariableEditor({
   const rows = values.filter((v) => v.operation !== 'remove');
   return (
     <div className="space-y-3">
-      <p className="text-sm text-secondary">{t('environment.variablesHint')}</p>
       {rows.length === 0 && fromGlobal.length === 0 ? (
         <EmptyState boxed>{t('environment.noVariablesYet')}</EmptyState>
       ) : (
@@ -171,11 +173,12 @@ export function VariableEditor({
                   <p className="px-1 text-xs text-secondary">{t(PHASE_LABELS[value.phase])}</p>
                 ) : null}
                 {open ? (
-                  <div
-                    data-disclosure-body=""
-                    className="space-y-1 rounded-md bg-surface-muted p-2"
-                  >
-                    <FormField layout="inline" label={t('environment.phase')}>
+                  <div data-disclosure-body="" className="rounded-md bg-surface-muted p-2">
+                    <FormField
+                      layout="inline"
+                      label={t('environment.phase')}
+                      about={t('environment.phaseHelp')}
+                    >
                       <Select<EnvironmentPhase>
                         aria-label={`${t('environment.phase')} ${value.name}`}
                         className="ui-input"
@@ -188,7 +191,6 @@ export function VariableEditor({
                         ]}
                       />
                     </FormField>
-                    <p className="text-xs text-secondary">{t('environment.phaseHelp')}</p>
                   </div>
                 ) : null}
               </Disclosing>
@@ -242,9 +244,11 @@ export function VariableEditor({
         </button>
         <Disclosure className="text-xs text-secondary" summary={t('environment.rules')}>
           <ul className="mt-2 max-w-md list-disc space-y-1 pl-4">
+            <li>{t('environment.variablesHint')}</li>
             <li>{t('environment.inferenceKeys')}</li>
             <li>{t('environment.reservedKeys')}</li>
             <li>{t('environment.shortSecret')}</li>
+            {team ? <li>{t('environment.teamGlobals')}</li> : null}
           </ul>
         </Disclosure>
       </div>

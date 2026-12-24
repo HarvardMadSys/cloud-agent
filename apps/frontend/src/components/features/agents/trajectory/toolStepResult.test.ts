@@ -28,26 +28,23 @@ function step(
 
 describe('stripAnsi', () => {
   it('leaves text without escapes as it is', () => {
-    expect(stripAnsi('plain output')).toEqual({ text: 'plain output', stripped: false });
-    expect(stripAnsi('')).toEqual({ text: '', stripped: false });
+    expect(stripAnsi('plain output')).toBe('plain output');
+    expect(stripAnsi('')).toBe('');
   });
 
-  it('drops color escapes and says so', () => {
-    expect(stripAnsi('\u001b[31mfailed\u001b[0m: 2 tests')).toEqual({
-      text: 'failed: 2 tests',
-      stripped: true,
-    });
+  it('drops color escapes', () => {
+    expect(stripAnsi('\u001b[31mfailed\u001b[0m: 2 tests')).toBe('failed: 2 tests');
   });
 
   it('drops the single-byte control sequence introducer too', () => {
-    expect(stripAnsi('\u009b1;32mok')).toEqual({ text: 'ok', stripped: true });
+    expect(stripAnsi('\u009b1;32mok')).toBe('ok');
   });
 
   it('reads each text afresh, whatever the text before it held', () => {
-    expect(stripAnsi('\u001b[1mone\u001b[0m').stripped).toBe(true);
-    expect(stripAnsi('\u001b[1mtwo\u001b[0m')).toEqual({ text: 'two', stripped: true });
-    expect(stripAnsi('three')).toEqual({ text: 'three', stripped: false });
-    expect(stripAnsi('\u001b[4mfour')).toEqual({ text: 'four', stripped: true });
+    expect(stripAnsi('\u001b[1mone\u001b[0m')).toBe('one');
+    expect(stripAnsi('\u001b[1mtwo\u001b[0m')).toBe('two');
+    expect(stripAnsi('three')).toBe('three');
+    expect(stripAnsi('\u001b[4mfour')).toBe('four');
   });
 });
 

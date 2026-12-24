@@ -13,36 +13,30 @@ export const subscriptionSignInZhCN: Record<keyof typeof subscriptionSignInEn, s
     '登录后可用：在 {agent} 启动前，你需要先在任务的“终端”标签页中登录。每个任务都需要各自登录。',
   'subscription.planUnknown':
     '如果 {agent} 尚未登录，你需要在它启动前先在任务的“终端”标签页中登录。',
-  'subscription.modeDescription': 'agent 用你自己在其厂商处的套餐运行，而不是模型连接。',
-  'subscription.modeDescriptionNamed': 'agent 用你自己在其厂商处的套餐运行，而不是 {name}。',
-  'subscription.modeSignInFirst':
-    '在 agent 启动前，你需要先登录：发送后，任务会在“终端”标签页中打开该 agent 自带的登录命令，你一登录，消息就会运行。',
-  'subscription.modeSignInFirstNamed':
-    '在 {agent} 启动前，你需要先登录 {account}：发送后，任务会在“终端”标签页中打开 {agent} 自带的登录命令，你一登录，消息就会运行。',
-  'subscription.modeSignInOnce':
-    '在 {agent} 启动前，你需要先登录 {account}：发送后，任务会在“终端”标签页中打开 {agent} 自带的登录命令，你一登录，消息就会运行。之后的任务启动时即已登录。',
-  'subscription.modeSignInEach':
-    '在 {agent} 启动前，你需要先登录 {account}：发送后，任务会在“终端”标签页中打开 {agent} 自带的登录命令，你一登录，消息就会运行。每个任务都需要各自登录。',
-  'subscription.modeSignedIn':
-    '你在 {agent} 上的 {account} 登录已为你的任务保存，因此消息会立即运行。',
-  'subscription.modeHint': '{description}{signIn}',
+  'subscription.modeSignInFirst': '发送后，请在任务的“终端”标签页中登录。',
+  'subscription.modeSignInFirstNamed': '发送后，请在任务的“终端”标签页中登录 {account}。',
+  'subscription.modeSignInOnce': '之后的 {agent} 任务启动时即已登录。',
+  'subscription.modeSignInEach': '每个 {agent} 任务都需要各自登录。',
+  'subscription.modeSignedIn': '已登录 {account}',
   'subscription.modeLeave': '改用模型连接',
   'subscription.modeLeaveNamed': '改用 {name}',
   'subscription.choice': '{model} · 你的 {account} 套餐',
   'subscription.choiceUnknown': '{model} · 你自己的订阅',
   'subscription.signIn': '登录 {account}',
   'subscription.signInHint':
-    '此任务用你自己的 {account} 套餐运行 {agent}。请用 {agent} 自带的登录命令登录，它在这里以此任务的 agent 身份运行。登录只保存在此任务的沙箱里，本服务不会收到。沙箱运行期间登录一直有效；沙箱停止后，请在这里重新登录。',
+    '此任务用你自己的 {account} 套餐运行 {agent}。登录只保存在此任务的沙箱里，沙箱停止后需要重新登录；本服务不会收到它。',
   'subscription.signInHintKept':
-    '此任务用你自己的 {account} 套餐运行 {agent}。请用 {agent} 自带的登录命令登录，它在这里以此任务的 agent 身份运行。本服务会加密保存该登录，供你的其他任务使用：登录一次，其他任务启动时也已登录。如需删除，请在“设置 → 模型”中忘记它。',
+    '此任务用你自己的 {account} 套餐运行 {agent}。可在“设置 → 模型”中删除保存的登录。',
+  'subscription.signInKept': '登录会加密保存，供你的其他任务使用。',
+  'subscription.signInOther': '请按终端显示的步骤登录。',
   'subscription.signInClaude':
-    '打开它显示的链接，登录 Claude，然后把 Claude 给出的代码粘贴到终端中。',
+    '打开终端显示的链接，登录 Claude，然后把 Claude 给出的代码粘贴到终端中。',
   'subscription.signInCodex':
-    '打开它显示的链接，并输入它显示的代码。如果 ChatGPT 拒绝，请先在 ChatGPT 的安全设置中允许设备代码登录。',
-  'subscription.signInGrok': '打开它显示的链接，登录 Grok，然后输入它显示的代码。',
-  'subscription.signInMuse': '打开它显示的链接，用你的 Meta 账号登录，然后批准它显示的代码。',
+    '打开终端显示的链接，并输入其中的代码。如果 ChatGPT 拒绝，请先在 ChatGPT 的安全设置中允许设备代码登录。',
+  'subscription.signInGrok': '打开终端显示的链接，登录 Grok，然后输入终端中的代码。',
+  'subscription.signInMuse': '打开终端显示的链接，用你的 Meta 账号登录，然后批准其中的代码。',
   'subscription.signInAntigravity':
-    '打开它显示的链接，用你的 Google 账号登录，然后把 Google 给出的代码粘贴到终端中。',
+    '打开终端显示的链接，用你的 Google 账号登录，然后把 Google 给出的代码粘贴到终端中。',
   'conversation.state.signIn': '等待登录',
   'subscription.startTitle': '登录 {account} 以启动 {agent}',
   'subscription.startRuns': '请在“终端”标签页中完成登录：你一登录，消息就会运行。',
@@ -54,7 +48,7 @@ export const subscriptionSignInZhCN: Record<keyof typeof subscriptionSignInEn, s
   'subscription.resendFailed': '你已登录，但你的消息无法重新发送。请重新发送。',
   'subscription.keptTitle': '为你的任务保存的登录',
   'subscription.keptDescription':
-    '你曾在某个任务中用 agent 自带的登录命令登录这些账号。本服务会加密保存这次登录，让你在该 agent 上的其他任务启动时即已登录。忘记某个登录即可将其删除：仍持有它的任务会在其 agent 下次启动时丢弃它，你需要在那里重新登录。',
+    '你在任务中的登录会加密保存，让其他任务启动时即已登录。忘记后会将其删除，仍持有它的任务会在 agent 下次启动时丢弃它。',
   'subscription.keptItem': '{agent} · 你的 {account} 套餐',
   'subscription.keptForget': '忘记',
   'subscription.keptForgetLabel': '忘记你在 {agent} 上的 {account} 登录',

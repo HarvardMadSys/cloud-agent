@@ -14,7 +14,7 @@ import { OutcomeCard } from './RunOutcome';
 
 // What the card of a run that stopped or failed says the run left.
 
-const NOT_COUNTED = 'Commands may have changed files too.';
+const NOT_COUNTED = 'Commands may also have changed files.';
 const OUTPUT = '/tmp/claude-11001/-workspace/5d0e/tasks/b1.output';
 
 const edit = (path: string): AgentEvent => ({
@@ -56,7 +56,7 @@ function show(events: AgentEvent[], job: Partial<AgentJob> = {}, laterTurn = fal
   return { onOpenTerminal, onOpenDiff };
 }
 
-const card = () => screen.getByText(/^Run (stopped|failed)$/).parentElement!;
+const card = () => screen.getByText(/^Run (stopped|failed)$/).parentElement!.parentElement!;
 
 beforeAll(async () => {
   await loadDictionary('zh-CN');
@@ -81,9 +81,9 @@ describe('the edits a stopped run saved', () => {
     ],
   ])('says %j', (paths, said) => {
     show(paths.map(edit));
-    expect(within(card()).getByText(said).parentElement).toHaveTextContent(
-      `${said} ${NOT_COUNTED}`,
-    );
+    expect(within(card()).getByText(said)).toBeVisible();
+    fireEvent.click(within(card()).getByRole('button', { name: 'About Run stopped' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent(NOT_COUNTED);
   });
 
   it('says it of a failed run too', () => {
@@ -99,7 +99,7 @@ describe('the edits a stopped run saved', () => {
     ['a later turn may have changed them', [edit('a.ts')], {}, true],
   ])('says nothing of edits when %s', (_, events, job, laterTurn) => {
     show(events, job, laterTurn);
-    expect(card()).not.toHaveTextContent(/saved\.|Commands may/);
+    expect(card()).not.toHaveTextContent(/saved\./);
   });
 });
 
@@ -158,6 +158,7 @@ it('speaks Chinese', async () => {
   expect(
     await screen.findByText('运行期间保存了 4 次编辑：a.ts、b.ts、c.ts和另外 1 个文件。'),
   ).toBeInTheDocument();
-  expect(screen.getByText('命令也可能更改过文件。', { exact: false })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /^关于/ }));
+  expect(screen.getByRole('dialog')).toHaveTextContent('命令也可能更改过文件。');
   expect(screen.getByRole('button', { name: '打开终端' })).toBeInTheDocument();
 });

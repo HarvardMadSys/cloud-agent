@@ -336,11 +336,7 @@ describe('McpConnectionsSection', () => {
 
     render(<McpConnectionsSection />);
 
-    expect(
-      await screen.findByText(
-        'Browse MCP servers or paste an MCP JSON configuration to get started.',
-      ),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('No MCP servers yet.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add server' })).toBeInTheDocument();
   });
 

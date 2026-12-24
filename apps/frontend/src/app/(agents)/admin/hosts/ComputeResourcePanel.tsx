@@ -23,7 +23,7 @@ import { LiveText } from '@/lib/liveClock';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { Section } from '@/components/ui/Section';
 
-import { EMPTY_VALUE, FINE_PRINT, Notice } from '../console';
+import { CheckRow, EMPTY_VALUE, Notice } from '../console';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
 import { Time, countOf } from '../shared';
 import {
@@ -127,13 +127,9 @@ export default function ComputeResourcePanel({
         <Section
           level={3}
           title="Resource"
-          description={
-            allocation.check_interval_seconds != null && (
-              <>
-                Periodic provider checks: about {everyInterval(allocation.check_interval_seconds)}.
-                Pending operations can delay a check.
-              </>
-            )
+          about={
+            allocation.check_interval_seconds != null &&
+            `Read from the provider about ${everyInterval(allocation.check_interval_seconds)}. A pending operation can delay it.`
           }
         >
           <Reasons reasons={allocation.blocked_reasons} />
@@ -232,14 +228,19 @@ export default function ComputeResourcePanel({
             </label>
             {(
               [
-                ['renew_before_seconds', 'Request before expiry (minutes)'],
-                ['extend_to_horizon_seconds', 'Extend ahead of now (minutes)'],
+                ['renew_before_seconds', 'Request before expiry (minutes)', undefined],
+                [
+                  'extend_to_horizon_seconds',
+                  'Extend ahead of now (minutes)',
+                  'More than Request before expiry.',
+                ],
               ] as const
-            ).map(([key, label]) => (
+            ).map(([key, label, hint]) => (
               <PolicyNumber
                 key={key}
                 field={key}
                 label={label}
+                hint={hint}
                 policy={policy}
                 onChange={setPolicy}
               />
@@ -253,27 +254,24 @@ export default function ComputeResourcePanel({
                 onChange={(event) => setPolicy({ ...policy, reason: event.target.value })}
               />
             </FormField>
-            <label className={CHECK_ROW}>
-              <input
-                type="checkbox"
-                className="mt-1"
-                checked={policy.rotation_enabled}
-                disabled={!policy.enabled}
-                onChange={(event) =>
-                  setPolicy({
-                    ...policy,
-                    rotation_enabled: event.target.checked,
-                    renew_before_seconds: event.target.checked
-                      ? Math.max(policy.renew_before_seconds, 3 * 3600)
-                      : policy.renew_before_seconds,
-                    extend_to_horizon_seconds: event.target.checked
-                      ? Math.max(policy.extend_to_horizon_seconds, 4 * 3600)
-                      : policy.extend_to_horizon_seconds,
-                  })
-                }
-              />
-              Move to a new node when renewal is refused or the node gets old
-            </label>
+            <CheckRow
+              label="Move to a new node when renewal is refused or the node gets old"
+              about="Renewal is tried first. Sessions and sandboxes move together, and new work queues until running turns finish and the server has moved."
+              checked={policy.rotation_enabled}
+              disabled={!policy.enabled}
+              onChange={(event) =>
+                setPolicy({
+                  ...policy,
+                  rotation_enabled: event.target.checked,
+                  renew_before_seconds: event.target.checked
+                    ? Math.max(policy.renew_before_seconds, 3 * 3600)
+                    : policy.renew_before_seconds,
+                  extend_to_horizon_seconds: event.target.checked
+                    ? Math.max(policy.extend_to_horizon_seconds, 4 * 3600)
+                    : policy.extend_to_horizon_seconds,
+                })
+              }
+            />
             {policy.rotation_enabled && (
               <>
                 <FormField layout="setting" label="Replace a node after (days)">
@@ -310,12 +308,6 @@ export default function ComputeResourcePanel({
                 </FormField>
               </>
             )}
-            {policy.rotation_enabled && (
-              <p className={`pb-3 ${FINE_PRINT}`}>
-                Renewal is tried first. Sessions and sandboxes move together if a replacement is
-                needed. New work queues while running turns finish and the server moves.
-              </p>
-            )}
             <fieldset className="min-w-0 border-t border-border/60">
               <legend className={`float-left w-full pb-2 ${SUBGROUP_HEADING}`}>
                 Expiry timing and provider parameter
@@ -324,12 +316,14 @@ export default function ComputeResourcePanel({
                 <PolicyNumber
                   field="stop_new_groups_before_seconds"
                   label="Stop new sandboxes before expiry (minutes)"
+                  hint="Less than Request before expiry."
                   policy={policy}
                   onChange={setPolicy}
                 />
                 <PolicyNumber
                   field="stop_claims_before_seconds"
                   label="Stop all new turns before expiry (minutes)"
+                  hint="No more than Stop new sandboxes before expiry."
                   policy={policy}
                   onChange={setPolicy}
                 />
@@ -365,10 +359,6 @@ export default function ComputeResourcePanel({
                   />
                 </FormField>
               </div>
-              <p className={FINE_PRINT}>
-                Renewal starts before sandbox admission closes. The extension horizon must exceed
-                the renewal lead time.
-              </p>
             </fieldset>
             {allocation.policy.enabled && !policy.enabled && (
               <p className="mt-3 text-xs leading-5 text-status-warning">
@@ -455,9 +445,8 @@ export default function ComputeResourcePanel({
         >
           <div className="mt-3 space-y-3">
             <p className="text-sm leading-6 text-secondary">
-              Moves this server’s Host, with every session and sandbox, to a newly allocated node of
-              the first available type, then releases this node. New work queues while running turns
-              finish and the server moves.
+              Moves every session and sandbox to a new node of the first available type, then
+              releases this node. New work queues until the server has moved.
             </p>
             <button
               type="button"
@@ -529,10 +518,7 @@ export default function ComputeResourcePanel({
                   <p>Global sandbox location refers to {impact.global_active_host}.</p>
                 )}
                 <Reasons reasons={impact.blocked_reasons} />
-                <p>
-                  Admission closes when retirement starts. The server rechecks dependencies before
-                  release.
-                </p>
+                <p>The server takes no new sandboxes once this starts.</p>
                 <button
                   className={confirmDangerClass}
                   type="button"
@@ -586,12 +572,11 @@ function BlockedMove({ rotation }: { rotation?: ComputeRotation }) {
   if (rotation?.last?.state !== 'blocked') return null;
   return (
     <p className="text-sm leading-6 text-secondary">
-      The move of this server’s Host to a replacement node is blocked. Retry the move first if you
-      can. Once the release has started on this node, it cannot be taken back, and the move can no
-      longer be retried. When the release has finished, cancel the move in Activity: the replacement
-      then stays as a server of its own. The move may have stopped Docker on this node. The release
-      then waits until you start Docker there. It needs an empty node, so save the files you need
-      and remove the sandboxes.
+      The move of this server’s Host to a replacement node is blocked: retry it first if you can.
+      Once the release has started, the move cannot be retried. Cancel it in Activity after the
+      release, and the replacement stays as a server of its own. The release needs an empty node: if
+      the move stopped Docker here, start it again, save the files you need and remove the
+      sandboxes.
     </p>
   );
 }
@@ -624,6 +609,7 @@ function RotationSummary({ rotation }: { rotation: ComputeRotation }) {
 function PolicyNumber({
   field,
   label,
+  hint,
   policy,
   onChange,
 }: {
@@ -633,11 +619,12 @@ function PolicyNumber({
     | 'stop_new_groups_before_seconds'
     | 'stop_claims_before_seconds';
   label: string;
+  hint?: string;
   policy: RenewalPolicy;
   onChange: (policy: RenewalPolicy) => void;
 }) {
   return (
-    <FormField layout="setting" label={label}>
+    <FormField layout="setting" label={label} hint={hint}>
       <input
         className={inputClass}
         type="number"

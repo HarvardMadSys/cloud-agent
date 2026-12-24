@@ -193,7 +193,7 @@ export function EnvironmentPicker({
   ) : null;
   if (!scope) return null;
   if (!open) return errorNotice ? <div className="px-3 py-2">{errorNotice}</div> : null;
-  const option = (id: string, title: string, children: ReactNode) => (
+  const option = (id: string, title: string, children?: ReactNode) => (
     <label
       key={id || 'none'}
       className={`flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 transition-colors ${
@@ -227,9 +227,9 @@ export function EnvironmentPicker({
             <span className="block truncate" title={name}>
               {name}
             </span>
-            <span className="mt-3 block">
-              {t(temporary ? 'environment.temporaryHint' : 'environment.automaticHint')}
-            </span>
+            {temporary ? (
+              <span className="mt-3 block">{t('environment.temporaryHint')}</span>
+            ) : null}
           </>
         }
         closeLabel={t('environment.close')}
@@ -307,13 +307,7 @@ export function EnvironmentPicker({
                   </span>,
                 ),
               )}
-              {option(
-                '',
-                t('environment.none'),
-                <span className="mt-0.5 block text-xs text-secondary">
-                  {t('environment.noneDescription')}
-                </span>,
-              )}
+              {option('', t('environment.none'))}
             </fieldset>
           )}
           {!temporary && globals ? (

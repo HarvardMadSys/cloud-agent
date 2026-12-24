@@ -1448,7 +1448,7 @@ describe('JobDetail', () => {
     vi.mocked(restoreAgentJob).mockRejectedValue(new Error(detail));
     const onReload = vi.fn();
     render(<JobDetail job={makeJob({ archivedAt: '2026-09-10T00:00:00Z' })} onReload={onReload} />);
-    expect(screen.getByText(/Archiving does not stop it/)).toBeInTheDocument();
+    expect(screen.getByText(/archiving does not stop it/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Unarchive and continue' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
     expect(onReload).not.toHaveBeenCalled();
@@ -1464,7 +1464,7 @@ describe('JobDetail', () => {
     });
     const { rerender } = render(<JobDetail job={archived} />);
     expect(screen.getByRole('button', { name: 'Unarchive' })).toBeInTheDocument();
-    expect(screen.getByText(/but it can’t take more messages/)).toBeInTheDocument();
+    expect(screen.getByText(/^It can’t take more messages/)).toBeInTheDocument();
     rerender(<JobDetail job={{ ...archived, archivedAt: null }} />);
     expect(screen.queryByRole('textbox', { name: 'Add a follow-up' })).toBeNull();
   });
@@ -1850,7 +1850,7 @@ describe('JobDetail', () => {
     inApp(makeJob({ state: 'done', prUrl }));
 
     expect(await screen.findByText('Your first pull request is ready')).toBeInTheDocument();
-    expect(screen.getByText(/ask the agent to push them to the PR/)).toBeInTheDocument();
+    expect(screen.getByText(/reply below to ask for changes/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open PR' })).toHaveAttribute('href', prUrl);
     expect(screen.getByRole('button', { name: 'Review' })).toBeInTheDocument();
     const watch = screen.getByRole('button', { name: 'Watch PR and merge' });
@@ -1943,13 +1943,12 @@ describe('JobDetail', () => {
     const job = makeJob({ state: 'cancelled' });
     const { rerender } = render(<JobDetail job={job} />);
     const outcome = screen.getByRole('region', { name: 'Task progress' });
-    expect(within(outcome).getByText(/Send a follow-up to continue/)).toBeInTheDocument();
+    expect(within(outcome).queryByText(/session was lost/)).not.toBeInTheDocument();
     expect(screen.getByText(/restores any saved changes/i)).toBeInTheDocument();
     expect(within(outcome).queryByRole('link', { name: 'New task' })).not.toBeInTheDocument();
     rerender(<JobDetail job={{ ...job, nativeState: 'lost' }} />);
     expect(within(outcome).getByText(/session was lost, so this task can’t/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Continue in a new task' })).toBeInTheDocument();
-    expect(within(outcome).queryByText(/Send a follow-up to continue/)).not.toBeInTheDocument();
   });
 
   it('keeps the failed turn, its failure reason and recovery guidance in the conversation', () => {
@@ -1963,7 +1962,7 @@ describe('JobDetail', () => {
     expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
   });
 
-  it('does not suggest a follow-up when the repository is over the import limit', () => {
+  it('sends the owner to an admin when the repository is over the import limit', () => {
     render(
       <JobDetail
         job={makeJob({
@@ -1976,8 +1975,7 @@ describe('JobDetail', () => {
     );
     const outcome = screen.getByRole('region', { name: 'Task progress' });
     expect(within(outcome).getByText(/larger than this server allows/)).toBeInTheDocument();
-    expect(within(outcome).getByText(/A follow-up would fail the same way/)).toBeInTheDocument();
-    expect(screen.queryByText(/send a follow-up to try again/)).not.toBeInTheDocument();
+    expect(within(outcome).getByText(/^Ask an admin to raise/)).toBeInTheDocument();
   });
 
   it('shows a site misconfiguration as an alert that sends the owner to an admin', () => {
@@ -2002,14 +2000,12 @@ describe('JobDetail', () => {
       ),
     ).toBeInTheDocument();
     expect(within(outcome).queryByText('Run failed')).not.toBeInTheDocument();
-    expect(screen.queryByText(/send a follow-up to try again/)).not.toBeInTheDocument();
   });
 
-  it('keeps failure guidance and the usage note visible when no assistant reply was recorded', async () => {
+  it('keeps the failure and the usage note visible when no assistant reply was recorded', async () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue({ ...measuredUsage(), source: 'provided' });
     render(<JobDetail job={makeJob({ state: 'failed', events: [], stateNote: undefined })} />);
     expect(screen.getByText(/No failure details were recorded/)).toBeInTheDocument();
-    expect(screen.getByText(/send a follow-up to try again/)).toBeInTheDocument();
     expect(await screen.findByRole('region', { name: 'Usage' })).toHaveTextContent(PROVIDED);
   });
 

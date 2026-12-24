@@ -8,6 +8,7 @@ import { flushSync } from 'react-dom';
 import toast from 'react-hot-toast';
 
 import { useT } from '@/components/providers';
+import { About } from '@/components/ui/About';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { TabStrip } from '@/components/ui/TabStrip';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
@@ -65,22 +66,30 @@ function openTab(button: HTMLElement, open: () => void) {
   if (tab) document.getElementById(tab)?.focus();
 }
 
-/** A block whose heading, where it has one, can jump to the tab that expands it. */
+/**
+ * A block whose heading, where it has one, can jump to the tab that expands it. `about` is what
+ * the (i) beside the heading opens.
+ */
 export function DetailSection({
   title,
+  about,
   onOpen,
   children,
 }: {
   title?: string;
+  about?: ReactNode;
   onOpen?: () => void;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const t = useT();
   return (
     <section className="space-y-1.5">
       {title === undefined ? null : (
-        <div className="flex items-baseline justify-between gap-2">
-          <h4 className="text-[12px] font-medium text-secondary">{title}</h4>
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex min-w-0 items-center gap-1">
+            <h4 className="text-[12px] font-medium text-secondary">{title}</h4>
+            {about ? <About name={title}>{about}</About> : null}
+          </span>
           {onOpen ? (
             <button
               type="button"

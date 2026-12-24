@@ -15,6 +15,7 @@ import type {
 import { APIError } from '@/lib/utils/errors';
 import { renewalPolicy } from '@/test/compute';
 
+import { openAbout } from '../aboutTestFixtures';
 import ComputeResources from './ComputeResources';
 import SavedConnections from './SavedConnections';
 import { chooseOption } from '@/components/ui/__tests__/select';
@@ -266,7 +267,7 @@ describe('SavedConnections', () => {
     expect(spare).toHaveTextContent(`Public key${publicKey}`);
     expect(within(spare).getByLabelText('Public key of spare key')).toHaveTextContent(publicKey);
     expect(spare).toHaveTextContent(
-      'Verified host keysNone. Only a new CloudLab or Chameleon server, which registers its own host key at first boot, can use this key.',
+      'Verified host keysNone. To use this key for Server setup or a machine you already have, add that machine’s host keys with Edit.',
     );
     const web = row('web key');
     // Saved before its public half was kept: Check derives it, which the row says once.
@@ -449,8 +450,10 @@ describe('SavedConnections', () => {
     expect(within(form).queryByLabelText('Application credential ID')).not.toBeInTheDocument();
     chooseOption(within(form).getByRole('combobox'), 'Chameleon');
     form = screen.getByRole('form', { name: 'Add account' });
-    expect(within(form).getByText(/Identity → Application Credentials/)).toBeVisible();
-    fireEvent.change(within(form).getByLabelText(/^Application credential ID/), {
+    expect(openAbout('Application credential ID')).toHaveTextContent(
+      /Identity → Application Credentials/,
+    );
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Application credential ID' }), {
       target: { value: 'credential-id' },
     });
     fireEvent.change(within(form).getByLabelText('Application credential secret'), {

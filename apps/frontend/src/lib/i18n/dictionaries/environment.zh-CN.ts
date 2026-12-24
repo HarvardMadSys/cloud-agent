@@ -52,11 +52,8 @@ export const environmentZhCN: Record<keyof typeof environmentEn, string> = {
   'environment.snapshot.building': '预构建中',
   'environment.snapshot.failed': '预构建失败',
   'environment.choose': '选择环境',
-  'environment.automaticHint': '已自动选择仓库的默认环境。只有这个任务需要不同配置时才需要修改。',
-  'environment.temporaryHint':
-    '空白项目没有仓库，不能使用仓库环境；它会使用平台基础镜像和你的个人全局变量。',
+  'environment.temporaryHint': '空白项目不能使用仓库环境，会使用基础镜像和你的个人全局变量。',
   'environment.none': '不使用环境',
-  'environment.noneDescription': '只使用平台基础镜像和你的个人全局变量。',
   'environment.details': '这个任务将使用的配置',
   'environment.sourceGlobal': '全局',
   'environment.editGlobals': '编辑个人全局变量',
@@ -71,7 +68,7 @@ export const environmentZhCN: Record<keyof typeof environmentEn, string> = {
   'environment.failedStep': '{phase}失败',
   'environment.retryPreparation': '重试准备',
   'environment.skipStart': '下次运行跳过启动脚本',
-  'environment.skipHint': '本次运行结束后，下次运行会跳过启动脚本继续；它启动的服务可能不可用。',
+  'environment.skipHint': '下次运行会跳过启动脚本。它启动的服务可能不可用。',
   'environment.skipArmed': '下次运行会跳过一次启动脚本。',
   'environment.archived': '这个环境已被删除，工作区继续使用开始时的版本。',
   'environment.newVersionAvailable':
@@ -86,7 +83,7 @@ export const environmentZhCN: Record<keyof typeof environmentEn, string> = {
   'environment.runtimeVariables': '当前运行期变量',
   'environment.refreshRuntime': '更新运行期变量',
   'environment.runtimeHint':
-    '从下次运行开始使用最新保存的变量值。已安装的依赖和脚本保持不变，正在运行的服务仍使用旧值。',
+    '下次运行开始使用最新保存的值。已安装的依赖和脚本保持不变，正在运行的服务仍使用旧值。',
   'environment.editSaved': '编辑已保存的环境',
   'environment.openTeamSaved': '打开团队环境',
   'environment.createForRepository': '为这个仓库新建环境',

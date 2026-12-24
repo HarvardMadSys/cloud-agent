@@ -263,11 +263,6 @@ export function JoinTeamView() {
             ) : null}
           </div>
         </section>
-        {request?.state === 'pending' ? (
-          <p className="mt-5 text-center text-xs leading-5 text-secondary">
-            {t('teams.join.closeHint')}
-          </p>
-        ) : null}
       </div>
     </main>
   );

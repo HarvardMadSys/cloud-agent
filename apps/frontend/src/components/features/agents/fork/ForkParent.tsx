@@ -75,10 +75,11 @@ export function SharedWorkspaceBadge({ shared }: { shared: boolean }) {
   );
 }
 
+/** What the divider says of the inherited steps while they are not all shown. */
 const INHERITED_NOTE = {
   idle: 'fork.inheritedLoading',
   loading: 'fork.inheritedLoading',
-  ready: 'fork.inheritedNote',
+  ready: null,
   partial: 'fork.inheritedPartial',
   failed: 'fork.inheritedUnavailable',
 } as const;
@@ -88,6 +89,7 @@ export function TrajectoryForkDivider({ inherited }: { inherited: InheritedSteps
   const t = useT();
   const parent = useForkParent();
   if (!parent) return null;
+  const note = INHERITED_NOTE[inherited.status];
   return (
     <div
       data-list-row
@@ -100,9 +102,7 @@ export function TrajectoryForkDivider({ inherited }: { inherited: InheritedSteps
       {parent.turnNo > 0 ? (
         <span className="text-muted">{t('fork.atTurn', { turn: parent.turnNo })}</span>
       ) : null}
-      <span className="basis-full text-secondary sm:basis-auto">
-        {t(INHERITED_NOTE[inherited.status])}
-      </span>
+      {note ? <span className="basis-full text-secondary sm:basis-auto">{t(note)}</span> : null}
       {inherited.retry ? (
         <button
           type="button"

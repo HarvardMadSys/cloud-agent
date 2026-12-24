@@ -93,9 +93,7 @@ export default function AdminAuditLogPage() {
   return (
     <AdminPage section="audit">
       <PageHeader
-        oneLine
         title="Audit log"
-        description="Who did what, to whom, and what came of it."
         actions={<AuditExport key={queryKey} query={query} definitions={definitions} />}
       />
 

@@ -102,9 +102,7 @@ describe('an idle or lost task in Chinese', () => {
       </LocaleProvider>,
     );
 
-    expect(
-      await screen.findByText('沙箱因无活动已停止。下一条消息会重新启动它，文件和对话都还在。'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('发送后会重启沙箱，文件都还在。')).toBeInTheDocument();
     expect(screen.getByLabelText('添加后续消息')).toBeEnabled();
   });
 

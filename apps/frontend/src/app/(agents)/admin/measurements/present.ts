@@ -6,15 +6,16 @@ import type {
 
 import { number } from '../shared';
 
-/** There is no browser-side producer, so no stored duration is the wait a user saw. */
-export const SERVER_SIDE_NOTE =
-  'Timed on the server only. A sandbox startup runs from the runner claiming the turn to the ' +
-  'prompt reaching the agent; a terminal or file request runs from the request being ' +
-  'authorized to its result being ready. Network, response transfer and browser time are not ' +
-  'included, so none of these is the wait a user saw.';
-
 /** The fewest eligible samples that make a percentile worth reading. */
 export const MIN_PERCENTILE_SAMPLES = 20;
+
+/** There is no browser-side producer, so no stored duration is the wait a user saw. */
+export const SERVER_SIDE_NOTE =
+  'Timed on the server. A sandbox startup runs from the runner claiming the turn to the prompt ' +
+  'reaching the agent; a terminal or file request runs from the request being authorized to its ' +
+  'result being ready. Network and browser time are not included, so none of these is the wait a ' +
+  `user saw. With fewer than ${MIN_PERCENTILE_SAMPLES} counted samples a median or p95 is only a ` +
+  'rough figure.';
 
 export function producerLabel(producer: string): string {
   return producer === 'sandbox_manager' ? 'Sandbox Manager' : producer;

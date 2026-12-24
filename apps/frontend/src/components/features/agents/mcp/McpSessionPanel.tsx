@@ -1,5 +1,6 @@
 'use client';
 
+import { About } from '@/components/ui/About';
 import { Switch } from '@/components/ui/Switch';
 import { Disclosure } from '@/components/ui/Disclosure';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -323,33 +324,31 @@ function McpSessionPanelContent({ threadId }: McpSessionPanelProps) {
 
   return (
     <div>
-      <fieldset
-        aria-labelledby="mcp-selection"
-        className="mt-6 min-w-0"
-        disabled={loading || saving}
-      >
-        <div className="flex items-center justify-between gap-3">
+      <div className="mt-6 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-1">
           <h3 id="mcp-selection" className="text-sm font-semibold text-gray-900 dark:text-gray-100">
             MCP servers
           </h3>
-          <div className="flex gap-3 text-xs text-secondary">
-            <Link href="/settings/plugins" className="hover:underline">
-              Manage servers
-            </Link>
-            <button
-              type="button"
-              onClick={() => void load()}
-              disabled={loading}
-              className="hover:underline disabled:opacity-60"
-            >
-              {loading ? 'Refreshing…' : 'Refresh'}
-            </button>
-          </div>
+          <About name="MCP servers">
+            The agent calls the tools of these servers without asking. Deny a tool to keep the agent
+            from calling it.
+          </About>
         </div>
-        <p className="mt-2 text-xs leading-5 text-secondary">
-          Connected servers are available automatically. Your agent calls their tools without
-          asking, unless you deny a tool below.
-        </p>
+        <div className="flex gap-3 text-xs text-secondary">
+          <Link href="/settings/plugins" className="hover:underline">
+            Manage servers
+          </Link>
+          <button
+            type="button"
+            onClick={() => void load()}
+            disabled={loading || saving}
+            className="hover:underline disabled:opacity-60"
+          >
+            {loading ? 'Refreshing…' : 'Refresh'}
+          </button>
+        </div>
+      </div>
+      <fieldset aria-labelledby="mcp-selection" className="min-w-0" disabled={loading || saving}>
         {notice ? (
           <p role="status" className="mt-3 text-sm text-status-success">
             {notice}
@@ -365,7 +364,7 @@ function McpSessionPanelContent({ threadId }: McpSessionPanelProps) {
         ) : null}
         {loaded && bindings.length === 0 ? (
           <EmptyState as="div" boxed className="mt-4 text-sm">
-            <p>Connect a server to give your agent access to your tools and data.</p>
+            <p>No MCP servers yet.</p>
             <Link href="/settings/plugins" className="ui-link mt-3 inline-block font-medium">
               Add MCP server
             </Link>

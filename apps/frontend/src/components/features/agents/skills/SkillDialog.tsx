@@ -64,12 +64,7 @@ export function SkillDefault({
         aria-disabled={busy || undefined}
         className={`mt-0.5 ${SKILL_BUSY}`}
       />
-      <span>
-        Use by default in new tasks
-        <span className="mt-0.5 block text-xs text-secondary">
-          Choose different skills in each task.
-        </span>
-      </span>
+      Use by default in new tasks
     </label>
   );
 }

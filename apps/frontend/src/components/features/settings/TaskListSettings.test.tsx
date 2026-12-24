@@ -41,8 +41,10 @@ describe('task list settings', () => {
     renderSettings();
     expect(screen.getByRole('region', { name: 'Task list' })).toBeInTheDocument();
     expect(setting()).not.toBeChecked();
-    expect(setting()).toHaveAccessibleDescription(
-      'The list closes as a run’s sandbox starts, giving the run the page’s full width. When this is off, the list stays as you left it.',
+    const about = 'About Fold the task list when a run starts';
+    fireEvent.click(screen.getByRole('button', { name: about }));
+    expect(screen.getByRole('dialog', { name: about })).toHaveTextContent(
+      'This gives the run the page’s full width.',
     );
 
     fireEvent.click(setting());

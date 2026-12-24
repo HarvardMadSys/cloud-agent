@@ -1,13 +1,37 @@
 'use client';
 
 import { useId, type ReactNode } from 'react';
+import { About } from './About';
 
 /** The type of a section's heading, for a heading that stands without a `Section`. */
 export const SECTION_HEADING = 'text-sm font-semibold leading-6 text-foreground';
 
+function SectionTitle({
+  id,
+  level,
+  about,
+  children,
+}: {
+  id: string;
+  level: 2 | 3;
+  about?: ReactNode;
+  children: ReactNode;
+}) {
+  const Heading = `h${level}` as const;
+  return (
+    <div className="flex items-center gap-1">
+      <Heading id={id} className={`min-w-0 ${SECTION_HEADING}`}>
+        {children}
+      </Heading>
+      {about ? <About name={children}>{about}</About> : null}
+    </div>
+  );
+}
+
 /**
- * One section of a page or a panel: its heading with its actions at the far end, a line on what it
- * is for, then its content. The heading names the region.
+ * One section of a page or a panel: its heading with its actions at the far end, then its content.
+ * The heading names the region and says what it is for. How its figures are measured, or what they
+ * leave out, goes in `about`, behind an (i); `description` is for a line that has to be read.
  *
  * Admin draws on the page itself, so a hairline under the heading sets the content apart. `ruled`
  * turns it off where the content has lines of its own, as a settings page's bordered groups do.
@@ -18,6 +42,7 @@ export function Section({
   title,
   label,
   level = 2,
+  about,
   description,
   actions,
   ruled = true,
@@ -34,6 +59,8 @@ export function Section({
   label?: string;
   /** 3 inside a panel, whose title is the `h2`. */
   level?: 2 | 3;
+  /** What the (i) beside the heading opens. */
+  about?: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
   ruled?: boolean;
@@ -42,7 +69,6 @@ export function Section({
 }) {
   const ownId = useId();
   const headingId = id ?? ownId;
-  const Heading = `h${level}` as const;
   const headed = Boolean(title || actions);
   const head = (
     <>
@@ -50,9 +76,9 @@ export function Section({
         <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1">
           <div className="min-w-0 flex-[1_1_12rem]">
             {title ? (
-              <Heading id={headingId} className={SECTION_HEADING}>
+              <SectionTitle id={headingId} level={level} about={about}>
                 {title}
-              </Heading>
+              </SectionTitle>
             ) : null}
           </div>
           {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}

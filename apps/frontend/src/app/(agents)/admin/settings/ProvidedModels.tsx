@@ -22,7 +22,7 @@ import { SECTION_HEADING } from '@/components/ui/Section';
 import { ReadNotice } from '../ReadNotice';
 import { useAgainAfterChange } from '../adminKept';
 import { providedConnections } from '../reads/settings';
-import { FINE_PRINT } from '../console';
+import { HeadingAbout } from '../console';
 import { ProvidedConnectionCard } from './ProvidedConnectionCard';
 import { ProvidedConnectionForm } from './ProvidedConnectionForm';
 import { isAccessDenied, providedProblem } from './providedModelsForm';
@@ -146,14 +146,15 @@ export default function ProvidedModelsSettings({
   // In the administrator's language, on a Settings page that is English otherwise.
   return (
     <section lang={LOCALE_HTML_LANG[locale]} aria-labelledby={PROVIDED_MODELS_TARGET}>
-      <h2
-        id={PROVIDED_MODELS_TARGET}
-        tabIndex={-1}
-        className={`${SECTION_HEADING} focus:outline-none`}
-      >
-        {t('adminModels.title')}
-      </h2>
-      <p className={FINE_PRINT}>{t('adminModels.description')}</p>
+      <HeadingAbout name={t('adminModels.title')} about={t('adminModels.description')}>
+        <h2
+          id={PROVIDED_MODELS_TARGET}
+          tabIndex={-1}
+          className={`${SECTION_HEADING} focus:outline-none`}
+        >
+          {t('adminModels.title')}
+        </h2>
+      </HeadingAbout>
       {list ? <DeploymentNotices list={list} /> : null}
       <ReadNotice
         translated

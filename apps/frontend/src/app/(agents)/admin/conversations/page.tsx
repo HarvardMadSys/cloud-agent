@@ -110,11 +110,7 @@ function ConversationsList() {
   if (denied) return <AdminRequired />;
   return (
     <AdminPage section="activity">
-      <PageHeader
-        oneLine
-        title="Activity"
-        description="Explore sandboxes, sessions, and turns across users."
-      />
+      <PageHeader title="Activity" />
 
       {/* What a row stands for, as tabs. The level's description is their
             tooltip, not a paragraph. */}

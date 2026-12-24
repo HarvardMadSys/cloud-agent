@@ -1,7 +1,6 @@
 'use client';
 
 import { useLayoutEffect, type ReactNode } from 'react';
-import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useLocale, useT } from '@/components/providers';
 import { adminSectionAt } from '@/components/features/admin/adminSections';
 import { ArchiveOutline } from '@/components/features/agents/sidebar/ArchiveOutline';
@@ -14,64 +13,53 @@ import { useSkeleton } from '@/lib/useSkeleton';
 import { Bone } from '@/components/ui/Bone';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { ADMIN_COLUMN } from './admin/adminColumn';
+import { useAdminTitle } from './admin/useAdminTitle';
 
 /** What a settings page's header says, and the action beside it where it has one. */
 interface SettingsHead {
   title: TranslationKey;
-  description: TranslationKey;
   action?: TranslationKey;
 }
 
 const SETTINGS_HEADS: Record<(typeof SETTINGS_PATHS)[keyof typeof SETTINGS_PATHS], SettingsHead> = {
   [SETTINGS_PATHS.profile]: {
     title: 'settings.general',
-    description: 'settings.personalDescription',
   },
-  [SETTINGS_PATHS.account]: { title: 'security.title', description: 'security.description' },
+  [SETTINGS_PATHS.account]: { title: 'security.title' },
   [SETTINGS_PATHS.models]: {
     title: 'settings.models.title',
-    description: 'settings.models.description',
   },
   [SETTINGS_PATHS.memory]: {
     title: 'settings.memory.title',
-    description: 'settings.memory.description',
   },
   [SETTINGS_PATHS.shortcuts]: {
     title: 'settings.shortcuts.title',
-    description: 'settings.shortcuts.description',
   },
   [SETTINGS_PATHS.plugins]: {
     title: 'settings.plugins',
-    description: 'settings.pluginsDescription',
   },
   [SETTINGS_PATHS.integrations]: {
     title: 'settings.integrations',
-    description: 'settings.integrationsDescription',
   },
   [SETTINGS_PATHS.ssh]: {
     title: 'settings.ssh',
-    description: 'ssh.description',
     action: 'ssh.add',
   },
   [SETTINGS_PATHS.environments]: {
     title: 'settings.environments',
-    description: 'environment.description',
     action: 'environment.new',
   },
   [SETTINGS_PATHS.teams]: {
     title: 'teams.title',
-    description: 'teams.description',
     action: 'teams.create.label',
   },
   [SETTINGS_PATHS.help]: {
     title: 'gettingStarted.title',
-    description: 'settings.helpDescription',
   },
 };
 
 const USAGE_HEAD: SettingsHead = {
   title: 'usage.title',
-  description: 'usage.description',
 };
 
 /**
@@ -98,7 +86,6 @@ function SettingsOutline({ name, head }: { name: string; head: SettingsHead }) {
   return (
     <SettingsPage
       title={t(head.title)}
-      description={t(head.description)}
       action={
         head.action ? (
           <button type="button" disabled className="ui-button ui-button-secondary">
@@ -122,7 +109,7 @@ function AdminOutline({ path }: { path: string }) {
   const { locale, t } = useLocale();
   const section = adminSectionAt(path);
   const key = section?.key ?? 'overview';
-  useDocumentTitle({ key: `pageTitle.admin.${key === 'runs' ? 'activity' : key}` });
+  useAdminTitle(key);
   // Users is the one page of the console whose own words are translated.
   const translated = key === 'users';
   return (
@@ -132,11 +119,7 @@ function AdminOutline({ path }: { path: string }) {
     >
       <div className="min-w-0 flex-1">
         <section className={ADMIN_COLUMN}>
-          <PageHeader
-            oneLine
-            title={translated ? t('adminAccounts.section') : (section?.label ?? '')}
-            description=""
-          />
+          <PageHeader title={translated ? t('adminAccounts.section') : (section?.label ?? '')} />
           <Waiting name={`admin:${key}`}>
             <div className="mt-6 space-y-2">
               {[0, 1, 2, 3].map((row) => (

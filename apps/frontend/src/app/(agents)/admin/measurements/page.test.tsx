@@ -60,6 +60,7 @@ import {
   stopProfilingRun,
   summarizeProfilingRun,
 } from '@/lib/api/adminMeasurements';
+import { openAbout } from '../aboutTestFixtures';
 import { group, host, page, row, run } from './measurementTestFixtures';
 import { deferred } from '@/test/deferred';
 import { STALLED_READ_MS } from '@/lib/usePoll';
@@ -185,10 +186,7 @@ describe('admin measurements page', () => {
     expect(vi.mocked(listMeasurements).mock.calls[0][0]).toMatchObject({ run_id: 'run-1' });
     expect(getMeasurement).not.toHaveBeenCalled();
 
-    expect(screen.getByText('timed on the server')).toHaveAttribute(
-      'title',
-      expect.stringMatching(/none of these is the wait a user saw/),
-    );
+    expect(openAbout('Measurements')).toHaveTextContent(/none of these is the wait a user saw/);
     expect(
       within(await timings()).getByText('Run Sep 17, 6:00 AM EDT · host-a'),
     ).toBeInTheDocument();
@@ -209,7 +207,7 @@ describe('admin measurements page', () => {
     expect(within(summary).getByText('2.5 ms')).toBeInTheDocument();
     expect(within(summary).getByText('9 ms')).toBeInTheDocument();
     expect(within(summary).getByText('20 ms')).toBeInTheDocument();
-    expect(screen.queryByText(/rough figure/)).not.toBeInTheDocument();
+
     expect(screen.queryByText(/lost on this server/)).not.toBeInTheDocument();
   });
 
@@ -545,9 +543,9 @@ describe('admin measurements page', () => {
     const dashes = within(row).getAllByText('—');
     expect(dashes).toHaveLength(4);
     expect(dashes[0]).toHaveAttribute('title', expect.stringMatching(/nothing to compute/));
-    expect(
-      screen.getByText(/fewer than 20 counted samples gives only a rough figure/),
-    ).toBeInTheDocument();
+    expect(openAbout('Measurements')).toHaveTextContent(
+      'With fewer than 20 counted samples a median or p95 is only a rough figure.',
+    );
   });
 
   it('offers the other runs when there are several, and reads the one picked', async () => {
@@ -682,14 +680,10 @@ describe('measurement collection control', () => {
     expect(within(card()).queryByText('producer_instance')).not.toBeInTheDocument();
   });
 
-  it.each<[ProfilingControlStatus, string, RegExp]>([
-    ['unavailable', 'Measurement unavailable', /not set up for Admin control/],
-    [
-      'unmanaged',
-      'Measurement set by deployment configuration',
-      /own configuration decides what is measured/,
-    ],
-  ])('renders %s without a button at all, and explains why', async (status, line, explanation) => {
+  it.each<[ProfilingControlStatus, RegExp]>([
+    ['unavailable', /not set up to switch it on here/],
+    ['unmanaged', /^Measurement set by deployment configuration$/],
+  ])('renders %s without a button at all, and says why', async (status, reason) => {
     // What the control plane answers for a deployment it cannot command.
     live = control({
       configured: false,
@@ -697,9 +691,10 @@ describe('measurement collection control', () => {
       operations: { selectable: {} } as unknown as ProfilingControlSnapshot['operations'],
     });
     render(<AdminMeasurementsPage />);
-    await within(card()).findByText(explanation);
+    await within(card()).findByText(reason);
 
-    expect(within(card()).getByText(line)).toBeInTheDocument();
+    if (status === 'unavailable')
+      expect(within(card()).getByText('Measurement unavailable')).toBeInTheDocument();
     expect(within(card()).queryByText('Measurement off')).not.toBeInTheDocument();
     expect(within(card()).queryAllByRole('button')).toHaveLength(0);
   });
@@ -908,20 +903,16 @@ describe('measurement collection control', () => {
     }
   });
 
-  it('hints that nothing has been stored yet while a live run has no samples', async () => {
+  it('counts the samples a live run has stored, from none', async () => {
     live = control({ status: 'on', run_active: true, run: controlRun(), stored_samples: 0 });
     render(<AdminMeasurementsPage />);
     const count = await within(card()).findByText('0 samples');
     expect(count).toHaveAttribute('title', expect.stringMatching(/one server-side record/));
-    expect(
-      within(card()).getByText(/No samples yet\. Use a sandbox, open a terminal or browse files/),
-    ).toBeInTheDocument();
     expect(within(card()).getByText('stops in 10:00')).toBeInTheDocument();
 
     live = control({ status: 'on', run_active: true, run: controlRun(), stored_samples: 7 });
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await within(card()).findByText('7 samples');
-    expect(within(card()).queryByText(/No samples yet/)).not.toBeInTheDocument();
   });
 
   it('clears the page for a revoked control read rather than showing a state', async () => {

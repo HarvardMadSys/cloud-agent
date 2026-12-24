@@ -3,6 +3,7 @@
 // The sandbox settings set for every server. A server's own value, set on the Servers page, still
 // wins.
 
+import Link from 'next/link';
 import { useRef, useState } from 'react';
 
 import { Select } from '@/components/ui/Select';
@@ -10,7 +11,7 @@ import type { HostSettingDefinition, HostSettingValues } from '@/lib/api/admin';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { FINE_PRINT } from '../console';
+import { DETAIL_LINK, HeadingAbout } from '../console';
 import {
   AdvancedSettings,
   usePendingEditors,
@@ -30,12 +31,11 @@ import {
 } from '../hosts/settings';
 import { CHANGED_SINCE_REVIEW, type ReviewOutcome, type ReviewRow } from './ReviewChangesDialog';
 import { CardHeading, OpenReview, ReviewFooter, useReview } from './ReviewedEditing';
-import { SettingHelp } from './SettingHelp';
+import { SettingAbout } from './SettingHelp';
 import {
   ChangedMark,
   SAVED_VALUE,
   SETTING_GROUP,
-  SETTING_HELP,
   SETTING_LABEL,
   SETTING_ROW,
   SUBGROUP_HEADING,
@@ -129,10 +129,20 @@ export default function SandboxDefaults({
   const shared = { values, servers, busy, onSave, onDiscard };
   return (
     <div className={SETTING_GROUP}>
-      <h2 className={SECTION_HEADING}>Sandbox defaults</h2>
-      <p className={FINE_PRINT}>
-        Defaults for every server. Individual servers can override these values.
-      </p>
+      <HeadingAbout
+        name="Sandbox defaults"
+        about={
+          <>
+            Every server uses these. To give one server its own value, open it under{' '}
+            <Link href="/admin/hosts" className={DETAIL_LINK}>
+              Servers
+            </Link>
+            .
+          </>
+        }
+      >
+        <h2 className={SECTION_HEADING}>Sandbox defaults</h2>
+      </HeadingAbout>
       <div className="mt-5">
         {sections
           .filter((section) => !section.advanced)
@@ -145,7 +155,6 @@ export default function SandboxDefaults({
           count={
             advanced.flatMap(({ groups }) => groups.flatMap((group) => group.definitions)).length
           }
-          description="Terminal, workspace and storage limits and the turn lease, which most deployments keep at their defaults."
           pending={advancedPending}
           className="mt-6"
         >
@@ -267,7 +276,6 @@ function SectionEditor({
           if (!busy && changed.length) prepare();
         }}
       >
-        <p className={`pt-2 ${FINE_PRINT}`}>{section.description}</p>
         {section.groups.map((group) => (
           <div key={group.title}>
             <h4 className={SUBGROUP_HEADING}>{group.title}</h4>
@@ -306,7 +314,7 @@ function SectionEditor({
         review={review}
         busy={busy}
         stale={stale && CHANGED_SINCE_REVIEW}
-        description="Each server takes these values up from its next heartbeat, except where it sets its own. Check the values before applying."
+        description="Servers with a value of their own keep it."
         save={({ changes }) => onSave(changes, section.title)}
         onSaved={close}
         focusAfter={editButton}
@@ -348,17 +356,15 @@ function DefaultRow({
   return (
     <div className={`${SETTING_ROW} first:border-t`}>
       <div className="min-w-0">
-        <p className={SETTING_LABEL}>
+        <div className={SETTING_LABEL}>
           <span id={`${id}-label`}>{definition.label}</span>
           <ChangedMark changed={changed} />
-        </p>
-        <SettingHelp
-          id={`${id}-help`}
-          text={definition.description}
-          guide={definition.guide}
-          about={definition.label}
-          className={SETTING_HELP}
-        />
+          <SettingAbout
+            name={definition.label}
+            text={definition.description}
+            guide={definition.guide}
+          />
+        </div>
         <WasValue was={changed ? shownValue(definition, saved) : null} />
         <p className="text-xs leading-5 text-secondary">{rollout}</p>
       </div>
@@ -378,7 +384,6 @@ function DefaultRow({
             id={id}
             tabIndex={-1}
             aria-labelledby={`${id}-label`}
-            aria-describedby={definition.description ? `${id}-help` : undefined}
             className={`${SAVED_VALUE} tabular-nums`}
           >
             {shownValue(definition, saved)}

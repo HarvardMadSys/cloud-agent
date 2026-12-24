@@ -240,7 +240,11 @@ for (const width of [884, 404]) {
       );
       const preview = git.getByRole('region', { name: 'Preview of NOTES.md' });
       await expect(preview.getByRole('heading', { name: 'Notes', level: 1 })).toBeVisible();
-      await expect(git.getByText('are not saved to GitHub', { exact: false })).toBeVisible();
+      await git.getByRole('button', { name: 'About Scratch' }).click();
+      const about = page.getByRole('dialog', { name: 'About Scratch' });
+      await expect(about).toContainText('are not saved to GitHub');
+      await page.keyboard.press('Escape');
+      await expect(about).toBeHidden();
       await expect(git.getByRole('button', { name: 'Download workspace' })).toBeVisible();
       await expect(git.getByText('main', { exact: true })).toHaveCount(0);
       await expect(git.getByRole('tab', { name: /^review$/i })).toHaveCount(0);

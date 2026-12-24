@@ -1,6 +1,6 @@
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 
-import { FINE_PRINT, Notice } from '../../console';
+import { Notice } from '../../console';
 import { isDeletionPending } from '../sandboxActions';
 import { number, Time } from '../../shared';
 
@@ -25,12 +25,8 @@ export function DeletionNotices({ sandbox }: { sandbox: AdminSandbox }) {
           )}
           .{' '}
           {sandbox.deletion_discard
-            ? 'The retained container was removed without an S3 archive. Workspace files and native session history on the host are gone.'
-            : 'Its workspace files and native session history were archived and verified in S3 before the retained container was removed.'}{' '}
-          Live native resume is no longer available.
-          <span className={`mt-1 block ${FINE_PRINT}`}>
-            Chat history and lifecycle history remain available for administrative audit.
-          </span>
+            ? 'It had no S3 archive, so its workspace files and native session history are gone.'
+            : 'Its workspace files and native session history are archived in S3.'}
         </div>
       )}
 
@@ -42,14 +38,14 @@ export function DeletionNotices({ sandbox }: { sandbox: AdminSandbox }) {
             </>
           )}
           {sandbox.deletion_discard
-            ? 'Deleting the retained container without an S3 archive. Workspace files will not be uploaded.'
-            : 'Archiving to S3. The retained container will be deleted only after the upload is verified.'}
+            ? 'Deleting the container without an S3 archive.'
+            : 'Archiving to S3. The container is deleted once the upload is verified.'}
         </div>
       )}
 
       {state === 'archived' && (
         <div role="status" className={`${NOTE} text-status-warning`}>
-          Archive verified in S3. Waiting for the host to delete the retained container.
+          Archive verified in S3. Waiting for the host to delete the container.
         </div>
       )}
 

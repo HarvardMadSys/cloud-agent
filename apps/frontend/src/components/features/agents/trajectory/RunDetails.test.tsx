@@ -152,7 +152,7 @@ describe('RunDetails', () => {
     expect(screen.getAllByText('2m')).toHaveLength(2);
   });
 
-  it('says on Overview what Measurements holds, and opens it', () => {
+  it('opens Measurements from Overview', () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue(null);
     const onSelectTab = vi.fn();
     renderPanel(
@@ -168,7 +168,6 @@ describe('RunDetails', () => {
     );
 
     const section = screen.getByRole('heading', { name: 'Measurements' }).closest('section')!;
-    expect(section).toHaveTextContent(/CPU, peak memory and network .* tool calls and processes/);
     fireEvent.click(within(section).getByRole('button', { name: 'Open tab' }));
     expect(onSelectTab).toHaveBeenCalledWith('measurements');
   });
@@ -302,9 +301,6 @@ describe('RunDetails', () => {
     const summary = screen.getByRole('region', { name: 'Run 2 summary' });
     expect(within(summary).getByRole('heading', { name: 'Failed' })).toBeInTheDocument();
     expect(summary).toHaveTextContent('This response took too long and was stopped.');
-    expect(summary).toHaveTextContent(
-      'Review these details before sending a follow-up to try again.',
-    );
     expect(screen.queryByText('Unrelated current failure')).not.toBeInTheDocument();
   });
 
@@ -354,7 +350,6 @@ describe('RunDetails', () => {
     );
 
     expect(screen.getByText(guidance)).toBeInTheDocument();
-    expect(screen.queryByText(/sending a follow-up to try again/)).not.toBeInTheDocument();
   });
 
   it('explains lost context without offering to continue the same chat', () => {
@@ -371,8 +366,7 @@ describe('RunDetails', () => {
       />,
     );
 
-    expect(screen.getByText(/or continue in a new task/)).toBeInTheDocument();
-    expect(screen.queryByText(/sending a follow-up to try again/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Continue in a new task/)).toBeInTheDocument();
   });
 
   it('offers to restart a failed run in a new session, then navigates to it', async () => {
@@ -462,7 +456,10 @@ describe('RunDetails', () => {
     );
 
     expect(screen.queryByRole('button', { name: 'Restart in a new task' })).not.toBeInTheDocument();
-    expect(screen.getByText(/current shared workspace, not this run/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'About Workspace' }));
+    expect(screen.getByRole('dialog', { name: 'About Workspace' })).toHaveTextContent(
+      'The diff shows the task’s current workspace, not only this run’s changes.',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Open current Git diff' }));
     expect(onOpenGitDiff).toHaveBeenCalled();
   });
@@ -484,7 +481,6 @@ describe('RunDetails', () => {
       />,
     );
     expect(await screen.findByText(/a model this deployment provides/)).toBeInTheDocument();
-    expect(screen.getByText(/on the deployment’s own key/)).toBeInTheDocument();
     expect(screen.getByText('Cost')).toBeInTheDocument();
     expect(screen.queryByText(/\$/)).toBeNull();
   });

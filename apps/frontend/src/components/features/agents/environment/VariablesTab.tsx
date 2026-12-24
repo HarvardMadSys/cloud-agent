@@ -64,11 +64,11 @@ export function VariablesTab({
         // A team environment uses each member's own globals only at run time, so yours are not part
         // of it.
         inherited={global || team ? [] : globals.variables}
+        team={team !== null}
       />
       {team ? (
-        <Callout className="space-y-1 text-xs leading-5">
-          <p>{t('environment.teamSecrets', { team: team.name })}</p>
-          <p className="text-secondary">{t('environment.teamGlobals')}</p>
+        <Callout as="p" className="text-xs leading-5">
+          {t('environment.teamSecrets', { team: team.name })}
         </Callout>
       ) : null}
       <Disclosing open={importing} className="rounded-lg border border-border">
@@ -84,7 +84,6 @@ export function VariablesTab({
         </button>
         {importing ? (
           <div data-disclosure-body="" className="space-y-3 border-t border-border p-3">
-            <p className="text-xs text-secondary">{t('environment.importHint')}</p>
             <textarea
               aria-label={t('environment.dotenv')}
               className="ui-input min-h-28 w-full font-mono text-xs"

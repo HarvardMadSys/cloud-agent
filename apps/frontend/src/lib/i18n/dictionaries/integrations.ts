@@ -2,8 +2,7 @@ import { english } from '../english';
 
 export const integrationsEn = english({
   'integrations.sourceControl': 'Source control',
-  'integrations.githubDescription':
-    'Connect GitHub for tasks on your repositories and enhanced codebase context.',
+  'integrations.notConnected': 'Not connected',
   'integrations.gitlabDescription': 'Tasks and merge requests on GitLab are not supported yet.',
   'integrations.loadingStatus': 'Loading connection status…',
   'integrations.statusUnavailable': 'Connection status is unavailable',
@@ -42,11 +41,11 @@ export const integrationsEn = english({
   'integrations.return.failed': 'Could not complete the connection.',
   'integrations.return.ownRepos': 'Use your own repositories too',
   'integrations.return.ownReposBody':
-    'GitHub is connected, and the agent can already use repositories an organization gave the App. To choose repositories from your own account, install the App there too.',
+    'The agent can already use your organization’s repositories. To add your own, install the App on your account too.',
   'integrations.return.installOwn': 'Install on my account',
   'integrations.return.installTitle': 'Install the GitHub App',
   'integrations.return.installBody':
-    'GitHub authorization succeeded, but this account has no GitHub App installation yet. Install it on your personal account or an organization, and choose the repositories the agent may work on.',
+    'Install it on your account or an organization, and choose the repositories the agent may work on.',
   'integrations.return.install': 'Install GitHub App',
   'integrations.return.notNow': 'Not now',
   // The OAuth error codes of RFC 6749 §4.1.2.1 and the two GitHub adds.

@@ -74,11 +74,14 @@ export function SshKeySummary({
       {sshKey ? (
         <div className="space-y-3 pt-2.5">
           <SshKeyName sshKey={sshKey} />
-          <p className="text-sm leading-6 text-secondary">
-            Every server signs in with this key.
-            {install && ' Add its public key to the SSH user’s ~/.ssh/authorized_keys here.'}
-          </p>
-          {install && <SshKeyFacts connection={sshKey} />}
+          {install && (
+            <>
+              <p className="text-sm leading-6 text-secondary">
+                Add its public key to ~/.ssh/authorized_keys on the server first.
+              </p>
+              <SshKeyFacts connection={sshKey} />
+            </>
+          )}
         </div>
       ) : (
         <div role="alert" className="pt-2.5">

@@ -29,9 +29,6 @@ import { SettingsIcon } from './SettingsIcon';
 import { applicationCategory, compareCategories, organizeCategory } from './settingsOrganization';
 import { GOVERNING_SETTINGS, inactiveSettingGovernor, settingReader } from './settingsVisibility';
 
-const ADVANCED_DESCRIPTION =
-  'Timeouts, intervals, rate limits and other tuning that most deployments keep at their defaults.';
-
 interface ApplicationSettingsOptions {
   onAccessDenied?: (cause: unknown) => void;
   recoveryToken?: string;
@@ -291,23 +288,18 @@ export function RefreshSettingsButton({ settings }: { settings: ApplicationSetti
 
 function ApplicationSettingsHeader({ settings }: { settings: ApplicationSettingsState }) {
   return (
-    <>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-lg font-semibold tracking-tight text-foreground">
-            Application settings
-          </h2>
-          <Badge>
-            <SettingsIcon kind="lock" className="h-3 w-3" />
-            Changes require review
-          </Badge>
-        </div>
-        <RefreshSettingsButton settings={settings} />
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="text-lg font-semibold tracking-tight text-foreground">
+          Application settings
+        </h2>
+        <Badge>
+          <SettingsIcon kind="lock" className="h-3 w-3" />
+          Changes require review
+        </Badge>
       </div>
-      <p className="mt-2 text-sm leading-6 text-secondary">
-        View current values or edit a group. Saved changes apply across the deployment.
-      </p>
-    </>
+      <RefreshSettingsButton settings={settings} />
+    </div>
   );
 }
 
@@ -438,7 +430,6 @@ export function ApplicationSettingsCategory({
             <div hidden={shownAdvanced === 0}>
               <AdvancedSettings
                 count={shownAdvanced}
-                description={ADVANCED_DESCRIPTION}
                 open={advancedOpen}
                 onOpenChange={setAdvancedOpen}
                 pending={advancedPending}

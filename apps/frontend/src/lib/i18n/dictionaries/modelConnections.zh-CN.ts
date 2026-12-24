@@ -9,7 +9,7 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.modelLimit': '每个连接最多添加 {max} 个模型。',
   'connections.title': '个人模型连接',
   'connections.description':
-    '用自己服务商的 API key 运行任务。连接只有你自己能用，费用和使用额度由服务商按这个 key 管理。',
+    '任务使用你自己服务商的 API key 运行，由服务商对该 key 计费并设置使用额度。连接只有你自己能用。',
   'connections.add': '添加连接',
   'connections.empty': '还没有个人模型连接。',
   'connections.unavailable': '当前部署尚未开放个人模型连接。',
@@ -21,12 +21,10 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.hideKey': '隐藏 API key',
   'connections.keyKept': '留空则保留已保存的密钥',
   'connections.keyForChangedUrl': 'Base URL 已修改，请填写 API key',
-  'connections.secretHint':
-    'Agent 及其运行的代码可以在你的沙箱内读取此密钥。建议使用专用密钥，并在服务商处设置额度限制。',
-  'connections.keyRetype':
-    '此连接的 Base URL 已被修改，你输入的 API key 已清空。请输入新地址的 API key，或取消。',
+  'connections.secretHint': 'agent 可以读取此密钥。请使用设有额度限制的密钥。',
+  'connections.keyRetype': 'Base URL 已更改，你输入的 API key 已清空。请输入新地址的 API key。',
   'connections.models': '模型 ID',
-  'connections.modelsHint': '须与服务商的写法完全一致。按回车可继续添加，最多 {max} 个。',
+  'connections.modelsHint': 'ID 须与服务商的写法完全一致，最多 {max} 个。',
   'connections.modelList': '要保存的模型',
   'connections.anotherModel': '再添加一个模型 ID',
   'connections.addModel': '添加',
@@ -43,7 +41,8 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.verifyingShort': '验证中…',
   'connections.cancel': '取消',
   'connections.busy': '处理中…',
-  'connections.billing': '验证会为每个模型向服务商发送几个小请求，服务商可能对此计费。',
+  'connections.billing':
+    '验证会为每个模型发送几个小请求，服务商可能对此计费。验证和获取服务商模型列表都会计入每小时检查次数。',
   'connections.refused': '未保存：有模型无法用于任何 Agent。请修改或移除该模型后重试。',
   'connections.limited': '过去一小时内验证次数过多，未保存任何内容，请稍后再试。',
   'connections.changed': '保存期间连接已被修改，未保存任何内容，请重试。',
@@ -57,7 +56,7 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.delete': '删除',
   'connections.more': '「{name}」的更多操作',
   'connections.confirmDelete':
-    '删除 {name}？使用此连接的任务需要选择其他模型连接。任务已用过的密钥会加密保留在对应工作区的历史中，用于继续扫描其输出。此操作不会在服务商处撤销密钥。',
+    '删除 {name}？使用此连接的任务需要选择其他模型连接。密钥不会在服务商处撤销，任务已用过的密钥会加密保留在其历史中。',
   'connections.confirmDisable':
     '停用 {name}？使用它的 Agent 进程将停止，排队的运行需重新启用后才能开始。',
   'connections.confirm': '确认',
@@ -103,8 +102,6 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.recheckFailed': '无法重新检查此模型，未做任何更改，请稍后重试。',
   'connections.suggest.load': '从服务商获取模型',
   'connections.suggest.loadingShort': '获取中…',
-  'connections.suggest.hint':
-    '可选，计入每小时检查次数。不会保存任何内容，选中的模型会在保存时验证。',
   'connections.suggest.needsDetails': '填写 Base URL 和 API key 后即可获取服务商的模型。',
   'connections.suggest.needsKey': 'Base URL 已修改，请填写 API key 后再获取模型。',
   'connections.suggest.needsUrl':

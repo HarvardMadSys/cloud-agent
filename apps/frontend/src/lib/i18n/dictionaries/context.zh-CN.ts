@@ -6,11 +6,11 @@ export const contextZhCN: Record<keyof typeof contextEn, string> = {
   'usage.range.7d': '最近 7 天',
   'usage.range.30d': '最近 30 天',
   'usage.range.all': '全部',
-  'usage.range.span': '{since} – {until}，按 UTC 日计。',
+  'usage.range.span': '{since} – {until}。',
   'usage.range.allSince': '自 {since} 起的全部记录（第一个有运行或容器的 UTC 日）。',
-  'usage.range.allEmpty': '全部记录——目前还没有。',
+  'usage.range.allEmpty': '目前还没有任何记录。',
   'usage.range.scope': '历史用量和上下文洞察的时间范围',
-  'usage.range.scopeNote': '这个范围同样用于下面的上下文洞察。上面的容器是实时状态，不受它限制。',
+  'usage.range.scopeNote': '这个范围同样适用于上下文洞察。容器显示的是实时状态。',
   'usage.range.bucket.day': '每根柱子是一天。',
   'usage.range.bucket.week': '每根柱子是一周（周一到周日）。',
   'usage.range.bucket.month': '每根柱子是一个自然月。',
@@ -22,8 +22,6 @@ export const contextZhCN: Record<keyof typeof contextEn, string> = {
   'usage.error.responseTooLarge': '这段用量太大，无法返回。请选择更短的范围。',
 
   'contextInsights.title': '上下文洞察',
-  'contextInsights.description':
-    '在上面选定的范围内，每个任务的上下文最大到多少、什么时候被压缩过。点开一个任务可以看到每一次请求。',
   'contextInsights.sort': '排序',
   'contextInsights.sort.recent': '最近活动',
   'contextInsights.sort.peak': '上下文最大',
@@ -34,9 +32,7 @@ export const contextZhCN: Record<keyof typeof contextEn, string> = {
   'contextInsights.requests': '模型请求',
   'contextInsights.requestsSubagent': '子 Agent 另有 {count} 次',
   'contextInsights.compactions': '压缩',
-  'contextInsights.compactionsDetail': '由 Agent CLI 报告',
   'contextInsights.peak': '最大的一次请求',
-  'contextInsights.peakDetail': '单次请求的输入 token',
   'contextInsights.col.conversation': '任务',
   'contextInsights.col.context': '最大 · 最近一次请求',
   'contextInsights.col.compactions': '压缩',
@@ -48,14 +44,15 @@ export const contextZhCN: Record<keyof typeof contextEn, string> = {
   'contextInsights.turns': '范围内 {count} 次运行',
   'contextInsights.lastTurn': '最近一次运行 {when}',
   'contextInsights.partlyProfiled': '已读取 {attempts} 次尝试中的 {profiled} 次',
-  'contextInsights.pending': '还有 {count} 次尝试没读完，数字和排序可能还会变。页面会自动刷新。',
-  'contextInsights.pendingCapped':
-    '还有超过 {count} 次尝试没读完，数字和排序可能还会变。页面会自动刷新。',
+  'contextInsights.pending': '还有 {count} 次尝试没读完，数字和排序可能还会变。',
+  'contextInsights.pendingCapped': '还有超过 {count} 次尝试没读完，数字和排序可能还会变。',
   'contextInsights.empty': '这个范围内没有任务。',
   'contextInsights.deleted': '已删除任务中的 {count} 次运行计入了上面的用量，但不在这里列出。',
   'contextInsights.showMore': '显示更多',
+  'contextInsights.scope':
+    '“历史用量”中选择的时间范围同样适用于这里。按项目分组时，数字涵盖整个范围和当前搜索。',
   'contextInsights.semantics':
-    '大小指单次模型请求的输入 token，以各 Agent CLI 报告的为准，不是窗口此刻有多满。缓存命中是各 Agent 报告的输入 token 中读自缓存的比例，由服务端汇总；破折号表示没有记录。',
+    '大小指单次模型请求的输入 token，以 agent 报告的为准，不表示窗口此刻有多满。缓存命中是输入 token 中读自缓存的比例。破折号表示没有记录。',
 
   'context.notFound': '这个任务没有可显示的上下文。',
   'context.compactedAfter': '这次请求之后 CLI 压缩过上下文，窗口里现在的内容比这里显示的少。',

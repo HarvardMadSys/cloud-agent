@@ -10,7 +10,7 @@ import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
 import { AdminPage } from '../AdminPage';
 import { profilingRuns } from '../reads/measurements';
-import { FINE_PRINT, Notice } from '../console';
+import { Notice } from '../console';
 import { AdminRequired } from '../shared';
 import { MeasurementControlPanel } from './MeasurementControlPanel';
 import { SamplesPanel } from './SamplesPanel';
@@ -69,22 +69,18 @@ export default function AdminMeasurementsPage() {
 
   return (
     <AdminPage section="measurements">
-      <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-        <div className="min-w-0 flex-1 basis-80">
-          <PageHeader
-            oneLine
-            title="Measurements"
-            description="Explore operation timings and investigate slow sandbox interactions."
-          />
-        </div>
-        {!linkError && <MeasurementControlPanel onDenied={onDenied} refreshKey={refreshKey} />}
-        <RefreshButton onClick={() => setRefreshKey((value) => value + 1)} />
-      </div>
-
       <div className="flex flex-col gap-1">
-        <ServerSideLine />
+        <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+          <div className="min-w-0 flex-1 basis-80">
+            <PageHeader title="Measurements" about={SERVER_SIDE_NOTE} />
+          </div>
+          {!linkError && <MeasurementControlPanel onDenied={onDenied} refreshKey={refreshKey} />}
+          <RefreshButton onClick={() => setRefreshKey((value) => value + 1)} />
+        </div>
         {!linkError && <WriterLoss onDenied={onDenied} refreshKey={refreshKey} />}
       </div>
+
+      <h2 className="sr-only">Measurements</h2>
 
       {linkError ? (
         <Notice error>
@@ -131,23 +127,5 @@ export default function AdminMeasurementsPage() {
         </>
       )}
     </AdminPage>
-  );
-}
-
-function ServerSideLine() {
-  return (
-    <>
-      <h2 className="sr-only">Measurements</h2>
-      <p className={FINE_PRINT}>
-        How long sandbox startup, terminal opening and file access take,{' '}
-        <span
-          className="cursor-help underline decoration-dotted underline-offset-2"
-          title={SERVER_SIDE_NOTE}
-        >
-          timed on the server
-        </span>
-        .
-      </p>
-    </>
   );
 }

@@ -12,40 +12,33 @@ export const subscriptionSignInEn = {
     'Sign in to use: you sign in before {agent} starts, in the task’s Terminal tab. Each task signs in on its own.',
   'subscription.planUnknown':
     'If {agent} is not signed in yet, you sign in before it starts, in the task’s Terminal tab.',
-  'subscription.modeDescription':
-    'The agent runs on your own plan with its vendor, not on a model connection.',
-  'subscription.modeDescriptionNamed':
-    'The agent runs on your own plan with its vendor, not on {name}.',
-  'subscription.modeSignInFirst':
-    'You sign in before the agent starts: once you send, the task opens on the agent’s own login in its Terminal tab, and your message runs as soon as you are signed in.',
+  'subscription.modeSignInFirst': 'After you send, sign in on the task’s Terminal tab.',
   'subscription.modeSignInFirstNamed':
-    'You sign in to {account} before {agent} starts: once you send, the task opens on {agent}’s own login in its Terminal tab, and your message runs as soon as you are signed in.',
-  'subscription.modeSignInOnce':
-    'You sign in to {account} before {agent} starts: once you send, the task opens on {agent}’s own login in its Terminal tab, and your message runs as soon as you are signed in. Your later tasks then start signed in.',
-  'subscription.modeSignInEach':
-    'You sign in to {account} before {agent} starts: once you send, the task opens on {agent}’s own login in its Terminal tab, and your message runs as soon as you are signed in. Each task signs in on its own.',
-  'subscription.modeSignedIn':
-    'Your {account} sign-in for {agent} is kept for your tasks, so your message runs at once.',
-  'subscription.modeHint': '{description} {signIn}',
+    'After you send, sign in to {account} on the task’s Terminal tab.',
+  'subscription.modeSignInOnce': 'Your later tasks on {agent} then start signed in.',
+  'subscription.modeSignInEach': 'Each {agent} task signs in on its own.',
+  'subscription.modeSignedIn': 'Signed in to {account}',
   'subscription.modeLeave': 'Use a model connection instead',
   'subscription.modeLeaveNamed': 'Use {name} instead',
   'subscription.choice': '{model} · your {account} plan',
   'subscription.choiceUnknown': '{model} · your own subscription',
   'subscription.signIn': 'Sign in to {account}',
   'subscription.signInHint':
-    'This task runs {agent} on your own {account} plan. Sign in with {agent}’s own login, which runs here as this task’s agent. The sign-in stays in this task’s sandbox, and this service never receives it. It lasts while the sandbox runs: after the sandbox stops, sign in here again.',
+    'This task runs {agent} on your own {account} plan. The sign-in stays in this task’s sandbox and lasts until the sandbox stops; this service never receives it.',
   'subscription.signInHintKept':
-    'This task runs {agent} on your own {account} plan. Sign in with {agent}’s own login, which runs here as this task’s agent. This service keeps the sign-in, encrypted, for your other tasks: sign in once, and they start signed in too. To have it deleted, forget it under Settings → Models.',
+    'This task runs {agent} on your own {account} plan. To have the sign-in deleted, forget it under Settings → Models.',
+  'subscription.signInKept': 'The sign-in is kept, encrypted, for your other tasks.',
+  'subscription.signInOther': 'Follow the steps the terminal shows.',
   'subscription.signInClaude':
-    'Open the link it prints, sign in to Claude, and paste the code Claude shows into the terminal.',
+    'Open the link the terminal shows, sign in to Claude, and paste the code Claude gives you into the terminal.',
   'subscription.signInCodex':
-    'Open the link it prints and enter the code it shows. If ChatGPT refuses, first allow device code sign-in in ChatGPT’s security settings.',
+    'Open the link the terminal shows and enter its code. If ChatGPT refuses, first allow device code sign-in in ChatGPT’s security settings.',
   'subscription.signInGrok':
-    'Open the link it prints, sign in to Grok, and enter the code it shows.',
+    'Open the link the terminal shows, sign in to Grok, and enter the code from the terminal.',
   'subscription.signInMuse':
-    'Open the link it prints, sign in with your Meta account, and approve the code it shows.',
+    'Open the link the terminal shows, sign in with your Meta account, and approve the code.',
   'subscription.signInAntigravity':
-    'Open the link it prints, sign in with your Google account, and paste the code Google shows into the terminal.',
+    'Open the link the terminal shows, sign in with your Google account, and paste the code Google gives you into the terminal.',
   'conversation.state.signIn': 'Waiting for sign-in',
   'subscription.startTitle': 'Sign in to {account} to start {agent}',
   'subscription.startRuns':
@@ -61,7 +54,7 @@ export const subscriptionSignInEn = {
     'You are signed in, but your message could not be sent again. Send it again.',
   'subscription.keptTitle': 'Sign-ins kept for your tasks',
   'subscription.keptDescription':
-    'You signed in to these with an agent’s own login in one of your tasks. This service keeps that sign-in, encrypted, so that your other tasks on the agent start signed in. Forget one to have it deleted: each task that still holds it drops it when its agent next starts, and you sign in there again.',
+    'A sign-in you make inside a task is kept, encrypted, so that your other tasks start signed in. Forget deletes it, and tasks that still hold it drop it when their agent next starts.',
   'subscription.keptItem': '{agent} · your {account} plan',
   'subscription.keptForget': 'Forget',
   'subscription.keptForgetLabel': 'Forget your {account} sign-in for {agent}',

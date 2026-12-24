@@ -144,11 +144,11 @@ than the one the console is open at, the field and the review say so. Saving is
 still allowed, because the console may be open at another address of the same
 app.
 
-Each field has a one-line summary, and **Learn more** opens, in a new tab, the
-section of these guides that explains the setting. The setting's definition
-names that section as its `guide` (`page.md#section` under `docs/developer`),
-and a test checks that the section exists, so renaming a heading means updating
-the settings that link to it.
+The (i) beside a field's label opens a summary of the setting and **Learn
+more**, a link that opens, in a new tab, the section of these guides that
+explains the setting. The setting's definition names that section as its `guide`
+(`page.md#section` under `docs/developer`), and a test checks that the section
+exists, so renaming a heading means updating the settings that link to it.
 
 A saved credential is sent only where it was entered for. The SMTP password
 goes with the SMTP host, port and security, and the provider sign-in
@@ -4109,9 +4109,9 @@ what runs the agent on the plan. The Agent menu lists every agent, and marks
 each one only a plan runs (Grok Build, Muse Code and Antigravity) with *Runs
 only on your own … plan* and the same short state: choosing it runs on that
 plan. While the agent runs on a plan, a badge beside the run settings chip
-names the plan, and a line under the controls says that the agent runs on the
-owner's plan, not on *name*, and whether the owner is signed in. The badge's
-close button, **Use *name* instead**, goes back
+names the plan, and a line under the controls says where the owner signs in, or
+that they are signed in; the (i) beside it says whether later tasks start signed
+in. The badge's close button, **Use *name* instead**, goes back
 to the model connection, the agent and the model the composer showed before;
 choosing a connection's model in the Model menu does the same. *name* is the
 one name the owner's enabled connections and the provided ones all go by or,
@@ -4415,12 +4415,11 @@ note of the connection at once, calls no provider, and is audited as a change
 to the connection. A model the listing stops offering loses its note.
 
 Under the description, every owner also reads the context size and the input and
-output prices the provider lists for the model, with a note that these are the
-provider's listed values, that the deployment pays, and that an agent may use a
-smaller window: Claude Code uses at most 200k on a model connection.
-`GET /v1/agent/config` carries them as `model_context_lengths` and
-`model_prices`; the cache prices and the Base URL stay on the admin page. The
-note names the included models, since the same menu can list the owner's own. A part
+output prices the provider lists for the model. Hovering over the group's heading
+says that the deployment pays and that the figures are the provider's listed
+values. An agent may use a smaller window: Claude Code uses at most 200k on a
+model connection. `GET /v1/agent/config` carries them as
+`model_context_lengths` and `model_prices`; the cache prices and the Base URL stay on the admin page. A part
 the listing does not give is left out, and a model with no description and
 nothing listed is shown by its ID alone.
 

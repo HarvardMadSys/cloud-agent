@@ -10,7 +10,6 @@ import { JobDetail } from './JobDetail';
 import { threadFields } from '@/test/agentJobs';
 
 const NO_REPLY = 'The agent finished without a reply.';
-const TRY_AGAIN = 'Send a follow-up to try again.';
 
 function rawJob(id: string, turn: number, overrides: Partial<AgentJobApi> = {}): AgentJobApi {
   return settledTurn(id, turn, {
@@ -110,10 +109,10 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('a turn that completed without a reply', () => {
-  it('says so where the newest turn’s reply would be, and how to try again (#1693)', () => {
+  it('says so where the newest turn’s reply would be (#1693)', () => {
     render(<JobDetail {...conversation({ records: [FINISHED] })} />);
     const newest = turnRegion('Run 2');
-    const notice = within(newest).getByText(`${NO_REPLY} ${TRY_AGAIN}`);
+    const notice = within(newest).getByText(NO_REPLY);
     expect(notice).toHaveClass('text-xs', 'text-secondary');
     const footer = document.querySelector('[data-block-key="newest-turn:footer"]')!;
     expect(notice.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -157,7 +156,7 @@ describe('a turn that completed without a reply', () => {
     );
     expect(props.job.prUrl).toBe(pr);
     render(<JobDetail {...props} />);
-    expect(within(turnRegion('Run 2')).getByText(`${NO_REPLY} ${TRY_AGAIN}`)).toBeInTheDocument();
+    expect(within(turnRegion('Run 2')).getByText(NO_REPLY)).toBeInTheDocument();
     expect(within(turnRegion('Run 1')).queryByText(new RegExp(NO_REPLY))).not.toBeInTheDocument();
   });
 
@@ -171,7 +170,7 @@ describe('a turn that completed without a reply', () => {
       );
       const newest = turnRegion('Run 2');
       expect(within(newest).getAllByText('Hurry up')).toHaveLength(1);
-      expect(within(newest).getByText(`${NO_REPLY} ${TRY_AGAIN}`)).toBeInTheDocument();
+      expect(within(newest).getByText(NO_REPLY)).toBeInTheDocument();
       cleanup();
     }
   });
@@ -179,21 +178,20 @@ describe('a turn that completed without a reply', () => {
   it('says so when the newest turn’s only reply has no text', () => {
     const blank: Recorded = { event_type: 'message', payload: { text: ' \n' } };
     render(<JobDetail {...conversation({ records: [blank, FINISHED] })} />);
-    expect(within(turnRegion('Run 2')).getByText(`${NO_REPLY} ${TRY_AGAIN}`)).toBeInTheDocument();
+    expect(within(turnRegion('Run 2')).getByText(NO_REPLY)).toBeInTheDocument();
   });
 
-  it('says only what happened under an earlier turn, which a later one has answered', () => {
+  it('says so under an earlier turn, which a later one has answered', () => {
     render(
       <JobDetail
         {...conversation({ records: [ANSWER, FINISHED], answered: true }, { records: [FINISHED] })}
       />,
     );
     expect(within(turnRegion('Run 1')).getByText(NO_REPLY)).toBeInTheDocument();
-    expect(screen.queryByText(new RegExp(TRY_AGAIN))).not.toBeInTheDocument();
     expect(within(turnRegion('Run 2')).queryByText(NO_REPLY)).not.toBeInTheDocument();
   });
 
-  it('does not say to try again where the turn can take no follow-up here', () => {
+  it('says it too where the turn can take no follow-up here', () => {
     const { rerender } = render(
       <JobDetail
         {...conversation(
@@ -204,11 +202,9 @@ describe('a turn that completed without a reply', () => {
       />,
     );
     expect(within(turnRegion('Run 1')).getByText(NO_REPLY)).toBeInTheDocument();
-    expect(screen.queryByText(new RegExp(TRY_AGAIN))).not.toBeInTheDocument();
     rerender(
       <JobDetail {...conversation({ job: { native_state: 'lost' }, records: [FINISHED] })} />,
     );
     expect(within(turnRegion('Run 2')).getByText(NO_REPLY)).toBeInTheDocument();
-    expect(screen.queryByText(new RegExp(TRY_AGAIN))).not.toBeInTheDocument();
   });
 });

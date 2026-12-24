@@ -7,10 +7,7 @@ import { SettingsPage } from './SettingsPage';
 export function KeyboardShortcutsSettingsView() {
   const t = useT();
   return (
-    <SettingsPage
-      title={t('settings.shortcuts.title')}
-      description={t('settings.shortcuts.description')}
-    >
+    <SettingsPage title={t('settings.shortcuts.title')}>
       <KeyboardShortcutsSettings />
     </SettingsPage>
   );

@@ -8,9 +8,7 @@ export const composerEn = {
   'composer.options': 'Prompt options',
   'composer.followUp': 'Add a follow-up',
   'composer.followUpPlaceholder': 'Add a message for the agent, / for commands',
-  'composer.sandboxAsleep':
-    'Sandbox stopped after inactivity. Your next message restarts it with its files and conversation.',
-  'composer.sandboxAsleepShort': 'Sending restarts the sandbox with its files.',
+  'composer.sandboxAsleep': 'Sending restarts the sandbox with its files.',
   'composer.continueRepository':
     'This task can’t take more messages. A new task keeps its repository, agent and model, but not this conversation or changes that weren’t pushed.',
   'composer.continueScratch':
@@ -25,14 +23,13 @@ export const composerEn = {
   'rewrite.hint': 'Improves this draft with the selected model. Nothing is sent to the agent.',
   'rewrite.clarify': 'Ask clarification questions first',
   'rewrite.questionsTitle': 'Add a few details',
-  'rewrite.questionsHint': 'Answer these questions to create a more complete prompt.',
   'rewrite.generate': 'Generate prompt',
   'rewrite.generating': 'Improving…',
   'rewrite.asking': 'Preparing questions…',
   'rewrite.cancel': 'Cancel',
   'rewrite.error': 'Could not improve your prompt. Please try again.',
   'rewrite.invalidResponse': 'The model’s answer was incomplete. Please try again.',
-  'rewrite.applied': 'Prompt improved. Review it before sending.',
+  'rewrite.applied': 'Prompt improved.',
   'rewrite.refused.running':
     'Another prompt of yours is still being improved. Wait for it or cancel it.',
   'rewrite.refused.limit': 'Too many prompt improvements in the last hour. Try again later.',
@@ -46,7 +43,6 @@ export const composerEn = {
     'The model did not return a complete improved prompt. Please try again.',
   'rewrite.refused.request': 'Check the draft, the model and the answers.',
   'rewrite.previewTitle': 'Improved prompt',
-  'rewrite.previewHint': 'Your draft is unchanged until you choose Use this.',
   'rewrite.use': 'Use this',
   'rewrite.keep': 'Keep mine',
   'rewrite.revert': 'Revert',
@@ -71,13 +67,13 @@ export const composerEn = {
   'jobPage.waitingForOwnTasks': 'Waiting for one of your other tasks to finish',
   'jobPage.queueStall.title': 'Not starting yet.',
   'jobPage.queueStall.executionUnconfigured':
-    'This service cannot hand turns to its servers until an administrator completes its setup in Admin › Settings. Your turn stays queued and starts once turns can run again.',
+    'It starts once an administrator completes the setup in Admin › Settings.',
   'jobPage.queueStall.noHost':
-    'No server that can run this turn is online right now. It stays queued and starts when one is back.',
+    'No server that can run this turn is online right now; it starts when one is back.',
   'jobPage.queueStall.notStarting':
-    'Turns are waiting and none is running on this service right now. This one stays queued and starts when they do.',
+    'No turn is running on this service right now; this one starts when they do.',
   'jobPage.queueStall.diskFull':
-    "The server has no room right now to save this chat's files from its last run. This turn stays queued and starts once they are saved.",
+    'It starts once the server has room to save this chat’s files from its last run.',
   'jobPage.terminal': 'Terminal',
   'jobPage.files': 'Files',
   'jobPage.loading': 'Loading task…',

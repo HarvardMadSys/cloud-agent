@@ -463,7 +463,7 @@ describe('admin sandbox trajectory', () => {
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('uploaded to S3'));
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('verified'));
     expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/native resume/i));
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('cannot be undone'));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('permanently delete'));
     expect(deleteAdminSandbox).toHaveBeenCalledWith(
       'sandbox/one',
       {
@@ -475,17 +475,16 @@ describe('admin sandbox trajectory', () => {
       false,
       false,
     );
-    expect(
-      await screen.findByText(/The retained container will be deleted only/),
-    ).toHaveTextContent(/deleted only after the upload is verified/i);
+    expect(await screen.findByText(/Archiving to S3\./)).toHaveTextContent(
+      'The container is deleted once the upload is verified.',
+    );
     await act(async () => vi.advanceTimersByTimeAsync(3_000));
     const note = await screen.findByText(deletedNote);
-    expect(note).toHaveTextContent(/archived and verified in S3/i);
+    expect(note).toHaveTextContent(/archived in S3/i);
     expect(within(note).getByText(/^Oct 10, 2026, 6:02:00\sAM EDT$/)).toHaveAttribute(
       'title',
       expect.stringMatching(/\nOct 10, 2026, 10:02:00\sAM UTC$/),
     );
-    expect(screen.getByText(/Chat history and lifecycle history remain/)).toBeInTheDocument();
     expect(screen.getByText('s3://sandbox-archives/sandbox-one.tar.gz')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sandbox deleted' })).toBeDisabled();
     const timeline = screen.getByRole('list', { name: 'Sandbox trajectory' });
@@ -496,7 +495,7 @@ describe('admin sandbox trajectory', () => {
     fakePollTimers();
     render(<AdminSandboxTrajectoryPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Archive to S3 and delete' }));
-    await screen.findByText(/The retained container will be deleted only/);
+    await screen.findByText(/Archiving to S3\./);
     const reads = vi.mocked(getAdminSandboxTrajectory).mock.calls.length;
     setPageHidden(true);
 
@@ -526,7 +525,7 @@ describe('admin sandbox trajectory', () => {
     render(<AdminSandboxTrajectoryPage />);
 
     expect(await screen.findByText(/Archive verified in S3/)).toHaveTextContent(
-      /Waiting for the host to delete the retained container/,
+      /Waiting for the host to delete the container/,
     );
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Deletion is waiting to retry: The host could not remove the retained container.',
@@ -644,7 +643,7 @@ describe('admin sandbox trajectory', () => {
     );
     // The status, not the confirmation that asked for the phrase, which closes once sent.
     expect(
-      await screen.findByText(/Deleting the retained container without an S3 archive/),
+      await screen.findByText(/Deleting the container without an S3 archive/),
     ).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Delete without archive' })).not.toBeInTheDocument();
     expect(screen.getByText(/No S3 archive is being uploaded/)).toBeInTheDocument();
@@ -707,9 +706,7 @@ describe('admin sandbox trajectory', () => {
       false,
       false,
     );
-    expect(
-      await screen.findByText(/The retained container will be deleted only/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/Archiving to S3\./)).toBeInTheDocument();
     expect(screen.queryByText(/Deletion failed:/)).not.toBeInTheDocument();
   });
 
@@ -728,9 +725,7 @@ describe('admin sandbox trajectory', () => {
       else fireEvent.click(control);
       await act(async () => {});
       expect(confirm).toHaveBeenCalledWith(expect.stringContaining('stopped or dead'));
-      expect(confirm).toHaveBeenCalledWith(
-        expect.stringContaining('does not stop a running container'),
-      );
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining('does not stop a running one'));
       expect(deleteAdminSandbox).toHaveBeenCalledWith(
         'sandbox/one',
         {
@@ -906,14 +901,11 @@ describe('admin sandbox trajectory', () => {
     expect(discard).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Archive to S3 and delete' })).toBeDisabled();
     expect(screen.getByText(/so there is no container to archive/)).toBeInTheDocument();
-    expect(screen.getByText(/so deleting it asks no host/)).toBeInTheDocument();
     expect(screen.queryByText(/clean stop/)).not.toBeInTheDocument();
 
     deleteWithoutArchive(discard);
     await act(async () => {});
-    expect(confirm).toHaveBeenCalledWith(
-      expect.stringContaining('it is deleted at once and no host is asked'),
-    );
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('so it is deleted at once'));
     expect(deleteAdminSandbox).toHaveBeenCalledWith(
       'sandbox/one',
       {
@@ -925,9 +917,7 @@ describe('admin sandbox trajectory', () => {
       false,
       true,
     );
-    expect(
-      await screen.findByText(/The retained container was removed without/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/It had no S3 archive/)).toBeInTheDocument();
     expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(2);
   });
 
@@ -943,9 +933,6 @@ describe('admin sandbox trajectory', () => {
     expect(screen.getByRole('button', { name: 'Archive to S3 and delete' })).toBeDisabled();
     expect(
       screen.getByText(/Until then, the next message to one of its chats restores it\./),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/once the host it names is gone, it is deleted at once/),
     ).toBeInTheDocument();
     expect(screen.queryByText(/its host is gone/)).not.toBeInTheDocument();
     expect(screen.queryByText(/clean stop/)).not.toBeInTheDocument();

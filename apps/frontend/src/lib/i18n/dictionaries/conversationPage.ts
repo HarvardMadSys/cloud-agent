@@ -5,21 +5,18 @@ export const conversationPageEn = {
   'conversationPage.runUsage': 'Run usage',
   'conversationPage.inputTokens': '{count} input tokens',
   'conversationPage.outputTokens': '{count} output tokens',
-  'conversationPage.reportedByAgent': 'Reported by agent.',
   'conversationPage.reportedByAgentTitle':
-    'Only model calls the agent can tie to this run are counted; Codex subagent work that continues after the run is not.',
+    'Reported by the agent. Only model calls it can tie to this run are counted; Codex subagent work that continues after the run is not.',
   'conversationPage.forkedFrom': 'Forked from',
   'conversationPage.forkFailed': 'Could not fork the task',
   'fork.dialog.forkTitle': 'Fork this task?',
   'fork.dialog.rewindTitle': 'Edit and rewind?',
-  'fork.dialog.forkBody':
-    'A new task continues this conversation from that point, with a copy of the agent’s session.',
+  'fork.dialog.forkBody': 'A new task continues this conversation from that point.',
   'fork.dialog.rewindBody':
-    'A new task continues this conversation from before this message, with the message in its box for you to edit and send.',
+    'A new task continues from before this message, with the message in its box to edit and send.',
   'fork.dialog.shared':
-    'Both tasks share one workspace: the same files and Git repository. A change made in either shows in both, and runs in both at once can overwrite each other’s edits.',
-  'fork.dialog.rewindFiles':
-    'Rewinding does not undo file changes. The files stay as they are now, including changes made after that point.',
+    'Both tasks share one workspace, so a change in either shows in both, and runs in both at once can overwrite each other’s edits.',
+  'fork.dialog.rewindFiles': 'Rewinding does not undo file changes.',
   'fork.dialog.cancel': 'Cancel',
   'fork.dialog.confirmFork': 'Fork',
   'fork.dialog.confirmRewind': 'Fork and edit',
@@ -47,12 +44,9 @@ export const conversationPageEn = {
   'fork.fromAnother': 'Forked from another task',
   'fork.fromDeleted': 'Forked from a task that was deleted',
   'fork.atTurn': 'at turn {turn}',
-  'fork.inheritedNote': 'The steps above are that task’s, up to the fork.',
   'fork.inheritedLoading': 'Loading the steps this fork continues from…',
-  'fork.inheritedUnavailable':
-    'The steps this fork continues from could not be loaded. The original task still has them.',
-  'fork.inheritedPartial':
-    'The earliest steps this fork continues from could not be loaded. The steps above are the rest, up to the fork.',
+  'fork.inheritedUnavailable': 'The steps this fork continues from could not be loaded.',
+  'fork.inheritedPartial': 'The earliest steps this fork continues from could not be loaded.',
   'fork.retry': 'Retry',
   'fork.openParent': 'Open the original task',
   'conversationPage.stopFailed': 'Could not stop this run',

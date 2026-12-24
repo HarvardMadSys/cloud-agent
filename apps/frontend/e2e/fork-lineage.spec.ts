@@ -60,7 +60,6 @@ test('Fork asks first, opens the new task, and the fork shows where it came from
   const divider = page.locator('[data-fork-divider]');
   await expect(divider).toContainText('Forked from “Source conversation”');
   await expect(divider).toContainText('at turn 1');
-  await expect(divider).toContainText('The steps above are that task’s, up to the fork.');
   const inherited = page.locator('[data-step-key]').filter({ hasText: 'npm test' });
   await expect(inherited).toBeVisible();
   expect(

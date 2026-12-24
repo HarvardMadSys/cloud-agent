@@ -175,11 +175,7 @@ export function SandboxManagement({
         )}
         {detail && sandbox && (
           <>
-            <SandboxStateNotes
-              sandbox={sandbox}
-              observedAt={detail.observed_at}
-              deletionComplete={deletionComplete}
-            />
+            <SandboxStateNotes sandbox={sandbox} observedAt={detail.observed_at} />
             <SandboxDeletionNotes sandbox={sandbox} deletionComplete={deletionComplete} />
             {sandbox.deletion_archive_key && <DeletionArchiveReceipt sandbox={sandbox} />}
             {detail.deletion_attempts.length > 0 && (

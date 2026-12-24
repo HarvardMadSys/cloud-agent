@@ -26,20 +26,16 @@ describe('AdminNavigation', () => {
     expect(screen.queryByRole('navigation', { name: 'Admin sections' })).not.toBeInTheDocument();
   });
 
-  it('reads no settings when asked to show no setup notice', () => {
+  it('reads no settings for a setup notice on Settings itself', () => {
     settings.mockClear();
-    render(<AdminNavigation current="users" setupNotice={false} />);
+    render(<AdminNavigation current="settings" />);
     expect(settings).not.toHaveBeenCalled();
   });
 
-  it('reads the queue unless asked to show no queue notice', () => {
+  it('reads the queue', () => {
     queue.mockClear();
-    const { unmount } = render(<AdminNavigation current="users" />);
+    render(<AdminNavigation current="users" />);
     expect(queue).toHaveBeenCalledTimes(1);
-    unmount();
-    queue.mockClear();
-    render(<AdminNavigation current="users" queueNotice={false} />);
-    expect(queue).not.toHaveBeenCalled();
   });
 });
 

@@ -4,6 +4,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { getAgentAdminSettings, type AgentAdminSettings } from '@/lib/api/adminSettings';
+import { openAbout } from '../aboutTestFixtures';
 import AdminSettingsPage from './page';
 import { applicationSnapshot } from './settingsTestFixtures';
 import { followAddressBar } from '../searchParamsTestFixtures';
@@ -67,8 +68,9 @@ afterEach(() => {
 it('describes the saved GitHub key without claiming all processes have applied it', async () => {
   window.history.replaceState(null, '', '/admin/settings?tab=integrations');
   render(<AdminSettingsPage />);
-  expect(
-    await screen.findByText(/A saved key is configured and takes precedence.*when applied/),
-  ).toBeVisible();
+  await screen.findByText('GitHub App private key');
+  expect(openAbout('GitHub App private key')).toHaveTextContent(
+    'The saved key takes precedence over a mounted one.',
+  );
   expect(screen.queryByText(/mounted key file is not read/)).not.toBeInTheDocument();
 });

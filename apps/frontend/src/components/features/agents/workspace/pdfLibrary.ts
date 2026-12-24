@@ -14,32 +14,29 @@ GlobalWorkerOptions.workerSrc = new URL(
   import.meta.url,
 ).toString();
 
-/** Where the build put a file of the library: character maps, common fonts, image decoders. */
-function dataUrl(kind: string, filename: string): URL | null {
+/**
+ * Where the build put a file of the library: character maps, common fonts, image decoders.
+ * `next.config.js` keeps each a file, and the lists of their addresses load on first use.
+ */
+async function dataUrl(kind: string, filename: string): Promise<string | null> {
   const [, name, extension] = /^([\w-]+)\.(\w+)$/.exec(filename) ?? [];
-  const file = `${kind}.${extension}`;
-  if (file === 'cMapUrl.bcmap')
-    return new URL(`../../../../../node_modules/pdfjs-dist/cmaps/${name}.bcmap`, import.meta.url);
-  if (file === 'standardFontDataUrl.pfb')
-    return new URL(
-      `../../../../../node_modules/pdfjs-dist/standard_fonts/${name}.pfb`,
-      import.meta.url,
-    );
-  if (file === 'standardFontDataUrl.ttf')
-    return new URL(
-      `../../../../../node_modules/pdfjs-dist/standard_fonts/${name}.ttf`,
-      import.meta.url,
-    );
-  if (file === 'wasmUrl.wasm')
-    return new URL(`../../../../../node_modules/pdfjs-dist/wasm/${name}.wasm`, import.meta.url);
-  return null;
+  const loaders: Record<string, () => Promise<{ default: string }>> = {
+    'cMapUrl.bcmap': () => import(/* webpackMode: "lazy-once" */ `pdfjs-dist/cmaps/${name}.bcmap`),
+    'standardFontDataUrl.pfb': () =>
+      import(/* webpackMode: "lazy-once" */ `pdfjs-dist/standard_fonts/${name}.pfb`),
+    'standardFontDataUrl.ttf': () =>
+      import(/* webpackMode: "lazy-once" */ `pdfjs-dist/standard_fonts/${name}.ttf`),
+    'wasmUrl.wasm': () => import(/* webpackMode: "lazy-once" */ `pdfjs-dist/wasm/${name}.wasm`),
+  };
+  const load = loaders[`${kind}.${extension}`];
+  return load ? (await load()).default : null;
 }
 
 class BuiltDataFactory {
   async fetch({ kind, filename }: { kind: string; filename: string }): Promise<Uint8Array> {
-    const url = dataUrl(kind, filename);
+    const url = await dataUrl(kind, filename);
     const response = url && (await fetch(url));
-    if (!response?.ok) throw new Error(`No ${filename} for this PDF`);
+    if (!response || !response.ok) throw new Error(`No ${filename} for this PDF`);
     return new Uint8Array(await response.arrayBuffer());
   }
 }

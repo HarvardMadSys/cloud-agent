@@ -514,7 +514,7 @@ describe('pagination and refresh', () => {
     mockedActivity.mockRejectedValueOnce(new Error('offline'));
     mockedOperations.mockRejectedValueOnce(new Error('offline'));
     rerender(section('2'));
-    const failed = 'File activity could not be read. The task is unchanged.';
+    const failed = 'File activity could not be read.';
     // The list's own line, and the open file's.
     await waitFor(() => expect(screen.getAllByText(failed)).toHaveLength(2));
     expect(screen.getByText('app.ts')).toBeInTheDocument();
@@ -569,9 +569,7 @@ describe('pagination and refresh', () => {
     mockedActivity.mockRejectedValueOnce(new Error('offline'));
     mockedActivity.mockResolvedValueOnce(view());
     renderSection();
-    expect(
-      await screen.findByText('File activity could not be read. The task is unchanged.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('File activity could not be read.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('app.ts')).toBeInTheDocument();
   });

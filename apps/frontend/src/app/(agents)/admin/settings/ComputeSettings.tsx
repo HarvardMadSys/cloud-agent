@@ -71,19 +71,23 @@ function useServerSetupData(visited: boolean, onAccessDenied: (cause: unknown) =
   return { ...data, error, reload };
 }
 
+const SETUP_ABOUT =
+  'Servers connect to this node, which serves the site and runs its control plane. Setup signs in to it over SSH and creates the Host environment and the tunnel credentials. Servers cannot run sandboxes before it is done.';
+
 /** One section of the tab. Links land on its frame. */
 function ComputeSection({
   id,
   title,
   label,
-  description,
+  about,
   children,
 }: {
   id: string;
   title?: string;
   /** The section's name, when the content brings its own heading. */
   label?: string;
-  description?: string;
+  /** What the (i) beside the title opens. */
+  about?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -91,7 +95,7 @@ function ComputeSection({
       frameId={id}
       title={title}
       label={label}
-      description={description}
+      about={about}
       className={`${SETTING_GROUP} scroll-mt-6`}
     >
       <div className="space-y-4">{children}</div>
@@ -145,7 +149,7 @@ export default function ComputeSettings({
           <ComputeSection
             id={SSH_KEY_SECTION}
             title="SSH key"
-            description="The one key every server and this node sign in with: CloudLab, Chameleon and auto-scaled servers, existing SSH servers and Server setup. Servers already added keep their key."
+            about="Every new server and this node sign in with this one key. Servers already added keep theirs."
           >
             {catalog ? (
               <SshKeySetting
@@ -157,11 +161,7 @@ export default function ComputeSettings({
               <LoadingLine>Loading SSH keys…</LoadingLine>
             )}
           </ComputeSection>
-          <ComputeSection
-            id={SETUP_SECTION}
-            title="Server setup"
-            description="How servers connect to this node: its SSH account, the sandbox network and the tunnels. Required before any server can run sandboxes."
-          >
+          <ComputeSection id={SETUP_SECTION} title="Server setup" about={SETUP_ABOUT}>
             <ComputeSetup
               catalog={catalog}
               connections={connections}

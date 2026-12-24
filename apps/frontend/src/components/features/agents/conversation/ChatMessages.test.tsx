@@ -158,10 +158,10 @@ describe("a first run's milestones", () => {
     );
 
     const label = screen.getByText('Preparing workspace');
-    expect(screen.getByText(/Creating an isolated sandbox for this task/)).toBeInTheDocument();
+    expect(screen.getByText(/^Creating a sandbox for this task/)).toBeInTheDocument();
     // The explanation belongs to the row, which keeps its place for navigation.
     expect(label.closest('[data-block-key="ajob_1:event:2"]')).toHaveTextContent(
-      /Creating an isolated sandbox/,
+      /Creating a sandbox/,
     );
   });
 
@@ -179,7 +179,7 @@ describe("a first run's milestones", () => {
     render(<EventRow event={{ kind: 'lifecycle', text: 'workspace_preparing' }} />);
 
     expect(screen.getByText('Preparing workspace')).toBeInTheDocument();
-    expect(screen.queryByText(/Creating an isolated sandbox/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Creating a sandbox/)).not.toBeInTheDocument();
   });
 });
 

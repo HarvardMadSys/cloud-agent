@@ -11,7 +11,6 @@ export type ReportPending = (id: string, pending: boolean) => void;
  */
 export function AdvancedSettings({
   count,
-  description,
   open,
   onOpenChange,
   pending = false,
@@ -19,7 +18,6 @@ export function AdvancedSettings({
   children,
 }: {
   count: number;
-  description: string;
   /** Without this it keeps its own state. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -52,8 +50,7 @@ export function AdvancedSettings({
       }
       bodyClassName="pt-1"
     >
-      <p className="text-xs leading-5 text-secondary">{description}</p>
-      <div className="mt-5">{children}</div>
+      {children}
     </Disclosure>
   );
 }

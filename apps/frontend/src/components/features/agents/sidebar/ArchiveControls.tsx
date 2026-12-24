@@ -210,15 +210,7 @@ export function ArchiveDeleteDialog({
       onCancel={onCancel}
       onConfirm={onConfirm}
     >
-      <p>
-        {t(
-          count === 0
-            ? 'archive.noDeletable'
-            : count === 1
-              ? 'archive.deleteBodyOne'
-              : 'archive.deleteBody',
-        )}
-      </p>
+      <p>{t(count === 0 ? 'archive.noDeletable' : 'archive.deleteBody')}</p>
       <p className="break-words font-medium text-foreground">{scope}</p>
       {skipped > 0 ? (
         <p>{counted(t, skipped, 'archive.deleteSkippedOne', 'archive.deleteSkipped')}</p>

@@ -2,8 +2,7 @@ import { english } from '../english';
 
 export const trajectoryEn = english({
   'trajectory.region': 'Trajectory',
-  'trajectory.noEvents':
-    'This task stored no events. A task that ran before event capture, or one whose first run never started, has nothing to show here.',
+  'trajectory.noEvents': 'This task stored no events.',
   'trajectory.overview': 'Execution overview',
   'trajectory.overviewOpen': 'Show the whole overview',
   'trajectory.overviewFold': 'Fold the overview to one line',
@@ -70,9 +69,7 @@ export const trajectoryEn = english({
     'Run outcomes, runtime events and recorded context: every step that is not a message from you, an assistant step or a tool call',
   'trajectory.stepRecords': 'Step records',
   'trajectory.keys.title': 'Keyboard shortcuts',
-  'trajectory.keys.note':
-    'These keys work in the Trajectory tab while focus is outside a text field.',
-  'trajectory.keys.off': 'Single-key shortcuts are off. Of these keys, only Esc works.',
+  'trajectory.keys.off': 'Single-key shortcuts are off, so only Esc works.',
   'trajectory.keys.turnOn': 'Change this in Settings',
   'trajectory.keys.nextStep': 'Next step',
   'trajectory.keys.previousStep': 'Previous step',
@@ -158,7 +155,6 @@ export const trajectoryEn = english({
   'stepDetails.records': 'Records',
   'stepDetails.event': 'Event',
   'stepDetails.userInput': 'User input',
-  'stepDetails.inputOnTurn': 'This input is recorded on the run, rather than as a runtime event.',
   'stepDetails.eventType': 'Event type',
   'stepDetails.status': 'Status',
   'stepDetails.recordedAt': 'Recorded at',
@@ -182,13 +178,9 @@ export const trajectoryEn = english({
   'stepDetails.download': 'Download',
   'stepDetails.nothingRecorded': 'Nothing was recorded.',
   'stepDetails.unrenderable': 'This value could not be rendered.',
-  'stepDetails.truncated':
-    'Truncated by the platform. What is shown is everything that was stored, not the complete original payload.',
-  'stepDetails.truncatedAt':
-    'Truncated by the platform at {size}. What is shown is everything that was stored, not the complete original payload.',
+  'stepDetails.truncated': 'Truncated by the platform.',
+  'stepDetails.truncatedAt': 'Truncated by the platform at {size}.',
   'stepDetails.noOutput': 'Tool completed with no output.',
-  'stepDetails.ansiStripped':
-    'Terminal control sequences were removed; the text is what the tool printed.',
   'stepDetails.partialOutput': 'Recorded output so far; no final result was recorded.',
   'stepDetails.waitingResult': 'Waiting for result…',
   'stepDetails.noResult': 'Result was not recorded.',
@@ -196,84 +188,66 @@ export const trajectoryEn = english({
   'stepDetails.duration': 'Duration',
   'stepDetails.callToResult': 'Call to result',
   'stepDetails.callToResultNote':
-    'Call to result is the time from the call’s stored record to its result’s, which the step list shows. It includes the time around the tool’s own run.',
+    'From the call’s stored record to its result’s, as the step list shows it. It includes the time around the tool’s own run.',
   'stepDetails.finished': 'Finished',
   'stepDetails.timingSource': 'Timing source',
   'stepDetails.hooks': 'Tool execution hooks',
   'stepDetails.sessionTimestamps': 'Agent session timestamps',
   'stepDetails.hookNote':
-    'The duration comes from the sandbox hooks that bracket the call. The exact start and finish boundaries are not exposed here.',
-  'stepDetails.ambiguousNote':
-    'The records for this call disagree, so no measurement is attributed to it: not the sandbox timing and not the interval between the stored records.',
-  'stepDetails.noWindowNote': 'No evidence for this call’s execution window was recorded.',
-  'stepDetails.previewOnly':
-    'Only a one-line preview of the arguments was stored for this call; the complete argument object was not recorded.',
+    'Measured by sandbox hooks around the call, which do not give its exact start and finish.',
+  'stepDetails.ambiguousNote': 'The records for this call disagree, so it has no measured time.',
+  'stepDetails.previewOnly': 'Only a one-line preview of the arguments was stored.',
   'stepDetails.noPayload': 'Payload was not recorded.',
   'stepDetails.exitCode': 'Exit code',
   'stepDetails.duplicateResult':
-    'More than one result was stored for this call, so the pairing is not verified and neither a status nor a duration is claimed.',
-  'stepDetails.attemptRunning': 'This call was issued on an attempt that is still running.',
+    'More than one result was stored for this call, so its status and duration are not known.',
   'stepDetails.attemptEnded':
     'The attempt that issued this call has ended without storing a result.',
   'stepDetails.hierarchy': 'Hierarchy',
   'stepDetails.assistantMessage': 'Assistant message ›',
   'stepDetails.step': 'Step {step}',
   'stepDetails.duplicateCall':
-    'This call id was stored more than once in the same attempt. Every record is kept, and the pairing below is not verified.',
-  'stepDetails.duplicateResultKept':
-    'More than one result was stored for this call. Every record is kept, so neither the status nor the duration above is claimed.',
+    'This call id was stored more than once, so the result below may not be its own.',
   'stepDetails.thinking': 'Thinking (recorded)',
   'stepDetails.noContentStep': 'No message content was recorded for this step.',
   'stepDetails.noContent': 'No message content was recorded.',
   'stepDetails.toolCalls': 'Tool calls',
-  'stepDetails.storedNote':
-    'This is the content the platform stored. A runtime may keep only some of the response blocks, so this is not a claim to reproduce the complete model output.',
   'stepDetails.composedOf.one': '{count} stored record compose this step.',
   'stepDetails.composedOf.other': '{count} stored records compose this step.',
   'stepDetails.copyAll': 'Copy all',
   'stepDetails.rawNote':
-    'These are the events the control plane stored after the runtime normalized them. When the raw provider response was not kept, this cannot show it.',
+    'The runtime normalizes events before they are stored, so the provider’s raw response may not be here.',
   'stepDetails.source': 'Source',
   'stepDetails.outputTokens': 'Output tokens',
   'stepDetails.reasoningTokens': 'Reasoning tokens',
   'stepDetails.contentTokens': 'Content tokens',
   'stepDetails.usageSource': 'Usage source',
   'stepDetails.runtimeReport': 'Runtime report',
-  'stepDetails.thinkingBlocks.one': '{count} recorded thinking block — open Preview to read them.',
-  'stepDetails.thinkingBlocks.other':
-    '{count} recorded thinking blocks — open Preview to read them.',
-  'stepDetails.initWithoutHarness':
-    'The runtime reported no system prompt and no tool list when this session started, so this step has no System prompt or Tools tab.',
+  'stepDetails.thinkingBlocks.one': '{count} recorded thinking block',
+  'stepDetails.thinkingBlocks.other': '{count} recorded thinking blocks',
+  'stepDetails.initWithoutHarness': 'The runtime reported no system prompt or tool list.',
   'stepDetails.noHarness': 'This step recorded no harness report.',
+  'stepDetails.noSystemPrompt': 'The runtime does not report its system prompt.',
   'stepDetails.noTools': 'The runtime named no tools.',
   'stepDetails.toolsReported': 'Names the CLI listed ({count})',
-  'stepDetails.toolsTruncated.one':
-    'The platform stored the first {count} tool name. The runtime reported more, and the rest were not kept.',
-  'stepDetails.toolsTruncated.other':
-    'The platform stored the first {count} tool names. The runtime reported more, and the rest were not kept.',
+  'stepDetails.toolsTruncated.one': 'Only the first {count} tool name was stored.',
+  'stepDetails.toolsTruncated.other': 'Only the first {count} tool names were stored.',
   'stepDetails.mcpServers': 'MCP servers reported',
   'stepDetails.toolsNote':
-    'These are the names the CLI listed when it started: its whole menu, not the tools this turn used. The platform does not check that each one can work in this sandbox, and the CLI does not report what each tool accepts, so no argument or schema is shown here.',
-  'stepDetails.systemPromptNote':
-    'The runtime builds its system prompt inside the CLI and does not report it, so the platform holds none to show. What the CLI did report about the session it started is below.',
+    'Every tool the CLI listed when it started, whether or not this turn used it. The CLI does not report what each tool accepts.',
   'stepDetails.runtimeVersion': 'Runtime version',
   'stepDetails.model': 'Model',
   'stepDetails.permissionMode': 'Permission mode',
   'stepDetails.permissionNote':
-    'The permission mode is the CLI’s own statement of what it ran under. The platform asks for bypassPermissions because the sandbox, not an interactive prompt, is the boundary.',
+    'The mode the CLI reported. The platform asks for bypassPermissions because the sandbox is the boundary.',
 
   'runDetails.summary': 'Run {number} summary',
   'runDetails.elapsed': 'Elapsed',
-  'runDetails.followUp': 'Review these details before sending a follow-up to try again.',
-  'runDetails.signInRequired':
-    'This task’s agent is not signed in. Sign in from the failed message or from the task’s Terminal tab.',
-  'runDetails.stoppedFollowUp': 'Send a follow-up to continue from any saved intermediate changes.',
-  'runDetails.contextLost':
-    'This task’s agent session was lost, so it can’t take more messages. You can review its messages and available files, or continue in a new task.',
+  'runDetails.signInRequired': 'Sign in from the failed message or from the task’s Terminal tab.',
+  'runDetails.contextLost': 'This task’s agent session was lost. Continue in a new task.',
   'runDetails.repositoryLimit':
-    'A follow-up would fail the same way. Ask an admin to raise the repository import limit, or use a smaller repository.',
-  'runDetails.siteMisconfigured':
-    'An admin needs to finish setting up the site before you try another run.',
+    'Ask an admin to raise the repository import limit, or use a smaller repository.',
+  'runDetails.siteMisconfigured': 'An admin needs to finish setting up the site.',
   'runDetails.restart': 'Restart in a new task',
   'runDetails.restarting': 'Restarting…',
   'runDetails.restartFailed': 'Could not restart in a new task',
@@ -286,8 +260,7 @@ export const trajectoryEn = english({
   'runDetails.inputRaw': 'Input, as the agent counted it',
   'runDetails.cacheRead': 'Cache read',
   'runDetails.cacheWrite': 'Cache write',
-  'runDetails.usageNote':
-    'The runtime counters are the harness’ own report and can differ from your provider’s bill.',
+  'runDetails.usageNote': 'Counted by the agent, so it can differ from your provider’s bill.',
   'runDetails.events.one': '{count} stored event for Run {number}, grouped by attempt.',
   'runDetails.events.other': '{count} stored events for Run {number}, grouped by attempt.',
   'runDetails.noEvents': 'This run stored no events.',
@@ -295,10 +268,6 @@ export const trajectoryEn = english({
   'runDetails.attemptEvents.other': 'Attempt {attempt} · {count} events',
   'runDetails.attemptIdEvents.one': 'Attempt ID {id} · {count} event',
   'runDetails.attemptIdEvents.other': 'Attempt ID {id} · {count} events',
-  'runDetails.exportNote':
-    'This export covers Run {number} only. The Download log button above the trajectory list exports the whole task.',
-  'runDetails.measurementsNote':
-    'CPU, peak memory and network of each attempt, with its tool calls and processes.',
   'runDetails.measurementsTitle': 'Run {number} measurements',
   'runDetails.notMeasured': 'CPU, memory and network were not measured.',
   'runDetails.measuredAtEnd': 'CPU, memory and network are reported when the run ends.',
@@ -317,7 +286,7 @@ export const trajectoryEn = english({
   'runDetails.workspace': 'Workspace',
   'runDetails.openDiff': 'Open current Git diff',
   'runDetails.diffNote':
-    'The workspace diff is the current shared workspace, not this run’s changes.',
+    'The diff shows the task’s current workspace, not only this run’s changes.',
   'runDetails.openDraftPr': 'Open draft pull request',
 
   'measurements.peakMemory': 'peak memory',
@@ -351,7 +320,7 @@ export const trajectoryEn = english({
   'measurements.stillRunning': 'still running',
   'measurements.processesIncomplete': 'Process data is incomplete.',
   'measurements.partialDetail':
-    'Usage is available for {percent}% of this run. Actual usage may be higher.',
+    'Usage covers {percent}% of this run, so the actual usage may be higher.',
   'measurements.processDetails': 'Process details',
   'measurements.loadingAttempt': 'Loading this run’s details…',
   'measurements.attemptUnavailable': 'Could not load this run’s details.',

@@ -41,8 +41,7 @@ export default function HostsBanners({
       {notice && <Notice>{notice}</Notice>}
       {quiet && (
         <p className={WARNING_TEXT}>
-          {quiet.host} last reported <QuietAge {...quiet} />. New chats may be unavailable. Existing
-          retained chats stay on their owning server.
+          {quiet.host} last reported <QuietAge {...quiet} />. New chats may be unavailable.
         </p>
       )}
     </>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useLocale, useT } from '@/components/providers';
+import { About } from '@/components/ui/About';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { ShowMore } from '@/components/ui/ShowMore';
 import type { AgentGitWorkspaceApi } from '@/lib/api/agents';
@@ -124,14 +125,15 @@ function GitHeading({
   if (isTemporaryWorkspace(job.repo)) {
     return (
       <>
-        <div className="min-w-0 flex-1 basis-60">
+        <div className="flex min-w-0 flex-1 items-center gap-1">
           <p className="truncate text-sm font-medium text-gray-800 dark:text-gray-200">
             {t('temporaryWorkspace.name')}
           </p>
-          {/* The host's Git leaves these out, as a repository's .gitignore would. */}
-          <p className="mt-0.5 text-xs leading-5 text-secondary">
-            {t('gitPanel.scratchFiles')} {t('gitPanel.scratchIgnored')}
-          </p>
+          <About name={t('temporaryWorkspace.name')}>
+            <p>{t('gitPanel.scratchFiles')}</p>
+            {/* The host's Git leaves these out, as a repository's .gitignore would. */}
+            <p>{t('gitPanel.scratchIgnored')}</p>
+          </About>
         </div>
         <WorkspaceDownloadButton jobId={job.id} />
       </>

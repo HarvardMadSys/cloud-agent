@@ -14,7 +14,6 @@ const OPENING_KEYS = [
   'common.loading',
   'composer.heading',
   'composer.placeholder',
-  'composer.subheading',
   'sidebar.archived',
   'sidebar.newTask',
   'sidebar.projects',

@@ -179,7 +179,7 @@ export const contextDashboardEn = english({
   'dashboard.browser.next': 'Next request',
   'dashboard.browser.request': 'Request {index} · run {turn}',
   'dashboard.browser.platform':
-    '{tokens} of this is text the platform added around the runs’ prompts (attached files, memories, skills, SSH servers, sandbox notes, the goal), estimated from the text’s size when each run started. That text is not stored, so it has no items here.',
+    '{tokens} of this is text the platform added to the runs’ prompts, such as attached files and skills; it is not stored.',
   'dashboard.browser.dna': 'Items of this request in order',
   'dashboard.browser.dnaTip':
     'Each stored item this request carried, in order (recorded estimates).',
@@ -188,11 +188,10 @@ export const contextDashboardEn = english({
   'dashboard.browser.prefix.measuredTip':
     'Estimated from its size in characters as the request was sent, ahead of the messages; its text is not stored.',
   'dashboard.browser.prefix.systemMeasured':
-    '{chars} characters in {parts} parts, measured as the request was sent.',
+    '{chars} characters in {parts} parts. The text is not stored.',
   'dashboard.browser.prefix.systemMeasuredOne':
-    '{chars} characters in one part, measured as the request was sent.',
-  'dashboard.browser.prefix.systemNoText':
-    'The platform records only the system prompt’s size, never its text, so the text cannot be shown here.',
+    '{chars} characters in one part. The text is not stored.',
+  'dashboard.browser.prefix.systemNoText': 'The text is not stored.',
   'dashboard.browser.prefix.tools': '{count} tools',
   'dashboard.browser.prefix.toolList': 'Tool schemas by size',
   'dashboard.browser.prefix.omitted': '{count} smaller tools are not listed.',

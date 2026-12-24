@@ -215,7 +215,7 @@ for (const { width, height } of [
         await page.goto('/usage');
         await expect(page.getByRole('heading', { name: 'Containers' })).toBeVisible();
         await expect.poll(() => reads.sent.size).toBe(4);
-        await expect(page.getByText('You have no containers yet.')).toHaveCount(0);
+        await expect(page.getByText('No containers yet.')).toHaveCount(0);
 
         let before = await places(page);
         for (const read of order) {
@@ -303,12 +303,13 @@ test.describe('the link to Context insights', () => {
 
   for (const did of ['scrolled', 'moved the focus']) {
     test(`leaves a reader who has ${did} meanwhile where they are`, async ({ page }) => {
-      await page.setViewportSize({ width: 1084, height: 420 });
+      // Low enough for the outline of the containers to scroll.
+      await page.setViewportSize({ width: 1084, height: 300 });
       const reads = await holdUsage(page);
       await followContextLink(page);
       const scrolled = () => page.evaluate(() => document.querySelector('main')!.scrollTop);
       if (did === 'scrolled') {
-        await page.mouse.move(600, 300);
+        await page.mouse.move(600, 200);
         await page.mouse.wheel(0, 40);
         await expect.poll(scrolled).toBe(40);
       } else {

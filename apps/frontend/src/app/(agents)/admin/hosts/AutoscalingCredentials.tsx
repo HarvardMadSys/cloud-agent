@@ -6,8 +6,10 @@ import type {
   ComputeConnection,
 } from '@/lib/api/compute';
 import { Select } from '@/components/ui/Select';
+import { About } from '@/components/ui/About';
 import { Section } from '@/components/ui/Section';
 
+import { useFieldsLocked } from '../settings/fieldsLocked';
 import {
   AUTOSCALING_PROVIDERS,
   connectionOptions,
@@ -49,6 +51,7 @@ export default function AutoscalingCredentials({
   changePolicy: (change: (policy: CloudLabAutoscalingPolicy) => CloudLabAutoscalingPolicy) => void;
   changeProvider: (provider: AutoscalingProviderId) => void;
 }) {
+  const locked = useFieldsLocked();
   const profileSet = new Set(policy.deployment_profiles);
   return (
     <Section level={3} title="Credentials and deployment profiles">
@@ -56,7 +59,7 @@ export default function AutoscalingCredentials({
         <Select
           className={inputClass}
           value={providerId}
-          disabled={providerLocked}
+          disabled={locked || providerLocked}
           onValueChange={(next) => changeProvider(next as AutoscalingProviderId)}
           options={AUTOSCALING_PROVIDERS.map((id) => ({
             value: id,
@@ -74,6 +77,7 @@ export default function AutoscalingCredentials({
         <Select
           className={inputClass}
           required={configurationStarted && !isPausing}
+          disabled={locked}
           value={policy.connection_id ?? ''}
           onValueChange={(next) =>
             changePolicy((current) => ({
@@ -84,11 +88,12 @@ export default function AutoscalingCredentials({
           options={connectionOptions(accountConnections)}
         />
       </FormField>
-      <OneSshKeyNote sshKey={ssh} who="Autoscaled servers" />
+      <OneSshKeyNote sshKey={ssh} />
       <FormField layout="setting" label="Sandbox storage path (optional)">
         <input
           className={inputClass}
           maxLength={4096}
+          disabled={locked}
           autoComplete="off"
           value={policy.sandbox_storage_path ?? ''}
           placeholder={storagePlaceholder(catalog, providerId)}
@@ -101,9 +106,10 @@ export default function AutoscalingCredentials({
         />
       </FormField>
       <fieldset className={`${FORM_ROW} min-w-0 space-y-1`}>
-        <legend className="float-left w-full text-sm font-medium text-foreground">
+        <legend className="float-left mr-1 text-sm font-medium leading-6 text-foreground">
           Deployment profiles
         </legend>
+        <About name="Deployment profiles">Each server running at once needs its own profile.</About>
         <p className="clear-both text-xs leading-5 text-secondary">
           {policy.deployment_profiles.length} selected; {requiredProfiles} required at this maximum.
         </p>
@@ -115,7 +121,9 @@ export default function AutoscalingCredentials({
             >
               <input
                 type="checkbox"
-                disabled={!profileSet.has(profile.id) && policy.deployment_profiles.length >= 8}
+                disabled={
+                  locked || (!profileSet.has(profile.id) && policy.deployment_profiles.length >= 8)
+                }
                 checked={profileSet.has(profile.id)}
                 onChange={(event) =>
                   changePolicy((current) => ({

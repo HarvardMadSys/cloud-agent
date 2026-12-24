@@ -15,6 +15,7 @@ import type {
 import { APIError } from '@/lib/utils/errors';
 import { confirmServerRemoval, passingCheck, renewalPolicy } from '@/test/compute';
 
+import { openAbout } from '../aboutTestFixtures';
 import AddComputeServer from './AddComputeServer';
 import ComputeConnectionForm from './ComputeConnectionForm';
 import ComputeResourcePanel from './ComputeResourcePanel';
@@ -278,9 +279,9 @@ describe('server acquisition UI', () => {
     expect(screen.getByLabelText('Sandbox storage path')).toHaveValue('');
     fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
     expect(screen.getByLabelText('Sandbox storage path')).toHaveValue('/mydata');
-    expect(
-      screen.getByText(/small-lan profile mounts its data disk at \/mydata/),
-    ).toBeInTheDocument();
+    expect(openAbout('Sandbox storage path')).toHaveTextContent(
+      'small-lan profile mounts its data disk at /mydata',
+    );
     // An existing experiment's disk is wherever its own profile put it.
     fireEvent.click(screen.getByRole('radio', { name: 'Connect existing' }));
     expect(screen.getByLabelText('Sandbox storage path')).toHaveValue('');
@@ -385,7 +386,7 @@ describe('server acquisition UI', () => {
     fillSshForm();
     expect(screen.queryByRole('combobox', { name: 'Use SSH key' })).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'SSH key' })).toHaveTextContent(
-      /^SSH keyChange the SSH keyOther key.*Every server signs in with this key\./,
+      /^SSH keyChange the SSH keyOther key/,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
     await waitFor(() => expect(api.createComputeServer).toHaveBeenCalled());
@@ -735,7 +736,7 @@ describe('resource management', () => {
     }));
     render(<ComputeResourcePanel allocation={resource} onSaved={vi.fn()} onOperation={vi.fn()} />);
     fireEvent.click(screen.getByLabelText('Request renewal automatically'));
-    fireEvent.click(screen.getByLabelText(/Move to a new node when renewal/));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Move to a new node when renewal/ }));
     fireEvent.change(screen.getByLabelText('Node types to use, newest first'), {
       target: { value: 'r6615, c6620  d6515' },
     });
@@ -774,8 +775,12 @@ describe('resource management', () => {
     }));
     render(<ComputeResourcePanel allocation={resource} onSaved={vi.fn()} onOperation={vi.fn()} />);
     fireEvent.click(screen.getByLabelText('Request renewal automatically'));
-    expect(screen.getByLabelText(/Move to a new node when renewal/)).not.toBeChecked();
-    expect(screen.getByLabelText(/Move to a new node when renewal/)).toBeDisabled();
+    expect(
+      screen.getByRole('checkbox', { name: /Move to a new node when renewal/ }),
+    ).not.toBeChecked();
+    expect(
+      screen.getByRole('checkbox', { name: /Move to a new node when renewal/ }),
+    ).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Save renewal policy' }));
     await waitFor(() =>
       expect(api.setComputePolicy).toHaveBeenCalledWith(
@@ -970,9 +975,7 @@ describe('resource dashboard', () => {
       await screen.findByRole('button', { name: /acquire · CloudLab experiment · unknown/ }),
     );
     const dialog = await screen.findByRole('dialog', { name: 'Resource operation' });
-    expect(
-      within(dialog).getByText(/If an experiment does exist, adopt it above instead/),
-    ).toBeInTheDocument();
+    expect(within(dialog).getByText(/It is never retried/)).toBeInTheDocument();
     const close = within(dialog).getByRole('button', { name: 'Nothing was created' });
     expect(close).toBeDisabled();
     fireEvent.click(close);
@@ -1304,9 +1307,7 @@ describe('resource dashboard', () => {
 
     expect(within(dialog).getByText(/resource, node and Host records/)).toBeInTheDocument();
     expect(
-      within(dialog).getByText(
-        /Shared credentials, server setup, user conversations and run history remain/,
-      ),
+      within(dialog).getByText('Conversations, run history and shared credentials stay.'),
     ).toBeInTheDocument();
     const remove = within(dialog).getByRole('button', { name: 'Permanently remove server' });
     expect(remove).toBeDisabled();
@@ -1373,9 +1374,6 @@ describe('resource dashboard', () => {
     expect(screen.getByRole('row', { name: 'Released server' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Manage Released server' }));
     const dialog = screen.getByRole('dialog', { name: 'Released server' });
-    expect(
-      within(dialog).getByText('Delete this server and its records from the inventory.'),
-    ).toBeInTheDocument();
     expect(
       within(dialog).queryByRole('button', { name: 'Release server' }),
     ).not.toBeInTheDocument();

@@ -127,7 +127,7 @@ it('searches the whole directory from Recommended and restores recommendations o
     'aria-pressed',
     'true',
   );
-  expect(screen.getByText(/Selected for common coding workflows/)).toBeInTheDocument();
+  expect(screen.queryByText(/\d servers$/)).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Search MCP servers'), {
     target: { value: 'unlisted service' },
   });

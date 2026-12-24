@@ -631,7 +631,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                     onRun={() => void run()}
                   />
                 </div>
-                <PlanHint config={config} modes={modes} />
+                <PlanHint modes={modes} />
               </div>
             </>
           )}
