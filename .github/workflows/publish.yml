@@ -213,8 +213,8 @@ jobs:
     runs-on: ${{ fromJSON(matrix.artifact.runner) }}
     # Both build attempts at their own limit, and the checks after them.
     timeout-minutes: 60
-    # `id-token` and `attestations` are for the sandbox cell, which signs its
-    # build provenance; permissions are per job, not per cell.
+    # `id-token` and `attestations` are for signing: every cell its release
+    # cache, and the sandbox cell its build provenance.
     permissions:
       contents: read
       packages: write
@@ -288,11 +288,14 @@ jobs:
       # Layers earlier releases built. No build is byte-reproducible, so a cold
       # one pushes new layers every time (1.4GB for an unchanged sandbox), which
       # hosts then pull again.
-      # Only this job can write the cache (`packages: write`). A new name every
-      # ISO week, because a cached `apt-get install` keeps its old packages.
+      # A new name every ISO week, because a cached `apt-get install` keeps its
+      # old packages. The statement that signs a cache has the name in its type,
+      # so it holds for this cell and this week only.
       - name: Name the release cache
         run: |
-          echo "RELEASE_CACHE=${PUBLISH_REPOSITORY}:buildcache-${{ matrix.artifact.name }}-$(date -u +%G-w%V)" >> "${GITHUB_ENV}"
+          cache="buildcache-${{ matrix.artifact.name }}-$(date -u +%G-w%V)"
+          echo "RELEASE_CACHE=${PUBLISH_REPOSITORY}:${cache}" >> "${GITHUB_ENV}"
+          echo "CACHE_STATEMENT=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/${cache}" >> "${GITHUB_ENV}"
 
       # The anonymous allowance is per IP, which a runner shares. Before the
       # builder step, which pulls `moby/buildkit`.
@@ -311,7 +314,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # A builder of this job's own, never one another job made: a release is
-      # built only from the vetted tree, the registries and the release cache.
+      # built only from the vetted tree, the registries and the signed cache.
       # The name carries the runner, run, attempt and cell for the sweep below.
       - name: Make this job's own builder
         run: |
@@ -347,6 +350,32 @@ jobs:
           docker buildx inspect "${builder}" --bootstrap >/dev/null
           echo "builder ${builder} ready in ${buildx_config}"
 
+      # A step found in the cache does not run again: its stored layer is used.
+      # So the builds take a cache only by a digest that dev's copy of this file
+      # signed (below), never by the tag. Without one every step runs, which
+      # only takes longer. No failure here ends the release.
+      - name: Take the release cache this workflow signed
+        id: cache
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # The manifest's own bytes, so the digest checked is the one taken.
+          manifest="${RUNNER_TEMP}/release-cache.json"
+          if docker buildx imagetools inspect --raw "${RELEASE_CACHE}" > "${manifest}" \
+            && gh attestation verify "${manifest}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/publish.yml" \
+              --source-ref refs/heads/dev \
+              --predicate-type "${CACHE_STATEMENT}"; then
+            digest="sha256:$(sha256sum "${manifest}" | cut -d' ' -f1)"
+            echo "from=type=registry,ref=${PUBLISH_REPOSITORY}@${digest}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "::notice title=Publish::no signed release cache for ${{ matrix.artifact.name }}, so every step of its build runs"
+          fi
+
       # By digest only, so no tag can be moved under a deployment. Every
       # Dockerfile writes `SOURCE_COMMIT` into its revision label, which every
       # resolver checks.
@@ -364,7 +393,7 @@ jobs:
           file: ${{ matrix.artifact.dockerfile }}
           platforms: linux/${{ matrix.artifact.arch }}
           outputs: type=image,name=${{ env.PUBLISH_REPOSITORY }},name-canonical=true,push-by-digest=true,push=true
-          cache-from: type=registry,ref=${{ env.RELEASE_CACHE }}
+          cache-from: ${{ steps.cache.outputs.from }}
           cache-to: type=registry,ref=${{ env.RELEASE_CACHE }},mode=max,ignore-error=true
           build-args: |
             SOURCE_COMMIT=${{ env.SHA }}
@@ -381,7 +410,7 @@ jobs:
           file: ${{ matrix.artifact.dockerfile }}
           platforms: linux/${{ matrix.artifact.arch }}
           outputs: type=image,name=${{ env.PUBLISH_REPOSITORY }},name-canonical=true,push-by-digest=true,push=true
-          cache-from: type=registry,ref=${{ env.RELEASE_CACHE }}
+          cache-from: ${{ steps.cache.outputs.from }}
           cache-to: type=registry,ref=${{ env.RELEASE_CACHE }},mode=max,ignore-error=true
           build-args: |
             SOURCE_COMMIT=${{ env.SHA }}
@@ -401,6 +430,37 @@ jobs:
           echo "IMAGE_DIGEST=${digest}" >> "${GITHUB_ENV}"
           echo "IMAGE_REF=${PUBLISH_REPOSITORY}@${digest}" >> "${GITHUB_ENV}"
           echo "pushed ${PUBLISH_REPOSITORY}@${digest}"
+
+      # For the next release to take. The build says which cache it stored; the
+      # tag may name another release's by now. No failure here, or in the step
+      # below, ends the release.
+      - name: Read the digest of the cache this build stored
+        id: stored
+        if: github.ref == 'refs/heads/dev'
+        continue-on-error: true
+        env:
+          METADATA: ${{ steps.push.outputs.metadata || steps.push_retry.outputs.metadata }}
+        run: |
+          set -euo pipefail
+          # buildx gives this one as a string of JSON.
+          digest="$(jq -r '."cache.manifest" | if type == "string" then fromjson else . end | .digest' <<<"${METADATA}")"
+          if [[ "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "::notice title=Publish::the build of ${{ matrix.artifact.name }} stored no release cache, so there is none to sign"
+          fi
+
+      # With a type of its own: build provenance is what a Host asks of an image.
+      - name: Sign the cache this build stored
+        if: steps.stored.outputs.digest != ''
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.PUBLISH_REPOSITORY }}
+          subject-digest: ${{ steps.stored.outputs.digest }}
+          predicate-type: ${{ env.CACHE_STATEMENT }}
+          predicate: '{"tag": "${{ env.RELEASE_CACHE }}"}'
 
       # The first proof that the push can be pulled at all.
       - name: Pull the pushed digest back

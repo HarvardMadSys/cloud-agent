@@ -406,9 +406,11 @@ CI's (`publish_runner_labels` beside `runner_labels`) and refuses any but a
 hosted Ubuntu VM of the cell's architecture.
 
 Each publish job builds in a fresh builder under its own `RUNNER_TEMP`. The
-only layers a release reuses are its own registry cache, a
-`buildcache-<artifact>-<ISO week>` tag that only the publish workflow writes,
-so the first release each week builds cold.
+only layers a release reuses are its own registry cache, stored under a
+`buildcache-<artifact>-<ISO week>` tag. On `dev`, the publish workflow signs the
+digest of each cache it stores, for that artifact and week. A build takes a cache
+only by a digest signed this way, never by the tag. Without one it builds cold,
+which only takes longer; the first release each week always does.
 
 The `chameleon` runners are shared: other repositories of the organization
 send jobs to the same label, and GitHub gives each job to whichever runner is
