@@ -20,7 +20,10 @@ from cloud_agent.application.model_connections import (
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
 from cloud_agent.tokens import ENV_SIGNING_SECRET, parse_residency_model_token
-from cloud_agent_shared.model_connections import MODEL_RELAY_CAPABILITY
+from cloud_agent_shared.model_connections import (
+    MODEL_CONTEXT_CAPABILITY,
+    MODEL_RELAY_CAPABILITY,
+)
 
 pytestmark = pytest.mark.asyncio
 
@@ -168,12 +171,20 @@ def _claim_store(connections) -> SimpleNamespace:
     [("pi", "model-1", 200_000), ("pi", "model-2", None), ("opencode", "model-1", None)],
 )
 async def test_pi_is_told_the_listed_context_size_of_its_model(runtime, model, length) -> None:
-    access = await access_for_job(_connections(), _job(runtime=runtime, model=model))
+    capabilities = [MODEL_RELAY_CAPABILITY, MODEL_CONTEXT_CAPABILITY]
+    job = _job(runtime=runtime, model=model)
+    access = await claim_model_connection(_claim_store(_connections()), job, capabilities)
 
     assert access.context_length == length
     assert access.launch_fields().get("inference_context_length") == length
     # A claim without one looks as it did.
     assert ("context_length" in access.model_dump()) == (length is not None)
+
+
+async def test_what_a_fork_sends_a_host_never_names_the_context_size() -> None:
+    """A Fork has no claim that says whether its host reads the field."""
+    access = await access_for_job(_connections(), _job(runtime="pi"))
+    assert "inference_context_length" not in access.launch_fields()
 
 
 async def test_a_host_that_reaches_the_relay_is_handed_the_turn_holding_no_key() -> None:

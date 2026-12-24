@@ -6,6 +6,7 @@ import asyncio
 import copy
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
@@ -47,7 +48,11 @@ from cloud_agent.domain.model_connections import (
     taken_model,
 )
 from cloud_agent.domain.model_sign_in import ModelAccountClaim
-from cloud_agent_shared.model_connections import PROTOCOLS
+from cloud_agent_shared.model_connections import (
+    MODEL_CONTEXT_CAPABILITY,
+    MODEL_RELAY_CAPABILITY,
+    PROTOCOLS,
+)
 
 PATH = "/v1/agent/model-connections"
 _KEY = "sk-live-owner-key-ABCDEFGHIJKLMNOP"
@@ -1345,12 +1350,12 @@ class _ConnectionClaimStore(_ClaimStore):
         )
 
 
-async def _claim(store):
+async def _claim(store, capabilities=()):
     app = _claim_app(store)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         return await client.post(
             "/v1/agent/worker/claim",
-            json={"worker_id": "w1", "attestation": {"runner_capabilities": []}},
+            json={"worker_id": "w1", "attestation": {"runner_capabilities": [*capabilities]}},
         )
 
 
@@ -1368,6 +1373,43 @@ async def test_a_claim_on_a_connection_carries_its_key():
         "api_key": _KEY,
     }
     assert "sandbox_token" not in body
+
+
+class _ProvidedClaimStore(_ConnectionClaimStore):
+    """A claim of a turn on a provided model whose provider lists a context size."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(_connection_row(id="oconn_" + "a" * 32), **kwargs)
+        self.operator_connection = AsyncMock(return_value=self.row)
+        self.operator_context_length = AsyncMock(return_value=200_000)
+
+
+#: What a host of the release before ``context_length`` reads; any other field fails its claim.
+_FIELDS_BEFORE_CONTEXT_LENGTH = {
+    "connection_id",
+    "revision",
+    "base_url",
+    "protocol",
+    "api_key",
+    "relayed",
+    "client_protocol",
+    "local_token",
+    "subscription",
+}
+
+
+async def test_only_a_host_that_reads_the_context_size_is_sent_it(monkeypatch):
+    """Refused over an unknown field, a claim would cost its owner the turn."""
+    monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "provided-claim-settings-root-key")
+    before = await _claim(_ProvidedClaimStore(runtime="pi"), [MODEL_RELAY_CAPABILITY])
+    reads_it = await _claim(
+        _ProvidedClaimStore(runtime="pi"), [MODEL_RELAY_CAPABILITY, MODEL_CONTEXT_CAPABILITY]
+    )
+
+    assert (before.status_code, reads_it.status_code) == (200, 200)
+    without, access = before.json()["model_connection"], reads_it.json()["model_connection"]
+    assert without.keys() <= _FIELDS_BEFORE_CONTEXT_LENGTH
+    assert access == {**without, "context_length": 200_000}
 
 
 @pytest.mark.parametrize(("runtime", "client"), [("codex", "responses")])

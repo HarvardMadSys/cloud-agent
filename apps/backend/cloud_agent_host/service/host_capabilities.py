@@ -15,7 +15,11 @@ from cloud_agent_host.runtimes import get_runtime, registered_runtimes
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_host.service.host_runtime import default_slots
 from cloud_agent_host.service.local_settings import host_setting
-from cloud_agent_shared.model_connections import MODEL_RELAY_CAPABILITY, MODEL_RELAY_URL_ENV
+from cloud_agent_shared.model_connections import (
+    MODEL_CONTEXT_CAPABILITY,
+    MODEL_RELAY_CAPABILITY,
+    MODEL_RELAY_URL_ENV,
+)
 from cloud_agent_shared.shared_protocol import (
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
@@ -102,6 +106,8 @@ def _shared_live_host_capabilities(
 def _environment_host_capabilities(backend: SandboxBackend, stamp: dict[str, Any]) -> list[str]:
     """What this host advertises, at enrollment, on every heartbeat and in every claim."""
     capabilities = _shared_live_host_capabilities(backend, stamp)
+    if capabilities:
+        capabilities.append(MODEL_CONTEXT_CAPABILITY)
     # Only a host whose sandboxes reach the model relay runs a relayed connection.
     if capabilities and (os.environ.get(MODEL_RELAY_URL_ENV) or "").strip():
         capabilities.append(MODEL_RELAY_CAPABILITY)

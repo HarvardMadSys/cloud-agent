@@ -32,6 +32,10 @@ MODEL_RELAY_CAPABILITY = "model-relay-v1"
 #: Where they reach it; its presence is what makes the host advertise the capability.
 MODEL_RELAY_URL_ENV = "AGENT_SANDBOX_MODEL_RELAY_URL"
 
+#: Advertised by a host that reads ``ModelConnectionAccess.context_length``; one that does not
+#: refuses the whole claim over the field, so its turns go without the size.
+MODEL_CONTEXT_CAPABILITY = "model-context-length-v1"
+
 CHAT_COMPLETIONS = "chat_completions"
 RESPONSES = "responses"
 ANTHROPIC_MESSAGES = "anthropic_messages"
@@ -182,6 +186,7 @@ class ModelConnectionAccess(BaseModel):
     #: is no key, relay or translation.
     subscription: bool = Field(False, exclude_if=lambda value: not value)
     #: The model's context size in tokens, for a CLI that has to be told it; ``None`` if unknown.
+    #: Only a claim names it, to a host that advertises :data:`MODEL_CONTEXT_CAPABILITY`.
     context_length: int | None = Field(None, ge=1, exclude_if=lambda value: value is None)
 
     @field_validator("connection_id")
