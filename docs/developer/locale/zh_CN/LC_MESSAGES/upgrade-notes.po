@@ -1145,6 +1145,36 @@ msgid ""
 "still claims a turn for a new sandbox and hands it back."
 msgstr "主机和控制平面可以按任意顺序更新。旧版本的主机不会报告这一状态，因此在更新之前，它仍会领取需要新沙箱的轮次，然后再交还。"
 
+#: ../developer/upgrade-notes.md
+msgid "Copies of owners' model keys are deleted"
+msgstr "所有者的模型密钥副本会被删除"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"A model key that a sandbox used was also kept as an encrypted copy in "
+"`agent_model_connection_scan_keys`, even after its owner replaced the key"
+" or deleted the connection. Nothing read the copies. They are no longer "
+"made, and `0179_delete_model_key_copies` deletes the ones that exist. "
+"This is permanent: the downgrade changes nothing."
+msgstr ""
+"以前，沙箱用过的模型密钥还会以加密副本的形式保存在 `agent_model_connection_scan_keys` "
+"中，即使所有者已更换密钥或删除连接也会保留。没有任何代码读取这些副本。现在不再生成副本，`0179_delete_model_key_copies`"
+" 会删除已有的副本。删除是永久的：降级不做任何更改。"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"The revision locks only the rows it deletes, which no request needs. It "
+"waits at most five seconds for each lock and fails without a change when "
+"it cannot get one; apply it again. The control plane being replaced "
+"serves on it until its replacement does, but still makes copies in that "
+"time. Once it is stopped, run the revision's statement again to delete "
+"those too; it can be run any number of times:"
+msgstr "该修订只锁定它删除的行，而没有任何请求需要这些行。它等待每个锁最多五秒，拿不到时会失败且不做任何改动，重新执行即可。即将被替换的控制平面在被替换之前可以在它上面继续服务，但这段时间里仍会生成副本。旧的控制平面停止后，请再执行一次该修订的语句，把这些副本也删除；它可以执行任意多次："
+
+#: ../developer/upgrade-notes.md
+msgid "Database backups made before the upgrade still hold the copies."
+msgstr "升级之前的数据库备份中仍有这些副本。"
+
 #: ../developer/upgrade-notes.md:637
 msgid "Servers keep which scripts and actions ran"
 msgstr "服务器保留脚本和操作的运行记录"

@@ -152,7 +152,7 @@ class SessionForkRepository(Protocol):
         ...
 
     async def finalize_session_fork(self, *, operation_id: str) -> JobRow | None:
-        """Atomically create the visible child history, membership and native edge."""
+        """Atomically create the visible child history and membership."""
         ...
 
     async def reap_stalled_session_forks(

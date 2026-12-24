@@ -56,7 +56,7 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.delete': '删除',
   'connections.more': '「{name}」的更多操作',
   'connections.confirmDelete':
-    '删除 {name}？使用此连接的任务需要选择其他模型连接。密钥不会在服务商处撤销，任务已用过的密钥会加密保留在其历史中。',
+    '删除 {name}？使用此连接的任务需要选择其他模型连接。密钥不会在服务商处撤销。',
   'connections.confirmDisable':
     '停用 {name}？使用它的 Agent 进程将停止，排队的运行需重新启用后才能开始。',
   'connections.confirm': '确认',

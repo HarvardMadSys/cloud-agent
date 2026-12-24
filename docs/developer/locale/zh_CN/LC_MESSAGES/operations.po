@@ -8871,13 +8871,9 @@ msgstr ""
 
 #: ../developer/operations.md:4075
 msgid ""
-"**Scan copies.** Binding a key to a residency still records an encrypted "
-"copy against the sandbox group, kept after the connection is deleted, "
-"though nothing reads it. Deleting a connection does not revoke the key at"
-" the provider."
-msgstr ""
-"**扫描副本**。把密钥绑定到 residency "
-"时，仍会针对沙箱组记录一份加密副本，删除连接后依然保留，尽管没有任何东西读取它。删除连接不会在服务商处撤销密钥。"
+"**Deleted connections.** Deleting a connection erases its key from the "
+"database, but does not revoke it at the provider."
+msgstr "**已删除的连接**。删除连接会从数据库中清除它的密钥，但不会在服务商处撤销该密钥。"
 
 #: ../developer/operations.md:4080
 msgid "The request meter"

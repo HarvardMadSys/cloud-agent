@@ -377,7 +377,6 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
         revision: int,
         thread_id: str,
         generation: int,
-        scan_key_ciphertext: str | None,
     ) -> bool:
         async with self._pool.acquire() as conn, conn.transaction():
             current = await conn.fetchval(
@@ -391,9 +390,9 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
             )
             if current is None or int(current) != revision:
                 return False
-            sandbox_id = await conn.fetchval(
+            resident = await conn.fetchval(
                 f"""
-                SELECT m.sandbox_id FROM agent_thread_sandbox_memberships m
+                SELECT 1 FROM agent_thread_sandbox_memberships m
                 JOIN agent_threads t ON t.id = m.thread_id
                 WHERE m.thread_id = $1 AND m.residency_generation = $2
                   AND m.residency_status = 'hot'
@@ -406,7 +405,7 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
                 generation,
                 user_id,
             )
-            if sandbox_id is None:
+            if resident is None:
                 return False
             await conn.execute(
                 """
@@ -422,21 +421,6 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
                 generation,
                 connection_id,
                 revision,
-            )
-            if scan_key_ciphertext is None:
-                return True
-            await conn.execute(
-                """
-                INSERT INTO agent_model_connection_scan_keys
-                    (sandbox_id, connection_id, credential_revision, thread_id, key_ciphertext)
-                VALUES ($1, $2, $3, $4, $5)
-                ON CONFLICT (sandbox_id, connection_id, credential_revision) DO NOTHING
-                """,
-                sandbox_id,
-                connection_id,
-                revision,
-                thread_id,
-                scan_key_ciphertext,
             )
         return True
 

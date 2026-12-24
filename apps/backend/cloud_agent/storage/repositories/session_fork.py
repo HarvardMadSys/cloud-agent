@@ -956,21 +956,6 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 )
                 await conn.execute(
                     """
-                    INSERT INTO agent_native_session_edges (
-                        operation_id, sandbox_id, source_thread_id,
-                        target_thread_id, source_native_session_id,
-                        target_native_session_id
-                    ) VALUES ($1, $2, $3, $4, $5, $6)
-                    """,
-                    operation_id,
-                    operation["sandbox_id"],
-                    operation["source_thread_id"],
-                    operation["target_thread_id"],
-                    operation["source_native_session_id"],
-                    operation["target_native_session_id"],
-                )
-                await conn.execute(
-                    """
                     UPDATE agent_session_forks
                     SET target_anchor_job_id = $2, state = 'ready',
                         completed_at = NOW(), updated_at = NOW()

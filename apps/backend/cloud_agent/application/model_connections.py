@@ -67,9 +67,6 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 MODEL_CONNECTION_KEY_DOMAIN = b"hybridinference/model-connection-key/v1"
-#: The domain of the scan-only copy kept of each key revision handed to a sandbox
-#: group. Nothing that starts a process reads these copies.
-MODEL_CONNECTION_SCAN_DOMAIN = b"hybridinference/model-connection-scan-key/v1"
 #: Prefix of a translated member's loopback token's MAC input. The MAC key is the
 #: platform's, not the provider key, which every member on a connection holds.
 TRANSLATOR_TOKEN_DOMAIN = b"cloud-agent/model-protocol-translation/token/v1"
@@ -88,12 +85,6 @@ def model_connection_cipher(secret: str | None = None) -> CredentialCipher:
         secret if secret is not None else setting_env(USER_CREDENTIAL_ENCRYPTION_KEY, "") or ""
     )
     return CredentialCipher(material, domain=MODEL_CONNECTION_KEY_DOMAIN)
-
-
-def model_connection_scan_cipher() -> CredentialCipher:
-    """The cipher scan-only key copies are stored under."""
-    material = setting_env(USER_CREDENTIAL_ENCRYPTION_KEY, "") or ""
-    return CredentialCipher(material, domain=MODEL_CONNECTION_SCAN_DOMAIN)
 
 
 def operator_connection_cipher(secret: str | None = None) -> CredentialCipher:
@@ -290,28 +281,18 @@ async def bind_residency_access(
     thread_id: str,
     generation: int,
 ) -> bool:
-    """Record which connection revision a residency's process runs on, if still current.
-
-    An owner key's scan-only copy is kept with it, before the key is handed to the
-    group's CLI. A relayed access hands over no key, so it keeps no copy.
-    """
-    if is_operator_connection_id(access.connection_id):
-        return await connections.bind_operator_residency(
-            user_id=user_id,
-            connection_id=access.connection_id,
-            revision=access.revision,
-            thread_id=thread_id,
-            generation=generation,
-        )
-    return await connections.bind_residency(
+    """Record which connection revision a residency's process runs on, if still current."""
+    bind = (
+        connections.bind_operator_residency
+        if is_operator_connection_id(access.connection_id)
+        else connections.bind_residency
+    )
+    return await bind(
         user_id=user_id,
         connection_id=access.connection_id,
         revision=access.revision,
         thread_id=thread_id,
         generation=generation,
-        scan_key_ciphertext=(
-            None if access.relayed else model_connection_scan_cipher().encrypt(access.api_key)
-        ),
     )
 
 

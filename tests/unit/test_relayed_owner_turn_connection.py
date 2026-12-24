@@ -154,7 +154,6 @@ async def test_a_residency_is_handed_a_placeholder_and_no_key_is_kept(provider_s
     }
     assert (revision, plan) == (6, "chat_completions>chat_completions")
     # Bound as the owner's own, so a change to it finds and closes the process.
-    # No scan copy: the group was handed a placeholder, not the key.
     assert connections.bound == [
         {
             "user_id": "owner",
@@ -162,20 +161,17 @@ async def test_a_residency_is_handed_a_placeholder_and_no_key_is_kept(provider_s
             "revision": 6,
             "thread_id": "athr_1",
             "generation": 9,
-            "scan_key_ciphertext": None,
         }
     ]
 
 
-async def test_without_a_secret_the_residency_holds_the_key_and_its_scan_copy() -> None:
+async def test_without_a_secret_the_residency_holds_the_key() -> None:
     connections = _Connections()
     store = _residency_store(connections)
     credential, _revision, _plan = await residency_credential(
         store, job=_job(), row={**_job(), "generation": 9}, host="runner-a", fence=_FENCE
     )
     assert credential == TEST_PROVIDER_KEY
-    [binding] = connections.bound
-    assert binding["scan_key_ciphertext"]
 
 
 async def test_somebody_elses_connection_is_still_not_theirs_to_relay(provider_secret) -> None:

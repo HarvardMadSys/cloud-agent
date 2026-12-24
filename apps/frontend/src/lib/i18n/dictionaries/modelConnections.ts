@@ -60,7 +60,7 @@ export const modelConnectionsEn = english({
   'connections.delete': 'Delete',
   'connections.more': 'More actions for {name}',
   'connections.confirmDelete':
-    'Delete {name}? Tasks using it will need another model connection. The key is not revoked at your provider, and copies your tasks already used stay encrypted with their history.',
+    'Delete {name}? Tasks using it will need another model connection. The key is not revoked at your provider.',
   'connections.confirmDisable':
     'Disable {name}? Its running agent processes will stop and its queued runs cannot start until it is enabled.',
   'connections.confirm': 'Confirm',

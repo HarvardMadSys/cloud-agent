@@ -201,9 +201,7 @@ class FakeModelConnections:
         if self.claimed.get(user_id) == until:
             del self.claimed[user_id]
 
-    async def bind_residency(
-        self, *, user_id, connection_id, revision, thread_id, generation, scan_key_ciphertext
-    ):
+    async def bind_residency(self, *, user_id, connection_id, revision, thread_id, generation):
         row = self.rows.get(connection_id)
         ok = (
             row is not None
