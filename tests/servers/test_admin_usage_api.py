@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI  # noqa: TC002 — used in a runtime annotation.
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import use_session_secret
+from tests.support.usage import attempt_row
 
 from cloud_agent.api import admin_usage
 from cloud_agent.api.deps import get_storage
@@ -53,16 +54,13 @@ def row(
 
 def usage_for(job_id: str, *, output: int = 10) -> dict:
     """One attempt's agent-reported usage, as the bounded read returns it."""
-    return {
-        "job_id": job_id,
-        "attempt_id": 101,
-        "attempt_no": 1,
-        "saw_usage": True,
+    counts = {
         "input_tokens": 20,
         "output_tokens": output,
         "cache_read_tokens": 80,
         "cache_write_tokens": 0,
     }
+    return attempt_row(job_id, 101, counts)
 
 
 @pytest.fixture

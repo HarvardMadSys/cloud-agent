@@ -9,6 +9,7 @@ from itertools import pairwise
 
 import pytest
 from tests.support.owner_sums import owner_parts
+from tests.support.usage import attempt_row
 
 from cloud_agent.ports.admin_queries import UsageQueryUnavailable
 from cloud_agent.usage import usage_batches
@@ -34,18 +35,15 @@ START = datetime(2025, 1, 1, tzinfo=UTC)
 
 def _attempt(job_id: str, index: int) -> dict:
     """One attempt's rollup, as the agent reported it."""
-    return {
-        "job_id": job_id,
-        "attempt_id": index,
-        "attempt_no": 1,
-        "saw_usage": True,
+    report = {
         "input_tokens": 20 + index,
         "output_tokens": 10 + index,
         "cache_read_tokens": 80,
         "cache_write_tokens": 0,
         # An unreported counter stays unknown and is counted, never summed as 0.
-        "reasoning_tokens": None if index % 7 == 0 else index,
+        "reasoning_output_tokens": None if index % 7 == 0 else index,
     }
+    return attempt_row(job_id, index, report)
 
 
 def _jobs(count: int) -> list[dict]:

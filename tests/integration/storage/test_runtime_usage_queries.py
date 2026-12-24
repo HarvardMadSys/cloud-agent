@@ -22,7 +22,7 @@ from tests.support.follow_ups import append_follow_up
 from tests.support.owners import CONNECTION_ID, use_session_secret
 from tests.unit.test_codex_usage import _completed, _run, _session, _spawn, _usage
 
-from cloud_agent.api import admin_usage, owner_usage
+from cloud_agent.api import admin_usage, owner_usage, usage
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.ports import admin_queries
@@ -109,6 +109,7 @@ def _client(store, *, owner: str | None = None) -> AsyncClient:
     app = FastAPI()
     app.include_router(admin_usage.router)
     app.include_router(owner_usage.router)
+    app.include_router(usage.router)
     app.dependency_overrides[admin_usage.get_admin_usage_queries] = lambda: store.admin_usage
     app.dependency_overrides[get_storage] = lambda: store
     if owner is not None:
@@ -503,10 +504,9 @@ async def test_batches_partition_exactly_the_runs_the_cohort_selects(ledger_db, 
         *(job["id"] for job in others),
     ]
     (rows,) = [rows for _, rows in read if rows]
-    assert [(row["job_id"], row["attempt_id"], row["saw_usage"]) for row in rows] == [
-        (first["id"], attempt_id, True)
+    assert [(row["job_id"], row["attempt_id"], row["rollup"].output_tokens) for row in rows] == [
+        (first["id"], attempt_id, 10)
     ]
-    assert rows[0]["output_tokens"] == 10
     only = await batches(thread_ids=[others[0]["thread_id"]])
     assert [row["id"] for cohort, _ in only for row in cohort] == [others[0]["id"]]
     # Too many attempts in even the smallest batch is refused, never trimmed.
@@ -656,6 +656,30 @@ async def test_the_database_sums_every_owner_as_the_usage_page_does(
     await _assert_as_the_usage_page(ledger_store, admin_token, third)
 
 
+async def test_a_call_without_its_cache_counters_leaves_the_input_unknown_everywhere(
+    ledger_db, ledger_store, admin_token
+):
+    """The turn's own usage, both Usage pages and the database's sums count input alike."""
+    job = await _create_job(ledger_store, user_id="owner-one", model_connection_id=CONNECTION_ID)
+    first = report("msg_1")
+    del first["usage"]["cache_read_input_tokens"], first["usage"]["cache_creation_input_tokens"]
+    events = [("message", first), ("message", report("msg_2", output=9))]
+    await _attempt(ledger_db, job, events=events)
+    await _settle(ledger_db, [job["id"]], START, state="cancelled")
+
+    async with _client(ledger_store, owner="owner-one") as client:
+        turn = await client.get(f"/v1/agent/jobs/{job['id']}/usage")
+        mine = await client.get("/v1/agent/usage/tokens", params={"range": "all"})
+    assert turn.json()["runtime"]["normalized_input_tokens"] is None
+    ranked = await _top_users(ledger_store)
+    # The reads before stored the turn's usage, so the database summed it.
+    assert ranked.batches == 0
+    page = await _assert_as_the_usage_page(ledger_store, admin_token, ranked)
+    for summary in (mine.json()["summary"], page["summary"]):
+        assert (summary["totals"]["tokens_in"], summary["totals"]["tokens_out"]) == (None, 19)
+        assert summary["unknown_rows"]["tokens_in"] == 1
+
+
 async def test_only_the_runs_the_database_cannot_sum_are_read(ledger_db, ledger_store):
     """The sums come first; then a run with a stale attempt comes whole, its other one included."""
     current = await _turn(ledger_db, ledger_store, user_id="owner-one")
@@ -687,7 +711,7 @@ async def test_only_the_runs_the_database_cannot_sum_are_read(ledger_db, ledger_
     assert none == [[], []] and no_sums == []
     assert [(row["user_id"], row["run_count"]) for row in sums] == [("owner-one", 1)]
     assert [row["id"] for row in cohort] == [retried["id"]] != [current["id"]]
-    assert [(row["attempt_no"], row["saw_usage"]) for row in rows] == [(1, True), (2, True)]
+    assert [(row["attempt_no"], row["rollup"].saw_usage) for row in rows] == [(1, True), (2, True)]
     # Read once, it is stored: nothing is left to reduce.
     ((sums, *none),) = await parts()
     assert none == [[], []] and [row["run_count"] for row in sums] == [2]
