@@ -2416,7 +2416,9 @@ variables; once imported, `.env` edits have no effect.
 Settings travel in the heartbeat answer, so the page shows _applying_ until the
 host's report matches. Nothing running is cut short: a turn keeps its time limit,
 an existing sandbox keeps its size and capacity, and a shortened terminal
-lifetime closes terminals already past it at the next sweep.
+lifetime closes terminals already past it at the next sweep. The repository size
+limit holds for each new import: by a chat's first turn, an environment test or a
+prebuild.
 
 Container size applies to each new group (default 2 vCPU, 4 GiB, disk 0, meaning
 no quota) and stays with it through follow-ups, restarts, snapshots and Fork. An

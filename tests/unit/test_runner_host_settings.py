@@ -669,6 +669,7 @@ def test_with_no_settings_a_new_chat_reads_the_environment_as_before(monkeypatch
     monkeypatch.setenv("AGENT_SANDBOX_CPU_MILLICORES", "3500")
     monkeypatch.setenv("AGENT_SANDBOX_MEMORY_MIB", "12288")
     monkeypatch.setenv("AGENT_SANDBOX_DISK_MIB", "40960")
+    monkeypatch.setenv("AGENT_SOURCE_IMPORT_MAX_MIB", "2048")
 
     local = local_settings._runner_local_settings(3600)
     run = _run_new_chat(monkeypatch, None)
@@ -681,7 +682,7 @@ def test_with_no_settings_a_new_chat_reads_the_environment_as_before(monkeypatch
     assert run.reserved["memory_limit"] == "12288m"
     assert run.reserved["disk_limit_mib"] == 40960
     assert run.reserved["resident_slot_capacity"] == 8
-    assert run.checkouts[0]["max_bytes"] is None, "the checkout reads its own limit"
+    assert run.checkouts[0]["max_bytes"] == 2048 * 1024 * 1024
     assert run.settled["idle_timeout_seconds"] == 1800
 
 

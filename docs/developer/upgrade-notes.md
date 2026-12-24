@@ -645,6 +645,15 @@ chat that runs it. A chat that starts from an installation snapshot does not run
 it, and works until a new snapshot is needed. Raise the setting, or make the
 script need less. With the default settings nothing changes.
 
+### Environment tests and prebuilds follow the repository size limit
+
+An environment test or a prebuild now imports a repository up to the **Repository
+size limit** set in Admin ([Sandbox settings](operations.md#sandbox-settings)), as
+a chat's first turn does. Earlier releases used the server's own
+`AGENT_SOURCE_IMPORT_MAX_MIB`. Where Admin's limit is the higher one, a test or a
+prebuild that failed for its repository's size now works. Where it is the lower
+one, a larger repository now fails there as it does in a chat.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier

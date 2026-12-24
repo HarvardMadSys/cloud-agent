@@ -5494,10 +5494,11 @@ msgid ""
 "until the host's report matches. Nothing running is cut short: a turn "
 "keeps its time limit, an existing sandbox keeps its size and capacity, "
 "and a shortened terminal lifetime closes terminals already past it at the"
-" next sweep."
+" next sweep. The repository size limit holds for each new import: by a "
+"chat's first turn, an environment test or a prebuild."
 msgstr ""
 "设置随心跳应答下发，所以页面会一直显示 "
-"_applying_，直到主机的报告一致。正在运行的任务不会被中途截断：一轮保持它开始时的时间上限，已有沙箱保持其大小和容量，缩短的终端寿命会在下一次清扫时关闭已超时的终端。"
+"_applying_，直到主机的报告一致。正在运行的任务不会被中途截断：一轮保持它开始时的时间上限，已有沙箱保持其大小和容量，缩短的终端寿命会在下一次清扫时关闭已超时的终端。仓库大小上限适用于每次新的导入，不论来自对话的第一个轮次、环境测试还是预构建。"
 
 #: ../developer/operations.md:2389
 msgid ""

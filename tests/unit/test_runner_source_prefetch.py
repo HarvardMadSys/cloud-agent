@@ -282,6 +282,7 @@ def test_the_real_clone_and_archive_run_on_the_prefetch_thread(monkeypatch, remo
         source_preparation.SourceRequest.for_job(replace(_JOB, repo=repo, base_sha=first)),
         uid=1000,
         gid=1000,
+        max_bytes=1 << 30,
     )
     imported: list[bytes] = []
     manager = Mock()
@@ -325,6 +326,7 @@ def test_a_tracked_name_that_is_not_utf8_still_starts_a_chat(monkeypatch, tmp_pa
         source_preparation.SourceRequest.for_job(replace(_JOB, repo="owner/name", base_sha=head)),
         uid=1000,
         gid=1000,
+        max_bytes=1 << 30,
     )
     manager = Mock()
 

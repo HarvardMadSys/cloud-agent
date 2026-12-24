@@ -223,7 +223,10 @@ def test_the_runner_builds_a_temporary_workspace_instead_of_cloning(monkeypatch)
     monkeypatch.setattr(source_preparation, "prepare_worktree", _refuse_clone)
     monkeypatch.setattr(source_preparation, "checkout_output_branch", _refuse_clone)
     prefetch = source_preparation.GitSourcePrefetch(
-        source_preparation.SourceRequest.for_job(_TEMPORARY_JOB), uid=1000, gid=1000
+        source_preparation.SourceRequest.for_job(_TEMPORARY_JOB),
+        uid=1000,
+        gid=1000,
+        max_bytes=1 << 30,
     )
     imported: list[bytes] = []
     manager = Mock()

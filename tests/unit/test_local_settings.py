@@ -85,7 +85,7 @@ _WHOLE_NUMBERS = [
     ),
     (
         "AGENT_SOURCE_IMPORT_MAX_MIB",
-        lambda: local_settings.source_import_max_bytes() / _MIB,
+        lambda: local_settings.source_import_max_bytes({}) / _MIB,
         1024,
         ("1", "65536"),
         ("0", "65537", "-1", "8.0", "4G"),
