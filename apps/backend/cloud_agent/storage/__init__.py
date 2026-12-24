@@ -50,7 +50,8 @@ Saving a model connection takes one more lock, last: an advisory lock for its
 owner (``_refuse_taken_models``), after the account and the connection's row and
 held to the end of the transaction, so that two saves never both list one model.
 It is waited for. After it the holder only reads, and without row locks, so
-nothing that waits for it can block its holder. Nothing else takes it.
+nothing that waits for it can block its holder. Nothing else takes it. Saving a
+connection that the deployment provides does the same with a lock for them all.
 
 A foreign key counts: inserting a row that references a conversation or a job,
 or pointing a row's reference at another one, share-locks it. So a transcript

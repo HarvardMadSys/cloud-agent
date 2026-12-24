@@ -20,7 +20,11 @@ from cloud_agent.application.model_connection_save import (
 )
 from cloud_agent.application.model_connection_status import verification_status
 from cloud_agent.application.model_connections import operator_connection_cipher
-from cloud_agent.domain.model_connections import ModelConnectionConflict
+from cloud_agent.domain.model_connections import (
+    ModelConnectionConflict,
+    ModelConnectionModelTaken,
+    taken_model,
+)
 from cloud_agent_shared.model_connections import MAX_MODELS
 
 pytestmark = pytest.mark.asyncio
@@ -72,6 +76,7 @@ class _Repository:
             for row in await self.list_operator_connections()
         ):
             raise ModelConnectionConflict(values["name"])
+        await self._refuse_taken(values["id"], values["models"])
         row = {
             **values,
             "model_checks": {m: {**r, "revision": 1} for m, r in values["model_checks"].items()},
@@ -108,6 +113,7 @@ class _Repository:
         if self.moved_during_verification:
             return None
         row = self.rows[connection_id]
+        await self._refuse_taken(connection_id, set(changes.get("models", ())) - set(row["models"]))
         endpoint = "base_url" in changes or "api_key_ciphertext" in changes
         if endpoint:
             row["config_revision"] += 1
@@ -122,6 +128,12 @@ class _Repository:
         if "models" in changes:
             self._forget(connection_id, changes["models"])
         return row
+
+    async def _refuse_taken(self, connection_id: str, models) -> None:
+        rows = await self.list_operator_connections()
+        taken = taken_model(list(models), rows, other_than=connection_id)
+        if taken is not None:
+            raise ModelConnectionModelTaken(*taken)
 
     def _forget(self, connection_id: str, models: list[str]) -> None:
         for key in [key for key in self.prices if key[0] == connection_id]:
@@ -192,6 +204,8 @@ class _Harness:
         self.results: dict[str, dict[str, Any]] = {}
         self.listing: list[ListedModel] | CheckStop = _listing("model-1", "model-2")
         self.timeout = False
+        #: Run while the provider is being asked.
+        self.during: Any = None
         harness = self
 
         class Audit:
@@ -215,6 +229,9 @@ class _Harness:
         async def verify_endpoint(*, base_url, api_key, models, every=True):
             assert every is False, "a provided connection keeps what some agent can use"
             harness.verified.append({"base_url": base_url, "api_key": api_key, "models": models})
+            if harness.during is not None:
+                during, harness.during = harness.during, None
+                await during()
             if harness.timeout:
                 raise VerificationTimedOut
             results = {model: harness.results.get(model, _SUPPORTED) for model in models}
@@ -459,6 +476,33 @@ async def test_a_model_another_provided_connection_lists_is_refused(admin) -> No
     admin.listing = _listing("model-1", "model-2")
     again = await admin.call("POST", f"/{first['id']}/refresh-models")
     assert again.status_code == 200, again.text
+
+
+@pytest.mark.parametrize("save", ["create", "refresh", "rotate"])
+async def test_a_model_another_save_took_meanwhile_is_refused_at_the_write(admin, save) -> None:
+    admin.listing = _listing("model-1")
+    own = await _created(admin)
+
+    async def overtaken():
+        admin.listing = _listing("model-9")
+        await _created(admin, name="Other")
+
+    admin.listing = _listing("model-1", "model-9") if save != "create" else _listing("model-9")
+    admin.during = overtaken
+    if save == "create":
+        late = await admin.create(name="Late")
+    elif save == "refresh":
+        late = await admin.call("POST", f"/{own['id']}/refresh-models")
+    else:
+        late = await admin.call(
+            "PATCH", f"/{own['id']}", json={"api_key": "sk-other-deployment-key"}
+        )
+
+    assert late.status_code == 409, late.text
+    error = late.json()["detail"]["error"]
+    assert error["type"] == "operator_model_model_taken"
+    assert error["taken"] == {"model": "model-9", "connection": "Other"}
+    assert [row["models"] for row in admin.repository.rows.values()] == [["model-1"], ["model-9"]]
 
 
 async def test_the_master_switch_stops_saving_and_enabling(admin, monkeypatch) -> None:

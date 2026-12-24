@@ -14,9 +14,14 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import pytest_asyncio
 from tests.support.agent_jobs import reserve_shared_chat as _reserve_shared_chat
+from tests.support.lock_gate import run_from_one_lock
 from tests.support.model_connections import OTHER_OWNER_ID, OWNER_ID, admit_owner
 
-from cloud_agent.domain.model_connections import ModelConnectionConflict, model_paths
+from cloud_agent.domain.model_connections import (
+    ModelConnectionConflict,
+    ModelConnectionModelTaken,
+    model_paths,
+)
 from cloud_agent.domain.operator_models import ModelPrices
 from cloud_agent.storage.repositories.operator_models import PostgresOperatorModelRepository
 
@@ -38,16 +43,20 @@ async def models(credential_db):
 
 
 async def _create(
-    models: PostgresOperatorModelRepository, *, connection_id: str = _ID, name: str = "Provider"
+    models: PostgresOperatorModelRepository,
+    *,
+    connection_id: str = _ID,
+    name: str = "Provider",
+    listed: tuple[str, ...] = ("m1", "m2"),
 ) -> dict[str, Any]:
     return await models.create_operator_connection(
         values={
             "id": connection_id,
             "name": name,
             "base_url": "https://provider.example/v1",
-            "models": ["m1", "m2"],
+            "models": list(listed),
             "api_key_ciphertext": "ciphertext",
-            "model_checks": {"m1": _SUPPORTED, "m2": _SUPPORTED},
+            "model_checks": dict.fromkeys(listed, _SUPPORTED),
         }
     )
 
@@ -192,6 +201,34 @@ async def test_only_disabling_and_a_new_base_url_move_the_revision_processes_are
         connection_id=_ID, changes={"enabled": False}
     )
     assert disabled is not None and disabled["credential_revision"] == 3
+
+
+@pytest.mark.parametrize("second", ["create", "edit"])
+async def test_saves_at_the_same_time_list_a_model_once(models, credential_db, second) -> None:
+    def create(letter: str):
+        return _create(
+            models, connection_id="oconn_" + letter * 32, name=letter, listed=("shared",)
+        )
+
+    row = await _create(models)
+    other = (
+        create("c")
+        if second == "create"
+        else models.commit_verified_operator_update(
+            connection_id=_ID,
+            expected=row,
+            changes={"models": ["m1", "m2", "shared"]},
+            model_checks=dict.fromkeys(["m1", "m2", "shared"], _SUPPORTED),
+        )
+    )
+    outcomes = await run_from_one_lock(
+        credential_db, "agent-operator-model-connections", create("b"), other
+    )
+
+    [refused] = [outcome for outcome in outcomes if isinstance(outcome, BaseException)]
+    assert isinstance(refused, ModelConnectionModelTaken) and refused.model == "shared"
+    listed = [m for row in await models.list_operator_connections() for m in row["models"]]
+    assert sorted(listed) == ["m1", "m2", "shared"]
 
 
 async def test_a_removed_model_takes_its_facts_and_its_prices(models) -> None:
@@ -351,11 +388,11 @@ async def test_use_belongs_to_its_utc_day(models) -> None:
 
 async def test_owners_are_offered_every_enabled_connection_oldest_first(models) -> None:
     await _enabled(models)
-    await _create(models, connection_id="oconn_" + "b" * 32, name="Disabled")
+    await _create(models, connection_id="oconn_" + "b" * 32, name="Disabled", listed=("m3",))
     [source] = await models.enabled_operator_connections()
     assert source["id"] == _ID and source["models"] == ["m1", "m2"]
     later = "oconn_" + "c" * 32
-    await _create(models, connection_id=later, name="Later")
+    await _create(models, connection_id=later, name="Later", listed=("m4",))
     # Enabled with no prices, and nothing else set.
     enabled = await models.update_operator_connection(
         connection_id=later, changes={"enabled": True}

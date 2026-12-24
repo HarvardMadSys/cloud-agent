@@ -37,7 +37,12 @@ class OperatorModelRepository(Protocol):
         ...
 
     async def create_operator_connection(self, *, values: dict[str, Any]) -> dict[str, Any]:
-        """Insert a verified, disabled connection at its first revisions; ``ModelConnectionConflict`` on a taken name."""
+        """Insert a verified, disabled connection at its first revisions.
+
+        Raises ``ModelConnectionConflict`` on a taken name. ``ModelConnectionModelTaken`` refuses
+        a model that another provided connection has come to list since the save began, here and
+        in :meth:`commit_verified_operator_update`. The saves take turns for that.
+        """
         ...
 
     async def update_operator_connection(
