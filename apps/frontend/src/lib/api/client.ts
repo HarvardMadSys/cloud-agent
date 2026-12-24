@@ -47,9 +47,10 @@ function notifyAuthExpired(): void {
 // A 429 on a read is waited out here, not shown: opening several tasks quickly can pass a proxy's
 // per-client request limit, which clears within seconds. The wait is shared by every read in the
 // tab: once one is refused, the others hold until `limitedUntil` and leave spread over
-// `RATE_LIMIT_SPREAD_MS`, since sending them at once would pass the limit again. Writes are never
-// repeated: a refused write may be one the service counts on purpose (`queued_turn_limit`). The
-// streams keep their own schedule (`reconnect.ts`).
+// `RATE_LIMIT_SPREAD_MS`, since sending them at once would pass the limit again. The exception is
+// `too_many_downloads`: the account's other downloads may take minutes, so that refusal is shown at
+// once and holds nothing. Writes are never repeated: a refused write may be one the service counts
+// on purpose (`queued_turn_limit`). The streams keep their own schedule (`reconnect.ts`).
 export const RATE_LIMIT_RETRIES = 4;
 export const RATE_LIMIT_MIN_MS = 1_000;
 export const RATE_LIMIT_MAX_MS = 8_000;
@@ -82,6 +83,15 @@ function announceAdminRequest(path: string, init: RequestInit, answer: Promise<R
   const changes = !isRead(init) && !ADMIN_LOOKUPS.test(path);
   const detail: AdminRequest = { answer, changes };
   window.dispatchEvent(new CustomEvent(ADMIN_REQUEST_EVENT, { detail }));
+}
+
+/** The machine-readable reason the API gives for a refusal; the answer can still be read. */
+function refusalType(resp: Response): Promise<unknown> {
+  return resp
+    .clone()
+    .json()
+    .then((body) => body?.detail?.error?.type)
+    .catch(() => undefined);
 }
 
 /**
@@ -124,6 +134,7 @@ async function send(path: string, init: RequestInit): Promise<Response> {
     }
     resp = await safeFetch(`${agentApiBase}${path}`, request);
     if (resp.status !== 429 || !waitsOutLimit || refusals >= RATE_LIMIT_RETRIES) break;
+    if ((await refusalType(resp)) === 'too_many_downloads') break;
     const ceiling = Math.min(RATE_LIMIT_MIN_MS * 2 ** refusals, RATE_LIMIT_MAX_MS);
     const asked = Math.min(retryAfterMs(resp), RATE_LIMIT_RETRY_AFTER_MAX_MS);
     limitedUntil = Math.max(limitedUntil, Date.now() + reconnectDelay(ceiling, asked));
@@ -133,12 +144,8 @@ async function send(path: string, init: RequestInit): Promise<Response> {
   if (isAnswer(resp)) readAnswered();
   if (resp.status === 401) notifyAuthExpired();
   if (resp.status === 409 && typeof window !== 'undefined') {
-    const code = await resp
-      .clone()
-      .json()
-      .then((body) => body?.detail?.error?.type)
-      .catch(() => undefined);
-    if (code === 'account_switched') window.dispatchEvent(new Event(ACCOUNT_SWITCHED_EVENT));
+    const type = await refusalType(resp);
+    if (type === 'account_switched') window.dispatchEvent(new Event(ACCOUNT_SWITCHED_EVENT));
   }
 
   return resp;
