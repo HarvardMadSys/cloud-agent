@@ -230,9 +230,9 @@ class _Walk:
 
 def row_tokens(row: Mapping[str, Any]) -> int:
     """A projected row's recorded size, estimated in tokens."""
-    return estimate_from_counts(
-        int(row.get("ascii") or 0), int(row.get("cjk") or 0), int(row.get("other") or 0)
-    )
+    ascii_chars, cjk = int(row.get("ascii") or 0), int(row.get("cjk") or 0)
+    other = int(row.get("chars") or 0) - ascii_chars - cjk
+    return estimate_from_counts(ascii_chars, cjk, other)
 
 
 def _item(row: Mapping[str, Any], category: str, label: str, job_id: str, turn_no: int) -> _Item:

@@ -31,6 +31,7 @@ from cloud_agent.context.context_insights import (
 )
 from cloud_agent.context.context_profile import CONTEXT_PROFILE_VERSION
 from cloud_agent.context.context_view import assemble_thread_context
+from cloud_agent.storage._sql.context import ASCII_CLASS, CJK_CLASS
 from cloud_agent.storage.repositories import context_queries
 from cloud_agent.usage.usage_batches import owner_usage
 from cloud_agent_shared.request_prefix import measure
@@ -579,6 +580,56 @@ async def test_request_composition_reads_carried_content_and_the_cli_account(
         )
         is None
     )
+
+
+async def test_a_request_sizes_text_in_every_script_as_the_view_does(ledger_db, ledger_store):
+    """The breakdown and the bands left out what is neither ASCII nor CJK: most of a Russian text."""
+    prompt = "Прочитай README и исправь тесты"
+    texts = [
+        "Fix the login redirect, then run make check.",
+        "先看测试再改代码。",
+        "Сначала прочитай тесты, затем исправь код.",
+        "├──────┼──────┤\n│ done │ 3 ✓  │",
+    ]
+    [job] = await _thread(ledger_db, ledger_store, "athr_scripts")
+    await ledger_db.execute("UPDATE agent_jobs SET task_prompt = $2 WHERE id = $1", job, prompt)
+    results = [
+        ("tool_result", {"tool_use_id": f"t{n}", "content": text}) for n, text in enumerate(texts)
+    ]
+    await _events(ledger_db, job, [*results, _claude("msg_1", 1000)])
+    expected = {None: estimate_from_counts(*split_counts(prompt))}
+    for seq, text in enumerate(texts, start=1):
+        event = await _event_id(ledger_db, job, seq)
+        expected[event] = estimate_from_counts(*split_counts(text))
+
+    queries = ledger_store.context_queries
+    request = await _event_id(ledger_db, job, len(texts) + 1)
+    composition = await queries.request_composition(job_id=job, user_id=OWNER, event_id=request)
+    assert composition is not None
+    assert {e.event_id: e.tokens for e in composition.reconstructed.entries} == expected
+    bands = await queries.dna_bands(job_id=job, user_id=OWNER, first=0, last=0)
+    assert bands is not None
+    assert [tokens for _, _, tokens in bands.requests[0].items] == list(expected.values())
+
+    thread = await queries.thread_context(job_id=job, user_id=OWNER)
+    assert thread is not None
+    view = assemble_thread_context(
+        thread_id=thread["thread_id"],
+        generated_at=BASE,
+        jobs=thread["jobs"],
+        attempts=thread["attempts"],
+    )
+    categories = view.requests[0].categories
+    assert categories is not None and sum(categories) == sum(expected.values())
+
+
+@pytest.mark.parametrize("outside", [ASCII_CLASS, CJK_CLASS], ids=["ascii", "cjk"])
+async def test_counting_takes_a_run_of_characters_out_at_once(ledger_db, outside):
+    """A match for each character took most of a second for two megabytes of tool results."""
+    matches = await ledger_db.fetchval(
+        "SELECT COUNT(*) FROM regexp_matches($1, $2, 'g')", "й" * 1000, outside
+    )
+    assert matches == 1
 
 
 async def test_request_composition_names_the_tools_its_meter_measured(ledger_db, ledger_store):

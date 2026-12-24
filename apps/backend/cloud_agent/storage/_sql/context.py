@@ -70,30 +70,44 @@ CASE WHEN (e.event_type IN ('message', 'thinking', 'tool_use', 'tool_result')
 END
 """
 
-#: CJK and ASCII character classes, for the token estimate's counts
-#: (:mod:`cloud_agent_shared.text_tokens`): what remains after removing every
-#: character outside the class is the class's count.
-CJK_CLASS = r"[^぀-ヿ㐀-䶿一-鿿가-힯豈-﫿＀-￯]"
-ASCII_CLASS = r"[^\x01-\x7f]"
+#: The characters outside a class of the token estimate (:mod:`cloud_agent_shared.text_tokens`),
+#: a whole run in one match: what remains without them is the class's count. A match for each
+#: character takes up to twenty times as long.
+CJK_CLASS = r"[^぀-ヿ㐀-䶿一-鿿가-힯豈-﫿＀-￯]+"
+ASCII_CLASS = r"[^\x01-\x7f]+"
+
+
+def ascii_count_sql(text: str) -> str:
+    """SQL counting ``text``'s ASCII characters. Every statement that sizes text uses these two."""
+    return _count_sql(text, ASCII_CLASS, all_ascii=f"length({text})")
+
+
+def cjk_count_sql(text: str) -> str:
+    """SQL counting ``text``'s CJK characters. What is in neither class is the rest of its length."""
+    return _count_sql(text, CJK_CLASS, all_ascii="0")
+
+
+def _count_sql(text: str, outside: str, *, all_ascii: str) -> str:
+    """Count what is left of ``text`` without the ``outside`` of a class.
+
+    As many bytes as characters is all ASCII: that is ``all_ascii``, without a search.
+    """
+    return f"""CASE WHEN octet_length({text}) = length({text}) THEN {all_ascii}
+                ELSE length(regexp_replace({text}, '{outside}', '', 'g')) END"""
 
 
 def token_estimate_join_sql(text: str, name: str) -> str:
     """Join ``name.tokens``, the ``chars_cjk_v1`` estimate of ``text``, computed in Postgres.
 
-    As many bytes as characters is all ASCII and needs neither character class, which take a
-    hundred times as long as counting the characters. ``OFFSET 0`` keeps each count from being
-    computed again wherever the estimate uses it.
+    ``OFFSET 0`` keeps each count from being computed again wherever the estimate uses it.
     """
-    all_ascii = "octet_length(given.text) = length(given.text)"
     return f"""CROSS JOIN LATERAL (
         SELECT CEIL(n.ascii / 4.0) + n.cjk + CEIL(GREATEST(n.chars - n.ascii - n.cjk, 0) / 2.0)
                AS tokens
         FROM (
             SELECT length(given.text) AS chars,
-                   CASE WHEN {all_ascii} THEN 0
-                        ELSE length(regexp_replace(given.text, '{CJK_CLASS}', '', 'g')) END AS cjk,
-                   CASE WHEN {all_ascii} THEN length(given.text)
-                        ELSE length(regexp_replace(given.text, '{ASCII_CLASS}', '', 'g')) END AS ascii
+                   {cjk_count_sql("given.text")} AS cjk,
+                   {ascii_count_sql("given.text")} AS ascii
             FROM (SELECT {text} AS text) given
             OFFSET 0
         ) n
@@ -121,10 +135,6 @@ END
 COUNTED_TEXT_JOIN_SQL = f"""
 CROSS JOIN LATERAL (SELECT {_COUNTED_TEXT_SQL.strip()} AS text OFFSET 0) counted
 """
-
-#: As many bytes as characters: all ASCII, whose counts need none of the character classes.
-#: Those take ten times as long as everything else an event's projection does.
-_ALL_ASCII_SQL = "octet_length(counted.text) = length(counted.text)"
 
 #: Over ``agent_job_events e`` and :data:`COUNTED_TEXT_JOIN_SQL`.
 CONTEXT_EVENT_PAYLOAD_SQL = f"""
@@ -165,10 +175,8 @@ jsonb_strip_nulls(jsonb_build_object(
                       AND {_RAW_TEXT_MARKERS_SQL.strip()}
                      THEN to_jsonb(left(e.payload->>'text', 4000)) END,
     'chars', {_CHARS_SQL.strip()},
-    'cjk', CASE WHEN {_ALL_ASCII_SQL} THEN 0
-                ELSE length(regexp_replace(counted.text, '{CJK_CLASS}', '', 'g')) END,
-    'ascii', CASE WHEN {_ALL_ASCII_SQL} THEN length(counted.text)
-                  ELSE length(regexp_replace(counted.text, '{ASCII_CLASS}', '', 'g')) END,
+    'cjk', {cjk_count_sql("counted.text")},
+    'ascii', {ascii_count_sql("counted.text")},
     'text_chars', CASE WHEN e.event_type = 'lifecycle'
                        THEN length(counted.text) END,
     'truncated', {_TRUNCATED_SQL.strip()},
