@@ -279,7 +279,11 @@ test('the bar that reviews an edited setting sticks above the notices', async ({
   const replies = { queue: ALARM, settings: settings(true) };
   await openInTurn(page, '/admin/settings', readsOf('/admin/settings'), 'few', replies);
   await page.getByRole('tabpanel').getByRole('button', { name: /^Edit/ }).first().click();
-  await page.getByRole('tabpanel').getByRole('textbox').first().fill('changed');
+  const field = page.getByRole('tabpanel').getByRole('textbox').first();
+  await field.fill('changed');
+  // The focus may bring the field only just into view. The bar does not rise above its group, which
+  // then has too little room over the notices.
+  await field.evaluate((input) => input.scrollIntoView({ block: 'center' }));
   const review = page.getByRole('button', { name: /^Review .* changes$/ });
   await expect(review).toBeInViewport({ ratio: 1 });
   const bar = (await review.locator('xpath=..').boundingBox())!;
