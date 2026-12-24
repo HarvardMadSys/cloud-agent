@@ -123,6 +123,20 @@ class AllCapabilities:
                 }
         return summaries
 
+    async def list_mcp_offers(
+        self, *, connection_ids: list[int]
+    ) -> dict[int, list[dict[str, Any]]]:
+        """What the database picks out of the stored lists, from the fake's full read of each."""
+        offers: dict[int, list[dict[str, Any]]] = {}
+        for connection_id in connection_ids:
+            row = await self.get_mcp_capabilities(connection_id=connection_id)  # type: ignore[attr-defined]
+            offers[connection_id] = [
+                {"kind": kind, "name": item["name"], "description": item.get("description")}
+                for kind in ("tool", "resource", "resource_template", "prompt")
+                for item in (row or {}).get(f"{kind}s") or []
+            ]
+        return offers
+
     def _revoked_team_bindings(self) -> set[str]:
         """Team bindings whose owner a test made leave the team; none unless it did."""
         return set(getattr(self, "revoked_team_bindings", ()))

@@ -13,13 +13,14 @@ from cloud_agent.api.deps import get_storage
 from cloud_agent.api.mcp_connections_shared import (
     CapabilityView,
     _bad_request,
+    _capability_view,
     _McpConnectionsStorage,
     _not_found,
     _require_store,
 )
 from cloud_agent.application.mcp_binding_selection import prepare_bindings
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.models import ConnectionStatus, ExecutionLocation, ToolPolicy
+from cloud_agent.mcp.models import CapabilityKind, ConnectionStatus, ExecutionLocation, ToolPolicy
 from cloud_agent.mcp.registry import binding_from_row, resolve_connection
 from cloud_agent.schemas.mcp import McpBindingInput  # noqa: TC001 — FastAPI resolves it.
 
@@ -119,26 +120,27 @@ async def _binding_views(
 ) -> list[BindingResponse]:
     """Render every binding on one thread, with what each connection offers."""
     rows = await job_store.mcp.list_mcp_bindings(thread_id=thread_id)
+    connections = {
+        int(row["id"]): row for row in await job_store.mcp.list_mcp_connections(user_id=user_id)
+    }
+    rows = [row for row in rows if int(row["connection_id"]) in connections]
+    used = [int(row["connection_id"]) for row in rows]
+    offers = await job_store.mcp.list_mcp_offers(
+        connection_ids=[number for number in used if connections[number].get("enabled", True)]
+    )
     views: list[BindingResponse] = []
     for row in rows:
-        connection_row = await job_store.mcp.get_mcp_connection(
-            connection_id=int(row["connection_id"]), user_id=user_id
+        connection_id = int(row["connection_id"])
+        resolved = await resolve_connection(
+            job_store.mcp, row=connections[connection_id], load_snapshot=False
         )
-        if connection_row is None or connection_row.get("deleted_at") is not None:
-            continue
-        resolved = await resolve_connection(job_store.mcp, row=connection_row)
-        snapshot = resolved.snapshot
-        capabilities = (
-            [
-                CapabilityView(kind=item.kind, name=item.name, description=item.description)
-                for item in snapshot.all_capabilities()
-            ]
-            if snapshot
-            else []
-        )
+        capabilities = [
+            _capability_view(offer, CapabilityKind(offer["kind"]))
+            for offer in offers.get(connection_id, ())
+        ]
         views.append(
             BindingResponse(
-                connection_id=int(row["connection_id"]),
+                connection_id=connection_id,
                 connection_label=resolved.connection.label,
                 location=resolved.connection.config.location,
                 alias=str(row["alias"]),

@@ -596,6 +596,46 @@ async def test_a_summary_counts_what_each_server_offers(mcp_store: Storage) -> N
     assert await mcp_store.mcp.get_mcp_capability_summaries(connection_ids=[]) == {}
 
 
+async def test_offers_name_what_each_server_offers_in_its_order(mcp_store: Storage) -> None:
+    """Tools first, then resources, templates and prompts, and none of their schemas."""
+    offers, empty, other = [await _connect(mcp_store, _OWNER) for _ in range(3)]
+    schema = {"input_schema": {"type": "object"}, "annotations": {"title": "Search"}}
+    for row, lists in (
+        (
+            offers,
+            [
+                [{"name": "search", "description": "Find", **schema}, {"name": "add"}],
+                [{"name": "repo://notes", "description": ""}],
+                [{"name": "repo://{path}", "description": ""}],
+                [{"name": "review", "description": "Ask"}],
+            ],
+        ),
+        (empty, [[], [], [], []]),
+        (other, [[{"name": "other"}], [], [], []]),
+    ):
+        tools, resources, resource_templates, prompts = lists
+        assert await mcp_store.mcp.save_mcp_capabilities(
+            connection_id=row["id"],
+            config_revision=row["config_revision"],
+            protocol_version="2026-07-28",
+            server_name="github",
+            server_version="1.0",
+            tools=tools,
+            resources=resources,
+            resource_templates=resource_templates,
+            prompts=prompts,
+        )
+    assert await mcp_store.mcp.list_mcp_offers(connection_ids=[offers["id"], empty["id"]]) == {
+        offers["id"]: [
+            {"kind": "tool", "name": "search", "description": "Find"},
+            {"kind": "tool", "name": "add", "description": None},
+            {"kind": "resource", "name": "repo://notes", "description": ""},
+            {"kind": "resource_template", "name": "repo://{path}", "description": ""},
+            {"kind": "prompt", "name": "review", "description": "Ask"},
+        ]
+    }
+
+
 @pytest.mark.parametrize("changed", ["config_revision", "credential_version"])
 async def test_late_discovery_and_status_cannot_overwrite_changed_connection(
     mcp_store, mcp_pool, changed

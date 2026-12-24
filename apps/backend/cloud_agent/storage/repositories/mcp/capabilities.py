@@ -51,6 +51,30 @@ class CapabilitiesMixin(McpRepositoryBase, McpConnectionRepository):
         return {row["connection_id"]: dict(row) for row in rows}
 
     @override
+    async def list_mcp_offers(
+        self, *, connection_ids: list[int]
+    ) -> dict[int, list[dict[str, Any]]]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT c.connection_id,
+                       jsonb_agg(jsonb_build_object('kind', surface.kind, 'name', item -> 'name',
+                                                    'description', item -> 'description')
+                                 ORDER BY surface.place, position) AS offers
+                FROM agent_mcp_capabilities c
+                CROSS JOIN LATERAL (VALUES (1, 'tool', c.tools), (2, 'resource', c.resources),
+                                           (3, 'resource_template', c.resource_templates),
+                                           (4, 'prompt', c.prompts)) AS surface (place, kind, items)
+                CROSS JOIN LATERAL jsonb_array_elements(surface.items)
+                                   WITH ORDINALITY AS entry (item, position)
+                WHERE c.connection_id = ANY($1::bigint[])
+                GROUP BY c.connection_id
+                """,
+                connection_ids,
+            )
+        return {row["connection_id"]: _load_json(row["offers"]) for row in rows}
+
+    @override
     async def save_mcp_capabilities(
         self,
         *,
