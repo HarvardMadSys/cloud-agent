@@ -38,6 +38,8 @@ export const messageQueueEn = english({
   'queue.cancelEdit': 'Cancel',
   'queue.editHint': 'Held while you edit; nothing behind it is sent · ⏎ save · Esc cancel',
   'queue.emptyPrompt': 'A queued message cannot be empty.',
+  'queue.sessionReset':
+    '/clear, /new and /reset do not work in a task. To start over, open New task.',
   'queue.conflict':
     'This message changed in another tab. The card shows the latest version; your text is kept here.',
   'queue.gone': 'This message was already sent or removed. Your text is kept here.',

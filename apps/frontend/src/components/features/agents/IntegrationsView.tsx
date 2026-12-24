@@ -67,9 +67,12 @@ function emptyProvider(provider: AgentIntegrationProvider): AgentIntegrationProv
     configured: false,
     connected: false,
     connect_url: null,
+    manage_url: null,
     capabilities: [],
     accounts: [],
     repositories: [],
+    error: null,
+    load_status: 'unconfigured',
   };
 }
 

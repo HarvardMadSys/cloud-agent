@@ -31,7 +31,7 @@ from cloud_agent.api.deps import (
 from cloud_agent.api.errors import error_detail, no_such_thread_error, typed_error
 from cloud_agent.api.workspace_errors import _sandbox_manager_http_error
 from cloud_agent.application import send_now as send_now_delivery
-from cloud_agent.application.follow_ups import prepare_follow_up
+from cloud_agent.application.follow_ups import prepare_follow_up, refuse_session_reset
 from cloud_agent.application.pending_messages import (
     prepared_head,
     settle_queue,
@@ -391,6 +391,7 @@ async def submit_thread_message(
         prepared = await prepare_follow_up(
             latest,
             user=user,
+            prompt=body.prompt,
             skill_ids=body.skill_ids,
             attachment_ids=body.attachment_ids,
             model=body.model,
@@ -517,6 +518,8 @@ async def edit_thread_message(
     changes = {
         field: getattr(body, field) for field in body.model_fields_set if field != "revision"
     }
+    if "prompt" in changes:
+        refuse_session_reset(latest, changes["prompt"])
     checked = changes.keys() & {"skill_ids", "attachment_ids", "model", "reasoning_effort"}
     waiting = (
         await _waiting_message(job_store, thread_id, message_id, user["user_id"])
@@ -531,6 +534,7 @@ async def edit_thread_message(
         prepared = await prepare_follow_up(
             latest,
             user=user,
+            prompt={**waiting, **changes}["prompt"],
             skill_ids=changes.get("skill_ids"),
             attachment_ids=changes.get("attachment_ids"),
             model=source.get("model"),

@@ -5,7 +5,7 @@
 #   cloud-agent       the metrics endpoint of the control plane's API process
 #   cloud-agent-node  the standard node exporter on every host and on the database machine
 # The relays can be scraped too, each under a job of its own. Of these rules, only
-# CloudAgentDatabasePoolWaiting can fire for a relay.
+# CloudAgentDatabasePoolWaiting and CloudAgentGitHubRelayCertificateEnding can fire for a relay.
 #
 # They name no receiver: route on `severity` in your own Alertmanager. Both
 # values are samples: `critical` for "users are affected now", `warning` for
@@ -187,6 +187,22 @@ groups:
           description: >-
             It restarted about {{ $value | humanize }} times in the last hour. The control
             plane's log has the traceback of each crash.
+
+  - name: cloud-agent-certificates
+    rules:
+      # 30 days before the end, as the relay's own log. The certificate lasts 397 days and nothing renews it. The value
+      # is there only when the GitHub relay is scraped, so a deployment without that relay never sees this alert.
+      - alert: CloudAgentGitHubRelayCertificateEnding
+        expr: cloud_agent_github_relay_certificate_end_timestamp_seconds - time() < 30 * 86400
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: The GitHub relay's certificate ends in less than 30 days, or has ended
+          description: >-
+            From then on every git and gh request in every sandbox fails. Make a new
+            certificate and give the hosts its CA first, as "Replacing the GitHub relay's
+            certificate" in the operations guide says.
 
   - name: cloud-agent-disks
     rules:

@@ -146,7 +146,7 @@ beforeEach(() => {
   });
   vi.mocked(listRepoBranches)
     .mockReset()
-    .mockResolvedValue({ default: 'dev', branches: ['dev'] });
+    .mockResolvedValue({ default: 'dev', branches: ['dev'], truncated: false });
   vi.mocked(createAgentJob)
     .mockReset()
     .mockResolvedValue({ id: 'ajob_1' } as never);
@@ -426,8 +426,11 @@ describe('models the deployment provides', () => {
           models: ['house-fast', 'shared'],
           model_runtimes: { 'house-fast': ['codex'], shared: ['codex'] },
           model_efforts: {
-            'house-fast': { codex: { status: 'supported', levels: ['low', 'high'] } },
+            'house-fast': { codex: { status: 'supported', levels: ['low', 'high'], reason: '' } },
           },
+          model_prices: {},
+          model_context_lengths: {},
+          model_notes: {},
         },
         {
           id: SPENT,
@@ -435,6 +438,9 @@ describe('models the deployment provides', () => {
           models: ['house-spent', 'house-idle'],
           model_runtimes: { 'house-spent': ['codex'], 'house-idle': ['codex'] },
           model_efforts: undeclaredEfforts({ 'house-spent': ['codex'], 'house-idle': ['codex'] }),
+          model_prices: {},
+          model_context_lengths: {},
+          model_notes: {},
         },
       ],
       ...overrides,

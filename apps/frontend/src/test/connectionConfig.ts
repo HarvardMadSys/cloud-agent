@@ -1,4 +1,9 @@
-import type { AgentConfigApi, ModelEffortOfferApi, ProvidedModelSourceApi } from '@/lib/api/agents';
+import type {
+  AgentConfigApi,
+  ModelEffortOfferApi,
+  ProvidedModelSourceApi,
+  RepoBranchesApi,
+} from '@/lib/api/agents';
 
 export const TEST_CONNECTION = 'mconn_test';
 
@@ -36,6 +41,7 @@ export function agentConfig(overrides: Partial<AgentConfigApi> = {}): AgentConfi
     kept_models: false,
     model_connection_required: false,
     disabled_model_connections: 0,
+    runtime_reasoning_efforts: {},
     github_connected: false,
     github_install_url: null,
     github_load_status: 'ready',
@@ -80,6 +86,11 @@ export function offering(
   };
 }
 
+/** A repository's branches as the server lists them, the first one its default. */
+export function repoBranches(first: string, ...rest: string[]): RepoBranchesApi {
+  return { default: first, branches: [first, ...rest], truncated: false };
+}
+
 export const TEST_PROVIDED = 'oconn_0123456789abcdef0123456789abcdef';
 
 export function providedSource(
@@ -93,6 +104,9 @@ export function providedSource(
     models,
     model_runtimes: Object.fromEntries(models.map((model) => [model, runtimes])),
     model_efforts: undeclaredEfforts(Object.fromEntries(models.map((model) => [model, runtimes]))),
+    model_prices: {},
+    model_context_lengths: {},
+    model_notes: {},
     ...overrides,
   };
 }

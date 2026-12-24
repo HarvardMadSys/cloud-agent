@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, override
 
+from cloud_agent.domain.sandbox_deletion import (
+    NEVER_CREATED_QUIET_SECONDS,
+    SWEEP_MAX_WAIT_SECONDS,
+)
 from cloud_agent.domain.sandbox_group import (
     DeletionState,
     GroupState,
@@ -14,6 +18,8 @@ from cloud_agent.storage._sql.admin_audit import insert_audit_row
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.hosts import (
     MOVING_OUT_HOST_SQL,
+    REMOVED_HOST_SQL,
+    UNCONTAINED_GROUP_SQL,
     UNDELETED_GROUP_SQL,
     moving_out_hosts,
     release_covered_sandboxes,
@@ -42,6 +48,60 @@ AND NOT EXISTS (
     WHERE m.sandbox_id = g.id AND t.deleted_at IS NULL
 )
 """
+
+
+def _sweep_wait_sql(seconds: int) -> str:
+    """SQL: how long the sweep leaves sandbox ``g`` alone.
+
+    ``seconds``, doubled for each deletion of it that has failed, up to
+    ``SWEEP_MAX_WAIT_SECONDS``. Each request leaves audit rows, and may leave files on its host.
+    """
+    return f"""make_interval(secs => LEAST(
+        {SWEEP_MAX_WAIT_SECONDS},
+        {seconds} * power(2, LEAST(16, (
+            SELECT COUNT(*) FROM agent_sandbox_events refused
+            WHERE refused.sandbox_id = g.id AND refused.event_type = 'deletion_failed'
+        )))
+    ))"""
+
+
+#: No deletion of sandbox ``g`` was asked for, or its host refused one that named no container. That
+#: refusal waits for nobody: the host's next report adds the container, or it is asked again, later
+#: after each refusal (``_NEVER_CREATED_SQL``). Any other failed deletion is an administrator's to resume.
+_SWEEP_MAY_DELETE_SQL = f"""(
+    g.deletion_state = {DeletionState.NONE.sql}
+    OR (
+        g.deletion_state = {DeletionState.FAILED.sql}
+        AND g.deletion_request_id IS NOT NULL AND g.deletion_container_id IS NULL
+    )
+)"""
+
+#: Sandbox ``g`` has a container on a host that can be asked to stop and delete it.
+_RETAINED_SQL = f"""(
+    g.state IN {sql_list(GroupState.RUNNING, GroupState.STOPPED)}
+    AND g.container_id IS NOT NULL
+    AND EXISTS (
+        SELECT 1 FROM agent_runner_hosts h WHERE h.host = g.host AND h.status = 'online'
+    )
+)"""
+
+#: Sandbox ``g`` never recorded a container and nothing is left of it but the row. The wait gives a
+#: container that is being created time to be reported. It doubles with each request its host
+#: refused, up to a day.
+_NEVER_CREATED_SQL = f"""(
+    {UNCONTAINED_GROUP_SQL}
+    AND g.updated_at < NOW() - {_sweep_wait_sql(NEVER_CREATED_QUIET_SECONDS)}
+    AND (
+        {REMOVED_HOST_SQL.format(host="g.host")}
+        OR EXISTS (
+            SELECT 1 FROM agent_runner_hosts h WHERE h.host = g.host AND h.status = 'online'
+        )
+    )
+    AND NOT EXISTS (
+        SELECT 1 FROM agent_sandbox_checkpoints c
+        WHERE c.sandbox_id = g.id AND c.state IN ('reported', 'verified')
+    )
+)"""
 
 #: The stop fence of every listed group whose retained stop is due: idle past its deadline, or
 #: stopping, dirty or lost, with nothing running in it. ``$1``..``$4`` are the listed groups' origin
@@ -254,13 +314,8 @@ class GroupStopMixin(SandboxRepositoryBase, SandboxRepository):
                 SELECT g.id AS sandbox_id, g.generation, g.container_id,
                        g.last_activity_at, g.state
                 FROM agent_sandboxes g
-                WHERE g.deletion_state = {DeletionState.NONE.sql}
-                  AND g.state IN {sql_list(GroupState.RUNNING, GroupState.STOPPED)}
-                  AND g.container_id IS NOT NULL
-                  AND EXISTS (
-                      SELECT 1 FROM agent_runner_hosts h
-                      WHERE h.host = g.host AND h.status = 'online'
-                  )
+                WHERE {_SWEEP_MAY_DELETE_SQL}
+                  AND ({_RETAINED_SQL} OR {_NEVER_CREATED_SQL})
                   AND {_EVERY_CHAT_DELETED_SQL}
                 ORDER BY g.updated_at, g.id
                 LIMIT $1
@@ -278,8 +333,7 @@ class GroupStopMixin(SandboxRepositoryBase, SandboxRepository):
             generation=generation,
             container_id=container_id,
             actor_id=actor_id,
-            # A failed deletion counts here, unlike in ``UNDELETED_GROUP_SQL``.
-            eligible_sql=f"({_EVERY_CHAT_DELETED_SQL}) AND g.deletion_state = {DeletionState.NONE.sql}",
+            eligible_sql=f"({_EVERY_CHAT_DELETED_SQL}) AND {_SWEEP_MAY_DELETE_SQL}",
             event_type="deleted_sessions_stop_requested",
         )
 

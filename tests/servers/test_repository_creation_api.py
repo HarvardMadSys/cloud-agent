@@ -132,6 +132,9 @@ class _App:
     ) -> None:
         pass
 
+    def cached_moved_repository(self, user_id, installation_ids, repo):
+        return None
+
     def cached_user_repository_permission(
         self, user_id: str, installation_id: int, repo: str
     ) -> bool | None:

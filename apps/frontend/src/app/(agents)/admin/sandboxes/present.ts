@@ -1,5 +1,5 @@
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
-import { formatBinaryBytes } from '@/lib/metricFormat';
+import { finiteMetric, formatBinaryBytes } from '@/lib/metricFormat';
 
 export const STALE_RESOURCE_SECONDS = 90;
 
@@ -8,10 +8,6 @@ export interface SandboxObservation {
   sandbox: AdminSandbox;
   observedAtMs: number;
   serverObservedAt?: string;
-}
-
-export function finiteMetric(value: number | null | undefined): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
 export function formatBytes(value: number | null | undefined): string {

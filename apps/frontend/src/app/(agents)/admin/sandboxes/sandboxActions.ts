@@ -14,6 +14,8 @@ const HOST_FRESHNESS_MS = 90_000;
 const HOST_GONE_MS = 30 * 60_000;
 
 const CHECKPOINT_ONLY = 'Only its checkpoint in S3 holds this sandbox';
+const FILES_LOST =
+  'The files saved in its checkpoint are lost to its chats, and the chats cannot continue.';
 
 export type SandboxAction = 'stop' | 'archive' | 'restore' | 'delete' | 'discard';
 
@@ -39,6 +41,26 @@ function hostGone(sandbox: AdminSandbox, serverNow: number): boolean {
   );
 }
 
+/**
+ * Whether a sandbox records no container: its first turn ended before there was one, or its
+ * last restore failed. Its host confirms that before it is deleted.
+ */
+export function withoutContainer(sandbox: AdminSandbox): boolean {
+  return (
+    sandbox.container_id === null &&
+    ['provisioning', 'starting', 'lost', 'cold'].includes(sandbox.state)
+  );
+}
+
+/** Why a sandbox without a container may not be deleted while a chat waits for it. */
+function awaitedReason(sandbox: AdminSandbox): string | null {
+  if (sandbox.awaited === 'restore')
+    return 'Its chats can still continue: their next message restores this sandbox from its checkpoint. To delete the sandbox, first have its chats deleted.';
+  if (sandbox.awaited === 'turn')
+    return 'A message of one of its chats waits to run in this sandbox. To delete the sandbox, first have that message stopped or the chat deleted.';
+  return null;
+}
+
 /** Why a cold sandbox whose host may still report cannot be deleted yet. */
 function coldWaitReason(sandbox: AdminSandbox, serverNow: number): string {
   const removable =
@@ -59,6 +81,13 @@ export function notStoppedReason(
   action: 'removing' | 'deleting',
   serverNow: number,
 ): string {
+  if (
+    sandbox &&
+    action === 'deleting' &&
+    withoutContainer(sandbox) &&
+    !hostGone(sandbox, serverNow)
+  )
+    return 'This sandbox has no container to archive. Use Delete without archive.';
   if (sandbox?.state !== 'cold')
     return `Wait for the host to confirm a clean stop before ${action} this sandbox.`;
   if (action === 'removing')
@@ -69,8 +98,9 @@ export function notStoppedReason(
 
 /**
  * Why Delete without archive is blocked. A cold sandbox is deleted at once,
- * without any host, once the host it names is gone; any other sandbox is
- * blocked exactly as Archive and delete is.
+ * without any host, once the host it names is gone. One without a container has to
+ * be idle, and none of its chats may wait for it. Any other sandbox is blocked
+ * exactly as Archive and delete is.
  */
 export function discardBlockedReason(
   sandbox: AdminSandbox | undefined,
@@ -79,19 +109,30 @@ export function discardBlockedReason(
   idleBlocked: string | null,
   serverNow: number,
 ): string | null {
+  if (sandbox && withoutContainer(sandbox) && !isDeletionComplete(sandbox))
+    return controlsBlocked ?? deletionBusyReason(sandbox) ?? idleBlocked ?? awaitedReason(sandbox);
   if (sandbox?.state !== 'cold') return deleteBlocked;
   if (controlsBlocked) return controlsBlocked;
   return hostGone(sandbox, serverNow) ? idleBlocked : coldWaitReason(sandbox, serverNow);
 }
 
-/** The confirmation for Delete without archive: `otherwise` unless the sandbox is cold. */
+/**
+ * The confirmation for Delete without archive: `otherwise` unless the sandbox is cold or
+ * has no container.
+ */
 export function discardConfirmation(
   sandbox: AdminSandbox,
   sessions: string,
   otherwise: string,
 ): string {
+  if (withoutContainer(sandbox)) {
+    const lost = sandbox.restorable
+      ? `${FILES_LOST} Chat history remains, and the checkpoint stays in S3 under the bucket’s lifecycle rules.`
+      : 'Its chats cannot continue. Chat history remains.';
+    return `Permanently delete sandbox ${sandbox.id}, shared by ${sessions}? It has no container. If its host is still in the pool, the host confirms that first. ${lost}`;
+  }
   if (sandbox.state !== 'cold') return otherwise;
-  return `Permanently delete sandbox ${sandbox.id}, shared by ${sessions}? ${CHECKPOINT_ONLY}, so it is deleted at once. Its chats’ queued messages fail. Chat history remains, and the checkpoint stays in S3 under the bucket’s lifecycle rules.`;
+  return `Permanently delete sandbox ${sandbox.id}, shared by ${sessions}? ${CHECKPOINT_ONLY}, so it is deleted at once. ${FILES_LOST} Their queued messages fail. Chat history remains, and the checkpoint stays in S3 under the bucket’s lifecycle rules.`;
 }
 
 /** Whether a deletion is in progress: pending or archived, and not out of retries. */

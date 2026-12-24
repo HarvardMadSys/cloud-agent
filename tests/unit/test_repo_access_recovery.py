@@ -58,6 +58,7 @@ def _connection(monkeypatch, *, failure: bool):
         remember_user_installation_repositories=lambda *args: None,
         installation_id_for=installation_id_for,
         user_can_push_repository=user_can_push_repository,
+        cached_moved_repository=lambda *args: None,
         cached_user_repository_permission=lambda *args: None,
         remember_user_repository_permission=lambda *args: None,
     )
@@ -104,6 +105,7 @@ def _targeted_connection(monkeypatch, installation_ids, *, target_installation=1
         cached_user_repositories=lambda *args: None,
         cached_user_installation_repositories=lambda *args: None,
         installation_id_for=AsyncMock(return_value=target_installation),
+        cached_moved_repository=lambda *args: None,
         cached_user_repository_permission=lambda *args: None,
         user_can_push_repository=AsyncMock(return_value=allowed),
         remember_user_repository_permission=lambda *args: None,

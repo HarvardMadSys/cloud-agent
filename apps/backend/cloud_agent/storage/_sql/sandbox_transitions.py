@@ -16,12 +16,13 @@ from cloud_agent.storage._sql.hosts import UNDELETED_GROUP_SQL
 from cloud_agent.storage._sql.mcp_residency import mint_residency_sql
 from cloud_agent.storage._sql.sandbox import (
     FENCE_START_SQL,
+    checkpoint_given_up,
+    checkpoint_invalid_reports,
     group_has_live_peer,
     group_is_quiet,
     member_turn_running,
     quiet_idle_deadline,
 )
-from cloud_agent_shared.sandbox_restore import MAX_RESTORE_ATTEMPTS
 
 #: A beat extends nothing for a local owner whose access has ended; the host
 #: then closes the member, whether or not the termination pass reached it.
@@ -156,7 +157,7 @@ CLAIM_DUE_DELETION_SQL = f"""
                            OR deletion_retry_started_at > clock_timestamp()
                                - make_interval(secs => $4))
                       AND generation = deletion_generation
-                      AND container_id = deletion_container_id
+                      AND container_id IS NOT DISTINCT FROM deletion_container_id
                       AND last_activity_at = deletion_last_activity_at
                       AND (deletion_retry_at IS NULL OR deletion_retry_at <= NOW())
                       AND (deletion_claim_expires_at IS NULL OR deletion_claim_expires_at <= clock_timestamp())
@@ -253,7 +254,7 @@ MARK_THREAD_SANDBOX_RUNNING_GROUP_AND_MEMBERS_SQL = f"""
                     UPDATE agent_sandboxes g
                     SET state = {GroupState.RUNNING.sql}, container_id = $6, archived_at = NULL,
                         restore_checkpoint_id = NULL, restore_attempts = 0,
-                        restore_attempt_id = NULL,
+                        checkpoint_invalid_reports = '{{}}', restore_attempt_id = NULL,
                         last_activity_at = NOW(), updated_at = NOW()
                     FROM agent_thread_sandbox_memberships m
                     JOIN agent_attempts a ON a.id = m.active_attempt_id
@@ -419,13 +420,18 @@ ABANDON_THREAD_SANDBOX_MEMBERS_SQL = f"""
                 RETURNING m.sandbox_id
                 """
 
+_INVALID_REPORTS_AFTER_ABANDON = checkpoint_invalid_reports(
+    "g", valid=f"(CASE WHEN g.state = {GroupState.RESTORING.sql} THEN $6::boolean END)"
+)
+
 ABANDON_THREAD_SANDBOX_GROUP_SQL = f"""
                 UPDATE agent_sandboxes g
                 SET state = CASE
                         -- A failed restore leaves the group in its checkpoint,
-                        -- for another claim, until the attempts run out.
+                        -- for another claim, unless that is invalid ($6).
                         WHEN g.state = {GroupState.RESTORING.sql}
-                         AND ($3 OR g.restore_attempts >= {MAX_RESTORE_ATTEMPTS}) THEN {GroupState.LOST.sql}
+                         AND ($3 OR (NOT $6::boolean AND {checkpoint_given_up("g")}))
+                        THEN {GroupState.LOST.sql}
                         WHEN g.state = {GroupState.RESTORING.sql} THEN {GroupState.COLD.sql}
                         WHEN $3 AND g.container_id IS NULL THEN {GroupState.LOST.sql}
                         WHEN g.container_id IS NULL THEN {GroupState.PROVISIONING.sql}
@@ -445,6 +451,7 @@ ABANDON_THREAD_SANDBOX_GROUP_SQL = f"""
                     restore_attempt_id = CASE
                         WHEN g.state = {GroupState.RESTORING.sql} THEN NULL ELSE g.restore_attempt_id
                     END,
+                    checkpoint_invalid_reports = {_INVALID_REPORTS_AFTER_ABANDON},
                     last_error = CASE
                         WHEN $3 OR g.state = {GroupState.RESTORING.sql} THEN $4 ELSE g.last_error
                     END,
@@ -667,6 +674,9 @@ CLAIM_COLD_GROUP_FOR_RESTORE_SQL = f"""
                     UPDATE agent_sandboxes
                     SET state = {GroupState.RESTORING.sql}, host = $2, generation = generation + 1,
                         container_id = NULL, restore_attempts = restore_attempts + 1,
+                        -- A run the release before recorded set only the attempts to 0.
+                        checkpoint_invalid_reports = CASE WHEN restore_attempts = 0
+                            THEN '{{}}' ELSE checkpoint_invalid_reports END,
                         idle_deadline = NULL, last_error = NULL, updated_at = NOW()
                     WHERE id = $1 AND state = {GroupState.COLD.sql}
                     """

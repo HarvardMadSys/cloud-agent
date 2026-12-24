@@ -33,6 +33,10 @@ class CheckpointArchiveInvalid(SandboxCheckpointError):
     """A stored archive is not what its record says; retrying cannot help."""
 
 
+class CheckpointNotLoaded(SandboxCheckpointError):
+    """An archive that is what its record says could not become an image on this host."""
+
+
 class OwedCheckpoint(BaseModel):
     """The checkpoint of one clean stop, from before its final archive until it ended.
 

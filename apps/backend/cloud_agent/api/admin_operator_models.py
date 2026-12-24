@@ -54,7 +54,11 @@ from cloud_agent.application.operator_models import (
     new_operator_connection_id,
 )
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
-from cloud_agent.domain.model_connections import ModelConnectionConflict, taken_model
+from cloud_agent.domain.model_connections import (
+    ModelConnectionConflict,
+    ModelConnectionModelTaken,
+    taken_model,
+)
 from cloud_agent.domain.operator_models import listed_context_length, listed_prices, model_notes
 from cloud_agent.schemas.config import ProvidedModelNote
 from cloud_agent.schemas.operator_models import (
@@ -205,10 +209,12 @@ async def _model_taken(store: _Storage, models: list[str], *, other_than: str = 
     """Refuse a model another provided connection lists, before anything is verified."""
     rows = await store.operator_models.list_operator_connections()
     taken = taken_model(models, rows, other_than=other_than)
-    if taken is None:
-        return
-    model, name = taken
-    raise HTTPException(
+    if taken is not None:
+        raise _provided_elsewhere(*taken)
+
+
+def _provided_elsewhere(model: str, name: str) -> HTTPException:
+    return HTTPException(
         409,
         error_detail(
             "operator_model_model_taken",
@@ -349,6 +355,8 @@ async def create_connection(
         )
     except ModelConnectionConflict:
         raise _taken(body.name) from None
+    except ModelConnectionModelTaken as taken:
+        raise _provided_elsewhere(taken.model, taken.name) from None
     await _store_listing(store, row["id"], listed)
     await _audit(
         request,
@@ -516,12 +524,15 @@ async def _commit(
         )
         if plan.new_key is not None:
             changes["api_key_ciphertext"] = _cipher().encrypt(plan.new_key)
-        updated = await store.operator_models.commit_verified_operator_update(
-            connection_id=connection_id,
-            expected=row,
-            changes=changes,
-            model_checks=edited_checks(row, plan, fresh),
-        )
+        try:
+            updated = await store.operator_models.commit_verified_operator_update(
+                connection_id=connection_id,
+                expected=row,
+                changes=changes,
+                model_checks=edited_checks(row, plan, fresh),
+            )
+        except ModelConnectionModelTaken as taken:
+            raise _provided_elsewhere(taken.model, taken.name) from None
         changes = settings
     else:
         updated = row

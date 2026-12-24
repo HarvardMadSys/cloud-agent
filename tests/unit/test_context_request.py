@@ -6,8 +6,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from tests.support.context_cuts import profile_at_every_cut
 
-from cloud_agent.context.context_profile import ContextProfileAccumulator
 from cloud_agent.context.context_request import (
     RequestComposition,
     assemble_request,
@@ -21,18 +21,20 @@ T0 = datetime(2026, 10, 1, tzinfo=UTC)
 
 
 def _profile(attempt_id: int, job_id: str, rows: list[tuple[int, str, dict[str, Any]]]) -> dict:
-    accumulator = ContextProfileAccumulator(attempt_id=attempt_id, job_id=job_id)
-    accumulator.extend(
-        {
-            "id": event_id,
-            "seq": seq,
-            "event_type": kind,
-            "created_at": T0 + timedelta(seconds=seq),
-            "payload": payload,
-        }
-        for seq, (event_id, kind, payload) in enumerate(rows, start=1)
+    return profile_at_every_cut(
+        (
+            {
+                "id": event_id,
+                "seq": seq,
+                "event_type": kind,
+                "created_at": T0 + timedelta(seconds=seq),
+                "payload": payload,
+            }
+            for seq, (event_id, kind, payload) in enumerate(rows, start=1)
+        ),
+        attempt_id=attempt_id,
+        job_id=job_id,
     )
-    return accumulator.finish()
 
 
 def _usage(usage_id: str, cached: int) -> dict:

@@ -5,8 +5,10 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from tests.support.context_cuts import profile_at_every_cut
+
 from cloud_agent.context.context_dashboard import session_tokens
-from cloud_agent.context.context_profile import ContextProfileAccumulator, main_prefix
+from cloud_agent.context.context_profile import main_prefix
 from cloud_agent.context.context_request import assemble_request, locate_request
 from cloud_agent.context.context_view import assemble_thread_context
 from cloud_agent_shared.request_prefix import measure
@@ -32,8 +34,7 @@ def _usage(usage_id: str) -> dict[str, Any]:
 
 
 def _profile(*rows: tuple[str, dict[str, Any]]) -> dict[str, Any]:
-    accumulator = ContextProfileAccumulator(attempt_id=1, job_id="j1")
-    accumulator.extend(
+    return profile_at_every_cut(
         {
             "id": 100 + seq,
             "seq": seq,
@@ -43,7 +44,6 @@ def _profile(*rows: tuple[str, dict[str, Any]]) -> dict[str, Any]:
         }
         for seq, (kind, payload) in enumerate(rows, start=1)
     )
-    return accumulator.finish()
 
 
 def _reported(prefix: dict[str, Any]) -> tuple[str, dict[str, Any]]:

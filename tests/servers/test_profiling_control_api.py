@@ -726,6 +726,9 @@ def test_a_sandbox_manager_without_a_policy_records_nothing() -> None:
 class _IdleSupervisor:
     """The smallest supervisor the sandbox manager's lifespan will start."""
 
+    def refuse_deleted(self, _deleted) -> None:
+        """No sandbox is deleted here."""
+
     def start(self) -> None:
         """Start nothing."""
         return None

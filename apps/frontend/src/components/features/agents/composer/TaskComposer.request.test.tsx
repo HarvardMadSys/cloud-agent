@@ -67,7 +67,7 @@ function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
         models: ['model-a'],
         model_runtimes: { 'model-a': ['claude-code'] },
         model_efforts: {
-          'model-a': { 'claude-code': { status: 'supported', levels: ['high'] } },
+          'model-a': { 'claude-code': { status: 'supported', levels: ['high'], reason: '' } },
         },
       },
     ],
@@ -292,7 +292,11 @@ async function sentBody(choices: Choices): Promise<string> {
   if (choices.where === 'repositoryWithoutBranches') {
     vi.mocked(listRepoBranches).mockRejectedValue(new Error('No branches'));
   } else {
-    vi.mocked(listRepoBranches).mockResolvedValue({ default: 'dev', branches: ['main', 'dev'] });
+    vi.mocked(listRepoBranches).mockResolvedValue({
+      default: 'dev',
+      branches: ['main', 'dev'],
+      truncated: false,
+    });
   }
   const globals = environment({ revision: 2 });
   vi.mocked(listEnvironments).mockResolvedValue({

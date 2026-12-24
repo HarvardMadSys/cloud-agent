@@ -1,11 +1,11 @@
+import type { ApiSchemas } from '../generated';
+import type { Sent } from '../sent';
 import { jsonRequest, requestJson, withQuery } from '../request';
 import { announceAgentSessionsChanged } from '../agentSessionEvents';
 import type { AgentJobApi } from './jobs';
 import { repoQuery } from './threads';
 
-export interface AgentThreadArchiveApi {
-  thread_id: string;
-}
+export type AgentThreadArchiveApi = Sent<ApiSchemas['AgentThreadArchiveResponse']>;
 
 export type AgentSessionState =
   | 'running'
@@ -16,27 +16,18 @@ export type AgentSessionState =
   | 'failed'
   | 'cancelled';
 
-export interface AgentSessionApi {
-  thread_id: string;
-  title: string;
-  archived_at: string | null;
+// The job keeps the client's turn row type, which is narrower than the schema's.
+export type AgentSessionApi = Omit<Sent<ApiSchemas['AgentSessionResponse']>, 'job'> & {
   job: AgentJobApi;
-  can_delete: boolean;
-}
+};
 
-export interface AgentSessionProjectApi {
-  /** Null counts the temporary workspaces. */
-  repo: string | null;
-  count: number;
-}
+/** `repo` null counts the temporary workspaces. */
+export type AgentSessionProjectApi = Sent<ApiSchemas['AgentSessionProjectCount']>;
 
-export interface AgentSessionListApi {
+/** `projects` honor search and state, but not the repository filter; null when omitted. */
+export type AgentSessionListApi = Omit<Sent<ApiSchemas['AgentSessionListResponse']>, 'sessions'> & {
   sessions: AgentSessionApi[];
-  total: number | null;
-  next_cursor: string | null;
-  /** Honor search and state, but not the repository filter; null when omitted. */
-  projects: AgentSessionProjectApi[] | null;
-}
+};
 
 export interface AgentSessionListOptions {
   archived?: boolean;
@@ -74,8 +65,8 @@ export const AGENT_SESSION_SEARCH_MAX_CHARS = 200;
 export async function setAgentSessionsArchived(
   threadIds: string[],
   archived: boolean,
-): Promise<{ sessions: AgentThreadArchiveApi[] }> {
-  const result = await requestJson<{ sessions: AgentThreadArchiveApi[] }>(
+): Promise<Sent<ApiSchemas['AgentSessionArchiveResponse']>> {
+  const result = await requestJson<Sent<ApiSchemas['AgentSessionArchiveResponse']>>(
     '/v1/agent/sessions/archive',
     jsonRequest('POST', { thread_ids: threadIds, archived }),
   );
@@ -83,8 +74,10 @@ export async function setAgentSessionsArchived(
   return result;
 }
 
-export async function deleteAgentSessions(threadIds: string[]): Promise<{ thread_ids: string[] }> {
-  const result = await requestJson<{ thread_ids: string[] }>(
+export async function deleteAgentSessions(
+  threadIds: string[],
+): Promise<ApiSchemas['AgentSessionDeleteResponse']> {
+  const result = await requestJson<ApiSchemas['AgentSessionDeleteResponse']>(
     '/v1/agent/sessions/delete',
     jsonRequest('POST', { thread_ids: threadIds }),
   );
@@ -111,8 +104,11 @@ export async function restoreAgentJob(jobId: string): Promise<AgentThreadArchive
   return result;
 }
 
-export async function renameAgentJob(jobId: string, title: string): Promise<{ title: string }> {
-  const result = await requestJson<{ thread_id: string; title: string }>(
+export async function renameAgentJob(
+  jobId: string,
+  title: string,
+): Promise<ApiSchemas['AgentThreadRenameResponse']> {
+  const result = await requestJson<ApiSchemas['AgentThreadRenameResponse']>(
     jobPath(jobId, '/title'),
     jsonRequest('PATCH', { title }),
   );
@@ -120,11 +116,7 @@ export async function renameAgentJob(jobId: string, title: string): Promise<{ ti
   return result;
 }
 
-export interface AgentThreadPinApi {
-  thread_id: string;
-  pinned: boolean;
-  pinned_at: string | null;
-}
+export type AgentThreadPinApi = Sent<ApiSchemas['AgentThreadPinResponse']>;
 
 export async function pinAgentJob(jobId: string): Promise<AgentThreadPinApi> {
   const result = await requestJson<AgentThreadPinApi>(jobPath(jobId, '/pin'), { method: 'POST' });

@@ -3138,11 +3138,11 @@ msgstr "其他情况，例如从未运行过的轮次，或者之后还有轮次
 
 #: ../developer/web-app.md:1566
 msgid ""
-"A sandbox group in state `lost`, such as one whose checkpoint restores "
-"ran out, reports `native_state: lost` for each of its chats, since the "
-"server refuses their follow-ups with `sandbox_context_lost`."
+"A sandbox group in state `lost`, such as one whose checkpoint is invalid,"
+" reports `native_state: lost` for each of its chats, since the server "
+"refuses their follow-ups with `sandbox_context_lost`."
 msgstr ""
-"状态为 `lost` 的沙箱组（例如检查点恢复次数已用完的沙箱组）会为它的每个对话报告 `native_state: lost`，因为服务器会以 "
+"状态为 `lost` 的沙箱组（例如检查点无效的沙箱组）会为它的每个对话报告 `native_state: lost`，因为服务器会以 "
 "`sandbox_context_lost` 拒绝这些对话的后续消息。"
 
 #: ../developer/web-app.md:1570

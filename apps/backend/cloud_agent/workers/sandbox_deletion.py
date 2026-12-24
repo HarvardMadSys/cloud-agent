@@ -66,11 +66,19 @@ DELETED_SESSIONS_BATCH = 20
 DELETED_SESSIONS_ACTOR = "user-deletion-sweeper"
 
 
-class _DeletionFence(TypedDict):
+class _RequestFence(TypedDict):
     sandbox_id: str
     request_id: str
     claim_token: str
     generation: int
+
+
+class _DeletionFence(_RequestFence):
+    #: ``None`` for a sandbox that records no container, never an empty string.
+    container_id: str | None
+
+
+class _ContainerFence(_RequestFence):
     container_id: str
 
 
@@ -116,6 +124,17 @@ _DISCARD_REFUSALS = {
     422: "The owning host rejected the deletion request. "
     "Check that its sandbox manager is up to date.",
     429: "The owning host's sandbox manager is busy.",
+}
+
+
+#: Why a host refused to end a sandbox that records no container. It answers these before it records
+#: anything, so the request ends, and nothing was deleted.
+_ABSENCE_REFUSALS = {
+    404: "The owning host's sandbox manager is too old to rule out a container that is created "
+    "later. Update that host.",
+    409: "The owning host holds a container of this sandbox, or is creating one. "
+    "Its next report adds the container here, unless the sandbox is cold: then a failed restore "
+    "left the container, and it has to be removed on that host.",
 }
 
 
@@ -257,7 +276,7 @@ class _Attempt:
                 "request_id": str(claim["deletion_request_id"]),
                 "claim_token": str(claim["deletion_claim_token"]),
                 "generation": int(claim["generation"]),
-                "container_id": str(claim["container_id"]),
+                "container_id": claim["container_id"],
             },
             correlation_id=str(correlation_id) if correlation_id is not None else None,
             claimed_at=claimed_at,
@@ -269,6 +288,18 @@ class _Attempt:
     def discarding(self) -> bool:
         """Whether the request removes the container without an archive."""
         return bool(self.claim.get("deletion_discard"))
+
+    @property
+    def uncontained(self) -> bool:
+        """Whether the sandbox records no container, so that there is none to name."""
+        return self.fence["container_id"] is None
+
+    def container_fence(self) -> _ContainerFence:
+        """The fence of a request that names a container, as an archive must."""
+        container_id = self.fence["container_id"]
+        if not container_id:
+            raise ValueError("A sandbox without a container has nothing to archive.")
+        return {**self.fence, "container_id": container_id}
 
     @property
     def cleaning(self) -> bool:
@@ -388,6 +419,9 @@ async def _discard(attempt: _Attempt) -> None:
     if sandbox_manager is None:
         attempt.configuration_error = sandbox_manager_configuration_error(host)
         raise ValueError("The owning sandbox manager is unavailable.")
+    if attempt.uncontained:
+        await _discard_absent(attempt, sandbox_manager)
+        return
     payload = attempt.payload = {
         "request_id": fence["request_id"],
         "generation": fence["generation"],
@@ -425,9 +459,34 @@ async def _discard(attempt: _Attempt) -> None:
         raise ValueError("Container deletion lost its durable request fence.")
 
 
+async def _discard_absent(attempt: _Attempt, sandbox_manager: SandboxManagerClient) -> None:
+    """End a sandbox that records no container, once its host proves that it holds none.
+
+    The host also records that it must not create one later. Only then is the request complete.
+    """
+    fence = attempt.fence
+    named = {key: fence[key] for key in ("request_id", "sandbox_id", "generation")}
+    attempt.request_phase = "discard_absent"
+    await attempt.reach("discard_container_removal")
+    receipt = await sandbox_manager.discard_absent_sandbox(
+        str(attempt.claim["origin_thread_id"]), named
+    )
+    attempt.request_phase = "validate_discard_receipt"
+    await attempt.reach("discard_receipt_validation")
+    _validate_receipt(receipt, named)
+    if receipt.get("absent") is not True:
+        raise ValueError("The host did not prove that it holds no container.")
+    attempt.request_phase = "complete_discard"
+    await attempt.reach("database_finalization")
+    if not await attempt.store.sandbox.complete_admin_sandbox_discard(
+        **fence, attempt_correlation_id=attempt.correlation_id
+    ):
+        raise ValueError("Sandbox deletion lost its durable request fence.")
+
+
 async def _archive_and_delete(attempt: _Attempt) -> None:
     """Archive the container to S3, verify and record the archive, then delete it."""
-    store, claim, fence = attempt.store, attempt.claim, attempt.fence
+    store, claim, fence = attempt.store, attempt.claim, attempt.container_fence()
     host = attempt.host = await store.host_pool.get_host(host=str(claim["host"]))
     sandbox_manager = attempt.sandbox_manager = (
         sandbox_manager_for_host(host) if host is not None else None
@@ -714,6 +773,14 @@ async def _released(
     attempt ended because the host did not answer: an administrator can then resume the request.
     Once an abort was asked for, a resumed request only repeats it, and then fails.
     """
+    if attempt.uncontained:
+        # The host refused, and did so before it recorded anything. An answer that was lost may
+        # have been a completion, so that request goes on.
+        return (
+            isinstance(cause, SandboxManagerError)
+            and cause.answered
+            and cause.status_code in {401, 403, 404, 409, 422}
+        )
     if attempt.discarding or attempt.archive_verified:
         return False
     final = retry_class != "transient"
@@ -757,7 +824,22 @@ async def _record_failure(attempt: _Attempt, cause: BaseException) -> None:
     await attempt.record(sandbox_manager_status)
     # A discard may already have removed the container: retry that exact request.
     retain_pending = not await _released(attempt, cause, retry_class, sandbox_manager_status)
-    if attempt.discarding:
+    if attempt.uncontained:
+        reason = (
+            _ABSENCE_REFUSALS.get(cause.status_code, "")
+            if isinstance(cause, SandboxManagerError)
+            else ""
+        ) or (attempt.configuration_error or _discard_failure_reason(cause, attempt.host))
+        error = (
+            "The owning host has not confirmed that it holds no container of this sandbox. "
+            + (f"{reason} " if reason else "")
+            + (
+                "Deletion will be retried."
+                if retain_pending
+                else "Refresh details before deleting it."
+            )
+        )
+    elif attempt.discarding:
         reason = attempt.configuration_error or _discard_failure_reason(cause, attempt.host)
         error = (
             "Container removal without an archive could not be confirmed. "
@@ -831,6 +913,8 @@ async def _record_failure(attempt: _Attempt, cause: BaseException) -> None:
 async def retire_deleted_session_sandboxes(store: Storage) -> int:
     """Stop, then queue deletion of, each sandbox whose every chat was deleted.
 
+    One that never recorded a container has nothing to stop.
+
     A later pass finds a stopped one and deletes it, archived first where archives
     are enabled. Returns how many requests were accepted.
     """
@@ -840,22 +924,24 @@ async def retire_deleted_session_sandboxes(store: Storage) -> int:
     policy = await store.host_pool.sandbox_archive_policy()
     discard = not SandboxArchiveConfiguration.from_policy(policy).bucket
     for row in await store.sandbox.sandboxes_of_deleted_sessions(limit=DELETED_SESSIONS_BATCH):
-        if row["state"] == "running":
+        container_id = row["container_id"]
+        if row["state"] == "running" and container_id is not None:
             result = await store.sandbox.request_deleted_sessions_stop(
                 sandbox_id=str(row["sandbox_id"]),
                 generation=int(row["generation"]),
-                container_id=str(row["container_id"]),
+                container_id=str(container_id),
                 actor_id=DELETED_SESSIONS_ACTOR,
             )
         else:
             result = await store.sandbox.request_admin_delete(
                 sandbox_id=str(row["sandbox_id"]),
                 generation=int(row["generation"]),
-                container_id=str(row["container_id"]),
+                container_id=container_id,
                 last_activity_at=row["last_activity_at"],
                 actor_id=DELETED_SESSIONS_ACTOR,
                 admin_ip="internal",
-                discard=discard,
+                # Without a container there is nothing to archive.
+                discard=discard or container_id is None,
                 source="system",
             )
         if result == "accepted":

@@ -846,6 +846,15 @@ msgstr ""
 
 #: ../developer/operations.md:286
 msgid ""
+"Every open page holds an event stream, which takes two of the 8,192 "
+"connections each nginx worker has, one worker per processor. The image's "
+"own limit is 1,024."
+msgstr ""
+"每个打开的页面都占用一条事件流，每条事件流占用 nginx worker 的两个连接。每个 worker 有 8,192 "
+"个连接，每个处理器对应一个 worker。镜像自带的上限是 1,024。"
+
+#: ../developer/operations.md:286
+msgid ""
 "A page of a task's events carries a weak `ETag`. A browser that opens the"
 " task again asks with `If-None-Match`, and an unchanged page is answered "
 "with an empty `304`. nginx passes both headers on, and leaves a weak tag "
@@ -955,6 +964,15 @@ msgstr ""
 "守护进程的默认设置（`/etc/docker/daemon.json` 中的 `log-driver` 和 `log-"
 "opts`）。如果要沿用别的驱动或别的大小，请在 Compose "
 "覆盖文件（`AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE`）里为每个服务设置：别的大小会与这里的选项合并，换用其他驱动则会整体替换这些选项。"
+
+#: ../developer/operations.md:342
+msgid ""
+"The services on a host (`deploy/host/docker-compose.sandbox.yml`) keep "
+"the same five files of 100 MB each, whatever the host's Docker daemon has"
+" as its default. The containers of sandboxes are not among them."
+msgstr ""
+"主机上的服务（`deploy/host/docker-compose.sandbox.yml`）同样各保留五个 100 MB 的文件，不受该主机 "
+"Docker 守护进程默认设置的影响。沙箱的容器不包括在内。"
 
 #: ../developer/operations.md:342
 msgid "Sandbox archive storage"
@@ -2857,6 +2875,22 @@ msgstr ""
 "After`。重试会保留已完成的工具调用和原生会话；重试用尽时，该轮失败但保留上下文，runner 从不重发提示词。HTTP 400 和 403 "
 "不重试，401 则交给 CLI 自己的凭据刷新机制。runner 的执行超时仍然限制整轮，所有者取消仍可中断退避，对话中会显示每次重试。"
 
+#: ../developer/operations.md:1269
+msgid ""
+"Codex is started with `request_max_retries=6`: it sends a request that "
+"got a connection failure or a 5xx again, up to 42 times in about 70 "
+"seconds, and then fails the turn. An HTTP 400 or 429 fails it at once, "
+"and a 401 after a few seconds. In a control-plane release the model relay"
+" is away until every replaced service has stopped, because Compose stops "
+"them all before it starts any. The control plane and the MCP relay may "
+"take 90 seconds when they have work to finish, and a Codex turn that "
+"needs the model in that time can then fail."
+msgstr ""
+"Codex 启动时带有 `request_max_retries=6`：请求遇到连接失败或 5xx 时，它会在约 70 秒内重发，最多共 42 "
+"次，之后才让这一轮失败。HTTP 400 或 429 会立即失败，401 在几秒后失败。控制平面发布时，Compose "
+"会先停掉所有要替换的服务，再启动新的，所以在它们全部停止之前，模型中继都不可用。控制平面和 MCP 中继如果还有工作要完成，最多可能用 90 "
+"秒，这段时间里需要模型的 Codex 轮次可能失败。"
+
 #: ../developer/operations.md:1280
 #, python-brace-format
 msgid ""
@@ -3468,6 +3502,26 @@ msgstr ""
 "的对账会在五分钟宽限期之后删除创建中途被打断而遗留的带标签网桥。环境测试或预构建仍在使用的网桥由该次运行自己删除；对账无法删除的网桥（例如接有未知容器）会记录为"
 " `chat_network_prune_failed`，在下一轮再试。"
 
+#: ../developer/operations.md:1478
+msgid ""
+"A container that Docker cannot inspect, for example because a power loss "
+"damaged its layer, does not affect the host's other sandboxes. Sandbox "
+"Manager logs it as the error `chat_sandbox_unreadable` once a minute, "
+"with `container_name`, `container_id`, `sandbox_id` and Docker's reason "
+"in `detail`, and never treats it as gone: it keeps its network, its chat "
+"cannot run, and it cannot be deleted from the admin console. The host "
+"adopts it again within a minute of Docker being able to inspect it. Run "
+"`docker container inspect` on the host with the logged name to see the "
+"error, and restart Docker or repair its storage to recover the container."
+" `docker rm` deletes the chat's files with it, so use it only when they "
+"are not needed."
+msgstr ""
+"Docker 无法检查（inspect）的容器，例如断电损坏了其镜像层的容器，不会影响主机上的其他沙箱。Sandbox Manager 每分钟把它记录为一次错误 "
+"`chat_sandbox_unreadable`，其中包含 `container_name`、`container_id`、`sandbox_id`，以及 "
+"`detail` 中 Docker 给出的原因；它绝不会把这个容器当作已经消失：容器的网络会保留，它的对话无法运行，也不能从管理控制台删除。Docker "
+"能够再次检查该容器后，主机会在一分钟内重新接管它。请在主机上用日志中的名称运行 `docker container inspect` 查看错误，并重启 "
+"Docker 或修复其存储来恢复容器。`docker rm` 会连同对话的文件一起删除，因此只有在不再需要这些文件时才使用。"
+
 #: ../developer/operations.md:1489
 msgid "1. Only enrolled sandbox hosts run jobs"
 msgstr "1\\. 只有已注册的沙箱主机才会运行任务"
@@ -4031,6 +4085,71 @@ msgstr ""
 "没有 App 时，runner 以匿名方式克隆，只适用于公开仓库。没有 App 和中继时，agent "
 "无法推送或创建拉取请求：任务照常运行，改动留在保留工作区中，可以在 Git "
 "面板查看或下载。没有静态令牌作为后备，没有中继的主机也不会给沙箱提供占位符。工作区是固定提交及其父提交的浅克隆，基础分支是指向该提交的本地分支，所以审查时无需抓取就能比较差异。"
+
+#: ../developer/operations.md:1778
+msgid "Replacing the GitHub relay's certificate"
+msgstr "更换 GitHub 中继的证书"
+
+#: ../developer/operations.md:1780
+msgid ""
+"`relay.pem` lasts 397 days and its CA 1,825, and nothing renews either. "
+"Once `relay.pem` has ended, every `git` and `gh` request in every sandbox"
+" fails. The script prints the date. `openssl x509 -in <dir>/relay.pem "
+"-noout -enddate` shows it again."
+msgstr ""
+"`relay.pem` 的有效期是 397 天，它的 CA 是 1,825 天，两者都不会自动续期。`relay.pem` "
+"过期后，所有沙箱里的每个 `git` 和 `gh` 请求都会失败。脚本会输出过期日期，也可以用 `openssl x509 -in "
+"<dir>/relay.pem -noout -enddate` 再次查看。"
+
+#: ../developer/operations.md:1785
+msgid ""
+"In the last 30 days the relay logs "
+"`agent_github_relay_certificate_ending` at start and once a day, and "
+"`agent_github_relay_certificate_ended` after the end. The sample alert "
+"`CloudAgentGitHubRelayCertificateEnding` ([sample alerts](deployment-"
+"reliability.md#sample-dashboard-and-alerts)) fires at the same time if "
+"Prometheus scrapes the relay."
+msgstr ""
+"在最后 30 天里，中继会在启动时和之后每天记录一次 `agent_github_relay_certificate_ending`，过期后记录 "
+"`agent_github_relay_certificate_ended`。如果 Prometheus 抓取该中继，示例告警 "
+"`CloudAgentGitHubRelayCertificateEnding`（[示例告警](deployment-reliability.md"
+"#sample-dashboard-and-alerts)）会同时触发。"
+
+#: ../developer/operations.md:1791
+msgid ""
+"A new certificate has a new CA, so the hosts must trust both before the "
+"relay changes:"
+msgstr "新证书使用新的 CA，所以在更换中继的证书之前，主机必须同时信任新旧两个 CA："
+
+#: ../developer/operations.md:1794
+msgid "Run `deploy/control-plane/github-relay-certs.sh <new-dir>`."
+msgstr "运行 `deploy/control-plane/github-relay-certs.sh <new-dir>`。"
+
+#: ../developer/operations.md:1795
+msgid ""
+"On every host, replace the file that `AGENT_SANDBOX_GITHUB_RELAY_CA_FILE`"
+" names with the old and the new `ca.pem` one after the other (`cat "
+"old/ca.pem new/ca.pem`), and run `deploy/host/sandbox_host.sh activate`."
+msgstr ""
+"在每台主机上，把 `AGENT_SANDBOX_GITHUB_RELAY_CA_FILE` 指定的文件替换为旧的和新的 `ca.pem` "
+"依次拼接的内容（`cat old/ca.pem new/ca.pem`），然后运行 `deploy/host/sandbox_host.sh "
+"activate`。"
+
+#: ../developer/operations.md:1798
+msgid ""
+"On the control-plane machine, replace `relay.pem` and `relay.key` in "
+"`AGENT_GITHUB_RELAY_TLS_DIR` with the new ones, with the owner and mode "
+"that step 2 of turning the relay on describes. Then run `docker restart "
+"<project>-github-relay-1`, since the relay reads them only at start. This"
+" cuts a clone or a push that takes longer than ten seconds."
+msgstr ""
+"在控制平面机器上，用新文件替换 `AGENT_GITHUB_RELAY_TLS_DIR` 里的 `relay.pem` 和 "
+"`relay.key`，所有者和权限按启用中继的第 2 步设置。然后运行 `docker restart <project>-github-"
+"relay-1`，因为中继只在启动时读取它们。这会中断耗时超过十秒的克隆或推送。"
+
+#: ../developer/operations.md:1803
+msgid "At the next change to a host, leave only the new `ca.pem` in its file."
+msgstr "下次更改主机时，让它的文件只保留新的 `ca.pem`。"
 
 #: ../developer/operations.md:1789
 msgid "Running self-hosted"
@@ -5135,12 +5254,16 @@ msgstr "`arn:aws:s3:::<bucket>` 上的 `s3:GetBucketVersioning`；"
 
 #: ../developer/operations.md:2270
 msgid ""
-"`s3:ListBucket` on the bucket, limited to the `cloud-agent/sandbox/*` "
-"prefix, so an exact-key `HeadObject` can tell a missing object from a "
-"refusal;"
+"`s3:ListBucket` on the bucket, without an `s3:prefix` condition. S3 "
+"answers a read of an object that does not exist with 404 only to an "
+"identity that may list the bucket, and with 403 to any other. A read "
+"names no prefix, and AWS does not document its answer when the permission"
+" depends on one. With a 403, a missing checkpoint looks like a refused "
+"one, and its sandbox waits instead of being marked lost;"
 msgstr ""
-"存储桶上的 `s3:ListBucket`，限定在 `cloud-agent/sandbox/*` 前缀下，这样按精确键的 "
-"`HeadObject` 才能区分对象不存在和被拒绝访问；"
+"对存储桶的 `s3:ListBucket`，不带 `s3:prefix` 条件。只有允许列出存储桶的身份在读取不存在的对象时，S3 才会回答 "
+"404，对其他身份则回答 403。读取请求不带前缀，而 AWS 没有说明当该权限取决于前缀时会怎样回答。收到 403 "
+"时，已不存在的检查点看起来就像是被拒绝访问，其沙箱会一直等待，而不会被标记为丢失；"
 
 #: ../developer/operations.md:2272
 msgid ""
@@ -5820,13 +5943,72 @@ msgid ""
 "`sandbox_checkpoint_image_remove_failed` if it cannot; `docker rm "
 "--volumes` or `docker image rm` clears the rest). The group returns to "
 "`cold` and the turn to the queue without spending an attempt, and is not "
-"claimed again for 30 seconds, 5 minutes and 30 minutes after its first "
-"three failures; the fourth marks it lost and fails its queued turns."
+"claimed again for 30 seconds after its first failure, 5 minutes after its"
+" second and 30 minutes after each later one. While another enrolled host "
+"reports heartbeats, the host that just failed waits 5 minutes longer, so "
+"the others get the group first."
 msgstr ""
 "在组启动前失败的恢复会删除它创建的内容（无法删除时记录 `sandbox_create_cleanup_failed` 或 "
 "`sandbox_checkpoint_image_remove_failed`；剩下的用 `docker rm --volumes` 或 "
-"`docker image rm` 清除）。组会回到 `cold`，该轮回到队列，不消耗 attempt；前三次失败后，分别要过 30 秒、5 "
-"分钟和 30 分钟才会被再次认领，第四次失败会把组标记为丢失，并让其排队的轮次失败。"
+"`docker image rm` 清除）。组会回到 `cold`，该轮回到队列，不消耗 attempt；第一次失败后要过 30 "
+"秒、第二次失败后要过 5 分钟、之后每次失败后要过 30 分钟才会被再次认领。只要还有另一台已注册的主机在上报心跳，刚刚失败的主机就要再多等 5 "
+"分钟，让其他主机先得到这个组。"
+
+#: ../developer/operations.md:2596
+msgid ""
+"Restores go on until one works. Only a checkpoint that is itself invalid "
+"ends them. A host reports it invalid when S3 answers that the recorded "
+"object or version no longer exists (`NoSuchKey`, `NoSuchVersion`), or "
+"when the size, digest or content of what it downloaded is wrong. A host "
+"with a bad disk can find that too, and so can every host while the store "
+"has a fault. The group is therefore marked lost, and its queued turns "
+"fail, only in one of these cases:"
+msgstr ""
+"恢复会一直重试，直到成功。只有检查点本身无效才会终止重试。当 S3 "
+"回答所记录的对象或版本已不存在（`NoSuchKey`、`NoSuchVersion`），或者下载内容的大小、摘要或内容不对时，主机会报告检查点无效。磁盘损坏的主机也可能得出这个结论，存储发生故障时每台主机都可能如此。因此，只有在以下情况之一，组才会被标记为丢失，其排队的轮次失败："
+
+#: ../developer/operations.md:2603
+msgid "another host reported the same at least 30 minutes earlier;"
+msgstr "另一台主机在至少 30 分钟之前报告过同样的结果；"
+
+#: ../developer/operations.md:2604
+msgid "one host has reported it four times, and no other host is online;"
+msgstr "一台主机已报告四次，并且没有其他主机在线；"
+
+#: ../developer/operations.md:2605
+msgid ""
+"one host has reported it eight times over at least four hours. Other "
+"hosts are online then but did not take the group, for example because "
+"they are full."
+msgstr "一台主机在至少四小时内报告了八次。此时有其他主机在线，但它们没有接手该组，例如因为它们已满。"
+
+#: ../developer/operations.md:2608
+msgid ""
+"A restore that could read the checkpoint clears the earlier reports, also"
+" when it then failed for another reason. Any other failure, such as a "
+"base image the host cannot pull, a full disk, or a missing bucket, never "
+"marks a group lost. Neither does an `AccessDenied` answer from S3. If the"
+" log of a failing host shows one, check the [permissions of the control "
+"plane](#sandbox-archives): S3 also answers that way for an object that no"
+" longer exists when the control plane may not list the bucket."
+msgstr ""
+"只要有一次恢复能够读取检查点，之前的报告就会被清除，即使那次恢复随后因其他原因失败。其他任何故障（例如主机无法拉取基础镜像、磁盘已满或存储桶不存在）绝不会把组标记为丢失。S3"
+" 回答 `AccessDenied` 也不会。如果失败主机的日志中出现该回答，请检查[控制平面的权限](#sandbox-"
+"archives)：当控制平面不允许列出存储桶时，S3 对已不存在的对象也会这样回答。"
+
+#: ../developer/operations.md:2590
+msgid ""
+"After the first failure the chat's owner reads under the waiting message "
+"that a server could not restore the sandbox from its saved copy and that "
+"it is tried again. The sandbox's page in the admin console shows the "
+"number of failed restores and the host that tried last, whose log names "
+"the cause. After three failures with a turn waiting, the queue monitor "
+"reports [`sandbox_restore_failing`](deployment-reliability.md#detection-"
+"after-deployment) and every admin page shows it."
+msgstr ""
+"第一次失败后，对话的所有者会在等待中的消息下方看到：有服务器未能从保存的副本恢复沙箱，系统会再次尝试。管理控制台中该沙箱的页面会显示恢复失败的次数和最后尝试的主机，原因写在那台主机的日志里。如果失败三次后仍有轮次在等待，队列监控会报告"
+" [`sandbox_restore_failing`](deployment-reliability.md#detection-after-"
+"deployment)，所有管理页面都会显示它。"
 
 #: ../developer/operations.md:2590
 msgid ""
@@ -9419,12 +9601,12 @@ msgid ""
 "short, is recorded by estimate (one token per four bytes of text; 85, 200"
 " or 1,000 tokens per image, audio clip or video), and the usage table "
 "counts those separately. A request the provider did not serve records "
-"nothing."
+"nothing, also when it answers 200 and sends only its error."
 msgstr ""
 "**每个请求记录什么**。响应结束时，中继把它报告的 token "
 "数及其按列表价格计算的费用（每个请求按与推理网关相同的方式计算，四舍五入到百万分之一美元）计入所有者当天的用量。没有用量信息或被中途截断的响应按估算记录（文本每四个字节计一个"
 " token；图像、音频和视频分别计 85、200 和 1,000 个 "
-"token），用量表会单独统计这些请求。服务商没有处理的请求不记录任何内容。"
+"token），用量表会单独统计这些请求。服务商没有处理的请求不记录任何内容，返回 200 但只发送错误时也是如此。"
 
 #: ../developer/operations.md:4445
 msgid ""
@@ -9560,12 +9742,16 @@ msgid ""
 "control plane, which stores and logs none of their content: one log line "
 "per request (job, account id, model, status, duration) and "
 "`agent_model_relay_charged` for its recorded use. A `model-relay` "
-"restart, as in a control-plane release, cuts answers in flight; CLIs "
-"retry, and cut answers are recorded by estimate."
+"restart, as in a control-plane release, takes no new requests and gives "
+"the answers in flight ten seconds. One still running then is cut and "
+"recorded by what it had named or by estimate, and the agent's CLI sends "
+"its request again for as long as it retries ([Runtime boundaries"
+"](#runtime-boundaries))."
 msgstr ""
 "**中继位于请求路径上**。请求和响应都经过控制平面，但它既不存储也不记录其中的内容：每个请求只有一行日志（任务、账号 "
 "ID、模型、状态、耗时），以及记录用量的 `agent_model_relay_charged`。`model-relay` "
-"重启（例如控制平面发布时）会切断进行中的响应；CLI 会重试，被切断的响应按估算记录。"
+"重启时（例如控制平面发布），不再接收新请求，并给进行中的响应十秒时间。到时仍未结束的响应会被切断，按它已报告的用量或按估算记录，agent 的 "
+"CLI 会在它的重试期限内重发请求（[运行时边界](#runtime-boundaries)）。"
 
 #: ../developer/operations.md:4513
 msgid ""
@@ -9866,4 +10052,3 @@ msgid ""
 "that names it; conversations already bound keep their fixed "
 "configuration."
 msgstr "**移除**。移除团队环境会清除每个成员指向它的默认设置；已经绑定的对话保留其固定的配置。"
-

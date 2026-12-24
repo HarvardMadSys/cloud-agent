@@ -892,7 +892,7 @@ describe('useAgentJob live turn rows', () => {
       runtime: 'codex',
       model: 'test',
       title_source: 'generated',
-      goal: goalView({ revision: 2, max_rounds: 10, rounds_used: 1 }),
+      goal: goalView(),
     });
     vi.mocked(getAgentJob)
       .mockResolvedValueOnce(initial)
@@ -935,7 +935,6 @@ describe('useAgentJob live turn rows', () => {
       goal: goalView({
         state: 'complete',
         revision: 3,
-        max_rounds: 10,
         rounds_used: 4,
         completion_basis: 'model_reported',
       }),

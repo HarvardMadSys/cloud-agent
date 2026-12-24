@@ -24,6 +24,7 @@ from cloud_agent.api._database_unavailable import (
 from cloud_agent.api._sensitive_routes import SensitiveRoute
 from cloud_agent.api.errors import as_http_exception
 from cloud_agent.api.threads import _SSE_HEADERS
+from cloud_agent.application.detached_work import start_detached
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.logging_utils import get_logger
 
@@ -41,9 +42,6 @@ _Answer = TypeVar("_Answer", bound="BaseModel")
 #: A comment frame after this long without one. The web client gives up a stream that delivers
 #: nothing for 45 s (``STREAM_IDLE_TIMEOUT_MS``), so keep this well under that.
 _KEEPALIVE_S = 15.0
-
-#: Work under way, kept so that it is not collected once its client has left.
-_under_way: set[asyncio.Task[Any]] = set()
 
 
 def accepts_event_stream(request: Request) -> bool:
@@ -83,9 +81,7 @@ async def answer_with_progress(
     async def run() -> _Answer:
         return await work(updates.put_nowait)
 
-    task = asyncio.create_task(run())
-    _under_way.add(task)
-    task.add_done_callback(_under_way.discard)
+    task = start_detached(run())
     task.add_done_callback(lambda _: updates.put_nowait(None))
     first = await updates.get()
     if first is None:

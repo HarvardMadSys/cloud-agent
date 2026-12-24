@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAgentGoal, pauseAgentGoal, resumeAgentGoal, setAgentGoal } from '@/lib/api/agents';
 import { onPlatform } from '@/lib/platformTestSupport';
 import { APIError } from '@/lib/utils/errors';
+import { goalResponse } from '@/test/agentJobs';
 import { expectReady } from '@/test/heldRequest';
 
 import { GoalBar } from './GoalBar';
@@ -40,10 +41,10 @@ beforeEach(() => {
   vi.mocked(resumeAgentGoal).mockReset();
   vi.mocked(clearAgentGoal).mockReset();
   vi.mocked(setAgentGoal).mockReset();
-  vi.mocked(pauseAgentGoal).mockResolvedValue({ revision: 4 });
-  vi.mocked(resumeAgentGoal).mockResolvedValue({ revision: 4 });
+  vi.mocked(pauseAgentGoal).mockResolvedValue(goalResponse(4));
+  vi.mocked(resumeAgentGoal).mockResolvedValue(goalResponse(4));
   vi.mocked(clearAgentGoal).mockResolvedValue(undefined);
-  vi.mocked(setAgentGoal).mockResolvedValue({ revision: 4 });
+  vi.mocked(setAgentGoal).mockResolvedValue(goalResponse(4));
 });
 
 afterEach(cleanup);
@@ -477,7 +478,7 @@ describe('GoalBar controls', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('goal service unavailable');
     expect(screen.getByLabelText('Objective')).toHaveValue('ship the release notes');
 
-    vi.mocked(setAgentGoal).mockResolvedValue({ revision: 5 });
+    vi.mocked(setAgentGoal).mockResolvedValue(goalResponse(5));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByLabelText('Objective')).not.toBeInTheDocument());
   });
@@ -516,7 +517,7 @@ describe('GoalBar controls', () => {
     expect(screen.getByLabelText('Objective')).toHaveValue('ship the release notes');
 
     // And the retry goes out as written, against the revision the re-read brought.
-    vi.mocked(setAgentGoal).mockResolvedValue({ revision: 5 });
+    vi.mocked(setAgentGoal).mockResolvedValue(goalResponse(5));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(setAgentGoal).toHaveBeenLastCalledWith('thread_1', {

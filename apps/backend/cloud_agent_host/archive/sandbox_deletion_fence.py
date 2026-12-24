@@ -22,10 +22,16 @@ def prove_admin_deletion_target_absent(
     creating: set[str],
     thread_id: str,
     sandbox_id: str,
-    container_id: str,
+    container_id: str | None,
     on_absent: Callable[[str], None] | None,
 ) -> bool:
-    """Prove both Docker identities absent; ``on_absent`` then runs with recreation fenced off."""
+    """Prove both Docker identities absent; ``on_absent`` then runs with recreation fenced off.
+
+    ``container_id`` is ``None`` for a sandbox that never recorded a container. The proof then rests
+    on the name alone, which every container of the sandbox has.
+    """
+    if container_id == "":
+        raise ValueError("an empty container id proves nothing")
 
     def registered() -> bool:
         return thread_id in members or sandbox_id in groups or sandbox_id in creating
@@ -37,7 +43,8 @@ def prove_admin_deletion_target_absent(
         if on_absent is not None:
             creating.add(sandbox_id)
     try:
-        if any(manager.inspect(ref) is not None for ref in (container_name, container_id)):
+        identities = [container_name] if container_id is None else [container_name, container_id]
+        if any(manager.inspect(ref) is not None for ref in identities):
             return False
         if on_absent is not None:
             on_absent(container_name)

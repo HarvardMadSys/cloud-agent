@@ -4,6 +4,7 @@ import type {
   AgentJobApi,
   AgentThreadApi,
   GoalApi,
+  GoalResponseApi,
 } from '@/lib/api/agents';
 import type { ApiSchemas } from '@/lib/api/generated';
 
@@ -46,25 +47,6 @@ const running = {
 
 export const RUNNING_JOB = jobRow(running);
 
-/** A conversation's goal, active and in its first round unless `fields` say otherwise. */
-export function goalView(fields: Partial<GoalApi> = {}): GoalApi {
-  return {
-    goal_id: 'agoal_1',
-    objective: 'make the tests pass',
-    state: 'active',
-    revision: 1,
-    max_rounds: null,
-    rounds_used: 0,
-    pause_reason: null,
-    pause_detail: null,
-    completion_basis: null,
-    completed_by_job_id: null,
-    created_at: null,
-    updated_at: null,
-    ...fields,
-  };
-}
-
 /** An attempt as a turn row lists it, with nothing known about its context or timing. */
 export function attemptSummary(
   attemptId = 1,
@@ -84,4 +66,28 @@ export function attemptSummary(
 /** An attempt's telemetry read before anything was measured. */
 export function attemptTelemetry(attemptId = 1): AgentAttemptTelemetryApi {
   return { ...attemptSummary(attemptId), resources: null };
+}
+
+/** An active conversation goal, one round in. */
+export function goalView(fields: Partial<GoalApi> = {}): GoalApi {
+  return {
+    goal_id: 'agoal_1',
+    objective: 'make the tests pass',
+    state: 'active',
+    revision: 2,
+    max_rounds: 10,
+    rounds_used: 1,
+    pause_reason: null,
+    pause_detail: null,
+    completion_basis: null,
+    completed_by_job_id: null,
+    created_at: null,
+    updated_at: null,
+    ...fields,
+  };
+}
+
+/** A goal write's answer; the tests read only its revision. */
+export function goalResponse(revision: number): GoalResponseApi {
+  return { thread_id: 'athr_1', revision, goal: null };
 }

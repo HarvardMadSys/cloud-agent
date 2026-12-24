@@ -36,6 +36,7 @@ const repository = (accessible = false): CreatedGitHubRepository => ({
   repo: 'alice/new-project',
   web_url: 'https://github.com/alice/new-project',
   accessible,
+  default_branch: 'main',
 });
 function submit(name = 'new-project') {
   const input = screen.getByRole('textbox', { name: 'Repository name' });
@@ -44,7 +45,11 @@ function submit(name = 'new-project') {
 }
 
 beforeEach(() => {
-  vi.mocked(listRepoBranches).mockResolvedValue({ default: 'main', branches: ['main'] });
+  vi.mocked(listRepoBranches).mockResolvedValue({
+    default: 'main',
+    branches: ['main'],
+    truncated: false,
+  });
 });
 
 afterEach(() => {
@@ -187,8 +192,8 @@ describe('create repository dialog', () => {
     vi.mocked(createGitHubRepository).mockResolvedValue(repository());
     vi.mocked(getAgentConfig).mockResolvedValue(config(['alice/new-project']));
     vi.mocked(listRepoBranches)
-      .mockResolvedValueOnce({ default: null, branches: [] })
-      .mockResolvedValueOnce({ default: 'main', branches: ['main'] });
+      .mockResolvedValueOnce({ default: null, branches: [], truncated: false })
+      .mockResolvedValueOnce({ default: 'main', branches: ['main'], truncated: false });
     const available = vi.fn();
     render(<CreateRepositoryDialog open onClose={vi.fn()} onAvailable={available} />);
 
@@ -206,7 +211,7 @@ describe('create repository dialog', () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(listRepoBranches)
       .mockRejectedValueOnce(new Error('Repository access was revoked'))
-      .mockResolvedValueOnce({ default: 'main', branches: ['main'] });
+      .mockResolvedValueOnce({ default: 'main', branches: ['main'], truncated: false });
     const available = vi.fn();
     render(<CreateRepositoryDialog open onClose={vi.fn()} onAvailable={available} />);
 
@@ -310,7 +315,9 @@ describe('create repository dialog', () => {
     submit();
     await waitFor(() => expect(listRepoBranches).toHaveBeenCalledTimes(1));
     unmount();
-    await act(async () => pending.resolve({ default: 'main', branches: ['main'] }));
+    await act(async () =>
+      pending.resolve({ default: 'main', branches: ['main'], truncated: false }),
+    );
     expect(available).not.toHaveBeenCalled();
     expect(close).not.toHaveBeenCalled();
   });

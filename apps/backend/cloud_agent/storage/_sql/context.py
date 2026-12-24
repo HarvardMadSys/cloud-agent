@@ -103,6 +103,16 @@ CASE e.event_type
 END
 """
 
+#: Joins an event ``e`` to that text, once for all its counts.
+COUNTED_TEXT_JOIN_SQL = f"""
+CROSS JOIN LATERAL (SELECT {_COUNTED_TEXT_SQL.strip()} AS text OFFSET 0) counted
+"""
+
+#: As many bytes as characters: all ASCII, whose counts need none of the character classes.
+#: Those take ten times as long as everything else an event's projection does.
+_ALL_ASCII_SQL = "octet_length(counted.text) = length(counted.text)"
+
+#: Over ``agent_job_events e`` and :data:`COUNTED_TEXT_JOIN_SQL`.
 CONTEXT_EVENT_PAYLOAD_SQL = f"""
 jsonb_strip_nulls(jsonb_build_object(
     'usage', CASE WHEN jsonb_typeof(e.payload->'usage') = 'object' THEN e.payload->'usage' END,
@@ -141,10 +151,12 @@ jsonb_strip_nulls(jsonb_build_object(
                       AND {_RAW_TEXT_MARKERS_SQL.strip()}
                      THEN to_jsonb(left(e.payload->>'text', 4000)) END,
     'chars', {_CHARS_SQL.strip()},
-    'cjk', length(regexp_replace({_COUNTED_TEXT_SQL.strip()}, '{CJK_CLASS}', '', 'g')),
-    'ascii', length(regexp_replace({_COUNTED_TEXT_SQL.strip()}, '{ASCII_CLASS}', '', 'g')),
+    'cjk', CASE WHEN {_ALL_ASCII_SQL} THEN 0
+                ELSE length(regexp_replace(counted.text, '{CJK_CLASS}', '', 'g')) END,
+    'ascii', CASE WHEN {_ALL_ASCII_SQL} THEN length(counted.text)
+                  ELSE length(regexp_replace(counted.text, '{ASCII_CLASS}', '', 'g')) END,
     'text_chars', CASE WHEN e.event_type = 'lifecycle'
-                       THEN length({_COUNTED_TEXT_SQL.strip()}) END,
+                       THEN length(counted.text) END,
     'truncated', {_TRUNCATED_SQL.strip()},
     -- Context events (cloud_agent.context.context_events): what the platform wrapped
     -- the prompt in at claim, what the CLI injected or pruned, the mode it

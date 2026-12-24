@@ -479,7 +479,6 @@ describe('toDisplayJob', () => {
         objective: 'make `pytest` pass',
         state: 'paused',
         revision: 4,
-        max_rounds: 10,
         rounds_used: 3,
         pause_reason: 'needs_input',
         pause_detail: 'the agent stopped and asked for input',

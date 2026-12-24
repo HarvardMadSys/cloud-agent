@@ -28,15 +28,26 @@ class StopNotice:
     def __init__(self) -> None:
         """Start with nothing waiting."""
         self.given = False
+        #: When it was given, by the event loop's clock; kept after the block of
+        #: `given_by_signals` has ended, for the shutdown that follows.
+        self._given_at: float | None = None
         self._waits: set[asyncio.Timeout] = set()
 
     def give(self) -> None:
         """End every wait under way, and each later one before it starts."""
         self.given = True
         now = asyncio.get_running_loop().time()
+        if self._given_at is None:
+            self._given_at = now
         for wait in self._waits:
             wait.reschedule(now)
         self._waits.clear()
+
+    def left_of(self, limit_s: float) -> float:
+        """What is left of the ``limit_s`` that began with the notice; all of it without one."""
+        if self._given_at is None:
+            return limit_s
+        return max(0.0, limit_s - (asyncio.get_running_loop().time() - self._given_at))
 
     @asynccontextmanager
     async def ends_wait(self) -> AsyncIterator[None]:
@@ -66,6 +77,7 @@ class StopNotice:
         The handler the server installed runs as well, so the shutdown and what a second
         signal does stay the server's.
         """
+        self._given_at = None
         if threading.current_thread() is not threading.main_thread():
             # Only the main thread may install a handler, and no signal reaches this one.
             yield

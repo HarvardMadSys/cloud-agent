@@ -129,8 +129,8 @@ export function toolStep(
   const hasInput = Object.prototype.hasOwnProperty.call(payload, 'input');
   const resultEvents = calls.resultsByCall.get(`${scopeOf(event)}:${callId}`) ?? [];
   const outputs = calls.outputByCall.get(`${scopeOf(event)}:${callId}`) ?? [];
-  // A call id stored twice, or a call answered more than once, leaves the pairing unverified, so no
-  // status or duration is computed.
+  // A call id stored twice, or a call answered more than once, leaves the pairing unverified
+  // (`pairToolCalls`), so no status or duration is computed.
   const repeatedCall =
     callId !== '' && (calls.callCounts.get(`${scopeOf(event)}:${callId}`) ?? 0) > 1;
   const ambiguous = repeatedCall || resultEvents.length > 1;

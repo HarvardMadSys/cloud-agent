@@ -9,7 +9,7 @@ import { getAgentJob, type AgentJobApi } from '@/lib/api/agents';
 import { PUSH_BATCH_MS, receiveThreadChange, resetAgentPush, setAgentPushLive } from './agentPush';
 import { useAgentJob } from './useAgentJob';
 
-const goal = goalView({ revision: 2, max_rounds: 10, rounds_used: 1 });
+const goal = goalView();
 
 beforeEach(() => {
   vi.resetAllMocks();

@@ -109,7 +109,7 @@ beforeEach(() => {
     .mockResolvedValue({ conversations: [], next_cursor: null });
   vi.mocked(listRepoBranches)
     .mockReset()
-    .mockResolvedValue({ default: 'main', branches: ['main'] });
+    .mockResolvedValue({ default: 'main', branches: ['main'], truncated: false });
   vi.mocked(createGitHubRepository).mockReset();
   vi.mocked(getAgentConfig).mockReset().mockResolvedValue(config());
 });
@@ -124,6 +124,7 @@ describe('the Getting started checklist under the new-task box', () => {
       repo: 'owner/new-repo',
       web_url: 'https://github.com/owner/new-repo',
       accessible: true,
+      default_branch: 'main',
     });
     newTaskPage();
     const section = await checklistAtRepositoryStep();

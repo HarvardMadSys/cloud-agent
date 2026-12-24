@@ -96,6 +96,7 @@ BOOTSTRAP_REASONS = {
     "deployment_identity_conflict": (
         "The node already holds a different deployment. Inspect the node; a retry will not replace it."
     ),
+    "deployment_superseded": "A newer deployment of this Host started before this one could.",
     "unsafe_deployment_path": (
         "The deployment directory on the node is a link or unsafe path. Repair it before retrying."
     ),

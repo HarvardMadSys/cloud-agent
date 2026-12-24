@@ -382,6 +382,7 @@ def create_github_relay_app() -> FastAPI:
     configure_process_logging()
 
     from cloud_agent.api import github_relay
+    from cloud_agent.api._github_relay_certificate import certificate_end, certificate_watched
 
     @asynccontextmanager
     async def relay_lifespan(app: FastAPI) -> Any:
@@ -389,6 +390,7 @@ def create_github_relay_app() -> FastAPI:
         async with (
             lifespan(app, background=False, source_control=True),
             github_relay.relay_client() as client,
+            certificate_watched(app.state.certificate_end),
         ):
             app.state.github_relay_http = client
             try:
@@ -405,6 +407,7 @@ def create_github_relay_app() -> FastAPI:
         lifespan=relay_lifespan,
         **_NO_DOCS,
     )
+    app.state.certificate_end = certificate_end()
     app.include_router(github_relay.router)
     app.add_middleware(DatabaseUnavailableGuard, answer=github_relay.database_unavailable_response)
     return app
@@ -421,6 +424,7 @@ def create_model_relay_app() -> FastAPI:
     configure_process_logging()
 
     from cloud_agent.api import model_relay
+    from cloud_agent.api._model_relay_charges import HoldRequests
 
     @asynccontextmanager
     async def relay_lifespan(app: FastAPI) -> Any:
@@ -429,7 +433,7 @@ def create_model_relay_app() -> FastAPI:
             try:
                 yield
             finally:
-                # While the database is still open: unwritten charges get one last try.
+                # While the database is still open: what a cut request used, and unwritten charges.
                 try:
                     await model_relay.close_pending()
                 finally:
@@ -449,6 +453,7 @@ def create_model_relay_app() -> FastAPI:
         return {"status": "ok"}
 
     app.include_router(model_relay.router)
+    app.add_middleware(HoldRequests, serving=model_relay.SERVING)
     # A model's answer cut short must not look complete, so no stream is ended cleanly.
     app.add_middleware(
         DatabaseUnavailableGuard,

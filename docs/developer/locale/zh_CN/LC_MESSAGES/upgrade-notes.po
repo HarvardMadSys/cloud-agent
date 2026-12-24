@@ -989,6 +989,33 @@ msgid ""
 "Once every directory of the first two kinds is removed, retry the release."
 msgstr "前两种目录都移除后，重试释放。"
 
+#: ../developer/upgrade-notes.md:511
+msgid "Sandboxes keep which hosts found their checkpoint invalid"
+msgstr "沙箱记录哪些主机发现其检查点无效"
+
+#: ../developer/upgrade-notes.md:570
+msgid ""
+"`0175_checkpoint_invalid_reports` adds a column to `agent_sandboxes` that"
+" keeps which hosts found the sandbox's checkpoint invalid, since when and"
+" how often. It starts empty. The control plane being replaced serves on "
+"the revision, but still marks a sandbox lost after its fourth failed "
+"restore, whatever the cause. The revision waits at most five seconds for "
+"its lock and fails without a change when it cannot get it; apply it "
+"again. The downgrade drops the column."
+msgstr ""
+"`0175_checkpoint_invalid_reports` 为 `agent_sandboxes` "
+"增加一列，记录哪些主机发现该沙箱的检查点无效、从何时开始以及次数。该列开始时为空。被替换的控制平面可以在该修订上运行，但它仍会在第四次恢复失败后把沙箱标记为丢失，不论原因是什么。该修订最多等待五秒获取锁，若未能获取则失败且不作任何更改；此时请重新应用。降级会删除该列。"
+
+#: ../developer/upgrade-notes.md:578
+msgid ""
+"If the control plane's AWS policy limits `s3:ListBucket` with an "
+"`s3:prefix` condition, as the operations guide said before, remove the "
+"condition. S3 may otherwise answer a read of a missing checkpoint with "
+"403, and its sandbox then waits instead of being marked lost."
+msgstr ""
+"如果控制平面的 AWS 策略像运维指南以前所写的那样，用 `s3:prefix` 条件限制了 "
+"`s3:ListBucket`，请去掉该条件。否则，S3 可能会用 403 回答对已不存在的检查点的读取，其沙箱就会一直等待，而不会被标记为丢失。"
+
 #: ../developer/upgrade-notes.md:473
 msgid "Requests that span the upgrade"
 msgstr "跨越升级的请求"
@@ -1163,6 +1190,63 @@ msgstr ""
 " 的时间。账号就是主机的 `AGENT_*_TUNNEL_SSH_DESTINATION` 里的用户名。然后用 `host_fence "
 "undrain` 取消排空，并在 **Admin → Servers** 里确认主机在线。"
 
+msgid "The edge starts nginx with more connections"
+msgstr "edge 的 nginx 连接数上限提高"
+
+#: ../developer/upgrade-notes.md:541
+msgid ""
+"The `edge` service now has a `command` that starts nginx with 8,192 "
+"connections per worker in place of 1,024, and `ulimits` of 65,536 open "
+"files. An open page holds an event stream, which takes two connections."
+msgstr ""
+"`edge` 服务现在用 `command` 启动 nginx，每个 worker 的连接数上限从 1,024 提高到 8,192，并用 "
+"`ulimits` 把可打开的文件数设为 65,536。每个打开的页面都占用一条事件流，需要两个连接。"
+
+#: ../developer/upgrade-notes.md:545
+msgid ""
+"With the shipped edge there is nothing to do. The deployment replaces its"
+" container once."
+msgstr "使用自带的 edge 时无需操作。部署时会替换一次它的容器。"
+
+#: ../developer/upgrade-notes.md:547
+msgid ""
+"A file named by `AGENT_EDGE_CONFIG_FILE` keeps working as it is, relative"
+" `include` lines among them, and gets the new limit."
+msgstr "`AGENT_EDGE_CONFIG_FILE` 指定的文件照常可用，其中的相对路径 `include` 也一样，并使用新的上限。"
+
+#: ../developer/upgrade-notes.md:662
+msgid ""
+"A Compose override that sets `command` for `edge` keeps its own start, "
+"and with it the old limit. Set `worker_connections` there."
+msgstr ""
+"如果 Compose 覆盖文件为 `edge` 设置了 `command`，仍会按它自己的方式启动，上限也不变。请在那里设置 "
+"`worker_connections`。"
+
+#: ../developer/upgrade-notes.md:664
+msgid ""
+"An override that sets only `entrypoint` must now set `command` too: "
+"Compose appends the new `command` to it, and nginx then does not start. "
+"An entrypoint that ends in `exec \"$@\"` needs no change and gets the new"
+" limit."
+msgstr ""
+"只设置了 `entrypoint` 的覆盖文件现在必须同时设置 `command`：Compose 会把新的 `command` "
+"附加在它后面，nginx 因此无法启动。以 `exec \"$@\"` 结尾的 entrypoint 无需更改，并会使用新的上限。"
+
+#: ../developer/upgrade-notes.md:667
+msgid ""
+"Where `/etc/nginx` cannot be written, as with `read_only: true` or "
+"another `user`, nginx starts with the image's 1,024 connections and the "
+"log says so."
+msgstr ""
+"如果 `/etc/nginx` 不可写，例如设置了 `read_only: true` 或其他 `user`，nginx 会以镜像自带的 "
+"1,024 个连接启动，并在日志中说明。"
+
+#: ../developer/upgrade-notes.md:551
+msgid ""
+"A proxy of your own in the edge's place needs the same room: two "
+"connections and two open files for each open page."
+msgstr "如果用自己的代理代替 edge，它也需要同样的余量：每个打开的页面两个连接、两个打开的文件。"
+
 #: ../developer/upgrade-notes.md:501
 msgid "Archive reads name an exact object version"
 msgstr "读取归档时指明确切的对象版本"
@@ -1253,4 +1337,3 @@ msgstr "一条说明会一直保留，直到每个部署都升级到了它之后
 #~ "归档使用的 S3 身份需要 `cloud-agent/sandbox/deletion/*`"
 #~ " 上的 `s3:AbortMultipartUpload`。按[运维](operations.md#sandbox-"
 #~ "archives)所述设置的存储桶已经授予这项权限。"
-

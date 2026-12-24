@@ -65,7 +65,7 @@ answer(quiesced=True, probes_removed=len(probes))
 """
 
 _INVENTORY = r"""
-import hashlib, json, shutil, subprocess, sys
+import hashlib, json, re, shutil, subprocess, sys
 from pathlib import Path
 params = json.loads(sys.argv[1])
 root = Path(params['root'])
@@ -107,8 +107,11 @@ else:
         # latest checkpoint of each sandbox (its data is in object storage),
         # each confirmed removal of a container a moved group left behind, each
         # finished deletion of a sandbox, and each aborted request for one that
-        # was then deleted or removed. Anything else in the archive state,
-        # finished or not, still counts.
+        # was then deleted or removed. An erased account leaves no record of its
+        # checkpoints and removals, and a checkpoint may never have been
+        # recorded: these are excused by the recorded end of their sandbox.
+        # The refusals to create a deleted sandbox hold no data. Anything else
+        # in the archive state, finished or not, still counts.
         archives = state / 'sandbox-archives'
         recorded = json.loads(sys.stdin.read() or '{}')
         def digest(value):
@@ -118,6 +121,11 @@ else:
             return {digest(request): dict(expected, request_id=request) for request, expected in (requests or {}).items()}
         removals, deletions = by_directory(recorded.get('removals')), by_directory(recorded.get('deletions'))
         aborts = by_directory(recorded.get('aborted'))
+        erased = recorded.get('erased') or {}
+        # Deleted for good, here or on another server: the last generation of
+        # each sandbox, and the same by digest.
+        gone = {**{done['sandbox_id']: done['generation'] for done in deletions.values()}, **erased, **(recorded.get('deleted') or {})}
+        ends = {digest(sandbox): generation for sandbox, generation in gone.items()}
         def receipt(path):
             try:
                 value = json.loads(path.read_text())
@@ -205,13 +213,54 @@ else:
             # The request deleted nothing itself. Its container must be gone,
             # and a later deletion or removal of the same sandbox recorded.
             present = names(directory)
-            ended = [*removals.values(), *deletions.values()]
+            ended = [*removals.values(), *({'sandbox_id': sandbox, 'generation': generation} for sandbox, generation in gone.items())]
             return (
                 'abort.json' in present and given_up(directory, present, expected)
                 and expected['container_id'] not in containers
                 and any(other['sandbox_id'] == expected['sandbox_id'] and other['generation'] >= expected['generation'] for other in ended)
             )
+        def forgotten(directory):
+            # The finished removal of a container left behind, whose record was
+            # erased with the account. The receipts must name the sandbox.
+            started = receipt(directory / 'discard.json') or {}
+            identity, spec = started.get('identity'), started.get('spec')
+            if not isinstance(identity, dict) or type(identity.get('generation')) is not int:
+                return False
+            sandbox = spec.get('sandbox_id') if isinstance(spec, dict) else started.get('sandbox_id')
+            expected = {key: identity.get(key) for key in ('thread_id', 'request_id', 'generation', 'container_id')}
+            return (
+                names(directory) == {'discard.json', 'discarded.json'}
+                and directory.name == digest(expected['request_id'])
+                and isinstance(sandbox, str) and expected['generation'] <= erased.get(sandbox, -1)
+                and expected['container_id'] not in containers
+                and discarded(directory, dict(expected, sandbox_id=sandbox))
+            )
+        def outlived(path):
+            # A checkpoint receipt with another record or none. The Host writes
+            # one only once the checkpoint is in object storage. Its container
+            # must be gone, and the sandbox deleted for good or a container of
+            # it removed here, of that generation or a later one.
+            # A removed container was left behind by a move. The sandbox moved
+            # only with a recorded checkpoint of this server that holds its last
+            # settled turn, and it was started from that one elsewhere. So a
+            # receipt that was refused names nothing newer.
+            value = receipt(path) or {}
+            sandbox, generation = value.get('sandbox_id'), value.get('generation')
+            if not all(isinstance(value.get(key), str) and value[key] for key in ('sandbox_id', 'container_id', 'object_key', 'version_id')):
+                return False
+            if type(generation) is not int or digest(sandbox) != path.stem or value['container_id'] in containers:
+                return False
+            left = [done['generation'] for done in removals.values() if done['sandbox_id'] == sandbox]
+            return generation <= max([ends.get(path.stem, -1), *left])
+        def unfinished(name):
+            # A checkpoint still owed, or a write of either file cut short. It
+            # may tell of a checkpoint that was never stored, so only the end of
+            # the sandbox for good excuses it, with no sandbox left here.
+            owner = re.fullmatch(r'([0-9a-f]{64})\.owed\.json|\.([0-9a-f]{64})(?:\.owed)?\.json\.\w+\.tmp', name)
+            return owner is not None and (owner[1] or owner[2]) in ends and not result['retained_containers']
         def accounted(path):
+            if path.parent == archives / 'checkpoints' and unfinished(path.name):
+                return True
             if path.parent == archives / 'checkpoints' and path.suffix == '.json':
                 # The latest checkpoint the control plane holds for that
                 # sandbox from this Host, every recorded field the same.
@@ -219,6 +268,17 @@ else:
                 return (
                     expected is not None and value is not None
                     and all(key in value and value[key] == expected[key] for key in expected)
+                ) or outlived(path)
+            if path.parent == archives / 'deleted-sandboxes':
+                # The Sandbox Manager's refusal to create a deleted sandbox. It
+                # names one this Host held no container of. A write that was cut
+                # short left a temporary file, and that deletion was not answered.
+                if re.fullmatch(r'\.[0-9a-f]{64}\.json\.\w+\.tmp', path.name):
+                    return True
+                value = receipt(path)
+                return (
+                    value is not None and set(value) == {'sandbox_id', 'generation'}
+                    and path.name == digest(value['sandbox_id']) + '.json'
                 )
             if path.parent.parent == archives and path.parent.name in removals:
                 return names(path.parent) == {'discard.json', 'discarded.json'} and discarded(path.parent, removals[path.parent.name])
@@ -226,7 +286,7 @@ else:
                 return deleted(path.parent, deletions[path.parent.name])
             if path.parent.parent == archives and path.parent.name in aborts:
                 return aborted(path.parent, aborts[path.parent.name])
-            return False
+            return path.parent.parent == archives and forgotten(path.parent)
         paths = list(state_root.rglob('*')) if state_root.exists() else []
         unexpected = state_root.is_symlink() or any(p.is_symlink() or (not p.is_dir() and p not in inert and not accounted(p)) for p in paths)
         legacy = Path('/var/lib/hybridinference')
