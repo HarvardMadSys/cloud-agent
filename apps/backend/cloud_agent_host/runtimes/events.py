@@ -6,7 +6,12 @@ import json
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_shared.event_payloads import TRUNCATION_NOTICE, bound_event_payload
+from cloud_agent_shared.event_payloads import (
+    MAX_SESSION_TITLE_CHARS,
+    SESSION_TITLE,
+    TRUNCATION_NOTICE,
+    bound_event_payload,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Container
@@ -97,6 +102,13 @@ def context_payload(text: str, **fields: Any) -> dict[str, Any]:
         },
         text=CONTEXT_TEXT_CHARS,
     )
+
+
+def session_title_payload(title: object) -> dict[str, Any] | None:
+    """The payload reporting the name an agent gave its session; ``None`` without visible text."""
+    if not isinstance(title, str) or not title.strip():
+        return None
+    return cut_by_runner({"phase": SESSION_TITLE, "title": title}, title=MAX_SESSION_TITLE_CHARS)
 
 
 def content_text(content: Any) -> str:

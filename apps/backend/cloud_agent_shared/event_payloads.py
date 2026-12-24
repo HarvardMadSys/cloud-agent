@@ -94,13 +94,6 @@ def codex_usage_is_estimate(usage: Mapping[str, Any]) -> bool:
     )
 
 
-def session_title_payload(title: object) -> dict[str, Any] | None:
-    """The payload reporting the name an agent gave its session; ``None`` without visible text."""
-    if not isinstance(title, str) or not title.strip():
-        return None
-    return {"phase": SESSION_TITLE, "title": title[:MAX_SESSION_TITLE_CHARS]}
-
-
 def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, default=str)
 

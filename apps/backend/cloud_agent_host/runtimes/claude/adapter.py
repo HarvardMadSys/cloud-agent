@@ -7,7 +7,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.container.chat_sandbox_models import CLAUDE_MEMORY_DIR
-from cloud_agent_shared.event_payloads import parsed_cli_line, session_title_payload
+from cloud_agent_shared.event_payloads import parsed_cli_line
 from cloud_agent_shared.model_connections import anthropic_base_url
 from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER, TOKEN_PLACEHOLDER
 from cloud_agent_shared.runtime_catalog import CLAUDE_CODE
@@ -46,6 +46,7 @@ from ..events import (
     one_of,
     reported_compaction,
     reported_context_windows,
+    session_title_payload,
 )
 from ..preview import ReplyPreview
 from ..unreadable import OPTIONAL_FLAG, OPTIONAL_TEXT, unreadable, unreadable_text

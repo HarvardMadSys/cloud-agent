@@ -36,7 +36,7 @@ from cloud_agent_host.runtimes import (
     sent_whole_chars,
 )
 from cloud_agent_host.runtimes.acp.adapter import AcpRuntime
-from cloud_agent_host.runtimes.events import _payload_text
+from cloud_agent_host.runtimes.events import _payload_text, session_title_payload
 from cloud_agent_host.runtimes.unreadable import (
     OPTIONAL_OBJECT,
     OPTIONAL_TEXT,
@@ -45,7 +45,8 @@ from cloud_agent_host.runtimes.unreadable import (
     unreadable_text,
 )
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
-from cloud_agent_shared.event_payloads import bound_event_payload, session_title_payload
+from cloud_agent_shared.event_payloads import bound_event_payload
+from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.sandbox import SandboxProcess
@@ -61,6 +62,8 @@ METHOD_NOT_FOUND = -32601
 AUTH_REQUIRED_CODE = -32000
 #: How much a reasoning block and a tool's output keep.
 _THINKING_CHARS = _TOOL_OUTPUT_CHARS = 4000
+#: How much a tool call's name keeps: a command's is the command itself.
+_TOOL_NAME_CHARS = 200
 #: How much reasoning a block gathers: one character past what reaches the runner whole, so
 #: a longer block reaches it cut with the truncation notice.
 _GATHERED_THINKING_CHARS = sent_whole_chars(_THINKING_CHARS) + 1
@@ -166,7 +169,9 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             return _mapping(value.get("result"))
         if _mapping(error).get("code") == AUTH_REQUIRED_CODE:
             raise SubscriptionSignInRequired(self.runtime.vendor)
-        message = _error_text(error)[:_ERROR_MESSAGE_CHARS]
+        # Masked here: the sandbox manager answers with this error's text, and may cut it again.
+        masked = SecretRedactor(self._context.secrets)
+        message = masked.head(_error_text(error), _ERROR_MESSAGE_CHARS)
         refused = DriverError if what is None else AgentChoiceRefused
         raise refused(f"{self.runtime.agent} refused {what or method}: {message}")
 
@@ -596,16 +601,13 @@ def _tool_use(update: dict[str, Any], line: str) -> HarnessEvent:
     """A ``tool_call`` update as the tool use the UI renders."""
     title = str(update.get("title") or update.get("kind") or "tool")
     raw_input = update.get("rawInput")
-    return _event(
-        TOOL_USE,
-        {
-            "name": title[:200],
-            "id": update.get("toolCallId"),
-            "input": raw_input if raw_input is not None else {"title": title},
-            **({"kind": update.get("kind")} if update.get("kind") else {}),
-        },
-        line,
-    )
+    payload = {
+        "name": title,
+        "id": update.get("toolCallId"),
+        "input": raw_input if raw_input is not None else {"title": title},
+        **({"kind": update.get("kind")} if update.get("kind") else {}),
+    }
+    return _event(TOOL_USE, cut_by_runner(payload, name=_TOOL_NAME_CHARS), line)
 
 
 def _tool_result(update: dict[str, Any], name: str, line: str) -> HarnessEvent:
@@ -615,11 +617,12 @@ def _tool_result(update: dict[str, Any], name: str, line: str) -> HarnessEvent:
         content = _payload_text(update.get("rawOutput"))
     payload = {
         "tool_use_id": update.get("toolCallId"),
-        "name": name[:200],
+        "name": name,
         "is_error": update.get("status") == "failed",
         "content": content,
     }
-    return _event(TOOL_RESULT, cut_by_runner(payload, content=_TOOL_OUTPUT_CHARS), line)
+    payload = cut_by_runner(payload, name=_TOOL_NAME_CHARS, content=_TOOL_OUTPUT_CHARS)
+    return _event(TOOL_RESULT, payload, line)
 
 
 def _text_event(kind: str, text: str, line: str, preview_id: str | None = None) -> HarnessEvent:

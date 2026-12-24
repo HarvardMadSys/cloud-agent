@@ -10,6 +10,7 @@ from tests.unit.test_acp_session import (
     _MODEL,
     _AcpProcess,
     _answer,
+    _initialized,
     _opened,
     _session,
     _text,
@@ -26,7 +27,7 @@ from tests.unit.test_live_sessions import (
 from tests.unit.test_runtime_context_events import _bridge_turn, _event
 from tests.unit.test_secret_redaction import STRADDLED, held_pieces
 
-from cloud_agent_host.drivers import TurnInput
+from cloud_agent_host.drivers import DriverError, TurnInput
 from cloud_agent_host.runtimes import (
     RAW_TEXT_CHARS,
     TEXT_LIMITS,
@@ -435,8 +436,8 @@ def test_pi_leaves_each_cut_to_the_runner(tmp_path, case, inside):
 #: What Grok Build's error quotes ahead of the agent's message.
 _ACP_LEAD = "Grok Build could not run the turn: "
 #: Each ACP event that leaves a field to the runner: what the agent sends with
-#: the value, the event and its field, how much of the field is kept, and how
-#: much of that comes ahead of the value.
+#: the value, the event, its phase and field, how much of the field is kept, and
+#: how much of that comes ahead of the value.
 _ACP = {
     "reasoning": (
         lambda value: [
@@ -445,6 +446,7 @@ _ACP = {
             _answer("prompt-3", {"stopReason": "end_turn"}),
         ],
         "thinking",
+        None,
         "text",
         4000,
         0,
@@ -455,9 +457,33 @@ _ACP = {
             _answer("prompt-3", {"stopReason": "end_turn"}),
         ],
         "thinking",
+        None,
         "text",
         4000,
         len("Plan:\n- [ ] "),
+    ),
+    "tool name": (
+        lambda value: [
+            _update("tool_call", toolCallId="t-1", title=value),
+            _answer("prompt-3", {"stopReason": "end_turn"}),
+        ],
+        "tool_use",
+        None,
+        "name",
+        200,
+        0,
+    ),
+    "finished tool's name": (
+        lambda value: [
+            _update("tool_call", toolCallId="t-1", title=value),
+            _update("tool_call_update", toolCallId="t-1", status="completed", rawOutput="ok"),
+            _answer("prompt-3", {"stopReason": "end_turn"}),
+        ],
+        "tool_result",
+        None,
+        "name",
+        200,
+        0,
     ),
     "tool output": (
         lambda value: [
@@ -465,13 +491,26 @@ _ACP = {
             _answer("prompt-3", {"stopReason": "end_turn"}),
         ],
         "tool_result",
+        None,
         "content",
         4000,
+        0,
+    ),
+    "session title": (
+        lambda value: [
+            _update("session_info_update", title=value),
+            _answer("prompt-3", {"stopReason": "end_turn"}),
+        ],
+        "lifecycle",
+        "session_title",
+        "title",
+        200,
         0,
     ),
     "prompt error": (
         lambda value: [_answer("prompt-3", error={"code": -32603, "message": value})],
         "error",
+        None,
         "text",
         len(_ACP_LEAD) + 500,
         len(_ACP_LEAD),
@@ -482,22 +521,50 @@ _ACP = {
 @pytest.mark.parametrize("inside", _INSIDE[:1])
 @pytest.mark.parametrize("case", sorted(_ACP))
 def test_acp_leaves_each_cut_to_the_runner(tmp_path, case, inside):
-    lines, event_type, field, limit, lead = _ACP[case]
+    lines, event_type, phase, field, limit, lead = _ACP[case]
     session, _ = _session(
         _AcpProcess(*_opened(), *lines(_across(limit, inside, lead=lead))), tmp_path
     )
 
     events = list(session.start_turn(TurnInput(prompt="go", model=_MODEL)).iter_events())
 
-    stored = _stored(_one(events, event_type, None), field, limit)
+    stored = _stored(_one(events, event_type, phase), field, limit)
     if case == "prompt error":
         assert stored[field].startswith(_ACP_LEAD)
+
+
+@pytest.mark.parametrize("inside", _INSIDE)
+def test_the_error_of_a_request_acp_refuses_is_masked_before_it_is_cut(tmp_path, inside):
+    """It fails the start, so its text leaves the sandbox manager in no event."""
+    error = {"code": -32603, "message": "x" * (500 - inside) + STRADDLED}
+    session, _ = _session(
+        _AcpProcess(_initialized(), _answer("session-new-2", error=error)),
+        tmp_path,
+        secrets={"API_KEY": STRADDLED},
+    )
+
+    with pytest.raises(DriverError) as refused:
+        session.start_turn(TurnInput(prompt="go", model=_MODEL))
+
+    lead, _, message = str(refused.value).partition(": ")
+    assert lead == "Grok Build refused session/new"
+    assert message == ("x" * (500 - inside) + "[secret:API_KEY]")[:500]
 
 
 #: Each Claude Code line that leaves a field to the runner, before the result
 #: that ends the turn: the lines that carry the value, the event, its phase and
 #: field, and how much of the field is kept.
 _CLAUDE = {
+    "session title": (
+        lambda value: [
+            {"type": "system", "subtype": "session_title_changed", "title": value},
+            _RESULT,
+        ],
+        "lifecycle",
+        "session_title",
+        "title",
+        200,
+    ),
     "error result": (
         lambda value: [{"type": "result", "subtype": "success", "is_error": True, "result": value}],
         "error",
@@ -550,5 +617,5 @@ def test_claude_code_leaves_each_cut_to_the_runner(tmp_path, case, inside):
     events = list(session.start_turn(TurnInput(prompt="go", model="glm-5.1")).iter_events())
 
     stored = _stored(_one(events, event_type, phase), field, limit)
-    if case != "error result":
+    if case not in {"error result", "session title"}:
         assert stored["truncated"] is True

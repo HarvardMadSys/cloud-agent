@@ -28,6 +28,7 @@ from cloud_agent_host.runtimes import (
     RuntimeEffortUnsupportedError,
     RuntimeMCPConfig,
     RuntimeMCPUnavailableError,
+    cut_once_masked,
 )
 from cloud_agent_host.runtimes.codex.adapter import NATIVE_LAUNCHER
 from cloud_agent_shared.event_payloads import (
@@ -41,6 +42,7 @@ from cloud_agent_shared.runtime_catalog import (
     runtime_reasoning_efforts,
     runtimes_supporting_mcp,
 )
+from cloud_agent_shared.secret_redaction import SecretRedactor
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "agent_runtime_streams"
 
@@ -1392,7 +1394,10 @@ def test_a_claude_session_name_with_no_text_is_not_reported(title):
 def test_a_long_claude_session_name_is_reported_bounded():
     named = {**_rename_turn()[0], "title": "x" * 500}
     event = ClaudeCodeRuntime().parse_event(json.dumps(named))
-    assert event is not None and event.payload["title"] == "x" * MAX_SESSION_TITLE_CHARS
+    assert event is not None
+    # The runner cuts it once it is masked.
+    shown = cut_once_masked(event.payload, SecretRedactor({}))
+    assert shown == {"phase": "session_title", "title": "x" * MAX_SESSION_TITLE_CHARS}
 
 
 def _init(payload: dict[str, object]) -> dict[str, object]:

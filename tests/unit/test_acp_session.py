@@ -83,7 +83,12 @@ class _AcpProcess:
 
 
 def _session(
-    process: _AcpProcess, tmp_path, *, resume: str | None = None, rules: str = _RULES
+    process: _AcpProcess,
+    tmp_path,
+    *,
+    resume: str | None = None,
+    rules: str = _RULES,
+    secrets: dict[str, str] | None = None,
 ) -> tuple[AcpSession, list[tuple[list[str], dict[str, str]]]]:
     spawned: list[tuple[list[str], dict[str, str]]] = []
 
@@ -99,6 +104,7 @@ def _session(
         spawn_live=spawn_live,
         member_config_dir=_HOME,
         platform_instructions=rules,
+        secrets=secrets or {},
     )
     driver = get_driver("grok")
     session = (
@@ -578,7 +584,8 @@ def test_the_name_an_agent_gives_its_session_is_reported_for_the_conversations_t
     events = _shown(list(turn.iter_events()))
 
     titles = [event for event in events if event.payload.get("phase") == SESSION_TITLE]
-    assert [event.payload for event in titles] == [
+    # The runner cuts a long one once it is masked.
+    assert [cut_once_masked(event.payload, SecretRedactor({})) for event in titles] == [
         {"phase": SESSION_TITLE, "title": "Rattle language examples"},
         {"phase": SESSION_TITLE, "title": "x" * 200},
     ]
