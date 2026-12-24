@@ -18,6 +18,7 @@ import re
 import select
 import shutil
 import signal
+import subprocess
 import sys
 import time
 from types import SimpleNamespace
@@ -28,7 +29,10 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxManager,
     ChatSandboxSpec,
 )
-from cloud_agent_host.container.chat_sandbox_terminal import _terminal_bashrc
+from cloud_agent_host.container.chat_sandbox_terminal import (
+    _RetainedTerminalProcess,
+    _terminal_bashrc,
+)
 from cloud_agent_host.container.sandbox import ContainerBackend
 
 pytestmark = pytest.mark.skipif(
@@ -196,6 +200,33 @@ def test_ctrl_z_cannot_freeze_the_terminal(terminal):
     # Nothing in this terminal can resume a stopped job, so a stop would
     # have hung it for good.
     shell.expect(r"slept-42", timeout=10)
+
+
+def test_a_paused_terminal_is_killed_without_a_hangup_first(tmp_path):
+    """A paused program acts on no hangup, so the wait for it to end would always run out."""
+    ours, theirs = pty.openpty()
+    program = subprocess.Popen(["sleep", "60"], stdin=theirs, stdout=theirs, start_new_session=True)
+    os.close(theirs)
+    pidfile = tmp_path / "terminal-paused.pid"
+    pidfile.write_text(f"{program.pid}\n")
+    signals: list[str] = []
+
+    def exec_capture(_spec, argv, **_kwargs):
+        signals.extend(re.findall(r"kill -([A-Z]+)", argv[2]))
+        return subprocess.run(argv, capture_output=True, timeout=10, check=False)
+
+    process = _RetainedTerminalProcess(
+        program,
+        manager=SimpleNamespace(exec_capture=exec_capture),
+        spec=None,
+        pidfile=str(pidfile),
+        input_fd=ours,
+    )
+    process.suspend()
+    process.kill()
+
+    assert signals == ["STOP", "KILL"]
+    assert program.returncode == -signal.SIGKILL
 
 
 def test_exit_reports_the_shells_status_even_after_ctrl_c(terminal):

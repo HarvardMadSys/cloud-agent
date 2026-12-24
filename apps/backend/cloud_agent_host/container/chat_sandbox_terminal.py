@@ -321,8 +321,9 @@ class _RetainedTerminalProcess(TerminalProcess):
                 self._process.wait(timeout=5)
                 self._killed = True
                 return
-            if self._process.poll() is None:
-                # An interactive shell ignores SIGTERM, but not a hangup.
+            if self._process.poll() is None and not self._suspended:
+                # An interactive shell ignores SIGTERM, but not a hangup. A paused one acts on
+                # neither, so the wait below would always run out.
                 self._signal_tree("HUP")
                 deadline = time.monotonic() + 3
                 while self._process.poll() is None and time.monotonic() < deadline:
