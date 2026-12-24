@@ -18,6 +18,7 @@ from cloud_agent_host.drivers import (
     PendingInput,
     TurnInput,
     question_choices,
+    user_message_event,
 )
 from cloud_agent_host.harness_event import LINE, STARTING_CALL, HarnessEvent
 from cloud_agent_host.runtimes import (
@@ -38,6 +39,7 @@ from cloud_agent_host.runtimes import (
     raw_payload,
 )
 from cloud_agent_host.runtimes.codex.app_server import (
+    LAST_TOTAL_SCRIPT,
     CodexTurnUsage,
     codex_error_text,
     codex_tool_output,
@@ -57,6 +59,9 @@ if TYPE_CHECKING:
 #: How long a steer waits for the CLI to say it took the message. Only the turn's
 #: own stream reads the reply, so a steer sent before that stream is read never waits.
 STEER_REPLY_TIMEOUT_S = 10.0
+
+#: What reading the end of a resumed thread's history may take of the CLI's start.
+LAST_TOTAL_TIMEOUT_MS = 5000
 
 #: The item types that are a tool the agent used.
 _TOOL_ITEMS = frozenset({"commandExecution", "mcpToolCall"})
@@ -155,6 +160,24 @@ def _hook_event(note: _Notification) -> HarnessEvent | None:
     if note.method == "hook/started" and isinstance(run_id, str) and run_id.startswith(prefix):
         payload[STARTING_CALL] = run_id.removeprefix(prefix)
     return HarnessEvent(LINE, payload, raw_line=note.line)
+
+
+def _steered_message_event(
+    note: _Notification, turn: JsonResidentTurn[CodexRuntime]
+) -> HarnessEvent | None:
+    """A message sent into the turn, at the item that puts it in the model's history.
+
+    Codex holds an accepted message until the running command or answer ends, and drops it
+    when the turn is stopped before that: then no item comes. The item names the id the
+    message was sent under, which the turn's own prompt does not have. Its end repeats it.
+    """
+    message_id = note.item.get("clientId")
+    if note.item_type != "userMessage" or not isinstance(message_id, str):
+        return None
+    pending = turn.take_steer(message_id)
+    if pending is None:
+        return HarnessEvent(LINE, raw_line=note.line)
+    return user_message_event(pending, raw_line=note.line)
 
 
 def _tool_use_event(
@@ -352,18 +375,24 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         if self._resume_session_id:
             method = "thread/resume"
             params["threadId"] = self._resume_session_id
+            # Only the id and the path are read. The answer is one line, and a long chat's
+            # messages would pass the limit on a line's length.
+            params["excludeTurns"] = True
         else:
             method = "thread/start"
             # The rollout history every fork, clone and path rewrite here reads. From
             # 0.158.0 a thread named no mode is paginated instead; a resumed or forked
             # thread keeps its source's mode.
             params["historyMode"] = "legacy"
-        session_id = _mapping(self._result("thread", method, params).get("thread")).get("id")
+        thread = _mapping(self._result("thread", method, params).get("thread"))
+        session_id = thread.get("id")
         if not session_id:
             raise DriverError(f"Codex {method} returned no thread id")
         if self._resume_session_id and session_id != self._resume_session_id:
             raise DriverError("Codex resumed a different native thread")
         self.runtime.session_id = str(session_id)
+        if self._resume_session_id and thread.get("path"):
+            self._read_last_total(str(session_id), str(thread["path"]))
 
         if self._context.mcp_config.server_ids:
             status = self._call(
@@ -380,6 +409,21 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             )
             if status.get("error") or not serving:
                 raise DriverError("Codex could not initialize the session MCP relay")
+
+    def _read_last_total(self, thread_id: str, history: str) -> None:
+        """Have Codex print the resumed thread's total, which its own answer leaves out.
+
+        The history file moves with the chat to another host and into a checkpoint. Without the
+        total, a call Codex repeats before the first new one would count again.
+        """
+        params = {
+            "command": ["python3", "-I", "-c", LAST_TOTAL_SCRIPT, history],
+            "timeoutMs": LAST_TOTAL_TIMEOUT_MS,
+            # As in the thread itself: the sandbox around the member is the boundary.
+            "sandboxPolicy": {"type": "dangerFullAccess"},
+        }
+        done = _mapping(self._call("last-total", "command/exec", params).get("result"))
+        self._usage.resumed(thread_id, done.get("stdout"))
 
     def _list_models(self) -> None:
         """Ask which models the owner's ChatGPT sign-in offers; an error answer lists nothing."""
@@ -566,6 +610,9 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         """The event ``note`` stands for, or ``None`` to store it as it came."""
         match note.method:
             case "thread/tokenUsage/updated":
+                if self._usage.restated(note.params):
+                    # Stored, it would read as a request this turn made.
+                    return HarnessEvent(LINE, raw_line=note.line)
                 usage = self._usage.counted(note.params, turn.protocol_turn_id, note.owner)
                 return HarnessEvent(USAGE, usage, raw_line=note.line) if usage else None
             case "error":
@@ -581,9 +628,9 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             case "hook/started" | "hook/completed":
                 return _hook_event(note)
             case "item/started" | "item/updated":
-                return _tool_use_event(note, turn)
+                return _steered_message_event(note, turn) or _tool_use_event(note, turn)
             case "item/completed":
-                return _completed_item_event(note, turn)
+                return _steered_message_event(note, turn) or _completed_item_event(note, turn)
             case "turn/diff/updated" | "turn/diffUpdated":
                 return _diff_event(note)
             case "turn/completed":
@@ -638,8 +685,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         """Steer the running Codex turn: its next model request carries the text.
 
         ``turn/steer`` names the turn it expects, so a message never lands in another
-        one. The turn's stream reports it taken where the acceptance arrives, so an
-        answer that is slow to come is not a refusal.
+        one. The turn's stream reports it taken once the model has it, so an answer that is
+        slow to come is not a refusal.
         """
         request_id = self._request_id(STEER_REQUEST_PREFIX)
         reply = turn.expect_reply(request_id)
@@ -672,7 +719,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         """Write one steer; accepted means only that it was written."""
         if not turn.protocol_turn_id:
             return InputOutcome(False, INPUT_TURN_ENDED)
-        turn.expect_steer(request_id, pending)
+        turn.expect_steer(pending)
         try:
             self._write_json(
                 {
@@ -681,6 +728,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                     "params": {
                         "threadId": self.runtime.session_id,
                         "expectedTurnId": turn.protocol_turn_id,
+                        "clientUserMessageId": pending.message_id,
                         "input": [{"type": "text", "text": pending.text}],
                     },
                 },

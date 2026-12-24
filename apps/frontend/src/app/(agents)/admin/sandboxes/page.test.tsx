@@ -130,7 +130,14 @@ function page(rows = [sandbox()], next: string | null = null, total = rows.lengt
 }
 /** A sandbox's detail as the control plane answers it, with no members or deletion attempts. */
 function detail(value: AdminSandbox): AdminSandboxDetail {
-  return { sandbox: value, members: [], observed_at: observedAt, deletion_attempts: [] };
+  return {
+    sandbox: value,
+    members: [],
+    observed_at: observedAt,
+    deletion_attempts: [],
+    latest_checkpoint: null,
+    terminal_activity_error: null,
+  };
 }
 function inventoryTitles(): (string | null)[] {
   return within(screen.getByRole('table'))

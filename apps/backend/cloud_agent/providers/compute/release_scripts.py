@@ -83,11 +83,14 @@ else:
         # One listing, labels and all: a container removed between a list and
         # a separate inspect of it would fail the whole read.
         listing = output(['docker', 'ps', '-a', '--no-trunc', '--format',
-                          '{"sandbox":{{json (.Label "org.freeinference.chat-sandbox")}},'
+                          '{"id":{{json .ID}},'
+                          '"sandbox":{{json (.Label "org.freeinference.chat-sandbox")}},'
                           '"project":{{json (.Label "com.docker.compose.project")}}}'])
         project = params.get('project') or 'ca-' + params['identity']['node_id'].replace('-', '').lower()
+        containers = set()
         for line in listing.splitlines():
             labels = json.loads(line)
+            containers.add(labels['id'])
             if labels['sandbox'] == 'true':
                 result['retained_containers'] += 1
             elif labels['project'] != project:
@@ -102,32 +105,39 @@ else:
         inert = {state / 'credential', state / '.enroll.lock'}
         # Besides them, only receipts the control plane recorded exactly: the
         # latest checkpoint of each sandbox (its data is in object storage),
-        # and each confirmed removal of a container a moved group left behind.
-        # Anything else in the archive state, finished or not, still counts.
+        # each confirmed removal of a container a moved group left behind, each
+        # finished deletion of a sandbox, and each aborted request for one that
+        # was then deleted or removed. Anything else in the archive state,
+        # finished or not, still counts.
         archives = state / 'sandbox-archives'
         recorded = json.loads(sys.stdin.read() or '{}')
         def digest(value):
             return hashlib.sha256(str(value).encode()).hexdigest()
         checkpoints = {digest(sandbox): expected for sandbox, expected in (recorded.get('checkpoints') or {}).items()}
-        removals = {digest(request): dict(expected, request_id=request) for request, expected in (recorded.get('removals') or {}).items()}
+        def by_directory(requests):
+            return {digest(request): dict(expected, request_id=request) for request, expected in (requests or {}).items()}
+        removals, deletions = by_directory(recorded.get('removals')), by_directory(recorded.get('deletions'))
+        aborts = by_directory(recorded.get('aborted'))
         def receipt(path):
             try:
                 value = json.loads(path.read_text())
             except (OSError, ValueError):
                 return None
             return value if isinstance(value, dict) else None
-        def removed(directory, expected):
+        def names(directory):
+            return set() if directory.is_symlink() else {p.name for p in directory.iterdir()}
+        def identified(expected, archive_key):
+            return {
+                'thread_id': expected['thread_id'], 'request_id': expected['request_id'],
+                'generation': expected['generation'], 'container_id': expected['container_id'],
+                'archive_key': archive_key,
+            }
+        def discarded(directory, expected):
             # The two receipts the Sandbox Manager's discard leaves, exactly as
             # it writes them for this request: the container it removed, or one
             # it proved already absent.
-            if directory.is_symlink() or sorted(p.name for p in directory.iterdir()) != ['discard.json', 'discarded.json']:
-                return False
             started, finished = receipt(directory / 'discard.json'), receipt(directory / 'discarded.json')
-            identity = {
-                'thread_id': expected['thread_id'], 'request_id': expected['request_id'],
-                'generation': expected['generation'], 'container_id': expected['container_id'],
-                'archive_key': '',
-            }
+            identity = identified(expected, '')
             if started is None or started.get('identity') != identity:
                 return False
             if started.get('target_absent') is True:
@@ -142,6 +152,65 @@ else:
                 and spec.get('generation') == expected['generation']
                 and finished == {'identity': identity}
             )
+        def packed(directory, present, expected):
+            # What packing and sending a deletion's archive records, as far as
+            # it got: the archive's receipt, or None when a file differs.
+            identity, prepared = identified(expected, expected['archive_key']), receipt(directory / 'prepare.json')
+            if prepared is None or set(prepared) != {'identity', 'spec', 'receipt', 'parts'} or prepared['identity'] != identity:
+                return None
+            spec, archive, parts = prepared['spec'], prepared['receipt'], prepared['parts']
+            if not all(isinstance(value, dict) for value in (spec, archive, parts)) or not isinstance(parts.get('part_sha256s'), list):
+                return None
+            if spec.get('sandbox_id') != expected['sandbox_id'] or spec.get('generation') != expected['generation']:
+                return None
+            if set(archive) != {'request_id', 'container_id', 'archive_key', 'sha256', 'size_bytes'}:
+                return None
+            if any(archive[key] != identity[key] for key in ('request_id', 'container_id', 'archive_key')):
+                return None
+            whole = list(range(1, len(parts['part_sha256s']) + 1))
+            sent = receipt(directory / 'sent.json') if 'sent.json' in present else {}
+            if sent is None or any(not isinstance(accepted, list) or any(part not in whole for part in accepted) for accepted in sent.values()):
+                return None
+            if 'upload.json' in present and (whole not in sent.values() or receipt(directory / 'upload.json') != {'receipt': archive}):
+                return None
+            return archive
+        def given_up(directory, present, expected):
+            # What a request for an archive leaves once the archive was given
+            # up, at whichever step: its receipts, and no part of the archive.
+            if not present <= {'prepare.json', 'sent.json', 'upload.json', 'abort.json'}:
+                return False
+            ended = {'identity': identified(expected, expected['archive_key'])}
+            if present - {'abort.json'}:
+                archive = packed(directory, present, expected)
+                if archive is None:
+                    return False
+                ended = {'receipt': archive}
+            return 'abort.json' not in present or receipt(directory / 'abort.json') == ended
+        def deleted(directory, expected):
+            # Every receipt of a finished deletion and nothing else: no archive
+            # or root filesystem still on the disk, and no step left out.
+            present = names(directory)
+            if expected['archived']:
+                if present != {'prepare.json', 'sent.json', 'upload.json', 'commit.json', 'deleted.json'}:
+                    return False
+                archive = packed(directory, present, expected)
+                return (
+                    archive is not None
+                    and archive['sha256'] == expected['sha256'] and archive['size_bytes'] == expected['size_bytes']
+                    and receipt(directory / 'commit.json') == receipt(directory / 'deleted.json') == {'receipt': archive}
+                )
+            # The request may have begun as one for an archive that was given up.
+            return discarded(directory, expected) and given_up(directory, present - {'discard.json', 'discarded.json'}, expected)
+        def aborted(directory, expected):
+            # The request deleted nothing itself. Its container must be gone,
+            # and a later deletion or removal of the same sandbox recorded.
+            present = names(directory)
+            ended = [*removals.values(), *deletions.values()]
+            return (
+                'abort.json' in present and given_up(directory, present, expected)
+                and expected['container_id'] not in containers
+                and any(other['sandbox_id'] == expected['sandbox_id'] and other['generation'] >= expected['generation'] for other in ended)
+            )
         def accounted(path):
             if path.parent == archives / 'checkpoints' and path.suffix == '.json':
                 # The latest checkpoint the control plane holds for that
@@ -152,7 +221,11 @@ else:
                     and all(key in value and value[key] == expected[key] for key in expected)
                 )
             if path.parent.parent == archives and path.parent.name in removals:
-                return removed(path.parent, removals[path.parent.name])
+                return names(path.parent) == {'discard.json', 'discarded.json'} and discarded(path.parent, removals[path.parent.name])
+            if path.parent.parent == archives and path.parent.name in deletions:
+                return deleted(path.parent, deletions[path.parent.name])
+            if path.parent.parent == archives and path.parent.name in aborts:
+                return aborted(path.parent, aborts[path.parent.name])
             return False
         paths = list(state_root.rglob('*')) if state_root.exists() else []
         unexpected = state_root.is_symlink() or any(p.is_symlink() or (not p.is_dir() and p not in inert and not accounted(p)) for p in paths)

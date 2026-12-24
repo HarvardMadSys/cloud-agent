@@ -99,6 +99,8 @@ function inventory(rows: AdminSandbox[]) {
     members: [],
     observed_at: observedAt,
     deletion_attempts: [],
+    latest_checkpoint: null,
+    terminal_activity_error: null,
   });
 }
 

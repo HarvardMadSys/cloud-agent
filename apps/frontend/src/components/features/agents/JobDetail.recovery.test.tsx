@@ -11,6 +11,7 @@ import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { listSkills } from '@/lib/api/skills';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from './types';
+import { skillSummary } from '@/test/skills';
 
 answerQueue('ajob_2', 'cancelled', { latest_turn_no: 2 });
 
@@ -122,17 +123,13 @@ describe('the card of a stopped run', () => {
 
   it('sends the skills chosen in the box with Resume and Retry', async () => {
     vi.mocked(listSkills).mockResolvedValue([
-      {
+      skillSummary({
         id: 7,
         name: 'Review',
         description: 'Review changes',
         revision: 2,
-        source: 'created',
-        source_url: null,
-        source_revision: null,
         default_enabled: true,
-        created_at: '',
-      },
+      }),
     ]);
     render(
       <JobDetail

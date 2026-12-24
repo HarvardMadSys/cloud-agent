@@ -40,6 +40,7 @@ function row(id: string, repo: string | null): ConversationContext {
     attempts: 2,
     attempts_profiled: 2,
     main_requests: 4,
+    subagent_requests: 0,
     peak_prompt_tokens: 9_000,
     latest_prompt_tokens: 8_000,
     context_window: null,
@@ -69,6 +70,7 @@ function page(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage
       compactions: 0,
       peak_prompt_tokens: 9_000,
       deleted_conversation_runs: 0,
+      turns: 4,
     },
     profiling: { pending_attempts: 0, pending_capped: false, complete: true },
     conversations: [row('a', 'acme/web'), row('b', null)],
@@ -80,6 +82,7 @@ function page(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage
         conversations: 1,
         main_requests: 2,
         compactions: 0,
+        peak_prompt_tokens: 18_000,
         prompt_tokens: 18_000,
       },
       {
@@ -88,6 +91,7 @@ function page(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage
         conversations: 2,
         main_requests: 6,
         compactions: 1,
+        peak_prompt_tokens: 30_000,
         prompt_tokens: 48_000,
       },
     ],
@@ -99,6 +103,7 @@ function page(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage
         main_requests: 4,
         compactions: 0,
         peak_prompt_tokens: 9_000,
+        last_turn_at: '2026-10-28T09:00:00Z',
       },
       {
         repo: null,
@@ -107,6 +112,7 @@ function page(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage
         main_requests: 4,
         compactions: 1,
         peak_prompt_tokens: 9_000,
+        last_turn_at: '2026-10-28T09:00:00Z',
       },
     ],
     composition: {

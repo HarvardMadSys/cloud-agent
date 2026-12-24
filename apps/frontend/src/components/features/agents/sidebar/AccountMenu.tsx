@@ -211,7 +211,7 @@ function DeploymentLink({
  * How the menu names the signed-in account once its profile has answered: `signedInAs` is its
  * email, else its login name or phone; `label` is the account's one name (`accountDisplayName`).
  */
-function accountNames(profile: UserProfile | null, identity: AccountIdentity | undefined) {
+function accountNames(profile: UserProfile | null, identity: AccountIdentity | null | undefined) {
   if (!profile) return { label: '', signedInAs: '' };
   const signedInAs = profile.email || identity?.label || '';
   return { label: accountDisplayName(profile, identity?.user_name, signedInAs), signedInAs };

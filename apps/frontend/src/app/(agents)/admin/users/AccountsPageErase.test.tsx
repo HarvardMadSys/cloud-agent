@@ -9,6 +9,7 @@ import * as accounts from '@/lib/api/accounts';
 import * as admin from '@/lib/api/accountAdmin';
 import type { AccountEntry } from '@/lib/api/accounts';
 import AccountsPage from './page';
+import { defaultRunningTurns } from '@/test/accounts';
 
 const auth = vi.hoisted(() => ({
   state: { user: { id: 'admin' } },
@@ -67,6 +68,7 @@ const deleted: AccountEntry = {
     reviewed_at: null,
   },
   created_at: '2026-10-29T00:00:00Z',
+  running_turns: defaultRunningTurns,
 };
 beforeEach(() => {
   vi.resetAllMocks();

@@ -578,7 +578,8 @@ class ComputeResourceRepository(Protocol):
         """Fence an owned Host's slot target and its all-claims admission hold.
 
         Recheck exact policy/runtime, binding, readiness and capacity sample.
-        Refusals keep the sizing hold closed.
+        Refusals keep the sizing hold closed. While the pool is off the hold is
+        only ever removed, never taken.
         """
         ...
 
@@ -672,8 +673,10 @@ class ComputeResourceRepository(Protocol):
     async def recorded_host_state(self, *, host: str) -> dict[str, Any]:
         """The receipts ``host`` keeps on disk that the control plane recorded.
 
-        Each sandbox's latest checkpoint captured there, and each confirmed
-        removal of a container left behind there. See ``RecordedHostState``.
+        Each sandbox's latest checkpoint captured there, each confirmed
+        removal of a container left behind there, each finished deletion of a
+        sandbox there, and each request for one that ended without success. See
+        ``RecordedHostState``.
         """
         ...
 

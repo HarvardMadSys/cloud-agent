@@ -133,6 +133,41 @@ def test_a_bridge_that_could_not_be_prepared_is_the_starts_to_refuse(monkeypatch
     assert "sync_relays" not in guard.events
 
 
+@pytest.mark.parametrize("rules", ["enforced", "missing"])
+def test_a_host_out_of_threads_creates_the_container_and_leaves_the_bridge_to_its_start(
+    monkeypatch, rules
+):
+    manager, docker, guard, name = _new_world(monkeypatch)
+    start_thread = threading.Thread.start
+
+    def refuse(thread):
+        if thread.name == "group-network-prepare":
+            raise RuntimeError("can't start new thread")
+        start_thread(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", refuse)
+    if rules == "missing":
+        guard.fail = SandboxError("the rules are missing")
+        with pytest.raises(SandboxError, match="rules are missing"):
+            _register(manager)
+        assert not any(_is(argv, "create") for argv in docker.calls)
+        return
+
+    _register(manager)
+
+    created = manager.inspect(_SPEC.container_name)
+    assert created is not None and not created.running
+    assert docker.network(name) is None
+    checked: list[str] = []
+    monkeypatch.setattr(
+        manager.network, "_verify_guest_network", lambda *_a, **_k: checked.append("guest")
+    )
+    manager.start(_SPEC)
+    assert docker.names_on(name) == {"relay-mcp", created.container_id}
+    assert checked == ["guest"]
+    assert guard.events[-2:] == ["sync_relays", "recheck"]
+
+
 def test_a_failed_creation_leaves_no_bridge_work_behind_it(monkeypatch):
     """The registration's failure lets another one in, so nothing may still be running."""
     manager, docker, _guard, name = _new_world(monkeypatch)

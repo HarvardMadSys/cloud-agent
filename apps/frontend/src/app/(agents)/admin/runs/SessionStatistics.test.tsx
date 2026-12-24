@@ -19,7 +19,6 @@ describe('turn statistics', () => {
           tool_seconds: 6490,
           first_output_seconds: 96,
           output_tokens_per_second: 257,
-          timing_source: 'message_events',
         }}
       />,
     );
@@ -57,7 +56,6 @@ describe('turn statistics', () => {
       tool_seconds: null,
       first_output_seconds: null,
       output_tokens_per_second: null,
-      timing_source: 'message_events',
     } satisfies AdminSessionStatistics,
   ])('does not turn absent statistics into zero: %j', (statistics) => {
     render(<SessionStatistics statistics={statistics} />);
@@ -79,7 +77,6 @@ describe('turn statistics', () => {
           tool_seconds: 0,
           first_output_seconds: 0.25,
           output_tokens_per_second: 0,
-          timing_source: 'message_events',
         }}
       />,
     );

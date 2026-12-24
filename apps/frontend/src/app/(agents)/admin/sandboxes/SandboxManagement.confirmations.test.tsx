@@ -66,6 +66,8 @@ function detail(overrides: Partial<AdminSandbox>): AdminSandboxDetail {
     },
     members: [],
     deletion_attempts: [],
+    latest_checkpoint: null,
+    terminal_activity_error: null,
   };
 }
 

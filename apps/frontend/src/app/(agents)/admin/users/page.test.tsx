@@ -9,6 +9,7 @@ import { chooseOption } from '@/components/ui/__tests__/select';
 import { accountAdminEn } from '@/lib/i18n/dictionaries/accountAdmin';
 import { COUNT_VIEWS, FILTERS, STATES } from './options';
 import AccountsPage from './page';
+import { defaultRunningTurns } from '@/test/accounts';
 const auth = vi.hoisted(() => ({
   state: { user: { id: 'admin' } },
   refreshUser: vi.fn(),
@@ -40,6 +41,7 @@ const account: AccountEntry = {
     reviewed_at: null,
   },
   created_at: '2026-10-28T00:00:00Z',
+  running_turns: defaultRunningTurns,
 };
 beforeEach(() => {
   vi.resetAllMocks();

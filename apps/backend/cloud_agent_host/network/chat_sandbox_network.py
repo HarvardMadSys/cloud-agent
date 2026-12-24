@@ -826,7 +826,16 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
                 )
 
         worker = threading.Thread(target=prepare, daemon=True, name="group-network-prepare")
-        worker.start()
+        try:
+            worker.start()
+        except RuntimeError as exc:
+            # A host with no thread to spare: the start makes the bridge itself.
+            logger.warning(
+                "chat_group_network_not_prepared",
+                extra={"sandbox_id": spec.sandbox_id, "detail": str(exc)[:300]},
+            )
+            yield
+            return
         try:
             yield
         finally:

@@ -95,6 +95,8 @@ class Site:
         #: Neutron's 409 text for an on-demand floating IP, when it refuses one.
         self.refuse_on_demand: str | None = None
         self.lose_ip_delete_reply = False
+        #: Blazar fails inside a lease update: the lease is in ``ERROR``, its instance runs on.
+        self.fail_update = False
         #: The project's floating IPs outside any reservation: its own unrelated
         #: ones, then those allocated on demand.
         self.pool: list[dict[str, Any]] = [
@@ -172,6 +174,9 @@ class Site:
             lease_id = path.rsplit("/", 1)[1]
             if lease_id not in self.leases:
                 return httpx.Response(404, json={"error_message": "not found"})
+            if request.method == "PUT" and self.fail_update:
+                self.leases[lease_id]["status"] = "ERROR"
+                return httpx.Response(500, json={"error_message": "Internal Server Error"})
             if request.method == "PUT":
                 end = datetime.strptime(body["end_date"], "%Y-%m-%d %H:%M")
                 self.leases[lease_id]["end_date"] = end.strftime("%Y-%m-%dT%H:%M:%S.%f")
@@ -808,6 +813,50 @@ async def test_a_failed_instance_fails_the_resource(site, provider):
 
 async def _mint() -> NodeRegistration:
     return registration()
+
+
+async def running(site, provider):
+    """A lease whose instance runs and has its address."""
+    ref = await acquired(provider)
+    site.leases[ref.external_id]["status"] = "ACTIVE"
+    await provider.advance(ref, registration=_mint)
+    next(iter(site.servers.values()))["status"] = "ACTIVE"
+    await provider.advance(ref, registration=_mint)
+    return ref
+
+
+async def test_a_lease_whose_update_failed_keeps_its_running_instance(site, provider):
+    ref = await running(site, provider)
+    before = await provider.inspect(ref)
+    site.fail_update = True
+    target = datetime.now(UTC).replace(second=0, microsecond=0) + timedelta(hours=30)
+    receipt = await provider.extend(ref, ExtendRequest(target_expires_at=target, reason="renew"))
+    assert receipt.outcome == "unknown"
+
+    after = await provider.inspect(ref)
+
+    # Not ``ready``: no new chat goes to a lease in this state.
+    assert (after.state, after.raw_state) == ("unknown", "lease_error")
+    assert after.nodes == before.nodes
+    assert after.nodes[0].connection is not None
+    assert (after.expires_at, after.lease_known) == (before.expires_at, True)
+    # The instance is the whole lease still, so it can be released.
+    assert after.scope_complete is True
+
+
+@pytest.mark.parametrize("instance", [None, "BUILD", "ERROR"])
+async def test_a_lease_in_error_without_a_running_instance_has_failed(site, provider, instance):
+    ref = await running(site, provider)
+    if instance is None:
+        site.servers.clear()
+    else:
+        next(iter(site.servers.values()))["status"] = instance
+    site.leases[ref.external_id]["status"] = "ERROR"
+
+    seen = await provider.inspect(ref)
+
+    assert (seen.state, seen.raw_state) == ("failed", "lease_error")
+    assert seen.scope_complete is (instance is not None)
 
 
 async def test_recovery_adopts_only_one_lease_with_the_allocations_name(site, provider):

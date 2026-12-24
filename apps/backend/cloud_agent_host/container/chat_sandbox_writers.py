@@ -12,12 +12,14 @@ import contextlib
 import functools
 import re
 import threading
-from typing import TYPE_CHECKING, Any, TypeVar
+import time
+from typing import TYPE_CHECKING, Any, TypedDict, TypeVar, Unpack
 
 from cloud_agent_host.container.chat_sandbox_models import (
     ACTIVATION_TMPFS,
     MEMBER_TMPFS_ROOT,
     MEMBER_UID_BASE,
+    RetainedChatLost,
 )
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
@@ -34,6 +36,13 @@ Result = TypeVar("Result")
 #: Seconds a census may hold writers stopped before it resumes them itself, well inside its exec's
 #: 20.
 CENSUS_BUDGET_S = 10
+
+#: How often an identity's resume is tried, and the seconds after which none is begun any more: the
+#: workspace waits for it.
+RESUME_ATTEMPTS = 2
+RESUME_BUDGET_S = 60.0
+#: What the resume script exits with once it resumed all it could but found an unknown writer.
+_CENSUS_CHANGED = 44
 
 #: Classify a complete thread group, failing closed on census races. A zombie leader may still have
 #: live workers, so check every task and match both surrounding thread counts. An exited nonleader
@@ -66,6 +75,17 @@ _PROCESS_OWNERS = "stat -c %u /proc/[0-9]* 2>/dev/null; [ $? -le 1 ]"
 
 #: How many of a sandbox's identities are frozen or resumed at once: each is a ``docker exec``.
 IDENTITIES_AT_ONCE = 4
+
+
+class WritersStillStopped(SandboxError):
+    """A freeze or a thaw failed, and some of what the freeze stopped may still be stopped.
+
+    A later :func:`thaw` of ``manifest`` resumes it, also when that file was never written.
+    """
+
+    def __init__(self, detail: str, *, manifest: str) -> None:
+        super().__init__(f"{detail}; some of the sandbox's processes may still be stopped")
+        self.manifest = manifest
 
 
 def side_by_side(calls: Sequence[Callable[[], Result]]) -> list[Result | BaseException]:
@@ -119,14 +139,15 @@ def operation_writer_uids(manager: MemberExecMixin, spec: ChatSandboxSpec) -> li
 
 def _writer_uids(manager: MemberExecMixin, spec: ChatSandboxSpec, slot_ids: list[int]) -> list[int]:
     """Every identity that may write to the shared workspace now."""
+    members = _member_uids(spec, slot_ids)
+    return [manager.backend.uid, *manager.operation_writer_uids(spec), *members]
+
+
+def _member_uids(spec: ChatSandboxSpec, slot_ids: list[int]) -> list[int]:
     slots = sorted(set(slot_ids))
     if any(slot < 0 or slot >= spec.resident_slot_capacity for slot in slots):
         raise ValueError("snapshot member slot is outside sandbox capacity")
-    return [
-        manager.backend.uid,
-        *manager.operation_writer_uids(spec),
-        *(MEMBER_UID_BASE + slot for slot in slots),
-    ]
+    return [MEMBER_UID_BASE + slot for slot in slots]
 
 
 def freeze(
@@ -140,7 +161,8 @@ def freeze(
     """Stop every existing shared-workspace writer for one short capture.
 
     The capture's exec starts after this census and is the sole new writer; the supervisor blocks
-    admissions until the thaw completes.
+    admissions until the thaw completes. A freeze that fails resumes what it stopped, and raises
+    :class:`WritersStillStopped` when it could not.
     """
     if not re.fullmatch(r"[0-9a-f]{32}", token):
         raise ValueError("snapshot freeze token is invalid")
@@ -157,7 +179,8 @@ def freeze(
     # The host can lose a reply after its census stopped writers. Once it has stopped anything, the
     # census therefore gives up at its own deadline and resumes through its trap. Its receipt, in
     # the identity's private tmpfs, names itself first and records each writer before stopping it,
-    # so recovery resumes exactly those.
+    # so recovery resumes exactly those. Recovery leaves a receipt itself for a census that had not
+    # begun by then: that one finds its receipt taken, and ends before it stops anything.
     script = TASK_STATE_SCRIPT + (
         'set -eu; expected_uid="$1"; committed=0; receipt=""; already=""; receipt_file="$2"; '
         "resume_receipt() { "
@@ -173,7 +196,7 @@ def freeze(
         'in_time() { read -r now _ < /proc/uptime; [ "${now%%.*}" -lt "$deadline" ]; }; '
         'raw=$(cat "/proc/$$/stat"); fields=${raw##*) }; '
         'started=$(set -- $fields; printf "%s" "${20:-}"); '
-        'printf "%s:%s\\n" "$$" "$started" > "$receipt_file"; '
+        'set -C; printf "%s:%s\\n" "$$" "$started" > "$receipt_file"; set +C; '
         "while :; do round=$((round + 1)); stable=1; "
         'for proc in /proc/[0-9]*; do [ -z "$receipt" ] || in_time || exit 47; '
         "pid=${proc##*/}; "
@@ -267,20 +290,45 @@ def freeze(
             )
         if expected_container_id is not None:
             manager.exact.require_exact(spec, expected_container_id)
-    except BaseException:
-        with contextlib.suppress(Exception):
-            _resume(
-                manager,
-                spec,
-                target_uids=target_uids,
-                frozen=frozen,
-                already_stopped=already_stopped,
-                token=token,
-                require_exact_census=False,
-                expected_container_id=expected_container_id,
-            )
+    except BaseException as exc:
+        unresumed = _resume_failed_freeze(
+            manager,
+            spec,
+            target_uids=target_uids,
+            frozen=frozen,
+            already_stopped=already_stopped,
+            manifest=manifest,
+            expected_container_id=expected_container_id,
+        )
+        if (
+            unresumed is not None
+            and isinstance(exc, Exception)
+            and not isinstance(exc, RetainedChatLost)
+        ):
+            raise _still_stopped(exc, unresumed) from exc
         raise
     return manifest
+
+
+def _resume_failed_freeze(
+    manager: MemberExecMixin, spec: ChatSandboxSpec, **census: Unpack[_Census]
+) -> WritersStillStopped | None:
+    """Resume what a failed freeze stopped; the error, when some of it may still be stopped."""
+    try:
+        _resume(manager, spec, require_exact_census=False, abandoned=True, until=None, **census)
+    except WritersStillStopped as exc:
+        return exc
+    except Exception:
+        # The container was replaced, and its processes went with it.
+        return None
+    return None
+
+
+def _still_stopped(first: BaseException, unresumed: WritersStillStopped) -> WritersStillStopped:
+    """The ``first`` error of a freeze or thaw, saying that the resume after it failed as well."""
+    error = WritersStillStopped(str(first), manifest=unresumed.manifest)
+    error.add_note(f"the resume after it failed too: {unresumed}")
+    return error
 
 
 def thaw(
@@ -291,78 +339,114 @@ def thaw(
     manifest: str,
     require_exact_census: bool = True,
     expected_container_id: str | None = None,
+    until: float | None = None,
 ) -> None:
-    """Resume exactly the frozen PID/start pairs and detect new writers."""
+    """Resume exactly the frozen PID/start pairs and detect new writers.
+
+    What the thaw reads first only narrows and checks it: without the manifest, each identity's
+    receipt in the guest still names what was stopped as it. So a failed read is raised once the
+    processes run again. The manifest stays only when :class:`WritersStillStopped` is raised.
+
+    ``until``, on the monotonic clock, is when a caller that cannot wait longer has it give up.
+    """
     named = re.fullmatch(
         rf"{re.escape(ACTIVATION_TMPFS)}/snapshot-([0-9a-f]{{32}})\.pids", manifest
     )
     if named is None:
         raise ValueError("snapshot writer manifest path is invalid")
-    if expected_container_id is not None:
-        manager.exact.require_exact(spec, expected_container_id)
+    members = _member_uids(spec, slot_ids)
 
-    def read_manifest() -> subprocess.CompletedProcess[bytes]:
+    def require_exact() -> None:
+        if expected_container_id is not None:
+            manager.exact.require_exact(spec, expected_container_id)
+
+    def on_manifest(script: str) -> subprocess.CompletedProcess[bytes]:
         return manager.exec_capture(
             spec,
-            ["/bin/sh", "-c", 'cat -- "$1"', "sh", manifest],
+            ["/bin/sh", "-c", script, "sh", manifest],
             workdir="/",
-            timeout_s=20,
+            timeout_s=_exec_timeout_s(until),
             user_uid=manager.backend.uid,
             user_gid=manager.backend.gid,
             expected_container_id=expected_container_id,
         )
 
-    # Both only read, and both end before the exact census of the identity they run as.
+    def read_manifest() -> tuple[list[tuple[int, int, int]], list[tuple[int, int, int]]]:
+        read = on_manifest('cat -- "$1"')
+        if read.returncode != 0:
+            raise SandboxError(
+                "shared snapshot writer manifest is unavailable: "
+                + read.stderr.decode("utf-8", "replace")[:300]
+            )
+        return parse_frozen_processes(
+            read.stdout,
+            allowed_uids={manager.backend.uid, *members, *ENVIRONMENT_UIDS, *ACTION_UIDS},
+        )
+
+    # All only read, and all end before the exact census of the identity they run as.
     calls: list[Callable[[], Any]] = [
-        functools.partial(_writer_uids, manager, spec, slot_ids),
+        require_exact,
+        functools.partial(manager.operation_writer_uids, spec),
         read_manifest,
     ]
     outcomes: list[Any] = side_by_side(calls)
-    for outcome in outcomes:
-        if isinstance(outcome, BaseException):
-            raise outcome
-    target_uids, read = outcomes
-    if read.returncode != 0:
-        raise SandboxError(
-            "shared snapshot writer manifest is unavailable: "
-            + read.stderr.decode("utf-8", "replace")[:300]
-        )
-    frozen, already_stopped = parse_frozen_processes(
-        read.stdout, allowed_uids={*target_uids, *ENVIRONMENT_UIDS, *ACTION_UIDS}
-    )
-    target_uids = sorted({*target_uids, *(uid for _, uid, _ in [*frozen, *already_stopped])})
-    resume_error: BaseException | None = None
+    failure = next((item for item in outcomes if isinstance(item, BaseException)), None)
+    if isinstance(failure, RetainedChatLost):
+        raise failure
+    _, operations, receipt = outcomes
+    receipt_lost = isinstance(receipt, BaseException)
+    frozen, already_stopped = ([], []) if receipt_lost else receipt
+    if isinstance(operations, BaseException):
+        # The manifest names every identity a process was stopped as.
+        operations = _possible_operations(manager, spec) if receipt_lost else []
+    named_uids = {uid for _, uid, _ in [*frozen, *already_stopped]}
+    known = [manager.backend.uid, *members, *operations]
     try:
         _resume(
             manager,
             spec,
-            target_uids=target_uids,
+            target_uids=[*known, *sorted(named_uids.difference(known))],
             frozen=frozen,
             already_stopped=already_stopped,
-            token=named.group(1),
-            require_exact_census=require_exact_census,
+            manifest=manifest,
+            require_exact_census=require_exact_census and failure is None,
+            abandoned=receipt_lost,
+            until=until,
             expected_container_id=expected_container_id,
         )
-    except BaseException as exc:
-        resume_error = exc
-    removed = manager.exec_capture(
-        spec,
-        ["/bin/sh", "-c", 'rm -f -- "$1"', "sh", manifest],
-        workdir="/",
-        timeout_s=20,
-        user_uid=manager.backend.uid,
-        user_gid=manager.backend.gid,
-        expected_container_id=expected_container_id,
-    )
-    if resume_error is not None:
-        raise resume_error
+    except WritersStillStopped as exc:
+        if failure is None:
+            raise
+        raise _still_stopped(failure, exc) from failure
+    except Exception as exc:
+        failure = failure or exc
+    if failure is not None:
+        with contextlib.suppress(Exception):
+            on_manifest('rm -f -- "$1"')
+        raise failure
+    removed = on_manifest('rm -f -- "$1"')
     if removed.returncode != 0:
         raise SandboxError(
             "shared snapshot writer manifest cleanup failed: "
             + removed.stderr.decode("utf-8", "replace")[:300]
         )
-    if expected_container_id is not None:
-        manager.exact.require_exact(spec, expected_container_id)
+    require_exact()
+
+
+def _possible_operations(manager: MemberExecMixin, spec: ChatSandboxSpec) -> list[int]:
+    """The operation identities that may have stopped processes, listed once more.
+
+    Every one of them, an exec each, only when the list fails again.
+    """
+    try:
+        return manager.operation_writer_uids(spec)
+    except SandboxError:
+        return [*ENVIRONMENT_UIDS, *ACTION_UIDS]
+
+
+def _exec_timeout_s(until: float | None) -> float:
+    """An exec's 20 seconds, or what is left of them before ``until``, but time to answer."""
+    return 20 if until is None else min(20.0, max(1.0, until - time.monotonic()))
 
 
 def parse_frozen_processes(
@@ -419,6 +503,16 @@ def receipt_path(manager: MemberExecMixin, spec: ChatSandboxSpec, uid: int, toke
     return f"{directory}/snapshot-{token}.receipt"
 
 
+class _Census(TypedDict):
+    """What a freeze knows of the processes it stopped, for :func:`_resume`."""
+
+    target_uids: list[int]
+    frozen: list[tuple[int, int, int]]
+    already_stopped: list[tuple[int, int, int]]
+    manifest: str
+    expected_container_id: str | None
+
+
 def _resume(
     manager: MemberExecMixin,
     spec: ChatSandboxSpec,
@@ -426,22 +520,31 @@ def _resume(
     target_uids: list[int],
     frozen: list[tuple[int, int, int]],
     already_stopped: list[tuple[int, int, int]],
-    token: str,
+    manifest: str,
     require_exact_census: bool,
-    expected_container_id: str | None = None,
+    abandoned: bool,
+    until: float | None,
+    expected_container_id: str | None,
 ) -> None:
     """Resume each receipt as its owner and report any changed census.
 
     Each identity's guest-side census receipt is resumed too, then removed: it is the only record of
     a census whose reply never reached the host. The census it names first may still be running and
-    would stop again what this resumes, so it is killed, and its exit awaited, first.
+    would stop again what this resumes, so it is killed, and its exit awaited, first. With
+    ``abandoned``, the host does not know that every census began: an identity without a receipt
+    gets one that says so, which keeps a census that begins later from stopping anything.
+
+    Raises :class:`WritersStillStopped` when an identity's resume did not finish, which is tried
+    :data:`RESUME_ATTEMPTS` times, and a plain :class:`SandboxError` for a changed census.
     """
+    token = manifest.removeprefix(f"{ACTIVATION_TMPFS}/snapshot-").removesuffix(".pids")
     by_uid = {
         uid: [(pid, started) for pid, owner, started in frozen if owner == uid]
         for uid in target_uids
     }
     script = TASK_STATE_SCRIPT + (
-        'set -u; exact="$1"; expected_uid="$2"; receipt_file="$3"; already="$4"; shift 4; '
+        'set -u; exact="$1"; expected_uid="$2"; receipt_file="$3"; already="$4"; abandoned="$5"; '
+        "shift 5; "
         'unknown=0; if [ "$exact" = 1 ]; then for proc in /proc/[0-9]*; do '
         'pid=${proc##*/}; [ "$pid" != 1 ] && [ "$pid" != "$$" ] || continue; '
         'uid=$(stat -c %u "$proc" 2>/dev/null || :); '
@@ -451,7 +554,12 @@ def _resume(
         'started=$(set -- $fields; printf "%s" "${20:-}"); found=0; '
         'for item in "$@" $already; do [ "$item" = "$pid:$started" ] && found=1; done; '
         '[ "$found" = 1 ] || unknown=1; done; fi; '
+        '[ "$abandoned" = 0 ] || (set -C; echo abandoned > "$receipt_file") 2>/dev/null || :; '
+        # A census that has just begun has made its receipt and is about to name itself in it.
+        'attempt=0; while [ -f "$receipt_file" ] && [ ! -s "$receipt_file" ] '
+        '&& [ "$attempt" -lt 40 ]; do attempt=$((attempt + 1)); sleep 0.05; done; '
         'census=""; [ ! -f "$receipt_file" ] || read -r census < "$receipt_file" || :; '
+        '[ "$census" != abandoned ] || { census=""; receipt_file=""; }; '
         "pid=${census%%:*}; started=${census#*:}; attempt=0; "
         'while [ -n "$census" ]; do '
         'uid=$(stat -c %u "/proc/$pid" 2>/dev/null || :); '
@@ -470,11 +578,18 @@ def _resume(
         'current=$(set -- $fields; printf "%s" "${20:-}"); '
         '[ "$uid" = "$expected_uid" ] && [ "$current" = "$started" ] '
         '&& kill -CONT "$pid" 2>/dev/null || :; done; '
-        'rm -f -- "$receipt_file"; [ "$unknown" = 0 ]'
+        '[ -z "$receipt_file" ] || rm -f -- "$receipt_file"; '
+        f'[ "$unknown" = 0 ] || exit {_CENSUS_CHANGED}'
     )
 
-    def resume(uid: int) -> str | None:
-        """What went wrong resuming ``uid``'s processes, empty when it said nothing."""
+    deadline = time.monotonic() + RESUME_BUDGET_S
+    if until is not None:
+        deadline = min(deadline, until)
+
+    def resume(uid: int) -> bool:
+        """Resume ``uid``'s processes; whether the census still holds."""
+        if time.monotonic() >= deadline:
+            raise SandboxError("the other identities took too long")
         expected = [f"{pid}:{started}" for pid, started in by_uid[uid]]
         already = " ".join(
             f"{pid}:{started}" for pid, owner, started in already_stopped if owner == uid
@@ -490,20 +605,39 @@ def _resume(
                 str(uid),
                 receipt_path(manager, spec, uid, token),
                 already,
+                "1" if abandoned else "0",
                 *expected,
             ],
             workdir="/",
-            timeout_s=20,
+            timeout_s=_exec_timeout_s(until),
             user_uid=uid,
             user_gid=manager.backend.gid,
             expected_container_id=expected_container_id,
         )
-        if result.returncode == 0:
-            return None
-        return result.stderr.decode("utf-8", "replace")[:300]
+        if result.returncode not in (0, _CENSUS_CHANGED):
+            raise SandboxError(result.stderr.decode("utf-8", "replace")[:300] or "resume failed")
+        return result.returncode == 0
 
-    outcomes = side_by_side([functools.partial(resume, uid) for uid in target_uids])
-    errors = [str(outcome) for outcome in outcomes if outcome is not None]
-    if errors:
-        detail = next((error for error in errors if error), "writer census changed")
-        raise SandboxError("shared snapshot writer census changed during capture: " + detail)
+    changed = False
+    pending = target_uids
+    failures: list[BaseException] = []
+    for _ in range(RESUME_ATTEMPTS):
+        outcomes = side_by_side([functools.partial(resume, uid) for uid in pending])
+        changed = changed or False in outcomes
+        failures = [outcome for outcome in outcomes if isinstance(outcome, BaseException)]
+        pending = [
+            uid
+            for uid, outcome in zip(pending, outcomes, strict=True)
+            if isinstance(outcome, BaseException)
+        ]
+        if not pending:
+            break
+    for failure in failures:
+        if isinstance(failure, RetainedChatLost):
+            raise failure
+    if failures:
+        raise WritersStillStopped(
+            f"shared snapshot writers could not be resumed: {failures[0]}", manifest=manifest
+        )
+    if changed:
+        raise SandboxError("shared snapshot writer census changed during capture")

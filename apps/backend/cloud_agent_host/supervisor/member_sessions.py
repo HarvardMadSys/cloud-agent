@@ -62,6 +62,7 @@ from cloud_agent_host.supervisor.shared_session_state import (
     _Member,
 )
 from cloud_agent_host.supervisor.turn_arming import TurnFences, arm_turn
+from cloud_agent_host.supervisor.unresumed_writers import finish_thaw
 from cloud_agent_shared.environment_snapshots import SNAPSHOT_LABEL, EnvironmentSnapshotRef
 from cloud_agent_shared.operation_profiling import (
     StageRecorder,
@@ -268,6 +269,7 @@ class MemberSessions:
             # launch needs, beside the preparation.
             self._manager.warm_guest_observer(group.spec, inspection.container_id)
             self._manager.warm_first_launch(group.spec, inspection.container_id)
+        finish_thaw(self._state, group, until=conflict_deadline(wait_until))
         with self._state.lock:
             if not self._state.holds_locked(group, member):
                 raise SessionLeaseLost("shared sandbox lifecycle changed during activation")

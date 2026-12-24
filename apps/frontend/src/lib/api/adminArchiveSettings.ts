@@ -1,42 +1,17 @@
 import { APIError } from '@/lib/utils/errors';
 
+import type { ApiSchemas } from './generated';
 import { getJson, jsonRequest, requestJson } from './request';
+import type { Sent } from './sent';
 
 const SANDBOX_ARCHIVE_SETTINGS = '/admin/agent/sandbox-archive-settings';
 
 export const SANDBOX_ARCHIVE_PREFIX = 'cloud-agent/sandbox';
 
-export interface SandboxArchiveSettings {
-  enabled: boolean;
-  s3_uri: string;
-  region: string;
-  kms_key_arn: string;
-  expected_bucket_owner: string;
-  aws_access_key_id: string;
-  aws_secret_access_key_configured: boolean;
-  max_archive_bytes: number;
-  multipart_threshold_bytes: number;
-  multipart_part_bytes: number;
-  revision: number;
-  updated_at: string | null;
-  checkpoints_enabled: boolean;
-}
+export type SandboxArchiveSettings = Sent<ApiSchemas['SandboxArchiveSettingsResponse']>;
 
 /** Leaving `s3_uri` out keeps the stored destination. */
-export interface SandboxArchiveSettingsUpdate {
-  enabled: boolean;
-  s3_uri?: string;
-  region: string;
-  kms_key_arn: string;
-  expected_bucket_owner: string;
-  aws_access_key_id: string;
-  aws_secret_access_key: string;
-  max_archive_bytes: number;
-  multipart_threshold_bytes: number;
-  multipart_part_bytes: number;
-  revision: number;
-  checkpoints_enabled: boolean;
-}
+export type SandboxArchiveSettingsUpdate = ApiSchemas['SetSandboxArchiveSettingsRequest'];
 
 /** The `error.type` of a refused bucket change: the bucket is set once. */
 const ARCHIVE_BUCKET_LOCKED = 'archive_bucket_locked';
