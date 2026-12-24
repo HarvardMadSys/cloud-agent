@@ -25,6 +25,11 @@ export function formatDuration(ms: number | null | undefined): string | null {
   return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
 }
 
+/** A measured value: a finite number, zero or more. Anything else was not measured, and is null. */
+export function finiteMetric(value: number | null | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
 const toTenth = (value: number) => Math.round(value * 10) / 10;
 
 /**
