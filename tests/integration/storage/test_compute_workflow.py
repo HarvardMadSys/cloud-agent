@@ -170,7 +170,7 @@ async def test_a_pool_member_is_not_replaced_while_its_renewal_may_be_granted(
         expected_generation=0,
         request_id="pool-member",
         fingerprint="pool-member",
-        allocation={"name": "pool member"},
+        name="pool member",
         parameters={},
         requested_by="system:cloudlab-autoscaler",
         decision={"action": "scale_up_minimum"},

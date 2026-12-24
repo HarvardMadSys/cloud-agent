@@ -186,7 +186,7 @@ async def autoscale_acquisition(
         expected_generation=0,
         request_id=request_id,
         fingerprint=request_id,
-        allocation={"name": "cancel candidate"},
+        name="cancel candidate",
         parameters={},
         requested_by="system:cloudlab-autoscaler",
         decision={"action": "scale_up"},
