@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
 from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
 
@@ -195,13 +196,20 @@ async def _sandbox_restore_failed(
 async def _waits_for_sandbox_storage(
     store: _QueueStorage | None, user_id: str, waiting_job_id: str | None, queue: dict[str, int]
 ) -> bool:
-    """Whether this turn is one of those that no host has storage for; a failed read is no."""
+    """Whether this turn is one of those that no host has storage for; a failed read is no.
+
+    The queue's own count decides first, so that this is asked only while such turns wait.
+    """
     if store is None or waiting_job_id is None or not queue.get("storage_low"):
         return False
     return bool(
         await _owner_read(
-            "owner_new_sandbox_read_failed",
-            store.conversation_queries.needs_new_sandbox(job_id=waiting_job_id, user_id=user_id),
+            "owner_sandbox_storage_read_failed",
+            store.host_pool.waits_for_sandbox_storage(
+                job_id=waiting_job_id,
+                user_id=user_id,
+                expected_deployment_sha=os.environ.get("AGENT_DEPLOYMENT_SHA", ""),
+            ),
         )
     )
 

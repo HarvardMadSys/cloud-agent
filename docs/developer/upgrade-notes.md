@@ -626,6 +626,10 @@ serves on the revision. The revision waits at most five seconds for its lock and
 fails without a change when it cannot get it; apply it again. The downgrade drops
 the column.
 
+A host below its **Storage reserve for new sandboxes** no longer restores a paused
+chat, which it did before. With a single server such a chat waits until storage is
+free or the reserve is lowered.
+
 Hosts and the control plane can be updated in either order. A host of the earlier
 release does not report the state, so until it is updated it still claims a turn
 for a new sandbox and hands it back.

@@ -810,11 +810,20 @@ gives the reason.
   its own chats and takes no new sandbox. The pool sizes it like the others and
   keeps it while chats are on it. Its free slots do not count for new chats and
   restores, so these make the pool grow.
+- **An empty server short of storage.** While a server without chats is below the
+  reserve, the pool adds no other, because that one could be the same. **Last
+  decision** is then `server_short_of_storage`. This happens when the reserve is
+  larger than what a new server has free. Lower the reserve, free storage on the
+  server, or choose a server type with a larger disk and remove this server. The
+  pool goes on as soon as the server reports enough room or is gone.
+- **A restore that keeps failing.** After three failures in a row a sandbox that
+  waits for its next restore no longer keeps idle servers from being released. The
+  pool keeps one server for it, also with a minimum of zero.
 
 When every server is idle, the pool releases one without a confirmed slot limit
 first, then one short of storage, then the newest. It releases a server with a
-confirmed slot limit only while enough others take new chats to keep the minimum. What a server that stopped reporting still holds
-does not count as work.
+confirmed slot limit only while enough others take new chats to keep the minimum.
+What a server that stopped reporting still holds does not count as work.
 
 Turning auto-scaling off adds, replaces and releases no server. The servers the
 pool already has keep serving. One that is still being set up, or is held for its

@@ -110,10 +110,11 @@ def queue_alarm(snapshot: dict[str, int]) -> str:
         return EXECUTION_UNCONFIGURED
     if snapshot["unavailable"]:
         return "queued_without_host"
-    if snapshot.get("storage_low"):
-        return "queued_without_storage"
-    if snapshot["queued"] and not snapshot["running"]:
+    storage_low = snapshot.get("storage_low", 0)
+    if snapshot["queued"] > storage_low and not snapshot["running"]:
         return "queue_not_starting"
+    if storage_low:
+        return "queued_without_storage"
     if snapshot.get("restore_failing"):
         return "sandbox_restore_failing"
     return ""

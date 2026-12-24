@@ -162,3 +162,63 @@ def test_a_host_with_low_storage_goes_on_claiming_and_says_what_it_leaves_out(se
     )
     # It reports no launch error, and a change is sent at once.
     assert seen == [(False, "", "", 0), (True, low, "", 1), (True, low, "", 1), (False, "", "", 2)]
+
+
+def _serve(monkeypatch, claim) -> None:
+    monkeypatch.setattr(host_service, "claim_payload", claim)
+    assert (
+        host_service.run_forever(
+            base_url="http://control",
+            worker_id="runner-a",
+            backend=ProcessBackend(acknowledged_unsafe=True),
+            host="host-a",
+            tick_s=0.01,
+        )
+        == 0
+    )
+
+
+def _reported() -> str:
+    assert FakeHeartbeat.last is not None
+    return FakeHeartbeat.last.kwargs["report"]()["new_sandbox_error"]
+
+
+def test_a_beat_repeats_the_last_reading_and_measures_nothing(service, monkeypatch):
+    """A file system that hangs must not hold up the beats."""
+    readings: list[str] = []
+
+    def measure(**_kw) -> str:
+        readings.append("low")
+        return "low"
+
+    monkeypatch.setattr(local_settings, "new_sandbox_storage_error", measure)
+
+    reported: list[str] = []
+
+    def claim(**_kw) -> None:
+        runner_stop.STOPPING.set()
+        reported.extend([_reported(), _reported()])
+
+    _serve(monkeypatch, claim)
+    assert reported == ["low", "low"]
+    # One before the first beat, which would clear what the control plane last read, and one
+    # before the claim.
+    assert len(readings) == 2
+
+
+def test_the_shortage_ends_on_a_host_that_claims_nothing(service, monkeypatch):
+    passes: list[str] = []
+
+    def measure(**_kw) -> str | None:
+        heartbeat = FakeHeartbeat.last
+        if heartbeat is not None:
+            heartbeat.identity.status = "draining"
+            passes.append(_reported())
+            if len(passes) == 4:
+                runner_stop.STOPPING.set()
+        return "low" if len(passes) < 3 else None
+
+    monkeypatch.setattr(local_settings, "new_sandbox_storage_error", measure)
+    _serve(monkeypatch, lambda **_kw: pytest.fail("a draining host claimed"))
+    assert _reported() == ""
+    assert passes[-1] == ""

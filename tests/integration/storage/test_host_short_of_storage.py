@@ -50,6 +50,12 @@ async def _message(pool: Any, job: dict) -> dict:
     return message
 
 
+async def _told(store: Storage, job: dict, user_id: str = "user-1") -> bool:
+    return await store.host_pool.waits_for_sandbox_storage(
+        job_id=job["id"], user_id=user_id, expected_deployment_sha=""
+    )
+
+
 async def test_it_serves_its_own_chats_past_new_ones(job_pool, job_store: Storage):
     job, _ = await settled_stopped_group(job_pool, job_store)
     new_chat = await create_job(job_store, task_prompt="a new chat")
@@ -111,10 +117,9 @@ async def test_only_turns_that_need_a_new_sandbox_wait_for_storage(job_pool, job
     assert await health() == {"queued": 2, "unavailable": 0, "storage_low": 0}
     await _beat(job_store, "runner-a", new_sandbox_error=LOW)
     assert await health() == {"queued": 2, "unavailable": 0, "storage_low": 1}
-    needs = job_store.conversation_queries.needs_new_sandbox
-    assert await needs(job_id=new_chat["id"], user_id="user-1")
-    assert not await needs(job_id=new_chat["id"], user_id="another")
-    assert not await needs(job_id=message["id"], user_id="user-1")
+    assert await _told(job_store, new_chat)
+    assert not await _told(job_store, new_chat, user_id="another")
+    assert not await _told(job_store, message)
 
     # Another host has room.
     await enrol_host(job_store, "runner-b", RESTORE_HOST)
@@ -134,9 +139,10 @@ async def test_a_restore_waits_for_storage_too(job_pool, job_store: Storage):
         expected_deployment_sha="", queue_alert_after_s=600
     )
     assert (counts["unavailable"], counts["storage_low"]) == (0, 1)
-    assert await job_store.conversation_queries.needs_new_sandbox(
-        job_id=message["id"], user_id="user-1"
-    )
+    assert await _told(job_store, message)
+    # Another host has room, so it only waits for a slot there.
+    await enrol_host(job_store, "runner-d", RESTORE_HOST)
+    assert not await _told(job_store, message)
 
 
 async def _pool_member(db, store, hosts) -> CloudLabAutoscaler:
@@ -210,7 +216,19 @@ async def test_a_pool_whose_servers_are_all_short_of_storage_adds_one(
     if waiting == "new chat":
         await create_job(store, task_prompt="a new chat")
     elif waiting == "restore":
-        await db.execute("UPDATE agent_sandboxes SET state = 'cold', container_id = NULL")
+        # Another chat's sandbox stays on the server.
+        async with db.acquire() as conn, conn.transaction():
+            await conn.execute("SET LOCAL session_replication_role = replica")
+            await conn.execute(
+                """INSERT INTO agent_sandboxes
+                   SELECT (jsonb_populate_record(g, jsonb_build_object(
+                       'id', 'asbx_other', 'container_name', 'other', 'container_id', 'other',
+                       'origin_thread_id', 'another'))).*
+                   FROM agent_sandboxes g"""
+            )
+        await db.execute(
+            "UPDATE agent_sandboxes SET state = 'cold', container_id = NULL WHERE id <> 'asbx_other'"
+        )
         await _message(db, job)
     else:
         # It does not look at the reserve, so a server short of storage runs it.
@@ -227,3 +245,93 @@ async def test_a_pool_whose_servers_are_all_short_of_storage_adds_one(
     await _reconcile(db, controller)
 
     assert await _added(store) == added
+
+
+async def _counts(store: Storage) -> tuple[int, ...]:
+    seen = await store.host_pool.autoscaling_observation(expected_deployment_sha="")
+    return (
+        seen["runnable_new_group_jobs"],
+        seen["backoff_new_group_jobs"],
+        seen["unmatched_new_group_jobs"],
+        seen["repeated_restores"],
+    )
+
+
+async def test_a_sandbox_that_several_chats_wait_for_is_restored_once(job_pool, job_store):
+    job, _ = await covered(job_pool, job_store)
+    await _message(job_pool, job)
+    sibling = await create_job(job_store, task_prompt="another chat of the sandbox")
+    async with job_pool.acquire() as conn, conn.transaction():
+        await conn.execute("SET LOCAL session_replication_role = replica")
+        await conn.execute(
+            """INSERT INTO agent_thread_sandbox_memberships
+               SELECT (jsonb_populate_record(m, jsonb_build_object(
+                   'thread_id', $1::text, 'resident_slot_id', NULL, 'native_session_id', NULL,
+                   'last_settled_job_id', NULL, 'admitted_job_id', NULL))).*
+               FROM agent_thread_sandbox_memberships m WHERE m.thread_id = $2""",
+            sibling["thread_id"],
+            job["thread_id"],
+        )
+    await job_pool.execute("UPDATE agent_sandboxes SET state = 'cold', container_id = NULL")
+    await job_pool.execute("UPDATE agent_runner_hosts SET slots_total = 1, slots_used = 0")
+
+    assert await _counts(job_store) == (1, 0, 0, 0)
+
+
+async def test_a_restore_is_not_given_a_slot_of_the_host_it_left(job_pool, job_store):
+    job, _ = await covered(job_pool, job_store)
+    await _message(job_pool, job)
+    # Its host still names the container, so only another one restores it.
+    await job_pool.execute("UPDATE agent_sandboxes SET state = 'cold'")
+    assert await _counts(job_store) == (1, 0, 1, 0)
+    await enrol_host(job_store, "runner-b", RESTORE_HOST)
+    assert await _counts(job_store) == (1, 0, 0, 0)
+
+
+async def test_a_restore_that_fails_again_and_again_does_not_keep_the_pool_busy(
+    job_pool, job_store
+):
+    job, _ = await covered(job_pool, job_store)
+    await _message(job_pool, job)
+
+    async def failed(times: int, ago: str) -> tuple[int, ...]:
+        await job_pool.execute(
+            f"UPDATE agent_sandboxes SET state = 'cold', container_id = NULL, "
+            f"restore_attempts = $1, last_activity_at = NOW() - INTERVAL '{ago}'",
+            times,
+        )
+        return await _counts(job_store)
+
+    assert await failed(2, "0 seconds") == (0, 1, 0, 0)
+    assert await failed(3, "0 seconds") == (0, 0, 0, 1)
+    assert await failed(3, "1 day") == (0, 0, 0, 1)
+    # A server is still added for it when none could try it.
+    await _beat(job_store, "runner-a", new_sandbox_error=LOW)
+    assert await failed(3, "1 day") == (0, 0, 1, 1)
+    await _beat(job_store, "runner-a")
+
+    claim = await claim_on_host(job_store, "runner-a", RESTORE_HOST)
+    assert claim is not None
+    seen = await job_store.host_pool.autoscaling_observation(expected_deployment_sha="")
+    (host,) = seen["hosts"]
+    assert (host["slots_used"], host["retained_groups"], host["repeated_restores"]) == (1, 1, 1)
+
+
+async def test_a_pool_adds_no_server_beside_an_empty_one_short_of_storage(
+    host_pool_db, host_pool_store, hosts
+):
+    db, store = host_pool_db, host_pool_store
+    controller = await _pool_member(db, store, hosts)
+    await enrol_host(store, "runner-a", RESTORE_HOST)
+    await create_job(store, task_prompt="a new chat")
+    await _beat(store, "runner-a", new_sandbox_error=LOW)
+
+    await _reconcile(db, controller)
+
+    runtime = (await store.compute_resources.get_cloudlab_autoscaling())["runtime"]
+    assert runtime["last_decision"]["code"] == "server_short_of_storage"
+    assert await _added(store) == 0
+    await _beat(store, "runner-a")
+    await _reconcile(db, controller)
+    runtime = (await store.compute_resources.get_cloudlab_autoscaling())["runtime"]
+    assert runtime["last_decision"]["action"] == "steady"

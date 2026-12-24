@@ -3332,8 +3332,9 @@ When only hosts below their reserve could run a waiting turn, its owner reads th
 the servers are short of storage, and the queue monitor reports
 [`queued_without_storage`](deployment-reliability.md#detection-after-deployment). An
 [auto-scaling pool](operations-compute.md#when-the-auto-scaling-pool-grows) then
-adds a server. A test of a repository's environment does not look at the reserve:
-a host below it still runs one, and the test can fail when the disk fills up.
+adds a server, unless one of its servers is below the reserve without any chat. A
+test of a repository's environment does not look at the reserve: a host below it
+still runs one, and the test can fail when the disk fills up.
 
 #### What the reading measures
 

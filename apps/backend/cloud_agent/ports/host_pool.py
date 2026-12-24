@@ -46,6 +46,12 @@ class HostPoolRepository(Protocol):
         hands it out until the backoff ends. ``backoff_new_group_jobs`` counts
         those apart, because the pool is not idle while one waits.
 
+        A sandbox to restore counts once, however many of its chats wait, and not
+        against the slots of the host whose container it still names. Restores that
+        failed several times in a row are left out of both counts, since they may be
+        retried for ever: ``repeated_restores`` counts them, and each host's the ones
+        it runs now. They are still unmatched demand when due.
+
         With ``max_running_turns_per_user`` above zero, or while
         ``running_turn_exceptions`` says an account may have a cap of its own,
         each owner's waiting turns count, in either number, only up to the
@@ -61,6 +67,15 @@ class HostPoolRepository(Protocol):
         claims; repeatable read keeps a claim committed between the job and
         host queries from combining pre-claim demand with post-claim capacity
         into a state that never existed.
+        """
+        ...
+
+    async def waits_for_sandbox_storage(
+        self, *, job_id: str, user_id: str, expected_deployment_sha: str
+    ) -> bool:
+        """Whether hosts could run this owner's queued turn, but none that has storage for it.
+
+        That is a turn that ``storage_low`` of :meth:`queue_health` counts, whatever its age.
         """
         ...
 

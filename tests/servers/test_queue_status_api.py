@@ -46,12 +46,12 @@ def app(monkeypatch):
         "permissions": ["agent.use"],
     }
     host_pool = SimpleNamespace(
-        queue_health=AsyncMock(return_value={"queued": 0, "unavailable": 0, "running": 1})
+        queue_health=AsyncMock(return_value={"queued": 0, "unavailable": 0, "running": 1}),
+        waits_for_sandbox_storage=AsyncMock(return_value=True),
     )
     at_cap = AsyncMock(return_value=False)
     release_reason = AsyncMock(return_value=None)
     restore_failed = AsyncMock(return_value=False)
-    needs_new_sandbox = AsyncMock(return_value=True)
     saved = {"turns.max_running_per_user": 0}
     monkeypatch.setattr(queue_status, "integer_setting", saved.__getitem__)
     exceptions = Mock(return_value=False)
@@ -65,7 +65,6 @@ def app(monkeypatch):
             at_running_turn_cap=at_cap,
             last_release_reason=release_reason,
             sandbox_restore_failed=restore_failed,
-            needs_new_sandbox=needs_new_sandbox,
         ),
     )
     application.dependency_overrides[queue_status.get_queue_status_reader] = lambda: reader
@@ -74,7 +73,6 @@ def app(monkeypatch):
     application.state.at_cap = at_cap
     application.state.release_reason = release_reason
     application.state.restore_failed = restore_failed
-    application.state.needs_new_sandbox = needs_new_sandbox
     application.state.exceptions = exceptions
     application.state.saved = saved
     return application
@@ -329,13 +327,15 @@ async def test_a_turn_no_server_has_storage_for_says_so(app):
     app.state.host_pool.queue_health.return_value = _LOW_STORAGE
     asked = (await _get(app, f"{OWNER_PATH}?job_id=ajob_1")).json()
     assert asked == {**_STARTING, "waits_for_sandbox_storage": True}
-    app.state.needs_new_sandbox.assert_awaited_once_with(job_id="ajob_1", user_id="owner-1")
+    app.state.host_pool.waits_for_sandbox_storage.assert_awaited_once_with(
+        job_id="ajob_1", user_id="owner-1", expected_deployment_sha=""
+    )
     assert (await _get(app, ADMIN_PATH)).json()["alarm"] == "queued_without_storage"
     # A turn whose sandbox is on a server waits for that server's slots.
-    app.state.needs_new_sandbox.return_value = False
+    app.state.host_pool.waits_for_sandbox_storage.return_value = False
     assert (await _get(app, f"{OWNER_PATH}?job_id=ajob_1")).json() == _STARTING
     # Nor when the read fails, or without a turn to ask about.
-    app.state.needs_new_sandbox.side_effect = RuntimeError("database down")
+    app.state.host_pool.waits_for_sandbox_storage.side_effect = RuntimeError("database down")
     assert (await _get(app, f"{OWNER_PATH}?job_id=ajob_1")).json() == _STARTING
     assert (await _get(app, OWNER_PATH)).json() == _STARTING
 
@@ -350,4 +350,4 @@ async def test_an_owner_at_the_cap_waits_for_their_own_turns_and_not_for_storage
 
 async def test_storage_is_not_asked_about_while_a_server_has_room(app):
     assert (await _get(app, f"{OWNER_PATH}?job_id=ajob_1")).json() == _STARTING
-    app.state.needs_new_sandbox.assert_not_awaited()
+    app.state.host_pool.waits_for_sandbox_storage.assert_not_awaited()

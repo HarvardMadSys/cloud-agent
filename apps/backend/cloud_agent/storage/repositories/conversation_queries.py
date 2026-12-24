@@ -231,23 +231,6 @@ class PostgresConversationQueries(ConversationQueries):
             )
 
     @override
-    async def needs_new_sandbox(self, *, job_id: str, user_id: str) -> bool:
-        async with self._pool.acquire() as conn:
-            return bool(
-                await conn.fetchval(
-                    f"""
-                    SELECT m.thread_id IS NULL OR g.state = {GroupState.COLD.sql}
-                    FROM agent_jobs j
-                    LEFT JOIN agent_thread_sandbox_memberships m ON m.thread_id = j.thread_id
-                    LEFT JOIN agent_sandboxes g ON g.id = m.sandbox_id
-                    WHERE j.id = $1 AND j.user_id = $2 AND j.state = 'queued'
-                    """,
-                    job_id,
-                    user_id,
-                )
-            )
-
-    @override
     async def owner_changes(
         self, *, user_id: str, job_ids: list[str], thread_ids: list[str]
     ) -> dict[str, list[dict[str, Any]]]:

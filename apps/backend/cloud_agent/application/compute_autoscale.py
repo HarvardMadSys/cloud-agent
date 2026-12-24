@@ -259,9 +259,37 @@ def _slot_limit_hold(slot_status: list[dict[str, Any]]) -> _Plan | None:
     return None
 
 
+def _storage_hold(hosts: list[dict[str, Any]], slot_status: list[dict[str, Any]]) -> _Plan | None:
+    """Add no server while one that holds nothing is already short of storage.
+
+    Another would be no better, and the pool would add them up to its maximum. The wait ends when
+    that server reports enough room, or is gone.
+    """
+    reporting = _reporting(slot_status)
+    for host in hosts:
+        if (
+            str(host.get("allocation_id")) in reporting
+            and host.get("new_sandbox_error")
+            and not _holds_work(host)
+        ):
+            return _hold(
+                "server_short_of_storage",
+                f"Turns wait, but the server {host['host']} runs no chats and is already below the "
+                "storage reserve for new sandboxes. Another one could be the same, so the pool "
+                "adds none. Free storage on it, lower the reserve, or choose a server type with a "
+                "larger disk and remove this server.",
+            )
+    return None
+
+
+def _holds_work(host: Mapping[str, Any]) -> bool:
+    return bool(int(host.get("slots_used") or 0) or int(host.get("retained_groups") or 0))
+
+
 def _plan_under_load(
     policy: Mapping[str, Any],
     *,
+    hosts: list[dict[str, Any]],
     slot_status: list[dict[str, Any]],
     silent: set[str],
     live: int,
@@ -273,6 +301,9 @@ def _plan_under_load(
     waited: timedelta,
 ) -> _Plan:
     """Whether the pool grows for the turns that wait, or what holds it back."""
+    # Before the maximum: raising that would not help.
+    if (short_of_storage := _storage_hold(hosts, slot_status)) is not None:
+        return short_of_storage
     if live >= maximum:
         return _hold(
             "at_maximum",
@@ -357,6 +388,10 @@ class CloudLabAutoscaler:
         runnable = int(observation["runnable_new_group_jobs"])
         # A turn in claim backoff is no demand for a new Host, but the pool is not idle.
         idle_queue = runnable + int(observation["backoff_new_group_jobs"]) == 0
+        # A restore that fails again and again is retried for ever, so it does not keep the pool
+        # from being idle, neither while it waits nor while it runs. It keeps one server, or each
+        # retry would add one and the pool would release it again.
+        keep = max(_minimum(policy), int(bool(observation["repeated_restores"])))
         pressure = int(observation["unmatched_new_group_jobs"])
 
         pressure_since = (_moment(runtime.get("pressure_since")) or now) if pressure else None
@@ -380,6 +415,8 @@ class CloudLabAutoscaler:
             plan = self._plan(
                 policy,
                 members=members,
+                hosts=list(observation.get("hosts") or []),
+                keep=keep,
                 slot_status=slot_status,
                 has_template=bool(observation["autoscaling_template_hosts"]),
                 now=now,
@@ -412,7 +449,7 @@ class CloudLabAutoscaler:
             await self._queue_scale_up(policy=policy, runtime=updated, decision=plan.decision)
         elif plan.action == "shrink":
             candidate = self._scale_down_candidate(
-                members, observation.get("hosts") or [], slot_status, minimum=_minimum(policy)
+                members, observation.get("hosts") or [], slot_status, minimum=keep
             )
             if candidate is not None:
                 await self._queue_scale_down(
@@ -426,6 +463,8 @@ class CloudLabAutoscaler:
         policy: Mapping[str, Any],
         *,
         members: list[dict[str, Any]],
+        hosts: list[dict[str, Any]],
+        keep: int,
         slot_status: list[dict[str, Any]],
         has_template: bool,
         now: datetime,
@@ -464,6 +503,7 @@ class CloudLabAutoscaler:
         if pressure_since is not None:
             return _plan_under_load(
                 policy,
+                hosts=hosts,
                 slot_status=slot_status,
                 silent=silent,
                 live=live,
@@ -477,10 +517,10 @@ class CloudLabAutoscaler:
         idle_long_enough = idle_since is not None and now - idle_since >= timedelta(
             seconds=_seconds(policy, "scale_down_idle_seconds")
         )
-        # Those that must keep the pool at its minimum have to report now.
+        # Those that must keep the pool at ``keep`` servers have to report now.
         shrinks = (
             bool(policy.get("scale_down_enabled"))
-            and len(staying & _reporting(slot_status)) > minimum
+            and len(staying & _reporting(slot_status)) > keep
             and idle_long_enough
             and not cooling_down
         )
@@ -576,7 +616,10 @@ class CloudLabAutoscaler:
     def _all_owned_capacity_idle(
         members: list[dict[str, Any]], hosts: list[dict[str, Any]], *, silent: set[str]
     ) -> bool:
-        """Whether nothing is left on any server; what a silent one still holds cannot end."""
+        """Whether nothing is left on any server but restores that failed again and again.
+
+        What a silent server still holds cannot end, so it does not count.
+        """
         by_allocation = {
             str(host["allocation_id"]): host
             for host in hosts
@@ -587,10 +630,12 @@ class CloudLabAutoscaler:
             if member.get("state") not in _CAPACITY_MEMBER_STATES or allocation_id in silent:
                 continue
             host = by_allocation.get(allocation_id)
+            if host is None:
+                return False
+            repeated = int(host.get("repeated_restores") or 0)
             if (
-                host is None
-                or int(host.get("slots_used") or 0) != 0
-                or int(host.get("retained_groups") or 0) != 0
+                int(host.get("slots_used") or 0) > repeated
+                or int(host.get("retained_groups") or 0) > repeated
             ):
                 return False
         return True
@@ -623,8 +668,7 @@ class CloudLabAutoscaler:
             for host in hosts
             if str(host.get("allocation_id")) in active
             and not bool(host.get("drain_fence_active"))
-            and int(host.get("slots_used") or 0) == 0
-            and int(host.get("retained_groups") or 0) == 0
+            and not _holds_work(host)
             # One that takes chats, or may soon, goes only while enough others take them.
             and (
                 str(host["allocation_id"]) in unsized

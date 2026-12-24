@@ -372,9 +372,9 @@ msgstr ""
 
 #: ../developer/deployment-reliability.md
 msgid ""
-"Old queue heads remain and no job is running, even if host heartbeats "
-"look healthy."
-msgstr "队首已经等了很久，而且没有任何任务在运行，哪怕主机心跳看起来都正常。"
+"Old queue heads remain, not counting those in `storage_low`, and no job "
+"is running, even if host heartbeats look healthy."
+msgstr "队首已经等了很久（不计 `storage_low` 中的轮次），而且没有任何任务在运行，哪怕主机心跳看起来都正常。"
 
 #: ../developer/deployment-reliability.md
 msgid "`sandbox_restore_failing`"

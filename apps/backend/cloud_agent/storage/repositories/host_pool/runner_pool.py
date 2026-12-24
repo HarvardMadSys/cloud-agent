@@ -53,6 +53,38 @@ _LATELY_CAPPED_SQL = f""",
                       ))) AS capped"""
 
 
+#: Whether the next restore of a cold group is due for every host.
+_RESTORE_DUE_SQL = restore_claim_due(
+    "g.restore_attempts", "g.last_activity_at", extra_wait_s=RESTORE_OTHER_HOSTS_FIRST_S
+)
+
+#: What decides which hosts could run a queued turn, and where it is read.
+_WAITING_COLUMNS_SQL = f"""g.host AS owner, t.execution_profile,
+       COALESCE(g.state = {GroupState.COLD.sql}, FALSE) AS cold,
+       g.container_id IS NULL AS uncontained,
+       -- Held back on purpose, until its next restore is due.
+       COALESCE(g.state = {GroupState.COLD.sql} AND NOT {_RESTORE_DUE_SQL}, FALSE)
+           AS restore_waits"""
+_WAITING_TABLES_SQL = """FROM agent_jobs j
+JOIN agent_threads t ON t.id = j.thread_id
+LEFT JOIN agent_thread_sandbox_memberships m ON m.thread_id = t.id
+LEFT JOIN agent_sandboxes g ON g.id = m.sandbox_id"""
+
+#: The hosts that claim turns now. ``$4`` is whether archives are on, ``$5`` their revision.
+_SERVING_SQL = """serving AS (
+    SELECT h.* FROM agent_runner_hosts h
+    WHERE h.status = 'online' AND h.credential_hash IS NOT NULL
+      AND h.last_heartbeat_at >= NOW() - INTERVAL '90 seconds'
+      AND h.capabilities @> '["shared-sandbox-v1"]'::jsonb
+      AND COALESCE(h.slots_total, 1) > 0
+      AND EXISTS (
+          SELECT 1 FROM jsonb_array_elements_text(h.capabilities) c
+          WHERE c LIKE 'shared-sandbox-deployment:%'
+      )
+      AND (NOT $4::boolean OR h.sandbox_archive_settings_applied_revision = $5)
+)"""
+
+
 def _no_host_serves(new_sandbox: str = "TRUE") -> str:
     """SQL: whether no host could run a ``waiting`` turn, however many slots were free.
 
@@ -94,6 +126,22 @@ _RESTORE_FAILING_SQL = f"""
                           WHERE m.sandbox_id = g.id AND j.state IN ('queued', 'running')
                             AND NOT j.cancel_requested
                       )"""
+
+
+async def _archive_requirement(conn: Any) -> tuple[bool, int]:
+    """Whether a host must have applied the archive settings to claim, and which revision."""
+    row = await conn.fetchrow(
+        """
+        SELECT sandbox_archive_settings, sandbox_archive_revision
+        FROM agent_runner_policy WHERE id
+        """
+    )
+    try:
+        policy = stored_archive_policy(row)
+    except SandboxArchivePolicyError:
+        # Claims refuse on an invalid stored policy, so no capacity is advertised.
+        return True, -1
+    return policy.enabled, policy.revision
 
 
 class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
@@ -218,6 +266,31 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
         )
 
     @override
+    async def waits_for_sandbox_storage(
+        self, *, job_id: str, user_id: str, expected_deployment_sha: str
+    ) -> bool:
+        async with self._pool.acquire() as conn:
+            required, revision = await _archive_requirement(conn)
+            return bool(
+                await conn.fetchval(
+                    f"""
+                    WITH waiting AS (
+                        SELECT {_WAITING_COLUMNS_SQL}
+                        {_WAITING_TABLES_SQL}
+                        WHERE j.id = $3 AND j.user_id = $6 AND j.state = 'queued'
+                    ), {_SERVING_SQL}
+                    SELECT NOT waiting.restore_waits AND {_ONLY_FULL_HOSTS_SERVE_SQL} FROM waiting
+                    """,
+                    expected_deployment_sha,
+                    KATA_RUNTIME,
+                    job_id,
+                    required,
+                    revision,
+                    user_id,
+                )
+            )
+
+    @override
     async def queue_health(
         self,
         *,
@@ -228,57 +301,22 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
     ) -> dict[str, int]:
         capped, held = "", "waiting.restore_waits"
         cap: tuple[int, ...] = ()
-        restore_due = restore_claim_due(
-            "g.restore_attempts", "g.last_activity_at", extra_wait_s=RESTORE_OTHER_HOSTS_FIRST_S
-        )
         if max_running_turns_per_user or running_turn_exceptions:
             capped = _LATELY_CAPPED_SQL
             held = f"({held} OR waiting.capped)"
             cap = (max_running_turns_per_user,)
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn)
-            archive_row = await conn.fetchrow(
-                """
-                SELECT sandbox_archive_settings, sandbox_archive_revision
-                FROM agent_runner_policy WHERE id
-                """
-            )
-            try:
-                archive_policy = stored_archive_policy(archive_row)
-                archive_required = archive_policy.enabled
-                archive_revision = archive_policy.revision
-            except SandboxArchivePolicyError:
-                # Claims refuse on an invalid stored policy, so no capacity is advertised.
-                archive_required = True
-                archive_revision = -1
+            archive_required, archive_revision = await _archive_requirement(conn)
             row = await conn.fetchrow(
                 f"""
                 WITH waiting AS (
-                    SELECT g.host AS owner, t.execution_profile,
-                           COALESCE(g.state = {GroupState.COLD.sql}, FALSE) AS cold,
-                           g.container_id IS NULL AS uncontained,
-                           -- Held back on purpose, until its next restore is due.
-                           COALESCE(g.state = {GroupState.COLD.sql} AND NOT {restore_due}, FALSE)
-                               AS restore_waits{capped}
-                    FROM agent_jobs j
-                    JOIN agent_threads t ON t.id = j.thread_id
-                    LEFT JOIN agent_thread_sandbox_memberships m ON m.thread_id = t.id
-                    LEFT JOIN agent_sandboxes g ON g.id = m.sandbox_id
+                    SELECT {_WAITING_COLUMNS_SQL}{capped}
+                    {_WAITING_TABLES_SQL}
                     WHERE j.state = 'queued' AND NOT j.cancel_requested
                       AND j.updated_at < NOW() - $3 * INTERVAL '1 second'
                       AND {first_unfinished_turn("j")}
-                ), serving AS (
-                    SELECT h.* FROM agent_runner_hosts h
-                    WHERE h.status = 'online' AND h.credential_hash IS NOT NULL
-                      AND h.last_heartbeat_at >= NOW() - INTERVAL '90 seconds'
-                      AND h.capabilities @> '["shared-sandbox-v1"]'::jsonb
-                      AND COALESCE(h.slots_total, 1) > 0
-                      AND EXISTS (
-                          SELECT 1 FROM jsonb_array_elements_text(h.capabilities) c
-                          WHERE c LIKE 'shared-sandbox-deployment:%'
-                      )
-                      AND (NOT $4::boolean OR h.sandbox_archive_settings_applied_revision = $5)
-                )
+                ), {_SERVING_SQL}
                 SELECT COUNT(*) FILTER (WHERE NOT {held} OR {_NO_HOST_SERVES_SQL}) AS queued,
                        COUNT(*) FILTER (WHERE {_NO_HOST_SERVES_SQL}) AS unavailable,
                        COUNT(*) FILTER (WHERE NOT {held} AND {_ONLY_FULL_HOSTS_SERVE_SQL})

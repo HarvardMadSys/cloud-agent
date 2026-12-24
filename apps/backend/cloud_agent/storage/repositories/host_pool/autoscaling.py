@@ -22,10 +22,11 @@ from cloud_agent.storage._sql.hosts import (
     UNDELETED_GROUP_SQL,
 )
 from cloud_agent.storage._sql.jobs import runnable_queued_turn
-from cloud_agent.storage._sql.sandbox import restore_claim_due
+from cloud_agent.storage._sql.sandbox import restore_claim_due, restore_failures
 from cloud_agent.storage._sql.turn_caps import running_places
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
+from cloud_agent_shared.sandbox_restore import RESTORE_ALERT_FAILURES
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -54,6 +55,29 @@ def _maximum_compatible_jobs(jobs: Sequence[str], hosts: Sequence[_HostCapacity]
     return kata + min(sum(job == "trusted-v1" for job in jobs), slots - kata)
 
 
+def _placeable(turns: Sequence[tuple[str, str | None]], hosts: Mapping[str, _HostCapacity]) -> int:
+    """How many ``turns`` the free slots of ``hosts`` hold at once, none on the Host it left.
+
+    Each turn is its execution profile and the Host that may not run it, if any. Hall's theorem
+    gives the exact number: the fewest that hold when, for each such Host, those of the turns it
+    cannot run have only the slots of the others.
+    """
+
+    def most(some: Sequence[tuple[str, str | None]], without: str | None = None) -> int:
+        slots = [capacity for host, capacity in hosts.items() if host != without]
+        return _maximum_compatible_jobs([profile for profile, _left in some], slots)
+
+    fewest = most(turns)
+    for host in {left for _profile, left in turns if left is not None} & hosts.keys():
+        barred = [
+            (profile, left)
+            for profile, left in turns
+            if left == host or not _job_matches_host(profile, hosts[host][0])
+        ]
+        fewest = min(fewest, len(turns) - len(barred) + most(barred, without=host))
+    return fewest
+
+
 #: Whether chat ``m`` of group ``g`` can go on once a claim takes its turn.
 _CONTINUABLE_CHAT_SQL = f"""m.fork_operation_id IS NULL
       AND m.context_status <> 'lost' AND m.native_state <> 'lost'
@@ -77,11 +101,14 @@ _RETAINED_TURNS_SQL = f"""
 """
 
 #: The queued turns of chats whose sandbox waits in its checkpoint. Like a new chat, each needs
-#: a Host that takes a new sandbox. ``claimable`` once its next restore is due.
+#: a Host that takes a new sandbox. ``claimable`` once its next restore is due. ``left_host``
+#: still names the sandbox's container, so it does not restore it.
 _RESTORABLE_TURNS_SQL = f"""
     SELECT j.user_id, j.created_at, j.id, t.execution_profile,
            {runnable_queued_turn("j")}
-           AND {restore_claim_due("g.restore_attempts", "g.last_activity_at")} AS claimable
+           AND {restore_claim_due("g.restore_attempts", "g.last_activity_at")} AS claimable,
+           g.id AS sandbox_id, CASE WHEN g.container_id IS NOT NULL THEN g.host END AS left_host,
+           {restore_failures("g")} >= {RESTORE_ALERT_FAILURES} AS failing
     FROM agent_sandboxes g
     JOIN agent_thread_sandbox_memberships m ON m.sandbox_id = g.id
     JOIN agent_threads t ON t.id = m.thread_id
@@ -150,6 +177,48 @@ async def _within_running_turns_cap(
     return kept
 
 
+def _one_per_sandbox(turns: Sequence[Any]) -> list[Any]:
+    """``turns`` with one for each sandbox to restore, however many of its chats wait."""
+    seen: set[str] = set()
+    kept: list[Any] = []
+    for turn in sorted(turns, key=lambda turn: not turn["claimable"]):
+        sandbox = turn.get("sandbox_id")
+        if sandbox is None or sandbox not in seen:
+            kept.append(turn)
+        if sandbox is not None:
+            seen.add(sandbox)
+    return kept
+
+
+def _demand(
+    turns: Sequence[Any],
+    tests: Sequence[Any],
+    templates: Sequence[tuple[str, str | None]],
+    *,
+    ready: dict[str, _HostCapacity],
+    full: dict[str, _HostCapacity],
+) -> dict[str, int]:
+    """The counts of ``autoscaling_observation`` for the ``turns`` and environment ``tests``."""
+    on_full_hosts = sum(_take_slot(test, full, list(full)) for test in tests)
+    turns = _one_per_sandbox(turns)
+    due = [turn for turn in turns if turn["claimable"]]
+    repeated = [turn for turn in turns if turn.get("failing")]
+    repeated_due = sum(bool(turn["claimable"]) for turn in repeated)
+    matchable = [
+        (str(turn["execution_profile"]), turn.get("left_host"))
+        for turn in [*due, *tests]
+        if not templates
+        or any(_job_matches_host(turn["execution_profile"], shape) for _host, shape in templates)
+    ]
+    matched = on_full_hosts + _placeable(matchable, ready)
+    return {
+        "runnable_new_group_jobs": len(due) - repeated_due + len(tests),
+        "backoff_new_group_jobs": len(turns) - len(due) - (len(repeated) - repeated_due),
+        "repeated_restores": len(repeated),
+        "unmatched_new_group_jobs": max(0, len(matchable) - matched),
+    }
+
+
 class AutoscalingMixin(HostPoolBase, HostPoolRepository):
     """Observe the pool for the autoscaler."""
 
@@ -200,7 +269,11 @@ class AutoscalingMixin(HostPoolBase, HostPoolRepository):
                        (am.allocation_id IS NOT NULL) AS autoscaler_owned,
                        (SELECT COUNT(*) FROM agent_sandboxes g
                         WHERE g.host=h.host AND {RETAINED_GROUP_SQL})
-                           AS retained_groups
+                           AS retained_groups,
+                       (SELECT COUNT(*) FROM agent_sandboxes g
+                        WHERE g.host=h.host AND g.state = {GroupState.RESTORING.sql}
+                          AND {restore_failures("g")} >= {RESTORE_ALERT_FAILURES})
+                           AS repeated_restores
                 FROM agent_runner_hosts h
                 LEFT JOIN agent_compute_nodes n ON n.id=h.compute_node_id
                 LEFT JOIN agent_cloudlab_autoscaling_members am
@@ -234,6 +307,7 @@ class AutoscalingMixin(HostPoolBase, HostPoolRepository):
                 host = self._host_row_to_dict(raw)
                 host["allocation_id"] = raw["allocation_id"]
                 host["retained_groups"] = int(raw["retained_groups"])
+                host["repeated_restores"] = int(raw["repeated_restores"])
                 hosts.append(host)
 
                 capabilities = host.get("capabilities") or []
@@ -297,25 +371,12 @@ class AutoscalingMixin(HostPoolBase, HostPoolRepository):
             test_rows = await conn.fetch(
                 "SELECT execution_profile, TRUE AS claimable FROM agent_environment_runs WHERE state='queued'",
             )
-            on_full_hosts = sum(
-                _take_slot(test, full_hosts, list(full_hosts)) for test in test_rows
-            )
-            job_rows.extend(test_rows)
-            jobs = [str(row["execution_profile"]) for row in job_rows if row["claimable"]]
-            matchable = [
-                job
-                for job in jobs
-                if not templates or any(_job_matches_host(job, shape) for _host, shape in templates)
-            ]
-            matched = on_full_hosts + _maximum_compatible_jobs(matchable, [*ready_hosts.values()])
 
         return {
             "observed_at": observed_at,
             "active_host": None if policy is None else policy["active_host"],
-            "runnable_new_group_jobs": len(jobs),
-            "backoff_new_group_jobs": len(job_rows) - len(jobs),
             "fresh_effective_free_slots": free_slots,
-            "unmatched_new_group_jobs": max(0, len(matchable) - matched),
+            **_demand(job_rows, test_rows, templates, ready=ready_hosts, full=full_hosts),
             "autoscaling_template_hosts": [host for host, _shape in templates],
             "hosts": hosts,
         }
