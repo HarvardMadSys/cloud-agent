@@ -27,6 +27,7 @@ function muse(changes: Partial<RuntimeUpgradeItem> = {}): RuntimeUpgradeItem {
   return {
     runtime: 'muse',
     current_version: null,
+    default_version: null,
     latest_version: MUSE,
     latest_error: null,
     update_available: true,

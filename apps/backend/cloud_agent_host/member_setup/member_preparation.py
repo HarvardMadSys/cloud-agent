@@ -24,6 +24,7 @@ import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.guest_json import load_guest_json
 
@@ -43,7 +44,10 @@ REQUEST_ENV = "CLOUD_AGENT_MEMBER_STEPS"
 REQUEST_LIMIT_BYTES = 120 * 1024
 
 #: Reads its steps as JSON from :data:`REQUEST_ENV` and writes each one's exit status
-#: (``null`` for a timeout) and stderr as a line of JSON when it ends.
+#: (``null`` for a timeout) and stderr as a line of JSON when it ends. What stopped the queue
+#: is said once more, should its report be lost: that report goes to the runner's stderr too, with
+#: the step's place in the queue, and the runner exits with the step's status when that one asks
+#: for a retry.
 RUNNER = r"""
 import base64
 import json
@@ -63,7 +67,7 @@ with open("/proc/self/stat", encoding="ascii") as handle:
     started = handle.read().rsplit(") ", 1)[1].split()[19]
 runner = f"{os.getpid()} {started}\n".encode("ascii")
 
-for step in steps:
+for index, step in enumerate(steps):
     data = None if step["input"] is None else base64.b64decode(step["input"])
     if step["reaps"]:
         data = (data or b"") + runner
@@ -88,11 +92,22 @@ for step in steps:
     report = {"status": status, "stderr": base64.b64encode(stderr).decode("ascii")}
     print(json.dumps(report), flush=True)
     if status != 0 and not step["soft"]:
-        sys.exit(1)
+        print(json.dumps({"step": index, **report}), file=sys.stderr)
+        sys.exit(1 if status is None or status != step["retry"] else status)
 """
+
+#: What :data:`RUNNER` exits with after a step that stopped the queue and asks for no retry.
+_RUNNER_STOPPED = 1
 
 #: What the runner may take beyond its steps' own timeouts: its own start.
 _RUNNER_SLACK_S = 10.0
+
+#: In an exec of its own, a soft step runs under coreutils' ``timeout``: the end of the exec's
+#: client would leave it running beside the CLI. That ends its process group, first with TERM.
+_KILL_AFTER_S = 2
+_TIMED_OUT = 124
+#: How much longer than the guest the host waits for such a step.
+_GUEST_TIMEOUT_SLACK_S = 5.0
 
 
 @dataclass(frozen=True)
@@ -117,9 +132,10 @@ class MemberStep:
 
 @dataclass(frozen=True)
 class _Outcome:
-    #: ``None`` for a step that outlived its timeout.
+    #: ``None`` for a step that outlived its timeout, or whose exec failed with ``error``.
     status: int | None
     stderr: bytes
+    error: Exception | None = None
 
 
 class MemberPreparation:
@@ -195,25 +211,51 @@ class MemberPreparation:
             if result.returncode == 0:
                 # Every step ran, and the reports of the last ones were lost. Each launch runs
                 # the same steps over what the last one left, so they can run again.
-                logger.warning(
-                    "member preparation returned %s of %s reports; running the rest one by one",
-                    len(outcomes),
-                    len(steps),
-                    extra={
-                        "event": "member_preparation_reports_lost",
-                        "sandbox_id": self._spec.sandbox_id,
-                    },
-                )
+                self._warn_of_lost_reports(len(outcomes), len(steps), "running the rest one by one")
                 self._batches = False
                 outcomes.append(self._execute_alone(steps[len(outcomes)]))
             else:
-                # The runner failed inside the next step; attribute the failure there.
-                outcomes.append(_Outcome(result.returncode, result.stderr))
+                # A step that failed does not run again for its report: one that found a home
+                # untrusted has moved it away, and would now find nothing wrong.
+                stop = _lost_stop(steps, len(outcomes), result)
+                if stop is None:
+                    # Killed inside the next step; attribute the failure there.
+                    outcomes.append(_Outcome(result.returncode, result.stderr))
+                else:
+                    index, outcome = stop
+                    self._warn_of_lost_reports(len(outcomes), index + 1, "a step failed")
+                    outcomes.extend([_Outcome(0, b"")] * (index - len(outcomes)))
+                    outcomes.append(outcome)
         return outcomes
 
+    def _warn_of_lost_reports(self, received: int, written: int, then: str) -> None:
+        logger.warning(
+            "member preparation returned %s of %s reports; %s",
+            received,
+            written,
+            then,
+            extra={
+                "event": "member_preparation_reports_lost",
+                "sandbox_id": self._spec.sandbox_id,
+            },
+        )
+
     def _execute_alone(self, step: MemberStep) -> _Outcome:
-        result = self._exec(list(step.argv), step.timeout_s, input_bytes=step.input_bytes)
-        return _Outcome(result.returncode, result.stderr)
+        if not step.soft:
+            result = self._exec(list(step.argv), step.timeout_s, input_bytes=step.input_bytes)
+            return _Outcome(result.returncode, result.stderr)
+        try:
+            result = self._exec(
+                ["timeout", f"--kill-after={_KILL_AFTER_S}", f"{step.timeout_s:g}", *step.argv],
+                step.timeout_s + _KILL_AFTER_S + _GUEST_TIMEOUT_SLACK_S,
+                input_bytes=step.input_bytes,
+            )
+        except RetainedChatLost:
+            raise
+        except SandboxError as exc:
+            return _Outcome(None, b"", exc)
+        status = None if result.returncode == _TIMED_OUT else result.returncode
+        return _Outcome(status, result.stderr)
 
     def _exec(
         self,
@@ -252,7 +294,45 @@ def run_member_steps(
         batch.add(*steps, user_uid=user_uid, user_gid=user_gid)
 
 
+def _lost_stop(
+    steps: Sequence[MemberStep], reported: int, result: subprocess.CompletedProcess[bytes]
+) -> tuple[int, _Outcome] | None:
+    """The step that stopped the runner and its outcome, when only the runner's stderr tells.
+
+    Without that too, it is the first step past the ``reported`` ones that could have ended the
+    runner so. ``None`` when none could: the runner was killed.
+    """
+    could = [
+        index
+        for index in range(reported, len(steps))
+        if not steps[index].soft
+        and result.returncode in (_RUNNER_STOPPED, steps[index].retry_status)
+    ]
+    if not could:
+        return None
+    return _named_stop(steps, reported, result.stderr) or (
+        could[0],
+        _Outcome(result.returncode, result.stderr),
+    )
+
+
+def _named_stop(
+    steps: Sequence[MemberStep], reported: int, stderr: bytes
+) -> tuple[int, _Outcome] | None:
+    """The step and the outcome that the last line of the runner's ``stderr`` names."""
+    line = stderr.splitlines()[-1:]
+    outcomes = _outcomes(b"".join(line), 1)
+    if not outcomes or outcomes[0].status == 0:
+        return None
+    index = load_guest_json(line[0]).get("step")
+    if type(index) is not int or not reported <= index < len(steps) or steps[index].soft:
+        return None
+    return index, outcomes[0]
+
+
 def _failure(step: MemberStep, outcome: _Outcome) -> Exception:
+    if outcome.error is not None:
+        return outcome.error
     if outcome.status is None:
         return SandboxError(
             f"chat sandbox exec failed: {step.argv[0]} timed out after {step.timeout_s:g} seconds"
@@ -273,6 +353,7 @@ def _request(steps: Sequence[MemberStep]) -> str:
                 "timeout": step.timeout_s,
                 "reaps": step.reaps,
                 "soft": bool(step.soft),
+                "retry": step.retry_status,
             }
             for step in steps
         ]

@@ -78,6 +78,7 @@ export function gitView(fields: Partial<AgentGitWorkspaceApi> = {}): AgentGitWor
     change_count: changes.length,
     patch: '',
     commits: [],
+    left_out: [],
     ...fields,
   };
 }

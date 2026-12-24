@@ -117,9 +117,11 @@ class SharedChatSessionSupervisor:
         self.reconcile = self._reconciler.reconcile
         self.status = self._reconciler.status
         self.list = self._reconciler.list
+        self.inventory = self._reconciler.inventory
         self.list_for_thread = self._reconciler.list_for_thread
 
         self.register_manifest = self._registration.register_manifest
+        self.refuse_deleted = self._registration.refuse_deleted
         self.owns = self._registration.owns
         self.admin_deletion_target_absent = self._registration.admin_deletion_target_absent
 

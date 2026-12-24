@@ -570,6 +570,7 @@ class ControlPlane:
         lost: bool,
         detail: str | None,
         idle_timeout_seconds: float,
+        checkpoint_valid: bool | None = None,
     ) -> dict[str, Any]:
         """Release a failed activation without claiming context continuity.
 
@@ -581,6 +582,7 @@ class ControlPlane:
                 "sandbox_generation": sandbox_generation,
                 "activation_generation": activation_generation,
                 "lost": lost,
+                "checkpoint_valid": checkpoint_valid,
                 "detail": (
                     None
                     if detail is None

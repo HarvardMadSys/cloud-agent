@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
@@ -36,6 +36,7 @@ const EMPTY: AgentGitWorkspaceApi = {
   change_count: 0,
   patch: '',
   commits: [],
+  left_out: [],
 };
 
 function job(repo = 'owner/repository') {
@@ -124,6 +125,32 @@ describe('Git panel without a file to draw', () => {
     expect(await screen.findByText('No changes yet.')).toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.queryByText('Unavailable')).not.toBeInTheDocument();
+  });
+
+  it('names the changes it cannot show, and does not say there are none', async () => {
+    vi.mocked(loadWorkspaceGit).mockResolvedValue({
+      ...EMPTY,
+      left_out: [
+        { path: 'app/', reason: 'no_commit' },
+        ...Array.from({ length: 21 }, (_, index) => ({
+          path: `key-${index}.pem`,
+          reason: 'unreadable' as const,
+        })),
+      ],
+    });
+    render(<GitPanel job={job()} active />);
+
+    const list = await screen.findByRole('region', { name: 'Not shown' });
+    expect(within(list).getByText('app/')).toBeInTheDocument();
+    expect(within(list).getByText('A Git repository without a commit')).toBeInTheDocument();
+    expect(within(list).getAllByText('Its permissions do not allow reading it')).toHaveLength(19);
+    expect(within(list).getByText('And 2 more')).toBeInTheDocument();
+    expect(screen.queryByText('No changes yet.')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'review' }));
+    expect(screen.getByText('22 changed files')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'commits' }));
+    expect(screen.queryByRole('region', { name: 'Not shown' })).not.toBeInTheDocument();
   });
 
   it('reads again on Refresh and shows the files once the read fits', async () => {

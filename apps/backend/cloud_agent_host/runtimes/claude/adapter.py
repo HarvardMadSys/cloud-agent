@@ -11,6 +11,7 @@ from cloud_agent_shared.event_payloads import parsed_cli_line, session_title_pay
 from cloud_agent_shared.model_connections import anthropic_base_url
 from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER, TOKEN_PLACEHOLDER
 from cloud_agent_shared.runtime_catalog import CLAUDE_CODE
+from cloud_agent_shared.sandbox_mcp import SANDBOX_TOOLS_LIMIT_S
 from cloud_agent_shared.subscriptions import CLAUDE_SUBSCRIPTION
 
 from ..base import (
@@ -57,6 +58,10 @@ PROMPT_SNAPSHOT_SINCE = (2, 1, 267)
 
 #: The most an MCP request and a tool's result may take, in ms.
 _MCP_TIMEOUT_MS = 1_560_000
+
+#: The tools that have the CLI run a prompt later. It would come between two turns, where
+#: nobody sees it or can stop it, and a model connection's relay refuses its requests.
+_SCHEDULING_TOOLS = ("CronCreate", "CronDelete", "CronList", "ScheduleWakeup")
 
 #: How Claude Code answers a call it stopped rather than ran to an end: an error result on
 #: the wire (2.1.353), though the call did not fail.
@@ -135,6 +140,7 @@ class ClaudeCodeRuntime(AgentRuntime):
         {
             "tool_progress",
             "keep_alive",
+            "command_lifecycle",
             "control_request",
             "control_response",
             "control_cancel_request",
@@ -248,7 +254,8 @@ class ClaudeCodeRuntime(AgentRuntime):
             "--permission-prompt-tool",
             "stdio",
             # An Anthropic server tool, which a Chat Completions upstream has not.
-            *(("--disallowedTools", "WebSearch") if translated else ()),
+            "--disallowedTools",
+            ",".join([*_SCHEDULING_TOOLS, *(["WebSearch"] if translated else [])]),
         ]
         env = {
             "ANTHROPIC_BASE_URL": anthropic_url,
@@ -272,7 +279,15 @@ class ClaudeCodeRuntime(AgentRuntime):
             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
             "DISABLE_TELEMETRY": "1",
             "DISABLE_AUTOUPDATER": "1",
+            # Stops the scheduler too: it also runs what a repository's
+            # .claude/scheduled_tasks.json lists.
+            "CLAUDE_CODE_DISABLE_CRON": "1",
         }
+        if mcp_config.sandbox:
+            # The CLI otherwise gives up on a server's tool list after 30 s, for the life of its
+            # process. It has one limit for every server, so a relay that accepts a connection
+            # and never answers holds the first message this long too, in these chats only.
+            env["MCP_TIMEOUT"] = str(SANDBOX_TOOLS_LIMIT_S * 1000)
         if config_dir:
             # In the retained container layer, so docker stop/start can resume sessions.
             env["CLAUDE_CONFIG_DIR"] = config_dir
@@ -343,12 +358,22 @@ class ClaudeCodeRuntime(AgentRuntime):
         )
 
     @staticmethod
-    def user_message_line(text: str) -> str:
-        """One stdin line carrying one user turn, in the CLI's wire shape."""
+    def user_message_line(text: str, *, message_id: str | None = None) -> str:
+        """One stdin line carrying one user turn, in the CLI's wire shape.
+
+        For a ``message_id``, a UUID, the CLI writes ``command_lifecycle`` records that say
+        when it queued the message and when it started on it.
+
+        The control plane refuses a message that would drop the session. One that gets here
+        all the same goes behind a space, with which the CLI reads it as text.
+        """
+        if CLAUDE_CODE.resets_session(text):
+            text = f" {text}"
         return json.dumps(
             {
                 "type": "user",
                 "message": {"role": "user", "content": [{"type": "text", "text": text}]},
+                **({"uuid": message_id} if message_id else {}),
             }
         )
 
@@ -635,7 +660,7 @@ class ClaudeCodeRuntime(AgentRuntime):
 
     def _from_result(self, event: dict[str, Any]) -> NormalizedEvent:
         """Map the terminal result line."""
-        # The total for this platform attempt, which supersedes provisional block usage.
+        # Supersedes the usage each call's own records reported since the last result.
         usage_fields = {"usage": event.get("usage") or None, "usage_scope": "attempt"}
         # An outcome that cannot be read may have been an error.
         problem = unreadable(event, "is_error", *OPTIONAL_FLAG) or unreadable(

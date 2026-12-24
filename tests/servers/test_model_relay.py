@@ -911,6 +911,13 @@ async def test_an_answer_that_is_an_error_costs_nothing(status) -> None:
     assert store.charges == []
 
 
+async def test_an_error_sent_with_status_200_costs_nothing() -> None:
+    store, provider = _Store(), _Provider(200, {"error": {"code": 502, "message": "busy"}})
+    response = await _send(store, provider)
+    assert response.status_code == 200 and response.json()["error"]["code"] == 502
+    assert store.charges == []
+
+
 @pytest.mark.parametrize("error", [httpx.ReadTimeout, httpx.RemoteProtocolError])
 async def test_a_provider_that_never_answers_is_a_502_and_costs_nothing(error) -> None:
     store = _Store()

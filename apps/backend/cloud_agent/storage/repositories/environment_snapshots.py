@@ -317,7 +317,22 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
                 host,
                 generation,
             )
-            if row is None or receipt.get("object_key") != snapshot_object_key(
+            if row is None:
+                # The host sends its receipt again when the answer to the first was lost. Read under
+                # the lock, for the first may have waited there too.
+                return bool(
+                    await conn.fetchval(
+                        "SELECT EXISTS(SELECT 1 FROM agent_environment_snapshots WHERE id=$1 AND run_id=$2 "
+                        "AND host=$3 AND object_key=$4 AND object_version_id=$5 AND sha256=$6)",
+                        snapshot_id,
+                        run_id,
+                        host,
+                        receipt.get("object_key"),
+                        receipt["version_id"],
+                        archive.sha256,
+                    )
+                )
+            if receipt.get("object_key") != snapshot_object_key(
                 owner_hash(row["user_id"]), snapshot_id
             ):
                 return False

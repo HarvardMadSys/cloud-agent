@@ -48,6 +48,7 @@ from cloud_agent_shared.errors import SandboxArchiveBlocked
 if TYPE_CHECKING:
     import builtins
 
+    from cloud_agent_host.container.chat_sandbox_listing import SandboxListing, UnreadableSandbox
     from cloud_agent_host.drivers import DialectRuntime
     from cloud_agent_host.resident_transport import (
         ResidentTransport,
@@ -116,6 +117,8 @@ class GroupReconciler:
         self._archive = state.archive
         self._archives_finals = state.archives_finals
         self._lifecycle = lifecycle
+        #: What the last reconciliation could not read.
+        self._unreadable: tuple[UnreadableSandbox, ...] = ()
         self.recovery = SharedSessionRecovery(state, self.reconcile_checked_group)
 
     def reconcile(
@@ -124,6 +127,9 @@ class GroupReconciler:
         """Discover containers, fencing each group's slow recovery independently.
 
         ``background_finals`` queues only the finals an earlier manager left of stopped groups.
+
+        A container that exists but cannot be read is not missing. Its known group keeps its last
+        observation, an unknown one is adopted once it can be read, and neither loses its bridge.
         """
         with self._state.lock:
             before = {
@@ -132,8 +138,8 @@ class GroupReconciler:
         found: builtins.list[SharedSessionDescriptor] = []
         specs: builtins.list[ChatSandboxSpec] = []
         listed = self._manager.list()
-        waiting = self._archive.finals_waiting_for_space({item.container_id for item in listed})
-        for inspection in listed:
+        waiting = self._archive.finals_waiting_for_space(listed.container_ids)
+        for inspection in listed.readable:
             if inspection.labels.get(CHAT_SHARED_LABEL) != "true":
                 continue
             spec = sandbox_spec_from_inspection(inspection)
@@ -234,8 +240,17 @@ class GroupReconciler:
                     replace(item, group_busy=not group.lifecycle.is_quiescent())
                     for item in reconciled
                 )
+        self._note_unreadable(listed)
         self._manager.network.prune_orphan_networks(specs, listed)
         return found
+
+    def _note_unreadable(self, listed: SandboxListing) -> None:
+        """Keep what a listing could not read, once each container it could read is a group.
+
+        Noted earlier, one that is read again would for a moment be neither.
+        """
+        with self._state.lock:
+            self._unreadable = listed.unreadable
 
     def _stopped_with_bridge(
         self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
@@ -615,6 +630,15 @@ class GroupReconciler:
 
     def list(self, *, background_recovery: bool = False) -> builtins.list[SharedSessionDescriptor]:
         """Observe memberships; HTTP readers queue slow lifecycle recovery."""
+        return self.inventory(background_recovery=background_recovery)[0]
+
+    def inventory(
+        self, *, background_recovery: bool = False
+    ) -> tuple[builtins.list[SharedSessionDescriptor], tuple[UnreadableSandbox, ...]]:
+        """As :meth:`list`, with the containers that could not be read.
+
+        Whoever takes the memberships for all the host holds has to add these.
+        """
         self.reconcile(background_recovery=background_recovery)
         with self._state.lock:
             stale = [
@@ -627,8 +651,9 @@ class GroupReconciler:
                 for group in self._state.groups.values()
                 for descriptor in self._state.descriptors(group)
             ]
+            unreadable = self._unreadable
         self._close(*stale)
-        return descriptors
+        return descriptors, unreadable
 
     def list_for_thread(self, thread_id: str) -> builtins.list[SharedSessionDescriptor]:
         """Observe one known group without running host-wide reconciliation."""

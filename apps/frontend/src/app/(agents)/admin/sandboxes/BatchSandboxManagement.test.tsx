@@ -18,6 +18,7 @@ import { lookupAccounts } from '@/lib/api/accountLookup';
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
 import { answerConfirmations, sayNo, sayYesTwice } from '@/test/dialogs';
+import { defaultRunningTurns } from '@/test/accounts';
 import { expectReady } from '@/test/heldRequest';
 
 vi.mock('@/lib/api/adminSandboxes', () => ({
@@ -232,6 +233,7 @@ describe('choosing a batch action', () => {
             reviewed_at: null,
           },
           created_at: observedAt,
+          running_turns: defaultRunningTurns,
         },
       ],
     });
@@ -645,6 +647,42 @@ describe('cold sandboxes in a batch', () => {
     expect(results).toHaveTextContent(/skipped — Only its checkpoint in S3 holds this sandbox/);
     expect(screen.getByRole('status')).toHaveTextContent(
       'Batch finished. 2 of 3 sandboxes accepted. 1 skipped; each says why below.',
+    );
+  });
+
+  it('says what is lost with sandboxes that have no container, and skips one still waited for', async () => {
+    const without = { container_id: null, host_status: 'online' } as const;
+    vi.mocked(getAdminSandbox).mockImplementation(async (id) =>
+      detail(id, {
+        ...without,
+        ...(id === 'never'
+          ? { state: 'provisioning' }
+          : id === 'invalid'
+            ? { state: 'lost', restorable: true }
+            : { state: 'cold', restorable: true, awaited: 'restore' }),
+      }),
+    );
+    vi.mocked(deleteAdminSandbox).mockImplementation(async (id) =>
+      detail(id, { ...without, state: 'lost', deletion_state: 'deleted', deletion_discard: true }),
+    );
+    render(controls(['never', 'invalid', 'retried'].map((id) => observation(id))));
+    await review(2, 'discard');
+    expect(screen.getByRole('list', { name: 'Sandbox batch review' })).toHaveTextContent(
+      'To delete the sandbox, first have its chats deleted.',
+    );
+
+    apply(2, 'discard');
+    await waitFor(() => expect(onCompleted).toHaveBeenCalledWith(['never', 'invalid']));
+    expect(confirm).toHaveBeenCalledWith(
+      expect.stringContaining(
+        '2 of them have no container, and their chats cannot continue. The files saved in the checkpoint of 1 of these are lost to their chats.',
+      ),
+    );
+    expect(confirm).not.toHaveBeenCalledWith(
+      expect.stringContaining('exist only as a checkpoint in S3'),
+    );
+    expect(screen.getByRole('list', { name: 'Sandbox batch results' })).toHaveTextContent(
+      'Deleted at once: it had no container, and its host is gone.',
     );
   });
 

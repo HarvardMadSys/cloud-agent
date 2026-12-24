@@ -69,7 +69,11 @@ describe('useBranchList', () => {
   });
 
   it('chooses the repository’s default branch', async () => {
-    vi.mocked(listRepoBranches).mockResolvedValue({ default: 'dev', branches: ['main', 'dev'] });
+    vi.mocked(listRepoBranches).mockResolvedValue({
+      default: 'dev',
+      branches: ['main', 'dev'],
+      truncated: false,
+    });
     const hook = renderBranches({ repo: 'owner/a' });
     await waitFor(() => expect(hook.result.current.branchOptionsRepo).toBe('owner/a'));
     expect(listRepoBranches).toHaveBeenCalledWith('owner/a');
@@ -77,7 +81,11 @@ describe('useBranchList', () => {
   });
 
   it('puts back the draft’s branch for the draft’s repository, when it is still there', async () => {
-    vi.mocked(listRepoBranches).mockResolvedValue({ default: 'dev', branches: ['main', 'dev'] });
+    vi.mocked(listRepoBranches).mockResolvedValue({
+      default: 'dev',
+      branches: ['main', 'dev'],
+      truncated: false,
+    });
     const kept = renderBranches({ repo: 'owner/a' }, { repo: 'owner/a', branch: 'main' });
     await waitFor(() => expect(kept.result.current.branch).toBe('main'));
     const gone = renderBranches({ repo: 'owner/a' }, { repo: 'owner/a', branch: 'old' });
@@ -119,10 +127,18 @@ describe('useBranchList', () => {
   });
 
   it('falls back to the first branch, then to none, without a default', async () => {
-    vi.mocked(listRepoBranches).mockResolvedValueOnce({ default: null, branches: ['x', 'y'] });
+    vi.mocked(listRepoBranches).mockResolvedValueOnce({
+      default: null,
+      branches: ['x', 'y'],
+      truncated: false,
+    });
     const first = renderBranches({ repo: 'owner/a' });
     await waitFor(() => expect(first.result.current.branch).toBe('x'));
-    vi.mocked(listRepoBranches).mockResolvedValueOnce({ default: null, branches: [] });
+    vi.mocked(listRepoBranches).mockResolvedValueOnce({
+      default: null,
+      branches: [],
+      truncated: false,
+    });
     const none = renderBranches({ repo: 'owner/a' });
     await waitFor(() => expect(none.result.current.branchOptionsRepo).toBe('owner/a'));
     expect(none.result.current.branch).toBe('');
@@ -138,7 +154,7 @@ describe('useBranchList', () => {
   it('drops the last repository’s branches at once and ignores its late answer', async () => {
     const late = deferred<RepoBranchesApi>();
     vi.mocked(listRepoBranches)
-      .mockResolvedValueOnce({ default: 'release', branches: ['release'] })
+      .mockResolvedValueOnce({ default: 'release', branches: ['release'], truncated: false })
       .mockReturnValueOnce(late.promise)
       .mockReturnValueOnce(new Promise(() => {}));
     const hook = renderBranches({ repo: 'owner/a' });
@@ -151,7 +167,7 @@ describe('useBranchList', () => {
       branchOptionsRepo: null,
     });
     hook.rerender({ repo: 'owner/a' });
-    await act(async () => late.resolve({ default: 'main', branches: ['main'] }));
+    await act(async () => late.resolve({ default: 'main', branches: ['main'], truncated: false }));
     expect(hook.result.current).toMatchObject({
       branches: [],
       branch: '',
@@ -176,7 +192,7 @@ describe('useBranchList', () => {
     const hook = renderBranches({ repo: 'owner/a' });
     const before = hook.result.current;
     hook.unmount();
-    await act(async () => late.resolve({ default: 'main', branches: ['main'] }));
+    await act(async () => late.resolve({ default: 'main', branches: ['main'], truncated: false }));
     expect(hook.result.current).toBe(before);
   });
 });

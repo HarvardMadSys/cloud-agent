@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.domain.host_pool import HOST_ONLINE
 from cloud_agent.domain.sandbox_group import GroupState, sql_list
 from cloud_agent.ports.sandbox import TerminalControlRoute
 from cloud_agent.storage._sql.hosts import (
@@ -13,7 +14,14 @@ from cloud_agent.storage._sql.hosts import (
     UNDELETED_GROUP_SQL,
     refuse_start_on_revoked_host,
 )
-from cloud_agent_shared.sandbox_restore import MAX_RESTORE_ATTEMPTS, RESTORE_RETRY_DELAYS_S
+from cloud_agent_shared.sandbox_restore import (
+    INVALID_REPORTS_OF_ONE_HOST,
+    INVALID_REPORTS_WITHOUT_ANOTHER,
+    INVALID_REPORTS_WITHOUT_ANOTHER_S,
+    RESTORE_OTHER_HOSTS_FIRST_S,
+    RESTORE_RETRY_DELAYS_S,
+    SECOND_HOST_CONFIRMS_AFTER_S,
+)
 from cloud_agent_shared.shared_protocol import (
     FORK_HELPER,
     MID_TURN_INPUT_CAPABILITY_PREFIX,
@@ -359,15 +367,14 @@ async def read_terminal_control_route(
     )
 
 
-def restore_claim_due(attempts: str, failed_at: str) -> str:
+def restore_claim_due(attempts: str, failed_at: str, *, extra_wait_s: float = 0) -> str:
     """SQL: whether a cold group may be claimed for another restore now.
 
     ``failed_at`` is the time its last restore failed, which every such path
     stamps as ``last_activity_at``. After the n-th failure it waits the n-th of
-    ``RESTORE_RETRY_DELAYS_S``, so the attempts outlast a short registry or S3
-    outage.
+    ``RESTORE_RETRY_DELAYS_S``, and ``extra_wait_s`` more.
     """
-    delays = ", ".join(repr(float(delay)) for delay in RESTORE_RETRY_DELAYS_S)
+    delays = ", ".join(repr(delay + extra_wait_s) for delay in RESTORE_RETRY_DELAYS_S)
     return (
         f"({attempts} = 0 OR {failed_at} <= clock_timestamp() - make_interval(secs => "
         f"(ARRAY[{delays}]::double precision[])"
@@ -375,28 +382,118 @@ def restore_claim_due(attempts: str, failed_at: str) -> str:
     )
 
 
+def restore_host_due(*, host: str, last_host: str, attempts: str, failed_at: str) -> str:
+    """SQL: whether ``host`` may take a cold group that is due, or leaves it to another first.
+
+    The host whose restore failed last, ``last_host``, holds back for
+    ``RESTORE_OTHER_HOSTS_FIRST_S``, unless it is the only one online. Whether another can
+    restore this group is not asked: one that cannot costs only that wait.
+    """
+    waited = restore_claim_due(attempts, failed_at, extra_wait_s=RESTORE_OTHER_HOSTS_FIRST_S)
+    return f"({last_host} IS DISTINCT FROM {host} OR {waited} OR NOT {_another_host_online(host)})"
+
+
+#: The clock of ``checkpoint_invalid_reports``, in seconds.
+_NOW_EPOCH_SQL = "extract(epoch FROM clock_timestamp())::double precision"
+
+
+def _another_host_online(host: str) -> str:
+    """SQL: whether an enrolled host other than ``host`` reports heartbeats."""
+    return f"""EXISTS (
+                    SELECT 1 FROM agent_runner_hosts other
+                    WHERE other.host <> {host} AND other.status = '{HOST_ONLINE}'
+                      AND other.credential_hash IS NOT NULL
+                      AND other.last_heartbeat_at >= NOW() - INTERVAL '90 seconds'
+                )"""
+
+
+def checkpoint_given_up(group: str) -> str:
+    """SQL: whether ``group``, whose host just reported its checkpoint invalid, is lost.
+
+    Read before that report is added to ``checkpoint_invalid_reports``. The fault may be the
+    host's own, such as a bad disk, or the store's for a while, so one of these has to hold:
+
+    - another host reported the same at least ``SECOND_HOST_CONFIRMS_AFTER_S`` ago;
+    - no other host is online, and this one reported it ``INVALID_REPORTS_OF_ONE_HOST`` times;
+    - this one reported it ``INVALID_REPORTS_WITHOUT_ANOTHER`` times over at least
+      ``INVALID_REPORTS_WITHOUT_ANOTHER_S``: the others that are online cannot take the group.
+    """
+    own = f"{group}.checkpoint_invalid_reports -> {group}.host"
+    count = f"(COALESCE(({own} ->> 'count')::int, 0) + 1)"
+    return f"""(EXISTS (
+                    SELECT 1 FROM jsonb_each({group}.checkpoint_invalid_reports) reported
+                    WHERE reported.key <> {group}.host
+                      AND (reported.value ->> 'first')::double precision
+                          <= {_NOW_EPOCH_SQL} - {SECOND_HOST_CONFIRMS_AFTER_S!r}
+                ) OR (
+                    {count} >= {INVALID_REPORTS_OF_ONE_HOST}
+                    AND NOT {_another_host_online(f"{group}.host")}
+                ) OR (
+                    {count} >= {INVALID_REPORTS_WITHOUT_ANOTHER}
+                    AND ({own} ->> 'first')::double precision
+                        <= {_NOW_EPOCH_SQL} - {INVALID_REPORTS_WITHOUT_ANOTHER_S!r}
+                ))"""
+
+
+def checkpoint_invalid_reports(group: str, *, valid: str) -> str:
+    """SQL: ``group``'s reports of an invalid checkpoint after a restore that failed.
+
+    ``valid`` is what its host says of the checkpoint: false adds a report, true (it was read
+    whole, and something else failed) empties them, and null, not known, leaves them.
+    """
+    own = f"{group}.checkpoint_invalid_reports -> {group}.host"
+    return f"""CASE
+                    WHEN {valid} THEN '{{}}'::jsonb
+                    WHEN NOT {valid} THEN {group}.checkpoint_invalid_reports || jsonb_build_object(
+                        {group}.host, jsonb_build_object(
+                            'first', COALESCE(({own} ->> 'first')::double precision,
+                                              {_NOW_EPOCH_SQL}),
+                            'count', COALESCE(({own} ->> 'count')::int, 0) + 1
+                        )
+                    )
+                    ELSE {group}.checkpoint_invalid_reports
+                END"""
+
+
+def restore_failures(group: str) -> str:
+    """SQL: how many restores of ``group`` have failed since it last ran."""
+    return (
+        f"({group}.restore_attempts"
+        f" - CASE WHEN {group}.state = {GroupState.RESTORING.sql} THEN 1 ELSE 0 END)"
+    )
+
+
 async def release_restore(
-    conn: Any, attempt_id: int, detail: str, *, reported_failed: bool = False
+    conn: Any,
+    attempt_id: int,
+    detail: str,
+    *,
+    reported_failed: bool = False,
+    checkpoint_valid: bool | None = None,
 ) -> str | None:
     """Return a group this attempt was restoring to its checkpoint, however it ended.
 
     A restore counts as failed only once it may have begun: its host reserved
     the group, or reports the restore failed (``reported_failed``). An attempt
     that ends sooner gives the group its attempt back. Returns the group's new
-    state, or ``None`` when the attempt restored nothing.
+    state, or ``None`` when the attempt restored nothing: ``lost`` only when the
+    host says that the checkpoint itself is invalid (``checkpoint_valid`` false).
     """
     if not reported_failed and await release_unstarted_restore(conn, attempt_id):
         return "cold"
-    return await release_failed_restore(conn, attempt_id, detail)
+    return await release_failed_restore(conn, attempt_id, detail, checkpoint_valid=checkpoint_valid)
 
 
-async def release_failed_restore(conn: Any, attempt_id: int, detail: str) -> str | None:
+async def release_failed_restore(
+    conn: Any, attempt_id: int, detail: str, *, checkpoint_valid: bool | None
+) -> str | None:
     """Return a group this attempt was recreating to its checkpoint.
 
     Nothing was admitted and the checkpoint is untouched, so the group goes
-    back to ``cold`` for another claim, or to ``lost`` once the attempts run
-    out; a container the attempt may have left is fenced by the generation the
-    next claim advances. Callers go through :func:`release_restore`.
+    back to ``cold`` for another claim; a container the attempt may have left is
+    fenced by the generation the next claim advances. A checkpoint found invalid
+    often enough (:func:`checkpoint_given_up`) makes it ``lost``. Callers go
+    through :func:`release_restore`.
     """
     # Memberships before their group, the order every writer keeps.
     await conn.execute(
@@ -413,11 +510,12 @@ async def release_failed_restore(conn: Any, attempt_id: int, detail: str) -> str
     )
     return await conn.fetchval(
         f"""
-        UPDATE agent_sandboxes
+        UPDATE agent_sandboxes g
         SET state = CASE
-                WHEN restore_attempts >= {MAX_RESTORE_ATTEMPTS} THEN {GroupState.LOST.sql}
+                WHEN NOT $3::boolean AND {checkpoint_given_up("g")} THEN {GroupState.LOST.sql}
                 ELSE {GroupState.COLD.sql}
             END,
+            checkpoint_invalid_reports = {checkpoint_invalid_reports("g", valid="$3::boolean")},
             container_id = NULL, restore_attempt_id = NULL,
             last_error = $2, last_activity_at = NOW(), updated_at = NOW()
         WHERE restore_attempt_id = $1 AND state = {GroupState.RESTORING.sql}
@@ -425,6 +523,7 @@ async def release_failed_restore(conn: Any, attempt_id: int, detail: str) -> str
         """,
         attempt_id,
         detail,
+        checkpoint_valid,
     )
 
 

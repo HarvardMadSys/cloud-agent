@@ -326,6 +326,7 @@ describe('Git panel in Chinese', () => {
       change_count: 0,
       patch: '',
       commits: [],
+      left_out: [],
     });
     renderLive();
     expectReady(await screen.findByRole('button', { name: 'Refresh' }));

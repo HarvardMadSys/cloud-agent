@@ -30,6 +30,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from tests.support.docker_listing import listed_row
 from tests.support.network_guard import relay_endpoints, ssh_target_endpoints
 
 from cloud_agent_host.container.chat_sandbox import (
@@ -46,6 +47,7 @@ from cloud_agent_host.container.chat_sandbox import (
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_NETWORK_LABEL,
     CHAT_NETWORK_SERVICES_LABEL,
+    CHAT_SANDBOX_LABEL,
 )
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
 from cloud_agent_host.network.chat_sandbox_network import (
@@ -335,11 +337,20 @@ class FakeDocker:
                     if all(network["Labels"].get(key) == value for key, _, value in wanted)
                 )
             )
+        if command == ["container", "ls"]:
+            rows = [
+                listed_row(container["Id"], container["Name"], labels)
+                for container in self.containers.values()
+                if (labels := container["labels"]).get(CHAT_SANDBOX_LABEL) == "true"
+            ]
+            return self._ok("\n".join(rows))
         if command == ["container", "inspect"]:
             found = [self.container(ref) for ref in argv[3:]]
             payload = [self._container_json(container) for container in found if container]
-            if len(payload) != len(argv[3:]):
-                return subprocess.CompletedProcess(argv, 1, json.dumps(payload), "No such object")
+            missing = [ref for ref, container in zip(argv[3:], found, strict=True) if not container]
+            if missing:
+                errors = "\n".join(f"Error: No such container: {ref}" for ref in missing)
+                return subprocess.CompletedProcess(argv, 1, json.dumps(payload), errors)
             return self._ok(json.dumps(payload))
         if argv[1] == "create":
             return self._create_container(argv)

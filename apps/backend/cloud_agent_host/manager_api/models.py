@@ -191,6 +191,15 @@ class SandboxArchiveDiscardRequest(BaseModel):
     expected_container_id: str = Field(..., min_length=1, max_length=256)
 
 
+class SandboxAbsentDiscardRequest(BaseModel):
+    """A deletion of a sandbox that never recorded a container."""
+
+    model_config = ConfigDict(extra="forbid")
+    request_id: str = Field(..., min_length=1, max_length=128)
+    sandbox_id: str = Field(..., min_length=1, max_length=256)
+    generation: int = Field(..., ge=1)
+
+
 class SandboxArchiveCommitRequest(SandboxArchivePrepareRequest):
     """Prepared receipt independently verified by the trusted control plane."""
 

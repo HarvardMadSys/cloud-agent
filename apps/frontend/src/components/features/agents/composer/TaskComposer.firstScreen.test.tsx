@@ -109,7 +109,11 @@ beforeEach(() => {
   vi.mocked(getGlobalEnvironment).mockResolvedValue(GLOBALS);
   vi.mocked(listKeptModels).mockResolvedValue([]);
   vi.mocked(getAgentConfig).mockResolvedValue(config());
-  vi.mocked(listRepoBranches).mockResolvedValue({ default: 'main', branches: ['main'] });
+  vi.mocked(listRepoBranches).mockResolvedValue({
+    default: 'main',
+    branches: ['main'],
+    truncated: false,
+  });
 });
 afterEach(() => {
   cleanup();

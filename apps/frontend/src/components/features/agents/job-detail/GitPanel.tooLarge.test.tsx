@@ -29,6 +29,7 @@ const FITS: AgentGitWorkspaceApi = {
   change_count: 0,
   patch: '',
   commits: [],
+  left_out: [],
 };
 
 const panel = (active: boolean, revision = 'r1') => (

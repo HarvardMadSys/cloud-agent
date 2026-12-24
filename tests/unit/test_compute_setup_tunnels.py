@@ -453,6 +453,7 @@ def test_a_policy_with_another_probe_interval_is_rewritten_and_reloaded(tmp_path
         ("Match User ca-m-test\n    ClientAliveCountMax 0\nMatch all\n", True),
         # Not in force for the localhost probe, but for a host at that address.
         ("Match Address 192.0.2.0/24\n    ClientAliveInterval 0m\nMatch all\n", True),
+        # OpenSSH up to 9.7 takes a signed time.
         ("Match Address 192.0.2.0/24\n    ClientAliveInterval +0\nMatch all\n", True),
         ("Match Address 192.0.2.0/24\n    ClientAliveCountMax -0\nMatch all\n", True),
         # This Include does not read setup's own file: sshd's `*` stops at a slash.
@@ -492,7 +493,11 @@ def test_probes_an_earlier_block_turns_off_are_refused_by_name(tmp_path, earlier
 
     def sshd(args):
         command = [args[0], "-f", str(config), *args[1:]]
-        return subprocess.run(command, capture_output=True, text=True, check=True).stdout
+        read = subprocess.run(command, capture_output=True, text=True)
+        if "Interval +0" in earlier and "invalid time value" in read.stderr:
+            pytest.skip("this OpenSSH refuses a signed time, so no server has one in force")
+        assert read.returncode == 0, read.stderr
+        return read.stdout
 
     namespace["command"] = sshd
     reloads = []

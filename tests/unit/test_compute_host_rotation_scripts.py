@@ -651,6 +651,7 @@ def _push(
         "user": "agent",
         "final": final,
         "streams": 2,
+        "host": "managed-host-1",
     }
     result = run_remote(
         _PUSH, params, monkeypatch, capsys, stdin=b"[target.example.org]:2222 ssh-ed25519 T\n"
@@ -790,7 +791,8 @@ async def test_transfer_pushes_from_the_source_and_pins_the_target_key():
         push.kwargs["stdin"]
         == known_hosts_line("target.example.org", 2222, TARGET.connection.host_key).encode()
     )
-    assert '"final": true' in push.args[1]
+    pushed = json.loads(shlex.split(push.args[1])[-1])
+    assert (pushed["final"], pushed["host"]) == (True, INTENT.host)
 
 
 @pytest.mark.parametrize(
@@ -923,7 +925,8 @@ def test_every_reason_the_remote_scripts_print_is_in_the_vocabulary():
 
 # What rsync 3.2.7's client asks ssh to run on the target for each _PUSH copy:
 # the pre-copy cleanup level, the main stream and a --files-from chunk, then
-# the same three for a final copy. Captured from the real client.
+# the same three for a final copy and the checkpoint records. Captured from the
+# real client.
 RSYNC_SERVER_COMMANDS = [
     "sudo -n rsync --server -ldHogDtpAXxSe.LsfxCIvu --stats --numeric-ids . "
     "/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/",
@@ -935,6 +938,7 @@ RSYNC_SERVER_COMMANDS = [
     "sudo -n rsync --server -lHogDtpAXrxSe.iLsfxCIvu --delete --stats --numeric-ids . /var/lib/",
     "sudo -n rsync --server -lHogDtpAXrRxSe.iLsfxCIvu --delete --stats --numeric-ids . "
     "/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/",
+    "sudo -n rsync --server -lHogDtpAXrRxSe.iLsfxCIvu --delete --stats --numeric-ids . /var/lib/",
 ]
 
 

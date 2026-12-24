@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager, contextmanager
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.application.detached_work import finish_detached_work
 from cloud_agent.bootstrap.background_loops import BackgroundLoops
 from cloud_agent.bootstrap.readiness import Readiness, ask_database
 from cloud_agent.logging_utils import get_logger
@@ -29,6 +30,7 @@ from cloud_agent.workers.recovery_maintenance import (
 )
 from cloud_agent.workers.sandbox_deletion import coordinate_sandbox_deletions
 from cloud_agent.workers.sandbox_move_out import coordinate_move_out
+from cloud_agent.workers.stop_notice import STOP_NOTICE
 from cloud_agent.workers.work_signal import WorkSignal
 
 if TYPE_CHECKING:
@@ -42,6 +44,11 @@ logger = get_logger("cloud_agent.app")
 
 
 ENV_DATABASE_URL = "AGENT_DATABASE_URL"
+
+#: How long work without a request may go on once the process was told to stop: as long as the
+#: server lets open requests (``--timeout-graceful-shutdown``). Both times begin with the signal,
+#: so the shutdown stays within ``stop_grace_period`` in deploy/control-plane/docker-compose.yml.
+DETACHED_WORK_S = 10.0
 
 
 #: No JIT compilation. The planner prices a correlated subquery per outer row, so a
@@ -186,6 +193,12 @@ def _surface_cleanup_errors(primary: BaseException | None, errors: list[BaseExce
     raise errors[0]
 
 
+def _drop_mail_retries(app: FastAPI) -> None:
+    retries = getattr(app.state, "mail_retries", None)
+    if retries is not None:
+        retries.close()
+
+
 async def _shutdown_writer(writer: Any, reset_writer: Any, errors: list[BaseException]) -> None:
     """Flush the measurement writer, log its summary, and uninstall it."""
     try:
@@ -205,6 +218,25 @@ async def _shutdown_writer(writer: Any, reset_writer: Any, errors: list[BaseExce
     await _invoke(lambda: reset_writer(None), errors)
 
 
+#: How long the database connections get to finish what they run and say goodbye.
+POOL_CLOSE_S = 10.0
+
+
+async def _close_pool(pool: Any) -> None:
+    """Close the pool, dropping its connections when the database does not answer.
+
+    ``Pool.close`` waits for every connection without end, and Docker would kill the process.
+    """
+    try:
+        async with asyncio.timeout(POOL_CLOSE_S):
+            await pool.close()
+    except TimeoutError:
+        # Cancelled, ``close`` has dropped them already.
+        logger.warning(
+            "agent_database_pool_dropped", extra={"event": "agent_database_pool_dropped"}
+        )
+
+
 async def _shutdown_lifespan(
     app: FastAPI,
     *,
@@ -218,6 +250,10 @@ async def _shutdown_lifespan(
     reset_settings: Any,
 ) -> list[BaseException]:
     """Release everything opened after the pool, and return every step that failed."""
+    from cloud_agent.application.send_now import (
+        close_send_now_handovers,
+        stop_waiting_handovers,
+    )
     from cloud_agent.mcp.refresh import drain_refreshes
 
     errors: list[BaseException] = []
@@ -227,15 +263,16 @@ async def _shutdown_lifespan(
     loops = getattr(app.state, "background_loops", None)
     if loops is not None:
         loops.stop()
+    stop_waiting_handovers()
+    await _invoke(lambda: finish_detached_work(STOP_NOTICE.left_of(DETACHED_WORK_S)), errors)
     # Request-started handovers use the store, signals and sandbox manager clients.
     try:
-        from cloud_agent.application.send_now import close_send_now_handovers
-
         await close_send_now_handovers()
     except BaseException as exc:
         # The join finishes its children, then restores the owner's cancellation:
         # recorded, so that every later resource still closes.
         errors.append(exc)
+    await _invoke(partial(_drop_mail_retries, app), errors)
     if writer is not None:
         await _shutdown_writer(writer, reset_writer, errors)
     tasks = [
@@ -271,7 +308,7 @@ async def _shutdown_lifespan(
     await _invoke(drain_refreshes, errors)
     if http is not None:
         await _invoke(http.aclose, errors)
-    await _invoke(pool.close, errors)
+    await _invoke(partial(_close_pool, pool), errors)
     await _invoke(reset_settings, errors)
     if log_stopped:
         await _invoke(lambda: logger.info("cloud agent control plane stopped"), errors)
@@ -490,7 +527,7 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
         started_writer = MeasurementWriter()
         reset_writer(started_writer)
         writer = started_writer
-        with _startup_heap_frozen():
+        with _startup_heap_frozen(), STOP_NOTICE.given_by_signals():
             yield
     except BaseException as exc:
         primary = exc

@@ -130,7 +130,8 @@ def test_the_instructions_say_facts_and_no_way_of_working(monkeypatch):
     ):
         assert policy not in text
     without_repo = SimpleNamespace(github_credential=None, github_repo="o/r", git_coauthor=None)
-    assert platform_instructions(without_repo, coauthor_trailer=True) == ""
+    files = platform_instructions(without_repo, coauthor_trailer=True)
+    assert "GitHub" not in files and "repository" not in files
 
     monkeypatch.delenv("AGENT_SANDBOX_GITHUB_RELAY_CA_FILE", raising=False)
     local = platform_instructions(launch, coauthor_trailer=True)
@@ -139,3 +140,8 @@ def test_the_instructions_say_facts_and_no_way_of_working(monkeypatch):
     assert "`git branch` lists it" in local
     assert "gh api repos/owner/repo/pulls" not in local
     assert "`Co-Authored-By: Bot <b@x>`" in local
+
+    # What it must know about the files it makes is the same text in every chat.
+    (about_files,) = files.strip().split("\n\n")[1:]
+    assert "`$TMPDIR`" in about_files and "`chmod 600`" in about_files
+    assert about_files in text and about_files in local

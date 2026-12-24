@@ -56,6 +56,7 @@ async function openCommits(...commits: Commit[]) {
     change_count: 0,
     patch: '',
     commits,
+    left_out: [],
   });
   render(
     <LocaleProvider>

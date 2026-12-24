@@ -19,7 +19,7 @@ export type AdminSandboxDetail = Sent<ApiSchemas['AdminSandboxDetail']>;
 
 type AdminSandboxStopRequest = ApiSchemas['AdminSandboxStopRequest'];
 
-/** Only a cold sandbox, which its checkpoint holds, may name no container. */
+/** Only a cold sandbox, or one whose first container was never made, may name no container. */
 type AdminSandboxDeleteRequest = ApiSchemas['AdminSandboxDeleteRequest'];
 
 export type AdminSandboxTrajectoryEvent = Sent<ApiSchemas['AdminSandboxTrajectoryEvent']>;

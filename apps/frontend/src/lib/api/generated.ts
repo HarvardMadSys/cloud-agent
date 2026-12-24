@@ -327,10 +327,10 @@ export interface ApiSchemas {
   };
   /** The queue monitor's decision, with the counts it was made from. */
   AdminQueueStatus: {
-    /** Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queue_not_starting` or `queue_health_unavailable` (the queue could not be read). */
+    /** Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queue_not_starting`, `sandbox_restore_failing` or `queue_health_unavailable` (the queue could not be read). */
     alarm: string;
     checked_at: string;
-    /** `queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `running`, and when the sandbox manager credential is empty `sandbox_manager_credential_missing` and `sandbox_manager_credential_in_environment`; when the host and worker signing key is, `control_signing_key_missing` and `control_signing_key_in_environment`. */
+    /** `queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `running`, and when the sandbox manager credential is empty `sandbox_manager_credential_missing` and `sandbox_manager_credential_in_environment`; when the host and worker signing key is, `control_signing_key_missing` and `control_signing_key_in_environment`. */
     queue: Record<string, number>;
   };
   /** One user turn, without its prompt, result, raw error or caller metadata. */
@@ -384,6 +384,7 @@ export interface ApiSchemas {
     active_attempt_count: number;
     active_operation_count?: number;
     archived_at?: string | null;
+    awaited?: 'restore' | 'turn' | null;
     container_id?: string | null;
     container_name: string;
     cpu_limit: string;
@@ -417,6 +418,8 @@ export interface ApiSchemas {
     repo: string | null;
     resident_slot_capacity?: number;
     resource_usage?: ApiSchemas['AdminSandboxResourceUsage'] | null;
+    restorable?: boolean;
+    restore_failures?: number;
     runtime_id: string;
     runtime_version?: string | null;
     state?: 'provisioning' | 'starting' | 'running' | 'stopping' | 'stopped' | 'lost' | 'cold' | 'restoring';
@@ -448,7 +451,7 @@ export interface ApiSchemas {
   /**
    * The exact sandbox and activity the administrator reviewed for deletion.
    *
-   * ``container_id`` may be ``None`` only for a ``cold`` sandbox.
+   * ``container_id`` is ``None`` for a sandbox that records no container.
    */
   AdminSandboxDeleteRequest: {
     container_id: string | null;
@@ -865,6 +868,13 @@ export interface ApiSchemas {
     short_sha: string;
     subject: string;
   };
+  /** A path whose changes the patch cannot hold. */
+  AgentGitLeftOut: {
+    /** A directory's ends with a slash. */
+    path: string;
+    /** unreadable: only the user that owns it may read it. no_commit: it is a repository of its own without a commit. */
+    reason: 'unreadable' | 'no_commit';
+  };
   /** Cheap status and revision data for invalidating an on-demand Git view. */
   AgentGitWorkspaceMetadataResponse: {
     available: boolean;
@@ -884,6 +894,7 @@ export interface ApiSchemas {
     change_count?: number;
     changes?: ApiSchemas['AgentGitChange'][];
     commits?: ApiSchemas['AgentGitCommit'][];
+    left_out?: ApiSchemas['AgentGitLeftOut'][];
     patch?: string;
     revision?: string | null;
   };
@@ -3444,6 +3455,8 @@ export interface ApiSchemas {
   OwnerQueueStatus: {
     /** Whether the caller already runs as many turns as they may at once, so their queued turns wait for one to end. The turn named by `job_id` is not counted. Always false while `stalled` is set: that is the reason to show. */
     at_running_turn_cap: boolean;
+    /** Whether the last server that tried to restore the sandbox of the turn named by `job_id` from its saved copy could not. The copy is kept, and it is tried again. Always false while `stalled` is set. */
+    sandbox_restore_failed: boolean;
     /** Null when turns are starting. Otherwise why none can: `execution_unconfigured` (the deployment cannot hand turns to any server until an administrator finishes its setup), `queued_without_host` (no server that may run a waiting turn is online) or `queue_not_starting` (turns wait and none runs). */
     stalled: 'execution_unconfigured' | 'queued_without_host' | 'queue_not_starting' | null;
     /** Whether the turn named by `job_id` waits because its server has no room to save the chat's files from its last run, which happens before the chat runs again. It says what the server found in the last 150 seconds, also while it tries the turn again. Always false while `stalled` is set. */
@@ -5037,6 +5050,8 @@ export interface ApiSchemas {
   /** Release a failed activation, explicitly marking ambiguous context LOST. */
   WorkerSandboxAbandonRequest: {
     activation_generation: number;
+    /** Whether the stored checkpoint is what its record says, as far as a failed restore got. */
+    checkpoint_valid?: boolean | null;
     detail?: string | null;
     idle_timeout_seconds?: number;
     lost: boolean;

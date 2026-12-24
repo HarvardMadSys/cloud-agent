@@ -335,8 +335,9 @@ advance together with the allocations and autoscaling reservations using them,
 so a later replacement or pool member sees one revision. The deployment's
 readiness check does not wait for these hosts; they take new chats again when
 they report the new commit. A rollout that took the running generation down and
-then failed restores the previous stored bundle. File-backed profiles are never
-rewritten.
+then failed restores the previous stored bundle. If the connection is lost
+meanwhile, the restore is repeated and the new release is not deployed again.
+File-backed profiles are never rewritten.
 
 An update that has to wait, for example because the control plane cannot reach
 the Host's sandbox manager, tries again after 30 seconds and then twice as long
@@ -344,7 +345,8 @@ after each further try that fails for the same reason, up to every 10 minutes;
 `compute_operation_needs_attention` is logged once for each new reason. When a
 newer control-plane release replaces the one that queued an update, that
 update ends as cancelled (step `superseded`), keeping the reason it was still
-waiting, and the newer release queues its own.
+waiting, and the newer release queues its own. For a Host that is offline it waits
+until the Host is back, unless the unfinished update may have taken it down.
 
 A rollout waits while a Host carries a deployment drain fence. If the fence
 stays 30 minutes on a Host off the control plane's commit,
@@ -733,6 +735,13 @@ then use **Nothing was created**. To attach a node created outside the control
 plane, give its lease and instance UUIDs; an attached server keeps its own
 host-key setting.
 
+Blazar puts a lease in `ERROR` when an update of it, such as an extension, fails
+inside Blazar. While the lease's instance still runs, the server shows `unknown`:
+it takes no new chats, and its chats go on until the lease ends. A server of the
+auto-scaling pool takes no turns in that state, as in any state other than
+`ready`. `compute_lease_error` alerts once, and again only after the server has
+been `ready` in between. A lease in `ERROR` without a running instance has failed.
+
 To grow the autoscaling pool with Chameleon leases, choose **Chameleon** as the
 **Provider** under **Auto-scaling** in **Admin → Settings → Compute**, with a
 verified Chameleon account. The pool uses one provider at a time and changes it
@@ -763,7 +772,9 @@ gives the reason.
   runs does not count, nor does time the control plane itself was away.
 - **Servers that fail.** The pool releases a server that its provider cannot set
   up or does not make ready within two hours, or whose node does not register its
-  SSH host keys in time, and adds another. After three in a row it adds no more,
+  SSH host keys in time, and adds another. It does the same with a server whose
+  Host is installed but that the control plane does not reach within 30 minutes,
+  if the records show that the server never took work. After three in a row it adds no more,
   though it still releases idle servers; **Current status** says so and why the last
   one failed, and `compute_pool_failed_servers` alerts once. Check the account, the
   node types and the profile at the provider, then save a change to the pool's
@@ -777,6 +788,16 @@ gives the reason.
   the message of the server's operation, under **Current status** and in **Admin →
   Servers**, says which type CloudLab "could not place". A profile CloudLab cannot
   set up looks the same, so check the profile when this lasts.
+- **A release that its provider has not confirmed.** The server takes no work any
+  more, is not renewed, and the pool adds and releases others meanwhile. The same
+  holds for a server that failed and that the pool deletes. It may still exist, so
+  it counts toward the maximum until the release is confirmed or its lease has
+  ended. **Last decision** says how many such servers there are when they keep the
+  pool from growing. `compute_operation_failing` alerts for each one whose release
+  stopped. If the provider no longer shows a failed server, the alert names it: look
+  for it there, delete it if it is still there, then
+  [force its removal](operations.md#removing-a-server). A release that stops before
+  it is committed stops the pool, because its server may still hold chats.
 - **A server without a confirmed slot limit** that still reports delays growth for
   the same 15 minutes, then no longer does while another server has one. It keeps
   counting toward the minimum.
@@ -785,6 +806,13 @@ When every server is idle, the pool releases one without a confirmed slot limit
 first, then the newest. It releases a server that takes chats only while enough
 others do to keep the minimum. What a server that stopped reporting still holds
 does not count as work.
+
+Turning auto-scaling off adds, replaces and releases no server. The servers the
+pool already has keep serving. One that is still being set up, or is held for its
+slot limit at that moment, takes turns once the limit is confirmed, as it would
+with the pool on. While placement is pinned to a server, no limit is confirmed,
+whether the pool is on or off, so such a server waits until the pin is removed. A
+server held for another reason, such as a drain, a move or a release, stays held.
 
 ## Day-to-day workflow
 
@@ -836,6 +864,11 @@ chosen under **SSH key**.
    [force its removal](operations.md#removing-a-server). One that the auto-scaling
    pool added is released instead, unless its Host was already installed: its
    operation ends as `failed` with that reason, and the pool can add another.
+   A Host that is installed but not reached for 30 minutes, for example because its
+   tunnel does not connect, stops as `blocked` with `host_not_answering`, and
+   `compute_operation_failing` alerts. Check its tunnel settings and its network,
+   then retry to wait 30 more minutes, or release the server. The pool
+   [releases its own](#when-the-auto-scaling-pool-grows) instead.
 5. Optionally select the ready Host as the **global sandbox location**.
    Readiness does not change the saved location.
 6. Before enabling renewal, review the allocation's full scope. Attached or
@@ -867,6 +900,21 @@ ends as `unknown` at the first such error, because its resource may exist. An
 `unknown` operation holds back every other operation of its server, reads and
 renewals included, until you retry or resolve it.
 
+A lost or timed-out SSH connection does not stop an acquisition, a release or an
+update of a server either, and an unreadable answer to a read of the provider,
+such as a maintenance page, stops none of them, nor the release of an abandoned
+replacement node. The operation repeats the step after the same waits. At the
+sixth run in a row that ends this way, after about 15 minutes, it ends as
+`blocked` for you to retry. While a create is not settled, or a deletion has
+begun, it goes on instead, because a server at the provider may still be paid
+for. Two cases are not repeated: the first contact with a server that you add,
+and the copy to a replacement node. An
+update whose deployment lost its connection goes on even while its Host is
+offline, because the deployment may be the reason: it finishes when the Host runs
+the new release, and restores the previous one when the deployment failed. The
+answer to a request that creates or deletes something never leads to a second
+request on its own.
+
 An internal error in the steps of a node replacement stops it at once, or after
 the takeover repeats only the cleanup, as
 [Automatic CloudLab node replacement](#automatic-cloudlab-node-replacement)
@@ -879,9 +927,16 @@ The alert `compute_operation_failing` is sent once when another operation ends i
 one of these ways, at a read's sixth error, when a replacement cannot be stopped
 after six errors, when a release has read the server nine times in a row without
 its whole node list or failed six times in a row to stop a node's runner, and
-when the release of an abandoned replacement node stops for any reason. It names
-the Host or server and the kind of operation; the control plane's log has the
-type of an internal error under `compute_operation_failed`.
+when the release of an abandoned replacement node stops for any reason. It is
+also sent at the sixth lost connection or unreadable answer in a row, when an
+acquisition or a release of a server of the auto-scaling pool stops for any
+reason, because the pool then adds no server until that is settled, unless the
+server [is only waiting to be deleted](#when-the-auto-scaling-pool-grows), and
+when an update stops for any reason, because its Host takes no new chats. A release that stops after it is
+committed alerts for every server, because the server may cost money until its
+provider deletes it: the alert gives its name and ID there, to look for and delete.
+The alert names the Host or server and the kind of operation; the control plane's
+log has the type of an internal error under `compute_operation_failed`.
 
 | Result | Recovery |
 | --- | --- |
@@ -911,12 +966,26 @@ not clear a manual drain or resource-owned admission holds. The claim
 transaction enforces the last known lease cutoff even if the resource worker
 stops.
 
+An automatic renewal that the provider refuses or does not confirm ends as
+`blocked`. The control plane asks again after 5 minutes, then waits twice as long
+after each further refusal, up to an hour but never more than half the time left,
+until the lease is extended or ends. The last request goes out within 5 minutes of
+the end. A provider that is busy or gives no usable answer does not end the
+renewal: it stays open and is tried again at least every 10 minutes.
+`compute_operation_failing` is sent once for each lease end, at the first refusal
+or after 15 minutes without an answer; a restart of the control plane may repeat
+it. Each new request reads the lease first and asks for the current policy's
+horizon from the time it is made. It asks for nothing when the lease already ends
+later, when renewal was turned off meanwhile, or when the policy now allows less.
+Nothing is asked for a server whose release is committed, nor while the provider
+refuses the account's credential.
+
 | Action | Effect |
 | --- | --- |
 | `Remove from pool` | Revokes the Host credential and leaves the machine intact. If another Host can take its sandboxes, the Host first moves them out as [before a lease ends](#moving-sandboxes-out-before-a-lease-ends): it shows `removing`, takes no new work, stops each idle sandbox into a checkpoint for handover, and is revoked once none is left and its turns have finished. Stopped sandboxes covered by a checkpoint move when it is revoked. Before leaving any sandbox behind, because no Host can take it or it can never move, the page asks; removing anyway leaves it on the Host until the Host returns. |
 | `Cancel removal` | Returns a `removing` Host to work; moved sandboxes stay where they are. |
 | `Remove now` | Revokes a `removing` Host at once. Its running turns are requeued once, or marked lost if they may already have run; unmoved sandboxes stay on it. |
-| `Forget` | Removes an eligible history record. A `cold` sandbox, waiting in its checkpoint for any Host, does not block it. |
+| `Forget` | Removes an eligible history record. A `cold` sandbox, waiting in its checkpoint for any Host, does not block it, and neither does one that never had a container. |
 | `Retire/release` | Releases the whole allocation (for CloudLab, the experiment) and cancels any acquisition or queued upgrade still waiting on it. An autoscaled server's profile returns to the pool once the release is confirmed. Existing SSH has no cloud-destruction capability. |
 | `Remove server` | Deletes the server's records once its resource is released, was never created, or (attached without release) its Hosts are disabled; it calls no provider. An operation still running, confirming a provider call or `unknown` keeps them ([Removing a server](operations.md#removing-a-server)). For a machine its provider cannot confirm gone, force removal ends the server on the administrator's word, releasing nothing, then removes its records. A server whose lease has run out is removed on its own once its provider confirms it gone; one released before its lease end, an hour after that. |
 
@@ -931,8 +1000,13 @@ networks or volumes, an offline sandbox manager, and any file under the Host's
 state directory other than its enrollment credential, checkpoint receipts,
 confirmed removal receipts and the receipts of a finished sandbox deletion block
 it. A receipt counts only when it matches what the control plane recorded; the
-audit log keeps a deletion's record after its account is erased. A deletion that
-is not finished, or left a part of its archive on the disk, blocks the release.
+audit log keeps a deletion's record after its account is erased. A checkpoint
+receipt that the control plane never recorded, or that was erased with its
+account, also counts once its container is gone and the sandbox was deleted, or
+its container was removed from that server on record. For an erased sandbox the
+removal receipts count in the same way. A checkpoint that was never finished
+blocks the release until its sandbox is deleted. A deletion that is not
+finished, or left a part of its archive on the disk, blocks the release.
 The receipts of an aborted deletion block it too, until the sandbox is deleted
 or removed. [Earlier releases](upgrade-notes.md#archives-deleted-by-earlier-releases-keep-their-server-from-being-released)
 left receipts that always block it.
@@ -1048,8 +1122,10 @@ new messages queue; no move kills an active turn. The worker then stops the
 runner, then the sandbox manager for up to 10 minutes (it stops each sandbox
 cleanly and, with lifecycle archives on, stores its final archive), then the
 remaining containers and daemons. It copies the final changes, transfers the
-database binding, and starts and verifies the replacement. Claims resume only
-after the takeover is recorded.
+database binding, and starts and verifies the replacement. The records of
+checkpoints that this stop left unfinished or unreported are copied too, and the
+replacement stores and reports them; the Host credential is not copied. Claims
+resume only after the takeover is recorded.
 
 Before the takeover, a failure restores the source. If the replacement cannot
 be confirmed stopped, claims stay paused and the operation blocks. A source
@@ -1077,9 +1153,12 @@ the move, and no other type is tried. Each case sends
 - It holds the final copy but did not start: the move blocks with the same code
   and claims stay paused. **Retry** starts the Host there.
 
-A replacement that failed after its copy began is also kept while the source
-Host has been silent for 90 seconds (`source_silent_copy_kept`): the provider
-may not have reported the end yet. **Retry** once the Host answers, or
+A replacement that failed after its copy began is released only once a heartbeat
+of the source Host has arrived after the failure, or the source Host was started
+again and serves. The move waits for that heartbeat, and **Cancel** asks for the
+same confirmation during the wait. When none has come for 90
+seconds, it keeps the replacement and blocks (`source_silent_copy_kept`): the
+provider may not have reported the end of the source server yet. **Retry** once the Host answers, or
 **Cancel**, with the same confirmation, to release the replacement and delete
 its copy.
 

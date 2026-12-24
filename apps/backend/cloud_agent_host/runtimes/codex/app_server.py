@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from cloud_agent_host.guest_json import load_guest_json
 from cloud_agent_host.runtimes.events import _payload_text
 from cloud_agent_shared.event_payloads import codex_usage_is_estimate
 
@@ -38,7 +39,7 @@ def _turn_usage(
     ``tokenUsage.last`` is the thread's latest model call and ``total`` its running sum.
     Codex repeats a notification without a new call (a rate-limit refresh); a repeat
     names the same total, so the identity made of the thread and its total counts a call
-    once. ``reasoningOutputTokens`` is part of ``outputTokens``, and ``inputTokens``
+    once in its turn. ``reasoningOutputTokens`` is part of ``outputTokens``, and ``inputTokens``
     already includes cached input. The context window is left out unless Codex names one.
     Codex's own estimate is no call: it stays raw, with the total that tells it from a call
     without counts.
@@ -73,15 +74,85 @@ def _turn_usage(
     }
 
 
-class CodexTurnUsage:
-    """Which turn each subagent thread was spawned in, kept for the process.
+#: The counts of a ``TokenUsageBreakdown`` that a model call can raise, each by the name
+#: Codex's history file has for it.
+_CALL_COUNTS = {
+    "inputTokens": "input_tokens",
+    "cachedInputTokens": "cached_input_tokens",
+    "cacheWriteInputTokens": "cache_write_input_tokens",
+    "outputTokens": "output_tokens",
+    "reasoningOutputTokens": "reasoning_output_tokens",
+}
+_TOTAL_COUNTS = {**_CALL_COUNTS, "totalTokens": "total_tokens"}
 
-    A subagent's model calls count only while the turn that spawned it is running.
+#: Prints the latest total in a Codex history file, where Codex reads it for a resumed thread.
+#: A quoted word inside a message is escaped there, so the search passes over it.
+LAST_TOTAL_SCRIPT = r"""
+import json, mmap, sys
+
+with open(sys.argv[1], "rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as text:
+    start = len(text)
+    while (found := text.rfind(b'"token_count"', 0, start)) >= 0:
+        start, end = text.rfind(b"\n", 0, found) + 1, text.find(b"\n", found)
+        try:
+            payload = json.loads(text[start : end if end >= 0 else len(text)])["payload"]
+            if payload["type"] == "token_count" and payload["info"]:
+                print(json.dumps(payload["info"]["total_token_usage"]))
+                break
+        except (KeyError, RecursionError, TypeError, ValueError):
+            continue
+"""
+
+
+def _total(counts: dict[str, Any]) -> tuple[Any, ...]:
+    """A thread's total, to compare. A version that lacks a count leaves it out."""
+    return tuple(counts.get(name) or 0 for name in _TOTAL_COUNTS)
+
+
+class CodexTurnUsage:
+    """What tells one turn's model calls from another's, kept for the process.
+
+    A subagent's model calls count only while the turn that spawned it is running. A report
+    Codex repeats in a later turn is the earlier turn's call.
     """
 
     def __init__(self) -> None:
-        """Start knowing of no subagent."""
+        """Start knowing of no subagent and of no call."""
         self._spawned_in: dict[str, str] = {}
+        #: Each thread's latest total, and the turn that first reported it.
+        self._latest: dict[str, tuple[Any, tuple[Any, ...]]] = {}
+
+    def resumed(self, thread_id: str, printed: Any) -> None:
+        """Take the total ``thread_id`` had before this process, as the script printed it."""
+        try:
+            counts = load_guest_json(printed)
+        except (TypeError, ValueError):
+            return
+        if isinstance(counts, dict):
+            total = {name: counts.get(stored) for name, stored in _TOTAL_COUNTS.items()}
+            self._latest[thread_id] = (None, _total(total))
+
+    def restated(self, params: dict[str, Any]) -> bool:
+        """Whether this report repeats a call of an earlier turn; asked once for each report.
+
+        Codex reports the latest call again when the provider begins to answer a request, and
+        when an answer fails. So a turn whose first request compacts the chat, or gets no whole
+        answer, starts with the turn before's last call. A call always raises some count of the
+        total, unless its endpoint reported none: that one has no count in ``last`` either, and
+        is no repeat.
+        """
+        thread_id, turn_id = params.get("threadId"), params.get("turnId")
+        usage = params.get("tokenUsage")
+        if not isinstance(thread_id, str) or not isinstance(usage, dict):
+            return False
+        last, total = usage.get("last"), usage.get("total")
+        if not isinstance(last, dict) or not isinstance(total, dict):
+            return False
+        latest = self._latest.get(thread_id)
+        if latest is None or latest[1] != _total(total):
+            self._latest[thread_id] = (turn_id, _total(total))
+            return False
+        return latest[0] != turn_id and any(last.get(count) for count in _CALL_COUNTS)
 
     def spawned(self, thread_id: str, turn_id: str | None) -> None:
         """Record that ``thread_id`` was spawned in ``turn_id`` (the first time seen)."""

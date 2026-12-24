@@ -248,6 +248,9 @@ class SharedSupervisor:
         self.events = events if events is not None else []
         self.threads = {"athr_source", "athr_child"}
 
+    def refuse_deleted(self, deleted) -> None:
+        self.deleted = deleted
+
     def start(self):
         self.started = True
         self.events.append("supervisor.start")
@@ -283,8 +286,8 @@ class SharedSupervisor:
             raise SandboxError("unknown member")
         return session_descriptor(thread_id)
 
-    def list(self, *, background_recovery=False):
-        return [session_descriptor("athr_source"), session_descriptor("athr_child")]
+    def inventory(self, *, background_recovery=False):
+        return [session_descriptor("athr_source"), session_descriptor("athr_child")], ()
 
     def list_for_thread(self, thread_id: str):
         if not self.owns(thread_id):

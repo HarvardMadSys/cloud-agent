@@ -6,7 +6,7 @@ import { createDisplayJobAdapter, toDisplayJob } from './jobAdapter';
 import { lifecyclePhaseLabel, toDisplayEvent } from './events';
 import { ownerFailureMessage, siteMisconfiguredReason, toDisplayState } from './jobState';
 import { toDiffFileDetails } from './diff';
-import { attemptSummary, RUNNING_JOB as JOB, threadFields } from '@/test/agentJobs';
+import { attemptSummary, goalView, RUNNING_JOB as JOB, threadFields } from '@/test/agentJobs';
 
 const FIRST_TURN = { ...JOB, thread_id: 'thread_1', output_branch: 'agent/thread_1' };
 const SECOND_TURN = { ...FIRST_TURN, id: 'ajob_2', parent_job_id: 'ajob_1', turn_no: 2 };
@@ -475,16 +475,14 @@ describe('toDisplayJob', () => {
       goal_report_parse: 'valid',
       goal_report_outcome: 'needs_input',
       goal_report_detail: 'which environment should this deploy to?',
-      goal: {
+      goal: goalView({
         objective: 'make `pytest` pass',
         state: 'paused',
         revision: 4,
-        max_rounds: 10,
         rounds_used: 3,
         pause_reason: 'needs_input',
         pause_detail: 'the agent stopped and asked for input',
-        completion_basis: null,
-      },
+      }),
     });
     expect(job.goal).toEqual({
       objective: 'make `pytest` pass',

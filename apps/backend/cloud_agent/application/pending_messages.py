@@ -127,6 +127,7 @@ async def prepare_message(
         resolved = await prepare_follow_up(
             parent,
             user={"user_id": str(message["user_id"])},
+            prompt=str(message["prompt"]),
             skill_ids=message.get("skill_ids"),
             attachment_ids=message.get("attachment_ids"),
             model=message.get("model"),

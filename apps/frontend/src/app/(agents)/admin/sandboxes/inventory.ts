@@ -1,6 +1,8 @@
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 
-import { finiteMetric, type SandboxObservation } from './present';
+import { finiteMetric } from '@/lib/metricFormat';
+
+import type { SandboxObservation } from './present';
 
 export type SandboxSortKey =
   | 'id'

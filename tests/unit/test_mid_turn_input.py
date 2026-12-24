@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import queue
 import threading
@@ -27,6 +28,7 @@ from cloud_agent_host.drivers import (
 )
 from cloud_agent_host.runtimes import (
     EMPTY_RUNTIME_MCP_CONFIG,
+    RAW,
     ClaudeCodeRuntime,
     CodexRuntime,
     KiloRuntime,
@@ -196,6 +198,17 @@ def test_claude_writes_at_once_while_a_tool_is_running(tmp_path):
     assert turn.inject("also check the docs", message_id="apmsg_1") == InputOutcome(True)
 
     assert process.sent[-1] == ClaudeCodeRuntime().user_message_line("also check the docs")
+
+
+@pytest.mark.parametrize("text", ["/clear", "/new", "/reset the counter"])
+def test_claude_never_gets_a_command_that_drops_its_session(tmp_path, text):
+    """Behind a space the CLI reads it as text, as the prompt and in a running turn."""
+    process, _, turn, events = _claude_turn(tmp_path)
+    _read(process, events, _assistant(_tool_use("toolu_1")))
+    assert turn.inject(text, message_id="apmsg_1").accepted
+    assert _written(process) == [f" {text}"]
+    (taken,) = _read(process, events, _echo(f" {text}"))
+    assert taken.payload == {"text": text, "pending_message_id": "apmsg_1"}
 
 
 def test_claude_counts_every_parallel_tool_call_not_only_the_first(tmp_path):
@@ -468,6 +481,19 @@ def _sent_steer(process: _LiveProcess) -> dict:
     raise AssertionError("no turn/steer was written")
 
 
+def _steer_item(message_id: str | None, text: str, method: str = "item/started") -> str:
+    """The item that puts a message in the model's history, as Codex 0.174.0 sends it."""
+    item = {
+        "type": "userMessage",
+        "id": f"item-{message_id}",
+        "clientId": message_id,
+        "content": [{"type": "text", "text": text}],
+    }
+    return json.dumps(
+        {"method": method, "params": {"threadId": "thread-a", "turnId": "turn-a", "item": item}}
+    )
+
+
 def test_codex_steers_the_turn_it_saw_running_once_for_every_duplicate(tmp_path):
     process, turn = _codex_turn(tmp_path)
 
@@ -476,11 +502,10 @@ def test_codex_steers_the_turn_it_saw_running_once_for_every_duplicate(tmp_path)
     assert steer["params"] == {
         "threadId": "thread-a",
         "expectedTurnId": "turn-a",
+        "clientUserMessageId": "apmsg_1",
         "input": [{"type": "text", "text": "also run the linter"}],
     }
     second, second_outcome = _steer_in_background(turn, "also run the linter")
-    # The answer arrives in the turn's own stdout: that is where the turn took
-    # the message, and the stream says so.
     (answer,) = turn.events_for_line(
         json.dumps({"id": steer["id"], "result": {"turnId": "turn-a"}})
     )
@@ -489,11 +514,69 @@ def test_codex_steers_the_turn_it_saw_running_once_for_every_duplicate(tmp_path)
     # A replay after the receipt settled gets it without a second native steer.
     replayed = turn.inject("also run the linter", message_id="apmsg_1")
 
-    assert answer.event_type == USER_MESSAGE_EVENT
-    assert answer.payload == {"text": "also run the linter", "pending_message_id": "apmsg_1"}
+    # Accepted, the message still waits for the running command to end.
+    assert answer.event_type == LINE
     assert first_outcome == second_outcome == [InputOutcome(True)]
     assert replayed == InputOutcome(True)
     assert sum(json.loads(line).get("method") == "turn/steer" for line in process.sent) == 1
+
+
+def test_codex_reports_a_steer_taken_at_the_item_that_gives_it_to_the_model(tmp_path):
+    process, turn = _codex_turn(tmp_path)
+    turn.inject_before_stream("also run the linter", message_id="apmsg_1")
+    steer = _sent_steer(process)
+    process.feed = [
+        # The prompt's own item names no message.
+        _steer_item(None, "run it"),
+        json.dumps({"id": steer["id"], "result": {"turnId": "turn-a"}}),
+        _steer_item("apmsg_1", "also run the linter"),
+        _steer_item("apmsg_1", "also run the linter", "item/completed"),
+        *_lines(
+            {
+                "method": "turn/completed",
+                "params": {"turn": {"id": "turn-a", "status": "completed"}},
+            }
+        ),
+    ]
+    events = [event for event in turn.iter_events() if event.event_type != LINE][1:]
+    assert [(event.event_type, event.payload.get("pending_message_id")) for event in events] == [
+        (RAW, None),
+        (USER_MESSAGE_EVENT, "apmsg_1"),
+        ("lifecycle", None),
+        (TURN_COMPLETED, None),
+    ]
+    assert events[1].payload["text"] == "also run the linter"
+
+
+@pytest.mark.parametrize("ending", ["interrupted", "failed", None])
+def test_a_steer_codex_dropped_is_not_reported_taken(tmp_path, ending):
+    """Stopped before the running command ended, or the CLI died: no item came."""
+    process, turn = _codex_turn(tmp_path)
+    assert turn.inject_before_stream("also run the linter", message_id="apmsg_1").accepted
+    completed = {"id": "turn-a", "status": ending}
+    process.feed = _lines(
+        {"id": _sent_steer(process)["id"], "result": {"turnId": "turn-a"}},
+        *([{"method": "turn/completed", "params": {"turn": completed}}] if ending else []),
+    )
+    events = []
+    with contextlib.nullcontext() if ending else pytest.raises(drivers.DriverError):
+        events.extend(turn.iter_events())
+    assert USER_MESSAGE_EVENT not in [event.event_type for event in events]
+
+
+def test_a_steer_codex_dropped_can_be_sent_into_a_later_turn(tmp_path):
+    process, turn = _codex_turn(tmp_path)
+    turn.inject_before_stream("also run the linter", message_id="apmsg_1")
+    process.feed = _lines(
+        {"method": "turn/completed", "params": {"turn": {"id": "turn-a", "status": "interrupted"}}}
+    )
+    turn.wait()
+
+    process.feed = _lines({"id": "turn-5", "result": {"turn": {"id": "turn-b"}}})
+    later = turn._session.start_turn(TurnInput(prompt="go on", model="gpt"))
+    assert later.inject_before_stream("also run the linter", message_id="apmsg_1").accepted
+    (taken,) = later.events_for_line(_steer_item("apmsg_1", "also run the linter"))
+    assert taken.event_type == USER_MESSAGE_EVENT
 
 
 def test_codex_replays_an_uncertain_native_failure_to_concurrent_duplicates(tmp_path, monkeypatch):
@@ -566,7 +649,7 @@ def test_codex_refusals_say_why(tmp_path, message, reason):
     assert answer.event_type == LINE
 
 
-def test_a_slow_steer_is_not_a_refusal_and_its_late_acceptance_is_reported(tmp_path, monkeypatch):
+def test_a_slow_steer_is_not_a_refusal_and_is_still_reported_taken(tmp_path, monkeypatch):
     monkeypatch.setattr(codex_session, "STEER_REPLY_TIMEOUT_S", 0.05)
     process, turn = _codex_turn(tmp_path)
 
@@ -574,7 +657,9 @@ def test_a_slow_steer_is_not_a_refusal_and_its_late_acceptance_is_reported(tmp_p
 
     steer = _sent_steer(process)
     (late,) = turn.events_for_line(json.dumps({"id": steer["id"], "result": {}}))
-    assert late.event_type == USER_MESSAGE_EVENT
+    assert late.event_type == LINE
+    (taken,) = turn.events_for_line(_steer_item("apmsg_1", "anyone there?"))
+    assert taken.event_type == USER_MESSAGE_EVENT
 
 
 def test_a_late_refusal_is_no_error_of_the_turn(tmp_path, monkeypatch):
@@ -648,6 +733,9 @@ class _Supervisor:
     def __init__(self, outcome: InputOutcome) -> None:
         self.outcome = outcome
         self.calls: list[tuple[str, str, str, str]] = []
+
+    def refuse_deleted(self, _deleted) -> None:
+        """No sandbox is deleted here."""
 
     def inject_input(
         self, thread_id: str, *, owner: str, message_id: str, text: str
@@ -801,7 +889,7 @@ def test_messages_held_for_a_codex_turn_start_it_without_waiting_for_their_answe
     def steers() -> list[tuple[str, str]]:
         sent = [json.loads(line) for line in process.sent]
         return [
-            (request["id"], request["params"]["input"][0]["text"])
+            (request["params"]["clientUserMessageId"], request["params"]["input"][0]["text"])
             for request in sent
             if request.get("method") == "turn/steer"
         ]
@@ -812,14 +900,11 @@ def test_messages_held_for_a_codex_turn_start_it_without_waiting_for_their_answe
     )
 
     assert waits == []
-    assert [text for _request, text in steers()] == ["first", "second"]
+    assert steers() == [("apmsg_1", "first"), ("apmsg_2", "second")]
     # A replay of a held message is answered by its receipt, not steered again.
     assert hand_over("apmsg_1", "first") == InputOutcome(True)
-    # The stream reports each one taken where its acceptance arrives.
-    taken = [
-        turn.events_for_line(json.dumps({"id": request, "result": {}}))[0]
-        for request, _ in steers()
-    ]
+    # The stream reports each one taken where the model gets it.
+    taken = [turn.events_for_line(_steer_item(*steer))[0] for steer in steers()]
     assert [(event.event_type, event.payload["pending_message_id"]) for event in taken] == [
         (USER_MESSAGE_EVENT, "apmsg_1"),
         (USER_MESSAGE_EVENT, "apmsg_2"),

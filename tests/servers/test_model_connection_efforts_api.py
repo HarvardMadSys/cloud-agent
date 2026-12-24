@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 from typing import Any
 
@@ -35,6 +36,7 @@ from tests.support.refusals import raises_http
 
 from cloud_agent.api import model_connections as api
 from cloud_agent.api.deps import get_owner_directory
+from cloud_agent.application import model_connection_save as save
 from cloud_agent_shared.model_connections import PROTOCOLS
 
 #: What a provider's listings declared for a model, per API, as stored.
@@ -86,6 +88,32 @@ async def test_refreshing_reads_the_levels_of_a_saved_connection_and_changes_not
     # A level is re-checked when a turn is claimed: no process is closed.
     assert store.model_connections.release_calls == []
     assert _KEY not in refreshed.text
+
+
+@pytest.mark.parametrize("second", ["read", "refused", "too-slow"])
+async def test_a_listing_still_rate_limited_is_read_once_more_after_the_checks(
+    listings, monkeypatch, second
+):
+    monkeypatch.setattr(save, "SAVE_TIMEOUT_S", 1.0)
+    listings.failures = (429, "")
+
+    async def later(kwargs):
+        if len(listings.calls) < 2:
+            return
+        if second == "read":
+            listings.failures = ("", "")
+            listings.answers["gpt-4.1"] = copy.deepcopy(_DECLARED)
+        elif second == "too-slow":
+            await asyncio.sleep(30)
+
+    listings.during = later
+    store = _Store()
+    view = await _create(store)
+
+    # Without the levels the save stands all the same.
+    assert len(listings.calls) == 2
+    stored = store.model_connections.rows[view["id"]]["model_checks"]["gpt-4.1"]["efforts"]
+    assert (stored == _DECLARED) is (second == "read")
 
 
 async def test_a_refresh_is_bounded_and_owner_scoped(listings, monkeypatch):
@@ -396,3 +424,34 @@ async def test_a_follow_up_on_a_configured_gateway_keeps_low():
     with raises_http() as refused:
         await _follow_up(connections, parent, reasoning_effort="medium")
     assert refused.value.detail["error"]["offered_efforts"] == ["low", "high", "max"]
+
+
+@pytest.mark.parametrize(
+    ("change", "kept"),
+    [
+        ({"api_key": "sk-fixture-replacement-0000"}, True),
+        ({"api_key": "sk-fixture-replacement-0000", "base_url": "https://moved.example/v1"}, False),
+    ],
+    ids=["same-address", "another-address"],
+)
+async def test_a_new_key_keeps_the_levels_of_a_listing_it_could_not_read(listings, change, kept):
+    listings.answers["gpt-4.1"] = copy.deepcopy(_DECLARED)
+    store = _Store()
+    view = await _create(store)
+    high = {**_DECLARED["chat_completions"], "levels": ["high"]}
+    listings.answers["gpt-4.1"] = {
+        "chat_completions": high,
+        "responses": high,
+        "anthropic_messages": _UNREAD,
+    }
+
+    async with await _client(_settings_app(store)) as client:
+        saved = await client.patch(f"{PATH}/{view['id']}", json=change)
+
+    assert saved.status_code == 200, saved.text
+    entry = store.model_connections.rows[view["id"]]["model_checks"]["gpt-4.1"]
+    assert entry["revision"] == 2
+    assert entry["efforts"]["chat_completions"] == high
+    # What another address declares says nothing about this one.
+    expected = _DECLARED["anthropic_messages"] if kept else _UNREAD
+    assert entry["efforts"]["anthropic_messages"] == expected

@@ -230,18 +230,41 @@ async def _silence(pool, host: str, seconds: float) -> None:
 
 
 async def test_a_cold_sandbox_waits_while_its_host_may_still_report(job_pool, job_store: Storage):
-    """A host still in the pool is gone only once it has been silent long enough."""
+    """A host still in the pool is gone only once it has been silent long enough.
+
+    The group records the container it left on that host, which is back in the pool.
+    """
     follow_up = await _cold(job_pool, job_store)
-    await _failed_restore(job_pool, job_store, follow_up)
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_runner_hosts SET status = 'online', last_heartbeat_at = NOW() "
+            "WHERE host = 'runner-a'"
+        )
 
     assert await _delete(job_store, await _group(job_pool)) == "host_present"
-    await _silence(job_pool, "runner-c", SILENT_HOST_HANDOVER_SECONDS - 60)
+    await _silence(job_pool, "runner-a", SILENT_HOST_HANDOVER_SECONDS - 60)
     assert await _delete(job_store, await _group(job_pool)) == "host_present"
     group = await _group(job_pool)
     assert group["deletion_state"] == "none"
     assert await _job_state(job_store, follow_up) == "queued"
 
+    await _silence(job_pool, "runner-a", SILENT_HOST_HANDOVER_SECONDS + 60)
+    assert await _delete(job_store, await _group(job_pool)) == "accepted"
+    await _assert_deleted(job_pool, job_store, follow_up)
+
+
+async def test_a_failed_restore_is_tried_again_elsewhere_when_its_host_went_silent(
+    job_pool, job_store: Storage
+):
+    """Tries are left, so the chat may come back. Once it is deleted, no host has to be asked."""
+    follow_up = await _cold(job_pool, job_store)
+    await _failed_restore(job_pool, job_store, follow_up)
     await _silence(job_pool, "runner-c", SILENT_HOST_HANDOVER_SECONDS + 60)
+
+    assert await _delete(job_store, await _group(job_pool)) == "restore_awaited"
+    assert await _job_state(job_store, follow_up) == "queued"
+    async with job_pool.acquire() as conn:
+        await conn.execute("UPDATE agent_threads SET deleted_at = NOW()")
     assert await _delete(job_store, await _group(job_pool)) == "accepted"
     await _assert_deleted(job_pool, job_store, follow_up)
 

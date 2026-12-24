@@ -9,7 +9,7 @@ import json
 import re
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
@@ -29,6 +29,9 @@ from cloud_agent.application.prompt_rewrite import (
     rewrite_prompt,
 )
 from cloud_agent.schemas.prompt_rewrite import PromptRewriteRequest
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 _USER_KEY = "prompt-rewrite-test-credential-key-32b"
 _ROOT_KEY = "prompt-rewrite-test-settings-key-32-bytes"
@@ -366,6 +369,55 @@ async def test_a_served_answer_that_could_not_be_used_is_still_recorded():
             record=record,
         )
     assert [use.used.output for use in recorded] == [30]
+
+
+async def test_an_answer_of_the_providers_error_alone_records_nothing():
+    recorded: list[RewriteUse] = []
+
+    async def record(use: RewriteUse) -> None:
+        recorded.append(use)
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        error = b'data: {"error": {"message": "overloaded"}}\n\n'
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=error)
+
+    with pytest.raises(PromptRewriteError):
+        await _rewrite(
+            respond,
+            _body(model_connection_id=_PROVIDED),
+            store=_store(_row(_PROVIDED)),
+            record=record,
+        )
+    assert recorded == []
+
+
+@pytest.mark.parametrize(
+    "event", [b'{"choices": "none"}', b"{not json"], ids=["not-a-chunk", "not-json"]
+)
+async def test_what_a_refused_answer_names_after_its_fault_is_still_recorded(event):
+    recorded: list[RewriteUse] = []
+
+    async def record(use: RewriteUse) -> None:
+        recorded.append(use)
+
+    async def stream() -> AsyncIterator[bytes]:
+        yield b"data: " + event + b"\n\n"
+        yield b'data: {"choices": [], "usage": {"prompt_tokens": 120, "completion_tokens": 30}}\n\n'
+        yield b"data: [DONE]\n\n"
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        headers = {"content-type": "text/event-stream"}
+        return httpx.Response(200, headers=headers, content=stream())
+
+    with pytest.raises(PromptRewriteError):
+        await _rewrite(
+            respond,
+            _body(model_connection_id=_PROVIDED),
+            store=_store(_row(_PROVIDED)),
+            record=record,
+        )
+    (use,) = recorded
+    assert (use.used.prompt, use.used.output, use.estimated) == (120, 30, False)
 
 
 async def test_an_owner_runs_one_rewrite_at_a_time_and_so_many_an_hour():

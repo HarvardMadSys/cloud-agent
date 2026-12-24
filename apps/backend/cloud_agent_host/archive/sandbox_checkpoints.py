@@ -26,7 +26,10 @@ from datetime import UTC, datetime
 from typing import IO, TYPE_CHECKING, Any, BinaryIO, Final, TypeVar, cast
 
 from cloud_agent_host.archive.sandbox_archive_bundle import BoundedDigestWriter
-from cloud_agent_host.archive.sandbox_archive_s3 import SandboxArchiveDownloadError
+from cloud_agent_host.archive.sandbox_archive_s3 import (
+    SandboxArchiveDownloadCut,
+    SandboxArchiveDownloadError,
+)
 from cloud_agent_host.archive.sandbox_checkpoint_oci import (
     _DIGEST_RE,
     _MAX_METADATA_BYTES,
@@ -42,6 +45,7 @@ from cloud_agent_host.archive.sandbox_checkpoint_oci import (
 )
 from cloud_agent_host.archive.sandbox_checkpoint_store import (
     CheckpointArchiveInvalid,
+    CheckpointNotLoaded,
     SandboxCheckpointError,
     SandboxCheckpointStore,
     checkpoint_members,
@@ -517,6 +521,9 @@ class SandboxCheckpointCapture:
             if pulled.returncode != 0:
                 raise SandboxCheckpointError("sandbox image could not be pulled for restore")
         base_layers = self.base_layers(base_image, deadline)
+        if not base_layers:
+            # Read from this host's Docker, so it says nothing of the archive.
+            raise SandboxCheckpointError("restore needs the sandbox image's layers")
         self._spool_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         # Unnamed: the spool directory is durable, and a process killed mid-restore runs no cleanup.
         with (
@@ -525,6 +532,8 @@ class SandboxCheckpointCapture:
         ):
             try:
                 download_into(downloaded)
+            except SandboxArchiveDownloadCut as exc:
+                raise SandboxCheckpointError(str(exc)) from exc
             except SandboxArchiveDownloadError as exc:
                 raise CheckpointArchiveInvalid(str(exc)) from exc
             downloaded.flush()
@@ -537,7 +546,7 @@ class SandboxCheckpointCapture:
                     base_layers=base_layers,
                     max_bytes=max_bytes,
                 )
-            except SandboxCheckpointError as exc:
+            except (SandboxCheckpointError, tarfile.TarError) as exc:
                 raise CheckpointArchiveInvalid(str(exc)) from exc
             prepared.flush()
             prepared.seek(0)
@@ -550,7 +559,7 @@ class SandboxCheckpointCapture:
                 check=False,
             )
         if loaded.returncode != 0 or not self._image_present(reference, deadline):
-            raise SandboxCheckpointError("sandbox checkpoint could not be loaded")
+            raise CheckpointNotLoaded("sandbox checkpoint could not be loaded")
         return reference
 
     def _image_present(self, image: str, deadline: float) -> bool:

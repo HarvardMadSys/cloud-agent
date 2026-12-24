@@ -6,32 +6,22 @@ import {
   reportJobStreamOpened,
 } from './streamActivity';
 import { fetchWithAuth, jsonOrThrow } from '../client';
+import type { ApiSchemas } from '../generated';
 import { requestJson } from '../request';
+import type { Sent } from '../sent';
 import { pause, reconnectDelay, retryAfterMs, StreamRefusedError } from '../reconnect';
 import { splitFrames } from '../sse';
 import { watchConnection } from '../streamWatchdog';
 import { APIError } from '@/lib/utils/errors';
 
-export interface AgentJobEventApi {
-  id: number;
-  attempt_id: number;
-  seq: number;
-  event_type: string;
-  payload: Record<string, unknown> | null;
-  created_at: string | null;
-}
+/** A stream frame's data carries every field too. */
+export type AgentJobEventApi = Sent<ApiSchemas['AgentJobEvent']>;
 
-export interface AgentThreadEventApi extends AgentJobEventApi {
-  job_id: string;
-  turn_no: number;
-}
+export type AgentThreadEventApi = Sent<ApiSchemas['AgentThreadEvent']>;
 
 const PAGE = 1000;
 
-export interface AgentThreadEventsPage {
-  events: AgentThreadEventApi[];
-  next_cursor: number;
-}
+export type AgentThreadEventsPage = Sent<ApiSchemas['AgentThreadEventsResponse']>;
 
 /** Whether no event follows the page that was read after event `after`. */
 export function endsEvents(page: AgentThreadEventsPage, after = 0): boolean {

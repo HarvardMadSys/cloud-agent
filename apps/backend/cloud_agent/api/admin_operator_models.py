@@ -40,7 +40,7 @@ from cloud_agent.application.model_connection_check import (
 from cloud_agent.application.model_connection_save import (
     VerificationRefused,
     VerificationTimedOut,
-    kept_checks,
+    edited_checks,
     plan_edit,
     verify_endpoint,
 )
@@ -54,7 +54,11 @@ from cloud_agent.application.operator_models import (
     new_operator_connection_id,
 )
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
-from cloud_agent.domain.model_connections import ModelConnectionConflict, taken_model
+from cloud_agent.domain.model_connections import (
+    ModelConnectionConflict,
+    ModelConnectionModelTaken,
+    taken_model,
+)
 from cloud_agent.domain.operator_models import listed_context_length, listed_prices, model_notes
 from cloud_agent.schemas.config import ProvidedModelNote
 from cloud_agent.schemas.operator_models import (
@@ -205,10 +209,12 @@ async def _model_taken(store: _Storage, models: list[str], *, other_than: str = 
     """Refuse a model another provided connection lists, before anything is verified."""
     rows = await store.operator_models.list_operator_connections()
     taken = taken_model(models, rows, other_than=other_than)
-    if taken is None:
-        return
-    model, name = taken
-    raise HTTPException(
+    if taken is not None:
+        raise _provided_elsewhere(*taken)
+
+
+def _provided_elsewhere(model: str, name: str) -> HTTPException:
+    return HTTPException(
         409,
         error_detail(
             "operator_model_model_taken",
@@ -349,6 +355,8 @@ async def create_connection(
         )
     except ModelConnectionConflict:
         raise _taken(body.name) from None
+    except ModelConnectionModelTaken as taken:
+        raise _provided_elsewhere(taken.model, taken.name) from None
     await _store_listing(store, row["id"], listed)
     await _audit(
         request,
@@ -509,18 +517,22 @@ async def _commit(
     changes = {**plan.changes, **settings}
     if plan.verify:
         changes = {name: value for name, value in changes.items() if name not in settings}
-        models = list(plan.changes.get("models", row["models"]))
         fresh = await _verified(
             base_url=plan.changes.get("base_url", row["base_url"]),
             api_key=plan.new_key if plan.new_key is not None else _key(row),
             models=plan.verify,
         )
-        checks = fresh if plan.endpoint_changed else {**kept_checks(row, models), **fresh}
         if plan.new_key is not None:
             changes["api_key_ciphertext"] = _cipher().encrypt(plan.new_key)
-        updated = await store.operator_models.commit_verified_operator_update(
-            connection_id=connection_id, expected=row, changes=changes, model_checks=checks
-        )
+        try:
+            updated = await store.operator_models.commit_verified_operator_update(
+                connection_id=connection_id,
+                expected=row,
+                changes=changes,
+                model_checks=edited_checks(row, plan, fresh),
+            )
+        except ModelConnectionModelTaken as taken:
+            raise _provided_elsewhere(taken.model, taken.name) from None
         changes = settings
     else:
         updated = row

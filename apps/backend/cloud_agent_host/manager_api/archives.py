@@ -14,6 +14,7 @@ from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.manager_api.context import shared_spec
 from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
+    SandboxAbsentDiscardRequest,
     SandboxArchiveCommitRequest,
     SandboxArchiveDiscardRequest,
     SandboxArchivePrepareRequest,
@@ -188,6 +189,19 @@ class ArchiveRoutes:
                 archive_key="",
             ),
             sandbox_id=body.sandbox_id,
+        )
+
+    @route("POST", "/shared-sandboxes/{thread_id}/admin-delete/discard-absent")
+    async def discard_absent_sandbox(
+        self, thread_id: str, body: SandboxAbsentDiscardRequest
+    ) -> dict[str, Any]:
+        """Run an admin deletion of a sandbox that never recorded a container."""
+        return await self._deletion_step(
+            self._context.deletion_backup.discard_absent,
+            body.request_id,
+            thread_id=thread_id,
+            sandbox_id=body.sandbox_id,
+            generation=body.generation,
         )
 
     @route("POST", "/shared-sandboxes/{thread_id}/admin-delete/abort")

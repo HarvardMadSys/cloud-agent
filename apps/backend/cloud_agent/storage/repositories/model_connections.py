@@ -7,7 +7,12 @@ from typing import TYPE_CHECKING, Any, override
 
 import asyncpg
 
-from cloud_agent.domain.model_connections import ModelConnectionAccessEnded, ModelConnectionConflict
+from cloud_agent.domain.model_connections import (
+    ModelConnectionAccessEnded,
+    ModelConnectionConflict,
+    ModelConnectionModelTaken,
+    taken_model,
+)
 from cloud_agent.domain.model_sign_in import ModelAccountClaim
 from cloud_agent.ports.model_connections import ModelConnectionRepository
 from cloud_agent.storage._sql.accounts import local_access_ended
@@ -69,6 +74,32 @@ async def _lock_admitted_local_owner(conn: asyncpg.Connection, user_id: str) -> 
     )
     if not admitted:
         raise ModelConnectionAccessEnded
+
+
+async def _refuse_taken_models(
+    conn: asyncpg.Connection, user_id: str, connection_id: str, models: list[str]
+) -> None:
+    """Refuse the row just written when another live connection lists one of ``models``.
+
+    A save looks for that before it verifies as well, but verifying takes minutes, and another
+    save may have ended since. The owner's saves take turns here: whichever comes second reads
+    what the first committed. The lock ends with the caller's transaction, which spans no
+    provider call.
+    """
+    await conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        f"agent-model-connection-models:{user_id}",
+    )
+    rows = await conn.fetch(
+        "SELECT id, name, models FROM agent_model_connections "
+        "WHERE user_id = $1 AND deleted_at IS NULL AND models && $2::text[] "
+        "ORDER BY created_at, id",
+        user_id,
+        models,
+    )
+    taken = taken_model(models, [dict(row) for row in rows], other_than=connection_id)
+    if taken is not None:
+        raise ModelConnectionModelTaken(*taken)
 
 
 def _update_sql(changes: dict[str, Any], args: list[Any]) -> tuple[list[str], list[str]]:
@@ -133,7 +164,8 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
                 )
             except asyncpg.UniqueViolationError as exc:
                 raise ModelConnectionConflict(values["name"]) from exc
-        assert row is not None
+            assert row is not None
+            await _refuse_taken_models(conn, user_id, row["id"], list(values["models"]))
         return _connection(row)
 
     @override
@@ -331,6 +363,9 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
                 )
             except asyncpg.UniqueViolationError as exc:
                 raise ModelConnectionConflict(str(changes.get("name"))) from exc
+            added = [m for m in changes.get("models", ()) if m not in expected["models"]]
+            if row is not None and added:
+                await _refuse_taken_models(conn, user_id, connection_id, added)
         return None if row is None else _connection(row)
 
     @override

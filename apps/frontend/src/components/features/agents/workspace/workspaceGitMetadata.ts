@@ -86,21 +86,25 @@ export function fullViewFiles(view: AgentGitWorkspaceApi): AgentDiffFile[] {
 }
 
 /**
- * A full view as the status that counts and names its files. They come from the patch: the view's
- * own `changes` leave out what the task has committed.
+ * A full view as the status that counts and names its files. They come from the patch, and
+ * from what it had to leave out: the view's own `changes` lack what the task has committed.
  */
 export function fullViewStatus(view: AgentGitWorkspaceApi): AgentGitWorkspaceMetadataApi {
   const files = fullViewFiles(view);
+  const leftOut = view.left_out ?? [];
   return {
     available: view.available,
     revision: view.revision,
     branch: view.branch,
-    changes: files.map((file) => ({
-      code: deletedByDiff(file) ? 'D ' : 'M ',
-      path: file.path,
-      from: renamedFrom(file),
-    })),
-    change_count: files.length,
+    changes: [
+      ...files.map((file) => ({
+        code: deletedByDiff(file) ? 'D ' : 'M ',
+        path: file.path,
+        from: renamedFrom(file),
+      })),
+      ...leftOut.map(({ path }) => ({ code: 'M ', path })),
+    ],
+    change_count: files.length + leftOut.length,
     changes_omitted: false,
     too_large: false,
   };

@@ -12,7 +12,11 @@ import logging
 import time
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.archive.sandbox_checkpoints import CheckpointArchiveInvalid, CheckpointRestore
+from cloud_agent_host.archive.sandbox_checkpoints import (
+    CheckpointArchiveInvalid,
+    CheckpointNotLoaded,
+    CheckpointRestore,
+)
 from cloud_agent_host.archive.sandbox_deletion_fence import prove_admin_deletion_target_absent
 from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxInspection,
@@ -58,6 +62,11 @@ class GroupRegistration:
         self._state = state
         self._manager = state.manager
         self._archive = state.archive
+        self._deleted: Callable[[str, int], bool] = lambda _sandbox_id, _generation: False
+
+    def refuse_deleted(self, deleted: Callable[[str, int], bool]) -> None:
+        """Never create the container of a sandbox and generation ``deleted`` says yes to."""
+        self._deleted = deleted
 
     def register_manifest(
         self,
@@ -74,7 +83,8 @@ class GroupRegistration:
         """Install the control plane's authoritative member aliases.
 
         A moved group (one the control plane rehomed under a later generation) is
-        created only from ``restore``, its checkpoint, and never empty. A creation
+        created only from ``restore``, its checkpoint, and never empty. A sandbox
+        whose deletion found no container here gets none of that generation any more. A creation
         or lifecycle check in progress is waited for until ``wait_until``.
         """
         slots = self._validated_slots(spec, members)
@@ -98,6 +108,9 @@ class GroupRegistration:
                     slots,
                     expected_container_id=expected_container_id,
                 )
+            # Read under the lock, after any creation or deletion of this sandbox has ended.
+            if self._deleted(spec.sandbox_id, spec.generation):
+                raise RetainedChatLost("this shared sandbox was deleted")
             if not expected_container_id and restore is None and spec.generation > 1:
                 raise SandboxError(
                     "a moved shared sandbox can only be recreated from its checkpoint"
@@ -196,10 +209,12 @@ class GroupRegistration:
         """
         if not self._archive.restores_checkpoints:
             raise SandboxRestoreFailed("this sandbox manager cannot restore checkpoints")
+        valid: bool | None = None
         try:
             self._manager.remove_superseded(spec, keep_checkpoint=restore.checkpoint_id)
             self._archive.forget(spec.sandbox_id, before=spec.generation)
             image = self._archive.restore_checkpoint(spec.sandbox_id, restore)
+            valid = True
             with self._manager.network.prepared_beside(spec, observer=observer):
                 return self._manager.create(
                     spec,
@@ -221,11 +236,16 @@ class GroupRegistration:
                     "error_type": type(exc).__name__,
                 },
             )
+            if isinstance(exc, (CheckpointArchiveInvalid, CheckpointNotLoaded)):
+                valid = isinstance(exc, CheckpointNotLoaded)
             with contextlib.suppress(Exception):
                 self._manager.remove_superseded(spec)
             with contextlib.suppress(Exception):
                 self._manager.remove_checkpoint_image(spec, restore.checkpoint_id)
-            raise SandboxRestoreFailed(f"sandbox checkpoint could not be restored: {exc}") from exc
+            raise SandboxRestoreFailed(
+                f"sandbox checkpoint could not be restored: {exc}",
+                checkpoint_valid=valid,
+            ) from exc
 
     def _create_from_snapshot(
         self,
@@ -422,10 +442,13 @@ class GroupRegistration:
         thread_id: str,
         *,
         sandbox_id: str,
-        container_id: str,
+        container_id: str | None,
         on_absent: Callable[[str], None] | None = None,
     ) -> bool:
-        """Prove a stale sandbox absent, optionally fencing an absence callback."""
+        """Prove a stale sandbox absent, optionally fencing an absence callback.
+
+        ``container_id`` is ``None`` for one that never recorded a container.
+        """
 
         def forget(container_name: str) -> None:
             assert on_absent is not None

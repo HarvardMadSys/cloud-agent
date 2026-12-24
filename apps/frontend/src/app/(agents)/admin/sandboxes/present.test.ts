@@ -2,10 +2,10 @@ import { SANDBOX_DEFAULTS } from '@/test/adminSandboxes';
 import { describe, expect, it } from 'vitest';
 
 import type { AdminSandbox, AdminSandboxResourceUsage } from '@/lib/api/adminSandboxes';
+import { finiteMetric } from '@/lib/metricFormat';
 
 import {
   deletionStatus,
-  finiteMetric,
   formatBytes,
   formatCpu,
   sampleFreshness,

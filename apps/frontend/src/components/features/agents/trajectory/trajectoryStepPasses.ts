@@ -14,11 +14,10 @@ import {
   usageIdOf,
 } from './trajectoryStepIdentity';
 import { usageOf } from './trajectoryStepRecords';
+import { pairToolCalls, type ToolPairing } from '../pairToolCalls';
 
 /** Each call's results, output pieces and number of call records, by scope and call id. */
-export interface CallIndex {
-  resultsByCall: Map<string, StoredEvent[]>;
-  callCounts: Map<string, number>;
+export interface CallIndex extends ToolPairing<StoredEvent> {
   outputByCall: Map<string, StoredEvent[]>;
 }
 
@@ -32,25 +31,26 @@ function appendTo(groups: Map<string, StoredEvent[]>, key: string, event: Stored
   else groups.set(key, [event]);
 }
 
+/** The key a record is indexed under, or an empty string for a record without that id. */
+function scopedKey(event: StoredEvent, id: string): string {
+  return id ? `${scopeOf(event)}:${id}` : '';
+}
+
 export function indexCalls(events: StoredEvent[]): CallIndex {
-  const resultsByCall = new Map<string, StoredEvent[]>();
-  const callCounts = new Map<string, number>();
   const outputByCall = new Map<string, StoredEvent[]>();
-  for (let index = 0; index < events.length; index += 1) {
-    const event = events[index];
-    if (event.event_type === 'tool_output') {
-      const id = asText(asRecord(event.payload).tool_use_id);
-      appendTo(outputByCall, `${scopeOf(event)}:${id}`, event);
-    }
-    const callId = resultCallIdOf(event);
-    if (callId) appendTo(resultsByCall, `${scopeOf(event)}:${callId}`, event);
-    const call = callIdOf(event);
-    if (call) {
-      const key = `${scopeOf(event)}:${call}`;
-      callCounts.set(key, (callCounts.get(key) ?? 0) + 1);
-    }
+  for (const event of events) {
+    if (event.event_type !== 'tool_output') continue;
+    const id = asText(asRecord(event.payload).tool_use_id);
+    appendTo(outputByCall, `${scopeOf(event)}:${id}`, event);
   }
-  return { resultsByCall, callCounts, outputByCall };
+  return {
+    ...pairToolCalls(
+      events,
+      (event) => scopedKey(event, callIdOf(event)),
+      (event) => scopedKey(event, resultCallIdOf(event)),
+    ),
+    outputByCall,
+  };
 }
 
 /** Make each step a delegated agent recorded a child of the call that delegated it. */

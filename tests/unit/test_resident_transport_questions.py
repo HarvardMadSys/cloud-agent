@@ -762,8 +762,8 @@ def test_retained_http_launch_refreshes_the_trusted_bridge_without_mcp(
     context = ResidentTransportFactory(manager)._launch_context(
         spec, launch, credential="grant", state_dir="/agent-state/persisted-member"
     )
-    assert context.spawn_live(["agent", "resume", "native-retained"], {}) is process
-    assert context.spawn_live(["agent", "probe"], {}) is process
+    assert context.spawn_live(["agent", "app-server", "native-retained"], {}) is process
+    assert context.spawn_live(["agent", "app-server"], {}) is process
 
     helper_calls = [event for event in events if event[0] == "helpers"]
     assert helper_calls == ([("helpers", spec, runtime_id)] if requires_helpers else [])

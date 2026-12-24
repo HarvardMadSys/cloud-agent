@@ -199,7 +199,7 @@ async def test_a_failed_delivery_logs_only_its_kind(monkeypatch, caplog):
     sent = await mailer.send(
         AccountMail(kind="reset_password", to="p@example.org", link="L#SECRET")
     )
-    assert sent is False
+    assert sent is None  # A server that refuses the connection may take the next one.
     assert "SECRET" not in caplog.text and "p@example.org" not in caplog.text
     await asyncio.sleep(0)
 

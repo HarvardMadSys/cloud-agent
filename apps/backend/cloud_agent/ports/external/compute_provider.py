@@ -56,6 +56,7 @@ DiagnosticReason = Literal[
     "experiment_failed_no_provider_reason",
     "experiment_ready",
     "floating_ip_unavailable",
+    "host_not_answering",
     "http_rejected",
     "incomplete_resource_scope",
     "invalid_expiry_timestamp",
@@ -221,6 +222,10 @@ class NodeObservation(ComputeValue):
     machine_identity: str | None = None
     display_name: str
     connection: SshConnection | None = None
+
+
+#: The raw state of a server whose lease failed in the provider. Its machine may run on.
+LEASE_ERROR = "lease_error"
 
 
 class ResourceObservation(ComputeValue):

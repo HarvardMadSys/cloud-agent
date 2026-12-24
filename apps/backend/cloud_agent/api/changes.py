@@ -31,6 +31,7 @@ from cloud_agent.workers.owner_change_signal import (
     OwnerChanges,
     OwnerChangeSignal,
 )
+from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -158,11 +159,13 @@ async def stream_owner_changes(
             yield _frame("hello", {"live": signal.listening})
             while True:
                 remaining = closes_at - clock()
-                if remaining <= 0 or await request.is_disconnected():
+                if remaining <= 0 or await request.is_disconnected() or not await still_admitted():
                     return
-                if not await still_admitted():
+                try:
+                    async with STOP_NOTICE.ends_wait():
+                        woken = await subscription.wait(min(_KEEPALIVE_S, remaining))
+                except ProcessStopping:
                     return
-                woken = await subscription.wait(min(_KEEPALIVE_S, remaining))
                 changes = subscription.take()
                 if changes.resync:
                     yield _frame("resync", {"live": signal.listening})

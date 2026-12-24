@@ -49,7 +49,7 @@ const FORCE_DISCARD =
 const STOPPED_DISCARD =
   'Permanently delete the stopped sandbox shared by 2 sessions without uploading it to S3? Workspace files and native session history on the host are destroyed and cannot be restored. Chat history remains.';
 const COLD_DISCARD =
-  'Permanently delete sandbox sandbox-one, shared by 2 sessions? Only its checkpoint in S3 holds this sandbox, so it is deleted at once. Its chats’ queued messages fail. Chat history remains, and the checkpoint stays in S3 under the bucket’s lifecycle rules.';
+  'Permanently delete sandbox sandbox-one, shared by 2 sessions? Only its checkpoint in S3 holds this sandbox, so it is deleted at once. The files saved in its checkpoint are lost to its chats, and the chats cannot continue. Their queued messages fail. Chat history remains, and the checkpoint stays in S3 under the bucket’s lifecycle rules.';
 const FORCE_DELETE =
   'Archive to S3 and permanently delete the sandbox shared by 2 sessions? The server first verifies that its container is stopped or dead, and idle; it does not stop a running one. Workspace files and native session history are uploaded to S3 and verified first. Live native resume ends. Chat history remains.';
 const ARCHIVE_DELETE =
@@ -58,6 +58,10 @@ const REMOVE_DELETED =
   'Remove this deleted sandbox from the admin inventory? Its S3 archive and chat history stay.';
 const REMOVE_DISCARDED =
   'Remove this deleted sandbox from the admin inventory? Its chat history stays.';
+const CONTAINERLESS_DISCARD =
+  'Permanently delete sandbox sandbox-one, shared by 2 sessions? It has no container. If its host is still in the pool, the host confirms that first. Its chats cannot continue. Chat history remains.';
+const RESTORABLE_DISCARD =
+  'Permanently delete sandbox sandbox-one, shared by 2 sessions? It has no container. If its host is still in the pool, the host confirms that first. The files saved in its checkpoint are lost to its chats, and the chats cannot continue. Chat history remains, and the checkpoint stays in S3 under the bucket’s lifecycle rules.';
 const REMOVE_STALE =
   'Remove the stale sandbox entry shared by 2 sessions from the admin inventory? No container or file is deleted, and nothing is archived to S3. The entry returns when the host reports the sandbox running or new work resumes.';
 const REMOVE_STOPPED =
@@ -115,6 +119,20 @@ describe('actionConfirmation', () => {
     ['discard of a running sandbox', 'discard', {}, false, FORCE_DISCARD],
     ['discard of a stopped sandbox', 'discard', { state: 'stopped' }, false, STOPPED_DISCARD],
     ['discard of a cold sandbox', 'discard', { state: 'cold' }, false, COLD_DISCARD],
+    [
+      'discard of a sandbox that never had a container',
+      'discard',
+      { state: 'lost', container_id: null },
+      false,
+      CONTAINERLESS_DISCARD,
+    ],
+    [
+      'discard of a sandbox whose restores failed',
+      'discard',
+      { state: 'lost', container_id: null, restorable: true },
+      false,
+      RESTORABLE_DISCARD,
+    ],
     ['force delete of a running sandbox', 'delete', {}, false, FORCE_DELETE],
     [
       'archive and delete of a stopped sandbox',

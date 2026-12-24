@@ -204,7 +204,10 @@ class RecordedHostState(ComputeValue):
     was ``archived``; then ``sha256`` and ``size_bytes`` are the archive's.
     ``aborted`` maps the request id of each deletion request that ended without
     success to those four and its ``archive_key``. Its receipts are excused only
-    when the sandbox was deleted or removed since.
+    when the sandbox was deleted or removed since. ``erased`` maps each sandbox
+    whose rows were erased with its account to its last generation. ``deleted``
+    does the same for each deleted sandbox that was once on this Host. Both
+    were deleted for good, on this Host or another.
     Each can grow with the Host's history, so they travel on the inventory's
     standard input, never in its command line.
     """
@@ -213,6 +216,8 @@ class RecordedHostState(ComputeValue):
     removals: dict[str, dict[str, Any]] = Field(default_factory=dict)
     deletions: dict[str, dict[str, Any]] = Field(default_factory=dict)
     aborted: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    erased: dict[str, int] = Field(default_factory=dict)
+    deleted: dict[str, int] = Field(default_factory=dict)
 
 
 class SshTransport(Protocol):
@@ -257,13 +262,16 @@ class HostBootstrap(Protocol):
         *,
         prerequisites: bool | None = None,
         reenroll: bool = False,
+        resume: bool = False,
         bundle: bytes | None = None,
     ) -> BootstrapResult:
         """Install the trusted host recipe while retaining its existing safety gates.
 
         ``prerequisites=False`` skips package and Kata installation on a node
         staged earlier. ``reenroll`` discards the node's persisted Host
-        credential so the supplied token enrolls it again. ``bundle`` is
+        credential so the supplied token enrolls it again. ``resume`` follows a
+        deployment of the same release whose answer was lost: if that one put
+        the release into service, nothing is started again. ``bundle`` is
         installed in place of the profile's stored bundle: a host upgrade
         rolls out the control plane's own release before the stored profile
         records it. It must match the profile's digest all the same.
@@ -326,7 +334,8 @@ class HostBootstrap(Protocol):
         """Copy Docker's and containerd's state directly from source to target.
 
         ``first`` empties the staged target's fresh daemons before the copy;
-        ``final`` runs on a stopped source and deletes what it no longer has.
+        ``final`` runs on a stopped source, deletes what it no longer has, and
+        copies the checkpoints its stopped sandboxes still owe.
         """
         ...
 

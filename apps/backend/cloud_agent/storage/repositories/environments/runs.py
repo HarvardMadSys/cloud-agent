@@ -63,6 +63,20 @@ class RunsMixin(BindingsMixin, EnvironmentRunRepository, EnvironmentWorkspaceRep
         return result == "UPDATE 1"
 
     @override
+    async def requeue_environment_run(self, run_id: str, host: str, generation: int) -> bool:
+        async with self._pool.acquire() as conn:
+            result = await conn.execute(
+                "UPDATE agent_environment_runs SET state='queued',host=NULL,lease_expires_at=NULL,"
+                "started_at=NULL,updated_at=NOW() WHERE id=$1 AND host=$2 AND lease_generation=$3 "
+                "AND state='running' AND NOT cancel_requested AND lease_generation<$4",
+                run_id,
+                host,
+                generation,
+                environment_runs.ENV_RUN_MAX_CLAIMS,
+            )
+        return result == "UPDATE 1"
+
+    @override
     async def get_environment_run(self, user_id: str, run_id: str) -> dict[str, Any]:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
@@ -145,6 +159,14 @@ class RunsMixin(BindingsMixin, EnvironmentRunRepository, EnvironmentWorkspaceRep
             row = await conn.fetchrow("SELECT * FROM agent_environment_runs WHERE id=$1", run_id)
         if row is None or row["host"] != host or row["lease_generation"] != generation:
             return False
+        if (
+            update.get("cleanup_complete")
+            and row["cleanup_complete"]
+            and row["state"] == update.get("state")
+        ):
+            # The host sends the outcome again when the answer to the first was lost. What the
+            # control plane does after an outcome may not have been done then.
+            return True
         if (
             update.get("cleanup_complete")
             and row["state"] in {"failed", "cancelled"}

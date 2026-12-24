@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import codecs
+import contextlib
 import json
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
+
+import httpx
 
 from cloud_agent.mcp.http_body import iter_response_bytes
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
-
-    import httpx
 
 #: What one streamed answer may total before the check gives up on it.
 MAX_STREAM_BYTES = 512 * 1024
@@ -70,25 +71,40 @@ def event_items(payload: dict[str, Any], field_name: str) -> list[Any]:
     return value
 
 
-async def sse_events(
-    response: httpx.Response, *, observe: Callable[[bytes], None] | None = None
-) -> AsyncIterator[dict[str, Any] | None]:
-    """Each JSON ``data:`` payload of a stream, ``None`` for ``[DONE]``; bounded.
-
-    ``observe`` is shown the answer's bytes before they are parsed.
-    """
-    content_type = response.headers.get("content-type", "")
-    if "text/event-stream" not in content_type:
+def require_event_stream(response: httpx.Response) -> None:
+    """Refuse an answer that is no stream, before any of it is read."""
+    if "text/event-stream" not in response.headers.get("content-type", ""):
         raise CheckStop("not_streaming", http_status=response.status_code)
+
+
+async def answer_bytes(
+    response: httpx.Response, *, observe: Callable[[bytes], None] | None = None
+) -> AsyncIterator[bytes]:
+    """The answer's bytes, bounded; ``observe`` is shown them before they are parsed."""
     total = 0
-    buffer = ""
-    decoder = codecs.getincrementaldecoder("utf-8")("strict")
     async for chunk in iter_response_bytes(response):
         if observe is not None:
             observe(chunk)
         total += len(chunk)
         if total > MAX_STREAM_BYTES:
             raise CheckStop("too_large", http_status=response.status_code)
+        yield chunk
+
+
+async def read_out(chunks: AsyncIterator[bytes]) -> None:
+    """Read the rest of an answer that is no use any more, for whoever observes it."""
+    with contextlib.suppress(CheckStop, httpx.HTTPError, OSError):
+        async for _chunk in chunks:
+            pass
+
+
+async def sse_events(
+    response: httpx.Response, chunks: AsyncIterator[bytes]
+) -> AsyncIterator[dict[str, Any] | None]:
+    """Each JSON ``data:`` payload of a stream, ``None`` for ``[DONE]``."""
+    buffer = ""
+    decoder = codecs.getincrementaldecoder("utf-8")("strict")
+    async for chunk in chunks:
         buffer += decoder.decode(chunk)
         while "\n" in buffer:
             line, buffer = buffer.split("\n", 1)
@@ -101,7 +117,7 @@ async def sse_events(
                 continue
             try:
                 payload = json.loads(data)
-            except ValueError:
+            except (ValueError, RecursionError):
                 raise CheckStop("not_streaming", http_status=response.status_code) from None
             if isinstance(payload, dict):
                 yield payload

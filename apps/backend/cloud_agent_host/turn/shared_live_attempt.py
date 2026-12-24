@@ -102,7 +102,10 @@ from cloud_agent_shared.kept_logins import KEPT_LOGIN_NEW
 from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
 from cloud_agent_shared.runtime_catalog import release_runtimes
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
-from cloud_agent_shared.sandbox_restore import RESTORE_FAILED_RELEASE_REASON
+from cloud_agent_shared.sandbox_restore import (
+    CHECKPOINT_INVALID_RELEASE_REASON,
+    RESTORE_FAILED_RELEASE_REASON,
+)
 from cloud_agent_shared.shared_protocol import DISK_FULL_RELEASE_REASON
 from cloud_agent_shared.subscriptions import subscription_vendor
 
@@ -338,6 +341,8 @@ class _SharedLiveAttempt:
         self.terminals_suspended = False
         self.context_invalid = False
         self.failure_detail: str | None = None
+        #: What a failed restore found out about the stored checkpoint.
+        self.checkpoint_valid: bool | None = None
         self.base_sha: str | None = None  # until the workspace is prepared or resumed
         self.imported_base: str | None = None
         self.recovered_initial = False
@@ -486,8 +491,11 @@ class _SharedLiveAttempt:
             ) from stopped
         except SandboxManagerError as exc:
             if self.restore is not None and (exc.status_code == 424 or exc.timed_out):
+                self.checkpoint_valid = exc.checkpoint_valid
                 raise HandBack(
-                    RESTORE_FAILED_RELEASE_REASON,
+                    CHECKPOINT_INVALID_RELEASE_REASON
+                    if exc.checkpoint_valid is False
+                    else RESTORE_FAILED_RELEASE_REASON,
                     with_reason("sandbox restore failed", owner_text(exc)),
                 ) from exc
             if self.snapshot is not None and exc.timed_out:
@@ -499,7 +507,10 @@ class _SharedLiveAttempt:
                     DISK_FULL_RELEASE_REASON if full else "sandbox_busy",
                     with_reason("sandbox busy", owner_text(exc)),
                 ) from exc
-            self.context_invalid = self.has_context and exc.status_code == 410
+            # A container this restore made and then lost holds nothing the checkpoint does not.
+            self.context_invalid = (
+                self.has_context and self.restore is None and exc.status_code == 410
+            )
             raise
         self.lease = lease
         self.lease_token = str(lease["token"])
@@ -1248,8 +1259,8 @@ class _SharedLiveAttempt:
 
     def _hand_back(self, exc: HandBack) -> int:
         # The chat is unchanged. The activation is released, a group being
-        # restored back to its checkpoint, and the turn back to the queue. Out of
-        # restore attempts, the control plane marks the group lost instead.
+        # restored back to its checkpoint, and the turn back to the queue. When the
+        # checkpoint itself is invalid, the control plane may mark the group lost instead.
         try:
             if self._stopped_before_admission(self.base_sha):
                 return 0
@@ -1265,7 +1276,10 @@ class _SharedLiveAttempt:
             with contextlib.suppress(Exception):
                 self.control.resume_terminals()
             self.terminals_suspended = False
-        group = self._abandon_before_finish(lost=False, detail=self.failure_detail)
+        group = self._abandon_before_finish(
+            lost=False,
+            detail=self.failure_detail,
+        )
         if group.get("state") == "lost":
             self._report_failure()
             return 2
@@ -1323,6 +1337,7 @@ class _SharedLiveAttempt:
                 lost=lost,
                 detail=detail,
                 idle_timeout_seconds=self.idle_timeout_s,
+                checkpoint_valid=self.checkpoint_valid,
             )
 
         try:

@@ -11,7 +11,7 @@ import {
   type AgentTrajectoryJobTimingApi,
   type AttemptResourcesApi,
 } from '@/lib/api/agents';
-import { formatDuration } from '@/lib/metricFormat';
+import { finiteMetric, formatDuration } from '@/lib/metricFormat';
 import { onceRested } from '../taskOpening';
 
 const LOAD_CONCURRENCY = 4;
@@ -29,10 +29,6 @@ export interface AttemptTiming {
 }
 
 type TimingField = 'durationMs' | 'toolsMs' | 'otherMs';
-
-function measured(value: number | null | undefined): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
-}
 
 async function mapWithConcurrency<Item, Result>(
   items: Item[],
@@ -82,13 +78,13 @@ function toolTiming(
   resources: AttemptResourcesApi | null | undefined,
 ): Pick<AttemptTiming, 'toolsMs' | 'approximate'> {
   if (compact) {
-    const toolsMs = compact.tool_calls_truncated ? null : measured(compact.tool_time_ms);
+    const toolsMs = compact.tool_calls_truncated ? null : finiteMetric(compact.tool_time_ms);
     return {
       toolsMs,
       approximate: toolsMs !== null && toolsMs > 0 && !compact.tool_timing_exact,
     };
   }
-  const toolsMs = resources?.tool_calls_truncated ? null : measured(resources?.tool_time_ms);
+  const toolsMs = resources?.tool_calls_truncated ? null : finiteMetric(resources?.tool_time_ms);
   const exact = Boolean(
     resources?.tool_calls?.length &&
     resources.tool_calls.every((call) => call.timing_source === 'exact'),
@@ -133,7 +129,7 @@ function attemptTimings(
         (candidate) => candidate.attempt_id === attempt.attempt_id,
       );
       const resources = attempt.attempt_id === selected ? job.resources : null;
-      const durationMs = measured(attempt.duration_ms);
+      const durationMs = finiteMetric(attempt.duration_ms);
       const { toolsMs, approximate } = toolTiming(compactAttempt, resources);
       return {
         key: `${job.id}:${attempt.attempt_id}`,

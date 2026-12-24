@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import hashlib
 import io
@@ -714,6 +715,67 @@ def test_failed_rollout_keeps_the_previous_marker(tmp_path, monkeypatch, capsys,
     assert not (root / ".deployed-sha").exists()
 
 
+def _deployed_node(tmp_path, monkeypatch, sha: str):
+    """A node that runs release ``a``, asked to deploy ``sha``; return its root and the commands."""
+    import subprocess
+    from types import SimpleNamespace
+
+    root = tmp_path / "managed"
+    root.mkdir()
+    owner = {"allocation_id": "alloc", "node_id": "node", "host": "managed"}
+    (root / ".compute-identity.json").write_text(json.dumps({**owner, "deployment_sha": "a" * 40}))
+    for name in (".deployed-sha", ".shared-live-ready"):
+        (root / name).write_text("a" * 40 + "\n")
+    params = {
+        "root": str(root),
+        "sha": sha,
+        "install": False,
+        "resume": True,
+        "identity": {**owner, "deployment_sha": sha},
+    }
+    monkeypatch.setattr("sys.argv", ["remote", json.dumps(params)])
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(buffer=io.BytesIO(_release_payload())))
+    commands, failing = [], set()
+
+    def run(args, **kwargs):
+        commands.append(args[-1])
+        return subprocess.CompletedProcess(args, int(args[-1] in failing))
+
+    monkeypatch.setattr("subprocess.run", run)
+    return root, commands, failing
+
+
+@pytest.mark.parametrize(
+    ("sha", "unhealthy", "started"),
+    [("a" * 40, False, False), ("a" * 40, True, True), ("b" * 40, False, True)],
+)
+def test_a_resumed_deployment_starts_nothing_that_already_serves(
+    tmp_path, monkeypatch, capsys, sha, unhealthy, started
+):
+    _, commands, failing = _deployed_node(tmp_path, monkeypatch, sha)
+    if unhealthy:
+        failing.add("check")
+    with contextlib.suppress(SystemExit):
+        exec(_DEPLOY, {})
+    assert ("up" in commands) is started
+    assert json.loads(capsys.readouterr().out)["ready"] is not unhealthy
+
+
+def test_a_deployment_that_waited_behind_a_newer_one_does_nothing(tmp_path, monkeypatch, capsys):
+    """Its connection is gone, and the newer one may have put back the previous release."""
+    import fcntl
+
+    root, commands, _ = _deployed_node(tmp_path, monkeypatch, "b" * 40)
+    monkeypatch.setattr(
+        fcntl, "flock", lambda *_: (tmp_path / ".managed.compute-latest").write_text("newer")
+    )
+    with pytest.raises(SystemExit):
+        exec(_DEPLOY, {})
+    assert json.loads(capsys.readouterr().out)["blocked_reasons"] == ["deployment_superseded"]
+    assert commands == []
+    assert json.loads((root / ".compute-identity.json").read_text())["deployment_sha"] == "a" * 40
+
+
 def test_profile_rejects_system_root_or_traversal():
     kwargs = {
         "id": "id",
@@ -953,6 +1015,37 @@ def test_inventory_never_excuses_a_receipt_filed_under_another_sandbox(
 
     recorded = {"checkpoints": {"asbx_two": {**expected, "sandbox_id": "asbx_two"}}, "removals": {}}
     assert _run_inventory(tmp_path, monkeypatch, capsys, recorded)["orphan_state"] is True
+
+
+@pytest.mark.parametrize(
+    ("change", "orphaned"),
+    [
+        (lambda _path: None, False),
+        (lambda path: path.rename(path.with_name("0" * 64 + ".json")), True),
+        (
+            lambda path: path.write_text(
+                '{"sandbox_id": "asbx_one", "generation": 1, "data": "kept"}'
+            ),
+            True,
+        ),
+        # What a crash leaves of a write.
+        (lambda path: path.rename(path.with_name(f".{path.name}.k3_x9qza.tmp")), False),
+        (lambda path: path.rename(path.with_name(".archive.tar.tmp")), True),
+        (lambda path: path.write_text("not a record"), True),
+        (lambda path: (path.parent / "archive.tar").write_text("retained data"), True),
+    ],
+)
+def test_inventory_excuses_only_the_refusals_to_create_a_deleted_sandbox(
+    tmp_path, monkeypatch, capsys, change, orphaned
+):
+    from cloud_agent_host.archive.deleted_sandboxes import DeletedSandboxes
+
+    archives = _host_archives(tmp_path)
+    DeletedSandboxes(archives).add("asbx_one", 1)
+    [path] = (archives / "deleted-sandboxes").iterdir()
+    change(path)
+
+    assert _run_inventory(tmp_path, monkeypatch, capsys)["orphan_state"] is orphaned
 
 
 @pytest.mark.parametrize("absent", [False, True])

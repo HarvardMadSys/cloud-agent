@@ -36,6 +36,7 @@ from cloud_agent.application.model_connection_save import (
     EditPlan,
     VerificationRefused,
     VerificationTimedOut,
+    edited_checks,
     kept_checks,
     plan_edit,
     recheck_model,
@@ -55,6 +56,7 @@ from cloud_agent.domain.model_connections import (
     ModelConnectionAccessEnded,
     ModelConnectionConflict,
     ModelConnectionInvalid,
+    ModelConnectionModelTaken,
     clean_base_url,
     clean_models,
     clean_name,
@@ -420,8 +422,11 @@ async def _model_taken(
     taken = taken_model(models, rows, other_than=other_than)
     if taken is None:
         return
-    model, name = taken
-    raise HTTPException(
+    raise _listed_elsewhere(*taken)
+
+
+def _listed_elsewhere(model: str, name: str) -> HTTPException:
+    return HTTPException(
         409,
         error_detail(
             "model_connection_model_taken",
@@ -575,6 +580,8 @@ async def _created(
         )
     except ModelConnectionConflict:
         raise _taken(body.name) from None
+    except ModelConnectionModelTaken as taken:
+        raise _listed_elsewhere(taken.model, taken.name) from None
     return _view(row)
 
 
@@ -648,7 +655,6 @@ async def _commit_verified(
     name = plan.changes.get("name")
     if name is not None and await _name_taken(store, user_id, name, other_than=row["id"]):
         raise _taken(name)
-    models = list(plan.changes.get("models", row["models"]))
     fresh = await _verified(
         store,
         user_id,
@@ -657,7 +663,6 @@ async def _commit_verified(
         models=plan.verify,
         report=report,
     )
-    checks = fresh if plan.endpoint_changed else {**kept_checks(row, models), **fresh}
     changes = dict(plan.changes)
     if plan.new_key is not None:
         changes["api_key_ciphertext"] = _cipher().encrypt(plan.new_key)
@@ -667,10 +672,12 @@ async def _commit_verified(
             connection_id=row["id"],
             expected=row,
             changes=changes,
-            model_checks=checks,
+            model_checks=edited_checks(row, plan, fresh),
         )
     except ModelConnectionConflict:
         raise _taken(str(name)) from None
+    except ModelConnectionModelTaken as taken:
+        raise _listed_elsewhere(taken.model, taken.name) from None
     if updated is None:
         await _live(store, user_id, row["id"])
         raise _changed()

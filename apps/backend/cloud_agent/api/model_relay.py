@@ -34,9 +34,12 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
 
 from cloud_agent.api._model_relay_charges import (
+    CUT_REQUESTS_S,
     Charge,
     PendingCharges,
+    end_tasks,
     report,
+    report_unfinished,
     write_charge,
 )
 from cloud_agent.api._model_relay_key import check_key, key_checks, key_refused
@@ -192,8 +195,14 @@ def close_limits() -> None:
 
 
 async def close_pending() -> None:
-    """Before the process stops: try each charge not written yet once more."""
-    await _PENDING.close(10.0)
+    """Before the process stops, while its database is open: record what it still owes.
+
+    That is every request the stop cut, then the charges that could not be written before.
+    """
+    await end_tasks(SERVING, timeout=CUT_REQUESTS_S)
+    await end_tasks(_settling, timeout=CUT_REQUESTS_S)
+    report_unfinished(_settling)
+    await _PENDING.close()
 
 
 def get_relay_client(request: Request) -> httpx.AsyncClient | None:
@@ -223,9 +232,12 @@ def relay_client(transport: httpx.AsyncBaseTransport | None = None) -> httpx.Asy
     return client if transport is not None else limit_idle_connections(client)
 
 
+#: The requests this process is serving (``HoldRequests``).
+SERVING: set[asyncio.Task[Any]] = set()
+
 #: Charge writes still running after their request was cancelled, held so the loop does not drop
-#: them.
-_settling: set[asyncio.Task[None]] = set()
+#: them, each with what it writes.
+_settling: dict[asyncio.Task[None], Charge] = {}
 
 
 @dataclass
@@ -304,7 +316,7 @@ class _Admitted:
             report("agent_model_relay_charge_unknown", charge, error=True)
             return
         except asyncio.CancelledError:
-            _settling.add(write)
+            _settling[write] = charge
             write.add_done_callback(lambda done: self._settle(charge, done))
             raise
         except Exception:
@@ -321,7 +333,8 @@ class _Admitted:
 
     def _settle(self, charge: Charge, write: asyncio.Task[None]) -> None:
         """Say how a charge ended whose request was cancelled while it was written."""
-        _settling.discard(write)
+        if _settling.pop(write, None) is None:
+            return
         failure = None if write.cancelled() else write.exception()
         if write.cancelled() or isinstance(failure, ChargeOutcomeUnknown):
             report("agent_model_relay_charge_unknown", charge, error=True)
@@ -766,7 +779,7 @@ async def _forward(
         finally:
             admitted.release()
             try:
-                if reader is not None:
+                if reader is not None and not reader.refused:
                     used, estimated = reader.billed(admitted.estimated_tokens)
                     await admitted.charge(used, estimated=estimated)
             finally:

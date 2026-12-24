@@ -92,9 +92,15 @@ def _autoscale_gate(
     """Decide whether a blocker or an in-flight operation holds this poll.
 
     Returns the blocker code and message, the decision to record, and the
-    member whose operation is still in flight.
+    member whose operation is still in flight. A server that is leaving holds nothing up, however
+    long its provider takes to confirm it: it takes no work any more, and it counts toward the
+    maximum until it is confirmed gone.
     """
-    live = [member for member in members if member.get("state") != "released"]
+    live = [
+        member
+        for member in members
+        if member.get("state") != "released" and not member.get("leaving")
+    ]
 
     def acquire(states: frozenset[str]) -> dict[str, Any] | None:
         return next((m for m in live if m.get("latest_acquire_state") in states), None)
@@ -221,6 +227,21 @@ def _minimum(policy: Mapping[str, Any]) -> int:
     return max(0, int(policy.get("min_hosts") or 0))
 
 
+def _unconfirmed(members: list[dict[str, Any]]) -> str:
+    """How many servers only wait for their release to be confirmed, for the pool at its maximum.
+
+    Their provider may still have them and charge for them.
+    """
+    count = sum(bool(m.get("leaving")) and m.get("state") == "retiring" for m in members)
+    if not count:
+        return ""
+    return (
+        " One of them is a server whose release its provider has not confirmed."
+        if count == 1
+        else f" {count} of them are servers whose release their provider has not confirmed."
+    )
+
+
 def _slot_limit_hold(slot_status: list[dict[str, Any]]) -> _Plan | None:
     """Wait for a member whose slots may soon serve the queue, and for a first confirmed limit."""
     states = {item["readiness"] for item in slot_status} - {readiness.SILENT}
@@ -246,6 +267,7 @@ def _plan_under_load(
     live: int,
     minimum: int,
     maximum: int,
+    leaving: str,
     has_template: bool,
     cooling_down: bool,
     waited: timedelta,
@@ -254,7 +276,7 @@ def _plan_under_load(
     if live >= maximum:
         return _hold(
             "at_maximum",
-            f"Turns wait, but the pool is at its maximum number of servers ({maximum}).",
+            f"Turns wait, but the pool is at its maximum number of servers ({maximum}).{leaving}",
         )
     # Pressure must not fan out a pool before its first member shows a safe applied
     # slot limit: allow one probe above a zero minimum until then.
@@ -312,12 +334,15 @@ class CloudLabAutoscaler:
         now = _moment(observation.get("observed_at")) or datetime.now(UTC)
         enabled = bool(policy.get("enabled"))
         active_host = observation.get("active_host")
+        # Also while the pool is off: a server it already has takes no work until its slot limit
+        # is confirmed. Only growth and release stop.
+        sizing = active_host is None
 
         slot_status = await self._size_owned_hosts(
             members=members,
             hosts=list(observation.get("hosts") or []),
             now=now,
-            apply=enabled and active_host is None,
+            apply=sizing,
             expected_policy_revision=int(policy["revision"]),
             expected_runtime_generation=int(runtime["generation"]),
         )
@@ -327,7 +352,7 @@ class CloudLabAutoscaler:
             hosts=list(observation.get("hosts") or []),
             runtime=runtime,
             now=now,
-            sizing=enabled and active_host is None,
+            sizing=sizing,
         )
         runnable = int(observation["runnable_new_group_jobs"])
         # A turn in claim backoff is no demand for a new Host, but the pool is not idle.
@@ -418,12 +443,15 @@ class CloudLabAutoscaler:
         minimum = _minimum(policy)
         maximum = max(minimum, int(policy.get("max_hosts") or minimum))
 
+        leaving = _unconfirmed(members)
+
         # Minimum capacity bypasses demand sustain and cooldown, never the gates above.
         if capacity < minimum:
             below = f"The pool has fewer working servers than its minimum ({minimum}), but "
             if live >= maximum:
                 return _hold(
-                    "at_maximum", below + f"it is at its maximum number of servers ({maximum})."
+                    "at_maximum",
+                    below + f"it is at its maximum number of servers ({maximum}).{leaving}",
                 )
             # What failed the last one may fail the next at once.
             if cooling_down and last_failed:
@@ -441,6 +469,7 @@ class CloudLabAutoscaler:
                 live=live,
                 minimum=minimum,
                 maximum=maximum,
+                leaving=leaving,
                 has_template=has_template,
                 cooling_down=cooling_down,
                 waited=now - pressure_since,

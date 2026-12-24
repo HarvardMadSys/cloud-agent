@@ -5,11 +5,11 @@ this gate first, which refuses with a client-shaped 400 anything a Chat
 Completions upstream cannot carry. It admits the stateless subset: the whole
 conversation replayed, function tools, text and images.
 
-Not forwarded, knowingly: prior reasoning, encrypted or signed for the provider
-that made it; generation hints with no Chat equivalent; and client bookkeeping,
-which identifies the client device. The client's own reasoning level is not
-either, since Claude Code sends ``high`` unasked: the level the *turn* chose goes
-out as ``reasoning_effort``, and none at Auto.
+Not forwarded, knowingly: prior reasoning, which has no Chat Completions form;
+generation hints with no Chat equivalent; and client bookkeeping, which
+identifies the client device. The client's own reasoning level is not either,
+since Claude Code sends ``high`` unasked: the level the *turn* chose goes out as
+``reasoning_effort``, and none at Auto.
 
 The model is locked: a request naming another is refused, never rewritten.
 """

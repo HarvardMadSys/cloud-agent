@@ -50,6 +50,7 @@ export function providedConnection(
     enabled: false,
     prices: {},
     model_status: models.map(readyModel),
+    model_notes: {},
     key_refused_at: null,
     created_at: '2026-11-12T00:00:00Z',
     updated_at: '2026-11-12T00:00:00Z',

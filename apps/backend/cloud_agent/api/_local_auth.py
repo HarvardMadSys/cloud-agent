@@ -18,6 +18,7 @@ from cloud_agent.accounts.config import (
 )
 from cloud_agent.accounts.delivery import DeliveryMailer
 from cloud_agent.accounts.mail import AccountMail
+from cloud_agent.accounts.mail_retries import MailRetries
 from cloud_agent.accounts.passwords import HasherBusy
 from cloud_agent.accounts.policy import (
     admin_notify_enabled,
@@ -31,6 +32,7 @@ from cloud_agent.api._sensitive_routes import SensitiveRoute
 from cloud_agent.api.client_address import is_local
 from cloud_agent.api.deps import app_storage, get_client_ip, require_store
 from cloud_agent.api.errors import AgentConfigurationError, error_response, typed_error
+from cloud_agent.application.account_mail import while_due
 from cloud_agent.application.account_security import (
     AccountChanged,
     ConfirmationMismatch,
@@ -264,6 +266,15 @@ def account_mailer(request: Request) -> AccountMailer:
     return mailer
 
 
+def _mail_retries(request: Request) -> MailRetries:
+    """The application's further attempts at mail, which its shutdown drops."""
+    retries = getattr(request.app.state, "mail_retries", None)
+    if retries is None:
+        retries = MailRetries()
+        request.app.state.mail_retries = retries
+    return retries
+
+
 def sms_sender(request: Request) -> SmsSender | None:
     """The application's text message provider: a test's substitute, or the configured one."""
     return getattr(request.app.state, "sms_sender", None) or configured_sender()
@@ -304,18 +315,17 @@ def _admin_notifier(
             return
         recipients = notify_recipients() or await accounts.admin_emails()
         for recipient in recipients:
-            send(
-                AccountMail(
-                    kind="new_application",
-                    to=recipient,
-                    link=f"{base}/admin/users?status=pending",
-                    details={
-                        "account": record.label,
-                        "user_name": record.user_name or "",
-                        "purpose": record.purpose,
-                    },
-                )
+            mail = AccountMail(
+                kind="new_application",
+                to=recipient,
+                link=f"{base}/admin/users?status=pending",
+                details={
+                    "account": record.label,
+                    "user_name": record.user_name or "",
+                    "purpose": record.purpose,
+                },
             )
+            send(while_due(accounts, mail, record.id))
 
     return notify
 
@@ -335,7 +345,7 @@ def local_flows(
 
     def send(mail: Any) -> None:
         if background is not None and base is not None and mailer.configured:
-            background.add_task(mailer.send, mail)
+            background.add_task(_mail_retries(request).send, mailer, mail)
 
     accounts = local_accounts(request)
     return LocalAccountFlows(

@@ -20,9 +20,12 @@ export const SANDBOX_DEFAULTS = {
   deletion_error: null,
   deletion_retry_exhausted_at: null,
   resource_usage: null,
+  restorable: false,
+  awaited: null,
   terminal_count: null,
   terminal_count_observed_at: null,
   host_status: null,
   last_incident: null,
   last_incident_at: null,
+  restore_failures: 0,
 } satisfies Partial<AdminSandbox>;

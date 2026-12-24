@@ -1844,7 +1844,7 @@
         "description": "The queue monitor's decision, with the counts it was made from.",
         "properties": {
           "alarm": {
-            "description": "Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queue_not_starting` or `queue_health_unavailable` (the queue could not be read).",
+            "description": "Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queue_not_starting`, `sandbox_restore_failing` or `queue_health_unavailable` (the queue could not be read).",
             "title": "Alarm",
             "type": "string"
           },
@@ -1857,7 +1857,7 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "`queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `running`, and when the sandbox manager credential is empty `sandbox_manager_credential_missing` and `sandbox_manager_credential_in_environment`; when the host and worker signing key is, `control_signing_key_missing` and `control_signing_key_in_environment`.",
+            "description": "`queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `running`, and when the sandbox manager credential is empty `sandbox_manager_credential_missing` and `sandbox_manager_credential_in_environment`; when the host and worker signing key is, `control_signing_key_missing` and `control_signing_key_in_environment`.",
             "title": "Queue",
             "type": "object"
           }
@@ -2173,6 +2173,21 @@
             ],
             "title": "Archived At"
           },
+          "awaited": {
+            "anyOf": [
+              {
+                "enum": [
+                  "restore",
+                  "turn"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Awaited"
+          },
           "container_id": {
             "anyOf": [
               {
@@ -2458,6 +2473,17 @@
               }
             ]
           },
+          "restorable": {
+            "default": false,
+            "title": "Restorable",
+            "type": "boolean"
+          },
+          "restore_failures": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Restore Failures",
+            "type": "integer"
+          },
           "runtime_id": {
             "title": "Runtime Id",
             "type": "string"
@@ -2668,7 +2694,7 @@
       },
       "AdminSandboxDeleteRequest": {
         "additionalProperties": false,
-        "description": "The exact sandbox and activity the administrator reviewed for deletion.\n\n``container_id`` may be ``None`` only for a ``cold`` sandbox.",
+        "description": "The exact sandbox and activity the administrator reviewed for deletion.\n\n``container_id`` is ``None`` for a sandbox that records no container.",
         "properties": {
           "container_id": {
             "anyOf": [
@@ -5072,6 +5098,31 @@
         "title": "AgentGitCommit",
         "type": "object"
       },
+      "AgentGitLeftOut": {
+        "description": "A path whose changes the patch cannot hold.",
+        "properties": {
+          "path": {
+            "description": "A directory's ends with a slash.",
+            "title": "Path",
+            "type": "string"
+          },
+          "reason": {
+            "description": "unreadable: only the user that owns it may read it. no_commit: it is a repository of its own without a commit.",
+            "enum": [
+              "unreadable",
+              "no_commit"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "reason"
+        ],
+        "title": "AgentGitLeftOut",
+        "type": "object"
+      },
       "AgentGitWorkspaceMetadataResponse": {
         "description": "Cheap status and revision data for invalidating an on-demand Git view.",
         "properties": {
@@ -5158,6 +5209,13 @@
               "$ref": "#/components/schemas/AgentGitCommit"
             },
             "title": "Commits",
+            "type": "array"
+          },
+          "left_out": {
+            "items": {
+              "$ref": "#/components/schemas/AgentGitLeftOut"
+            },
+            "title": "Left Out",
             "type": "array"
           },
           "patch": {
@@ -19927,6 +19985,11 @@
             "title": "At Running Turn Cap",
             "type": "boolean"
           },
+          "sandbox_restore_failed": {
+            "description": "Whether the last server that tried to restore the sandbox of the turn named by `job_id` from its saved copy could not. The copy is kept, and it is tried again. Always false while `stalled` is set.",
+            "title": "Sandbox Restore Failed",
+            "type": "boolean"
+          },
           "stalled": {
             "anyOf": [
               {
@@ -19953,7 +20016,8 @@
         "required": [
           "stalled",
           "at_running_turn_cap",
-          "waits_for_disk_space"
+          "waits_for_disk_space",
+          "sandbox_restore_failed"
         ],
         "title": "OwnerQueueStatus",
         "type": "object"
@@ -28795,6 +28859,18 @@
             "minimum": 1.0,
             "title": "Activation Generation",
             "type": "integer"
+          },
+          "checkpoint_valid": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the stored checkpoint is what its record says, as far as a failed restore got.",
+            "title": "Checkpoint Valid"
           },
           "detail": {
             "anyOf": [

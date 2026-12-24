@@ -6,6 +6,7 @@ One ``docker inspect`` process answers for many references, at a small fraction 
 from __future__ import annotations
 
 import json
+import re
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.container.chat_sandbox_models import ChatSandboxInspection, ChatSandboxStatus
@@ -21,20 +22,59 @@ if TYPE_CHECKING:
 #: References per Docker process, which bounds its argv and its output.
 INSPECT_BATCH = 100
 
-#: How Docker says it found no object for one reference.
-_NOT_FOUND = ("no such container", "no such object", "no such network", "not found")
+#: How Docker says that it has no object under one reference, as a pattern for the line it ends.
+#: Other errors also say "not found", such as one about a damaged container's snapshot.
+_MISSING = {
+    "container": r"no such (?:container|object): {ref}",
+    "network": r"(?:no such (?:network|object): {ref}|network {ref} not found)",
+}
 
 
-def inspect_many(
-    run: Run, docker_binary: str, refs: Sequence[str]
-) -> builtins.list[dict[str, Any]]:
-    """Inspect each container in ``refs``; return what Docker found.
+class ContainerUnreadable(SandboxError):
+    """Docker answered, or took too long, for a container it did not call missing."""
 
-    One that went away is only absent; any other failure raises.
+    def __init__(self, message: str, *, answered: bool = True) -> None:
+        super().__init__(message)
+        #: Whether the daemon answered at all.
+        self.answered = answered
+
+
+def says_missing(stderr: str, kind: str, ref: str) -> bool:
+    """Whether Docker's error says that it has no ``kind`` under exactly ``ref``.
+
+    This is what proves a container absent, so nothing else counts: a container can exist and fail
+    to be read with an error that names it.
     """
-    found: builtins.list[dict[str, Any]] = []
-    for batch in _batches(refs):
-        found.extend(_inspect_batch(run, docker_binary, "container", batch))
+    pattern = _MISSING[kind].format(ref=re.escape(ref)) + r"\s*$"
+    return re.search(pattern, stderr, re.IGNORECASE | re.MULTILINE) is not None
+
+
+def inspect_containers(
+    run: Run, docker_binary: str, refs: Sequence[str], *, timeout: float
+) -> dict[str, dict[str, Any]]:
+    """Inspect ``refs``, container ids, in one process; return each one Docker found.
+
+    One left out is gone: Docker said so by its name. Any other failure of one of them raises
+    :class:`ContainerUnreadable` for all, since Docker's answer may name none. A daemon that cannot
+    be reached raises a plain :class:`SandboxError`.
+    """
+    try:
+        result = run([docker_binary, "container", "inspect", *refs], timeout=timeout)
+    except SandboxError as exc:
+        # The caller has just listed these, so the daemon answers for others.
+        raise ContainerUnreadable(str(exc), answered=False) from exc
+    if (
+        result.returncode != 0
+        and not _only_missing(result.stderr, "container", refs)
+        and "error response from daemon" not in result.stderr.lower()
+    ):
+        raise SandboxError("Docker container inspect failed: " + result.stderr.strip()[:300])
+    try:
+        found = {str(raw["Id"]): raw for raw in _parsed(result, "container", refs)}
+    except (KeyError, SandboxError) as exc:
+        raise ContainerUnreadable(str(exc)) from exc
+    if any(ref not in found and not says_missing(result.stderr, "container", ref) for ref in refs):
+        raise ContainerUnreadable("Docker left a listed container out of its inspection")
     return found
 
 
@@ -48,20 +88,20 @@ def inspect_each(
     """
     found: builtins.list[dict[str, Any]] = []
     failed: dict[str, SandboxError] = {}
-    batches = _batches(refs)
-    while batches:
-        batch = batches.pop(0)
+    waiting = batches(refs)
+    while waiting:
+        batch = waiting.pop(0)
         try:
             found.extend(_inspect_batch(run, docker_binary, "network", batch))
         except SandboxError as exc:
             if len(batch) == 1:
                 failed[batch[0]] = exc
             else:
-                batches[:0] = [[ref] for ref in batch]
+                waiting[:0] = [[ref] for ref in batch]
     return found, failed
 
 
-def _batches(refs: Sequence[str]) -> builtins.list[builtins.list[str]]:
+def batches(refs: Sequence[str]) -> builtins.list[builtins.list[str]]:
     """``refs`` without repeats, in groups of at most :data:`INSPECT_BATCH`."""
     unique = list(dict.fromkeys(refs))
     return [unique[first : first + INSPECT_BATCH] for first in range(0, len(unique), INSPECT_BATCH)]
@@ -70,13 +110,21 @@ def _batches(refs: Sequence[str]) -> builtins.list[builtins.list[str]]:
 def _inspect_batch(
     run: Run, docker_binary: str, kind: str, batch: Sequence[str]
 ) -> builtins.list[dict[str, Any]]:
-    result = run([docker_binary, kind, "inspect", *batch], timeout=30)
-    errors = [line.lower() for line in result.stderr.splitlines() if line.strip()]
-    only_missing = errors and all(
-        any(marker in line for marker in _NOT_FOUND) and any(ref.lower() in line for ref in batch)
-        for line in errors
+    return _parsed(run([docker_binary, kind, "inspect", *batch], timeout=30), kind, batch)
+
+
+def _only_missing(stderr: str, kind: str, refs: Sequence[str]) -> bool:
+    """Whether every error is that one of ``refs``, by name, does not exist."""
+    errors = [line for line in stderr.splitlines() if line.strip()]
+    return bool(errors) and all(
+        any(says_missing(line, kind, ref) for ref in refs) for line in errors
     )
-    if result.returncode != 0 and not only_missing:
+
+
+def _parsed(
+    result: subprocess.CompletedProcess[str], kind: str, refs: Sequence[str]
+) -> builtins.list[dict[str, Any]]:
+    if result.returncode != 0 and not _only_missing(result.stderr, kind, refs):
         raise SandboxError(f"Docker {kind} inspect failed: " + result.stderr.strip()[:300])
     try:
         payload = json.loads(result.stdout or "[]")
