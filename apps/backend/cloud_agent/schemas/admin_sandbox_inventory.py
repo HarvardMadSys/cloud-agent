@@ -1,13 +1,11 @@
 """Bounded metadata-only inventory synchronization contracts."""
 
-import base64
-import binascii
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
-from cloud_agent.domain.cursors import cursor_scope
+from cloud_agent.domain.cursors import DatabaseSnapshot, cursor_scope
 from cloud_agent.schemas.admin_sandboxes import AdminSandbox
 
 
@@ -24,29 +22,10 @@ class SandboxInventoryCursor(BaseModel):
     scope: str
     snapshot_id: str | None = Field(default=None, max_length=64)
     page: int = Field(default=0, ge=0, le=2147483646)
-    database_snapshot: str | None = Field(
-        default=None, max_length=8192, pattern=r"^[0-9]+:[0-9]+:([0-9]+(,[0-9]+)*)?$"
-    )
-    target_snapshot: str | None = Field(
-        default=None, max_length=8192, pattern=r"^[0-9]+:[0-9]+:([0-9]+(,[0-9]+)*)?$"
-    )
+    database_snapshot: DatabaseSnapshot | None = None
+    target_snapshot: DatabaseSnapshot | None = None
     after_kind: Literal["sandbox", "host"] | None = None
     after_id: str | None = Field(default=None, max_length=256)
-
-    @field_validator("database_snapshot", "target_snapshot")
-    @classmethod
-    def valid_database_snapshot(cls, value: str | None) -> str | None:
-        """Reject malformed XID ranges before PostgreSQL parses an admin cursor."""
-        if value is None:
-            return None
-        lower, upper, active = value.split(":")
-        xmin, xmax = int(lower), int(upper)
-        xip = [int(item) for item in active.split(",")] if active else []
-        if not 0 < xmin <= xmax < 2**64:
-            raise ValueError("Invalid transaction range.")
-        if xip != sorted(set(xip)) or any(not xmin <= xid < xmax for xid in xip):
-            raise ValueError("Invalid in-progress transactions.")
-        return value
 
 
 class AdminSandboxHostObservation(BaseModel):
@@ -68,19 +47,3 @@ class AdminSandboxInventoryPage(BaseModel):
     next_cursor: str | None = None
     change_cursor: str | None = None
     reset_required: bool = False
-
-
-def decode_inventory_cursor(value: str | None, scope: str) -> SandboxInventoryCursor | None:
-    """Allow bounded transaction snapshots without widening other cursor limits."""
-    if value is None:
-        return None
-    try:
-        if not value or len(value) > 32768:
-            raise ValueError
-        raw = base64.b64decode(value + "=" * (-len(value) % 4), altchars=b"-_", validate=True)
-        cursor = SandboxInventoryCursor.model_validate_json(raw)
-        if cursor.scope != scope:
-            raise ValueError
-        return cursor
-    except (ValueError, binascii.Error):
-        raise ValueError("Invalid inventory cursor for these filters.") from None

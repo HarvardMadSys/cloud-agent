@@ -7,12 +7,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.domain.cursors import encode_cursor
-from cloud_agent.schemas.notification_state import (
-    NotificationStateCursor,
-    decode_notification_cursor,
-    notification_scope,
-)
+from cloud_agent.domain.cursors import LONGEST_SNAPSHOT_CURSOR, decode_cursor, encode_cursor
+from cloud_agent.schemas.notification_state import NotificationStateCursor, notification_scope
 from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
 
 if TYPE_CHECKING:
@@ -27,7 +23,10 @@ async def read_notification_state(
     limit: int,
 ) -> dict[str, Any]:
     """Return active jobs once, then only identities changed since the cursor."""
-    cursor = decode_notification_cursor(cursor_value, user_id=user_id, limit=limit)
+    scope = notification_scope(user_id, limit)
+    cursor = decode_cursor(
+        cursor_value, NotificationStateCursor, scope, longest=LONGEST_SNAPSHOT_CURSOR
+    )
     async with pool.acquire() as conn:
         # The baseline is the database clock at receipt, so response latency can neither
         # replay old history nor move past a completion this read finds.
@@ -39,7 +38,7 @@ async def read_notification_state(
             if cursor is None:
                 snapshot = await conn.fetchval("SELECT pg_current_snapshot()::text")
                 cursor = NotificationStateCursor(
-                    scope=notification_scope(user_id, limit),
+                    scope=scope,
                     database_snapshot=snapshot,
                     bootstrap=True,
                     bootstrap_at=bootstrap_at,

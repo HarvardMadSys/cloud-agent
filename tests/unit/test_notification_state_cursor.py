@@ -8,12 +8,16 @@ from datetime import UTC, datetime
 
 import pytest
 
-from cloud_agent.domain.cursors import encode_cursor
+from cloud_agent.domain.cursors import LONGEST_SNAPSHOT_CURSOR, decode_cursor, encode_cursor
 from cloud_agent.schemas.notification_state import (
     NotificationStateCursor,
-    decode_notification_cursor,
     notification_scope,
 )
+
+
+def _decode(cursor: str, *, user_id: str, limit: int) -> NotificationStateCursor | None:
+    scope = notification_scope(user_id, limit)
+    return decode_cursor(cursor, NotificationStateCursor, scope, longest=LONGEST_SNAPSHOT_CURSOR)
 
 
 def _token(payload: dict[str, object]) -> str:
@@ -29,7 +33,7 @@ def test_bootstrap_and_change_cursors_round_trip_for_one_owner_and_page_size():
         bootstrap_phase="active",
         after_id="job-200",
     )
-    decoded = decode_notification_cursor(encode_cursor(bootstrap), user_id="owner-a", limit=200)
+    decoded = _decode(encode_cursor(bootstrap), user_id="owner-a", limit=200)
     assert decoded == bootstrap
 
     recent = NotificationStateCursor(
@@ -41,7 +45,7 @@ def test_bootstrap_and_change_cursors_round_trip_for_one_owner_and_page_size():
         after_changed_at=datetime(2026, 10, 22, 1, tzinfo=UTC),
         after_id="job-400",
     )
-    assert decode_notification_cursor(encode_cursor(recent), user_id="owner-a", limit=200) == recent
+    assert _decode(encode_cursor(recent), user_id="owner-a", limit=200) == recent
 
     changes = NotificationStateCursor(
         scope=notification_scope("owner-a", 200),
@@ -51,9 +55,7 @@ def test_bootstrap_and_change_cursors_round_trip_for_one_owner_and_page_size():
         after_xid=105,
         after_id="thread-4",
     )
-    assert (
-        decode_notification_cursor(encode_cursor(changes), user_id="owner-a", limit=200) == changes
-    )
+    assert _decode(encode_cursor(changes), user_id="owner-a", limit=200) == changes
     assert changes.version == 2
 
 
@@ -107,8 +109,8 @@ def test_rejects_malformed_or_ambiguous_cursor_shapes(overrides):
         "database_snapshot": "10:20:",
         **overrides,
     }
-    with pytest.raises(ValueError, match="Invalid notification-state cursor"):
-        decode_notification_cursor(_token(payload), user_id="owner-a", limit=200)
+    with pytest.raises(ValueError, match="Invalid pagination cursor"):
+        _decode(_token(payload), user_id="owner-a", limit=200)
 
 
 def test_rejects_cursor_reuse_across_owners_page_sizes_and_oversized_input():
@@ -118,7 +120,7 @@ def test_rejects_cursor_reuse_across_owners_page_sizes_and_oversized_input():
     )
     token = encode_cursor(cursor)
     for owner, limit in (("owner-b", 200), ("owner-a", 199)):
-        with pytest.raises(ValueError, match="Invalid notification-state cursor"):
-            decode_notification_cursor(token, user_id=owner, limit=limit)
-    with pytest.raises(ValueError, match="Invalid notification-state cursor"):
-        decode_notification_cursor("x" * 32769, user_id="owner-a", limit=200)
+        with pytest.raises(ValueError, match="Invalid pagination cursor"):
+            _decode(token, user_id=owner, limit=limit)
+    with pytest.raises(ValueError, match="Invalid pagination cursor"):
+        _decode("x" * 32769, user_id="owner-a", limit=200)

@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import base64
-import hashlib
-import json
 from typing import TYPE_CHECKING, cast, override
 
+from cloud_agent.domain.cursors import cursor_scope, decode_cursor, encode_cursor
 from cloud_agent.domain.execution import EVENT_ATTEMPT_ABORTED
 from cloud_agent.domain.read_receipts import READ_RECEIPT_BATCH_SIZE
 from cloud_agent.domain.sandbox_group import GroupState, sql_list
@@ -23,9 +21,8 @@ from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
 from cloud_agent.storage._sql.rows import job_row_to_dict
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE, restore_failures
 from cloud_agent.storage._sql.sessions import (
-    decode_conversation_cursor,
-    decode_session_cursor,
-    encode_session_cursor,
+    ConversationListCursor,
+    SessionCursor,
     session_cursor_scope,
     session_query,
 )
@@ -374,11 +371,11 @@ class PostgresConversationQueries(ConversationQueries):
         q = q.strip()
         if not 1 <= limit <= 200 or len(q) > 200 or "\x00" in q:
             raise ValueError("Invalid conversation search parameters")
-        scope_filters: list[Any] = [user_id, q, repo, include_archived, pinned, temporary]
-        scope = hashlib.sha256(json.dumps(scope_filters).encode()).hexdigest()
+        scope = cursor_scope([user_id, q, repo, include_archived, pinned, temporary])
+        after = decode_cursor(cursor, ConversationListCursor, scope)
         boundary = (
-            decode_conversation_cursor(cursor, scope)
-            if cursor is not None
+            (after.pin is not None, after.pin, after.activity, after.thread)
+            if after is not None
             else (None, None, None, None)
         )
         async with self._pool.acquire() as conn, conn.transaction(readonly=True):
@@ -439,18 +436,14 @@ class PostgresConversationQueries(ConversationQueries):
         next_cursor = None
         if len(rows) > limit:
             last = rows[limit - 1]
-            next_cursor = base64.urlsafe_b64encode(
-                json.dumps(
-                    {
-                        "v": 1,
-                        "scope": scope,
-                        "pin": last["pinned_at"].isoformat() if last["pinned_at"] else None,
-                        "activity": last["last_activity_at"].isoformat(),
-                        "thread": last["thread_id"],
-                    },
-                    separators=(",", ":"),
-                ).encode()
-            ).decode()
+            next_cursor = encode_cursor(
+                ConversationListCursor(
+                    scope=scope,
+                    pin=last["pinned_at"],
+                    activity=last["last_activity_at"],
+                    thread=last["thread_id"],
+                )
+            )
         return {
             "conversations": [
                 {
@@ -512,7 +505,7 @@ class PostgresConversationQueries(ConversationQueries):
         temporary: bool = False,
     ) -> dict[str, Any]:
         scope = session_cursor_scope(user_id, archived, search, repo, state, temporary=temporary)
-        after_at, after_id = decode_session_cursor(cursor, scope)
+        after = decode_cursor(cursor, SessionCursor, scope)
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
@@ -544,8 +537,8 @@ class PostgresConversationQueries(ConversationQueries):
                 search,
                 state,
                 repo,
-                after_at,
-                after_id,
+                after.at if after is not None else None,
+                after.id if after is not None else None,
                 limit + 1,
                 temporary,
             )
@@ -578,7 +571,9 @@ class PostgresConversationQueries(ConversationQueries):
                 else None
             ),
             "next_cursor": (
-                encode_session_cursor(page[-1]["sort_at"], page[-1]["session_id"], scope)
+                encode_cursor(
+                    SessionCursor(scope=scope, at=page[-1]["sort_at"], id=page[-1]["session_id"])
+                )
                 if len(rows) > limit
                 else None
             ),

@@ -189,11 +189,11 @@ async def test_conversation_search_rejects_invalid_parameters(client: AsyncClien
 async def test_conversation_search_rejects_invalid_cursor(
     client: AsyncClient, store: FakeStorage, monkeypatch
 ):
-    search = AsyncMock(side_effect=ValueError("Invalid conversation cursor for this search"))
+    search = AsyncMock(side_effect=ValueError("Invalid pagination cursor for these filters."))
     monkeypatch.setattr(store, "list_conversations", search, raising=False)
     response = await client.get("/v1/agent/conversations", params={"cursor": "invalid"})
     assert response.status_code == 422
-    assert response.json()["detail"] == "Invalid conversation cursor for this search"
+    assert response.json()["detail"] == "Invalid pagination cursor for these filters."
 
 
 async def test_conversation_search_requires_owner_and_accepts_browser_session(

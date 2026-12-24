@@ -769,7 +769,7 @@ async def test_session_listing_exposes_stable_titles_facets_and_archive_state(
 async def test_session_list_rejects_bad_cursor_and_display_filters(
     client: AsyncClient, store: FakeStorage, monkeypatch
 ):
-    listing = AsyncMock(side_effect=ValueError("Invalid session cursor for these filters"))
+    listing = AsyncMock(side_effect=ValueError("Invalid pagination cursor for these filters."))
     monkeypatch.setattr(store, "list_sessions", listing, raising=False)
     assert (await client.get("/v1/agent/sessions?cursor=bad")).status_code == 400
     for params in ({"state": "succeeded"}, {"limit": 201}, {"search": "bad\x00search"}):

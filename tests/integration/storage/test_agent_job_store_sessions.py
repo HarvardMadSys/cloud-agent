@@ -366,8 +366,30 @@ async def test_session_cursor_is_scoped_to_owner_and_filters(job_store: Storage)
         {"cursor": "bad cursor"},
     ):
         args = {"user_id": "user-1", "archived": True, "cursor": page["next_cursor"], **overrides}
-        with pytest.raises(ValueError, match="Invalid session cursor"):
+        with pytest.raises(ValueError, match="Invalid pagination cursor"):
             await job_store.conversation_queries.list_sessions(**args)
+
+
+async def test_a_cursor_written_before_an_update_still_continues_its_list(job_store: Storage):
+    """A page that was open during the update sends the cursor the older version wrote.
+
+    Both are for the whole list of ``user-1``, after a conversation last active in 2099.
+    """
+    job = await _create_job(job_store)
+    sessions = await job_store.conversation_queries.list_sessions(
+        user_id="user-1",
+        cursor="eyJhdCI6ICIyMDk5LTAxLTAyVDAzOjA0OjA1LjY3ODkwMSswMDowMCIsICJpZCI6ICJhdGhyXzEiLCAic2Nv"
+        "cGUiOiAiYmY4OTI1MWQxNDE4NmRiMDE1Zjk2MDRkN2E4NjkwNWExMzQxZmUwOGJjOGMzMWFlNWM0OWFlYTU3ODJk"
+        "YzIyMCJ9",
+    )
+    assert [row["thread_id"] for row in sessions["sessions"]] == [job["thread_id"]]
+    conversations = await job_store.conversation_queries.list_conversations(
+        user_id="user-1",
+        cursor="eyJ2IjoxLCJzY29wZSI6IjdmZTc5ZjIyZTQyNGEwYWFhYmIwODlhOTBmZmJjNjcyZjhjZjg2NjY0OTc3NWJk"
+        "OWJjMTRmMTQ2YTQ5ZGQxZTIiLCJwaW4iOm51bGwsImFjdGl2aXR5IjoiMjA5OS0wMS0wMlQwMzowNDowNS42Nzg5"
+        "MDErMDA6MDAiLCJ0aHJlYWQiOiJhdGhyXzEifQ==",
+    )
+    assert [row["job"]["id"] for row in conversations["conversations"]] == [job["id"]]
 
 
 async def test_session_pages_can_skip_summary_without_changing_rows_or_cursor(job_store: Storage):

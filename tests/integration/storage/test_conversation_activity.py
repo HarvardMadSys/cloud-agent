@@ -572,7 +572,7 @@ async def test_a_cursor_from_another_scope_is_not_followed(
     first = await conversation_queries.list_conversations(user_id=_OWNER, limit=4)
     assert first["next_cursor"] is not None
     for scope in ({"user_id": "user-2"}, {"user_id": _OWNER, "pinned": False}):
-        with pytest.raises(ValueError, match="Invalid conversation cursor"):
+        with pytest.raises(ValueError, match="Invalid pagination cursor"):
             await conversation_queries.list_conversations(
                 **scope, limit=4, cursor=first["next_cursor"]
             )
