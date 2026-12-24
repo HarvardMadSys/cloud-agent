@@ -5772,15 +5772,18 @@ msgid ""
 "`CursorList`, or has an `OffsetPager` where the page is an offset into "
 "it. Its filters are kept in the address by `useQueryFilters`."
 msgstr ""
+"管理后台的页面是一个 "
+"[`AdminPage`](../../apps/frontend/src/app/(agents)/admin/AdminPage.tsx)。读取失败时显示"
+" `ReadNotice`；如果页面仍在显示之前的应答，它会说明这一点。逐页读取的列表使用 `CursorList`；按偏移量分页的列表使用 "
+"`OffsetPager`。列表的筛选条件由 `useQueryFilters` 保存在地址中。"
 
 #: ../developer/web-app.md:2546
 msgid "What parts and pages do is shared too:"
-msgstr ""
+msgstr "组件和页面的行为也是共用的："
 
 #: ../developer/web-app.md
-#, fuzzy
 msgid "A button that sends a request"
-msgstr "没有回复就结束的轮次"
+msgstr "发送请求的按钮"
 
 #: ../developer/web-app.md
 msgid "[`useAction`](../../apps/frontend/src/lib/useAction.ts)"
@@ -5792,14 +5795,16 @@ msgid ""
 "`busy === row.id` marks the row. `leaving()` keeps the button busy while "
 "the browser goes to another page"
 msgstr ""
+"同一时间只发一个请求，并给出请求是否在进行、为什么失败。在列表中，用 `busy === row.id` "
+"标出对应的行。浏览器转到另一个页面期间，`leaving()` 让按钮保持忙碌"
 
 #: ../developer/web-app.md
 msgid "A button whose request is out"
-msgstr ""
+msgstr "请求正在进行的按钮"
 
 #: ../developer/web-app.md
 msgid "`ui-button-held` with `aria-disabled`"
-msgstr ""
+msgstr "`ui-button-held` 加 `aria-disabled`"
 
 #: ../developer/web-app.md
 msgid ""
@@ -5808,11 +5813,12 @@ msgid ""
 "`held` for the same. `disabled` is for a button that may not be pressed, "
 "such as Save on an empty form"
 msgstr ""
+"焦点保留，按钮仍然可以按：这时 `run` 什么也不做；处理函数如果还做别的事，要先检查 `busy`。`SegmentedControl` 用 "
+"`held` 达到同样的效果。`disabled` 用于当前不允许按的按钮，例如空表单的保存按钮"
 
 #: ../developer/web-app.md
-#, fuzzy
 msgid "Focus after a row or a button has gone"
-msgstr "由一行或一个按钮打开的内容"
+msgstr "一行或一个按钮消失之后的焦点"
 
 #: ../developer/web-app.md
 msgid "[`useRefocus`](../../apps/frontend/src/lib/useRefocus.ts)"
@@ -5820,11 +5826,11 @@ msgstr ""
 
 #: ../developer/web-app.md
 msgid "It takes the `data-focus` of the controls to try, in order"
-msgstr ""
+msgstr "传入要依次尝试的控件的 `data-focus`"
 
 #: ../developer/web-app.md
 msgid "Reading again every few seconds"
-msgstr ""
+msgstr "每隔几秒重新读取"
 
 #: ../developer/web-app.md
 msgid "[`usePoll`](../../apps/frontend/src/lib/usePoll.ts)"
@@ -5834,11 +5840,11 @@ msgstr ""
 msgid ""
 "Stops while the page is hidden, and has one read out at a time. "
 "`pollWhileVisible` is for a pace that each answer sets"
-msgstr ""
+msgstr "页面隐藏时停止，同一时间只有一次读取。间隔由每次应答决定时，使用 `pollWhileVisible`"
 
 #: ../developer/web-app.md
 msgid "A time that runs"
-msgstr ""
+msgstr "持续变化的时间"
 
 #: ../developer/web-app.md
 msgid ""
@@ -5850,11 +5856,11 @@ msgstr ""
 msgid ""
 "One timer for the page, so times side by side change together. `useNow` "
 "is for a time to compare with a date"
-msgstr ""
+msgstr "整个页面共用一个定时器，所以并排的时间会同时变化。`useNow` 给出用来和日期比较的当前时间"
 
 #: ../developer/web-app.md
 msgid "A value once it stands still"
-msgstr ""
+msgstr "停止变化之后的值"
 
 #: ../developer/web-app.md
 msgid "[`useSettledValue`](../../apps/frontend/src/lib/useSettledValue.ts)"
@@ -5862,7 +5868,7 @@ msgstr ""
 
 #: ../developer/web-app.md
 msgid "A choice the browser keeps"
-msgstr ""
+msgstr "由浏览器保存的选择"
 
 #: ../developer/web-app.md
 msgid ""
@@ -5874,11 +5880,11 @@ msgstr ""
 msgid ""
 "The first is each account's own; the second is for everyone in this "
 "browser. `accountFlag` and `browserFlag` are for on and off"
-msgstr ""
+msgstr "前者按账号分别保存；后者由使用这个浏览器的所有人共用。`accountFlag` 和 `browserFlag` 用于开关"
 
 #: ../developer/web-app.md
 msgid "The width of the window, or a finger"
-msgstr ""
+msgstr "窗口宽度，或是否为触摸操作"
 
 #: ../developer/web-app.md
 msgid "[`useMediaQuery`](../../apps/frontend/src/lib/useMediaQuery.ts)"
@@ -5886,7 +5892,7 @@ msgstr ""
 
 #: ../developer/web-app.md
 msgid "Keeping the newest row in view"
-msgstr ""
+msgstr "让最新的一行保持可见"
 
 #: ../developer/web-app.md
 msgid "[`useFollowEnd`](../../apps/frontend/src/lib/useFollowEnd.ts)"
@@ -5898,10 +5904,12 @@ msgid ""
 "have hooks of their own on the same parts, in "
 "[`scroll.ts`](../../apps/frontend/src/lib/scroll.ts)"
 msgstr ""
+"向上滚动过的读者会停在原处。聊天和 Trajectory 各有自己的 hook，都基于 "
+"[`scroll.ts`](../../apps/frontend/src/lib/scroll.ts) 中的同一套代码"
 
 #: ../developer/web-app.md
 msgid "Something placed below a read"
-msgstr ""
+msgstr "位于待读取内容下方的部分"
 
 #: ../developer/web-app.md
 msgid ""
@@ -5911,11 +5919,11 @@ msgstr ""
 
 #: ../developer/web-app.md
 msgid "It waits up to three seconds, so an answer does not push it down"
-msgstr ""
+msgstr "最多等待三秒，这样后到的应答不会把它往下推"
 
 #: ../developer/web-app.md
 msgid "Closing a popup"
-msgstr ""
+msgstr "关闭弹出层"
 
 #: ../developer/web-app.md
 msgid ""
@@ -5927,11 +5935,11 @@ msgstr ""
 msgid ""
 "`usePopupMenu` is everything a menu needs: its keys, its place and how it"
 " closes"
-msgstr ""
+msgstr "`usePopupMenu` 包含菜单需要的一切：按键、位置和关闭方式"
 
 #: ../developer/web-app.md
 msgid "A press while the page moves"
-msgstr ""
+msgstr "页面移动时的点击"
 
 #: ../developer/web-app.md
 msgid "[`holdPresses`](../../apps/frontend/src/lib/heldPress.ts)"
@@ -5941,11 +5949,11 @@ msgstr ""
 msgid ""
 "A click goes to what was pressed, though it moved before the release. The"
 " task list and Chat use it"
-msgstr ""
+msgstr "即使目标在松开之前移动了，点击仍然作用于按下时的目标。任务列表和聊天使用它"
 
 #: ../developer/web-app.md
 msgid "Moving through a list with the keyboard"
-msgstr ""
+msgstr "用键盘在列表中移动"
 
 #: ../developer/web-app.md
 msgid "[`listKeys`](../../apps/frontend/src/components/ui/listKeys.ts)"
@@ -5955,11 +5963,11 @@ msgstr ""
 msgid ""
 "`isComposingText` in `keyboardShortcuts.ts` tells a key that belongs to "
 "an input method"
-msgstr ""
+msgstr "`keyboardShortcuts.ts` 中的 `isComposingText` 判断按键是否属于输入法"
 
 #: ../developer/web-app.md
 msgid "Files dropped on a box"
-msgstr ""
+msgstr "拖放到输入框的文件"
 
 #: ../developer/web-app.md
 msgid "[`useFileDrop`](../../apps/frontend/src/components/features/agents/attachments/useFileDrop.ts)"
@@ -5967,7 +5975,7 @@ msgstr ""
 
 #: ../developer/web-app.md
 msgid "Drawing a change as a movement"
-msgstr ""
+msgstr "把变化画成移动"
 
 #: ../developer/web-app.md
 msgid "[`AroundChange`](../../apps/frontend/src/lib/aroundChange.tsx)"
@@ -5977,7 +5985,7 @@ msgstr ""
 msgid ""
 "With `glide.ts` for what moves, `fade.ts` for what comes and goes, and "
 "`exitGhost.tsx` for what has left the page"
-msgstr ""
+msgstr "`glide.ts` 用于移动的内容，`fade.ts` 用于出现和消失的内容，`exitGhost.tsx` 用于已经离开页面的内容"
 
 #: ../developer/web-app.md:2566
 msgid ""
@@ -6108,4 +6116,3 @@ msgstr ""
 "Watch PR and merge 以所有者的身份通过 GitHub 中继工作，使用 git 和 `gh api` REST "
 "调用，所以所有者需要一个有权推送到该仓库的 GitHub 账号。中继拒绝 GraphQL，因此 agent "
 "会请所有者把草稿标记为就绪，并且从不合并草稿。"
-
