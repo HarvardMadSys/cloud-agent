@@ -25,6 +25,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from cloud_agent.workers.stop_notice import STOP_NOTICE, StopNotice
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
@@ -53,6 +55,18 @@ def _ci_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     # Restored rather than left as the test left it, so a test that changed it
     # cannot decide the modes the next module's fixtures create files with.
     os.umask(0o022)
+
+
+@pytest.fixture(autouse=True)
+def _an_unused_stop_notice() -> None:
+    """Start each test in a process that was never told to stop.
+
+    ``STOP_NOTICE`` is the process's own, and keeps the time it was given for the shutdown that
+    follows. One given by an earlier test would leave a later test's shutdown no time to wait. The
+    modules that use it hold the object itself, so it is made new in place.
+    """
+    vars(STOP_NOTICE).clear()
+    vars(STOP_NOTICE).update(vars(StopNotice()))
 
 
 @pytest.fixture
