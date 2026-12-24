@@ -158,18 +158,18 @@ class CodexTurnUsage:
         last, total = usage.get("last"), usage.get("total")
         if not isinstance(last, dict) or not isinstance(total, dict):
             return False
-        turn = json.dumps(turn_id)
+        turn, counts = json.dumps(turn_id), _total(total)
         latest = self._latest.get(thread_id)
-        if latest is None or latest[1] != _total(total):
-            self._keep_latest(thread_id, turn, _total(total))
+        if latest is None or latest[1] != counts:
+            self._keep_latest(thread_id, turn, counts)
             return False
         return latest[0] != turn and any(last.get(count) for count in _CALL_COUNTS)
 
     def spawned(self, thread_id: str, turn_id: str | None) -> None:
         """Record that ``thread_id`` was spawned in ``turn_id`` (the first time seen)."""
-        if turn_id:
-            self._held.hold_new(thread_id, self._spawned_in)
-            self._spawned_in.setdefault(thread_id, turn_id)
+        if turn_id and thread_id not in self._spawned_in:
+            self._held.hold(thread_id + turn_id)
+            self._spawned_in[thread_id] = turn_id
 
     def counted(
         self, params: dict[str, Any], active_turn: str | None, owner: dict[str, str]

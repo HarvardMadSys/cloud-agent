@@ -179,7 +179,8 @@ class SessionTasks:
     def observe_start(self, record: dict[str, Any]) -> None:
         """Note which call started a task (``task_started``)."""
         task_id, call_id = str(record.get("task_id")), str(record.get("tool_use_id"))
-        self.held.hold(task_id + call_id)
+        self.held.hold_new(task_id, self._calls)
+        self.held.change(added=call_id, dropped=self._calls.get(task_id, ""))
         self._calls[task_id] = call_id
 
 
