@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager, contextmanager
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.application.detached_work import finish_detached_work
 from cloud_agent.bootstrap.background_loops import BackgroundLoops
 from cloud_agent.bootstrap.readiness import Readiness, ask_database
 from cloud_agent.logging_utils import get_logger
@@ -43,6 +44,11 @@ logger = get_logger("cloud_agent.app")
 
 
 ENV_DATABASE_URL = "AGENT_DATABASE_URL"
+
+#: How long work without a request may go on once the process was told to stop: as long as the
+#: server lets open requests (``--timeout-graceful-shutdown``). Both times begin with the signal,
+#: so the shutdown stays within ``stop_grace_period`` in deploy/control-plane/docker-compose.yml.
+DETACHED_WORK_S = 10.0
 
 
 #: No JIT compilation. The planner prices a correlated subquery per outer row, so a
@@ -225,6 +231,10 @@ async def _shutdown_lifespan(
     reset_settings: Any,
 ) -> list[BaseException]:
     """Release everything opened after the pool, and return every step that failed."""
+    from cloud_agent.application.send_now import (
+        close_send_now_handovers,
+        stop_waiting_handovers,
+    )
     from cloud_agent.mcp.refresh import drain_refreshes
 
     errors: list[BaseException] = []
@@ -234,10 +244,10 @@ async def _shutdown_lifespan(
     loops = getattr(app.state, "background_loops", None)
     if loops is not None:
         loops.stop()
+    stop_waiting_handovers()
+    await _invoke(lambda: finish_detached_work(STOP_NOTICE.left_of(DETACHED_WORK_S)), errors)
     # Request-started handovers use the store, signals and sandbox manager clients.
     try:
-        from cloud_agent.application.send_now import close_send_now_handovers
-
         await close_send_now_handovers()
     except BaseException as exc:
         # The join finishes its children, then restores the owner's cancellation:
