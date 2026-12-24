@@ -966,6 +966,15 @@ msgstr ""
 "覆盖文件（`AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE`）里为每个服务设置：别的大小会与这里的选项合并，换用其他驱动则会整体替换这些选项。"
 
 #: ../developer/operations.md:342
+msgid ""
+"The services on a host (`deploy/host/docker-compose.sandbox.yml`) keep "
+"the same five files of 100 MB each, whatever the host's Docker daemon has"
+" as its default. The containers of sandboxes are not among them."
+msgstr ""
+"主机上的服务（`deploy/host/docker-compose.sandbox.yml`）同样各保留五个 100 MB 的文件，不受该主机 "
+"Docker 守护进程默认设置的影响。沙箱的容器不包括在内。"
+
+#: ../developer/operations.md:342
 msgid "Sandbox archive storage"
 msgstr "沙箱归档存储"
 
