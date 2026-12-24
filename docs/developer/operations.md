@@ -289,6 +289,20 @@ again asks with `If-None-Match`, and an unchanged page is answered with an empty
 compresses. A proxy that takes the edge's place should do the same; if it drops
 either header, only this saving is lost.
 
+Two routes take a larger body than the others:
+
+| Path under `/api` | Request | Limit | At a time per address |
+|---|---|---|---|
+| `/v1/agent/jobs/<job>/files` | An API client saves a file of up to 2 MiB of text | 5 MiB | 4 |
+| `/admin/agent/compute-deployment-profiles` | An administrator enters a server setup by hand, release bundle included | 16 MiB | 2 |
+
+The sign-in is checked before the body is read. The edge asks the API with
+`auth_request`, a request that carries the caller's session or token and no body,
+and answers `401` or `403` when the API refuses. If the API cannot be asked, the
+answer is `503`. The API checks again, and holds the body to the same limit. A
+proxy that takes the edge's place should raise its own limit for these two paths
+only, and only behind the same check.
+
 There are two request logs:
 
 - **Each listener's uvicorn access log**, in its container's log, for example

@@ -36,6 +36,11 @@ from cloud_agent.attachments.models import (
 )
 from cloud_agent.profile.user_profile import MAX_PROFILE_REQUEST_BYTES
 from cloud_agent.providers.compute.setup_tunnels import _REMOTE_SCRIPT
+from cloud_agent.schemas.compute import MAX_DEPLOYMENT_PROFILE_REQUEST_BYTES
+from cloud_agent.schemas.workspace import (
+    MAX_WORKSPACE_WRITE_REQUEST_BYTES,
+    AgentWorkspaceWriteRequest,
+)
 from cloud_agent_host.runner import build_parser
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -401,7 +406,8 @@ def test_edge_allows_the_largest_supported_attachment_json(file, prefix, upstrea
     ).encode()
     assert len(body) <= maximum <= 8 * 1024 * 1024
     assert f"proxy_pass {upstream}/v1/agent/uploads;" in block
-    assert config.count("client_max_body_size") == 2, "other routes retain the default"
+    # Two of them twice: for the route and for the question asked before its body.
+    assert config.count("client_max_body_size") == 6, "other routes retain the default"
 
 
 @pytest.mark.parametrize(
@@ -416,6 +422,58 @@ def test_edge_allows_the_largest_profile_request_the_api_reads(file):
     assert limit is not None
     assert MAX_PROFILE_REQUEST_BYTES <= int(limit.group(1)) * 1024 * 1024 <= 3 * 1024 * 1024
     assert "proxy_pass http://cloud_agent_api/v1/agent/profile;" in match.group(1)
+
+
+@pytest.mark.parametrize(
+    "file", ["deploy/control-plane/edge.nginx.conf", "deploy/local/nginx.conf"]
+)
+@pytest.mark.parametrize(
+    ("location", "check", "limit"),
+    [
+        (
+            "~ ^/api/v1/agent/jobs/[^/]+/files$",
+            "/_file_save_access",
+            MAX_WORKSPACE_WRITE_REQUEST_BYTES,
+        ),
+        (
+            "= /api/admin/agent/compute-deployment-profiles",
+            "/_server_setup_access",
+            MAX_DEPLOYMENT_PROFILE_REQUEST_BYTES,
+        ),
+    ],
+)
+def test_a_large_body_has_the_api_s_limit_and_is_taken_only_after_a_check(
+    file, location, check, limit
+):
+    config = (REPO_ROOT / file).read_text()
+    match = re.search(r"location " + re.escape(location) + r" \{\n(.*?)\n        \}", config, re.S)
+    assert match is not None
+    block = match.group(1)
+    assert f"auth_request {check};" in block
+    assert f"client_max_body_size {limit >> 20}m;" in block and limit % (1 << 20) == 0
+    assert re.search(r"limit_conn \w+ \d+;", block)
+
+
+def test_a_file_of_line_ends_at_the_limit_fits_its_request():
+    """Each is two bytes in JSON."""
+    field = AgentWorkspaceWriteRequest.model_fields["content"]
+    longest = next(rule.max_length for rule in field.metadata if hasattr(rule, "max_length"))
+    assert len(json.dumps({"content": "\n" * longest})) <= MAX_WORKSPACE_WRITE_REQUEST_BYTES
+
+
+def test_a_server_setup_with_this_release_s_bundle_fits_twice(tmp_path):
+    """The bundle grows with the backend; the limit has to be raised before it is reached."""
+    built = subprocess.run(
+        [
+            *(sys.executable, REPO_ROOT / "deploy/release/build_host_bundle.py"),
+            *("--root", REPO_ROOT, "--output", tmp_path, "--source-commit", "a" * 40),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert built.returncode == 0, built.stderr
+    bundle = (tmp_path / "source.tar.gz").stat().st_size
+    assert bundle * 4 / 3 * 2 <= MAX_DEPLOYMENT_PROFILE_REQUEST_BYTES
 
 
 @pytest.mark.parametrize("file", ["deploy/control-plane/edge.nginx.conf"])

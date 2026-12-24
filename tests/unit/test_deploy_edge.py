@@ -143,7 +143,9 @@ def _stream_location(api: list) -> tuple[re.Pattern[str], list]:
     regular = [
         (arguments, children)
         for arguments, children in api
-        if children is not None and arguments[:2] == ["location", "~"]
+        if children is not None
+        and arguments[:2] == ["location", "~"]
+        and _directive(children, "proxy_buffering") == ["off"]
     ]
     assert len(regular) == 1, "the streams need exactly one location of their own"
     arguments, children = regular[0]

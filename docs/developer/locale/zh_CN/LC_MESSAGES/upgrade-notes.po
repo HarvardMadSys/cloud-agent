@@ -1186,6 +1186,60 @@ msgid ""
 "now also refuses a checkpoint upload that returns no version."
 msgstr "归档存储要求存储桶开启版本控制：与此前版本一样，控制平面不会为未开启版本控制的存储桶签名任何归档写入；现在主机也会拒绝没有返回版本的检查点上传。"
 
+#: ../developer/upgrade-notes.md:560
+msgid "Two routes take a larger body at the edge"
+msgstr "edge 的两个路由接受更大的请求正文"
+
+#: ../developer/upgrade-notes.md:562
+msgid ""
+"The edge accepted at most 1 MiB for a file saved through the API and for "
+"a server setup entered by hand, which refused large files and every "
+"release bundle. These two locations now have their own limits:"
+msgstr "此前，通过 API 保存文件和手动填写服务器设置时，edge 最多接受 1 MiB，因此会拒绝较大的文件和所有发布包。这两个位置现在有各自的上限："
+
+#: ../developer/upgrade-notes.md:566
+msgid "`/api/v1/agent/jobs/<job>/files`: 5 MiB."
+msgstr "`/api/v1/agent/jobs/<job>/files`：5 MiB。"
+
+#: ../developer/upgrade-notes.md:567
+msgid "`/api/admin/agent/compute-deployment-profiles`: 16 MiB."
+msgstr "`/api/admin/agent/compute-deployment-profiles`：16 MiB。"
+
+#: ../developer/upgrade-notes.md:569
+msgid ""
+"The sign-in is checked before the body is read: `auth_request` asks `POST"
+" /v1/session/file-save-access` or `POST /admin/agent/compute-deployment-"
+"profiles/access`, which answer `204`, `401` or `403`. A new edge in front"
+" of the earlier control plane answers these two paths with `503` until "
+"the control plane is replaced."
+msgstr ""
+"读取正文之前会先检查登录状态：`auth_request` 询问 `POST /v1/session/file-save-access` 或 "
+"`POST /admin/agent/compute-deployment-profiles/access`，它们返回 `204`、`401` 或"
+" `403`。如果新的 edge 先于控制平面替换，在控制平面替换之前，这两个路径会返回 `503`。"
+
+#: ../developer/upgrade-notes.md:575
+msgid "With the shipped edge there is nothing to do."
+msgstr "使用自带的 edge 时无需操作。"
+
+#: ../developer/upgrade-notes.md:576
+msgid ""
+"A file named by `AGENT_EDGE_CONFIG_FILE` and a proxy of your own keep "
+"their limits, and refuse what they refused before. To accept the larger "
+"bodies, copy both locations from `deploy/control-plane/edge.nginx.conf` "
+"together with the locations and the `map` and `limit_conn_zone` lines "
+"they name. Do not raise a limit without the check."
+msgstr ""
+"由 `AGENT_EDGE_CONFIG_FILE` "
+"指定的文件，以及你自己的代理，会保留原有的上限，并继续拒绝以前拒绝的请求。要接受更大的正文，请从 `deploy/control-"
+"plane/edge.nginx.conf` 复制这两个位置，以及它们引用的位置和 `map`、`limit_conn_zone` "
+"行。没有该检查时，不要提高上限。"
+
+#: ../developer/upgrade-notes.md:581
+msgid ""
+"The API takes at most 16 MiB for a server setup, so a release bundle of "
+"up to about 11 MiB."
+msgstr "API 对一份服务器设置最多接受 16 MiB，因此发布包最大约为 11 MiB。"
+
 #: ../developer/upgrade-notes.md:522
 msgid "Records stored by earlier builds"
 msgstr "早期构建存储的记录"

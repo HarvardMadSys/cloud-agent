@@ -6,10 +6,11 @@ never echo provider credentials into a response or log.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, ClassVar
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from cloud_agent.api._body_limits import AdmittedBodyRoute
 from cloud_agent.api._compute_route_policy import (
     ComputeSensitiveRoute,
     compute_storage_error_message,
@@ -22,7 +23,8 @@ from cloud_agent.domain.audit import actor_account_id
 from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode
-from cloud_agent.schemas.compute import (  # noqa: TC001 - FastAPI request models.
+from cloud_agent.schemas.compute import (
+    MAX_DEPLOYMENT_PROFILE_REQUEST_BYTES,
     AddComputeConnection,
     AddDeploymentProfile,
     AddServerRequest,
@@ -53,6 +55,14 @@ router = APIRouter(
     route_class=ComputeSensitiveRoute,
     dependencies=[Depends(verify_admin_access)],
 )
+
+
+class _DeploymentProfileRoute(ComputeSensitiveRoute, AdmittedBodyRoute):
+    """A setup entered by hand carries its release bundle."""
+
+    admit = staticmethod(verify_admin_access)
+    body_limit: ClassVar[int] = MAX_DEPLOYMENT_PROFILE_REQUEST_BYTES
+    body_name: ClassVar[str] = "A server setup"
 
 
 def get_compute_commands(request: Request) -> ComputeCommands:
@@ -123,7 +133,14 @@ async def providers(
     return await commands.catalog()
 
 
-@router.post("/compute-deployment-profiles", status_code=201)
+@router.post("/compute-deployment-profiles/access", status_code=204, include_in_schema=False)
+async def may_create_deployment_profile() -> None:
+    """Confirm an administrator, for the edge, before it takes the body of the route below.
+
+    A ``POST``, so that a named admin token is judged as for that route.
+    """
+
+
 async def create_deployment_profile(
     request: Request,
     payload: AddDeploymentProfile,
@@ -134,6 +151,15 @@ async def create_deployment_profile(
     profile = await commands.create_deployment_profile(payload)
     await _audit(request, actor, "profile.create", profile_id=profile["id"])
     return {"profile": profile}
+
+
+router.add_api_route(
+    "/compute-deployment-profiles",
+    create_deployment_profile,
+    methods=["POST"],
+    status_code=201,
+    route_class_override=_DeploymentProfileRoute,
+)
 
 
 @router.get("/compute-deployment-profiles")

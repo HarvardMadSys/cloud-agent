@@ -12,6 +12,7 @@ import base64
 import json
 import os
 import shutil
+import socket
 import subprocess
 import time
 import uuid
@@ -42,9 +43,26 @@ MOCKS = r"""
 server {
     listen 8000;
     # The mock must not impose its own 1 MiB default behind the edge under test.
-    client_max_body_size 16m;
+    client_max_body_size 64m;
     location = /v1/agent/uploads {
         return 201 '{"path":"$uri","body_bytes":$http_content_length}';
+    }
+    # The two routes whose sign-in the edge asks about first, and those questions. A
+    # question that carries a body fails, which the edge answers as 503.
+    location ~ ^/v1/agent/jobs/[^/]+/files$ {
+        return 201 '{"path":"$request_uri","body_bytes":"$http_content_length"}';
+    }
+    location = /admin/agent/compute-deployment-profiles {
+        return 201 '{"path":"$request_uri","body_bytes":"$http_content_length"}';
+    }
+    location ~ ^/(v1/session/file-save-access|admin/agent/compute-deployment-profiles/access)$ {
+        if ($http_content_length) { return 500; }
+        if ($http_transfer_encoding) { return 500; }
+        if ($request_method != POST) { return 500; }
+        if ($http_cookie = "session=broken") { return 503; }
+        if ($http_cookie = "session=owner") { return 204; }
+        if ($http_cookie) { return 403; }
+        return 401;
     }
     # Which upstream connection served this request, and how many it has served.
     location = /v1/agent/connection {
@@ -176,7 +194,53 @@ def test_shipped_edges_accept_advertised_uploads_and_enforce_bounded_limits(edge
     oversized = client.post(base + "/v1/agent/uploads", content=bytes(8 * 1024 * 1024 + 1))
     assert oversized.status_code == 413
     other_route = client.post(base + "/other", content=bytes(1024 * 1024 + 1))
-    assert other_route.status_code == 413, "the larger cap is confined to uploads"
+    assert other_route.status_code == 413, "the larger caps are confined to their routes"
+
+
+LARGE_BODIES = pytest.mark.parametrize(
+    ("method", "path", "largest"),
+    [
+        ("PUT", "/v1/agent/jobs/ajob_1/files?path=src%2Fa%20b.txt", 5 << 20),
+        ("POST", "/admin/agent/compute-deployment-profiles", 16 << 20),
+    ],
+)
+
+
+@LARGE_BODIES
+def test_shipped_edges_pass_a_large_body_of_a_signed_in_caller(edge, method, path, largest):
+    client, base = edge
+    signed_in = {"Cookie": "session=owner"}
+    accepted = client.request(method, base + path, content=bytes(largest), headers=signed_in)
+    assert accepted.status_code == 201, accepted.text
+    assert accepted.json() == {"path": path, "body_bytes": str(largest)}
+    larger = client.request(method, base + path, content=bytes(largest + 1), headers=signed_in)
+    assert larger.status_code == 413
+    # Reading the same address is not asked about; any request with a body is.
+    assert client.get(base + path).status_code == 201
+    for other in ("GET", "PATCH", "DELETE"):
+        assert client.request(other, base + path, content=b"{}").status_code == 401
+
+
+@LARGE_BODIES
+@pytest.mark.parametrize(
+    ("cookie", "status"),
+    [("", 401), ("session=other", 403), ("session=broken", 503)],
+)
+def test_shipped_edges_answer_a_refused_caller_before_the_body(
+    edge, method, path, largest, cookie, status
+):
+    """Only the head is sent; the answer does not wait for the rest."""
+    _client, base = edge
+    url = httpx.URL(base)
+    head = (
+        f"{method} {url.path}{path} HTTP/1.1\r\nHost: edge\r\n"
+        f"Content-Type: application/json\r\nContent-Length: {largest}\r\n"
+    ) + (f"Cookie: {cookie}\r\n" if cookie else "")
+    with socket.create_connection((url.host, url.port), timeout=5) as connection:
+        connection.sendall(head.encode() + b"\r\n")
+        answer = connection.recv(65536).decode()
+    assert answer.startswith(f"HTTP/1.1 {status} "), answer
+    assert "application/json" in answer and '{"detail":"' in answer
 
 
 @pytest.mark.parametrize("edge", [CASES[0]], ids=["standalone"], indirect=True)

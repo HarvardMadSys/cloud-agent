@@ -12,12 +12,13 @@ import base64
 import binascii
 import json
 import re
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from cloud_agent.api._body_limits import AdmittedBodyRoute
 from cloud_agent.api._local_auth import terminal_open_fence
 from cloud_agent.api._operation_measurements import (
     FILE_READ_STAGE,
@@ -73,6 +74,7 @@ from cloud_agent.measurement.operation_measurement import (
 )
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.schemas.workspace import (
+    MAX_WORKSPACE_WRITE_REQUEST_BYTES,
     AgentGitWorkspaceMetadataResponse,
     AgentGitWorkspaceResponse,
     AgentKeptSignInResponse,
@@ -111,6 +113,14 @@ if TYPE_CHECKING:
 router = APIRouter(prefix="/v1/agent")
 
 logger = get_logger("cloud_agent.api.routes")
+
+
+class _WriteFileRoute(AdmittedBodyRoute):
+    """Saving a file carries the whole of it."""
+
+    admit = staticmethod(require_agent_owner)
+    body_limit: ClassVar[int] = MAX_WORKSPACE_WRITE_REQUEST_BYTES
+    body_name: ClassVar[str] = "A file save"
 
 
 class _WorkspaceStorage(Protocol):
@@ -635,7 +645,6 @@ async def list_agent_job_artifact_images(
     return AgentWorkspaceImagesResponse.model_validate(body)
 
 
-@router.put("/jobs/{job_id}/files", response_model=AgentWorkspaceResponse)
 async def write_agent_job_workspace_file(
     job_id: str,
     body: AgentWorkspaceWriteRequest,
@@ -672,6 +681,15 @@ async def write_agent_job_workspace_file(
                 409, "workspace_unavailable", "This retained workspace is not materialized."
             ) from exc
         raise _sandbox_manager_http_error(exc) from exc
+
+
+router.add_api_route(
+    "/jobs/{job_id}/files",
+    write_agent_job_workspace_file,
+    methods=["PUT"],
+    response_model=AgentWorkspaceResponse,
+    route_class_override=_WriteFileRoute,
+)
 
 
 async def _create_terminal(

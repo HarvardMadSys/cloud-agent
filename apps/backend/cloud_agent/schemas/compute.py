@@ -53,6 +53,11 @@ def _keep_exact_text(value: Any, handler: ValidatorFunctionWrapHandler) -> Secre
     return secret
 
 
+#: A server setup entered by hand, its release bundle included. This release's bundle makes it
+#: 3.4 MiB; as base64, the limit holds one of about 11 MiB beside the setup's files.
+MAX_DEPLOYMENT_PROFILE_REQUEST_BYTES = 16 * 1024 * 1024
+
+
 DeploymentInput = Annotated[
     SecretStr, WrapValidator(_keep_exact_text), Field(min_length=1, max_length=65536)
 ]
@@ -253,15 +258,13 @@ class AddDeploymentProfile(ComputeRequest):
     data_mount: str | None = Field(default=None, pattern=r"^/[a-zA-Z0-9/_-]+$")
 
     def bundle(self) -> bytes:
-        """Decode with a hard ceiling before the value reaches persistence."""
+        """Decode the bundle; the route bounds the request it comes in."""
         try:
             encoded = self.source_bundle_base64.get_secret_value().encode("ascii")
-            if len(encoded) > 96 * 1024 * 1024:
-                raise ValueError
             payload = base64.b64decode(encoded, validate=True)
         except (UnicodeError, ValueError):
             raise ValueError("invalid deployment bundle") from None
-        if not payload or len(payload) > 64 * 1024 * 1024:
+        if not payload:
             raise ValueError("invalid deployment bundle")
         return payload
 
