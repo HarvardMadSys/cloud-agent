@@ -10,7 +10,7 @@ const chinese: Translator = (key, vars) => translate('zh-CN', key, vars);
 const notes = new File(['data'], 'notes.md');
 
 function dropped(unreadable: number, tooDeep: number): DroppedFiles {
-  return { files: [notes], skipped: { unreadable, tooDeep } };
+  return { files: [notes], skipped: { unreadable, tooDeep, tooMany: false } };
 }
 
 function noticeFor(drop: DroppedFiles, t: Translator = english) {

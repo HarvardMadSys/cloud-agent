@@ -40,7 +40,7 @@ function unreadableEntry(fullPath: string, isFile: boolean) {
   };
 }
 
-const NOTHING_SKIPPED = { unreadable: 0, tooDeep: 0 };
+const NOTHING_SKIPPED = { unreadable: 0, tooDeep: 0, tooMany: false };
 
 function transfer(entries: unknown[], files: File[] = []): DataTransfer {
   return {
@@ -94,7 +94,7 @@ describe('filesFromDataTransfer', () => {
     }
     expect(await filesFromDataTransfer(transfer([entry]))).toEqual({
       files: [],
-      skipped: { unreadable: 0, tooDeep: 1 },
+      skipped: { ...NOTHING_SKIPPED, tooDeep: 1 },
     });
   });
 
@@ -107,7 +107,20 @@ describe('filesFromDataTransfer', () => {
     }
     const found = await filesFromDataTransfer(transfer([entry]));
     expect(found.files.map((file) => file.name)).toEqual(['kept.txt']);
-    expect(found.skipped).toEqual({ unreadable: 0, tooDeep: 2 });
+    expect(found.skipped).toEqual({ ...NOTHING_SKIPPED, tooDeep: 2 });
+  });
+
+  it('opens no more files than a drop may hold, and none of the repository itself', async () => {
+    let opened = 0;
+    const files = Array.from({ length: 1_200 }, (_, at) => {
+      const entry = fileEntry(`/app/${at}.ts`);
+      return { ...entry, file: (ok: (file: File) => void) => (opened++, entry.file(ok)) };
+    });
+    const git = directoryEntry('/app/.git', [[unreadableEntry('/app/.git/HEAD', true)]]);
+    const found = await filesFromDataTransfer(transfer([directoryEntry('/app', [[git], files])]));
+    expect(found.files).toHaveLength(1_000);
+    expect(opened).toBe(1_000);
+    expect(found.skipped).toEqual({ ...NOTHING_SKIPPED, tooMany: true });
   });
 
   it('keeps what it can read and counts each file or folder it cannot', async () => {
@@ -125,7 +138,7 @@ describe('filesFromDataTransfer', () => {
       ]),
     );
     expect(found.files.map((file) => file.name)).toEqual(['notes.md', 'api.md']);
-    expect(found.skipped).toEqual({ unreadable: 3, tooDeep: 0 });
+    expect(found.skipped).toEqual({ ...NOTHING_SKIPPED, unreadable: 3 });
   });
 
   it('keeps the part of a folder it listed before the browser failed to list the rest', async () => {
@@ -139,7 +152,7 @@ describe('filesFromDataTransfer', () => {
     };
     const found = await filesFromDataTransfer(transfer([failing]));
     expect(found.files.map((file) => file.name)).toEqual(['1.txt']);
-    expect(found.skipped).toEqual({ unreadable: 1, tooDeep: 0 });
+    expect(found.skipped).toEqual({ ...NOTHING_SKIPPED, unreadable: 1 });
   });
 
   it('falls back to the flat file list where entries are unavailable', async () => {
