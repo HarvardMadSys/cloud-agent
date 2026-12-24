@@ -17,6 +17,9 @@ export interface AskedQuestion {
 /** Claude Code's tool, and OpenCode's and Kilo's. */
 const QUESTION_TOOLS = new Set(['askuserquestion', 'question']);
 
+/** The host passes on no more questions in one call. */
+const MAX_QUESTIONS = 10;
+
 /** What follows the last answer in the sentence that records them. */
 const CLOSING = '". You can now ';
 
@@ -38,15 +41,27 @@ function writtenAnswer(
 }
 
 /**
- * The options `answer` names, each in full and joined by commas, which a label may have in it too.
- * Null when it says anything else.
+ * How many characters of labels are compared to read one call. Only labels that begin with one
+ * another need many.
  */
-function namedOptions(answer: string, labels: readonly string[]): string[] | null {
+const MAX_COMPARED = 1_000_000;
+
+/**
+ * The options `answer` names, each in full and joined by commas, which a label may have in it too.
+ * Null when it says anything else, or when `compared` runs out before that is known.
+ */
+function namedOptions(
+  answer: string,
+  labels: readonly string[],
+  compared: { left: number },
+): string[] | null {
+  compared.left -= labels.reduce((sum, { length }) => sum + length, 0);
   for (const label of labels) {
+    if (compared.left < 0) return null;
     if (answer === label) return [label];
     if (!answer.startsWith(`${label}, `)) continue;
     const others = labels.filter((other) => other !== label);
-    const rest = namedOptions(answer.slice(label.length + 2), others);
+    const rest = namedOptions(answer.slice(label.length + 2), others, compared);
     if (rest) return [label, ...rest];
   }
   return null;
@@ -67,6 +82,7 @@ function readQuestion(
   entry: Record<string, unknown>,
   asked: readonly string[],
   event: ToolUseEvent,
+  compared: { left: number },
 ): AskedQuestion | null {
   const question = firstText(entry.question);
   if (!question) return null;
@@ -76,10 +92,12 @@ function readQuestion(
     return label ? [{ label, description: firstText(option.description) }] : [];
   });
   const answer = answerTo(question, asked, event);
-  const labels = options.map(({ label }) => label);
+  const labels = [...new Set(options.map(({ label }) => label))];
   // Claude Code's field, and OpenCode's and Kilo's.
   const several = entry.multiSelect === true || entry.multiple === true;
-  const named = several ? namedOptions(answer ?? '', labels) : labels.filter((l) => l === answer);
+  const named = several
+    ? namedOptions(answer ?? '', labels, compared)
+    : labels.filter((l) => l === answer);
   return {
     question,
     options: options.map((option) => ({ ...option, chosen: !!named?.includes(option.label) })),
@@ -93,8 +111,11 @@ export function askedQuestions(event: ToolUseEvent): AskedQuestion[] | null {
   if (event.nativeKind || event.mcpServer || !QUESTION_TOOLS.has(toolKey(event.tool))) return null;
   const { questions } = asParsedRecord(event.input);
   if (!Array.isArray(questions) || questions.length === 0) return null;
+  // Each answer ends where any other question begins, so many of them would take long to read.
+  if (questions.length > MAX_QUESTIONS) return null;
   const entries = questions.map(asRecord);
   const asked = entries.flatMap(({ question }) => firstText(question) ?? []);
-  const read = entries.map((entry) => readQuestion(entry, asked, event));
+  const compared = { left: MAX_COMPARED };
+  const read = entries.map((entry) => readQuestion(entry, asked, event, compared));
   return read.every((entry) => entry !== null) ? read : null;
 }
