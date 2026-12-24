@@ -292,6 +292,7 @@ async def _record_point(
     host: str,
     *,
     minutes_ago: int = 1,
+    now: datetime | None = None,
     sample_id: str = "00000000-0000-4000-8000-0000000000aa",
     cpu_percent: float | None = 37.2,
     cpu_missing_reason: str | None = None,
@@ -301,14 +302,15 @@ async def _record_point(
     Directly, rather than through a heartbeat, wherever a test needs a point in
     a minute it chooses: a heartbeat's minute is whatever the clock says when
     it runs, and a test that asserted on two of them would fail whenever a
-    minute happened to turn over between the two calls. The default is the
-    minute that just ended, because the history read leaves out the minute in
-    progress.
+    minute happened to turn over between the two calls. For the same reason a
+    test that needs several points passes the ``now`` they are all counted from.
+    The default is the minute that just ended, because the history read leaves
+    out the minute in progress.
     """
     # The epoch is read off the pool projection, which is the only read that
     # carries the capacity columns.
     host_row = next(row for row in await store.host_pool.list_runner_hosts() if row["host"] == host)
-    sampled_at = datetime.now(UTC) - timedelta(minutes=minutes_ago)
+    sampled_at = (now or datetime.now(UTC)) - timedelta(minutes=minutes_ago)
     async with db.acquire() as conn:
         return await insert_capacity_history_point(
             conn,
@@ -335,12 +337,14 @@ async def test_one_minute_keeps_the_first_observation_selected(
 ):
     """Three replicas report the same minute; the chart must not wobble."""
     await _enrol(store)
-    assert await _record_point(db, store, "runner-a", cpu_percent=10.0) is True
+    now = datetime.now(UTC)
+    assert await _record_point(db, store, "runner-a", now=now, cpu_percent=10.0) is True
     assert (
         await _record_point(
             db,
             store,
             "runner-a",
+            now=now,
             sample_id="00000000-0000-4000-8000-0000000000bb",
             cpu_percent=90.0,
         )
@@ -410,11 +414,13 @@ async def test_pruning_removes_only_expired_rows_and_is_bounded(
     db, store, capacity: PostgresHostCapacityRepository
 ):
     await _enrol(store)
+    now = datetime.now(UTC)
     for index in range(4):
         await _record_point(
             db,
             store,
             "runner-a",
+            now=now,
             minutes_ago=index + 1,
             sample_id=f"00000000-0000-4000-8000-0000000000{index:02d}",
         )
