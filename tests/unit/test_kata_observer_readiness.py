@@ -8,17 +8,19 @@ import sys
 from types import SimpleNamespace
 
 import pytest
+from tests.support.docker_listing import listed_row
 
 from cloud_agent_host.container import chat_sandbox, chat_sandbox_members
 from cloud_agent_host.container.chat_sandbox import (
-    CHAT_PROBE_LABEL,
     MEMBER_UID_BASE,
     ChatSandboxInspection,
     ChatSandboxManager,
     ChatSandboxSpec,
     ChatSandboxStatus,
 )
+from cloud_agent_host.container.chat_sandbox_listing import SandboxListing
 from cloud_agent_host.container.chat_sandbox_members import MEMBER_REAPER_TARGET
+from cloud_agent_host.container.chat_sandbox_models import CHAT_NAMESPACE_LABEL, CHAT_PROBE_LABEL
 from cloud_agent_host.container.chat_sandbox_observation import (
     GUEST_OBSERVER_PROBE_ATTEMPTS,
     PROBE_ABANDONED_AFTER_S,
@@ -371,12 +373,13 @@ def test_retained_discovery_never_adopts_a_probe(monkeypatch):
 
     def run(argv, **_kwargs):
         if argv[1:3] == ["container", "ls"]:
-            row = {"id": "probe-container", "namespace": "this-stack", "probe": "1800000000"}
-            return SimpleNamespace(returncode=0, stdout=json.dumps(row), stderr="")
+            labels = {CHAT_NAMESPACE_LABEL: "this-stack", CHAT_PROBE_LABEL: "1800000000"}
+            row = listed_row("probe-container", "probe", labels)
+            return SimpleNamespace(returncode=0, stdout=row, stderr="")
         raise AssertionError(f"a probe must not be inspected or adopted: {argv}")
 
     monkeypatch.setattr(manager.exact, "run", run)
-    assert manager.list() == []
+    assert manager.list() == SandboxListing()
 
 
 def test_backend_refuses_claim_readiness_when_observer_probe_fails(monkeypatch):

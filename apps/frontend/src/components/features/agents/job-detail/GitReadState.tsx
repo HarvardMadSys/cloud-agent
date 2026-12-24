@@ -78,7 +78,8 @@ export function GitReadNotice({
 }
 
 function noChangesKey({ live, loading, failure }: GitRead): TranslationKey | null {
-  if (failure) return null;
+  // The changes the read could not show are named above.
+  if (failure || live?.left_out?.length) return null;
   // Only a read of the workspace that found nothing says there is nothing.
   if (live?.available) return 'gitPanel.noChanges';
   if (loading || !live) return 'conversationPage.loadingChanges';

@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from email_validator import EmailNotValidError, validate_email
+
 from cloud_agent.settings import boolean_setting, text_setting
 
 if TYPE_CHECKING:
@@ -47,9 +49,19 @@ _DOMAIN = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-
 POLICY_ACTOR = "signup-policy"
 
 
+def ascii_domain(domain: str) -> str:
+    """An international domain in its ``xn--`` form; any other text unchanged."""
+    if domain.isascii():
+        return domain
+    try:
+        return validate_email(f"a@{domain}", check_deliverability=False).ascii_domain or domain
+    except EmailNotValidError:
+        return domain
+
+
 def email_domain(email: str) -> str:
-    """The domain of a normalized address, lowercased; empty when there is none."""
-    return email.rsplit("@", 1)[1].strip().lower() if "@" in email else ""
+    """The domain of a normalized address, lowercased and ASCII; empty when there is none."""
+    return ascii_domain(email.rsplit("@", 1)[1].strip().lower()) if "@" in email else ""
 
 
 def is_email_domain_blocked(email: str) -> bool:
@@ -65,12 +77,14 @@ def is_email_domain_blocked(email: str) -> bool:
 def parse_signup_domain(raw: str) -> tuple[str, bool]:
     """``(domain, is_wildcard)`` for an administrator's entry, or :class:`ValueError`.
 
-    ``*.example.edu`` is a wildcard matching subdomains only.
+    ``*.example.edu`` is a wildcard matching subdomains only. An international domain is
+    returned in its ``xn--`` form, as :func:`email_domain` returns an address's.
     """
     value = raw.strip().lower().rstrip(".")
     wildcard = value.startswith("*.")
     if wildcard:
         value = value[2:]
+    value = ascii_domain(value)
     if "*" in value or not _DOMAIN.fullmatch(value) or len(value) > 253:
         raise ValueError("Enter a domain such as example.edu or *.example.edu.")
     return value, wildcard

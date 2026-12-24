@@ -117,6 +117,7 @@ class SharedChatSessionSupervisor:
         self.reconcile = self._reconciler.reconcile
         self.status = self._reconciler.status
         self.list = self._reconciler.list
+        self.inventory = self._reconciler.inventory
         self.list_for_thread = self._reconciler.list_for_thread
 
         self.register_manifest = self._registration.register_manifest

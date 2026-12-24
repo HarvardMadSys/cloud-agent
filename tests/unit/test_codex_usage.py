@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import jsonschema
@@ -18,6 +20,7 @@ from cloud_agent.domain.thread_stats import (
 from cloud_agent.usage.runtime_usage import summarize_runtime_job
 from cloud_agent_host.drivers import TurnInput
 from cloud_agent_host.runtimes import CodexRuntime
+from cloud_agent_host.runtimes.codex.app_server import LAST_TOTAL_SCRIPT
 from cloud_agent_host.runtimes.live import driver_for
 
 _SCHEMAS = Path(__file__).parents[1] / "fixtures" / "codex_app_server_0_145_0"
@@ -73,14 +76,53 @@ def _spawn(thread: str, child: str) -> dict:
     return {"method": "item/completed", "params": {"threadId": thread, "item": item}}
 
 
-def _session(tmp_path, *, resume: str | None = None):
+def _history(tmp_path, *totals: dict | None) -> Path:
+    """A Codex history file: a ``token_count`` line for each total, among the chat's messages."""
+    records = []
+    for total in totals:
+        info = total and {"total_token_usage": total, "last_token_usage": total}
+        records += [
+            {"type": "event_msg", "payload": {"type": "token_count", "info": info}},
+            {"type": "response_item", "payload": {"text": '{"type":"token_count"}' * 9}},
+        ]
+    path = tmp_path / "rollout.jsonl"
+    path.write_text("".join(json.dumps(record, separators=(",", ":")) + "\n" for record in records))
+    return path
+
+
+def _stored(inputs: int, cached: int, output: int, reasoning: int) -> dict[str, int]:
+    """A thread's total as Codex writes it to its history file."""
+    return {
+        "input_tokens": inputs,
+        "cached_input_tokens": cached,
+        "cache_write_input_tokens": 0,
+        "output_tokens": output,
+        "reasoning_output_tokens": reasoning,
+        "total_tokens": inputs + output,
+    }
+
+
+def _printed(history: Path) -> str:
+    """What the script that Codex runs prints for ``history``."""
+    argv = [sys.executable, "-I", "-c", LAST_TOTAL_SCRIPT, str(history)]
+    return subprocess.run(argv, capture_output=True, text=True, check=True).stdout
+
+
+def _session(
+    tmp_path, *, resume: str | None = None, history: Path | None = None, answer: dict | None = None
+):
+    """A started session; ``answer`` is Codex's to the command that reads ``history``."""
     process = _LiveProcess()
     context, _spawned = _protocol_context(process, tmp_path)
-    thread = resume or "thread-a"
-    process.feed = _turn_lines(
+    thread = {"id": resume or "thread-a", "path": str(history) if history else None}
+    lines = [
         {"id": "initialize-1", "result": {"userAgent": "codex"}},
-        {"id": "thread-2", "result": {"thread": {"id": thread}}},
-    )
+        {"id": "thread-2", "result": {"thread": thread}},
+    ]
+    if history:
+        ran = {"result": {"exitCode": 0, "stdout": _printed(history), "stderr": ""}}
+        lines.append({"id": "last-total-3", **(answer or ran)})
+    process.feed = _turn_lines(*lines)
     driver = driver_for(CodexRuntime())
     session = (
         driver.launch_resident_live(context, session_id=resume)
@@ -92,7 +134,7 @@ def _session(tmp_path, *, resume: str | None = None):
 
 
 def _run(process, session, turn_id: str, *lines: dict) -> list:
-    request = len([line for line in process.sent if '"turn/start"' in line]) + 3
+    request = len([line for line in process.sent if "id" in json.loads(line)]) + 1
     process.feed = _turn_lines({"id": f"turn-{request}", "result": {"turn": {"id": turn_id}}})
     turn = session.start_turn(TurnInput(prompt="go", model="gpt"))
     process.feed = _turn_lines(*lines)
@@ -291,7 +333,7 @@ def test_a_resumed_thread_counts_only_the_calls_of_the_turn_it_runs(tmp_path):
         process,
         session,
         "turn-r",
-        # Replayed for the turn the earlier process ran: not this one's.
+        # A report that names a turn of the earlier process: not this one's.
         _usage("thread-prev", "turn-before", last=(800, 0, 30, 0), total=(90000, 0, 4000, 0)),
         _started("thread-prev", "turn-r"),
         _usage("thread-prev", "turn-r", last=(500, 400, 20, 5), total=(90500, 400, 4020, 5)),
@@ -302,6 +344,179 @@ def test_a_resumed_thread_counts_only_the_calls_of_the_turn_it_runs(tmp_path):
     assert _summary(events)["tokens_out"] == 20
     assert _summary(events)["reasoning"] == 5
     assert [point[3] for point in _context(events)["requests"]] == [500]
+
+
+def _compaction(thread: str, turn: str, *reports: dict) -> list[dict]:
+    """A compaction, with the usage reports Codex sends while it lasts."""
+    item = {"type": "contextCompaction", "id": f"compaction-{turn}"}
+    params = {"threadId": thread, "turnId": turn, "item": item}
+    return [
+        {"method": "item/started", "params": params},
+        *reports,
+        {"method": "item/completed", "params": params},
+    ]
+
+
+def test_a_turn_that_starts_with_a_compaction_does_not_count_the_last_call_again(tmp_path):
+    """Codex 0.174.0: the provider's answer to the compaction repeats the latest report."""
+    process, session = _session(tmp_path)
+    big = {"last": (190_000, 0, 100, 0), "total": (190_000, 0, 100, 0)}
+    first = _run(
+        process,
+        session,
+        "turn-a",
+        _usage("thread-a", "turn-a", **big),
+        _completed("thread-a", "turn-a"),
+    )
+    assert _summary(first)["tokens_in"] == 190_000
+
+    second = _run(
+        process,
+        session,
+        "turn-b",
+        *_compaction(
+            "thread-a",
+            "turn-b",
+            _usage("thread-a", "turn-b", **big),
+            # Again when the compaction's request is retried.
+            _usage("thread-a", "turn-b", **big),
+            _usage("thread-a", "turn-b", last=(900, 0, 50, 0), total=(190_900, 0, 150, 0)),
+            _estimate(
+                "thread-a", "turn-b", last={"totalTokens": 7_000}, total=_counts(190_900, 0, 150, 0)
+            ),
+        ),
+        _usage("thread-a", "turn-b", last=(1500, 0, 20, 0), total=(192_400, 0, 170, 0)),
+        _completed("thread-a", "turn-b"),
+    )
+    assert _counted(second) == ["codex:thread-a:191050", "codex:thread-a:192570"]
+    assert _summary(second, attempt_id=2)["tokens_in"] == 900 + 1500
+    assert [point[3] for point in _context(second)["requests"]] == [900, 1500]
+
+
+@pytest.mark.parametrize("compacted_by", ["codex", "provider"])
+def test_a_resumed_turn_that_starts_with_a_compaction_counts_only_its_own_calls(
+    tmp_path, compacted_by
+):
+    """The earlier process counted the call that the first report repeats."""
+    history = _history(tmp_path, _stored(190_000, 0, 100, 0))
+    process, session = _session(tmp_path, resume="thread-prev", history=history)
+    before = _counts(190_000, 0, 100, 0)
+    if compacted_by == "codex":
+        reports = [
+            _usage("thread-prev", "turn-r", last=(190_000, 0, 100, 0), total=(190_000, 0, 100, 0)),
+            _usage("thread-prev", "turn-r", last=(900, 0, 50, 0), total=(190_900, 0, 150, 0)),
+        ]
+        total, counted = (192_400, 0, 170, 0), [900, 1500]
+    else:
+        # A ChatGPT sign-in's provider compacts, and Codex reports no call for it.
+        reports = [_estimate("thread-prev", "turn-r", last={"totalTokens": 7_000}, total=before)]
+        total, counted = (191_500, 0, 120, 0), [1500]
+    events = _run(
+        process,
+        session,
+        "turn-r",
+        *_compaction("thread-prev", "turn-r", *reports),
+        _usage("thread-prev", "turn-r", last=(1500, 0, 20, 0), total=total),
+        _completed("thread-prev", "turn-r"),
+    )
+    assert _summary(events)["tokens_in"] == sum(counted)
+    assert [point[3] for point in _context(events)["requests"]] == counted
+
+
+def test_a_resumed_turn_whose_first_answer_breaks_off_does_not_count_the_last_call_again(tmp_path):
+    """Codex 0.174.0: each cut or failed answer repeats the latest report, no compaction needed."""
+    # 0.138.0 writes and reports no count of the input written to the cache.
+    before = _stored(5000, 40, 100, 7)
+    del before["cache_write_input_tokens"]
+    history = _history(tmp_path, _stored(900, 0, 10, 0), before, None)
+    process, session = _session(tmp_path, resume="thread-prev", history=history)
+    [read] = [
+        sent for line in process.sent if "command/exec" in (sent := json.loads(line)).values()
+    ]
+    assert read["params"]["command"][-2:] == [LAST_TOTAL_SCRIPT, str(history)]
+    # A command is otherwise started in Codex's own sandbox, which fails inside a container.
+    assert read["params"]["sandboxPolicy"] == {"type": "dangerFullAccess"}
+    repeat = _usage("thread-prev", "turn-r", last=(5000, 40, 100, 7), total=(5000, 40, 100, 7))
+    stopped = _run(process, session, "turn-r", repeat, repeat, _completed("thread-prev", "turn-r"))
+    assert _counted(stopped) == []
+    assert _summary(stopped)["status"] == "unavailable"
+
+    events = _run(
+        process,
+        session,
+        "turn-s",
+        _usage("thread-prev", "turn-s", last=(5000, 40, 100, 7), total=(5000, 40, 100, 7)),
+        _usage("thread-prev", "turn-s", last=(1500, 0, 20, 0), total=(6500, 40, 120, 7)),
+        _completed("thread-prev", "turn-s"),
+    )
+    assert _summary(events)["tokens_in"] == 1500
+
+
+def test_a_resumed_thread_counts_a_call_that_returns_to_the_total_it_had(tmp_path):
+    """The total was set to the window's size in between, so the call is a new one."""
+    before = {**_stored(900, 0, 50, 0), "total_tokens": 200_950}
+    history = _history(tmp_path, before)
+    process, session = _session(tmp_path, resume="thread-prev", history=history)
+    full = _estimate(
+        "thread-prev", "turn-r", last={"totalTokens": 9_000}, total={"totalTokens": 200_000}
+    )
+    call = _usage("thread-prev", "turn-r", last=(900, 0, 50, 0), total=(900, 0, 50, 0))
+    call["params"]["tokenUsage"]["total"]["totalTokens"] = 200_950
+    events = _run(process, session, "turn-r", full, call, _completed("thread-prev", "turn-r"))
+    assert _summary(events)["tokens_in"] == 900
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"error": {"code": -32603, "message": "exec failed: timed out"}},
+        {"result": {"exitCode": 1, "stdout": "", "stderr": "cannot mmap an empty file"}},
+        {"result": {"exitCode": 0, "stdout": "[]\n", "stderr": ""}},
+    ],
+)
+def test_a_resume_that_cannot_read_the_last_total_still_starts_and_counts(tmp_path, answer):
+    """The total only tells a repeat from a call; without it every report counts."""
+    history = _history(tmp_path, None)
+    process, session = _session(tmp_path, resume="thread-prev", history=history, answer=answer)
+    call = _usage("thread-prev", "turn-r", last=(500, 0, 20, 0), total=(90_500, 0, 4020, 0))
+    events = _run(process, session, "turn-r", call, _completed("thread-prev", "turn-r"))
+    assert _summary(events)["tokens_in"] == 500
+
+
+def test_a_call_that_brings_the_thread_back_to_an_earlier_total_is_counted(tmp_path):
+    """A request past the window sets the total to the window's size, each time it happens."""
+    process, session = _session(tmp_path)
+    for turn in ("turn-a", "turn-b"):
+        full = _estimate(
+            "thread-a", turn, last={"totalTokens": 9_000}, total={"totalTokens": 200_000}
+        )
+        call = _usage("thread-a", turn, last=(900, 0, 50, 0), total=(900, 0, 50, 0))
+        call["params"]["tokenUsage"]["total"]["totalTokens"] = 200_950
+        events = _run(process, session, turn, full, call, _completed("thread-a", turn))
+        assert _summary(events)["tokens_in"] == 900
+
+
+@pytest.mark.parametrize("model_calls", [1, 2])
+def test_calls_without_counts_are_counted_in_every_turn(tmp_path, model_calls):
+    """They leave the thread's total as it was, which is no sign of a repeat."""
+    process, session = _session(tmp_path)
+    known = _usage("thread-a", "turn-a", last=(1000, 0, 50, 0), total=(1000, 0, 50, 0))
+    _run(process, session, "turn-a", known, _completed("thread-a", "turn-a"))
+    for turn in ("turn-b", "turn-c"):
+        call = _usage("thread-a", turn, last=(0, 0, 0, 0), total=(1000, 0, 50, 0))
+        events = _run(process, session, turn, *[call] * model_calls, _completed("thread-a", turn))
+        assert _counted(events) == ["codex:thread-a:1050"] * model_calls
+
+
+def test_a_call_whose_endpoint_reports_no_sum_is_counted_in_every_turn(tmp_path):
+    """The counts of the total still rise, so it is no repeat."""
+    process, session = _session(tmp_path)
+    for number, turn in enumerate(("turn-a", "turn-b"), 1):
+        call = _usage("thread-a", turn, last=(100, 0, 5, 0), total=(100 * number, 0, 5 * number, 0))
+        for counts in ("last", "total"):
+            call["params"]["tokenUsage"][counts]["totalTokens"] = 0
+        events = _run(process, session, turn, call, _completed("thread-a", turn))
+        assert _summary(events)["tokens_in"] == 100
 
 
 def test_a_subagent_spawned_before_this_process_is_not_credited_to_a_turn(tmp_path):

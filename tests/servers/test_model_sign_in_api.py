@@ -378,6 +378,33 @@ async def test_every_model_taken_refuses_before_a_key_is_issued(key_endpoint):
     assert key_endpoint.requests == []
 
 
+async def test_a_model_another_connection_took_meanwhile_saves_nothing(verifier):
+    store = _Store()
+    params = await _start(store)
+
+    async def saved_elsewhere(_kwargs):
+        if store.model_connections.rows:
+            return
+        await store.model_connections.create_model_connection(
+            user_id="owner-1",
+            values={
+                "id": "mconn_" + "3" * 32,
+                "name": "Elsewhere",
+                "base_url": "https://other.example/v1",
+                "models": ["model-a"],
+                "api_key_ciphertext": model_connection_cipher().encrypt("sk-other"),
+                "model_checks": {"model-a": _facts()},
+            },
+        )
+
+    verifier.during = saved_elsewhere
+    response = await _finish(store, params["state"])
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["error"]["type"] == "model_connection_model_taken"
+    assert [row["name"] for row in store.model_connections.rows.values()] == ["Elsewhere"]
+
+
 async def test_the_hourly_check_limit_refuses_before_a_key_is_issued(key_endpoint):
     store = _Store()
     params = await _start(store)

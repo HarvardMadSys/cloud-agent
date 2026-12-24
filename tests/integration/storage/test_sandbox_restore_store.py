@@ -605,7 +605,7 @@ async def test_a_restore_its_runner_left_unconfirmed_is_replaced_by_the_next_cla
         3,
         lease.container_id,
     )
-    assert [item.container_id for item in manager.list()] == [lease.container_id]
+    assert [item.container_id for item in manager.list().readable] == [lease.container_id]
 
 
 async def test_a_turn_finished_during_restore_keeps_the_context(job_pool, job_store: Storage):

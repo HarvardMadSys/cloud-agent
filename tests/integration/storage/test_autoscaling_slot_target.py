@@ -83,8 +83,8 @@ HELD = [("autoscaling_slots", "all_claims")]
                 "UPDATE agent_runner_policy SET active_host='slot-target'",
             ],
             {},
-            "autoscaling_disabled",
-            id="disabled-third",
+            "autoscaling_placement_pinned",
+            id="pinned-while-off",
         ),
         pytest.param(
             ["UPDATE agent_runner_policy SET active_host='slot-target'"],
@@ -261,6 +261,73 @@ async def test_a_ready_host_loses_only_its_sizing_hold(host_pool_db, host_pool_s
 
     assert ready == {"outcome": "ready", "blocker_code": None, **APPLIED}
     assert await _left(host_pool_db) == ([("move_out", "new_groups")], 6)
+
+
+OTHER_HOLDS = ["bootstrap", "lease_deadline", "move_out", "retirement", "rotation"]
+
+
+async def _turn_off(db) -> None:
+    async with db.acquire() as conn:
+        await conn.execute("UPDATE agent_cloudlab_autoscaling_policy SET enabled=FALSE")
+
+
+async def test_a_pool_that_is_off_opens_a_server_once_its_limit_is_applied(
+    host_pool_db, host_pool_store, hosts
+):
+    allocation_id, sampled_at = await autoscaling_slot_member(
+        host_pool_db, host_pool_store, hosts, name=HOST
+    )
+    await _turn_off(host_pool_db)
+    async with host_pool_db.acquire() as conn:
+        for purpose in OTHER_HOLDS:
+            await conn.execute(
+                """INSERT INTO agent_host_admission_holds
+                   (host,allocation_id,purpose,source_id,scope)
+                   VALUES ($1,$2,$3,$2,'all_claims')""",
+                HOST,
+                allocation_id,
+                purpose,
+            )
+
+    awaiting = await _apply(host_pool_store, allocation_id, sampled_at)
+    assert awaiting["outcome"] == "awaiting_host_apply"
+    holds, desired = await _left(host_pool_db)
+    assert HELD[0] in holds and desired == 4
+
+    async with host_pool_db.acquire() as conn:
+        await conn.execute("UPDATE agent_runner_hosts SET slots_total=4")
+    assert (await _apply(host_pool_store, allocation_id, sampled_at))["outcome"] == "ready"
+    holds, _ = await _left(host_pool_db)
+    assert sorted(purpose for purpose, _ in holds) == OTHER_HOLDS
+
+
+@pytest.mark.parametrize(
+    ("statement", "changes"),
+    [
+        (None, {"target_slots": None}),
+        (None, {"host": None}),
+        ("UPDATE agent_runner_hosts SET capacity_sampled_at=NULL", {}),
+        ("UPDATE agent_runner_hosts SET status='draining'", {}),
+    ],
+)
+@pytest.mark.parametrize("held", [True, False])
+async def test_a_pool_that_is_off_neither_opens_nor_closes_an_unconfirmed_server(
+    host_pool_db, host_pool_store, hosts, statement, changes, held
+):
+    allocation_id, sampled_at = await autoscaling_slot_member(
+        host_pool_db, host_pool_store, hosts, name=HOST
+    )
+    await _turn_off(host_pool_db)
+    async with host_pool_db.acquire() as conn:
+        if not held:
+            await conn.execute("DELETE FROM agent_host_admission_holds")
+        if statement:
+            await conn.execute(statement)
+
+    answer = await _apply(host_pool_store, allocation_id, sampled_at, **changes)
+
+    assert answer["outcome"] in {"held", "refused"}
+    assert await _left(host_pool_db) == (HELD if held else [], 6)
 
 
 async def test_only_a_hold_that_differs_is_written_again(host_pool_db, host_pool_store, hosts):

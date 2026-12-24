@@ -529,7 +529,7 @@ async def test_a_relayed_residency_is_bound_without_a_scan_copy_of_the_key(job_p
 _CIPHER_SECRET = "model-connection-store-test-key-0123456789abcdef"
 
 
-async def _keyed_connection(store, *, name: str, key: str) -> dict:
+async def _keyed_connection(store, *, name: str, key: str, model: str = "gpt-4.1") -> dict:
     await admit_owner(store, OWNER_ID)
     row = await store.model_connections.create_model_connection(
         user_id=OWNER_ID,
@@ -537,9 +537,9 @@ async def _keyed_connection(store, *, name: str, key: str) -> dict:
             "id": new_connection_id(),
             "name": name,
             "base_url": "https://models.example/v1",
-            "models": ["gpt-4.1"],
+            "models": [model],
             "api_key_ciphertext": model_connection_cipher().encrypt(key),
-            "model_checks": {"gpt-4.1": _facts()},
+            "model_checks": {model: _facts()},
         },
     )
     return row
@@ -624,8 +624,8 @@ async def test_a_groups_scan_holds_only_the_keys_its_own_members_were_handed(
     """Two connections, two groups of one owner: neither scan sees the other's key."""
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _CIPHER_SECRET)
     first = await _keyed_connection(job_store, name="A", key="key-for-group-a-1111")
-    second = await _keyed_connection(job_store, name="B", key="key-for-group-b-2222")
-    unused = await _keyed_connection(job_store, name="Unused", key="key-never-used-3333")
+    second = await _keyed_connection(job_store, name="B", key="key-for-group-b-2222", model="b")
+    unused = await _keyed_connection(job_store, name="Unused", key="key-never-used-3333", model="c")
     job_a, _claim_a, group_a = await _reserve_shared_chat(job_store)
     job_b, _claim_b, group_b = await _second_shared_chat(job_store, "asbx_second_group")
 

@@ -22,6 +22,7 @@ import { providedConnection } from './settings/providedModelsTestFixtures';
 import { sandboxArchiveSettings } from './settings/settingsTestFixtures';
 import { ago, dateTime, Time, timeTitle, TimeWithUtc } from './shared';
 import { AccountFacts, UserTable } from './users/UserTable';
+import { defaultRunningTurns } from '@/test/accounts';
 
 const NOON = '2026-12-10T12:00:00Z';
 const ENGLISH_DAY = '12/10/2026';
@@ -170,6 +171,7 @@ describe("a page in the administrator's language", () => {
       reviewed_at: NOON,
     },
     created_at: NOON,
+    running_turns: defaultRunningTurns,
     last_login_at: NOON,
   };
 

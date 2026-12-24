@@ -41,6 +41,7 @@ from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.model_connections import (
     MAX_NAME_CHARS,
     ModelConnectionConflict,
+    ModelConnectionModelTaken,
     taken_model,
 )
 from cloud_agent.domain.model_sign_in import (
@@ -360,6 +361,13 @@ async def _save_verified(
             "conflict",
             "model_connection_name_taken",
             f"You already have a connection named {name}. Nothing was saved; try again.",
+        ) from None
+    except ModelConnectionModelTaken as taken:
+        raise Refused(
+            "conflict",
+            "model_connection_model_taken",
+            f"{taken.model} is already on your connection {taken.name}. "
+            "Nothing was saved; try again.",
         ) from None
     logger.info(
         "agent_model_sign_in_saved",

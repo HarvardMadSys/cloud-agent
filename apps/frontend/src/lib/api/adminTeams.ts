@@ -1,77 +1,26 @@
 import { shortId } from '@/lib/shortId';
 
+import type { ApiSchemas } from './generated';
 import { getJson, withQuery } from './request';
 
-export interface AdminTeamPerson {
-  user_id: string;
-  display_name: string;
-  email: string | null;
-  avatar_data_url: string;
-}
+export type AdminTeamPerson = ApiSchemas['TeamPerson'];
 
 /**
  * Why an account may not use Agent now: its own state first, then access withdrawn, then the rest.
  */
-export type AccountStanding = 'active' | 'suspended' | 'deleted' | 'access_withdrawn' | 'no_access';
+export type AccountStanding = NonNullable<AdminTeamMember['standing']>;
 
-export interface AdminTeamSummary {
-  id: string;
-  name: string;
-  state: 'active' | 'deleted';
-  owner: AdminTeamPerson;
-  /** Null when it could not be read. */
-  owner_standing: AccountStanding | null;
-  member_count: number;
-  admin_count: number;
-  pending_request_count: number;
-  created_at: string;
-  deleted_at: string | null;
-}
+export type AdminTeamSummary = ApiSchemas['AdminTeamSummary'];
 
-interface AdminTeamsPage {
-  teams: AdminTeamSummary[];
-  next_before: string | null;
-}
+type AdminTeamsPage = ApiSchemas['AdminTeamListResponse'];
 
-export interface AdminTeamMember extends AdminTeamPerson {
-  role: 'owner' | 'admin' | 'member';
-  state: 'active' | 'left' | 'removed';
-  /** Null for one who left or was removed, or not read. */
-  standing: AccountStanding | null;
-  joined_at: string;
-  departed_at: string | null;
-}
+export type AdminTeamMember = ApiSchemas['AdminTeamMember'];
 
-interface AdminTeamJoinRequest extends AdminTeamPerson {
-  id: string;
-  state: string;
-  created_at: string;
-  expires_at: string;
-}
+export type AdminTeamDetail = ApiSchemas['AdminTeamDetailResponse'];
 
-export interface AdminTeamDetail {
-  team: AdminTeamSummary;
-  /** Every active member, and only the latest of those who left or were removed. */
-  members: AdminTeamMember[];
-  join_requests: AdminTeamJoinRequest[];
-  invitations: { open: number; expired: number; claimed: number; revoked: number };
-  /** Includes those that `members` leaves out. */
-  departed_member_count: number;
-}
+export type AdminTeamAuditEvent = ApiSchemas['AdminTeamAuditEvent'];
 
-export interface AdminTeamAuditEvent {
-  id: number;
-  action: string;
-  actor: AdminTeamPerson;
-  target_user: AdminTeamPerson | null;
-  target_id: string | null;
-  created_at: string;
-}
-
-interface AdminTeamAuditPage {
-  events: AdminTeamAuditEvent[];
-  next_before: number | null;
-}
+type AdminTeamAuditPage = ApiSchemas['AdminTeamAuditListResponse'];
 
 export type AdminTeamStateFilter = 'active' | 'deleted' | 'all';
 

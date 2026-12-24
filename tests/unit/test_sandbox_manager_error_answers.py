@@ -229,7 +229,7 @@ ROUTES = (
     # Fork makes two calls, and either can fail.
     Route("POST", f"{_MEMBER}/fork", _FORK, "register_manifest", _ALL_THREE, hidden_as=FORK_FAILED),
     Route("POST", f"{_MEMBER}/fork", _FORK, "fork_native", _ALL_THREE, hidden_as=FORK_FAILED),
-    Route("GET", "/sandboxes", None, "list", _ONLY_SANDBOX),
+    Route("GET", "/sandboxes", None, "inventory", _ONLY_SANDBOX),
     Route("GET", "/sandboxes?thread_id=athr_source", None, "list_for_thread", _ONLY_SANDBOX),
     Route(
         "POST",

@@ -84,6 +84,48 @@ def member_state_dir(launch: ResidentLaunch) -> str:
     return f"{root}/{member_key}"
 
 
+#: Closes the image-created home, open to the group as ``useradd`` leaves it, and gives the CLI a
+#: temporary directory inside it.
+_CLOSE_MEMBER_HOME = (
+    'home="$1"; temporary="$2"; '
+    'if test -L "$home" || test ! -d "$home" || test ! -O "$home"; then '
+    'echo "member home is not this member\'s" >&2; exit 1; fi; '
+    'chmod 0700 -- "$home" || exit 1; '
+    'if test -L "$temporary" || test ! -d "$temporary"; then '
+    'rm -f -- "$temporary" && mkdir -- "$temporary" || exit 1; fi; '
+    'chmod 0700 -- "$temporary"'
+)
+
+
+def member_home(slot_id: int) -> str:
+    """The ``HOME`` of one member slot's CLI."""
+    return f"/home/agent-member-{slot_id}"
+
+
+def member_tmpdir(slot_id: int) -> str:
+    """One member slot's own temporary directory.
+
+    ``/tmp`` is every member's. The CLIs keep command output there and native libraries that they
+    load, some under a name another member's CLI also uses.
+    """
+    return f"{member_home(slot_id)}/.tmp"
+
+
+def close_member_home_step(slot_id: int) -> MemberStep:
+    """Close the slot's home to every other UID, as a CLI that creates group-open files needs."""
+    return MemberStep(
+        (
+            *("/bin/sh", "-c", _CLOSE_MEMBER_HOME, "sh"),
+            member_home(slot_id),
+            member_tmpdir(slot_id),
+        ),
+        timeout_s=30,
+        failure=lambda stderr: DriverError(
+            "member home could not be closed: " + stderr.decode("utf-8", "replace")[-300:]
+        ),
+    )
+
+
 # The member's own home is image-created and must be its UID's alone. The CLI's homes beneath
 # it are created private, and one that is not the member's own (a link, another owner) is
 # refused rather than used.

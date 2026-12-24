@@ -629,7 +629,7 @@ async def test_targeted_inventory_is_authenticated_and_isolated_from_full_invent
         calls.append(("list_for_thread", thread_id))
         return [session_descriptor("athr_source"), session_descriptor("athr_child")]
 
-    supervisor.list = failed_inventory
+    supervisor.inventory = failed_inventory
     supervisor.list_for_thread = targeted_inventory
     app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
@@ -719,7 +719,7 @@ async def test_sandbox_inventory_reports_terminals_across_all_shared_members(
         replace(session_descriptor("athr_source"), terminal_count=origin_count),
         replace(session_descriptor("athr_child"), terminal_count=child_count),
     ]
-    supervisor.list = lambda **_kwargs: descriptors
+    supervisor.inventory = lambda **_kwargs: (descriptors, ())
     supervisor.list_for_thread = lambda _thread_id: descriptors
     app = manager_app(supervisor)
     async with AsyncClient(
@@ -822,10 +822,9 @@ async def test_native_question_reads_require_a_bounded_owner(params):
 @pytest.mark.parametrize("running", [True, False])
 async def test_inventory_syncs_one_group_and_reads_only_cached_resources(running):
     supervisor = SharedSupervisor()
-    supervisor.list = lambda **_kwargs: [
-        replace(session_descriptor("athr_source"), running=running),
-        replace(session_descriptor("athr_child"), running=running),
-    ]
+    members = ("athr_source", "athr_child")
+    descriptors = [replace(session_descriptor(item), running=running) for item in members]
+    supervisor.inventory = lambda **_kwargs: (descriptors, ())
     app = manager_app(supervisor)
     calls = []
     sample = {"sample_id": "resource-sample", "sample_age_ms": 4000, "memory_bytes": 1024}

@@ -101,7 +101,7 @@ async def sse_events(
                 continue
             try:
                 payload = json.loads(data)
-            except ValueError:
+            except (ValueError, RecursionError):
                 raise CheckStop("not_streaming", http_status=response.status_code) from None
             if isinstance(payload, dict):
                 yield payload

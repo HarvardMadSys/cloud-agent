@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -18,6 +19,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     store,
 )
 
+from cloud_agent.api import jobs as jobs_api
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 
 if TYPE_CHECKING:
@@ -106,6 +108,27 @@ async def test_a_cancel_resumes_paused_terminals_without_counting_a_start(
     assert response.status_code == 200, response.text
     assert sandbox_manager.calls == [("resume_settled", workspace_id, job_id)]
     assert store.workspace_start_fences == []
+
+
+async def test_a_cancel_is_answered_while_the_host_does_not_answer(store: FakeStorage, monkeypatch):
+    """The turn has ended. Its terminals stay marked, and the replay resumes them."""
+    sandbox_manager = _TerminalSessionSandboxManager()
+
+    async def silent(_workspace_id: str, *, job_id: str):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(sandbox_manager, "resume_settled_terminals", silent)
+    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
+    monkeypatch.setattr(jobs_api, "CANCEL_RESUME_TIMEOUT_S", 0.05)
+    app = _build_app(store)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        job_id = await _create_job(client)
+        _attach_shared_workspace(store, job_id)
+        async with asyncio.timeout(10):
+            response = await client.post(f"/v1/agent/jobs/{job_id}/cancel")
+
+    assert (response.status_code, response.json()["state"]) == (200, "cancelled")
+    assert store.jobs[job_id]["terminal_resume_pending"] is True
 
 
 async def test_a_terminal_that_cannot_be_opened_counts_no_start(store: FakeStorage, monkeypatch):

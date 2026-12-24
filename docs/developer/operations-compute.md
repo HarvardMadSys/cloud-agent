@@ -733,6 +733,13 @@ then use **Nothing was created**. To attach a node created outside the control
 plane, give its lease and instance UUIDs; an attached server keeps its own
 host-key setting.
 
+Blazar puts a lease in `ERROR` when an update of it, such as an extension, fails
+inside Blazar. While the lease's instance still runs, the server shows `unknown`:
+it takes no new chats, and its chats go on until the lease ends. A server of the
+auto-scaling pool takes no turns in that state, as in any state other than
+`ready`. `compute_lease_error` alerts once, and again only after the server has
+been `ready` in between. A lease in `ERROR` without a running instance has failed.
+
 To grow the autoscaling pool with Chameleon leases, choose **Chameleon** as the
 **Provider** under **Auto-scaling** in **Admin → Settings → Compute**, with a
 verified Chameleon account. The pool uses one provider at a time and changes it
@@ -785,6 +792,13 @@ When every server is idle, the pool releases one without a confirmed slot limit
 first, then the newest. It releases a server that takes chats only while enough
 others do to keep the minimum. What a server that stopped reporting still holds
 does not count as work.
+
+Turning auto-scaling off adds, replaces and releases no server. The servers the
+pool already has keep serving. One that is still being set up, or is held for its
+slot limit at that moment, takes turns once the limit is confirmed, as it would
+with the pool on. While placement is pinned to a server, no limit is confirmed,
+whether the pool is on or off, so such a server waits until the pin is removed. A
+server held for another reason, such as a drain, a move or a release, stays held.
 
 ## Day-to-day workflow
 
@@ -910,6 +924,20 @@ deadline. Renewal continues while retirement waits on retained state, and does
 not clear a manual drain or resource-owned admission holds. The claim
 transaction enforces the last known lease cutoff even if the resource worker
 stops.
+
+An automatic renewal that the provider refuses or does not confirm ends as
+`blocked`. The control plane asks again after 5 minutes, then waits twice as long
+after each further refusal, up to an hour but never more than half the time left,
+until the lease is extended or ends. The last request goes out within 5 minutes of
+the end. A provider that is busy or gives no usable answer does not end the
+renewal: it stays open and is tried again at least every 10 minutes.
+`compute_operation_failing` is sent once for each lease end, at the first refusal
+or after 15 minutes without an answer; a restart of the control plane may repeat
+it. Each new request reads the lease first and asks for the current policy's
+horizon from the time it is made. It asks for nothing when the lease already ends
+later, when renewal was turned off meanwhile, or when the policy now allows less.
+Nothing is asked for a server whose release is committed, nor while the provider
+refuses the account's credential.
 
 | Action | Effect |
 | --- | --- |
@@ -1079,9 +1107,12 @@ the move, and no other type is tried. Each case sends
 - It holds the final copy but did not start: the move blocks with the same code
   and claims stay paused. **Retry** starts the Host there.
 
-A replacement that failed after its copy began is also kept while the source
-Host has been silent for 90 seconds (`source_silent_copy_kept`): the provider
-may not have reported the end yet. **Retry** once the Host answers, or
+A replacement that failed after its copy began is released only once a heartbeat
+of the source Host has arrived after the failure, or the source Host was started
+again and serves. The move waits for that heartbeat, and **Cancel** asks for the
+same confirmation during the wait. When none has come for 90
+seconds, it keeps the replacement and blocks (`source_silent_copy_kept`): the
+provider may not have reported the end of the source server yet. **Retry** once the Host answers, or
 **Cancel**, with the same confirmation, to release the replacement and delete
 its copy.
 
