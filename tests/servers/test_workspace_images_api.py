@@ -62,6 +62,12 @@ class _SandboxManager:
         self.calls.append(("bytes", workspace_id, path))
         return self.image
 
+    async def git_file(
+        self, workspace_id: str, path: str, base_sha: str | None = None
+    ) -> dict[str, Any]:
+        self.calls.append(("base", workspace_id, (path, base_sha)))
+        return self.image
+
     async def artifact_images(self, workspace_id: str, since: float) -> dict[str, Any]:
         self.calls.append(("list", workspace_id, since))
         return {
@@ -191,6 +197,28 @@ async def test_a_file_that_cannot_be_downloaded_says_why(
         response = await c.get(f"/v1/agent/jobs/{job_id}/files/download", params={"path": "x"})
 
     assert response.status_code == status
+
+
+async def test_a_file_as_it_was_is_read_from_the_commit_the_diff_starts_at(
+    store: FakeStorage, monkeypatch
+):
+    sandbox_manager = _SandboxManager()
+    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
+    async with AsyncClient(
+        transport=ASGITransport(app=_build_app(store)), base_url="http://t"
+    ) as c:
+        job_id, workspace_id, foreign = await _owned_and_foreign(c, store)
+        store.jobs[job_id]["base_sha"] = "b" * 40
+        fetched = await c.get(f"/v1/agent/jobs/{job_id}/git/file", params={"path": "a/plot.png"})
+        refused = await c.get(f"/v1/agent/jobs/{foreign}/git/file", params={"path": "a/plot.png"})
+        traversal = await c.get(f"/v1/agent/jobs/{job_id}/git/file", params={"path": "../x"})
+
+    assert fetched.status_code == 200
+    assert fetched.content == _PNG
+    assert fetched.headers["content-type"] == "application/octet-stream"
+    assert refused.status_code == 404
+    assert traversal.status_code == 400
+    assert sandbox_manager.calls == [("base", workspace_id, ("a/plot.png", "b" * 40))]
 
 
 async def test_the_artifacts_screenshots_are_listed_since_a_time(store: FakeStorage, monkeypatch):

@@ -48,7 +48,7 @@ MAX_SANDBOX_MANAGER_CONTENT_BYTES = 32 * 1024 * 1024
 #: The same for every other reply; native questions are the largest, at most 8 MiB.
 MAX_SANDBOX_MANAGER_CONTROL_BYTES = 16 * 1024 * 1024
 #: The route suffixes whose replies are workspace content.
-_CONTENT_ROUTES = frozenset({"files", "files/image", "files/bytes", "git"})
+_CONTENT_ROUTES = frozenset({"files", "files/image", "files/bytes", "git", "git/file"})
 
 
 class _Words(NamedTuple):
@@ -659,6 +659,15 @@ class SandboxManagerClient:
         params = {"base_sha": base_sha} if base_sha else None
         return await self._request(
             "GET", workspace_id, "git", params=params, timeout=GIT_READ_TIMEOUT_S
+        )
+
+    async def git_file(
+        self, workspace_id: str, path: str, base_sha: str | None = None
+    ) -> dict[str, Any]:
+        """Read one file as the base commit has it, under the image bound."""
+        params = {"path": path, **({"base_sha": base_sha} if base_sha else {})}
+        return await self._request(
+            "GET", workspace_id, "git/file", params=params, timeout=GIT_READ_TIMEOUT_S
         )
 
     async def shared_chat_sandbox_status(

@@ -18,6 +18,9 @@ const GIT_PATH_ESCAPES: Readonly<Record<string, number>> = {
   '\\': 0x5c,
 };
 
+/** The header lines that give a file's mode, when it is that of a symlink. */
+const LINK_MODE = /^(?:index \S+|(?:new|deleted) file mode) 120000$/;
+
 /** The name a quoted Git path spells, or null when its bytes are not UTF-8. */
 export function unquoteGitPath(quoted: string): string | null {
   const encoder = new TextEncoder();
@@ -46,11 +49,17 @@ function diffHeaderPath(line: string): string | null {
   return path || null;
 }
 
+/** Inside a hunk the first character says what a line is, so a removed `--count;` is a removal. */
+function markerOf(line: string, inHunk: boolean): DiffLine['marker'] {
+  if (line.startsWith('@@')) return 'hunk';
+  if (inHunk && line.startsWith('+')) return 'add';
+  return inHunk && line.startsWith('-') ? 'del' : 'ctx';
+}
+
 export function toDiffFileDetails(patch: string): AgentDiffFile[] {
   if (!patch) return [];
   const files: AgentDiffFile[] = [];
   let current: AgentDiffFile | null = null;
-  // Inside a hunk the first character says what a line is, so a removed `--count;` is a removal.
   let inHunk = false;
 
   for (const line of patch.split('\n')) {
@@ -64,19 +73,14 @@ export function toDiffFileDetails(patch: string): AgentDiffFile[] {
       if (current) files.push(current);
       continue;
     }
-    if (!current || line.startsWith('index ')) continue;
+    if (!current) continue;
+    if (!inHunk && LINK_MODE.test(line)) current.symlink = true;
+    if (line.startsWith('index ')) continue;
 
-    let marker: DiffLine['marker'] = 'ctx';
-    if (line.startsWith('@@')) {
-      marker = 'hunk';
-      inHunk = true;
-    } else if (inHunk && line.startsWith('+')) {
-      marker = 'add';
-      current.add += 1;
-    } else if (inHunk && line.startsWith('-')) {
-      marker = 'del';
-      current.del += 1;
-    }
+    const marker = markerOf(line, inHunk);
+    if (marker === 'hunk') inHunk = true;
+    else if (marker === 'add') current.add += 1;
+    else if (marker === 'del') current.del += 1;
     current.lines.push({ marker, text: line });
   }
   return files;

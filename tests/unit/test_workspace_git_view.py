@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import os
 import shlex
 import subprocess
@@ -19,6 +20,7 @@ from cloud_agent_host.manager_api.workspace_commands import (
 from cloud_agent_host.workspace_git import (
     GIT_VIEW_ENV,
     NEUTRALIZE_GIT_FILTERS,
+    read_base_file,
     run_git,
     run_git_metadata,
 )
@@ -603,3 +605,62 @@ def test_base_bundle_import_never_lazily_fetches_a_missing_prerequisite(tmp_path
         manager.import_base_bundle(spec, bundle_file, commit=tip, env={})
 
     assert not upload_pack_ran.exists()
+
+
+def _committed(repo: Path, name: str, raw: bytes) -> str:
+    (repo / name).write_bytes(raw)
+    _git("add", "--", name, cwd=repo)
+    _git("commit", "-q", "-m", "picture", cwd=repo)
+    return _git("rev-parse", "HEAD", cwd=repo).strip()
+
+
+def test_a_file_is_read_as_the_base_has_it(tmp_path, backend):
+    repo = _repo(tmp_path / "repo")
+    name = "pl$(touch ran) ot';.png"
+    raw = b"\x89PNG\r\n\x00\xff"
+    base = _committed(repo, name, raw)
+    _committed(repo, name, b"newer")
+    (repo / name).unlink()
+
+    body = read_base_file(backend, repo, base, name, max_bytes=len(raw))
+
+    assert base64.b64decode(body["content_base64"]) == raw
+    assert not (repo / "ran").exists()
+    head = read_base_file(backend, repo, None, name, max_bytes=100)
+    assert base64.b64decode(head["content_base64"]) == b"newer"
+
+
+def test_a_base_file_past_the_limit_or_absent_or_a_folder_has_no_bytes(tmp_path, backend):
+    repo = _repo(tmp_path / "repo")
+    (repo / "folder").mkdir()
+    base = _committed(repo, "folder/big.png", b"12345")
+
+    body = read_base_file(backend, repo, base, "folder/big.png", max_bytes=4)
+
+    assert body == {
+        "path": "folder/big.png",
+        "kind": "file",
+        "size": 5,
+        "omitted_reason": "too_large",
+    }
+    for missing in ("absent.png", "folder"):
+        with pytest.raises(HTTPException) as caught:
+            read_base_file(backend, repo, base, missing, max_bytes=100)
+        assert caught.value.status_code == 404
+    with pytest.raises(HTTPException) as caught:
+        read_base_file(backend, repo, "--batch", "a.txt", max_bytes=100)
+    assert caught.value.status_code == 400
+
+
+def test_reading_a_base_file_runs_no_filter_the_repository_names(tmp_path, backend):
+    repo = _repo(tmp_path / "repo")
+    base = _committed(repo, "a.png", b"raw")
+    script, marker = _planted(tmp_path, "smudge", "cat")
+    _git("config", "filter.x.smudge", str(script), cwd=repo)
+    _git("config", "diff.x.textconv", str(script), cwd=repo)
+    (repo / ".gitattributes").write_text("*.png filter=x diff=x\n")
+
+    body = read_base_file(backend, repo, base, "a.png", max_bytes=100)
+
+    assert base64.b64decode(body["content_base64"]) == b"raw"
+    assert not marker.exists()

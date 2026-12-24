@@ -2078,6 +2078,15 @@ type, or binary. A file with no hunks, such as a pure rename, says it has no
 lines to show
 ([`diffDisplay.ts`](../../apps/frontend/src/components/features/agents/workspace/diffDisplay.ts)).
 
+In **Diff**, a changed image or SVG shows **Before** and **After**, and an SVG
+its lines under them. An added file has only **After**, a deleted one only
+**Before**
+([`DiffImages.tsx`](../../apps/frontend/src/components/features/agents/workspace/DiffImages.tsx)).
+**Before** is the file in the commit the diff is measured from, read by
+`GET /v1/agent/jobs/{job_id}/git/file` up to 10 MiB; an image
+stored in Git LFS is not shown. A recorded turn's diff shows no images, since
+the workspace may have changed since.
+
 ### Workspace pane keyboard
 
 In the workspace, Git, file and terminal tab strips, Left/Right, Home and End
