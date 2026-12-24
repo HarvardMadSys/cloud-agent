@@ -398,13 +398,15 @@ class SharedSessionRoutes:
     ) -> dict[str, Any]:
         """Return Docker-observed state for all groups or one member's group.
 
-        A member query inspects only its known group, without host reconciliation.
+        A member query inspects only its known group, without host reconciliation, and names nothing
+        in ``unreadable``. The full one names there every container that could not be read: one of a
+        known group is in ``sandboxes`` too, as last observed, and any other is only there.
         """
-        shared_descriptors = await self._context.supervisor_call(
+        shared_descriptors, unreadable = await self._context.supervisor_call(
             lambda owner: (
-                owner.list(background_recovery=True)
+                owner.inventory(background_recovery=True)
                 if thread_id is None
-                else owner.list_for_thread(thread_id)
+                else (owner.list_for_thread(thread_id), ())
             ),
             SandboxError,
         )
@@ -438,4 +440,4 @@ class SharedSessionRoutes:
             # Repeated on every beat: the control plane records it idempotently.
             receipt = None if checkpoints is None else checkpoints.latest(row["sandbox_id"])
             row["checkpoint"] = None if receipt is None else receipt.as_dict()
-        return {"sandboxes": rows}
+        return {"sandboxes": rows, "unreadable": [asdict(item) for item in unreadable]}

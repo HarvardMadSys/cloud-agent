@@ -832,7 +832,7 @@ def _assert_restored_as(supervisor, manager: _RestoringManager, lease, generatio
     group = supervisor.state.groups["asbx_shared"]
     assert group.spec.generation == generation
     assert lease.container_id == f"container-{generation}"
-    assert [(item.container_id, item.running) for item in manager.list()] == [
+    assert [(item.container_id, item.running) for item in manager.list().readable] == [
         (lease.container_id, True)
     ]
     assert supervisor.state.leased_member(lease.thread_id, lease.token)[0] is group
@@ -890,7 +890,7 @@ def test_a_restore_never_removes_an_older_generation_something_can_write_to(use)
         _acquire_restored(supervisor, 3)
 
     assert supervisor.state.groups["asbx_shared"] is held
-    assert [item.container_id for item in manager.list()] == ["container-2"]
+    assert [item.container_id for item in manager.list().readable] == ["container-2"]
 
 
 def test_a_restore_waits_for_an_older_generations_environment_preparation(monkeypatch):
@@ -904,7 +904,7 @@ def test_a_restore_waits_for_an_older_generations_environment_preparation(monkey
 
     with pytest.raises(SessionBusy, match="older generation"):
         _acquire_restored(supervisor, 3, wait_until=time.monotonic())
-    assert [item.container_id for item in manager.list()] == ["container-2"]
+    assert [item.container_id for item in manager.list().readable] == ["container-2"]
 
     # The next claim is already waiting when the preparation ends.
     monkeypatch.setattr(

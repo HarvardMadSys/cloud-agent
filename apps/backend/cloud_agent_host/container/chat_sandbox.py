@@ -26,7 +26,7 @@ from cloud_agent_host.archive.sandbox_checkpoints import checkpoint_image_refere
 from cloud_agent_host.container.census_channel import CensusChannels
 from cloud_agent_host.container.chat_sandbox_create import ContainerCreationMixin
 from cloud_agent_host.container.chat_sandbox_exec import network_proof, spawn_target
-from cloud_agent_host.container.chat_sandbox_inspect import container_inspection, inspect_many
+from cloud_agent_host.container.chat_sandbox_listing import SandboxLister, SandboxListing
 from cloud_agent_host.container.chat_sandbox_markers import ArchiveMarkersMixin
 from cloud_agent_host.container.chat_sandbox_members import MemberExecMixin
 from cloud_agent_host.container.chat_sandbox_models import (
@@ -34,9 +34,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_CHECKPOINT_LABEL,
     CHAT_GENERATION_LABEL,
     CHAT_NAMESPACE_LABEL,
-    CHAT_PROBE_LABEL,
     CHAT_SANDBOX_ID_LABEL,
-    CHAT_SANDBOX_LABEL,
     CHAT_STATE_DIR,
     CHAT_WORKDIR,
     ENVIRONMENT_TEST_LABEL,
@@ -116,6 +114,7 @@ class ChatSandboxManager(
         self._guest_observers = GuestObserverLocks()
         # Each container's long-lived census helper, while windows are open there.
         self._census_channels = CensusChannels()
+        self._lister = SandboxLister(self.exact)
 
     @property
     def network(self) -> ChatSandboxNetwork:
@@ -268,11 +267,18 @@ class ChatSandboxManager(
         *,
         container_id: str,
     ) -> ChatSandboxInspection:
-        """Adopt only the exact durable container; never recreate missing chat state."""
+        """Adopt only the exact durable container; never recreate missing chat state.
+
+        One that Docker cannot read is not lost: that raises a plain :class:`SandboxError`, because
+        the caller gives up the context of a chat whose container is lost.
+        """
         if not container_id:
             raise ValueError("expected retained container id must be non-empty")
+        current = self.exact.inspect(spec.container_name)
         try:
-            current = self.exact.require(spec)
+            if current is None:
+                raise SandboxError("chat sandbox is missing")
+            self.exact.verify_identity(current, spec)
         except SandboxError as exc:
             raise RetainedChatLost("retained chat container is missing or invalid") from exc
         if current.container_id != container_id:
@@ -512,54 +518,9 @@ class ChatSandboxManager(
         """Fence daemon-wide discovery to this independently deployed stack by its immutable label."""
         return inspection.labels.get(CHAT_NAMESPACE_LABEL) == self.backend.sandbox_namespace
 
-    def list(self) -> builtins.list[ChatSandboxInspection]:
-        """List retained containers owned by this deployment namespace."""
-        result = self.exact.run(
-            [
-                self.backend.docker_binary,
-                "container",
-                "ls",
-                "--all",
-                "--no-trunc",
-                "--format",
-                '{"id":{{json .ID}},"namespace":{{json (.Label "'
-                + CHAT_NAMESPACE_LABEL
-                + '")}},"probe":{{json (.Label "'
-                + CHAT_PROBE_LABEL
-                + '")}}}',
-                "--filter",
-                f"label={CHAT_SANDBOX_LABEL}=true",
-            ],
-            timeout=30,
-        )
-        if result.returncode != 0:
-            raise SandboxError("chat sandbox listing failed: " + result.stderr.strip()[:300])
-        owned: builtins.list[str] = []
-        for line in result.stdout.splitlines():
-            try:
-                row = json.loads(line)
-                container_id, namespace = row["id"], row["namespace"]
-                probe = row.get("probe") or ""
-                if not isinstance(container_id, str) or not container_id:
-                    raise ValueError("missing container id")
-                if not isinstance(namespace, str) or not isinstance(probe, str):
-                    raise ValueError("invalid labels")
-            except (KeyError, TypeError, ValueError) as exc:
-                raise SandboxError("Docker returned an invalid chat sandbox listing") from exc
-            # Read ownership from ls before inspecting: a wedged foreign Kata shim can block even
-            # docker inspect. A probe belongs to the process running it and is never adopted.
-            if namespace == self.backend.sandbox_namespace and not probe:
-                owned.append(container_id)
-        found: builtins.list[ChatSandboxInspection] = []
-        for raw in inspect_many(self.exact.run, self.backend.docker_binary, owned):
-            # Mounts are checked only after ownership: a foreign container must not fail this
-            # manager.
-            item = container_inspection(raw)
-            if self._belongs_to_namespace(item):
-                self.exact.verify_mounts(item)
-                if not item.labels.get(ENVIRONMENT_TEST_LABEL):
-                    found.append(item)
-        return found
+    def list(self) -> SandboxListing:
+        """List the retained containers of this deployment, those Docker cannot read included."""
+        return self._lister.read()
 
     @network_proof
     def start(

@@ -3448,6 +3448,26 @@ msgstr ""
 " `chat_network_prune_failed`，在下一轮再试。"
 
 #: ../developer/operations.md:1478
+msgid ""
+"A container that Docker cannot inspect, for example because a power loss "
+"damaged its layer, does not affect the host's other sandboxes. Sandbox "
+"Manager logs it as the error `chat_sandbox_unreadable` once a minute, "
+"with `container_name`, `container_id`, `sandbox_id` and Docker's reason "
+"in `detail`, and never treats it as gone: it keeps its network, its chat "
+"cannot run, and it cannot be deleted from the admin console. The host "
+"adopts it again within a minute of Docker being able to inspect it. Run "
+"`docker container inspect` on the host with the logged name to see the "
+"error, and restart Docker or repair its storage to recover the container."
+" `docker rm` deletes the chat's files with it, so use it only when they "
+"are not needed."
+msgstr ""
+"Docker 无法检查（inspect）的容器，例如断电损坏了其镜像层的容器，不会影响主机上的其他沙箱。Sandbox Manager 每分钟把它记录为一次错误 "
+"`chat_sandbox_unreadable`，其中包含 `container_name`、`container_id`、`sandbox_id`，以及 "
+"`detail` 中 Docker 给出的原因；它绝不会把这个容器当作已经消失：容器的网络会保留，它的对话无法运行，也不能从管理控制台删除。Docker "
+"能够再次检查该容器后，主机会在一分钟内重新接管它。请在主机上用日志中的名称运行 `docker container inspect` 查看错误，并重启 "
+"Docker 或修复其存储来恢复容器。`docker rm` 会连同对话的文件一起删除，因此只有在不再需要这些文件时才使用。"
+
+#: ../developer/operations.md:1478
 msgid "1. Only enrolled sandbox hosts run jobs"
 msgstr "1\\. 只有已注册的沙箱主机才会运行任务"
 

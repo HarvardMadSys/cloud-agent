@@ -20,6 +20,7 @@ from tests.unit.test_chat_group_network import (
 from tests.unit.test_shared_session_supervisor import _Manager, _spec as _shared_spec
 
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, RetainedChatLost
+from cloud_agent_host.container.chat_sandbox_listing import SandboxListing
 from cloud_agent_host.container.chat_sandbox_models import CHAT_GENERATION_LABEL
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.session_lifecycle import SessionBusy
@@ -377,7 +378,7 @@ class _DockerBackedManager(_Manager):
 
     def list(self):
         current = self.real.inspect(SANDBOX)
-        return [] if current is None else [current]
+        return SandboxListing(readable=() if current is None else (current,))
 
     def read_stopped_final_archive_marker_optional(self, _spec, *, expected_container_id):
         assert expected_container_id == SANDBOX

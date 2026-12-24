@@ -17,12 +17,12 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from tests.support.docker_listing import listed_row
 from tests.unit.test_chat_sandbox import _inspect_payload, _spec as _chat_spec
 
 from cloud_agent_host.container import chat_sandbox as chat_sandbox_mod, chat_sandbox_members
 from cloud_agent_host.container.chat_sandbox import (
     CHAT_NAMESPACE_LABEL,
-    CHAT_PROBE_LABEL,
     CHAT_WORKDIR,
     ENVIRONMENT_TEST_LABEL,
     ChatSandboxManager,
@@ -30,6 +30,7 @@ from cloud_agent_host.container.chat_sandbox import (
     RetainedChatLost,
 )
 from cloud_agent_host.container.chat_sandbox_inspect import INSPECT_BATCH
+from cloud_agent_host.container.chat_sandbox_models import CHAT_PROBE_LABEL
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
 
 _NAMESPACE = "this-stack"
@@ -120,14 +121,10 @@ class _Docker:
             )
         if argv[1:3] == ["container", "ls"]:
             rows = [
-                {
-                    "id": raw["Id"],
-                    "namespace": raw["Config"]["Labels"].get(CHAT_NAMESPACE_LABEL, ""),
-                    "probe": raw["Config"]["Labels"].get(CHAT_PROBE_LABEL, ""),
-                }
+                listed_row(raw["Id"], raw["Name"], raw["Config"]["Labels"])
                 for raw in self.containers.values()
             ]
-            return subprocess.CompletedProcess(argv, 0, "\n".join(map(json.dumps, rows)), "")
+            return subprocess.CompletedProcess(argv, 0, "\n".join(rows), "")
         if argv[1] == "exec":
             code, stderr = self._answer(argv)
             return subprocess.CompletedProcess(argv, code, "", stderr)
@@ -404,10 +401,37 @@ def test_the_listing_inspects_every_owned_container_in_one_process(monkeypatch):
 
     listed = manager.list()
 
-    assert [item.container_id for item in listed] == ["owned-0", "owned-1", "owned-2"]
+    assert [item.container_id for item in listed.readable] == ["owned-0", "owned-1", "owned-2"]
     assert docker.inspections() == [
         ["docker", "container", "inspect", "owned-0", "owned-1", "owned-2", "env-test"]
     ], "ownership comes from ls: a foreign container or a probe is never inspected"
+
+
+@pytest.mark.parametrize("namespace", ["", _NAMESPACE, "sibling"])
+def test_only_this_stacks_containers_are_inspected_and_named_when_that_fails(
+    monkeypatch, namespace
+):
+    """Ownership is the namespace label; another stack's or no label is not adopted.
+
+    Such a container is left alone rather than inspected and claimed: a foreign inspect would hang
+    on a wedged Kata shim.
+    """
+    manager, docker = _world(monkeypatch)
+    docker.add("owned-0", _spec(), labels={CHAT_NAMESPACE_LABEL: namespace})
+    ours = namespace == _NAMESPACE
+
+    assert len(manager.list().readable) == int(ours)
+
+    def failing(argv, **kwargs):
+        assert argv[1:3] == ["container", "ls"] or ours, argv
+        if argv[1:3] == ["container", "ls"]:
+            return docker.run(argv, **kwargs)
+        raise SandboxError("owned inspection failed")
+
+    monkeypatch.setattr(manager.exact, "run", failing)
+    assert [item.reason for item in manager.list().unreadable] == (
+        ["owned inspection failed"] if ours else []
+    )
 
 
 def test_the_listing_skips_a_container_gone_since_ls_but_not_a_daemon_error(monkeypatch):
@@ -422,7 +446,7 @@ def test_the_listing_skips_a_container_gone_since_ls_but_not_a_daemon_error(monk
         return run(argv, **kwargs)
 
     monkeypatch.setattr(manager.exact, "run", removed_after_ls)
-    assert [item.container_id for item in manager.list()] == ["owned-0"]
+    assert [item.container_id for item in manager.list().readable] == ["owned-0"]
 
     error = "Cannot connect to the Docker daemon"
 
@@ -434,10 +458,13 @@ def test_the_listing_skips_a_container_gone_since_ls_but_not_a_daemon_error(monk
     monkeypatch.setattr(manager.exact, "run", daemon_error)
     with pytest.raises(SandboxError, match="Cannot connect"):
         manager.list()
-    # "Not found" only means a container that went away when it names one.
+    # "Not found" only means a container that went away when it names one: this one is still there.
     error = "Error response from daemon: plugin not found"
-    with pytest.raises(SandboxError, match="plugin not found"):
-        manager.list()
+    listed = manager.list()
+    assert listed.readable == ()
+    assert [(item.container_id, item.reason) for item in listed.unreadable] == [
+        ("owned-0", f"Docker container inspect failed: {error}")
+    ]
 
 
 def test_a_large_listing_is_inspected_in_bounded_batches(monkeypatch):
@@ -446,5 +473,5 @@ def test_a_large_listing_is_inspected_in_bounded_batches(monkeypatch):
     for index in range(count):
         docker.add(f"owned-{index}", _spec(thread_id=f"athr_{index}", sandbox_id=f"asbx_{index}"))
 
-    assert len(manager.list()) == count
+    assert len(manager.list().readable) == count
     assert [len(argv) - 3 for argv in docker.inspections()] == [INSPECT_BATCH, INSPECT_BATCH, 7]
