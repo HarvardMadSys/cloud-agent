@@ -8049,7 +8049,7 @@
           },
           "removal_pending": {
             "default": false,
-            "description": "Whether an operator's Remove waits for this host's running attempts.",
+            "description": "Whether an operator's Remove waits for this host's running work.",
             "title": "Removal Pending",
             "type": "boolean"
           },
@@ -39693,7 +39693,7 @@
     },
     "/admin/agent/runner-hosts/{host}/remove": {
       "post": {
-        "description": "Revoke this host's credential and take it out of the pool.\n\nUnforced, it first drains: idle sandboxes move to other hosts through their\ncheckpoints, running turns end, and the reaper then revokes it (``undrain`` cancels).\nForced, its attempt and residency leases expire in the same transaction, since a\nremoved machine could otherwise keep renewing them; a retained activation is marked\nLOST, not replayed. The row survives, disabled, for the attempts that name it.",
+        "description": "Revoke this host's credential and take it out of the pool.\n\nUnforced, it first drains: idle sandboxes move to other hosts through their\ncheckpoints, running turns and environment runs end, and the reaper then revokes it\n(``undrain`` cancels).\nForced, its attempt and residency leases expire in the same transaction, since a\nremoved machine could otherwise keep renewing them; a retained activation is marked\nLOST, not replayed. The row survives, disabled, for the attempts that name it.",
         "operationId": "remove_agent_runner_host_admin_agent_runner_hosts__host__remove_post",
         "parameters": [
           {
@@ -39706,13 +39706,13 @@
             }
           },
           {
-            "description": "End the host's running attempts at once instead of waiting for them.",
+            "description": "End the host's running attempts at once, and let its environment runs fail, instead of waiting for them.",
             "in": "query",
             "name": "force",
             "required": false,
             "schema": {
               "default": false,
-              "description": "End the host's running attempts at once instead of waiting for them.",
+              "description": "End the host's running attempts at once, and let its environment runs fail, instead of waiting for them.",
               "title": "Force",
               "type": "boolean"
             }

@@ -431,8 +431,8 @@ function HostsView() {
     run(() => setAgentRunnerHostSettings(host, { [key]: value }), null);
 
   // A busy host is not cut off: it stops taking new work, and the control
-  // plane removes it once its running turns end. The row says "removing" until
-  // then, so only the idle case needs a notice.
+  // plane removes it once its turns and environment runs end. The row says
+  // "removing" until then, so only the idle case needs a notice.
   // Its sandboxes move to other servers first when they can. When some would
   // stay on it, the server says why, and removing anyway is the
   // administrator's decision.

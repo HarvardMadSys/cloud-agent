@@ -359,7 +359,11 @@ async def undrain_agent_runner_host(
 async def remove_agent_runner_host(
     host: str,
     force: bool = Query(
-        False, description="End the host's running attempts at once instead of waiting for them."
+        False,
+        description=(
+            "End the host's running attempts at once, and let its environment runs fail, "
+            "instead of waiting for them."
+        ),
     ),
     allow_unmoved: bool = Query(
         False,
@@ -370,7 +374,8 @@ async def remove_agent_runner_host(
     """Revoke this host's credential and take it out of the pool.
 
     Unforced, it first drains: idle sandboxes move to other hosts through their
-    checkpoints, running turns end, and the reaper then revokes it (``undrain`` cancels).
+    checkpoints, running turns and environment runs end, and the reaper then revokes it
+    (``undrain`` cancels).
     Forced, its attempt and residency leases expire in the same transaction, since a
     removed machine could otherwise keep renewing them; a retained activation is marked
     LOST, not replayed. The row survives, disabled, for the attempts that name it.

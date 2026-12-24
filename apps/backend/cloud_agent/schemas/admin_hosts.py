@@ -90,7 +90,7 @@ class AgentRunnerHost(BaseModel):
         description="Compare-and-swap generation, rotated by every change that matters to a drain.",
     )
     removal_pending: bool = Field(
-        False, description="Whether an operator's Remove waits for this host's running attempts."
+        False, description="Whether an operator's Remove waits for this host's running work."
     )
     removal_moves_out: bool = Field(
         False, description="Whether that Remove also moves the host's sandboxes to other hosts."
