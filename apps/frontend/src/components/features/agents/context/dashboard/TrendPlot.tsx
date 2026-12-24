@@ -3,7 +3,7 @@
 // The trend's drawing: stacked areas or item bands, the reported line over them, the window, the
 // runs under it and, on request, a lane of step times on a scale of its own.
 
-import { useId, useRef, type PointerEvent } from 'react';
+import { memo, useCallback, useId, useRef, type PointerEvent } from 'react';
 import { useLocale } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
 import { DnaColumns } from './DnaColumns';
@@ -87,8 +87,8 @@ export function TrendPlot({
   const { t } = useLocale();
   const n = visible.length;
   const { zero, unit } = plotScale(scale, delta);
-  const y = (value: number) => zero - value * unit;
-  const x = (i: number) => columnX(i, n, width);
+  const y = useCallback((value: number) => zero - value * unit, [zero, unit]);
+  const x = useCallback((i: number) => columnX(i, n, width), [n, width]);
   const pitch = n > 1 ? x(1) - x(0) : width;
   const id = useId().replace(/:/g, '');
   const lane = overlay === 'duration';
@@ -117,7 +117,7 @@ export function TrendPlot({
   };
   const body = dna ? (
     <DnaColumns
-      visible={visible.map((c) => c.index)}
+      visible={visible}
       bands={dna}
       delta={delta}
       x={x}
@@ -201,7 +201,7 @@ export function TrendPlot({
 }
 
 /** The recorded categories, stacked; `gap` names the hatch over them, which Delta has none of. */
-function Areas({
+function AreasView({
   columns,
   keys,
   x,
@@ -234,8 +234,10 @@ function Areas({
   );
 }
 
+const Areas = memo(AreasView);
+
 /** The input the provider reported, over the areas; a request on its own is a dot. */
-function ReportedLine({
+function ReportedLineView({
   columns,
   x,
   y,
@@ -283,6 +285,8 @@ function ReportedLine({
     </>
   );
 }
+
+const ReportedLine = memo(ReportedLineView);
 
 /** The column under the pointer. */
 function HoverLine({ x, bottom }: { x: number; bottom: number }) {
