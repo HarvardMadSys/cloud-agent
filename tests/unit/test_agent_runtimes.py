@@ -1013,7 +1013,7 @@ def test_pi_a_run_it_retries_is_not_the_turns_outcome():
         "attempt": 1,
         "max_retries": 3,
         "retry_delay_ms": 2000,
-        "text": "500: transient",
+        "message": "500: transient",
     }
     for kind in ("auto_retry_end", "entry_appended", "agent_settled"):
         assert runtime.parse_events(json.dumps({"type": kind})) == []

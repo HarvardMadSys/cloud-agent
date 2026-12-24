@@ -192,9 +192,9 @@ class PiRuntime(AgentRuntime):
                 "attempt": event.get("attempt"),
                 "max_retries": event.get("maxAttempts"),
                 "retry_delay_ms": event.get("delayMs"),
-                "text": _payload_text(event.get("errorMessage")),
+                "message": _payload_text(event.get("errorMessage")),
             }
-            return NormalizedEvent(LIFECYCLE, cut_by_runner(retry, text=500))
+            return NormalizedEvent(LIFECYCLE, cut_by_runner(retry, message=500))
         if one_of(kind, self._SILENT_KINDS):
             return None
         if one_of(kind, {"compaction_start", "compaction_end"}):

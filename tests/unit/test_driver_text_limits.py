@@ -390,7 +390,7 @@ _PI = {
         ],
         "lifecycle",
         "api_retry",
-        "text",
+        "message",
         500,
     ),
     "injected text": (
