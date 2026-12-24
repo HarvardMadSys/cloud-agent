@@ -17,6 +17,7 @@ import httpx
 import pytest
 from tests.support.model_urls import connection_url
 from tests.support.owners import on_connection
+from tests.support.ports import held_ports
 
 from cloud_agent_host import runtime_probe
 from cloud_agent_host.container.sandbox import RUNTIME_BIN_ROOT, SANDBOX_GID
@@ -44,16 +45,17 @@ BINARY = f"{RUNTIME_BIN_ROOT}/claude-code/{VERSION}/bin/claude"
 # --- The model server -------------------------------------------------------
 
 
-def _free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return int(probe.getsockname()[1])
+@pytest.fixture(scope="module")
+def model_port() -> Iterator[int]:
+    """The model server's port, kept for as long as the server runs."""
+    with held_ports() as port:
+        yield port()
 
 
 @pytest.fixture(scope="module")
-def model(tmp_path_factory: pytest.TempPathFactory) -> Iterator[httpx.Client]:
+def model(tmp_path_factory: pytest.TempPathFactory, model_port: int) -> Iterator[httpx.Client]:
     """The model server as the probe container runs it, and a client of it."""
-    port = _free_port()
+    port = model_port
     # The same argv the container's entrypoint gets: isolated mode, the source
     # inline, the port as the only argument. An import outside the standard
     # library, or a dependency on the file's location, fails here.

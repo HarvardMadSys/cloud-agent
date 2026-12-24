@@ -24,6 +24,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.support.ports import held_ports
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -76,24 +77,9 @@ def new_york() -> Iterator[None]:
 
 @pytest.fixture
 def free_port() -> Iterator[Callable[[], int]]:
-    """Ports of the loopback that stay free for the server a test is about to start.
-
-    A port that was only looked up can go to any connection of another test before the server
-    opens it. Each of these stays bound until the test ends: Linux then gives it to nobody
-    who asks for any port, and lets a server that sets ``SO_REUSEADDR`` listen on it.
-    """
-    held: list[socket.socket] = []
-
-    def hold() -> int:
-        port = socket.socket()
-        held.append(port)
-        port.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        port.bind(("127.0.0.1", 0))
-        return int(port.getsockname()[1])
-
-    yield hold
-    for port in held:
-        port.close()
+    """Ports kept for the servers this test starts; see `held_ports`."""
+    with held_ports() as port:
+        yield port
 
 
 def never_resolves(host: str | bytes | None) -> bool:
