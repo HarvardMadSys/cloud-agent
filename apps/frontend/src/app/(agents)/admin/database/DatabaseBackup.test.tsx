@@ -13,6 +13,7 @@ vi.mock('@/lib/saveFile', () => ({ saveFile: vi.fn() }));
 
 import { downloadDatabaseBackup, getDatabaseBackupStatus } from '@/lib/api/adminDatabase';
 import { saveFile } from '@/lib/saveFile';
+import { expectReady, expectWaiting, press } from '@/test/heldRequest';
 import {
   DatabaseBackupButton,
   DatabaseBackupNotes,
@@ -69,17 +70,14 @@ it('saves the backup under the name the server gave it', async () => {
   let finish: (value: { blob: Blob; filename: string }) => void = () => undefined;
   download.mockReturnValue(new Promise((resolve) => (finish = resolve)));
   show();
-  fireEvent.click(await screen.findByRole('button', { name: 'Download backup' }));
-  const busy = screen.getByRole('button', { name: 'Preparing backup…' });
-  expect(busy).toBeDisabled();
-  fireEvent.click(busy);
-  expect(download).toHaveBeenCalledTimes(1);
+  press(await screen.findByRole('button', { name: 'Download backup' }));
+  expectWaiting(screen.getByRole('button', { name: 'Preparing backup…' }), download);
   finish({ blob, filename: 'cloud-agent-cloudagent-20261204T000000Z.dump' });
   expect(
     await screen.findByText('Saved cloud-agent-cloudagent-20261204T000000Z.dump.'),
   ).toBeInTheDocument();
   expect(save).toHaveBeenCalledWith(blob, 'cloud-agent-cloudagent-20261204T000000Z.dump');
-  expect(screen.getByRole('button', { name: 'Download backup' })).toBeEnabled();
+  expectReady(screen.getByRole('button', { name: 'Download backup' }));
 });
 
 it('reports a refused or failed backup on the page and saves nothing', async () => {

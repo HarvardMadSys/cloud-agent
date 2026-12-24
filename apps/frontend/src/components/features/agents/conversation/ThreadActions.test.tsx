@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { listAllAgentThreadEvents, type AgentThreadEventApi } from '@/lib/api/agents';
+import { expectWaiting, press } from '@/test/heldRequest';
 import type { AgentJob } from '../types';
 import { ThreadActions } from './ThreadActions';
 
@@ -74,8 +75,8 @@ describe('Download log in the task menu', () => {
 
     const item = screen.getByRole('menuitem', { name: 'Download log' });
     expect(item.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
-    fireEvent.click(item);
-    expect(screen.getByRole('menuitem', { name: 'Downloading…' })).toBeDisabled();
+    press(item);
+    expectWaiting(screen.getByRole('menuitem', { name: 'Downloading…' }), listAllAgentThreadEvents);
     expect(started).not.toHaveBeenCalled();
 
     await act(async () => finish([EVENT]));

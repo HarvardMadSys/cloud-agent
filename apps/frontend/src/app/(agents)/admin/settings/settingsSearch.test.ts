@@ -74,6 +74,7 @@ const hostDefinition: HostSettingDefinition = {
   minimum: 1,
   maximum: 100,
   scope: 'sandbox_manager',
+  guide: '',
 };
 
 function items(over: Partial<Parameters<typeof buildSettingsSearchItems>[0]> = {}) {

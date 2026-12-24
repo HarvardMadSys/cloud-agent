@@ -6,7 +6,7 @@ import { createDisplayJobAdapter, toDisplayJob } from './jobAdapter';
 import { lifecyclePhaseLabel, toDisplayEvent } from './events';
 import { ownerFailureMessage, siteMisconfiguredReason, toDisplayState } from './jobState';
 import { toDiffFileDetails } from './diff';
-import { RUNNING_JOB as JOB, threadFields } from '@/test/agentJobs';
+import { attemptSummary, RUNNING_JOB as JOB, threadFields } from '@/test/agentJobs';
 
 const FIRST_TURN = { ...JOB, thread_id: 'thread_1', output_branch: 'agent/thread_1' };
 const SECOND_TURN = { ...FIRST_TURN, id: 'ajob_2', parent_job_id: 'ajob_1', turn_no: 2 };
@@ -581,20 +581,13 @@ describe('toDisplayJob', () => {
         ...JOB,
         current_attempt_id: 11,
         attempt_telemetry: [
-          {
-            attempt_id: 10,
-            attempt_no: 1,
-            continuity_mode: null,
-            context_status: 'lost',
-            duration_ms: 3_000,
-          },
-          {
-            attempt_id: 11,
+          attemptSummary(10, { context_status: 'lost', duration_ms: 3_000 }),
+          attemptSummary(11, {
             attempt_no: 2,
             continuity_mode: 'warm_native',
             context_status: 'restored',
             duration_ms: 9_000,
-          },
+          }),
         ],
       },
       { events },

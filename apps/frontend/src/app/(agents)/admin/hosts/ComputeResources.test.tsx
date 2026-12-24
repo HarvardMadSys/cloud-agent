@@ -13,8 +13,8 @@ import type {
   ComputeOperation,
 } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
+import { expectReady } from '@/test/heldRequest';
 import { confirmServerRemoval, passingCheck, renewalPolicy } from '@/test/compute';
-
 import { openAbout } from '../aboutTestFixtures';
 import AddComputeServer from './AddComputeServer';
 import ComputeConnectionForm from './ComputeConnectionForm';
@@ -514,7 +514,7 @@ describe('server acquisition UI', () => {
     expect(screen.queryByLabelText('CloudLab SSH user')).not.toBeInTheDocument();
     // Only tracked: no sign-in SSH key is needed, or shown.
     expect(screen.queryByRole('region', { name: 'SSH key' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Import resource' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Import resource' }));
     expect(screen.queryByLabelText('Sandbox storage path')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Import resource' }));
     await waitFor(() =>
@@ -572,7 +572,7 @@ describe('server acquisition UI', () => {
     fireEvent.click(submit);
     await waitFor(() => expect(api.createComputeServer).toHaveBeenCalledTimes(2));
     expect(vi.mocked(api.createComputeServer).mock.calls[1][0].request_id).toBe(first.request_id);
-    await waitFor(() => expect(submit).toBeEnabled());
+    await waitFor(() => expectReady(submit));
     fireEvent.change(screen.getByLabelText('Server name'), {
       target: { value: 'Different machine' },
     });
@@ -1347,7 +1347,7 @@ describe('resource dashboard', () => {
     );
     expect(screen.getByRole('row', { name: 'CloudLab experiment' })).toBeInTheDocument();
     expect(onHostsChanged).not.toHaveBeenCalled();
-    expect(within(dialog).getByRole('button', { name: 'Permanently remove server' })).toBeEnabled();
+    expectReady(within(dialog).getByRole('button', { name: 'Permanently remove server' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(within(dialog).getByRole('button', { name: 'Overview' })).toHaveAttribute(
       'aria-pressed',

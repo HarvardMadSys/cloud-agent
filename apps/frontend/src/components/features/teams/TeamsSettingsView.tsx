@@ -17,6 +17,7 @@ import { StatusText } from '@/components/ui/StatusText';
 import { SettingsPage } from '@/components/features/settings/SettingsPage';
 import { ownTeams } from '@/components/features/settings/settingsReads';
 import { createTeam, newRequestKey, type OwnJoinRequest, type Team } from '@/lib/api/teams';
+import { useAction } from '@/lib/useAction';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { TeamDetails } from './TeamDetails';
 import { GHOST, INPUT, SECONDARY, formatTeamTime, teamErrorMessage } from './teamUi';
@@ -209,39 +210,32 @@ function CreateTeam({
 }) {
   const t = useT();
   const [name, setName] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const { busy: saving, error, run, clear } = useAction((cause) => teamErrorMessage(t, cause));
   const labelId = useId();
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
   // A retry after a lost response finds the first create instead of making a second team. Another
   // name is another team, so it takes another key.
   const intent = useRef<{ name: string; key: string } | null>(null);
+  async function create(trimmed: string) {
+    if (intent.current?.name !== trimmed) {
+      intent.current = { name: trimmed, key: newRequestKey() };
+    }
+    const team = await createTeam(trimmed, intent.current.key);
+    intent.current = null;
+    setName('');
+    onCreated(team);
+  }
 
   return (
     <form
       id={id}
       className="mt-5"
       aria-busy={saving}
-      onSubmit={async (event) => {
+      onSubmit={(event) => {
         event.preventDefault();
         const trimmed = name.trim();
-        if (!trimmed || saving) return;
-        setSaving(true);
-        setError(null);
-        if (intent.current?.name !== trimmed) {
-          intent.current = { name: trimmed, key: newRequestKey() };
-        }
-        try {
-          const team = await createTeam(trimmed, intent.current.key);
-          intent.current = null;
-          setName('');
-          onCreated(team);
-        } catch (cause) {
-          setError(teamErrorMessage(t, cause));
-        } finally {
-          setSaving(false);
-        }
+        if (trimmed) void run(() => create(trimmed));
       }}
     >
       <SettingsGroup>
@@ -264,14 +258,19 @@ function CreateTeam({
             maxLength={80}
             onChange={(event) => {
               setName(event.target.value);
-              setError(null);
+              clear();
             }}
             disabled={saving}
           />
           <button type="button" className={GHOST} disabled={saving} onClick={onCancel}>
             {t('teams.cancel')}
           </button>
-          <button type="submit" className={SECONDARY} disabled={saving || !name.trim()}>
+          <button
+            type="submit"
+            className={`${SECONDARY} ui-button-held`}
+            disabled={!name.trim()}
+            aria-disabled={saving}
+          >
             {saving ? t('teams.create.saving') : t('teams.create.submit')}
           </button>
         </SettingsRow>

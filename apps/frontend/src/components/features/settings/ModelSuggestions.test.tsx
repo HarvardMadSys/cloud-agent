@@ -4,8 +4,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import * as edits from '@/lib/api/modelConnectionEdits';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
+import { expectReady, expectWaiting, press } from '@/test/heldRequest';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 import { connectionList, modelConnection, readyModel } from '@/test/modelConnections';
 
@@ -16,6 +18,9 @@ vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
   listModelConnections: vi.fn(),
   listKeptModels: vi.fn(),
+}));
+vi.mock('@/lib/api/modelConnectionEdits', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/modelConnectionEdits')>()),
   createModelConnection: vi.fn(),
   updateModelConnection: vi.fn(),
   deleteModelConnection: vi.fn(),
@@ -37,12 +42,12 @@ const connection = modelConnection({
 
 function deferred() {
   const calls: {
-    request: api.ModelListRequest;
+    request: edits.ModelListRequest;
     signal: AbortSignal;
     resolve: (models: string[]) => void;
     reject: (cause: unknown) => void;
   }[] = [];
-  vi.mocked(api.discoverModels).mockImplementation(
+  vi.mocked(edits.discoverModels).mockImplementation(
     (request, signal) =>
       new Promise((resolve, reject) => {
         calls.push({ request, signal: signal!, resolve, reject });
@@ -89,8 +94,8 @@ afterEach(cleanup);
 
 describe('a new connection', () => {
   it('loads suggestions from the form’s URL and key, and saves only with verification', async () => {
-    vi.mocked(api.discoverModels).mockResolvedValue(['gpt-4.1', 'gpt-4.1-mini', 'o3']);
-    vi.mocked(api.createModelConnection).mockResolvedValue({
+    vi.mocked(edits.discoverModels).mockResolvedValue(['gpt-4.1', 'gpt-4.1-mini', 'o3']);
+    vi.mocked(edits.createModelConnection).mockResolvedValue({
       ...connection,
       id: 'new',
       name: 'New provider',
@@ -102,14 +107,14 @@ describe('a new connection', () => {
     type('Base URL', `${URL}/`);
     expect(load).toBeDisabled();
     type('API key', ` ${KEY} `);
-    expect(load).toBeEnabled();
+    expectReady(load);
     fireEvent.click(screen.getByRole('button', { name: 'About Model IDs' }));
     expect(screen.getByRole('dialog', { name: 'About Model IDs' })).toHaveTextContent(
       /hourly checks/,
     );
 
     fireEvent.click(load);
-    expect(api.discoverModels).toHaveBeenCalledWith(
+    expect(edits.discoverModels).toHaveBeenCalledWith(
       { base_url: `${URL}/`, api_key: KEY },
       expect.any(AbortSignal),
     );
@@ -120,12 +125,12 @@ describe('a new connection', () => {
     expect(screen.getByLabelText('Model IDs')).toHaveValue('');
     expect(screen.getByRole('list', { name: 'Models to save' })).toHaveTextContent('gpt-4.1-mini');
     expect(within(suggestionList()).queryByText('gpt-4.1-mini')).not.toBeInTheDocument();
-    expect(api.createModelConnection).not.toHaveBeenCalled();
+    expect(edits.createModelConnection).not.toHaveBeenCalled();
     type('Model IDs', 'my-private-model');
     expect(screen.getByText(/No listed model matches/)).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Verify and save' }));
     await waitFor(() =>
-      expect(api.createModelConnection).toHaveBeenCalledWith(
+      expect(edits.createModelConnection).toHaveBeenCalledWith(
         {
           name: 'New provider',
           base_url: `${URL}/`,
@@ -135,12 +140,12 @@ describe('a new connection', () => {
         expect.any(Function),
       ),
     );
-    expect(api.discoverModels).toHaveBeenCalledTimes(1);
+    expect(edits.discoverModels).toHaveBeenCalledTimes(1);
   });
 
   it('stops offering picks at the model limit and never adds every listed model', async () => {
     const listed = Array.from({ length: 20 }, (_, index) => `model-${index}`);
-    vi.mocked(api.discoverModels).mockResolvedValue(listed);
+    vi.mocked(edits.discoverModels).mockResolvedValue(listed);
     await openNew();
     type('Base URL', URL);
     type('API key', KEY);
@@ -156,7 +161,7 @@ describe('a new connection', () => {
   });
 
   it('explains when every listed model is added and still allows manual entry', async () => {
-    vi.mocked(api.discoverModels).mockResolvedValue(['only-model']);
+    vi.mocked(edits.discoverModels).mockResolvedValue(['only-model']);
     await openNew();
     type('Base URL', URL);
     type('API key', KEY);
@@ -165,11 +170,11 @@ describe('a new connection', () => {
     expect(screen.getByText(/All listed models have been added/)).toBeVisible();
     type('Model IDs', 'other-model');
     expect(screen.getByText(/No listed model matches/)).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Verify and save' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Verify and save' }));
   });
 
   it('explains a failed or empty listing and keeps every input usable', async () => {
-    vi.mocked(api.discoverModels).mockRejectedValueOnce(
+    vi.mocked(edits.discoverModels).mockRejectedValueOnce(
       new APIError('model_connection_endpoint_missing', 'The provider has no such endpoint.', 422),
     );
     await openNew();
@@ -190,12 +195,12 @@ describe('a new connection', () => {
     expect(input).toHaveValue('half-typed');
     expect(input).toBeEnabled();
     expect(screen.getByRole('list', { name: 'Models to save' })).toHaveTextContent('kept-model');
-    expect(screen.getByRole('button', { name: 'Verify and save' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Verify and save' }));
 
-    vi.mocked(api.discoverModels).mockResolvedValueOnce([]);
+    vi.mocked(edits.discoverModels).mockResolvedValueOnce([]);
     fireEvent.click(screen.getByRole('button', { name: LOAD }));
     expect(await screen.findByText(/Your provider listed no models/)).toBeVisible();
-    expect(api.createModelConnection).not.toHaveBeenCalled();
+    expect(edits.createModelConnection).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -206,7 +211,7 @@ describe('a new connection', () => {
     ['model_connection_check_limit', /Too many checks in the last hour/],
     ['NETWORK_ERROR', /Couldn’t load the model list/],
   ])('maps %s to a short localized reason', async (code, message) => {
-    vi.mocked(api.discoverModels).mockRejectedValue(new APIError(code, 'upstream text', 422));
+    vi.mocked(edits.discoverModels).mockRejectedValue(new APIError(code, 'upstream text', 422));
     await openNew();
     type('Base URL', URL);
     type('API key', KEY);
@@ -226,11 +231,11 @@ describe('a new connection', () => {
       ),
     ).toBeVisible();
     expect(screen.queryByText(/Enter the Base URL and API key/)).not.toBeInTheDocument();
-    expect(api.discoverModels).not.toHaveBeenCalled();
+    expect(edits.discoverModels).not.toHaveBeenCalled();
   });
 
   it('reads in Chinese without naming any API', async () => {
-    vi.mocked(api.discoverModels).mockRejectedValue(
+    vi.mocked(edits.discoverModels).mockRejectedValue(
       new APIError('model_connection_endpoint_missing', 'x', 422),
     );
     renderSettings('zh-CN');
@@ -252,11 +257,11 @@ describe('a new connection', () => {
 
 describe('editing a connection', () => {
   it('uses the saved key only while the Base URL is the saved one', async () => {
-    vi.mocked(api.discoverModels).mockResolvedValue(['listed-model']);
+    vi.mocked(edits.discoverModels).mockResolvedValue(['listed-model']);
     await openEdit();
     const load = screen.getByRole('button', { name: LOAD });
     fireEvent.click(load);
-    expect(api.discoverModels).toHaveBeenLastCalledWith(
+    expect(edits.discoverModels).toHaveBeenLastCalledWith(
       { base_url: URL, connection_id: connection.id },
       expect.any(AbortSignal),
     );
@@ -269,26 +274,26 @@ describe('editing a connection', () => {
     expect(
       screen.getByText('Enter the API key to load models from the changed Base URL.'),
     ).toHaveAttribute('role', 'status');
-    expect(api.discoverModels).toHaveBeenCalledTimes(1);
+    expect(edits.discoverModels).toHaveBeenCalledTimes(1);
 
     // A new key is used as entered, at the URL entered, and never swapped for the saved one.
     type('API key', 'rotated-fixture-key');
     fireEvent.click(load);
-    expect(api.discoverModels).toHaveBeenLastCalledWith(
+    expect(edits.discoverModels).toHaveBeenLastCalledWith(
       { base_url: 'https://elsewhere.example/v1', api_key: 'rotated-fixture-key' },
       expect.any(AbortSignal),
     );
     type('Base URL', `${URL}/`);
     fireEvent.click(load);
-    expect(api.discoverModels).toHaveBeenLastCalledWith(
+    expect(edits.discoverModels).toHaveBeenLastCalledWith(
       { base_url: `${URL}/`, api_key: 'rotated-fixture-key' },
       expect.any(AbortSignal),
     );
-    expect(api.updateModelConnection).not.toHaveBeenCalled();
+    expect(edits.updateModelConnection).not.toHaveBeenCalled();
   });
 
   it('explains when the server asks for a key at a changed address', async () => {
-    vi.mocked(api.discoverModels).mockRejectedValue(
+    vi.mocked(edits.discoverModels).mockRejectedValue(
       new APIError('model_connection_key_required', 'x', 422),
     );
     await openEdit();
@@ -303,8 +308,9 @@ describe('late answers', () => {
     await openNew();
     type('Base URL', URL);
     type('API key', KEY);
-    fireEvent.click(screen.getByRole('button', { name: LOAD }));
-    expect(screen.getByRole('button', { name: 'Loading…' })).toBeDisabled();
+    press(screen.getByRole('button', { name: LOAD }));
+    expectWaiting(screen.getByRole('button', { name: 'Loading…' }));
+    expect(calls).toHaveLength(1);
     expect(screen.getByLabelText('API key')).toBeEnabled();
     type('API key', `${KEY}-2`);
     expect(calls[0].signal.aborted).toBe(true);
@@ -342,7 +348,7 @@ describe('late answers', () => {
     await act(async () => calls[0].resolve(['after-cancel']));
     expect(screen.queryByText('after-cancel')).not.toBeInTheDocument();
 
-    vi.mocked(api.updateModelConnection).mockRejectedValue(
+    vi.mocked(edits.updateModelConnection).mockRejectedValue(
       new APIError('model_connection_check_limit', 'x', 429),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
@@ -356,7 +362,7 @@ describe('late answers', () => {
     expect(screen.getByRole('list', { name: 'Models to save' })).toHaveTextContent(
       'saved-modeltyped-model',
     );
-    expect(api.updateModelConnection).toHaveBeenCalledWith(
+    expect(edits.updateModelConnection).toHaveBeenCalledWith(
       connection.id,
       {
         models: ['saved-model', 'typed-model'],

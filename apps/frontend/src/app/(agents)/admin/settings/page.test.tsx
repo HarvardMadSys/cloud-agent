@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentRunnerHost, AgentRunnerHostPool, HostSettingDefinition } from '@/lib/api/admin';
+import type { AgentRunnerHost, AgentRunnerHostPool } from '@/lib/api/admin';
 import type { RuntimeUpgradeItem } from '@/lib/api/adminRuntimeUpgrades';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import { APIError } from '@/lib/utils/errors';
@@ -52,6 +52,8 @@ import AdminSettingsPage from './page';
 import { settingsRead } from './settingsRead';
 import {
   applicationSnapshot,
+  hostSettingDefinitions,
+  resourceDefinitions,
   runtimeUpgrade,
   sandboxArchiveSettings,
   upgradeProgress,
@@ -92,122 +94,6 @@ async function advancedField(label: string) {
   return editField(label);
 }
 
-const definitions: HostSettingDefinition[] = [
-  {
-    key: 'agent_timeout_s',
-    env: 'AGENT_TIMEOUT_S',
-    label: 'Turn time limit',
-    description: 'How long one agent turn may run before the host stops it.',
-    unit: 'seconds',
-    default: 3600,
-    minimum: 60,
-    maximum: 86400,
-    scope: 'runner',
-  },
-  {
-    key: 'source_import_max_mib',
-    env: 'AGENT_SOURCE_IMPORT_MAX_MIB',
-    label: 'Repository size limit',
-    description: 'Maximum checkout size.',
-    unit: 'MiB',
-    default: 1024,
-    minimum: 1,
-    maximum: 65536,
-    scope: 'runner',
-  },
-  {
-    key: 'chat_idle_timeout_s',
-    env: 'AGENT_CHAT_IDLE_TIMEOUT_S',
-    label: 'Sandbox idle timeout',
-    description: 'When an idle sandbox stops.',
-    unit: 'seconds',
-    default: 1800,
-    minimum: 60,
-    maximum: 604800,
-    scope: 'both',
-  },
-  {
-    key: 'shared_resident_capacity',
-    env: 'AGENT_SHARED_RESIDENT_CAPACITY',
-    label: 'Sessions per sandbox',
-    description: 'Capacity of a new sandbox. Existing sandboxes keep theirs.',
-    unit: 'count',
-    default: 8,
-    minimum: 2,
-    maximum: 128,
-    scope: 'runner',
-  },
-  {
-    key: 'terminal_idle_ttl_s',
-    env: 'AGENT_TERMINAL_IDLE_TTL_SECONDS',
-    label: 'Terminal idle timeout',
-    description: 'When an idle terminal closes.',
-    unit: 'seconds',
-    default: 1800,
-    minimum: 60,
-    maximum: 86400,
-    scope: 'sandbox_manager',
-  },
-  {
-    key: 'terminal_hard_ttl_s',
-    env: 'AGENT_TERMINAL_HARD_TTL_SECONDS',
-    label: 'Terminal max lifetime',
-    description: 'Maximum terminal lifetime.',
-    unit: 'seconds',
-    default: 28800,
-    minimum: 60,
-    maximum: 86400,
-    scope: 'sandbox_manager',
-  },
-  {
-    key: 'terminal_max_sessions',
-    env: 'AGENT_TERMINAL_MAX_SESSIONS',
-    label: 'Terminals per server',
-    description: 'How many interactive terminals one server may hold open at once.',
-    unit: 'count',
-    default: 64,
-    minimum: 1,
-    maximum: 4096,
-    scope: 'sandbox_manager',
-  },
-];
-
-const resourceDefinitions: HostSettingDefinition[] = [
-  {
-    key: 'sandbox_cpu_millicores',
-    env: 'AGENT_SANDBOX_CPU_MILLICORES',
-    label: 'Container CPU',
-    description: 'CPU limit for new sandboxes. Existing sandboxes keep their limit.',
-    unit: 'millicores',
-    default: 2000,
-    minimum: 100,
-    maximum: 256000,
-    scope: 'runner',
-  },
-  {
-    key: 'sandbox_memory_mib',
-    env: 'AGENT_SANDBOX_MEMORY_MIB',
-    label: 'Container memory',
-    description: 'Memory limit for new sandboxes. Existing sandboxes keep their limit.',
-    unit: 'MiB',
-    default: 4096,
-    minimum: 128,
-    maximum: 1048576,
-    scope: 'runner',
-  },
-  {
-    key: 'sandbox_disk_mib',
-    env: 'AGENT_SANDBOX_DISK_MIB',
-    label: 'Container disk',
-    description: 'Disk quota for new sandboxes. Zero disables the per-container quota.',
-    unit: 'MiB',
-    default: 0,
-    minimum: 0,
-    maximum: 16777216,
-    scope: 'runner',
-  },
-];
-
 function host(over: Partial<AgentRunnerHost> = {}): AgentRunnerHost {
   return {
     host: 'runner-a',
@@ -234,7 +120,7 @@ function pool(over: Partial<AgentRunnerHostPool> = {}): AgentRunnerHostPool {
     execution_profile: 'untrusted-kata-v1',
     observed_at: '2026-10-08T00:00:00Z',
     host_settings: {},
-    host_setting_definitions: definitions,
+    host_setting_definitions: hostSettingDefinitions,
     ...over,
   };
 }
@@ -428,8 +314,8 @@ describe('admin Settings', () => {
     list.mockResolvedValue(
       pool({
         host_setting_definitions: [
-          ...definitions,
-          { ...definitions[0], key: 'future_limit', label: 'Future limit' },
+          ...hostSettingDefinitions,
+          { ...hostSettingDefinitions[0], key: 'future_limit', label: 'Future limit' },
         ],
       }),
     );

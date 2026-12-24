@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
 import { getAgentAdminSettings, setAgentAdminSettings } from '@/lib/api/adminSettings';
+import { useAction } from '@/lib/useAction';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { AccountFrame, AccountNotice } from './AccountFrame';
 
@@ -50,25 +51,25 @@ function useSiteAddress() {
   return { value, setValue, loaded, loadError: error, retry };
 }
 
-export function SiteAddressStep({ steps, onDone }: { steps: ReactNode; onDone: () => void }) {
+export function SiteAddressStep({
+  steps,
+  onDone,
+}: {
+  steps: ReactNode;
+  onDone: () => Promise<void>;
+}) {
   const t = useT();
   const { value, setValue, loaded, loadError, retry } = useSiteAddress();
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  async function save(event: FormEvent) {
+  const { busy, error, run } = useAction();
+  function save(event: FormEvent) {
     event.preventDefault();
     if (!loaded) return;
     const address = value.trim();
-    if (loaded.saved === address) return onDone();
-    setBusy(true);
-    setError(null);
-    try {
-      await setAgentAdminSettings({ [KEY]: address }, loaded.revision);
-      onDone();
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-      setBusy(false);
-    }
+    void run(async () => {
+      if (loaded.saved !== address)
+        await setAgentAdminSettings({ [KEY]: address }, loaded.revision);
+      await onDone();
+    });
   }
   const shownError = error ?? loadError;
   return (
@@ -103,14 +104,19 @@ export function SiteAddressStep({ steps, onDone }: { steps: ReactNode; onDone: (
             onChange={(e) => setValue(e.target.value)}
           />
         </FormField>
-        <button className="ui-button ui-button-primary w-full" disabled={busy || !loaded}>
+        <button
+          className="ui-button ui-button-primary ui-button-held w-full"
+          disabled={!loaded}
+          aria-disabled={busy}
+          aria-busy={busy}
+        >
           {busy ? t('account.saving') : loaded ? t('setup.siteSave') : t('setup.siteLoading')}
         </button>
         <button
           type="button"
           className="ui-button ui-button-secondary w-full"
           disabled={busy}
-          onClick={onDone}
+          onClick={() => void onDone()}
         >
           {t('setup.siteSkip')}
         </button>

@@ -10,6 +10,7 @@ import * as api from '@/lib/api/compute';
 import type { ComputeAllocation, ComputeCatalog, ComputeConnection } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
 import { renewalPolicy } from '@/test/compute';
+import { expectReady } from '@/test/heldRequest';
 
 import { CredentialPicker, type CredentialDraft } from './ComputeCredentials';
 import ServerAccess from './ServerAccess';
@@ -124,7 +125,7 @@ describe('an account the provider rejects', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
 
     expect(await screen.findByText('CloudLab rejected this API token.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Check' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Check' }));
   });
 
   it('is marked in the account picker and explains itself once chosen', () => {

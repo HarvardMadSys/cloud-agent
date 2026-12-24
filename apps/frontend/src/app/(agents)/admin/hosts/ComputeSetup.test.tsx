@@ -11,6 +11,7 @@ import type {
   ComputeCatalog,
   ComputeConnection,
 } from '@/lib/api/compute';
+import { expectReady, expectWaiting, press } from '@/test/heldRequest';
 
 import ComputeSetup from './ComputeSetup';
 
@@ -110,7 +111,7 @@ describe('Server setup', () => {
     const saved = vi.fn();
     render(<ComputeSetup catalog={named} connections={connections} onSaved={saved} />);
     const configure = screen.getByRole('button', { name: 'Configure automatically' });
-    await waitFor(() => expect(configure).toBeEnabled());
+    await waitFor(() => expectReady(configure));
     expect(screen.getByLabelText('SSH address')).toHaveValue('service-node.example.org');
     expect(screen.queryByLabelText('Release bundle')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Host environment')).not.toBeInTheDocument();
@@ -214,7 +215,7 @@ describe('Server setup', () => {
     });
     render(<ComputeSetup catalog={named} connections={connections} onSaved={vi.fn()} />);
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Configure automatically' })).toBeEnabled(),
+      expectReady(screen.getByRole('button', { name: 'Configure automatically' })),
     );
     fillAutomaticSetup();
     fireEvent.change(screen.getByLabelText('SSH port'), { target: { value: '' } });
@@ -273,7 +274,7 @@ describe('Server setup', () => {
     );
     render(<ComputeSetup catalog={named} connections={connections} onSaved={vi.fn()} />);
     const configure = screen.getByRole('button', { name: 'Configure automatically' });
-    await waitFor(() => expect(configure).toBeEnabled());
+    await waitFor(() => expectReady(configure));
     fillAutomaticSetup();
     fireEvent.click(configure);
     expect(await screen.findByRole('alert')).toHaveTextContent('Connection timed out.');
@@ -283,7 +284,7 @@ describe('Server setup', () => {
     expect(screen.getByLabelText('SSH address')).toHaveValue('control.example.org');
     fireEvent.click(configure);
     await waitFor(() => expect(api.createAutomaticComputeSetup).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(configure).toBeEnabled());
+    await waitFor(() => expectReady(configure));
     expect(vi.mocked(api.createAutomaticComputeSetup).mock.calls[1][0].request_id).toBe(firstId);
     fireEvent.change(screen.getByLabelText('Sandbox DNS server'), {
       target: { value: '8.8.8.8' },
@@ -306,13 +307,16 @@ describe('Server setup', () => {
     const saved = vi.fn();
     render(<ComputeSetup catalog={named} connections={connections} onSaved={saved} />);
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Configure automatically' })).toBeEnabled(),
+      expectReady(screen.getByRole('button', { name: 'Configure automatically' })),
     );
     fillAutomaticSetup();
-    fireEvent.click(screen.getByRole('button', { name: 'Configure automatically' }));
-    expect(screen.getByRole('button', { name: 'Configuring server setup…' })).toBeDisabled();
+    press(screen.getByRole('button', { name: 'Configure automatically' }));
     expect(screen.getByRole('button', { name: 'Manual setup' })).toBeDisabled();
     await waitFor(() => expect(api.createAutomaticComputeSetup).toHaveBeenCalled());
+    expectWaiting(
+      screen.getByRole('button', { name: 'Configuring server setup…' }),
+      api.createAutomaticComputeSetup,
+    );
     rejectRequest(new Error('The selected SSH account needs passwordless sudo.'));
     expect(await screen.findByRole('alert')).toHaveTextContent('needs passwordless sudo');
     expect(saved).not.toHaveBeenCalled();
@@ -405,7 +409,7 @@ describe('Server setup', () => {
       <ComputeSetup catalog={named} connections={connections} onSaved={vi.fn()} />,
     );
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Configure automatically' })).toBeEnabled(),
+      expectReady(screen.getByRole('button', { name: 'Configure automatically' })),
     );
     fillAutomaticSetup();
     fireEvent.click(screen.getByRole('button', { name: 'Configure automatically' }));
@@ -435,7 +439,7 @@ describe('Server setup', () => {
 
     render(<ComputeSetup catalog={named} connections={connections} onSaved={vi.fn()} />);
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Configure automatically' })).toBeEnabled(),
+      expectReady(screen.getByRole('button', { name: 'Configure automatically' })),
     );
     expect(screen.queryByRole('button', { name: 'Retry automatic setup' })).not.toBeInTheDocument();
   });
@@ -452,7 +456,7 @@ describe('Server setup', () => {
     const saved = vi.fn();
     render(<ComputeSetup catalog={named} connections={connections} onSaved={saved} />);
     const configure = screen.getByRole('button', { name: 'Configure automatically' });
-    await waitFor(() => expect(configure).toBeEnabled());
+    await waitFor(() => expectReady(configure));
     expect(screen.getByLabelText('Protected infrastructure networks')).toHaveValue(
       savedParameters.protected_cidrs.join('\n'),
     );
@@ -574,7 +578,7 @@ describe('the SSH key automatic setup reaches this node with', () => {
     const saved = vi.fn();
     render(<ServersPage keySaved={keySaved} onSaved={saved} />);
     const configure = screen.getByRole('button', { name: 'Configure automatically' });
-    await waitFor(() => expect(configure).toBeEnabled());
+    await waitFor(() => expectReady(configure));
     expect(screen.queryByText(/under Connections/)).not.toBeInTheDocument();
     expect(screen.getByText('A new key, added below')).toBeVisible();
     fillMachineAndNetwork();
@@ -628,7 +632,7 @@ describe('the SSH key automatic setup reaches this node with', () => {
       />,
     );
     const configure = screen.getByRole('button', { name: 'Configure automatically' });
-    await waitFor(() => expect(configure).toBeEnabled());
+    await waitFor(() => expectReady(configure));
     expect(screen.queryByText('A new key, added below')).toBeNull();
     expect(screen.queryByLabelText('SSH private key')).not.toBeInTheDocument();
     fillAutomaticSetup();
@@ -668,7 +672,7 @@ describe('the SSH key automatic setup reaches this node with', () => {
     );
     const { rerender } = render(setup('bare-key'));
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Configure automatically' })).toBeEnabled(),
+      expectReady(screen.getByRole('button', { name: 'Configure automatically' })),
     );
     fireEvent.change(screen.getByLabelText('SSH address'), {
       target: { value: 'control.example.org' },
@@ -712,7 +716,7 @@ describe('the SSH key automatic setup reaches this node with', () => {
     );
     const { rerender } = render(setup('other-key'));
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Configure automatically' })).toBeEnabled(),
+      expectReady(screen.getByRole('button', { name: 'Configure automatically' })),
     );
     const address = screen.getByLabelText('SSH address');
 

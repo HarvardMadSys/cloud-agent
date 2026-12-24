@@ -3,17 +3,27 @@
 // the account up nor is signed in to it, the server also wants the password
 // (`verification_needs_password`); a refusal leaves the code usable. `email_link_required` means
 // only the mail's link proves this address.
-import { useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { verifyAccountEmailCode } from '@/lib/api/accounts';
-import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { useAction } from '@/lib/useAction';
+import { APIError, worded } from '@/lib/utils/errors';
 import { AccountNotice } from './AccountFrame';
 import { PasswordInput } from './PasswordInput';
 
 const CODE_LENGTH = 6;
+const REFUSALS = {
+  verification_needs_password: 'account.emailCodeNeedsPassword',
+  invalid_code: 'account.emailCodeInvalid',
+  email_link_required: 'account.emailCodeLinkOnly',
+} as const;
+
+/** The server asks for the account's password with the code or link. */
+export const wantsPassword = (cause: unknown) =>
+  cause instanceof APIError && cause.code === 'verification_needs_password';
 
 /** `email` is the address when the page already knows it; otherwise it is asked for. */
 export function EmailCodeForm({
@@ -28,42 +38,23 @@ export function EmailCodeForm({
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
-  // Set once the server wants the account's password with the code.
   const [needsPassword, setNeedsPassword] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  const submitting = useRef(false);
+  const { busy, error, cause, run } = useAction();
+  // It stays asked for, whatever the next answer is.
+  if (wantsPassword(cause) && !needsPassword) setNeedsPassword(true);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (submitting.current) return;
-    submitting.current = true;
-    setBusy(true);
-    setError(null);
+  async function verify() {
     const address = (knownEmail ?? email).trim();
-    try {
-      if (needsPassword) await verifyAccountEmailCode(address, code, password);
-      else await verifyAccountEmailCode(address, code);
-      setPassword('');
-      setDone(true);
-      onVerified?.();
-    } catch (cause) {
-      const kind = cause instanceof APIError ? cause.code : '';
-      if (kind === 'verification_needs_password') {
-        setNeedsPassword(true);
-        setError(t('account.emailCodeNeedsPassword'));
-      } else if (kind === 'invalid_code') {
-        setError(t('account.emailCodeInvalid'));
-      } else if (kind === 'email_link_required') {
-        setError(t('account.emailCodeLinkOnly'));
-      } else {
-        setError(getErrorMessage(cause));
-      }
-    } finally {
-      submitting.current = false;
-      setBusy(false);
-    }
+    const secret = needsPassword ? password : undefined;
+    await verifyAccountEmailCode(address, code, secret).catch(worded(REFUSALS));
+    setPassword('');
+    setDone(true);
+    onVerified?.();
+  }
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void run(verify);
   }
 
   if (done)
@@ -123,7 +114,11 @@ export function EmailCodeForm({
           />
         </FormField>
       )}
-      <button className="ui-button ui-button-primary w-full" disabled={busy} aria-busy={busy}>
+      <button
+        className="ui-button ui-button-primary ui-button-held w-full"
+        aria-disabled={busy}
+        aria-busy={busy}
+      >
         {busy ? t('account.saving') : t('account.verifyEmail')}
       </button>
     </form>

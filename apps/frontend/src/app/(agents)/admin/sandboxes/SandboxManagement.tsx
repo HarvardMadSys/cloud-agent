@@ -158,9 +158,11 @@ export function SandboxManagement({
         <h3 className={SECTION_HEADING}>Sessions and controls</h3>
         <button
           type="button"
-          className={BUTTON}
-          disabled={loading || busy || accessRevoked.current}
+          className={`${BUTTON} ui-button-held`}
+          disabled={accessRevoked.current}
+          aria-disabled={loading || busy}
           onClick={() => {
+            if (loading || busy) return;
             setError(null);
             void load();
           }}

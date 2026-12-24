@@ -9,7 +9,7 @@ import {
   type ComputeCatalog,
   type ComputeConnection,
 } from '@/lib/api/compute';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { useAction } from '@/lib/useAction';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from '@/components/ui/Section';
 
@@ -48,8 +48,7 @@ export default function ServerAccess({
   onSaved: (connection: ComputeConnection) => void;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run, fail, clear } = useAction<string>();
   const [notice, setNotice] = useState<string | null>(null);
   const ids = [
     ...new Set([allocation.connection_id, allocation.ssh_connection_id].filter(Boolean)),
@@ -61,6 +60,24 @@ export default function ServerAccess({
       !['terminated', 'absent'].includes(server.state) &&
       [server.connection_id, server.ssh_connection_id].includes(editing),
   ).length;
+
+  async function check({ id, name }: ComputeConnection) {
+    setNotice(null);
+    try {
+      const { connection } = await validateComputeConnection(id);
+      onSaved(connection);
+      setNotice(
+        connection.status === 'verified' ? `${name} verified.` : 'Check the access details below.',
+      );
+    } catch (cause) {
+      fail(cause);
+      // A refused credential is recorded on the account; show its new state without a page reload.
+      const fresh = await getComputeConnections()
+        .then(({ connections: all }) => all.find((item) => item.id === id))
+        .catch(() => undefined);
+      if (fresh) onSaved(fresh);
+    }
+  }
 
   return (
     <Section level={3} title="Accounts & SSH keys" label="Server access">
@@ -108,10 +125,10 @@ export default function ServerAccess({
                   <button
                     className={buttonClass}
                     type="button"
-                    disabled={!catalog.secret_store_configured || busy !== null}
+                    disabled={!catalog.secret_store_configured || busy !== false}
                     onClick={() => {
                       setEditing(connection.id);
-                      setError(null);
+                      clear();
                       setNotice(null);
                     }}
                   >
@@ -119,35 +136,11 @@ export default function ServerAccess({
                   </button>
                   {!usesRegisteredHostKey(allocation, connection) && (
                     <button
-                      className={buttonClass}
+                      className={`${buttonClass} ui-button-held`}
                       type="button"
-                      disabled={!catalog.secret_store_configured || busy !== null}
-                      onClick={async () => {
-                        setBusy(connection.id);
-                        setError(null);
-                        setNotice(null);
-                        try {
-                          const result = await validateComputeConnection(connection.id);
-                          onSaved(result.connection);
-                          setNotice(
-                            result.connection.status === 'verified'
-                              ? `${connection.name} verified.`
-                              : 'Check the access details below.',
-                          );
-                        } catch (error) {
-                          setError(getErrorMessage(error));
-                          // A refused credential is recorded on the account;
-                          // show its new state without a page reload.
-                          const fresh = await getComputeConnections()
-                            .then(({ connections: all }) =>
-                              all.find((item) => item.id === connection.id),
-                            )
-                            .catch(() => undefined);
-                          if (fresh) onSaved(fresh);
-                        } finally {
-                          setBusy(null);
-                        }
-                      }}
+                      disabled={!catalog.secret_store_configured}
+                      aria-disabled={busy !== false}
+                      onClick={() => void run(() => check(connection), connection.id)}
                     >
                       {busy === connection.id ? 'Checking…' : 'Check'}
                     </button>

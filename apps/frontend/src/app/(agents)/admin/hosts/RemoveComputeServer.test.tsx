@@ -8,6 +8,7 @@ import * as api from '@/lib/api/compute';
 import type { ComputeAllocation } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
 import { renewalPolicy } from '@/test/compute';
+import { expectReady } from '@/test/heldRequest';
 
 import RemoveComputeServer from './RemoveComputeServer';
 
@@ -89,7 +90,7 @@ describe('permanent removal', () => {
     expect(api.removeComputeServer).not.toHaveBeenCalled();
     vi.mocked(api.removeComputeServer).mockResolvedValueOnce({ removed: true });
     typeName(removal);
-    expect(remove).toBeEnabled();
+    expectReady(remove);
     fireEvent.click(remove);
     await vi.waitFor(() => expect(callbacks.onRemoved).toHaveBeenCalledOnce());
     expect(api.removeComputeServer).toHaveBeenCalledExactlyOnceWith('resource-a', 3);

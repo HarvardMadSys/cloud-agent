@@ -8,7 +8,7 @@ import type { CommandExecutionApi, ThreadCommandsApi } from '@/lib/api/agents';
 import { getEventContent, getThreadContextCommands } from '@/lib/api/agents';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { deferred } from '@/test/deferred';
-import { expectWaiting, press } from '@/test/heldRequest';
+import { expectReady, expectWaiting, press } from '@/test/heldRequest';
 import { LanguageMenu } from '@/test/locale';
 import { CommandExecutions } from './CommandExecutions';
 
@@ -26,6 +26,7 @@ function execution(overrides: Partial<CommandExecutionApi> = {}): CommandExecuti
     id: '1:c1',
     job_id: 'j1',
     turn_no: 1,
+    attempt_id: 1,
     attempt_no: 1,
     command: 'pytest -q',
     command_truncated: false,
@@ -44,6 +45,8 @@ function execution(overrides: Partial<CommandExecutionApi> = {}): CommandExecuti
     output_chars: 2,
     output_truncated: false,
     program: 'pytest',
+    runtime: 'claude-code',
+    tool: 'Bash',
     ...overrides,
   };
 }
@@ -76,6 +79,7 @@ const ROWS: CommandExecutionApi[] = [
 
 function page(overrides: Partial<ThreadCommandsApi> = {}): ThreadCommandsApi {
   return {
+    generated_at: '2026-10-30T09:00:00Z',
     slow_cutoff_ms: 10_000,
     summary: {
       total: 3,
@@ -85,6 +89,9 @@ function page(overrides: Partial<ThreadCommandsApi> = {}): ThreadCommandsApi {
       cumulative_ms: 13_700,
       durations_known: 2,
       durations_missing: 1,
+      running: 0,
+      unknown: 0,
+      duration_basis: 'recorded',
       background: 1,
     },
     coverage: {
@@ -351,6 +358,9 @@ describe('CommandExecutions', () => {
           cumulative_ms: 0,
           durations_known: 0,
           durations_missing: 0,
+          running: 0,
+          unknown: 0,
+          duration_basis: 'recorded',
           background: 0,
         },
         counts: { all: 0, failed: 0, slow: 0, background: 0 },
@@ -374,6 +384,9 @@ describe('CommandExecutions', () => {
     });
     mocked.mockResolvedValue(page({ executions: [long], page: { total: 1, next_cursor: null } }));
     mockedContent.mockResolvedValue({
+      event_id: 70,
+      event_type: 'tool_result',
+      phase: null,
       offset: 0,
       text: '<script>alert(1)</script>',
       total_chars: 25,
@@ -526,7 +539,7 @@ describe('a refresh after Show more', () => {
     await act(() => vi.advanceTimersByTimeAsync(5_100));
     expect(mocked).toHaveBeenCalledTimes(2);
 
-    expect(await more()).toBeEnabled();
+    expectReady(await more());
     fireEvent.click(await more());
     expect(mocked.mock.calls[1][2]?.aborted).toBe(true);
     expect(query(2)).toMatchObject({ cursor: 'next' });
@@ -628,6 +641,9 @@ it('drops detail state when a refreshed result replaces the old one', async () =
     await vi.advanceTimersByTimeAsync(5_100);
     await waitFor(() => expect(screen.getByText('new')).toBeInTheDocument());
     resolveContent?.({
+      event_id: 70,
+      event_type: 'tool_result',
+      phase: null,
       offset: 0,
       text: 'stale-old-text',
       total_chars: 3,
@@ -668,6 +684,9 @@ it('continues a long result by offset instead of hiding the rest', async () => {
   mockedContent.mockImplementation(async (_job, _event, offset = 0) => {
     if (offset === 0) {
       return {
+        event_id: 70,
+        event_type: 'tool_result',
+        phase: null,
         offset: 0,
         text: 'first-page',
         total_chars: 25_000,
@@ -676,6 +695,9 @@ it('continues a long result by offset instead of hiding the rest', async () => {
       };
     }
     return {
+      event_id: 70,
+      event_type: 'tool_result',
+      phase: null,
       offset: 10,
       text: '-second-page',
       total_chars: 25_000,

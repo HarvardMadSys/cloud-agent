@@ -79,6 +79,7 @@ describe('TrajectoryTimeBreakdown', () => {
           attempt_no: attemptIndex + 1,
           continuity_mode: null,
           context_status: null,
+          started_at: null,
           duration_ms: 1_000,
           tool_time_ms: 100,
           tool_calls_truncated: false,
@@ -153,6 +154,7 @@ describe('TrajectoryTimeBreakdown', () => {
       duration_ms: 30_000,
       continuity_mode: null,
       context_status: null,
+      started_at: null,
     });
     render(<TrajectoryTimeBreakdown jobs={[retry]} />);
     expect(value('Elapsed')).toBe('1m 30s');
@@ -279,6 +281,7 @@ describe('TrajectoryTimeBreakdown', () => {
           duration_ms: null,
           continuity_mode: null,
           context_status: null,
+          started_at: null,
         },
       ],
       resources: null,
@@ -323,6 +326,7 @@ describe('TrajectoryTimeBreakdown', () => {
           duration_ms: null,
           continuity_mode: null,
           context_status: null,
+          started_at: null,
         },
       ],
       resources: null,
@@ -348,6 +352,7 @@ describe('TrajectoryTimeBreakdown', () => {
           duration_ms: null,
           continuity_mode: null,
           context_status: null,
+          started_at: null,
         },
       ],
       resources: null,

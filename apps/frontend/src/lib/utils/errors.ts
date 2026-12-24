@@ -110,6 +110,13 @@ export class APIError extends Error {
   }
 }
 
+/** What the client refuses itself, before anything is sent, in words of its own. */
+export class Refusal extends APIError {
+  constructor(public wording: TranslationKey) {
+    super('refused_here', english(wording));
+  }
+}
+
 /**
  * For a request's `.catch`: give a refusal whose code `refusals` names the client's own words, then
  * throw it on. Codes are an endpoint's own, so each call passes its table.

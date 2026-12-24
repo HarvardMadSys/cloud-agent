@@ -11,6 +11,7 @@ import { loadDictionary } from '@/lib/i18n/translate';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import type { AgentJob } from '../types';
 import { WorkspaceFiles } from './WorkspaceFiles';
+import { expectReady } from '@/test/heldRequest';
 
 vi.mock('@/lib/api/agents', () => ({ getAgentJobFiles: vi.fn(), getAgentJobImage: vi.fn() }));
 
@@ -191,7 +192,7 @@ describe('in Chinese', () => {
 
     expect(await screen.findByText('还没有文件')).toBeVisible();
     expect(screen.getByText('未打开文件')).toBeVisible();
-    expect(screen.getByRole('button', { name: '刷新文件' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: '刷新文件' }));
 
     serve({ '': [{ path: 'a.txt', name: 'a.txt', kind: 'file' }] });
     view.rerender(

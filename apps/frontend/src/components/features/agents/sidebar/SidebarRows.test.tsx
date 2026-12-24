@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Highlight, TaskRow } from './SidebarRows';
 import type { AgentJob } from '../types';
+import { expectReady, expectWaiting } from '@/test/heldRequest';
 
 // The row the reader has open, where a test needs one to be current.
 const OPEN_ROW = 'conversation-1';
@@ -466,7 +467,7 @@ describe('row actions at rest', () => {
   // Tailwind's `disabled:` outranks `opacity-0`, so a bare `disabled:opacity-*` would show a
   // disabled button at rest, over the row's title.
   function shownAtRestWhenDisabled(button: HTMLElement): string[] {
-    return [...button.classList].filter((name) => name.startsWith('disabled:opacity-'));
+    return [...button.classList].filter((name) => /^(aria-)?disabled:opacity-/.test(name));
   }
 
   it('has Pin, Archive and More as its buttons, hidden at rest, pinned or not', () => {
@@ -576,7 +577,7 @@ describe('row actions at rest', () => {
 
   it('keeps More enabled and hidden at rest while the row’s delete is being confirmed', () => {
     render(<TaskRow row={row} {...actions} deleting={row.key} />);
-    expect(more()).toBeEnabled();
+    expectReady(more());
     expect(more()).toHaveClass('opacity-0');
     expect(shownAtRestWhenDisabled(more())).toEqual([]);
     fireEvent.click(more());
@@ -584,10 +585,10 @@ describe('row actions at rest', () => {
     expect(screen.getByRole('menuitem', { name: 'Archive task' })).toBeDisabled();
   });
 
-  it('keeps a busy row’s disabled More hidden at rest', () => {
+  it('keeps a busy row’s More hidden at rest', () => {
     render(<TaskRow row={row} {...actions} pinning={row.key} />);
-    expect(more()).toBeDisabled();
-    expect(more()).toHaveClass('opacity-0', 'group-hover:disabled:opacity-60');
+    expect(more()).toHaveAttribute('aria-disabled', 'true');
+    expect(more()).toHaveClass('opacity-0', 'group-hover:aria-disabled:opacity-60');
     expect(shownAtRestWhenDisabled(more())).toEqual([]);
   });
 });
@@ -724,12 +725,14 @@ describe('permanent deletion from a row', () => {
     expect(rowBox).toHaveAttribute('aria-busy', 'false');
     expect(content).toHaveClass('group-aria-busy:ui-pulse');
     expect(rowBox).toHaveClass('group');
-    rerender(<TaskRow row={row} {...actions} archiving={row.key} />);
-    expect(more()).toBeDisabled();
-    expect(rowBox).toHaveAttribute('aria-busy', 'true');
-    rerender(<TaskRow row={row} {...actions} pinning={row.key} />);
-    expect(more()).toBeDisabled();
-    expect(rowBox).toHaveAttribute('aria-busy', 'true');
+    more().focus();
+    for (const busy of [{ archiving: row.key }, { pinning: row.key }]) {
+      rerender(<TaskRow row={row} {...actions} {...busy} />);
+      expectWaiting(more());
+      fireEvent.keyDown(more(), { key: 'ArrowDown' });
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+      expect(rowBox).toHaveAttribute('aria-busy', 'true');
+    }
     rerender(<TaskRow row={row} {...actions} pinning="another-row" />);
     expect(rowBox).toHaveAttribute('aria-busy', 'false');
   });

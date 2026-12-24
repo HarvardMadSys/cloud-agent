@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { discoverModels, type ModelListRequest } from '@/lib/api/modelConnections';
+import { discoverModels, type ModelListRequest } from '@/lib/api/modelConnectionEdits';
 import { APIError } from '@/lib/utils/errors';
 
 /** Why no list was loaded, in terms the owner can act on; never the provider's text. */

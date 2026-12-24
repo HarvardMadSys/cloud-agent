@@ -1,12 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from '@/lib/utils/errors';
 import { fetchWithAuth } from './client';
-import {
-  createModelConnection,
-  refusedModels,
-  updateModelConnection,
-  VERIFICATION_FAILED,
-} from './modelConnections';
+import { createModelConnection, updateModelConnection } from './modelConnectionEdits';
+import { refusedModels, VERIFICATION_FAILED } from './modelConnections';
 import { jsonResponse, sseResponse } from './responseTestSupport';
 
 vi.mock('./client', async (original) => ({

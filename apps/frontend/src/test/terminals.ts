@@ -14,6 +14,10 @@ export function terminal(id: string, shell = 'zsh'): AgentTerminalApi {
     id,
     shell,
     state: 'running',
+    cwd: '/workspace',
+    rows: 24,
+    cols: 80,
+    last_seq: 0,
   };
 }
 

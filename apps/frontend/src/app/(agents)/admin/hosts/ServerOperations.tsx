@@ -1,14 +1,13 @@
 'use client';
 
 import { StatusText } from '@/components/ui/StatusText';
-import { useState } from 'react';
 
 import {
   actOnComputeOperation,
   type ComputeAllocation,
   type ComputeOperation,
 } from '@/lib/api/compute';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { useAction } from '@/lib/useAction';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from '@/components/ui/Section';
 import { ShowMore } from '@/components/ui/ShowMore';
@@ -55,21 +54,9 @@ function StoppedSetup({
   onOperation,
   onShowOperation,
 }: SetupProps & { setup: ComputeOperation }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
   const { id } = setup;
-
-  async function retry() {
-    setBusy(true);
-    setError(null);
-    try {
-      onOperation((await actOnComputeOperation(id, 'retry')).operation);
-    } catch (caught) {
-      setError(getErrorMessage(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const retry = async () => onOperation((await actOnComputeOperation(id, 'retry')).operation);
 
   return (
     <Section level={3} title="Setup" label="Setup needs attention">
@@ -90,9 +77,9 @@ function StoppedSetup({
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
-            className={buttonClass}
-            disabled={busy}
-            onClick={() => void retry()}
+            className={`${buttonClass} ui-button-held`}
+            aria-disabled={busy}
+            onClick={() => void run(retry)}
           >
             {busy ? 'Retrying setup…' : 'Retry setup'}
           </button>

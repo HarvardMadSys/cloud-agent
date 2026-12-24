@@ -180,7 +180,7 @@ export function GitHubStep({
             step={step}
             describedBy={aboutId}
             trip={trip}
-            className="ui-button ui-button-secondary mt-2 text-[13px] aria-disabled:cursor-wait aria-disabled:opacity-70"
+            className="ui-button ui-button-secondary mt-2 text-[13px] ui-button-held"
           >
             {(leaving) => (leaving ? t('connect.leaving') : t('gettingStarted.continueToGitHub'))}
           </StepAction>

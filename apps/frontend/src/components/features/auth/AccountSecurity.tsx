@@ -25,7 +25,7 @@ import { AccountNotice } from './AccountFrame';
 import { AccountRow, OwnerForm, type FormProps, type RowProps } from './AccountRowParts';
 import { PhoneRow, ProviderRow } from './AccountSignInRows';
 import { NewPasswordFields } from './NewPasswordFields';
-import { validNewPassword } from './passwordPolicy';
+import { checkNewPassword } from './passwordPolicy';
 import '@/lib/i18n/dictionaries/accountParity';
 
 function PasswordForm({ account, options, onChanged, onDone, onCancel }: FormProps & RowProps) {
@@ -39,11 +39,8 @@ function PasswordForm({ account, options, onChanged, onDone, onCancel }: FormPro
       purpose="set_password"
       submit={t('security.savePassword')}
       proofFirst
-      check={() => {
-        if (!validNewPassword(password)) return t('account.passwordRules');
-        return password === confirm ? null : t('account.passwordMismatch');
-      }}
       send={async (proof) => {
+        checkNewPassword(password, confirm);
         await changePassword({
           old_password: proof.password,
           phone_code: proof.phone_code,

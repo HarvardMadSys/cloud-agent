@@ -13,10 +13,12 @@ import {
   parseActionCommand,
   parseContextCommand,
   parseGoalCommand,
+  withGoalCommand,
   type ActionCommandName,
   type ComposerCommand,
 } from '../composer/composerCommands';
 import { isComposingText } from '@/lib/keyboardShortcuts';
+import { useAction } from '@/lib/useAction';
 import { stepTarget } from '@/components/ui/listKeys';
 
 export interface ComposerAction {
@@ -40,8 +42,8 @@ interface GoalCommandWiring {
    */
   setValue: Dispatch<SetStateAction<string>>;
   focusComposer: () => void;
-  /** The box held `/goal` and nothing else. */
-  onNeedsObjective: () => void;
+  /** Shows the hint under the box (the box held `/goal` and nothing else), or clears it. */
+  setHint: (hint: string | null) => void;
   onApply: (objective: string) => Promise<void>;
   onError: (message: string) => void;
   /** Runs `/context`; without it the command is not offered. */
@@ -67,6 +69,8 @@ export interface GoalCommandControls {
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
   /** Run the command the box holds. True when the box was a command at all. */
   submit: () => Promise<boolean>;
+  /** The plus menu's Goal row: make what was typed the goal command and return to the box. */
+  insert: () => void;
 }
 
 /**
@@ -77,7 +81,7 @@ export function useGoalCommand({
   value,
   setValue,
   focusComposer,
-  onNeedsObjective,
+  setHint,
   onApply,
   onError,
   onContext,
@@ -88,7 +92,7 @@ export function useGoalCommand({
   const menuId = useId();
   const [activeIndex, setActiveIndex] = useState(0);
   const [dismissed, setDismissed] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const { busy, run } = useAction();
   const actionNames = ACTION_COMMANDS.filter((name) => actions?.[name]);
   // A string, so a new `actions` object with the same commands keeps the rows.
   const offered = ['goal', ...(onContext ? ['context'] : []), ...actionNames].join(' ');
@@ -184,21 +188,20 @@ export function useGoalCommand({
     if (!command) return false;
     if (command.kind === 'empty') {
       // Not cleared: the token begins the sentence the owner is about to finish.
-      onNeedsObjective();
+      setHint(t('goal.needsObjective'));
       return true;
     }
     const submitted = value;
-    setBusy(true);
-    try {
-      await onApply(command.objective);
-      // Only if the box still holds that command: the owner may have started the next message
-      // during the write. On failure the text stays as the retry.
-      setValue((current) => (current === submitted ? '' : current));
-    } catch (cause) {
-      onError(say(t, failure(cause, 'goal.commandFailed')));
-    } finally {
-      setBusy(false);
-    }
+    await run(async () => {
+      try {
+        await onApply(command.objective);
+        // Only if the box still holds that command: the owner may have started the next message
+        // during the write. On failure the text stays as the retry.
+        setValue((current) => (current === submitted ? '' : current));
+      } catch (cause) {
+        onError(say(t, failure(cause, 'goal.commandFailed')));
+      }
+    });
     return true;
   }
 
@@ -214,6 +217,11 @@ export function useGoalCommand({
     busy,
     onKeyDown,
     submit,
+    insert: () => {
+      setHint(null);
+      setValue(withGoalCommand);
+      focusComposer();
+    },
   };
 }
 

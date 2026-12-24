@@ -1,9 +1,7 @@
 /**
- * A response as the server sends it. The schema marks a field that has a default optional, but the
- * server writes every field, defaults included; use this only for a route that leaves none out.
+ * A response body as the server sends it. The schema marks a field with a default as optional, but
+ * the API serializes every field of its response models, defaults included, so a read has each one.
+ * It reaches nested objects and arrays, and the keys of a map the schema types by an enum too: keep
+ * `Sent` off a type whose server leaves some of those keys out.
  */
-export type Sent<T> = T extends readonly (infer Item)[]
-  ? Sent<Item>[]
-  : T extends object
-    ? { [Key in keyof T]-?: Sent<T[Key]> }
-    : T;
+export type Sent<T> = T extends object ? { [K in keyof T]-?: Sent<T[K]> } : T;

@@ -15,6 +15,7 @@ import {
   type ModelConnection,
 } from '@/lib/api/modelConnections';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import { useAction } from '@/lib/useAction';
 import { APIError } from '@/lib/utils/errors';
 import { SettingsGroup, SettingsRow } from './layout';
 
@@ -54,7 +55,7 @@ interface RowProps {
   model: string;
   isNew: boolean;
   /** The model being added, if any. */
-  adding: string | null;
+  adding: string | boolean;
   disabled: boolean;
   focus?: string;
   compact: boolean;
@@ -69,10 +70,9 @@ function OfferedRow({ model, isNew, adding, disabled, focus, compact, onAdd }: R
       type="button"
       data-focus={focus}
       aria-label={t(busy ? 'connections.kept.adding' : 'connections.kept.add', { model })}
-      className={`ui-button ui-button-secondary shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 ${compact ? 'ml-auto min-h-6 py-0' : 'min-h-8'}`}
+      className={`ui-button ui-button-secondary shrink-0 ui-button-held [@media(pointer:coarse)]:min-h-11 ${compact ? 'ml-auto min-h-6 py-0' : 'min-h-8'}`}
       disabled={disabled}
-      // aria-disabled while one is added, so the button just pressed keeps focus.
-      aria-disabled={adding !== null}
+      aria-disabled={adding !== false}
       onClick={onAdd}
     >
       {t(busy ? 'connections.kept.addingShort' : 'connections.kept.addShort')}
@@ -142,11 +142,17 @@ export function OfferedModels({
   compact?: boolean;
 }) {
   const t = useT();
-  const [adding, setAdding] = useState<string | null>(null);
+  const {
+    busy: adding,
+    error,
+    run,
+  } = useAction<string>((cause, model) => {
+    const why = addFailure(cause, String(model));
+    return t(why.key, why.values);
+  });
   // Models added here that `offer`, not read again since, still lists and does not count in its
   // room. One a fresh offer no longer lists is forgotten.
   const [added, setAdded] = useState<string[]>([]);
-  const [failure, setFailure] = useState<AddFailure | null>(null);
   const pending = added.filter((model) => offer.models.includes(model));
   if (pending.length !== added.length) setAdded(pending);
   const models = offer.models.filter((model) => !pending.includes(model));
@@ -154,19 +160,13 @@ export function OfferedModels({
   const full = offer.room - pending.length <= 0;
 
   async function addOne(model: string) {
-    if (adding) return;
-    setAdding(model);
-    setFailure(null);
     try {
       const connection = await add(model);
       setAdded((current) => [...current, model]);
       onAdded?.(connection, model);
     } catch (cause) {
-      const why = addFailure(cause, model);
-      if (onFailure) onFailure(why, cause);
-      else setFailure(why);
-    } finally {
-      setAdding(null);
+      if (!onFailure) throw cause;
+      onFailure(addFailure(cause, model), cause);
     }
   }
 
@@ -182,7 +182,7 @@ export function OfferedModels({
       disabled={disabled || full}
       focus={focusName?.(model)}
       compact={compact}
-      onAdd={() => void addOne(model)}
+      onAdd={() => void run(() => addOne(model), model)}
     />
   ));
   return (
@@ -219,12 +219,12 @@ export function OfferedModels({
           role="status"
           className={`text-muted ${compact ? 'text-xs' : 'mt-3 text-[13px] leading-5'}`}
         >
-          {t('connections.kept.verifying', { model: adding })}
+          {t('connections.kept.verifying', { model: String(adding) })}
         </p>
       ) : null}
-      {failure ? (
+      {error ? (
         <ErrorText role="alert" className={compact ? 'text-sm' : 'mt-3 text-[13px] leading-5'}>
-          {t(failure.key, failure.values)}
+          {error}
         </ErrorText>
       ) : null}
     </div>

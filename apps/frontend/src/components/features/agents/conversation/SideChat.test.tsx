@@ -45,6 +45,7 @@ import { answerThreadQuestion, listThreadQuestions } from '@/lib/api/questions';
 import type { SideChatTab } from '../workspace/useWorkspaceTabs';
 import { deleteAttachment, uploadAttachment, type AttachmentApi } from '@/lib/api/attachments';
 import { jobRow, threadFields } from '@/test/agentJobs';
+import { expectReady, expectWaiting, press } from '@/test/heldRequest';
 
 vi.mock('@/lib/api/attachments', () => ({
   uploadAttachment: vi.fn(),
@@ -946,7 +947,7 @@ describe('fixing completed side chat reviews', () => {
       handler.onFinished?.({ state: 'succeeded', published_pr_url: null });
     });
     const fixButton = await screen.findByRole('button', { name: 'Fix issues' });
-    await waitFor(() => expect(fixButton).toBeEnabled());
+    await waitFor(() => expectReady(fixButton));
     fireEvent.change(screen.getByRole('textbox', { name: 'Message side chat' }), {
       target: { value: 'Unsent follow-up question' },
     });
@@ -961,11 +962,9 @@ describe('fixing completed side chat reviews', () => {
     vi.mocked(submitThreadMessage).mockReturnValueOnce(
       new Promise((resolve) => (finishFix = resolve)),
     );
-    fireEvent.click(fixButton);
+    press(fixButton);
     const starting = await screen.findByRole('button', { name: 'Starting fixes…' });
-    expect(starting).toBeDisabled();
-    fireEvent.click(starting);
-    expect(submitThreadMessage).toHaveBeenCalledTimes(2);
+    expectWaiting(starting, submitThreadMessage, 2);
     expect(submitThreadMessage).toHaveBeenLastCalledWith(
       'side',
       { prompt: codeReviewFixPrompt, skill_ids: [] },
@@ -993,7 +992,7 @@ describe('fixing completed side chat reviews', () => {
     restoreReview();
     vi.mocked(submitThreadMessage).mockRejectedValueOnce(new Error('Fix response lost'));
     render(<SideChat {...props()} tab={reviewTab} />);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Fix issues' })).toBeEnabled());
+    await waitFor(() => expectReady(screen.getByRole('button', { name: 'Fix issues' })));
     fireEvent.change(screen.getByRole('textbox', { name: 'Message side chat' }), {
       target: { value: 'Draft remains mine' },
     });
@@ -1002,7 +1001,7 @@ describe('fixing completed side chat reviews', () => {
     expect(screen.getByRole('textbox', { name: 'Message side chat' })).toHaveValue(
       'Draft remains mine',
     );
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Fix issues' })).toBeEnabled());
+    await waitFor(() => expectReady(screen.getByRole('button', { name: 'Fix issues' })));
     vi.mocked(submitThreadMessage).mockImplementationOnce(async () => {
       jobs.push(fixJob);
       return { pending: null, job: fixJob };
@@ -1041,10 +1040,10 @@ describe('fixing completed side chat reviews', () => {
     });
     // A refresh restores the completed review without creating a child or resending the review.
     const restored = render(<SideChat {...props()} tab={reviewTab} />);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Fix issues' })).toBeEnabled());
+    await waitFor(() => expectReady(screen.getByRole('button', { name: 'Fix issues' })));
     restored.unmount();
     const first = render(<SideChat {...props()} tab={reviewTab} />);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Fix issues' })).toBeEnabled());
+    await waitFor(() => expectReady(screen.getByRole('button', { name: 'Fix issues' })));
     expect(toDisplayJob(reviewJob).state).toBe('needs_review');
     expect(forkAgentJob).not.toHaveBeenCalled();
     expect(submitThreadMessage).not.toHaveBeenCalled();

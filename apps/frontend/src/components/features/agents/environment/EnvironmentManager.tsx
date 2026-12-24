@@ -29,8 +29,9 @@ import {
 } from '@/lib/api/environments';
 import type { EnvironmentConfig, EnvironmentTeam, SavedEnvironment } from '@/lib/api/environments';
 import { listTeams } from '@/lib/api/teams';
-import { failure, say, type Message, type Translator } from '@/lib/i18n/translate';
+import { failure, say, type Translator } from '@/lib/i18n/translate';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
+import { useAction } from '@/lib/useAction';
 import { usePoll } from '@/lib/usePoll';
 import { emptyEnvironment, MAX_ENVIRONMENT_NAME } from './emptyEnvironment';
 import { EnvironmentDialog } from './EnvironmentDialog';
@@ -153,9 +154,7 @@ export function EnvironmentManager() {
   const [globals, setGlobals] = useState(kept?.globals ?? emptyEnvironment(null));
   const [repos, setRepos] = useState<string[]>([]);
   const [editing, setEditing] = useState<EnvironmentConfig | null>(null);
-  // Said as it is shown: the effect that sets it needs no `t`.
-  const [error, setError] = useState<Message | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run, fail } = useAction((cause) => say(t, failure(cause, 'common.failed')));
   const [copying, setCopying] = useState<SavedEnvironment | null>(null);
   const [copyName, setCopyName] = useState('');
   const [copyRepo, setCopyRepo] = useState('');
@@ -208,7 +207,7 @@ export function EnvironmentManager() {
   useEffect(() => {
     let active = true;
     void load({ opening: true }).catch((e) => {
-      if (active) setError(failure(e, 'common.failed'));
+      if (active) fail(e);
     });
     void getAgentConfig()
       .then((config) => {
@@ -224,22 +223,12 @@ export function EnvironmentManager() {
     return () => {
       active = false;
     };
-  }, [load]);
-  // While one request is out, the confirms that send another are aria-disabled, not disabled, so
-  // they keep focus.
-  async function perform(action: () => Promise<unknown>) {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    try {
+  }, [load, fail]);
+  const perform = (action: () => Promise<unknown>) =>
+    run(async () => {
       await action();
       await load();
-    } catch (e) {
-      setError(failure(e, 'common.failed'));
-    } finally {
-      setBusy(false);
-    }
-  }
+    });
   const groups = new Map<string, SavedEnvironment[]>();
   for (const item of items ?? []) {
     const repo = item.repo ?? '';
@@ -504,7 +493,7 @@ export function EnvironmentManager() {
       </MovingRows>
       {error ? (
         <ErrorText role="alert" className="mt-4 text-[13px] leading-5">
-          {say(t, error)}
+          {error}
         </ErrorText>
       ) : null}
       {editing ? (

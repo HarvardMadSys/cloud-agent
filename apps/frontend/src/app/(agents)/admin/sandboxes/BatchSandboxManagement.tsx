@@ -198,8 +198,9 @@ function BatchApply({
   return (
     <button
       type="button"
-      className={`self-start ${DESTRUCTIVE.has(kind) ? DANGER_BUTTON : BUTTON}`}
-      disabled={disabled || eligible.length === 0}
+      className={`self-start ${DESTRUCTIVE.has(kind) ? DANGER_BUTTON : BUTTON} ui-button-held`}
+      disabled={eligible.length === 0}
+      aria-disabled={disabled}
       onClick={onApply}
     >
       {label}
@@ -363,9 +364,9 @@ export function BatchSandboxManagement({
             <button
               key={value}
               type="button"
-              className={BUTTON}
+              className={`${BUTTON} ui-button-held`}
               aria-pressed={kind === value}
-              disabled={busy !== null}
+              aria-disabled={busy !== null}
               onClick={() => void reviewSelected(value)}
             >
               {label}

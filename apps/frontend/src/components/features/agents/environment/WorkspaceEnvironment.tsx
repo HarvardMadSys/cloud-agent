@@ -26,7 +26,13 @@ import type {
   EnvironmentConfig,
   EnvironmentVariable,
 } from '@/lib/api/environments';
-import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
+import {
+  failure,
+  say,
+  type Message,
+  type TranslationKey,
+  type Translator,
+} from '@/lib/i18n/translate';
 import { DeferredEnvironmentDialog } from './DeferredEnvironmentDialog';
 import { emptyEnvironment } from './emptyEnvironment';
 import {
@@ -38,6 +44,7 @@ import {
 } from './EnvironmentStatus';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useLoadWhen } from '@/lib/onDemand';
+import { useAction } from '@/lib/useAction';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { Callout } from '@/components/ui/Callout';
 import { CodeBox } from '@/components/ui/CodeBox';
@@ -94,6 +101,8 @@ function VariableList({
  */
 const pendingStarts = new Map<string, string>();
 
+const words = (t: Translator, message: Message | null) => message && say(t, message);
+
 function bumpRunVersion(versions: Map<string, number>, actionId: string): void {
   versions.set(actionId, (versions.get(actionId) ?? 0) + 1);
 }
@@ -113,7 +122,12 @@ export function WorkspaceEnvironment({
   const phase = usePhaseLabel();
   const temporary = isTemporaryWorkspace(repo);
   const [bound, setBound] = useState<EnvironmentBinding | null>(null);
-  const [error, setError] = useState<Message | null>(null);
+  const {
+    busy,
+    error,
+    run: perform,
+    fail,
+  } = useAction((cause) => say(t, failure(cause, 'common.failed')));
   // Lasts until the next read succeeds; an action's failure stays until the owner acts again.
   const [loadError, setLoadError] = useState<Message | null>(null);
   const [runs, setRuns] = useState<Record<string, ActionRun>>({});
@@ -124,7 +138,6 @@ export function WorkspaceEnvironment({
   const listedOutputs = useRef(new Map<string, string>());
   const localStarts = useRef(new Set<string>());
   const heading = useRef<HTMLHeadingElement>(null);
-  const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
   const [skipArmed, setSkipArmed] = useState(false);
   const [editing, setEditing] = useState<{
@@ -219,8 +232,7 @@ export function WorkspaceEnvironment({
           try {
             return [actionId, run.id, await getEnvironmentActionRun(run.id, signal)] as const;
           } catch (e) {
-            if (!signal.aborted && runIds.current.get(actionId) === run.id)
-              setError(failure(e, 'common.failed'));
+            if (!signal.aborted && runIds.current.get(actionId) === run.id) fail(e);
             return [actionId, run.id, null] as const;
           }
         }),
@@ -250,21 +262,7 @@ export function WorkspaceEnvironment({
       }
       return 1500;
     }, 1500);
-  }, [runs, visible]);
-  // While one request is out, the controls that send another are aria-disabled, not disabled, so a
-  // keyboard user keeps their place.
-  async function perform(action: () => Promise<unknown>) {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await action();
-    } catch (e) {
-      setError(failure(e, 'common.failed'));
-    } finally {
-      setBusy(false);
-    }
-  }
+  }, [runs, visible, fail]);
   // The saved environment, which may be newer than the version this workspace is fixed to; editing
   // it changes what new tasks get.
   const openEditor = () =>
@@ -278,14 +276,14 @@ export function WorkspaceEnvironment({
       const saved = result.environments.find((e) => e.id === bound?.environment_id);
       setEditing({ config: saved ?? emptyEnvironment(repo), globals: result.globals });
     });
-  const shownError = error ?? loadError;
+  const shownError = error ?? words(t, loadError);
 
   if (!bound) {
     return (
       <section className="p-4" aria-label={t('environment.workspaceTitle')}>
         {shownError ? (
           <ErrorText role="alert" className="text-sm">
-            {say(t, shownError)}
+            {shownError}
           </ErrorText>
         ) : (
           <LoadingLine>{t('environment.loading')}</LoadingLine>
@@ -560,7 +558,7 @@ export function WorkspaceEnvironment({
       </button>
       {shownError ? (
         <ErrorText role="alert" className="text-sm">
-          {say(t, shownError)}
+          {shownError}
         </ErrorText>
       ) : null}
       {editing ? (

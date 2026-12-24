@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { HostSettingDefinition, HostSettingValues } from '@/lib/api/admin';
+import { expectReady } from '@/test/heldRequest';
 import { runnerHost } from '@/test/runnerHost';
 import { applyChanges, reviewChanges, startEditing } from '@/test/reviewedSettings';
 
@@ -26,6 +27,7 @@ function definition(key: string, label = key): HostSettingDefinition {
     minimum: 1,
     maximum: 128,
     scope: 'runner',
+    guide: '',
   };
 }
 
@@ -260,7 +262,7 @@ describe('editing the defaults', () => {
     rerender({ values: {} });
     rerender({ values: { sandbox_disk_mib: 4096 } });
     expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
-    expect(apply).toBeEnabled();
+    expectReady(apply);
 
     rerender({ values: { agent_timeout_s: 5400 } });
     expect(within(dialog).getByRole('alert')).toHaveTextContent(

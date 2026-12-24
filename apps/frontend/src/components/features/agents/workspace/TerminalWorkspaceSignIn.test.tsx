@@ -19,7 +19,7 @@ import {
 import { terminal, terminalListing, openedTerminal } from '@/test/terminals';
 
 import { TerminalWorkspace } from './TerminalWorkspace';
-import { held } from '@/test/heldRequest';
+import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 
 vi.mock('@xterm/xterm', () => import('@/test/xterm'));
 
@@ -70,7 +70,7 @@ describe('TerminalWorkspace sign-in', () => {
     const about = screen.getByRole('dialog', { name: 'About Sign in to Claude' });
     expect(about).toHaveTextContent(/this service never receives it/);
     expect(about).toHaveTextContent(/lasts until the sandbox stops/);
-    await waitFor(() => expect(signIn).toBeEnabled());
+    await waitFor(() => expectReady(signIn));
     fireEvent.click(signIn);
     await screen.findByRole('application', { name: 'Terminal 1 terminal' });
     expect(openAgentTerminal).toHaveBeenCalledWith('job-1', expect.anything(), {
@@ -157,7 +157,7 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
 
   async function pressSignIn() {
     const signIn = await screen.findByRole('button', { name: 'Sign in to ChatGPT' });
-    await waitFor(() => expect(signIn).toBeEnabled());
+    await waitFor(() => expectReady(signIn));
     fireEvent.click(signIn);
   }
 
@@ -229,7 +229,7 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
     const view = render(asked(1));
     await waitFor(() => expect(streams.has('sign-in-1')).toBe(true));
     const shell = screen.getByRole('button', { name: 'New terminal' });
-    await waitFor(() => expect(shell).toBeEnabled());
+    await waitFor(() => expectReady(shell));
     fireEvent.click(shell);
     expect(await screen.findByRole('tab', { name: 'Terminal 2 · zsh' })).toHaveAttribute(
       'aria-selected',
@@ -251,6 +251,31 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
       signIn: true,
     });
     expect(handled).toHaveBeenLastCalledWith(3);
+  });
+
+  it('goes to no terminal while another is being opened', async () => {
+    heldLogins();
+    vi.mocked(openAgentTerminal)
+      .mockResolvedValueOnce(openedTerminal(terminal('sign-in-1')))
+      .mockResolvedValueOnce(openedTerminal(terminal('shell')))
+      .mockReturnValueOnce(held<Awaited<ReturnType<typeof openAgentTerminal>>>().promise);
+    render(panel());
+    await pressSignIn();
+    const addTerminal = async () => {
+      await waitFor(() => expectReady(screen.getByRole('button', { name: 'New terminal' })));
+      fireEvent.click(screen.getByRole('button', { name: 'New terminal' }));
+    };
+    await screen.findByRole('tab', { name: 'Terminal 1 · zsh' });
+    await addTerminal();
+    await screen.findByRole('tab', { name: 'Terminal 2 · zsh' });
+    await addTerminal();
+    const signIn = screen.getByRole('button', { name: 'Sign in to ChatGPT' });
+    press(signIn);
+    expectWaiting(signIn);
+    expect(screen.getByRole('tab', { name: 'Terminal 2 · zsh' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
   });
 
   it('keeps the request while every slot is taken, and starts it once one frees', async () => {
@@ -329,7 +354,7 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
 
   it('starts nothing in a chat that offers no sign-in', async () => {
     render(<TerminalWorkspace jobId="job-1" active signInRequest={1} />);
-    expect(await screen.findByRole('button', { name: 'New terminal' })).toBeEnabled();
+    expectReady(await screen.findByRole('button', { name: 'New terminal' }));
     expect(openAgentTerminal).not.toHaveBeenCalled();
   });
 
@@ -388,7 +413,7 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
     render(panel());
 
     const shell = await screen.findByRole('button', { name: 'New terminal' });
-    await waitFor(() => expect(shell).toBeEnabled());
+    await waitFor(() => expectReady(shell));
     fireEvent.click(shell);
     await waitFor(() => expect(deleteAgentTerminal).toHaveBeenCalledWith('job-1', 'shell'));
 

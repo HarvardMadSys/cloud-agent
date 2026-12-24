@@ -4,16 +4,20 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import * as edits from '@/lib/api/modelConnectionEdits';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
-import { held, press } from '@/test/heldRequest';
+import { expectReady, held, press } from '@/test/heldRequest';
 import { connectionList, modelConnection } from '@/test/modelConnections';
 
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
   listModelConnections: vi.fn(),
   listKeptModels: vi.fn(),
+}));
+vi.mock('@/lib/api/modelConnectionEdits', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/modelConnectionEdits')>()),
   recheckConnectionModel: vi.fn(),
 }));
 
@@ -96,7 +100,7 @@ describe('Re-check', () => {
     expect(within(row).getByText('Codex').nextElementSibling).toHaveTextContent(
       /^Responses check: .+ Chat Completions check: .+$/,
     );
-    expect(within(card()).getByRole('button', { name: 'Re-check glm-5.4' })).toBeEnabled();
+    expectReady(within(card()).getByRole('button', { name: 'Re-check glm-5.4' }));
     fireEvent.click(within(card()).getByRole('button', { name: 'Details for qwen3.6-35b' }));
     expect(within(card()).queryByRole('button', { name: 'Re-check qwen3.6-35b' })).toBeNull();
   });
@@ -119,7 +123,7 @@ describe('Re-check', () => {
     expect(row).toHaveTextContent('All agents');
     fireEvent.click(within(card()).getByRole('button', { name: 'Details for glm-5.3-flash' }));
 
-    expect(within(card()).getByRole('button', { name: 'Re-check glm-5.3-flash' })).toBeEnabled();
+    expectReady(within(card()).getByRole('button', { name: 'Re-check glm-5.3-flash' }));
   });
 
   it('is not offered on a disabled connection', async () => {
@@ -131,15 +135,15 @@ describe('Re-check', () => {
 
   it('runs that model’s checks again and draws the row from the answer', async () => {
     const answer = held<api.ModelConnection>();
-    vi.mocked(api.recheckConnectionModel).mockReturnValue(answer.promise);
+    vi.mocked(edits.recheckConnectionModel).mockReturnValue(answer.promise);
     show(saved);
     fireEvent.click(await screen.findByRole('button', { name: 'Re-check glm-5.4' }));
 
-    expect(api.recheckConnectionModel).toHaveBeenCalledWith(saved.id, 'glm-5.4');
+    expect(edits.recheckConnectionModel).toHaveBeenCalledWith(saved.id, 'glm-5.4');
     const waiting = within(card()).getByRole('button', { name: 'Re-checking glm-5.4…' });
     expect(waiting).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(waiting);
-    expect(api.recheckConnectionModel).toHaveBeenCalledTimes(1);
+    expect(edits.recheckConnectionModel).toHaveBeenCalledTimes(1);
 
     await answer.answer({
       ...saved,
@@ -156,7 +160,7 @@ describe('Re-check', () => {
   });
 
   it('gives focus to the model’s row once its Re-check is gone', async () => {
-    vi.mocked(api.recheckConnectionModel).mockResolvedValue({
+    vi.mocked(edits.recheckConnectionModel).mockResolvedValue({
       ...saved,
       model_status: [status('glm-5.4', ALL), status('qwen3.6-35b', ALL)],
       updated_at: 'rechecked',
@@ -175,7 +179,10 @@ describe('Re-check', () => {
   });
 
   it('keeps focus on Re-check while the model still needs one', async () => {
-    vi.mocked(api.recheckConnectionModel).mockResolvedValue({ ...saved, updated_at: 'rechecked' });
+    vi.mocked(edits.recheckConnectionModel).mockResolvedValue({
+      ...saved,
+      updated_at: 'rechecked',
+    });
     show(saved);
     const button = await screen.findByRole('button', { name: 'Re-check glm-5.4' });
     press(button);
@@ -203,7 +210,7 @@ describe('Re-check', () => {
       'Could not check the model again. Nothing was changed; try again later.',
     ],
   ])('says what a refused re-check changed: nothing', async (cause, message) => {
-    vi.mocked(api.recheckConnectionModel).mockRejectedValue(cause);
+    vi.mocked(edits.recheckConnectionModel).mockRejectedValue(cause);
     show(saved);
     fireEvent.click(await screen.findByRole('button', { name: 'Re-check glm-5.4' }));
 
@@ -216,7 +223,7 @@ describe('Re-check', () => {
 
   it('says in Chinese that the connection changed meanwhile', async () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    vi.mocked(api.recheckConnectionModel).mockRejectedValue(
+    vi.mocked(edits.recheckConnectionModel).mockRejectedValue(
       new APIError(api.CONNECTION_CHANGED, 'changed', 409),
     );
     show(saved);
