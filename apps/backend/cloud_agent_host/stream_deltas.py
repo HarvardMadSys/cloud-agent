@@ -12,6 +12,7 @@ from cloud_agent_host.runtimes import ReplyPreview
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
 
+    from cloud_agent_host.bounded_output import HeldOutput
     from cloud_agent_host.drivers import HarnessEvent
 
 
@@ -96,7 +97,8 @@ class DeltaBatcher:
     #: What a raw row keeps of its line, so merging never clips text.
     MAX_LINE_CHARS = 4000
 
-    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(self, held: HeldOutput, clock: Callable[[], float] = time.monotonic) -> None:
+        self._held = held
         self._clock = clock
         self._first: StreamDelta | None = None
         self._key = ""
@@ -112,6 +114,7 @@ class DeltaBatcher:
 
     def add(self, item: StreamDelta) -> list[HarnessEvent]:
         """Gather ``item``; return the rows now due, in stream order."""
+        self._held.hold_new(item.item, self._open_items)
         self._open_items.add(item.item)
         return [
             row for piece in _pieces(item, self.MAX_LINE_CHARS) for row in self._add_piece(piece)
@@ -138,6 +141,7 @@ class DeltaBatcher:
         if self._first is None:
             reported_at = self._reported_at.get(key)
             if reported_at is None or now - reported_at >= self.INTERVAL_S:
+                self._held.hold_new(key, self._reported_at)
                 self._reported_at[key] = now
                 rows.append(item.row(item.value, item.line))
                 return rows

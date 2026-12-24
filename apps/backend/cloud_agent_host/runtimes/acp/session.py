@@ -496,11 +496,13 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         if not call_id or call_id not in turn.reported_tools:
             use = _tool_use(update, line)
             if call_id:
-                turn.reported_tools.add(call_id)
+                turn.note_reported(call_id)
+                turn.ids_held.hold(use.payload["name"])
                 turn.tool_names[call_id] = use.payload["name"]
             events.append(use)
         if _finished(update):
             if call_id:
+                turn.ids_held.hold_new(call_id, turn.finished_tools)
                 turn.finished_tools.add(call_id)
             name = turn.tool_names.get(call_id) or str(update.get("title") or "tool")
             events.append(_tool_result(update, name, line))

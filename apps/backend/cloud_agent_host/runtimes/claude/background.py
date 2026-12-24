@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from cloud_agent_host.bounded_output import HeldOutput
 from cloud_agent_host.driver_errors import UnreadableLine
 from cloud_agent_host.runtimes.events import content_text
 from cloud_agent_host.runtimes.unreadable import (
@@ -155,6 +156,8 @@ class SessionTasks:
         #: The ``Monitor`` calls of the agent and its subagents, and the call of each task.
         self._monitor_calls: set[str] = set()
         self._calls: dict[str, str] = {}
+        #: Counts the ids that these keep, all but ``running``, which each list replaces.
+        self.held = HeldOutput("background tasks")
         #: Whether a turn has ended with a command still running.
         self.left_commands = False
 
@@ -169,11 +172,15 @@ class SessionTasks:
         content = message.get("content") if isinstance(message, dict) else None
         for block in content if isinstance(content, list) else []:
             if isinstance(block, dict) and block.get("name") == "Monitor":
-                self._monitor_calls.add(str(block.get("id")))
+                call_id = str(block.get("id"))
+                self.held.hold_new(call_id, self._monitor_calls)
+                self._monitor_calls.add(call_id)
 
     def observe_start(self, record: dict[str, Any]) -> None:
         """Note which call started a task (``task_started``)."""
-        self._calls[str(record.get("task_id"))] = str(record.get("tool_use_id"))
+        task_id, call_id = str(record.get("task_id")), str(record.get("tool_use_id"))
+        self.held.hold(task_id + call_id)
+        self._calls[task_id] = call_id
 
 
 class BackgroundWork:
@@ -231,6 +238,8 @@ class BackgroundWork:
                 return  # Whatever ran may still run: the next list says.
             tasks: list[dict[str, Any]] = record.get("tasks") or []
             listed = {str(task["task_id"]): task for task in tasks if task.get("task_id")}
+            for task_id in listed:
+                self._session.held.hold_new(task_id, self._known)
             self._known |= set(listed)
             self._session.running = set(listed)
             self.running_agents = {
@@ -268,5 +277,7 @@ class BackgroundWork:
             else:
                 self._unmatched_reads += 1
             return
+        for task_id in tasks:
+            self._session.held.hold_new(task_id, self._read)
         self._read |= tasks
         self._unread -= tasks

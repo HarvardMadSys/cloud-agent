@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Any
+import json
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.guest_json import load_guest_json
 from cloud_agent_host.runtimes.events import _payload_text
 from cloud_agent_shared.event_payloads import codex_usage_is_estimate
+
+if TYPE_CHECKING:
+    from cloud_agent_host.bounded_output import HeldOutput
 
 
 def codex_error_text(message: str) -> str:
@@ -104,9 +108,9 @@ with open(sys.argv[1], "rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.AC
 """
 
 
-def _total(counts: dict[str, Any]) -> tuple[Any, ...]:
+def _total(counts: dict[str, Any]) -> str:
     """A thread's total, to compare. A version that lacks a count leaves it out."""
-    return tuple(counts.get(name) or 0 for name in _TOTAL_COUNTS)
+    return json.dumps([counts.get(name) or 0 for name in _TOTAL_COUNTS])
 
 
 class CodexTurnUsage:
@@ -116,11 +120,12 @@ class CodexTurnUsage:
     Codex repeats in a later turn is the earlier turn's call.
     """
 
-    def __init__(self) -> None:
-        """Start knowing of no subagent and of no call."""
+    def __init__(self, held: HeldOutput) -> None:
+        """Start knowing of no subagent and of no call; ``held`` counts what is kept of them."""
+        self._held = held
         self._spawned_in: dict[str, str] = {}
-        #: Each thread's latest total, and the turn that first reported it.
-        self._latest: dict[str, tuple[Any, tuple[Any, ...]]] = {}
+        #: The turn that first reported each thread's latest total, and that total, both as JSON.
+        self._latest: dict[str, tuple[str, str]] = {}
 
     def resumed(self, thread_id: str, printed: Any) -> None:
         """Take the total ``thread_id`` had before this process, as the script printed it."""
@@ -130,7 +135,12 @@ class CodexTurnUsage:
             return
         if isinstance(counts, dict):
             total = {name: counts.get(stored) for name, stored in _TOTAL_COUNTS.items()}
-            self._latest[thread_id] = (None, _total(total))
+            self._keep_latest(thread_id, json.dumps(None), _total(total))
+
+    def _keep_latest(self, thread_id: str, turn: str, total: str) -> None:
+        self._held.hold_new(thread_id, self._latest)
+        self._held.change(added=turn + total, dropped="".join(self._latest.get(thread_id, ())))
+        self._latest[thread_id] = (turn, total)
 
     def restated(self, params: dict[str, Any]) -> bool:
         """Whether this report repeats a call of an earlier turn; asked once for each report.
@@ -148,15 +158,17 @@ class CodexTurnUsage:
         last, total = usage.get("last"), usage.get("total")
         if not isinstance(last, dict) or not isinstance(total, dict):
             return False
+        turn = json.dumps(turn_id)
         latest = self._latest.get(thread_id)
         if latest is None or latest[1] != _total(total):
-            self._latest[thread_id] = (turn_id, _total(total))
+            self._keep_latest(thread_id, turn, _total(total))
             return False
-        return latest[0] != turn_id and any(last.get(count) for count in _CALL_COUNTS)
+        return latest[0] != turn and any(last.get(count) for count in _CALL_COUNTS)
 
     def spawned(self, thread_id: str, turn_id: str | None) -> None:
         """Record that ``thread_id`` was spawned in ``turn_id`` (the first time seen)."""
         if turn_id:
+            self._held.hold_new(thread_id, self._spawned_in)
             self._spawned_in.setdefault(thread_id, turn_id)
 
     def counted(

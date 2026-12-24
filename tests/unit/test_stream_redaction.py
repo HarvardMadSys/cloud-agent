@@ -112,7 +112,7 @@ def _http_turn(tmp_path: Path, runtime: Any) -> tuple[_LiveProcess, Any, str]:
     session = driver_for(runtime()).launch_live(context)
     session.ensure_started(model="m", reasoning_effort=None)
     turn = session.start_turn(TurnInput(prompt="look", model="m"))
-    turn.deltas = DeltaBatcher(clock=_every_row())
+    turn.deltas = DeltaBatcher(turn.ids_held, clock=_every_row())
     return process, turn, json.loads(process.sent[-1])["id"]
 
 
