@@ -28,32 +28,28 @@ export function groupAttachments(entries: AttachmentEntry[]): Group[] {
   const byFolder = new Map<string, Group>();
   for (const entry of entries) {
     const slash = entry.path.indexOf('/');
-    // A rejected file is always its own chip, so the reason stays beside the file that caused it.
-    if (slash < 0 || entry.status === 'rejected') {
-      groups.push({
-        key: entry.key,
-        label: entry.path,
-        bytes: entry.size,
-        members: [entry],
-        folder: false,
-      });
-      continue;
-    }
+    const rejected = entry.status === 'rejected';
     const name = `${entry.path.slice(0, slash)}/`;
-    const existing = byFolder.get(name);
+    // A rejected file keeps out of its folder's chip, so that its reason is in view. A folder can
+    // hold thousands of them: those rejected for one reason share a chip.
+    const shared = rejected ? `${name}\n${entry.error}` : name;
+    const existing = slash < 0 ? undefined : byFolder.get(shared);
     if (existing) {
       existing.members.push(entry);
       existing.bytes += entry.size;
+      existing.label = name;
+      existing.folder = true;
       continue;
     }
+    const folder = slash >= 0 && !rejected;
     const group: Group = {
-      key: `dir:${name}`,
-      label: name,
+      key: folder ? `dir:${name}` : entry.key,
+      label: folder ? name : entry.path,
       bytes: entry.size,
       members: [entry],
-      folder: true,
+      folder,
     };
-    byFolder.set(name, group);
+    if (slash >= 0) byFolder.set(shared, group);
     groups.push(group);
   }
   return groups;
@@ -96,8 +92,9 @@ function FileChip({
 }) {
   const t = useT();
   const entry = group.members[0]!;
-  const rejected = entry.status === 'rejected' && !group.folder;
+  const rejected = entry.status === 'rejected';
   const uploading = group.members.some((member) => member.status === 'uploading');
+  const count = group.members.length;
   return (
     <li
       data-attachment-key={group.key}
@@ -124,9 +121,9 @@ function FileChip({
         }`}
       >
         {rejected
-          ? entry.error
+          ? `${group.folder ? `${fileCountText(t, count)} · ` : ''}${entry.error}`
           : group.folder
-            ? fileCountText(t, group.members.length)
+            ? fileCountText(t, count)
             : uploading
               ? t('attach.uploading')
               : formatFileSize(group.bytes)}
@@ -206,7 +203,7 @@ export function AttachmentStrip({
   disabled = false,
 }: {
   entries: AttachmentEntry[];
-  onRemove: (key: string) => void;
+  onRemove: (keys: string[]) => void;
   disabled?: boolean;
 }) {
   // Where focus goes once the removed item's button is gone: the button now in its place, the one
@@ -248,7 +245,7 @@ export function AttachmentStrip({
       const buttons = [...scope.querySelectorAll('[data-attachment-remove]')];
       pending.current = { scope, index: buttons.indexOf(button) };
     }
-    group.members.forEach((member) => onRemove(member.key));
+    onRemove(group.members.map((member) => member.key));
   };
   if (!mounted) return null;
   return (

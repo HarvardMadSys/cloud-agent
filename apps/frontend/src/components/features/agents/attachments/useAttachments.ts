@@ -222,11 +222,14 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
   );
 
   const remove = useCallback(
-    (key: string) => {
-      const going = release(key);
-      // Best effort: the control plane collects a staged upload that nobody claims.
-      if (going?.id !== undefined) void deleteAttachment(going.id).catch(() => {});
-      setEntries((old) => old.filter((entry) => entry.key !== key));
+    (keys: string[]) => {
+      const gone = new Set(keys);
+      for (const key of gone) {
+        const going = release(key);
+        // Best effort: the control plane collects a staged upload that nobody claims.
+        if (going?.id !== undefined) void deleteAttachment(going.id).catch(() => {});
+      }
+      setEntries((old) => old.filter((entry) => !gone.has(entry.key)));
     },
     [release],
   );

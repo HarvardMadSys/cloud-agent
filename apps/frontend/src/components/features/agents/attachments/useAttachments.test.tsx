@@ -72,7 +72,7 @@ describe('useAttachments reservation ownership', () => {
 
         act(() => result.current.add([file('removed.txt')]));
         act(() => {
-          if (discard === 'remove') result.current.remove(result.current.entries[0]!.key);
+          if (discard === 'remove') result.current.remove([result.current.entries[0]!.key]);
           else result.current.reset();
           result.current.add([file('current.txt')]);
         });
@@ -109,7 +109,7 @@ describe('useAttachments reservation ownership', () => {
 
       act(() => result.current.add([file('removed.txt')]));
       act(() => {
-        if (discard === 'remove') result.current.remove(result.current.entries[0]!.key);
+        if (discard === 'remove') result.current.remove([result.current.entries[0]!.key]);
         else result.current.reset();
         result.current.add([file('current.txt')]);
       });
@@ -159,7 +159,7 @@ describe('useAttachments reservation ownership', () => {
     act(() => result.current.add([file('a.txt'), file('b.txt')]));
     const wanted = vi.mocked(uploadAttachment).mock.calls.map((call) => call[2]);
     expect(wanted.map((still) => still())).toEqual([true, true]);
-    act(() => result.current.remove(result.current.entries[0]!.key));
+    act(() => result.current.remove([result.current.entries[0]!.key]));
     expect(wanted.map((still) => still())).toEqual([false, true]);
     unmount();
     expect(wanted.map((still) => still())).toEqual([false, false]);
@@ -178,7 +178,7 @@ describe('useAttachments reservation ownership', () => {
       { path: 'report.csv', status: 'rejected', error: 'attach.errorDuplicate' },
     ]);
 
-    act(() => result.current.entries.forEach(({ key }) => result.current.remove(key)));
+    act(() => result.current.remove(result.current.entries.map(({ key }) => key)));
     await act(async () => result.current.add([file('report.csv')]));
     expect(result.current.ids).toEqual([2]);
   });
@@ -216,7 +216,7 @@ describe('useAttachments reservation ownership', () => {
     expect(result.current.uploading).toBe(false);
 
     act(() => {
-      result.current.remove(result.current.entries[0]!.key);
+      result.current.remove([result.current.entries[0]!.key]);
       result.current.add([file('retry.txt'), file('still-too-many.txt')]);
     });
     expect(uploadAttachment).toHaveBeenCalledTimes(2);
@@ -235,9 +235,9 @@ describe('useAttachments reservation ownership', () => {
 
     await act(async () => result.current.add([file('first.txt')]));
     const key = result.current.entries[0]!.key;
-    act(() => result.current.remove(key));
+    act(() => result.current.remove([key]));
     await act(async () => {
-      result.current.remove(key);
+      result.current.remove([key]);
       result.current.add([file('second.txt'), file('too-many.txt')]);
     });
 
@@ -380,7 +380,7 @@ describe('uploads a composer leaves behind', () => {
     expect(result.current.entries[0]!.previewUrl).toBe('blob:1');
     expect(result.current.ids).toEqual([1]);
 
-    act(() => result.current.remove(result.current.entries[0]!.key));
+    act(() => result.current.remove([result.current.entries[0]!.key]));
     expect(revoked).toHaveBeenCalledExactlyOnceWith('blob:1');
   });
 
