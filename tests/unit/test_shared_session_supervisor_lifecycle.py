@@ -1293,7 +1293,8 @@ class _StreamedTurn(QuestionlessTurn, _Turn):
 
 
 class _StreamedTransport(_Transport):
-    def start_turn(self, **_kwargs) -> _StreamedTurn:
+    def start_turn(self, **kwargs) -> _StreamedTurn:
+        self.asked = kwargs
         turn = _StreamedTurn()
         self.turns.append(turn)
         return turn
@@ -1340,10 +1341,14 @@ async def test_a_stream_that_outlives_its_turn_never_takes_the_next_turns_checkp
         if getattr(route, "path", None) == "/shared-sandboxes/{thread_id}/turn"
     )
     first = await run_turn(
-        "athr_source", SharedTurnRequest(token=first_lease.token, prompt="one", model="glm-5.1")
+        "athr_source",
+        SharedTurnRequest(
+            token=first_lease.token, prompt="one", prompt_lead=(7, 3), model="glm-5.1"
+        ),
     )
     streams = [first]
     try:
+        assert factory.transports[0].asked["prompt_lead"] == (7, 3)
         assert [frame["kind"] for frame in await _read(first, 1)] == ["event"]
         # The runner stops reading the first stream here, and the first
         # activation ends without it.

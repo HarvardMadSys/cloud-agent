@@ -134,6 +134,43 @@ without an answer, or when Pi would wait more than two minutes for its next try.
 OpenCode and Kilo collect only assistant-owned text, by message role, so user
 text never appears in the assistant's output.
 
+Both servers report a request that exceeds the model's context window as an
+error, compact the conversation and send the request again. The bridge fails the
+turn for that error only if no compaction follows. At the third such error
+without a finished answer in between it aborts the turn and says that the
+model's window is too small. The summary is reported as a compaction, never as
+the agent's answer.
+
+When a turn ends during a compaction, its request stays at the end of the
+session. The bridge looks for one before the next prompt, and after a restart.
+OpenCode would answer the old prompt, or keep it in a history that is then too
+long to compact, so the bridge adds the new prompt to the unanswered one and
+has the same compaction made again. If the unanswered prompt was stopped, a
+note to the agent says so. For Kilo, which compacts a conversation of any size,
+and in OpenCode when nothing comes before the unanswered prompt, it removes the
+request.
+
+OpenCode writes the prompt again behind a summary, and the model sees both. The
+bridge keeps both, because the owner may have sent the same text twice. A prompt
+of about half the window therefore does not fit even after a compaction, and the
+same compaction asked for again would not change that. So every repair leaves less
+to fit than the one before. If the repeated prompt did not fit, or its summary did
+not and joining the prompts takes nothing out of it, something is left out of the
+session: the agent's steps for that prompt, or else the middle of the longest
+texts, in the prompt and its repetitions alike. The owner's first and last words
+and the paths of attached files stay, and the chat says what was left out. For
+this the runner passes on where the owner's words begin in the prompt
+(`prompt_lead`).
+
+Once a message has failed because of the window, at most one more message fails
+that way. It can take another one only if several prompts in a row were never
+answered and are together longer than about four windows. A window that does not
+hold the CLI's own instructions, or a model with a smaller window chosen for a
+chat that is longer than it, has no such bound.
+
+Kilo reports idle for every failed piece of a summary. After such a failure the
+bridge ends a turn only once the server confirms that it no longer runs.
+
 Claude Code 2.1.220, the CLI pinned before 2.1.337, has a reproduced defect:
 on a later resume, a delayed `system/api_error` can bypass an assistant reply that
 succeeded on retry. So when the driver sees `system/api_retry`, it settles the

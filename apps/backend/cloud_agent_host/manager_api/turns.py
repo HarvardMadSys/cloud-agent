@@ -340,6 +340,7 @@ class TurnRoutes:
                 thread_id,
                 body.token,
                 prompt=body.prompt,
+                prompt_lead=body.prompt_lead,
                 model=body.model,
                 reasoning_effort=body.reasoning_effort,
             ),

@@ -11,13 +11,16 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.harness_event import LINE, HarnessEvent
-from cloud_agent_host.runtimes import (
+from cloud_agent_host.runtimes.base import merged_mcp_server
+from cloud_agent_host.runtimes.events import (
+    CONTEXT_TEXT_CHARS,
     LIFECYCLE,
     RAW,
     TOOL_USE,
     context_payload,
-    merged_mcp_server,
+    cut_by_runner,
     raw_payload,
+    reported_compaction,
 )
 
 if TYPE_CHECKING:
@@ -38,6 +41,22 @@ def tool_call_event(
             **merged_mcp_server(part.get("tool"), separator="_"),
         },
         raw_line=line,
+    )
+
+
+def compaction_event(summary: str, trigger: str | None, line: str) -> HarnessEvent:
+    """A finished compaction: the milestone every runtime reports, with its summary."""
+    payload: dict[str, Any] = {
+        "phase": "compact_boundary",
+        "compaction": reported_compaction(trigger=trigger),
+        "completed": True,
+    }
+    if summary:
+        # What the next request carries in place of the compacted history.
+        payload["summary_text"] = summary
+        payload["summary_chars"] = len(summary)
+    return HarnessEvent(
+        LIFECYCLE, cut_by_runner(payload, summary_text=CONTEXT_TEXT_CHARS), raw_line=line
     )
 
 

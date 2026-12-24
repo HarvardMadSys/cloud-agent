@@ -1197,10 +1197,8 @@ class _ResidentSupervisor(SharedSupervisor):
         self.completed: list[HarnessTurn] = []
         self.aborted: list[HarnessTurn] = []
 
-    def start_turn(self, _thread_id, _token, *, prompt, model, reasoning_effort):
-        live = self.session.start_turn(
-            TurnInput(prompt=prompt, model=model, reasoning_effort=reasoning_effort)
-        )
+    def start_turn(self, _thread_id, _token, *, prompt, prompt_lead, model, reasoning_effort):
+        live = self.session.start_turn(TurnInput(prompt, model, reasoning_effort, prompt_lead))
         self.turn = live
         return self.turn
 

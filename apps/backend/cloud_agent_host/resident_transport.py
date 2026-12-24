@@ -299,12 +299,18 @@ class ResidentTransport(Generic[_RuntimeT]):
         self,
         *,
         prompt: str,
+        prompt_lead: tuple[int, int] = (0, 0),
         model: str,
         reasoning_effort: str | None,
     ) -> HarnessTurn[_RuntimeT]:
         """Send one prompt to this already-open native session."""
         return self.session.start_turn(
-            TurnInput(prompt=prompt, model=model, reasoning_effort=reasoning_effort)
+            TurnInput(
+                prompt=prompt,
+                model=model,
+                reasoning_effort=reasoning_effort,
+                prompt_lead=prompt_lead,
+            )
         )
 
     def reserve(self) -> bool:

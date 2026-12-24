@@ -80,6 +80,49 @@ def test_opencode_and_kilo_ignore_compaction_and_synthetic_continuations() -> No
     assert payload(messages, 2) == {}
 
 
+@pytest.mark.parametrize("overflow", [True, False], ids=["refused", "kilo-preflight"])
+def test_opencode_and_kilo_do_not_count_the_prompt_written_again_after_a_compaction(
+    overflow: bool,
+) -> None:
+    """A request that did not fit is sent again behind the summary, as a new user message."""
+    payload = _script("deploy/sandbox/http-agent-live-bridge")["fork_payload"]
+
+    def user(message_id: str, part: dict) -> dict:
+        return {"info": {"id": message_id, "role": "user"}, "parts": [part]}
+
+    def compaction(number: int, **outcome: object) -> list[dict]:
+        request = {"type": "compaction", "auto": True, "overflow": overflow}
+        info = {"id": f"summary-{number}", "role": "assistant", "summary": True, **outcome}
+        return [
+            user(f"compact-{number}", request),
+            {"info": {**info, "parentID": f"compact-{number}"}},
+        ]
+
+    messages = [
+        user("user-1", {"type": "text", "text": "first"}),
+        {"info": {"id": "assistant-1", "role": "assistant", "finish": "stop"}},
+        user("user-2", {"type": "text", "text": "second"}),
+        {"info": {"id": "refused-2", "role": "assistant"}},
+        *compaction(1, finish="stop"),
+        user("again-2", {"type": "text", "text": "second"}),
+        {"info": {"id": "refused-again-2", "role": "assistant"}},
+        *compaction(2, finish="stop"),
+        user("again-again-2", {"type": "text", "text": "second"}),
+        {"info": {"id": "assistant-2", "role": "assistant", "finish": "stop"}},
+        # The same words sent by the owner are a turn, also after a compaction that failed.
+        user("user-3", {"type": "text", "text": "second"}),
+        {"info": {"id": "refused-3", "role": "assistant"}},
+        *compaction(3, finish="error", error={"name": "ContextOverflowError"}),
+        user("user-4", {"type": "text", "text": "second"}),
+        {"info": {"id": "assistant-4", "role": "assistant", "finish": "stop"}},
+    ]
+
+    assert payload(messages, 1) == {"messageID": "user-2"}
+    assert payload(messages, 2) == {"messageID": "user-3"}
+    assert payload(messages, 3) == {"messageID": "user-4"}
+    assert payload(messages, 4) == {}
+
+
 def _claude_script(
     monkeypatch: pytest.MonkeyPatch,
 ) -> dict:
