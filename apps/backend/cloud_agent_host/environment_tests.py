@@ -157,6 +157,7 @@ class _RunReporter:
         self._last_reported_at = self._began
         #: When the last accepted report was sent, from which its lease counts.
         self._renewed_at = self._began
+        #: When a step or the heartbeat may report again after a report of theirs failed.
         self._retry_at = self._began
         self._running_progress_reported = False
         self._ended = threading.Event()
@@ -211,16 +212,23 @@ class _RunReporter:
         cleanup_complete: bool = False,
         snapshot: dict[str, Any] | None = None,
     ) -> None:
-        """Send what no later report repeats, trying again while the lease holds.
+        """Send what no later report repeats, trying again for as long as a lease holds.
 
-        A closing worker tries once.
+        A snapshot's receipt is given up with its run. The outcome of a cancelled run is still sent,
+        and a closing worker tries that once.
         """
+        given_up = self._stop if cleanup_complete else self.cancelled
+        began = time.monotonic()
         while True:
             try:
                 self.report(state, detail, cleanup_complete=cleanup_complete, snapshot=snapshot)
                 return
             except httpx.HTTPError as exc:
-                if not self._outlasts(exc) or self._stop.wait(_RETRY_S):
+                if (
+                    not self._outlasts(exc)
+                    or time.monotonic() - began >= _LEASE_HELD_S
+                    or given_up.wait(_RETRY_S)
+                ):
                     raise
 
     def _outlasts(self, exc: httpx.HTTPError) -> bool:
@@ -233,10 +241,8 @@ class _RunReporter:
             status = exc.response.status_code
             if status < 500 and status not in {408, 429}:
                 return False
-        now = time.monotonic()
-        if now - self._renewed_at >= _LEASE_HELD_S:
+        if time.monotonic() - self._renewed_at >= _LEASE_HELD_S:
             return False
-        self._retry_at = now + _RETRY_S
         logger.warning(
             "environment run report failed; its lease still holds",
             extra={"event": "environment_run_report_failed", "error_type": type(exc).__name__},
@@ -272,6 +278,7 @@ class _RunReporter:
                 self._running_progress_reported = True
         except httpx.HTTPError as exc:
             if self._outlasts(exc):
+                self._retry_at = time.monotonic() + _RETRY_S
                 return
             # A refused report has cancelled the run: run_setup stops the script itself.
             if step["state"] != "running" or not self.cancelled.is_set():
@@ -291,6 +298,7 @@ class _RunReporter:
                 if not self._outlasts(exc):
                     self.cancelled.set()
                     return
+                self._retry_at = time.monotonic() + _RETRY_S
             except ValueError:
                 self.cancelled.set()
                 return

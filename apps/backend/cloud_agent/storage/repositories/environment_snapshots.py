@@ -295,21 +295,12 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
             return False
         async with self._pool.acquire() as conn, conn.transaction():
             built = await conn.fetchrow(
-                "SELECT s.user_id, s.environment_id, e.team_id, "
-                "s.run_id=$2 AND s.host=$3 AND s.object_version_id=$4 AND s.sha256=$5 AS recorded "
-                "FROM agent_environment_snapshots s "
+                "SELECT s.user_id, s.environment_id, e.team_id FROM agent_environment_snapshots s "
                 "JOIN agent_environments e ON e.id = s.environment_id WHERE s.id=$1",
                 snapshot_id,
-                run_id,
-                host,
-                receipt["version_id"],
-                archive.sha256,
             )
             if built is None:
                 return False
-            if built["recorded"]:
-                # The host sends its receipt again when the answer to the first was lost.
-                return True
             # The builds it supersedes may be other members' of a team environment.
             if built["team_id"]:
                 await lock_team_environment_snapshots(conn, [built["environment_id"]])
@@ -326,7 +317,22 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
                 host,
                 generation,
             )
-            if row is None or receipt.get("object_key") != snapshot_object_key(
+            if row is None:
+                # The host sends its receipt again when the answer to the first was lost. Read under
+                # the lock, for the first may have waited there too.
+                return bool(
+                    await conn.fetchval(
+                        "SELECT EXISTS(SELECT 1 FROM agent_environment_snapshots WHERE id=$1 AND run_id=$2 "
+                        "AND host=$3 AND object_key=$4 AND object_version_id=$5 AND sha256=$6)",
+                        snapshot_id,
+                        run_id,
+                        host,
+                        receipt.get("object_key"),
+                        receipt["version_id"],
+                        archive.sha256,
+                    )
+                )
+            if receipt.get("object_key") != snapshot_object_key(
                 owner_hash(row["user_id"]), snapshot_id
             ):
                 return False

@@ -75,11 +75,20 @@ def test_a_refused_heartbeat_ends_the_run(status):
 
 
 def test_a_run_ends_once_its_lease_may_be_over(monkeypatch):
-    monkeypatch.setattr(environment_tests, "_LEASE_HELD_S", 0.4)
-    with _reporter(lambda n: _DOWN) as (reporter, sent):
+    now = [100.0]
+    monkeypatch.setattr(environment_tests.time, "monotonic", lambda: now[0])
+    failed = threading.Event()
+
+    def answer(_number):
+        failed.set()
+        return _DOWN
+
+    with _reporter(answer) as (reporter, _sent):
         reporter.start()
-        assert reporter.cancelled.wait(5)
-        assert len(sent) > 1
+        assert failed.wait(10)
+        assert not reporter.cancelled.wait(0.5)
+        now[0] += environment_tests._LEASE_HELD_S
+        assert reporter.cancelled.wait(10)
 
 
 @pytest.mark.parametrize("state", ["running", "succeeded"])
@@ -95,6 +104,38 @@ def test_the_outcome_is_sent_until_it_arrives():
     with _reporter(lambda n: 503 if n <= 2 else 200) as (reporter, sent):
         reporter.deliver("succeeded", cleanup_complete=True)
         assert len(sent) == 3
+
+
+def test_a_cancelled_run_gives_up_its_receipt_and_still_sends_its_outcome(monkeypatch):
+    monkeypatch.setattr(environment_tests, "_RETRY_S", 60)
+    with _reporter(lambda n: 503 if n == 1 else 200) as (reporter, sent):
+        reporter.cancelled.set()
+        with pytest.raises(httpx.HTTPStatusError):
+            reporter.deliver(snapshot={"snapshot_id": "s"})
+        assert len(sent) == 1
+
+    monkeypatch.setattr(environment_tests, "_RETRY_S", 0.05)
+    with _reporter(lambda n: 503 if n == 1 else 200) as (reporter, sent):
+        reporter.cancelled.set()
+        reporter.deliver("cancelled", cleanup_complete=True)
+        assert len(sent) == 2
+
+
+def test_a_receipt_that_only_fails_is_given_up_while_the_heartbeat_renews(monkeypatch):
+    """The heartbeat reports between the tries, so the lease alone would never end them."""
+    now = [100.0]
+    monkeypatch.setattr(environment_tests.time, "monotonic", lambda: now[0])
+    with _reporter(lambda n: 503) as (reporter, sent):
+
+        def pass_time(_seconds):
+            now[0] += 30
+            reporter._renewed_at = now[0]
+            return False
+
+        monkeypatch.setattr(reporter.cancelled, "wait", pass_time)
+        with pytest.raises(httpx.HTTPStatusError):
+            reporter.deliver(snapshot={"snapshot_id": "s"})
+        assert len(sent) == 4
 
 
 def test_a_closing_worker_sends_the_outcome_once():

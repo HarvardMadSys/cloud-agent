@@ -13,6 +13,11 @@ from __future__ import annotations
 # its lease.
 ENV_RUN_MAX_AGE = "INTERVAL '30 minutes'"
 
+# A claimed run goes back to the queue when GitHub, the database or another service could not say
+# whether it may start. Each claim raises its lease generation, which counts them.
+ENV_RUN_MAX_CLAIMS = 10
+ENV_RUN_CLAIM_PAUSE = "INTERVAL '30 seconds'"
+
 
 def _columns(run: str) -> str:
     return f"{run}." if run else ""
