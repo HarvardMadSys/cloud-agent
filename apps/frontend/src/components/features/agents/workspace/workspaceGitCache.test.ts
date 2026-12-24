@@ -13,6 +13,7 @@ import {
   loadWorkspaceGit,
 } from './workspaceGitCache';
 import { held } from '@/test/heldRequest';
+import { gitStatus, gitView } from '@/test/workspace';
 
 vi.mock('@/lib/api/agents', () => ({
   getAgentJobGit: vi.fn(),
@@ -27,16 +28,15 @@ function target(id: string, revision = revisionA, sandboxId = 'asbx_shared') {
   return { id, sandboxId, threadId: `thread-${id}`, workspaceGitRevision: revision };
 }
 
+const CHANGES = [{ code: ' M', path: 'src/app.ts' }];
+
 function view(revision = revisionA): AgentGitWorkspaceApi {
-  return {
-    available: true,
+  return gitView({
     revision,
     branch: 'agent/work',
-    changes: [{ code: ' M', path: 'src/app.ts' }],
-    change_count: 1,
+    changes: CHANGES,
     patch: 'diff --git a/src/app.ts b/src/app.ts\n',
-    commits: [],
-  };
+  });
 }
 
 beforeEach(() => {
@@ -80,7 +80,9 @@ describe('workspace Git cache', () => {
   it('keeps a refusal for size until the workspace changes or the reader refreshes', async () => {
     const tooLarge = new APIError('workspace_unavailable', 'output is too large', 413);
     vi.mocked(getAgentJobGit).mockRejectedValue(tooLarge);
-    vi.mocked(getAgentJobGitMetadata).mockResolvedValue(view(revisionA));
+    vi.mocked(getAgentJobGitMetadata).mockResolvedValue(
+      gitStatus({ revision: revisionA, branch: 'agent/work', changes: CHANGES }),
+    );
 
     await expect(loadWorkspaceGit(target('job-one'))).rejects.toBe(tooLarge);
     await expect(loadWorkspaceGit(target('job-two'))).rejects.toBe(tooLarge);
@@ -95,12 +97,9 @@ describe('workspace Git cache', () => {
 
   it('reads the list of changes once for each revision, apart from the full view', async () => {
     const changes = [{ code: '??', path: 'logs/run-0000.log' }];
-    vi.mocked(listAgentJobGitChanges).mockImplementation(async () => ({
-      available: true,
-      revision: revisionA,
-      branch: 'agent/work',
-      changes,
-    }));
+    vi.mocked(listAgentJobGitChanges).mockImplementation(async () =>
+      gitStatus({ revision: revisionA, branch: 'agent/work', changes }),
+    );
 
     await expect(loadWorkspaceChanges(target('job-one'))).resolves.toBe(changes);
     await expect(loadWorkspaceChanges(target('job-two'))).resolves.toBe(changes);
@@ -112,11 +111,7 @@ describe('workspace Git cache', () => {
   });
 
   it('does not take a workspace that has gone for one without changes', async () => {
-    vi.mocked(listAgentJobGitChanges).mockResolvedValue({
-      available: false,
-      branch: '',
-      changes: [],
-    });
+    vi.mocked(listAgentJobGitChanges).mockResolvedValue(gitStatus({ available: false }));
 
     await expect(loadWorkspaceChanges(target('job-one'))).rejects.toThrow('not available');
     await expect(loadWorkspaceChanges(target('job-one'))).rejects.toThrow('not available');
@@ -124,13 +119,9 @@ describe('workspace Git cache', () => {
   });
 
   it('refreshes metadata first and shares the refreshed full result', async () => {
-    vi.mocked(getAgentJobGitMetadata).mockResolvedValue({
-      available: true,
-      revision: revisionB,
-      branch: 'agent/work',
-      changes: [{ code: ' M', path: 'src/app.ts' }],
-      change_count: 1,
-    });
+    vi.mocked(getAgentJobGitMetadata).mockResolvedValue(
+      gitStatus({ revision: revisionB, branch: 'agent/work', changes: CHANGES }),
+    );
     vi.mocked(getAgentJobGit).mockResolvedValue(view(revisionB));
 
     const refreshed = await loadWorkspaceGit(target('job-one', revisionA), { refresh: true });
@@ -158,12 +149,7 @@ describe('workspace Git cache', () => {
   });
 
   it('does not ask for a full view when refreshed metadata says unavailable', async () => {
-    vi.mocked(getAgentJobGitMetadata).mockResolvedValue({
-      available: false,
-      branch: '',
-      changes: [],
-      change_count: 0,
-    });
+    vi.mocked(getAgentJobGitMetadata).mockResolvedValue(gitStatus({ available: false }));
 
     await expect(loadWorkspaceGit(target('job-one'), { refresh: true })).resolves.toMatchObject({
       available: false,

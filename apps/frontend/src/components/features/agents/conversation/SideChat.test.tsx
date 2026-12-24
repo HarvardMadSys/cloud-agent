@@ -53,6 +53,7 @@ import type { SideChatTab } from '../workspace/useWorkspaceTabs';
 import { deleteAttachment, uploadAttachment, type AttachmentApi } from '@/lib/api/attachments';
 import { jobRow, threadFields } from '@/test/agentJobs';
 import { expectReady, expectWaiting, press } from '@/test/heldRequest';
+import { gitStatus } from '@/test/workspace';
 
 vi.mock('@/lib/api/attachments', () => ({
   uploadAttachment: vi.fn(),
@@ -165,12 +166,7 @@ beforeEach(() => {
   vi.mocked(getAgentJobGit).mockResolvedValue({ available: false } as Awaited<
     ReturnType<typeof getAgentJobGit>
   >);
-  vi.mocked(getAgentJobGitMetadata).mockResolvedValue({
-    available: false,
-    branch: '',
-    changes: [],
-    change_count: 0,
-  });
+  vi.mocked(getAgentJobGitMetadata).mockResolvedValue(gitStatus({ available: false }));
   vi.mocked(streamAgentJob).mockResolvedValue(undefined);
   vi.mocked(submitThreadMessage).mockImplementation(async (threadId, body) => {
     const live = jobs.some(

@@ -17,6 +17,7 @@ import { clearScreenshotListings } from './conversation/TurnScreenshots';
 import { JobDetail } from './JobDetail';
 import { buildTrajectorySteps } from './trajectory/trajectorySteps';
 import { threadFields } from '@/test/agentJobs';
+import { gitStatus, gitView } from '@/test/workspace';
 
 vi.mock('./trajectory/trajectorySteps', async (importOriginal) => {
   const original = await importOriginal<typeof import('./trajectory/trajectorySteps')>();
@@ -93,11 +94,10 @@ function fixture(jobs = [rawJob('history-turn', 1), rawJob('current-turn', 2)]) 
   };
   return {
     job: toDisplayJob(current, {
-      gitMetadata: {
-        available: true,
+      gitMetadata: gitStatus({
         branch: 'main',
         changes: [{ code: ' M', path: 'src/live-workspace.tsx' }],
-      },
+      }),
       events: events.filter((event) => event.job_id === current.id),
       thread,
       threadEvents: events,
@@ -113,13 +113,13 @@ beforeEach(() => {
   sessionStorage.clear();
   vi.mocked(getAgentJobGit)
     .mockReset()
-    .mockResolvedValue({
-      available: true,
-      branch: 'agent/results-thread',
-      changes: [{ code: 'M', path: 'src/live-workspace.tsx' }],
-      patch: LIVE_PATCH,
-      commits: [],
-    });
+    .mockResolvedValue(
+      gitView({
+        branch: 'agent/results-thread',
+        changes: [{ code: 'M', path: 'src/live-workspace.tsx' }],
+        patch: LIVE_PATCH,
+      }),
+    );
 });
 
 afterEach(cleanup);

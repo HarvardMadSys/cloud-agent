@@ -13,14 +13,9 @@ import {
 import { toDisplayJob } from './adapt/jobAdapter';
 import { JobDetail } from './JobDetail';
 import { threadFields } from '@/test/agentJobs';
+import { gitView } from '@/test/workspace';
 
-vi.mocked(getAgentJobGit).mockResolvedValue({
-  available: true,
-  branch: 'agent/loop-thread',
-  changes: [],
-  patch: '',
-  commits: [],
-});
+vi.mocked(getAgentJobGit).mockResolvedValue(gitView({ branch: 'agent/loop-thread' }));
 
 const LOOP = 'for i in $(seq 1 10); do echo "tick $i"; sleep 60; done';
 const SERVER = 'npm run dev';

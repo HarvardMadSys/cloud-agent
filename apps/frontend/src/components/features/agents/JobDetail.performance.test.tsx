@@ -13,6 +13,7 @@ import { transcriptPresentationDefaultKey } from './conversation/transcriptPrese
 import { JobDetail } from './JobDetail';
 import type { AgentThreadEventApi } from '@/lib/api/agents';
 import type { AgentDiffFile, AgentEvent, AgentHistoryTurn, AgentJob } from './types';
+import { workspaceDirectory, workspaceEntry, workspaceFile } from '@/test/workspace';
 
 // What an interaction draws again, counted where the page's costly parts render.
 const drawn = vi.hoisted(() => ({
@@ -226,20 +227,9 @@ beforeEach(() => {
   } as Awaited<ReturnType<typeof getAgentJobGit>>);
   vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => {
     if (path === '') {
-      return {
-        path: '',
-        kind: 'directory',
-        entries: [{ name: 'src', path: 'src', kind: 'directory' }],
-      };
+      return workspaceDirectory({ entries: [workspaceEntry({ path: 'src', kind: 'directory' })] });
     }
-    return {
-      path,
-      kind: 'file',
-      content: 'export const ready = true;',
-      size: 26,
-      binary: false,
-      truncated: false,
-    };
+    return workspaceFile({ path, content: 'export const ready = true;', size: 26 });
   });
 });
 

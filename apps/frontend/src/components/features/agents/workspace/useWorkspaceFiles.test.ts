@@ -10,29 +10,24 @@ import {
 } from '@/lib/api/agents';
 import { useWorkspaceFiles } from './useWorkspaceFiles';
 import { held } from '@/test/heldRequest';
+import { workspaceDirectory, workspaceEntry, workspaceFile } from '@/test/workspace';
 
 vi.mock('@/lib/api/agents', () => ({ getAgentJobFiles: vi.fn() }));
 
 function file(path: string, content = path): AgentJobFilesApi {
-  return { path, kind: 'file', content, size: content.length, binary: false, truncated: false };
+  return workspaceFile({ path, content, size: content.length });
 }
 
 function directory(path: string, names: string[]): AgentJobDirectoryApi {
-  return {
+  return workspaceDirectory({
     path,
-    kind: 'directory',
-    entries: names.map((name) => ({
-      path: `${path}/${name}`,
-      name,
-      kind: 'file',
-      size: 1,
-    })),
-  };
+    entries: names.map((name) => workspaceEntry({ path: `${path}/${name}`, size: 1 })),
+  });
 }
 
 async function mountFiles(responses: Record<string, ReturnType<typeof held<AgentJobFilesApi>>>) {
   vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => {
-    if (!path) return { path: '', kind: 'directory', entries: [] };
+    if (!path) return workspaceDirectory();
     const response = responses[path];
     if (!response) throw new Error(`Unexpected file request: ${path}`);
     return response.promise;
@@ -56,7 +51,7 @@ describe('workspace preview response ordering', () => {
       act(() => result.current.openFile('b.ts'));
       await b.answer(file('b.ts', 'selected content'));
       await a.answer(
-        kind === 'file' ? file('a.ts', 'old content') : { path: 'a.ts', kind, entries: [] },
+        kind === 'file' ? file('a.ts', 'old content') : workspaceDirectory({ path: 'a.ts' }),
       );
 
       expect(result.current.selected).toBe('b.ts');
@@ -116,7 +111,7 @@ describe('workspace refresh', () => {
       const fresh = directory('src', ['new.ts']);
       const pending = held<AgentJobFilesApi>();
       vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') =>
-        path === 'src' ? cached : { path, kind: 'directory', entries: [] },
+        path === 'src' ? cached : workspaceDirectory({ path }),
       );
       const hook = renderHook(({ key }) => useWorkspaceFiles('ajob_test', true, key), {
         initialProps: { key: 'running:0' },
@@ -125,7 +120,7 @@ describe('workspace refresh', () => {
       act(() => hook.result.current.toggleDirectory('src'));
       vi.mocked(getAgentJobFiles).mockClear();
       vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') =>
-        path === 'src' ? pending.promise : { path, kind: 'directory', entries: [] },
+        path === 'src' ? pending.promise : workspaceDirectory({ path }),
       );
 
       await act(async () => {
@@ -146,7 +141,7 @@ describe('workspace refresh', () => {
   it('reuses a cached directory when reopened without a refresh', async () => {
     const cached = directory('src', ['a.ts']);
     vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') =>
-      path === 'src' ? cached : { path, kind: 'directory', entries: [] },
+      path === 'src' ? cached : workspaceDirectory({ path }),
     );
     const { result } = renderHook(() => useWorkspaceFiles('ajob_test', true));
     await act(async () => result.current.toggleDirectory('src'));
@@ -187,8 +182,8 @@ describe('workspace refresh', () => {
 
   it('keeps the tree on screen while it reloads', async () => {
     // A refresh fires while the agent is writing and the user is watching the panel.
-    const entry = { path: 'a.txt', name: 'a.txt', kind: 'file' as const, size: 1 };
-    const loaded: AgentJobFilesApi = { path: '', kind: 'directory', entries: [entry] };
+    const entry = workspaceEntry({ path: 'a.txt', size: 1 });
+    const loaded: AgentJobFilesApi = workspaceDirectory({ entries: [entry] });
     vi.mocked(getAgentJobFiles).mockResolvedValue(loaded);
 
     const hook = renderHook(({ key }) => useWorkspaceFiles('ajob_test', true, key), {
@@ -210,7 +205,7 @@ describe('workspace refresh', () => {
   it('reloads every expanded directory and the open file, and nothing else', async () => {
     // One request per expanded directory plus the open file: this pins the fan-out.
     vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') =>
-      path.endsWith('.txt') ? file(path) : { path, kind: 'directory' as const, entries: [] },
+      path.endsWith('.txt') ? file(path) : workspaceDirectory({ path }),
     );
 
     const hook = renderHook(({ key }) => useWorkspaceFiles('ajob_test', true, key), {
@@ -390,11 +385,9 @@ describe('direct workspace folder navigation', () => {
   it('reveals a nested folder and loads the parent needed to reach its contents', async () => {
     const parent = held<AgentJobFilesApi>();
     const nested = held<AgentJobFilesApi>();
-    const root: AgentJobDirectoryApi = {
-      path: '',
-      kind: 'directory',
-      entries: [{ path: 'src', name: 'src', kind: 'directory' }],
-    };
+    const root: AgentJobDirectoryApi = workspaceDirectory({
+      entries: [workspaceEntry({ path: 'src', kind: 'directory' })],
+    });
     vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => {
       if (path === '') return root;
       if (path === 'src') return parent.promise;
@@ -420,11 +413,10 @@ describe('direct workspace folder navigation', () => {
       'src',
     ]);
 
-    const ancestor: AgentJobDirectoryApi = {
+    const ancestor: AgentJobDirectoryApi = workspaceDirectory({
       path: 'src',
-      kind: 'directory',
-      entries: [{ path: 'src/nested', name: 'nested', kind: 'directory' }],
-    };
+      entries: [workspaceEntry({ path: 'src/nested', kind: 'directory' })],
+    });
     await parent.answer(ancestor);
     expect(result.current.directories[''].entries).toEqual(root.entries);
     expect(result.current.directories.src.entries).toEqual(ancestor.entries);

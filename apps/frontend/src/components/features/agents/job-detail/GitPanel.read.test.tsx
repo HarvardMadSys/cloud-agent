@@ -33,8 +33,10 @@ const EMPTY: AgentGitWorkspaceApi = {
   revision: 'r1',
   branch: 'main',
   changes: [],
+  change_count: 0,
   patch: '',
   commits: [],
+  left_out: [],
 };
 
 function job(repo = 'owner/repository') {
