@@ -40,7 +40,7 @@ _REVISION = re.compile(r"[0-9a-f]{64}")
 # Git reads the member-writable repository configuration. These overrides disable every
 # configured command the read-only views do not need.
 GIT_VIEW_ENV = {
-    "GIT_CONFIG_COUNT": "4",
+    "GIT_CONFIG_COUNT": "5",
     "GIT_CONFIG_KEY_0": "core.fsmonitor",
     "GIT_CONFIG_VALUE_0": "",
     "GIT_CONFIG_KEY_1": "core.hooksPath",
@@ -50,6 +50,10 @@ GIT_VIEW_ENV = {
     # A repository the agent made belongs to its own user, which Git otherwise refuses to read.
     "GIT_CONFIG_KEY_3": "safe.directory",
     "GIT_CONFIG_VALUE_3": "*",
+    # A new mode or owner alone moves a file's ctime. Git would then read the file to compare it, and
+    # call one it may not read modified. The patch reads every file it may, whatever its times.
+    "GIT_CONFIG_KEY_4": "core.trustctime",
+    "GIT_CONFIG_VALUE_4": "false",
     "GIT_ALLOW_PROTOCOL": "",
 }
 
@@ -238,18 +242,31 @@ def _summary_commands(separator: str, changes_limit: int | None, max_output_byte
     )
 
 
-#: The paths the patch leaves out, each as ``./path``, into ``$views/closed`` and ``$views/unborn``,
-#: read against the index the patch comes from. ``git add`` and ``git diff`` stop at the first file
-#: they may not read and at a repository inside this one that has no commit. The status names both,
-#: but only warns of a directory it may not open.
+#: Mark which paths the patch leaves out, each as ``./path``. ``git add`` and ``git diff`` stop at the
+#: first file they may not read, at a folder they may not search, and at a repository inside this one
+#: that has no commit. The status only warns of a folder it may not open.
+#:
+#: ``$views/closed`` and ``$views/unborn`` are what Git must not touch. ``$views/unread`` is the part
+#: of the closed ones to name: a file is left out of it when the status finds it as the base has it
+#: and the workspace's index does not mark it as one to pass over (``$views/passed``).
 _LEFT_OUT = (
-    f'{{ cat "$views/paths"; {_RAW_PATHS} "$views/raw"; git ls-files -z; }} | '
-    "LC_ALL=C sort -z -u | sed -z 's#^#./#' > \"$views/named\"; "
-    '{ find -files0-from "$views/named" -maxdepth 0 -type f ! -readable -print0; '
-    "LC_ALL=C sed -n \"s#^warning: could not open directory '\\(.*\\)/': .*#./\\1#p\" "
+    f'{{ cat "$views/paths" "$views/passed"; {_RAW_PATHS} "$views/raw"; }} | '
+    "sed -z 's#^#./#' | LC_ALL=C sort -z -u > \"$views/differing\"; "
+    "{ cat \"$views/differing\"; git ls-files -z | sed -z 's#^#./#'; } | "
+    'LC_ALL=C sort -z -u > "$views/named"; '
+    'find -files0-from "$views/named" -maxdepth 0 -type f ! -readable -print0 '
+    '2>/dev/null | LC_ALL=C sort -z > "$views/files_closed"; '
+    "{ LC_ALL=C sed -n \"s#^warning: could not open directory '\\(.*\\)/': .*#./\\1#p\" "
     "\"$views/warnings\" | tr '\\n' '\\0' | "
     "find -files0-from - -maxdepth 0 -type d ! -readable -printf '%p/\\0'; "
-    '} > "$views/closed" 2>/dev/null; '
+    # Every folder above a named path, for nothing under an unsearchable one can be looked at.
+    "sed -z 's#/[^/]*$##' \"$views/named\" | LC_ALL=C sort -z -u | "
+    "sed -z -n ':up; p; s#/[^/]*$##; t up' | LC_ALL=C sort -z -u | "
+    "find -files0-from - -maxdepth 0 -type d ! -executable -printf '%p/\\0'; "
+    '} 2>/dev/null | LC_ALL=C sort -z -u > "$views/folders_closed"; '
+    'cat "$views/files_closed" "$views/folders_closed" > "$views/closed"; '
+    '{ LC_ALL=C comm -z -12 "$views/files_closed" "$views/differing"; '
+    'cat "$views/folders_closed"; } > "$views/unread"; '
     'find -files0-from "$views/named" -maxdepth 0 -type d -print0 2>/dev/null | '
     'xargs -0 -r -n 1 sh -c \'[ ! -e "$1/.git" ] || '
     'git -C "$1" rev-parse --verify --quiet HEAD >/dev/null 2>&1 || '
@@ -265,6 +282,7 @@ def _patch_commands(_target: str, separator: str) -> str:
     """
     return (
         f'cat "$views/status"; {separator}'
+        "git ls-files -z -v | LC_ALL=C sed -z -n 's/^[a-zS] //p' > \"$views/passed\"; "
         'export GIT_INDEX_FILE="$views/index"; git read-tree "$base" && '
         f"{{ {_LEFT_OUT}"
         # One in the base stays in the index, and unread is taken to be as it was there.
@@ -280,7 +298,7 @@ def _patch_commands(_target: str, separator: str) -> str:
         '--ignore-submodules=dirty --submodule=short --binary "$base"; } || overall_status=$?; '
         "unset GIT_INDEX_FILE; "
         f"{separator}"
-        'sed -z "s#^[.]/#unreadable #" "$views/closed"; '
+        'sed -z "s#^[.]/#unreadable #" "$views/unread"; '
         'sed -z "s#^[.]/#no_commit #" "$views/unborn"; '
         f"{separator}"
         '[ -n "$unborn" ] || '

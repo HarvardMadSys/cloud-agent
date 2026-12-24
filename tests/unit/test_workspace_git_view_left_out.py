@@ -37,6 +37,8 @@ def workspace(tmp_path: Path) -> tuple[Path, str]:
     for name in ("b.txt", "folder/c.txt"):
         (repo / name).parent.mkdir(exist_ok=True)
         (repo / name).write_text("one\n")
+        # Git reads a file as young as its index again.
+        os.utime(repo / name, (1_700_000_000, 1_700_000_000))
     _git("add", ".", cwd=repo)
     _git("commit", "-q", "-m", "second", cwd=repo)
     base = _git("rev-parse", "HEAD", cwd=repo).strip()
@@ -64,8 +66,9 @@ def test_a_repository_inside_the_workspace_without_a_commit_is_left_out(backend,
 
 @closed_files
 def test_files_another_user_keeps_to_itself_are_left_out(backend, workspace):  # noqa: F811
-    """New ones, one in the base, one committed since, and a folder with a file of the base."""
+    """New ones, one of the base with an edit, one committed since, and a folder of the base."""
     repo, base = workspace
+    (repo / "b.txt").write_text("edited\n")
     (repo / "since.txt").write_text("since\n")
     _git("add", "since.txt", cwd=repo)
     _git("commit", "-q", "-m", "since", cwd=repo)
@@ -82,6 +85,50 @@ def test_files_another_user_keeps_to_itself_are_left_out(backend, workspace):  #
 
     assert sorted(entry["path"] for entry in view["left_out"]) == sorted([*closed, "folder/"])
     assert {entry["reason"] for entry in view["left_out"]} == {"unreadable"}
+    assert view["patch"].count("diff --git ") == 1
+    assert "+changed" in view["patch"]
+
+
+@closed_files
+@pytest.mark.parametrize("hidden", [None, "--assume-unchanged", "--skip-worktree"])
+def test_a_closed_file_as_the_base_has_it_is_no_change(backend, workspace, hidden):  # noqa: F811
+    """Unless the index says to pass over it: then nothing shows that it is as it was."""
+    repo, base = workspace
+    if hidden:
+        _git("update-index", hidden, "b.txt", cwd=repo)
+    (repo / "b.txt").chmod(0)
+
+    summary = run_git_metadata(backend, repo, base)
+    view = run_git(backend, repo, base)
+
+    assert [change["path"] for change in summary["changes"]] == ["a.txt"]
+    assert [change["path"] for change in view["changes"]] == ["a.txt"]
+    assert view["left_out"] == ([{"reason": "unreadable", "path": "b.txt"}] if hidden else [])
+    assert view["patch"].count("diff --git ") == 1
+
+
+@closed_files
+@pytest.mark.parametrize("mode", [0o600, 0o200])
+def test_a_folder_that_cannot_be_searched_is_left_out(backend, workspace, mode):  # noqa: F811
+    """With a new file and one of the base in it, or only a new one further down."""
+    repo, base = workspace
+    (repo / "folder" / "new.txt").write_text("new\n")
+    (repo / "made" / "in [it]").mkdir(parents=True)
+    (repo / "made" / "in [it]" / "new.txt").write_text("new\n")
+    closed = [repo / "folder", repo / "made" / "in [it]"]
+    for folder in closed:
+        folder.chmod(mode)
+    try:
+        view = run_git(backend, repo, base)
+        assert run_git_metadata(backend, repo, base)["available"]
+    finally:
+        for folder in closed:
+            folder.chmod(0o755)
+
+    assert view["left_out"] == [
+        {"reason": "unreadable", "path": "folder/"},
+        {"reason": "unreadable", "path": "made/in [it]/"},
+    ]
     assert view["patch"].count("diff --git ") == 1
     assert "+changed" in view["patch"]
 

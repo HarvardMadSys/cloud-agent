@@ -469,7 +469,9 @@ def driver(monkeypatch):
                 print(f"tool hooks not installed: {exc}", file=sys.stderr)
         seen.append(context)
         return SimpleNamespace(
-            ensure_started=lambda **_kw: context.spawn_live(["agent"], dict(context.base_env)),
+            ensure_started=lambda **_kw: context.spawn_live(
+                ["agent", "app-server"], dict(context.base_env)
+            ),
             process_alive=lambda: True,
             close=lambda: None,
             # A model connection's CLI lists no models for its owner.
