@@ -1,6 +1,7 @@
 // How long each tool call of an attempt took, as its stored records bracket it.
 
 import { callFailed } from '../conversation/callOutcome';
+import { pairedResult, pairToolCalls } from '../pairToolCalls';
 import type { AgentEvent } from '../types';
 
 export interface ToolTiming {
@@ -33,32 +34,6 @@ function callKey(event: AgentEvent, id: string): string {
   return `${event.attemptNo ?? ''}:${id}`;
 }
 
-function count(counts: Map<string, number>, key: string): void {
-  counts.set(key, (counts.get(key) ?? 0) + 1);
-}
-
-/**
- * Each call's one result. A call id recorded twice in an attempt, or answered twice, leaves the
- * pairing unverified, as Chat and the Trajectory read it: such a call, which the adapter marks
- * `unknown`, takes no result, so no duration or failure is made up from one.
- */
-function resultsByCall(events: AgentEvent[]): Map<string, ToolResult> {
-  const calls = new Map<string, number>();
-  const answers = new Map<string, number>();
-  const results = new Map<string, ToolResult>();
-  for (const event of events) {
-    if (event.kind === 'tool_use' && event.id) count(calls, callKey(event, event.id));
-    if (event.kind !== 'tool_result' || !event.toolUseId) continue;
-    const key = callKey(event, event.toolUseId);
-    count(answers, key);
-    results.set(key, event);
-  }
-  for (const key of results.keys()) {
-    if ((calls.get(key) ?? 0) > 1 || (answers.get(key) ?? 0) > 1) results.delete(key);
-  }
-  return results;
-}
-
 /**
  * Time each tool call in one attempt. The adapter usually resolved the window on the `tool_use`
  * row; pairing here covers rows that were never folded. Unpaired calls keep their row with a null
@@ -69,13 +44,21 @@ export function toolTimings(events: AgentEvent[], attemptNo?: number): ToolTimin
     attemptNo === undefined
       ? events
       : events.filter((event) => event.attemptNo === undefined || event.attemptNo === attemptNo);
-  const results = resultsByCall(scoped);
+  // Chat and the Trajectory read a repeated call id the same way.
+  const results = pairToolCalls(
+    scoped,
+    (event) => (event.kind === 'tool_use' && event.id ? callKey(event, event.id) : ''),
+    (event) =>
+      event.kind === 'tool_result' && event.toolUseId ? callKey(event, event.toolUseId) : '',
+  );
   return scoped.flatMap((event) => {
     if (event.kind !== 'tool_use') return [];
-    const result =
+    // The adapter's own verdict holds when the other record is not in view.
+    const paired =
       event.id && event.resultState !== 'unknown'
-        ? results.get(callKey(event, event.id))
+        ? pairedResult(results, callKey(event, event.id))
         : undefined;
+    const result = paired?.kind === 'tool_result' ? paired : undefined;
     return [
       {
         tool: event.tool,
