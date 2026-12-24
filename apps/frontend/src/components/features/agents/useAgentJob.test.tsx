@@ -31,6 +31,7 @@ import { AgentReadProvider } from './AgentReadProvider';
 import { goalView, jobRow, threadFields } from '@/test/agentJobs';
 import { event, flushStream, stayOpen } from '@/test/agentStreamTestHelpers';
 import { deferred } from '@/test/deferred';
+import { gitStatus } from '@/test/workspace';
 
 beforeEach(() => vi.resetAllMocks());
 
@@ -48,13 +49,9 @@ describe('useAgentJob history-to-stream handoff', () => {
   it('loads changed paths from metadata without fetching the full Git view', async () => {
     const job = { ...running(), state: 'succeeded' } as AgentJobApi;
     serveTurn(job);
-    vi.mocked(getAgentJobGitMetadata).mockResolvedValue({
-      available: true,
-      revision: 'a'.repeat(64),
-      branch: 'agent/work',
-      changes: [{ code: ' M', path: 'src/app.ts' }],
-      change_count: 1,
-    });
+    const changes = [{ code: ' M', path: 'src/app.ts' }];
+    const revision = 'a'.repeat(64);
+    vi.mocked(getAgentJobGitMetadata).mockResolvedValue(gitStatus({ revision, changes }));
 
     const { result } = renderHook(() => useAgentJob(job.id));
 

@@ -1,52 +1,25 @@
 import { fetchWithAuth } from '../client';
+import type { ApiSchemas } from '../generated';
 import { expectOk, requestJson, withQuery } from '../request';
+import type { Sent } from '../sent';
 
-export type AgentJobFileStatus = 'added' | 'modified' | 'deleted';
+export type AgentJobFileStatus = NonNullable<ApiSchemas['AgentWorkspaceEntry']['status']>;
 
-export interface AgentJobFileEntryApi {
-  name: string;
-  path: string;
-  kind: 'file' | 'directory' | 'symlink';
-  status?: AgentJobFileStatus | null;
-  size?: number | null;
-  binary?: boolean;
-  truncated?: boolean;
-  omitted_reason?: string | null;
-}
+export type AgentJobFileEntryApi = Sent<ApiSchemas['AgentWorkspaceEntry']>;
 
-export interface AgentJobDirectoryApi {
-  path: string;
-  kind: 'directory';
-  entries: AgentJobFileEntryApi[] | null;
-  /** Over the host's entry limit, or holds a name that is not UTF-8. */
-  truncated?: boolean;
-  writable?: boolean;
-  source?: 'workspace';
-}
+/**
+ * The server leaves `content_base64` and `media_type` out when they are null, and sends `profiling`
+ * only on a measured read, which the client does not make.
+ */
+type AgentWorkspaceApi = Sent<
+  Omit<ApiSchemas['AgentWorkspaceResponse'], 'content_base64' | 'media_type' | 'profiling'>
+> &
+  Pick<ApiSchemas['AgentWorkspaceResponse'], 'content_base64' | 'media_type'>;
 
-export interface AgentJobFileApi {
-  path: string;
-  kind: 'file';
-  content: string | null;
-  content_base64?: string | null;
-  media_type?: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' | null;
-  size: number | null;
-  binary: boolean;
-  truncated: boolean;
-  status?: AgentJobFileStatus | null;
-  omitted_reason?: string | null;
-  writable?: boolean;
-  source?: 'workspace';
-}
-
-export interface AgentJobSymlinkApi {
-  path: string;
-  kind: 'symlink';
-  status?: AgentJobFileStatus | null;
-  omitted_reason?: string | null;
-  writable?: boolean;
-  source?: 'workspace';
-}
+/** Split by `kind`, so that a view of one kind takes only that kind. */
+export type AgentJobDirectoryApi = AgentWorkspaceApi & { kind: 'directory' };
+export type AgentJobFileApi = AgentWorkspaceApi & { kind: 'file' };
+export type AgentJobSymlinkApi = AgentWorkspaceApi & { kind: 'symlink' };
 
 export type AgentJobFilesApi = AgentJobDirectoryApi | AgentJobFileApi | AgentJobSymlinkApi;
 
@@ -54,18 +27,9 @@ export async function getAgentJobFiles(jobId: string, path = ''): Promise<AgentJ
   return requestJson(withQuery(`/v1/agent/jobs/${encodeURIComponent(jobId)}/files`, { path }));
 }
 
-export interface AgentWorkspaceImageApi {
-  path: string;
-  size: number;
-  /** Unix time in seconds. */
-  modified_at: number;
-}
+export type AgentWorkspaceImageApi = Sent<ApiSchemas['AgentWorkspaceImage']>;
 
-export interface AgentWorkspaceImagesApi {
-  images: AgentWorkspaceImageApi[];
-  /** More images, or more entries to look through, were left out. */
-  truncated: boolean;
-}
+export type AgentWorkspaceImagesApi = Sent<ApiSchemas['AgentWorkspaceImagesResponse']>;
 
 export async function listAgentJobArtifactImages(jobId: string): Promise<AgentWorkspaceImagesApi> {
   return requestJson(`/v1/agent/jobs/${encodeURIComponent(jobId)}/artifacts/images?since=0`);
@@ -116,37 +80,9 @@ export async function downloadAgentJobBaseFile(
   return resp.blob();
 }
 
-export interface AgentGitWorkspaceMetadataApi {
-  available: boolean;
-  /** Opaque fingerprint of the base-relative workspace view. */
-  revision?: string | null;
-  branch: string;
-  changes: Array<{ code: string; path: string }>;
-  change_count?: number;
-  /** More files changed than the read asked to list: `change_count` counts them. */
-  changes_omitted?: boolean;
-  /** The full view is known to be larger than the host returns. */
-  too_large?: boolean;
-}
+export type AgentGitWorkspaceMetadataApi = Sent<ApiSchemas['AgentGitWorkspaceMetadataResponse']>;
 
-/** A path whose changes the patch cannot hold. A folder's ends with a slash. */
-export interface AgentGitLeftOutApi {
-  path: string;
-  /** Only its own user may read it, or it is a repository of its own without a commit. */
-  reason: 'unreadable' | 'no_commit';
-}
-
-export interface AgentGitWorkspaceApi extends AgentGitWorkspaceMetadataApi {
-  patch: string;
-  left_out?: AgentGitLeftOutApi[];
-  commits: Array<{
-    sha: string;
-    short_sha: string;
-    subject: string;
-    author: string;
-    authored_at: string;
-  }>;
-}
+export type AgentGitWorkspaceApi = Sent<ApiSchemas['AgentGitWorkspaceResponse']>;
 
 /** The most changed files a status read lists. A longer list is read when it is shown. */
 const LISTED_CHANGES = 200;

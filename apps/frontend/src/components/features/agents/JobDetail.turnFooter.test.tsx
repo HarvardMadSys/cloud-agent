@@ -16,6 +16,7 @@ import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { toDisplayJob } from './adapt/jobAdapter';
 import { JobDetail } from './JobDetail';
 import { threadFields } from '@/test/agentJobs';
+import { gitStatus, gitView } from '@/test/workspace';
 
 const LIVE_PATCH = [
   'diff --git a/src/app.ts b/src/app.ts',
@@ -84,11 +85,7 @@ function conversation(
   };
   return {
     job: toDisplayJob(current, {
-      gitMetadata: {
-        available: true,
-        branch: 'main',
-        changes: [{ code: ' M', path: 'src/app.ts' }],
-      },
+      gitMetadata: gitStatus({ branch: 'main', changes: [{ code: ' M', path: 'src/app.ts' }] }),
       events,
       thread,
       threadEvents: events,
@@ -124,13 +121,13 @@ beforeEach(() => {
   sessionStorage.clear();
   vi.mocked(getAgentJobGit)
     .mockReset()
-    .mockResolvedValue({
-      available: true,
-      branch: 'agent/footer-thread',
-      changes: [{ code: 'M', path: 'src/app.ts' }],
-      patch: LIVE_PATCH,
-      commits: [],
-    });
+    .mockResolvedValue(
+      gitView({
+        branch: 'agent/footer-thread',
+        changes: [{ code: 'M', path: 'src/app.ts' }],
+        patch: LIVE_PATCH,
+      }),
+    );
 });
 
 afterEach(cleanup);

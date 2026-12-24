@@ -19,6 +19,7 @@ import { useAgentJob } from './useAgentJob';
 import { shownChangeCount, type ShownChangeCount } from './workspace/changeCount';
 import { workspaceMayHaveChanged } from './workspace/workspaceGitNews';
 import { clearWorkspaceGitCache } from './workspace/workspaceGitCache';
+import { gitStatus, gitView } from '@/test/workspace';
 
 // The Changes count in the task header and the Git panel beside it are of one workspace.
 
@@ -30,23 +31,22 @@ const ENDED = liveTurn({
 const JOB = ENDED.id;
 const DEPLOYING = new APIError('workspace_unavailable', 'The host is not reachable.', 503);
 
-const NONE: AgentGitWorkspaceMetadataApi = { available: false, branch: '', changes: [] };
+const NONE = gitStatus({ available: false });
 
 const added = (path: string) =>
   `diff --git a/${path} b/${path}\nnew file mode 100644\n--- /dev/null\n+++ b/${path}\n@@ -0,0 +1 @@\n+one`;
 
 function status(revision: string, ...paths: string[]): AgentGitWorkspaceMetadataApi {
-  return {
-    available: true,
+  return gitStatus({
     revision,
     branch: 'main',
     changes: paths.map((path) => ({ code: '??', path })),
-    change_count: paths.length,
-  };
+  });
 }
 
 function view(revision: string, ...paths: string[]): AgentGitWorkspaceApi {
-  return { ...status(revision, ...paths), patch: paths.map(added).join('\n'), commits: [] };
+  const { changes } = status(revision, ...paths);
+  return gitView({ revision, branch: 'main', changes, patch: paths.map(added).join('\n') });
 }
 
 function Page({ panel }: { panel: boolean }) {
@@ -161,11 +161,7 @@ describe('what the Git panel reads', () => {
   });
 
   it('is read on Refresh, when the status found no workspace', async () => {
-    vi.mocked(getAgentJobGitMetadata).mockResolvedValue({
-      available: false,
-      branch: '',
-      changes: [],
-    });
+    vi.mocked(getAgentJobGitMetadata).mockResolvedValue(gitStatus({ available: false }));
     await open(true);
     expect(screen.getByText('Workspace not ready')).toBeInTheDocument();
     expect(getAgentJobGit).not.toHaveBeenCalled();

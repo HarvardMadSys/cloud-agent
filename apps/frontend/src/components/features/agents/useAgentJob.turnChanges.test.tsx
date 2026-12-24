@@ -15,6 +15,7 @@ import {
 import { useAgentJob } from './useAgentJob';
 import { jobRow, threadFields } from '@/test/agentJobs';
 import { deferred } from '@/test/deferred';
+import { gitStatus } from '@/test/workspace';
 
 const turn = (no: number, state: AgentJobApi['state']) =>
   jobRow({
@@ -36,14 +37,13 @@ const turn = (no: number, state: AgentJobApi['state']) =>
 const rows = new Map<string, AgentJobApi>();
 
 function status(...paths: string[]): AgentGitWorkspaceMetadataApi {
-  return {
-    available: true,
+  return gitStatus({
     branch: 'agent/thread',
     changes: paths.map((path) => ({ path, code: ' M' })),
-  };
+  });
 }
 /** What the server answers for a turn no host has taken: no workspace to ask. */
-const NO_HOST: AgentGitWorkspaceMetadataApi = { available: false, branch: '', changes: [] };
+const NO_HOST = gitStatus({ available: false });
 
 beforeEach(() => {
   rows.clear();

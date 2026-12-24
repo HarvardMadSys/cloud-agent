@@ -104,7 +104,10 @@ async function targetForRefresh(job: GitTarget): Promise<{
   const read = nextWorkspaceRead();
   const metadata = await getAgentJobGitMetadata(job.id);
   if (!metadata.available) {
-    return { target: job, unavailable: { view: { ...metadata, patch: '', commits: [] }, read } };
+    return {
+      target: job,
+      unavailable: { view: { ...metadata, patch: '', commits: [], left_out: [] }, read },
+    };
   }
   return {
     target: { ...job, workspaceGitRevision: metadata.revision ?? undefined },

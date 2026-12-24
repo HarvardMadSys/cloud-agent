@@ -16,6 +16,7 @@ import { useAgentJob } from './useAgentJob';
 import { useAgentProjects } from './useAgentProjects';
 import { jobRow, threadFields } from '@/test/agentJobs';
 import { deferred } from '@/test/deferred';
+import { gitStatus } from '@/test/workspace';
 
 vi.mock('@/lib/api/agents', () => ({
   listAgentProjects: vi.fn(),
@@ -54,13 +55,13 @@ describe('session mutations across active history caches', () => {
   it('refetches workspace metadata after a settled task metadata change', async () => {
     const settled = job('first');
     vi.mocked(getAgentJob).mockResolvedValue(settled);
-    vi.mocked(getAgentJobGitMetadata).mockResolvedValue({
-      available: true,
-      revision: 'a'.repeat(64),
-      branch: 'agent/first',
-      changes: [{ code: ' M', path: 'example.py' }],
-      change_count: 1,
-    });
+    vi.mocked(getAgentJobGitMetadata).mockResolvedValue(
+      gitStatus({
+        revision: 'a'.repeat(64),
+        branch: 'agent/first',
+        changes: [{ code: ' M', path: 'example.py' }],
+      }),
+    );
     const { result } = renderHook(() => useAgentJob('first'));
     await waitFor(() => expect(result.current.job?.diffFiles).toEqual(['example.py']));
     act(() => announceAgentSessionsChanged({ threadIds: ['thread-first'], title: 'Renamed task' }));

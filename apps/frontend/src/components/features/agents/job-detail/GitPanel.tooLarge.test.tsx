@@ -11,6 +11,7 @@ import {
 import { APIError } from '@/lib/utils/errors';
 import { clearWorkspaceGitCache } from '../workspace/workspaceGitCache';
 import { GitPanel } from './GitPanel';
+import { gitStatus } from '@/test/workspace';
 
 // The status read said that the changes are too large, and a Refresh has read the workspace since.
 
@@ -25,8 +26,10 @@ const FITS: AgentGitWorkspaceApi = {
   revision: 'r2',
   branch: 'main',
   changes: [],
+  change_count: 0,
   patch: '',
   commits: [],
+  left_out: [],
 };
 
 const panel = (active: boolean, revision = 'r1') => (
@@ -54,7 +57,9 @@ beforeEach(() => {
   cleanup();
   clearWorkspaceGitCache();
   vi.resetAllMocks();
-  vi.mocked(getAgentJobGitMetadata).mockResolvedValue(FITS);
+  vi.mocked(getAgentJobGitMetadata).mockResolvedValue(
+    gitStatus({ revision: 'r2', branch: 'main' }),
+  );
 });
 
 it('keeps what Refresh read when the panel is left and opened again', async () => {
