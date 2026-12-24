@@ -204,7 +204,10 @@ class RecordedHostState(ComputeValue):
     was ``archived``; then ``sha256`` and ``size_bytes`` are the archive's.
     ``aborted`` maps the request id of each deletion request that ended without
     success to those four and its ``archive_key``. Its receipts are excused only
-    when the sandbox was deleted or removed since.
+    when the sandbox was deleted or removed since. ``erased`` maps each sandbox
+    whose rows were erased with its account to its last generation. ``deleted``
+    does the same for each deleted sandbox that was once on this Host. Both
+    were deleted for good, on this Host or another.
     Each can grow with the Host's history, so they travel on the inventory's
     standard input, never in its command line.
     """
@@ -213,6 +216,8 @@ class RecordedHostState(ComputeValue):
     removals: dict[str, dict[str, Any]] = Field(default_factory=dict)
     deletions: dict[str, dict[str, Any]] = Field(default_factory=dict)
     aborted: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    erased: dict[str, int] = Field(default_factory=dict)
+    deleted: dict[str, int] = Field(default_factory=dict)
 
 
 class SshTransport(Protocol):

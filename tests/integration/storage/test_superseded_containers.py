@@ -30,6 +30,7 @@ from tests.support.sandbox_restores import (
     sandbox_fence as _fence,
     state as _state,
 )
+from tests.unit.test_compute_host_bootstrap import _host_archives, _run_inventory
 from tests.unit.test_sandbox_deletion_backup import _Manager
 
 from cloud_agent.ports.external.compute_provider import ProviderReceipt
@@ -190,6 +191,61 @@ async def test_the_old_container_lets_go_through_the_restore_and_after_it(
     assert await _superseded(job_pool, "runner-a", old) == []
 
 
+@pytest.mark.parametrize("known_by", ["checkpoint", "attempt"])
+async def test_the_first_server_of_a_group_deleted_on_another_one_can_be_released(
+    job_pool, job_store: Storage, tmp_path, monkeypatch, capsys, known_by
+):
+    """Its files name a group whose end is recorded only for the other server."""
+    _, follow_up = await _handed_over(job_pool, job_store)
+    await _host(job_store, "runner-c", _RESTORE_HOST)
+    claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
+    reserved = await _reserve(job_store, follow_up, claim, "runner-c")
+    assert await job_store.sandbox.mark_thread_sandbox_running(
+        **_fence(follow_up, claim, reserved),
+        container_id="container-c",
+        context_status="restored",
+    )
+    store = SandboxCheckpointStore(_host_archives(tmp_path) / "checkpoints")
+    recorded_receipt = await _recorded_receipt(job_pool)
+    receipt = recorded_receipt.model_copy(update={"checkpoint_id": "f" * 32})
+    store.save(receipt)
+    whole = store._path("asbx_restore")
+    whole.with_suffix(".owed.json").write_text("{}")
+    whole.with_name(f".{whole.name}.x1y2z3.tmp").write_text("")
+
+    async def orphaned(host: str = "runner-a") -> bool:
+        recorded = await job_store.compute_resources.recorded_host_state(host=host)
+        return _run_inventory(tmp_path, monkeypatch, capsys, recorded)["orphan_state"]
+
+    assert await orphaned() is True
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_attempts SET status = 'aborted', finished_at = NOW() "
+            "WHERE status = 'running'"
+        )
+        await conn.execute(
+            "UPDATE agent_jobs SET state = 'cancelled' WHERE state IN ('queued', 'running')"
+        )
+        await conn.execute("UPDATE agent_thread_sandbox_memberships SET active_attempt_id = NULL")
+        await conn.execute(
+            "UPDATE agent_sandboxes SET state = 'stopped', active_operation_count = 0"
+        )
+        if known_by == "checkpoint":
+            await conn.execute("UPDATE agent_attempts SET host_id = NULL")
+        else:
+            await conn.execute("DELETE FROM agent_sandbox_checkpoints")
+    assert await request_delete(job_store, "asbx_restore", discard=True) == "accepted"
+    deletion = await job_store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600)
+    assert await orphaned() is True
+    assert await job_store.sandbox.complete_admin_sandbox_discard(**worker_fence(deletion))
+
+    recorded = await job_store.compute_resources.recorded_host_state(host="runner-a")
+    assert (recorded["deletions"], recorded["erased"]) == ({}, {})
+    assert recorded["deleted"] == {"asbx_restore": 2}
+    assert await orphaned() is False
+    assert await orphaned("runner-b") is True
+
+
 async def test_a_failed_restore_leaves_its_container_behind_until_the_group_is_lost(
     job_pool, job_store: Storage
 ):
@@ -341,6 +397,8 @@ async def test_an_authorization_recorded_first_stands_once_the_group_is_lost(
         "removals": {},
         "deletions": {},
         "aborted": {},
+        "erased": {},
+        "deleted": {},
     }
     async with job_pool.acquire() as conn:
         row = await conn.fetchrow(
