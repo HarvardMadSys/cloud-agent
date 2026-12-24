@@ -8,7 +8,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 from tests.servers.test_admin_compute import ADMIN, compute_api as compute_api
-from tests.unit.test_compute_autoscale import HostPool, Repository, autoscaler, runtime
 
 from cloud_agent.domain.chameleon import (
     CHAMELEON_SANDBOX_STORAGE_PATH,
@@ -239,11 +238,7 @@ async def test_an_autoscaling_policy_keeps_the_defaults_it_was_saved_with(comput
     changed = {**SAVED, "node_types": ["compute_icelake_r650"], "image": "CC-Ubuntu24.04"}
     assert (await client.put(DEFAULTS, headers=ADMIN, json=changed)).status_code == 200
 
-    # Defaults changed later reach neither the saved policy nor a lease it queues.
+    # Defaults changed later do not reach the saved policy, which its leases are built from
+    # (``test_a_chameleon_pool_creates_chameleon_servers``).
     kept = (await client.get(POLICY, headers=ADMIN)).json()["policy"]
     assert kept["configuration"] == saved
-    leases = Repository(configured_policy=kept, configured_runtime=runtime(), members=[])
-    await autoscaler(leases, HostPool()).reconcile()
-    (queued,) = leases.scale_ups
-    for snapshot in (queued["allocation"], queued["parameters"]):
-        assert {key: snapshot["configuration"][key] for key in saved} == saved

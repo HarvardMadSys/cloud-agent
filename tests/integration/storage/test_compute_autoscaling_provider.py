@@ -61,8 +61,10 @@ async def test_a_chameleon_pool_creates_chameleon_servers(host_pool_db, host_poo
         requested_by="admin",
     )
     assert saved["policy"]["provider_id"] == "chameleon"
-    # A saved policy keeps its own values: a default changed later is not the pool's.
-    await repo.set_provider_defaults("chameleon", {"node_types": ["changed_later"]})
+    # A saved policy keeps its own values: defaults changed later are not the pool's.
+    await repo.set_provider_defaults(
+        "chameleon", {"duration": 1, "ssh_username": "later", "node_types": ["changed_later"]}
+    )
 
     queued = await repo.create_autoscale_allocation_operation(
         expected_revision=1,
@@ -81,7 +83,8 @@ async def test_a_chameleon_pool_creates_chameleon_servers(host_pool_db, host_poo
     assert allocation["connection_id"] == "chi-account"
     assert allocation["configuration"]["credential_ref"] == "chi-account"
     assert allocation["configuration"]["ssh_credential_ref"] == "deploy-key"
-    assert allocation["configuration"]["node_types"] == ["compute_zen3"]
+    configured = _policy()["configuration"]
+    assert {key: allocation["configuration"][key] for key in configured} == configured
     assert allocation["configuration"]["host_key_source"] == "registration"
     # The policy names no storage path: the node prepares its own.
     assert allocation["deployment_profile"]["sandbox_storage_path"] == (
