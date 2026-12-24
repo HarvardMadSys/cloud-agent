@@ -16,6 +16,7 @@ function entry(
     event_id,
     job_id: `j${turn_no}`,
     turn_no,
+    chars: 12,
     tokens: 3,
     truncated: false,
     preview,

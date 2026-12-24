@@ -48,6 +48,9 @@ function point(index: number, overrides: Partial<ContextPointApi> = {}): Context
     model: null,
     delta_tokens: null,
     after_compaction: false,
+    categories: null,
+    step_ms: null,
+    usage_id: null,
     ...overrides,
   };
 }

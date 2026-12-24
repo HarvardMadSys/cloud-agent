@@ -85,6 +85,7 @@ const HISTORY_JOB: AgentJobApi = {
       attempt_no: 1,
       continuity_mode: 'warm_native',
       context_status: 'restored',
+      started_at: null,
       duration_ms: 120000,
     },
   ],

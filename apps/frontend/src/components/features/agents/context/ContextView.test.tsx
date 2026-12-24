@@ -58,6 +58,9 @@ function point(
     model: null,
     delta_tokens: null,
     after_compaction: false,
+    categories: null,
+    step_ms: null,
+    usage_id: null,
     ...overrides,
   };
 }
@@ -70,15 +73,20 @@ function view(overrides: Partial<ThreadContextApi> = {}): ThreadContextApi {
     point(3, 2_010, { delta_tokens: -6_000 }),
   ];
   return {
+    thread_id: 't1',
     generated_at: '2026-10-15T12:00:00Z',
     latest: { point: requests[3], compacted_after: false, turn_active: false },
     peak: requests[1],
     turns: [
       {
+        job_id: 'j1',
+        turn_no: 1,
         state: 'succeeded',
         requests: 2,
       },
       {
+        job_id: 'j2',
+        turn_no: 2,
         state: 'succeeded',
         requests: 2,
       },
@@ -174,6 +182,8 @@ function composition(
     },
     native_relation: { requests_before: 1, compacted_since: true },
     native_status: 'ok',
+    prefix: null,
+    platform: [],
     reconstructed: {
       categories: [
         { key: 'user_messages', entries: 1, chars: 8, tokens: 6, truncated_entries: 0 },
@@ -186,6 +196,7 @@ function composition(
           event_id: 777,
           job_id: 'j2',
           turn_no: 2,
+          chars: 4000,
           tokens: 1000,
           truncated: true,
           preview: 'line line line',
@@ -196,6 +207,7 @@ function composition(
           event_id: null,
           job_id: 'j2',
           turn_no: 2,
+          chars: 8,
           tokens: 6,
           preview: '继续 continue',
           truncated: false,
@@ -223,6 +235,7 @@ beforeEach(() => {
   vi.mocked(getThreadContextTiming).mockResolvedValue(null);
   vi.mocked(getThreadContextDna).mockResolvedValue(null);
   vi.mocked(getThreadContextCommands).mockResolvedValue({
+    generated_at: '2026-10-30T09:00:00Z',
     slow_cutoff_ms: 10_000,
     summary: {
       total: 0,
@@ -232,6 +245,9 @@ beforeEach(() => {
       cumulative_ms: 0,
       durations_known: 0,
       durations_missing: 0,
+      running: 0,
+      unknown: 0,
+      duration_basis: 'recorded',
       background: 0,
     },
     coverage: {
@@ -549,6 +565,9 @@ describe('ContextView', () => {
 
   it('filters the reconstruction by category, expands an item into its stored text and opens its step or turn', async () => {
     vi.mocked(getEventContent).mockResolvedValue({
+      event_id: 777,
+      event_type: 'tool_result',
+      phase: null,
       offset: 0,
       text: '中文 output',
       total_chars: 9,

@@ -31,6 +31,7 @@ beforeEach(() => {
     attempt_no: 1,
     continuity_mode: null,
     context_status: null,
+    started_at: null,
     duration_ms: null,
     resources: null,
   });
@@ -141,6 +142,12 @@ function measuredCall(durationMs: number) {
     cpu_usec_shared: null,
     mem_peak_exclusive_bytes: null,
     mem_peak_shared_bytes: null,
+    process_count: 0,
+    process_cpu_usec: null,
+    process_mem_peak_bytes: null,
+    process_io_read_bytes: null,
+    process_io_write_bytes: null,
+    process_resources_partial: false,
   };
 }
 
@@ -150,6 +157,7 @@ function attemptTelemetry(toolCalls: Array<ReturnType<typeof measuredCall>>) {
     attempt_no: 1,
     continuity_mode: null,
     context_status: null,
+    started_at: null,
     duration_ms: null,
     resources: {
       cpu_usec: null,
@@ -162,7 +170,15 @@ function attemptTelemetry(toolCalls: Array<ReturnType<typeof measuredCall>>) {
       sample_count: 0,
       coverage: 1,
       sampler_version: null,
+      tool_time_ms: null,
       tool_calls: toolCalls,
+      tool_calls_truncated: false,
+      process_observer: null,
+      process_observation_complete: false,
+      process_events_lost: 0,
+      processes_truncated: false,
+      processes: [],
+      turn_summary: null,
     },
   };
 }
@@ -535,6 +551,7 @@ describe('TrajectoryInspector', () => {
             attempt_no: 1,
             continuity_mode: null,
             context_status: null,
+            started_at: null,
             duration_ms: null,
           },
         ],
