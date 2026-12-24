@@ -223,8 +223,8 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         #: Tool calls with no result yet. Claude folds a message written while one is running
         #: into this turn's next model request; at any other moment it opens another turn.
         self._open_tool_uses: set[str] = set()
-        #: The tool calls of this turn's agents that have no result yet.
-        self._agent_calls: set[str] = set()
+        #: The tool calls of this turn's agents that have no result yet, by the agent's own call.
+        self._agent_calls: dict[str, set[str]] = {}
         #: Messages the owner sent into this turn: held until the model next calls a tool,
         #: then written, then taken once the CLI echoes them.
         self._held: list[PendingInput] = []
@@ -362,35 +362,33 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             self._stop_missed = isinstance(answer, list) and self.prompt_id in answer
 
     def _follow_withdrawal(self, record: dict[str, Any]) -> bool:
-        """Drop a message the CLI gave back; whether ``record`` answers such a request.
-
-        One it did not give back is in the conversation, or opens a turn of its own.
-        """
-        response = record.get("response") if record.get("type") == "control_response" else None
-        request = str(response.get("request_id")) if isinstance(response, dict) else ""
-        if not request.startswith(_WITHDRAW):
-            return False
-        if _control_receipt(record).get("cancelled") is True:
-            given_back = self._session.sent_messages.get(request.removeprefix(_WITHDRAW))
-            with self._input_lock:
-                self._written = [
-                    pending for pending in self._written if pending.message_id != given_back
-                ]
+        """Drop a message the CLI gave back; whether ``record`` answers such a request."""
+        with self._input_lock:
+            left = self._session.after_withdrawal(self._written, record)
+            if left is None:
+                return False
+            self._written = left
         return True
 
     def _follow_agent_calls(self, record: dict[str, Any]) -> None:
-        """Keep which tool calls of agents have no result yet."""
+        """Keep which tool calls of agents have no result yet.
+
+        An agent whose own call has its result writes none for the calls it had open. That of a
+        background agent comes as it starts, before it calls anything.
+        """
         message = record.get("message")
         content = message.get("content") if isinstance(message, dict) else None
-        if not record.get("parent_tool_use_id") or not isinstance(content, list):
-            return
-        for block in content:
+        agent = record.get("parent_tool_use_id")
+        for block in content if isinstance(content, list) else []:
             if not isinstance(block, dict):
                 continue
-            if block.get("type") == "tool_use" and block.get("id"):
-                self._agent_calls.add(str(block["id"]))
+            if block.get("type") == "tool_use" and agent:
+                self._agent_calls.setdefault(str(agent), set()).add(str(block.get("id")))
             elif block.get("type") == "tool_result":
-                self._agent_calls.discard(str(block.get("tool_use_id")))
+                ended = [str(block.get("tool_use_id"))]
+                self._agent_calls.get(str(agent), set()).discard(ended[0])
+                while ended:
+                    ended.extend(self._agent_calls.pop(ended.pop(), ()))
 
     @property
     def _prompt_waits(self) -> bool:
@@ -417,16 +415,31 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                     self._input_closed = True
                     self._held.clear()
                     unread, self._written = self._written, []
+                stopped = self._cancelled
                 if unread:
                     # The CLI is about to answer them as a turn of its own, but they are
                     # the next turn's.
-                    self._session.discard_unanswered_turn(unread)
+                    replays = self._session.discard_unanswered_turn(unread)
+                    if stopped:
+                        yield from self._taken_after_all(unread, replays)
                 if self._cancelled:
                     yield from self._stopped_agent_calls()
                 yield from self._stop_tasks()
                 # A process that died right after its result must not linger as a zombie.
                 self._process.poll()
                 return
+
+    def _taken_after_all(self, unread: list[PendingInput], replays: list[str]) -> Iterator[str]:
+        """The replays that show which of ``unread`` Claude had begun to answer at a Stop.
+
+        The Stop was for that answer too, and the message is in Claude's conversation: as one
+        this turn took, the queue does not send it again.
+        """
+        with self._input_lock:
+            self._written = unread
+        yield from replays
+        with self._input_lock:
+            self._written = []
 
     def _stopped_agent_calls(self) -> Iterator[str]:
         """What Claude still writes of the agents a Stop ended, until each call has its result.
@@ -435,7 +448,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         one the calls would go on for ever.
         """
         deadline = time.monotonic() + CLAUDE_AGENT_CALLS_S
-        while self._agent_calls:
+        while any(self._agent_calls.values()):
             try:
                 line = self._session.next_line(max(0.0, deadline - time.monotonic()))
             except queue.Empty:
@@ -770,6 +783,94 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         return InputOutcome(True)
 
 
+class _UnansweredTurn:
+    """The turn Claude opens by itself for messages it read too late, or for a finished task."""
+
+    def __init__(self, session: ClaudeCodeLiveSession, unread: list[PendingInput]) -> None:
+        self._session = session
+        self._waiting = unread
+        self._background = BackgroundWork(session._claude_tasks)
+        self._deadline = time.monotonic() + CLAUDE_UNANSWERED_START_S
+        self._interrupted = self._acknowledged = self._noticed = False
+        #: What the turn says of background tasks, for whoever reads next: another command
+        #: may end meanwhile.
+        self._kept: list[str] = []
+        #: The lines by which Claude said that it has read some of the messages.
+        self.replays: list[str] = []
+
+    def read_to_its_end(self) -> bool:
+        """Interrupt and read the turn; whether it was the last.
+
+        It starts at once, with a ``system``/``init`` line. It does not start once a Stop has
+        every message back.
+        """
+        try:
+            line = self._session.next_unasked(self._deadline)
+            while line is not None and not self._ends_at(line):
+                line = self._session.next_unasked(self._deadline)
+            if self._interrupted and not self._acknowledged:
+                self._read_acknowledgement()
+        except queue.Empty:
+            return False
+        finally:
+            self._session.give_back(*self._kept)
+        return not self._waiting
+
+    def _ends_at(self, line: str) -> bool:
+        read, echoed, notice = self._background.read(line)
+        record = read or {}
+        kind = record.get("type")
+        if self._gives_back(record):
+            return not (self._waiting or self._interrupted)
+        if notice is not None:
+            self._noticed = True
+        elif echoed is not None:
+            taken = self._session.echoed_messages(self._waiting, record, echoed)
+            self._waiting = [pending for pending in self._waiting if pending not in taken]
+            self.replays += [line] if taken else []
+        if not self._interrupted and kind == "system" and record.get("subtype") == "init":
+            with contextlib.suppress(DriverError, OSError):
+                self._session.interrupt_turn(None)
+            self._interrupted = True
+            self._deadline = time.monotonic() + CLAUDE_UNANSWERED_END_S
+        elif kind == "command_lifecycle" and record.get("state") == "started":
+            if record.get("command_uuid") in self._session.sent_messages:
+                # It has begun, though the member's prompt hooks may hold its first line back.
+                self._deadline = time.monotonic() + CLAUDE_UNANSWERED_END_S
+        elif is_task_record(record) or _answers_stop_task(record):
+            self._kept.append(line)
+        elif kind == "control_response":
+            self._acknowledged = True
+        elif kind == "result":
+            # One turn takes every waiting message, except a slash command: Claude runs that
+            # as a turn of its own and need not echo it. A turn about a background task that
+            # took no message leaves them all to come.
+            if not (self.replays or self._noticed or is_task_notification(record)):
+                self._waiting = self._waiting[1:]
+            return True
+        return False
+
+    def _gives_back(self, record: dict[str, Any]) -> bool:
+        """Take the answer to a withdrawal, which acknowledges no interrupt."""
+        left = self._session.after_withdrawal(self._waiting, record)
+        if left is None:
+            return False
+        self._waiting = left
+        return True
+
+    def _read_acknowledgement(self) -> None:
+        """Read the interrupt's acknowledgement, which may follow the result."""
+        deadline = time.monotonic() + 1.0
+        with contextlib.suppress(queue.Empty):
+            while line := self._session.next_line(max(0.0, deadline - time.monotonic())):
+                record = json_object(line) or {}
+                if self._gives_back(record):
+                    continue
+                if record.get("type") != "control_response" or _answers_stop_task(record):
+                    self._kept.append(line)
+                return
+
+
 class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
     """A stdin-fed multi-turn session: the process survives between turns.
 
@@ -887,6 +988,22 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         found = _echoed_messages(waiting, echo)
         return [pending for pending in waiting if pending in found or pending.message_id == named]
 
+    def after_withdrawal(
+        self, waiting: list[PendingInput], record: dict[str, Any]
+    ) -> list[PendingInput] | None:
+        """``waiting`` without the message this record gives back; ``None`` for any other record.
+
+        A message the CLI does not give back is in the conversation, or opens a turn of its own.
+        """
+        response = record.get("response") if record.get("type") == "control_response" else None
+        request = str(response.get("request_id")) if isinstance(response, dict) else ""
+        if not request.startswith(_WITHDRAW):
+            return None
+        if _control_receipt(record).get("cancelled") is not True:
+            return waiting
+        given_back = self.sent_messages.get(request.removeprefix(_WITHDRAW))
+        return [pending for pending in waiting if pending.message_id != given_back]
+
     def next_line(self, timeout: float | None) -> str | None:
         """The next stdout line, ``None`` at its end; ``queue.Empty`` on timeout."""
         if self._pushed_back:
@@ -911,7 +1028,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
                 return
             yield line
 
-    def discard_unanswered_turn(self, unread: list[PendingInput]) -> None:
+    def discard_unanswered_turn(self, unread: list[PendingInput]) -> list[str]:
         """Stop the turn Claude opens by itself for ``unread``, the messages it read too late.
 
         It belongs to nobody: it is interrupted and read to its end. Its messages go as the
@@ -921,20 +1038,24 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         resumes the session in a new one. Otherwise that end would settle the next turn, and
         every later turn would show the answer to the message before its own. The background
         commands Claude started end with the process, and the new one tells the model so.
+
+        Returns the lines by which Claude said that it had read some of the messages.
         """
-        if not self._read_unanswered_turn(unread):
+        turn = _UnansweredTurn(self, unread)
+        if not turn.read_to_its_end():
             self.retire_after_turn = True
+        return turn.replays
 
     def stop_own_turn(self, opening: str) -> bool:
         """Stop the turn Claude opened by itself with the line ``opening``; whether it ended."""
         self.give_back(opening)
-        return self._read_unanswered_turn([])
+        return _UnansweredTurn(self, []).read_to_its_end()
 
-    def give_back(self, line: str) -> None:
-        """Leave a line that was read to whoever reads next."""
-        self._pushed_back.appendleft(line)
+    def give_back(self, *lines: str) -> None:
+        """Leave lines that were read to whoever reads next."""
+        self._pushed_back.extendleft(reversed(lines))
 
-    def _next_unasked(self, deadline: float) -> str | None:
+    def next_unasked(self, deadline: float) -> str | None:
         """The next line of a turn nobody asked for; ``queue.Empty`` when its time is up.
 
         That is at ``deadline``, or sooner once a prompt waits for the process.
@@ -946,62 +1067,6 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             except queue.Empty:
                 if left <= 0:
                     raise
-
-    def _read_unanswered_turn(self, unread: list[PendingInput]) -> bool:
-        """Interrupt and read the turn Claude opens for ``unread``; whether it was the last.
-
-        It starts at once with a ``system``/``init`` line. What it says of background tasks is
-        left to whoever reads next: another command may end meanwhile.
-        """
-        try:
-            line = self.next_line(CLAUDE_UNANSWERED_START_S)
-        except queue.Empty:
-            return False
-        deadline = time.monotonic() + CLAUDE_UNANSWERED_END_S
-        background = BackgroundWork(self._claude_tasks)
-        interrupted = acknowledged = noticed = False
-        waiting = unread
-        kept: list[str] = []
-        while line is not None:
-            read, echoed, notice = background.read(line)
-            record = read or {}
-            kind = record.get("type")
-            if notice is not None:
-                noticed = True
-            elif echoed is not None:
-                taken = self.echoed_messages(waiting, record, echoed)
-                waiting = [pending for pending in waiting if pending not in taken]
-            if not interrupted and kind == "system" and record.get("subtype") == "init":
-                with contextlib.suppress(DriverError, OSError):
-                    self.interrupt_turn(None)
-                interrupted = True
-            elif is_task_record(record) or _answers_stop_task(record):
-                kept.append(line)
-            elif kind == "control_response":
-                acknowledged = True
-            elif kind == "result":
-                # One turn takes every waiting message, except a slash command: Claude runs
-                # that as a turn of its own and need not echo it. A turn about a background
-                # task that took no message leaves them all to come.
-                if waiting == unread and not (noticed or is_task_notification(record)):
-                    waiting = waiting[1:]
-                break
-            try:
-                line = self._next_unasked(deadline)
-            except queue.Empty:
-                self._pushed_back.extend(kept)
-                return False
-        if interrupted and not acknowledged:
-            # The interrupt's acknowledgement may follow the result.
-            with contextlib.suppress(queue.Empty):
-                line = self.next_line(1.0)
-                record = json_object(line or "") or {}
-                if line is not None and (
-                    record.get("type") != "control_response" or _answers_stop_task(record)
-                ):
-                    self._pushed_back.append(line)
-        self._pushed_back.extendleft(reversed(kept))
-        return not waiting
 
     def _read_idle(self, over: threading.Event) -> None:
         """Stop each turn Claude opens by itself between two of the platform's.

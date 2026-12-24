@@ -18,12 +18,14 @@ from tests.unit.test_claude_turn_settlement import (
     _NOTIFIED,
     _RESULT,
     _Background,
+    _call,
     _notice,
     _read,
     _running,
     _say,
     _settled,
     _task_ended,
+    _tool_result,
     _turn,
     resident,  # noqa: F401  (a fixture)
 )
@@ -295,6 +297,23 @@ def test_a_stop_waits_no_longer_than_a_second_for_an_agents_call(resident):  # n
     assert seen[-1].payload["status"] == "cancelled"
     assert CLAUDE_AGENT_CALLS_S == 1.0
     assert took < CLAUDE_AGENT_CALLS_S + 0.5
+
+
+def test_a_stop_does_not_wait_for_the_calls_of_an_agent_that_has_its_result(resident):  # noqa: F811
+    """Claude writes no result for the call that a foreground agent had open."""
+    turn = _turn(resident, "check it")
+    resident.process.emit(
+        _INIT, _read("check it"), _call("toolu_agent", "check"), _agent_call("toolu_inner")
+    )
+    reading = _Background(turn.wait)
+    assert reading.still_running()
+    stopped = time.monotonic()
+    turn.interrupt()
+    refused = _tool_result("toolu_agent", "rejected")
+    resident.process.emit(_INTERRUPTED, refused, {**_RESULT, "is_error": True})
+
+    assert reading.result().status == "cancelled"
+    assert time.monotonic() - stopped < CLAUDE_AGENT_CALLS_S / 2
 
 
 def test_a_turn_of_claudes_own_is_not_read_into_the_stopped_one(resident):  # noqa: F811

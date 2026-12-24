@@ -6,6 +6,7 @@ The records are what 2.1.337 wrote against a local fake model. 2.1.200 answers t
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 from tests.unit.test_claude_turn_settlement import (
@@ -86,6 +87,84 @@ def test_a_message_claude_had_read_is_not_sent_again(resident):  # noqa: F811
     reading.result()
 
     assert _taken(seen) == ["also test it"]
+    assert not resident.session.retire_after_turn
+
+
+def test_the_result_may_come_before_the_message_is_given_back(resident):  # noqa: F811
+    """The turn has settled by then. A turn for the message was awaited a minute in vain, and
+    the process then ended with the commands in its background."""
+    reading, seen, (sent_as,) = _stopped_with_messages(resident, "also test it")
+    resident.process.emit(*_STOPPED, _withdrawal(sent_as, True), _INTERRUPTED)
+    reading.result()
+
+    assert _taken(seen) == []
+    assert not resident.session.retire_after_turn
+    turn = _turn(resident, "also test it")
+    resident.process.emit(_INIT, _read("also test it"), _say("Tested."), _RESULT)
+    assert _settled(turn).final_output == "Tested."
+
+
+def test_after_the_result_one_message_is_given_back_and_one_is_answered(resident):  # noqa: F811
+    """The answer to a withdrawal does not stand for the interrupt's, which follows here."""
+    reading, seen, ids = _stopped_with_messages(resident, "also test it", "and commit")
+    own_turn = (_INIT, {**_read("and commit"), "uuid": ids[1]}, {**_RESULT, "is_error": True})
+    resident.process.emit(
+        *_STOPPED, _withdrawal(ids[0], True), _withdrawal(ids[1], False), *own_turn, _INTERRUPTED
+    )
+    reading.result()
+
+    assert _taken(seen) == ["and commit"]
+    assert not resident.session.retire_after_turn
+    resident.process.emit(_INIT)
+    assert json.loads(resident.session.next_line(1)) == _INIT, "a line of the Stop was left"
+
+
+def test_a_withdrawal_without_an_answer_holds_the_stop_only_briefly(resident, monkeypatch):  # noqa: F811
+    """No turn has begun, so it gets the time in which one begins, and not that of a whole one."""
+    monkeypatch.setattr(claude_session, "CLAUDE_UNANSWERED_START_S", 0.2)
+    stopped = time.monotonic()
+    reading, seen, _ids = _stopped_with_messages(resident, "also test it")
+    resident.process.emit(*_STOPPED, _INTERRUPTED)
+    reading.result()
+
+    assert time.monotonic() - stopped < 2
+    assert seen[-1].payload["status"] == "cancelled"
+    assert resident.session.retire_after_turn, "a turn for the message may still come"
+
+
+def test_a_turn_that_prompt_hooks_hold_back_is_waited_for(resident, monkeypatch):  # noqa: F811
+    """Claude says at once that it has started on the message, and runs the hooks before
+    ``init``. Given up, the process would end with the commands in its background."""
+    monkeypatch.setattr(claude_session, "CLAUDE_UNANSWERED_START_S", 0.2)
+    reading, _seen, (sent_as,) = _stopped_with_messages(resident, "also test it")
+    started = {"type": "command_lifecycle", "command_uuid": sent_as, "state": "started"}
+    resident.process.emit(*_STOPPED, _withdrawal(sent_as, False), started, _INTERRUPTED)
+    assert reading.still_running()
+    time.sleep(0.3)
+    resident.process.emit(
+        _INIT, {**_read("also test it"), "uuid": sent_as}, {**_RESULT, "is_error": True}
+    )
+    reading.result()
+
+    assert not resident.session.retire_after_turn
+
+
+def test_a_stop_ends_the_turn_claude_had_begun_for_a_message(resident):  # noqa: F811
+    """The message is in the conversation: sent again by the queue, Claude would hold it twice."""
+    reading, seen, (sent_as,) = _stopped_with_messages(resident, "also test it")
+    resident.process.emit(
+        _tool_result("toolu_1", "built"),
+        _RESULT,
+        _INIT,
+        {**_read("also test it"), "uuid": sent_as},
+        _withdrawal(sent_as, False),
+        _INTERRUPTED,
+        {**_RESULT, "is_error": True},
+    )
+    reading.result()
+
+    assert _taken(seen) == ["also test it"]
+    assert seen[-1].payload["status"] == "cancelled"
     assert not resident.session.retire_after_turn
 
 
