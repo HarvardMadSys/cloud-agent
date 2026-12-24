@@ -852,6 +852,12 @@
    * follow the mouse (`lib/pageGlow.ts`).
    */
   .ui-page-glow {
+    /* Their resting places once more, for a browser without `@property`. */
+    --ui-glow-x: 16%;
+    --ui-glow-y: -12%;
+    --ui-glow-reach: 78%;
+    --ui-glow-far-x: 88%;
+    --ui-glow-far-y: -22%;
     background-image:
       radial-gradient(
         58% var(--ui-glow-reach) at var(--ui-glow-x) var(--ui-glow-y),

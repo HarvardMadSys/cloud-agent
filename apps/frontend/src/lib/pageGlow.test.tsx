@@ -16,8 +16,6 @@ async function page() {
   }
   const view = render(<Page />);
   const element = view.getByTestId('page');
-  element.animate = vi.fn();
-  element.getBoundingClientRect = () => new DOMRect(200, 0, 800, 700);
   return { Page, view, x: () => element.style.getPropertyValue('--ui-glow-x') };
 }
 
@@ -31,10 +29,16 @@ beforeEach(() => {
   vi.useFakeTimers();
   reduced = false;
   vi.stubGlobal('matchMedia', () => ({ matches: reduced }));
+  HTMLElement.prototype.animate = vi.fn();
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(200, 0, 800, 700),
+  );
 });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  Reflect.deleteProperty(HTMLElement.prototype, 'animate');
   vi.useRealTimers();
 });
 
@@ -71,14 +75,27 @@ describe('the glow and the mouse', () => {
     expect(x()).toBe('');
   });
 
-  it('is where it was on the page that takes this one’s place', async () => {
-    const { Page, view } = await page();
+  it('stops and rests when reduced motion is switched on midway', async () => {
+    const { x } = await page();
     point(1000, 100);
-    vi.advanceTimersByTime(5_000);
+    vi.advanceTimersByTime(100);
+    reduced = true;
+    vi.advanceTimersByTime(50);
+    expect(x()).toBe('16.00%');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('is where it was on the page that takes this one’s place, and goes on from there', async () => {
+    const { Page, view, x } = await page();
+    point(1000, 100);
+    vi.advanceTimersByTime(200);
+    const reached = x();
     view.unmount();
     expect(vi.getTimerCount()).toBe(0);
     const next = render(<Page />).getByTestId('page');
-    next.animate = vi.fn();
-    expect(next.style.getPropertyValue('--ui-glow-x')).toMatch(/%$/);
+    expect(Number.parseFloat(reached)).toBeGreaterThan(30);
+    expect(next.style.getPropertyValue('--ui-glow-x')).toBe(reached);
+    vi.advanceTimersByTime(5_000);
+    expect(next.style.getPropertyValue('--ui-glow-x')).toBe('92.00%');
   });
 });

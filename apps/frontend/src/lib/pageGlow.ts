@@ -54,6 +54,7 @@ const HEIGHT = 640;
 // lights, so that they never meet on their way. Kept from page to page, so that they do not jump as
 // the app takes the server's page over.
 let shown = AT_REST;
+let pointer: { x: number; y: number } | null = null;
 
 const clamp = (share: number) => Math.min(1, Math.max(0, share));
 
@@ -64,7 +65,6 @@ export function useGlowFollowsPointer(page: RefObject<HTMLElement>) {
     if (!element) return undefined;
     let frame = 0;
     let last = 0;
-    let pointer: { x: number; y: number } | null = null;
 
     const draw = () => {
       const glow = glowFor(shown);
@@ -72,18 +72,28 @@ export function useGlowFollowsPointer(page: RefObject<HTMLElement>) {
         element.style.setProperty(PROPERTIES[part], `${glow[part].toFixed(2)}%`);
       }
     };
+    const rest = () => {
+      shown = AT_REST;
+      pointer = null;
+      draw();
+    };
     const step = (now: number) => {
       frame = 0;
+      if (!motionAllowed(element)) {
+        rest();
+        return;
+      }
       let aim = AT_REST;
       if (pointer) {
         const box = element.getBoundingClientRect();
-        if (box.top < -HEIGHT) return;
+        if (box.top < -HEIGHT || !box.width) return;
         aim = {
           across: clamp((pointer.x - box.left) / box.width),
           down: clamp(pointer.y / window.innerHeight),
         };
       }
-      const share = 1 - Math.exp(-Math.min(64, now - last) / LAG_MS);
+      // A frame's time can be a little before that of the event that asked for it.
+      const share = 1 - Math.exp(-clamp((now - last) / 64) * (64 / LAG_MS));
       last = now;
       const across = aim.across - shown.across;
       const down = aim.down - shown.down;
@@ -110,9 +120,10 @@ export function useGlowFollowsPointer(page: RefObject<HTMLElement>) {
       go();
     };
 
+    // Another page's lights may be on their way still.
     if (shown !== AT_REST) {
-      if (!motionAllowed(element)) shown = AT_REST;
       draw();
+      go();
     }
     const root = document.documentElement;
     window.addEventListener('pointermove', moved, { passive: true });

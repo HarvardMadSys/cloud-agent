@@ -99,6 +99,7 @@ describe('the glow at the top of a page', () => {
     });
     for (const [name, part] of Object.entries(PLACES)) {
       expect(Number.parseFloat(initial[name])).toBeCloseTo(glowFor(AT_REST)[part], 5);
+      expect(declared('.ui-page-glow', name.slice(4, -1))).toBe(initial[name]);
     }
   });
 });
