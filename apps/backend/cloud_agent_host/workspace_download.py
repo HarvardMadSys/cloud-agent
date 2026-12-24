@@ -24,7 +24,11 @@ def write_workspace_download(source: BinaryIO, destination: BinaryIO) -> None:
         tarfile.open(fileobj=source, mode="r|") as original,
         tarfile.open(fileobj=packed, mode="w|") as archive,
     ):
-        for entry in original:
+        while (entry := original.next()) is not None:
+            # ``tarfile`` keeps every entry it reads or writes, and a workspace can hold any
+            # number of them. Nothing here looks an earlier one up.
+            original.members.clear()  # type: ignore[attr-defined]
+            archive.members.clear()  # type: ignore[attr-defined]
             if ".git" in PurePosixPath(entry.name).parts:
                 continue
             # A hard link to omitted Git data would otherwise be unextractable.

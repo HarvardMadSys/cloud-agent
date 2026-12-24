@@ -18,6 +18,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
 
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
+from cloud_agent_host.workspace_download import write_workspace_download
 
 _HEADERS = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
 
@@ -119,6 +120,24 @@ async def test_the_workspace_is_sent_as_one_gzipped_tar():
     ]
     assert ("operation_opened", "athr_source") in supervisor.calls
     assert ("operation_closed", "athr_source", "operation-token") in supervisor.calls
+
+
+def test_the_download_keeps_no_entry_it_has_copied(monkeypatch: pytest.MonkeyPatch):
+    """Entries are copied one after another, and none is looked up again."""
+    archives: list[Any] = []
+    open_archive = tarfile.open
+
+    def recorded(*args: Any, **kwargs: Any) -> tarfile.TarFile:
+        archives.append(open_archive(*args, **kwargs))
+        return archives[-1]
+
+    source = io.BytesIO(_workspace_tar())
+    monkeypatch.setattr(tarfile, "open", recorded)
+    write_workspace_download(source, io.BytesIO())
+
+    original, download = archives
+    assert original.members == []
+    assert len(download.members) <= 1
 
 
 @pytest.mark.asyncio
