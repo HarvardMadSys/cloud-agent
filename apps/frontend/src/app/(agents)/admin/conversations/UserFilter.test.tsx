@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AccountEntry } from '@/lib/api/accounts';
+import { defaultRunningTurns } from '@/test/accounts';
 
 vi.mock('@/lib/api/accounts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/accounts')>()),
@@ -24,6 +25,7 @@ function account(id: string, email: string | null, name?: string): AccountEntry 
     is_admin: false,
     waitlist: { status: 'approved', version: 1 } as AccountEntry['waitlist'],
     created_at: '2026-09-01T00:00:00Z',
+    running_turns: defaultRunningTurns,
     identity: name ? ({ user_name: name } as AccountEntry['identity']) : null,
   };
 }

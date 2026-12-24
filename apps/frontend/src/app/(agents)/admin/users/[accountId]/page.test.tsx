@@ -11,6 +11,7 @@ import { APIError } from '@/lib/utils/errors';
 import { LanguageMenu } from '@/test/locale';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import AccountPage from './page';
+import { defaultRunningTurns } from '@/test/accounts';
 
 const auth = vi.hoisted(() => ({
   state: { user: { id: 'admin' } },
@@ -57,6 +58,7 @@ const withdrawn: AccountEntry = {
     reviewed_at: '2026-12-01T12:00:00Z',
   },
   created_at: '2026-10-01T12:00:00Z',
+  running_turns: defaultRunningTurns,
   last_login_at: '2026-12-11T12:00:00Z',
   last_active_at: NOON,
   identity: {

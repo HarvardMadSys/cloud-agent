@@ -56,6 +56,7 @@ function counted(over: Partial<ProviderLinks>): ProviderLinks {
     administrators: 0,
     provider_only: 0,
     includes_you: false,
+    issuer: ISSUER,
     ...over,
   };
 }
