@@ -8,7 +8,7 @@ import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import { useT } from '@/components/providers/LocaleProvider';
 import { transferOwnedTeam, type OwnedTeam } from '@/lib/api/accountAdmin';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { useAction } from '@/lib/useAction';
 import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
 import { accountTeams } from '../reads/users';
@@ -27,8 +27,7 @@ function TeamRow({
   const t = useT();
   // No member is chosen for the administrator: a team goes to the one they pick.
   const [member, setMember] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run } = useAction();
   // A member with no sign-in label is Unnamed user, with the id that tells
   // two of them apart.
   const nameOf = (m: OwnedTeam['members'][number]) =>
@@ -39,17 +38,8 @@ function TeamRow({
       m.role === 'admin' ? t('adminAccounts.teams.teamAdmin', { label: nameOf(m) }) : nameOf(m),
   }));
   const chosen = team.members.find((m) => m.user_id === member);
-  async function handOver() {
-    setBusy(true);
-    setError(null);
-    try {
-      onChanged((await transferOwnedTeam(accountId, team.id, member)).teams);
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const handOver = async () =>
+    onChanged((await transferOwnedTeam(accountId, team.id, member)).teams);
   return (
     <li className="space-y-2 border-b border-border/60 py-3 last:border-b-0">
       <p className="text-sm font-medium break-all text-foreground">
@@ -71,9 +61,10 @@ function TeamRow({
           </FormField>
           <button
             type="button"
-            className="ui-button ui-button-secondary"
-            disabled={busy || !chosen}
-            onClick={() => void handOver()}
+            className="ui-button ui-button-secondary ui-button-held"
+            disabled={!chosen}
+            aria-disabled={busy}
+            onClick={() => void run(handOver)}
           >
             {chosen
               ? t('adminAccounts.teams.handOverTo', { team: team.name, label: nameOf(chosen) })

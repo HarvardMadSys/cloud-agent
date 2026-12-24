@@ -95,9 +95,13 @@ export function ReviewChangesDialog({
           </button>
           <button
             type="button"
-            disabled={busy || !!stale || held}
-            onClick={onConfirm}
-            className={`ui-button ${reset ? 'ui-button-danger' : 'ui-button-primary'}`}
+            disabled={!!stale || held}
+            aria-disabled={busy}
+            aria-busy={busy}
+            onClick={() => {
+              if (!busy) onConfirm();
+            }}
+            className={`ui-button ${reset ? 'ui-button-danger' : 'ui-button-primary'} ui-button-held`}
           >
             {busy ? 'Applying…' : confirmLabel}
           </button>

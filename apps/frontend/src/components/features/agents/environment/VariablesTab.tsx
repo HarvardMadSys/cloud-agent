@@ -6,6 +6,7 @@ import { Disclosing } from '@/components/ui/Disclosing';
 import { Select } from '@/components/ui/Select';
 import { importEnvironmentVariables, previewEnvironmentImport } from '@/lib/api/environments';
 import type { EnvironmentConfig, EnvironmentTeam, VariableEdit } from '@/lib/api/environments';
+import type { Action } from '@/lib/useAction';
 import { ArrowIcon } from './EnvironmentActions';
 import { variableCount } from './EnvironmentStatus';
 import { kindOptions, VariableEditor } from './VariableEditor';
@@ -53,7 +54,7 @@ export function VariablesTab({
   save: () => Promise<EnvironmentConfig>;
   ensureSaved: () => Promise<EnvironmentConfig>;
   adopt: (next: EnvironmentConfig) => void;
-  perform: (action: () => Promise<unknown>) => Promise<void>;
+  perform: Action<never>['run'];
 }) {
   const t = useT();
   return (

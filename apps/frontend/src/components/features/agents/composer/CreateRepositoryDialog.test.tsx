@@ -13,6 +13,7 @@ import {
 import { CreateRepositoryDialog } from './CreateRepositoryDialog';
 import { agentConfig } from '@/test/connectionConfig';
 import { deferred } from '@/test/deferred';
+import { expectReady, expectWaiting } from '@/test/heldRequest';
 
 vi.mock('@/lib/api/agents', () => ({
   createGitHubRepository: vi.fn(),
@@ -67,11 +68,11 @@ describe('create repository dialog', () => {
       name: 'new-project',
       private: true,
     });
-    expect(screen.getByRole('button', { name: 'Creating…' })).toBeDisabled();
+    const creating = screen.getByRole('button', { name: 'Creating…' });
+    expectWaiting(creating, createGitHubRepository);
     const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveFocus();
     fireEvent.keyDown(dialog, { key: 'Tab' });
-    expect(dialog).toHaveFocus();
+    expect(creating).toHaveFocus();
     fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(close).not.toHaveBeenCalled();
     await act(async () => pending.resolve(repository()));
@@ -103,7 +104,7 @@ describe('create repository dialog', () => {
 
     submit();
     expect(await screen.findByRole('alert')).toHaveTextContent('Repository already exists');
-    expect(screen.getByRole('button', { name: 'Create repository' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Create repository' }));
     expect(createGitHubRepository).toHaveBeenCalledTimes(1);
     expect(getAgentConfig).not.toHaveBeenCalled();
     expect(available).not.toHaveBeenCalled();

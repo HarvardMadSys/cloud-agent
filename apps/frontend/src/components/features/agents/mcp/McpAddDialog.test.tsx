@@ -19,7 +19,7 @@ import {
   saveMcpImport,
 } from '@/lib/api/mcp';
 import { chooseOption } from '@/components/ui/__tests__/select';
-import { held } from '@/test/heldRequest';
+import { expectReady, held } from '@/test/heldRequest';
 
 const template: McpTemplateApi = {
   name: 'github',
@@ -409,7 +409,7 @@ describe('McpAddDialog', () => {
     expect(screen.queryByRole('button', { name: 'Add 1 server' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'JSON configuration' }));
     expect(screen.getByLabelText('MCP configuration')).toHaveValue(text);
-    expect(screen.getByRole('button', { name: 'Add 1 server' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Add 1 server' }));
   });
 
   it('keeps the validated configuration when selecting the same example again', async () => {
@@ -420,7 +420,7 @@ describe('McpAddDialog', () => {
     await previewNow();
     await screen.findByRole('button', { name: 'Add 1 server' });
     fireEvent.click(screen.getByRole('button', { name: 'URL example' }));
-    expect(screen.getByRole('button', { name: 'Add 1 server' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Add 1 server' }));
   });
 
   it('calls a server with a blank name "MCP server", as its card will', async () => {

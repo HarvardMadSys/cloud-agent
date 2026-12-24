@@ -5,6 +5,7 @@ import toast, { Toaster } from 'react-hot-toast';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AgentConversationApi } from '@/lib/api/agents';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
+import { expectReady } from '@/test/heldRequest';
 import { jobRow } from '@/test/agentJobs';
 import { chooseRowAction } from '@/test/sidebarRows';
 
@@ -147,7 +148,7 @@ it('gives focus to a row when Undo and Retry are used from the keyboard, and to 
 it('offers each of two archives its own Undo, the next row’s menu working at once', async () => {
   await archiveFirst();
   const more = screen.getByRole('button', { name: 'More actions for Task b' });
-  expect(more).toBeEnabled();
+  expectReady(more);
   // The buttons that came to rest under the pointer are off for a moment.
   expect(screen.getByRole('button', { name: 'Archive task' })).toBeDisabled();
   chooseRowAction('Task b', 'Archive task');

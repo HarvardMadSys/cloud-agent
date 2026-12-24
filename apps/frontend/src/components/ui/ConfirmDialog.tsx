@@ -19,7 +19,7 @@ export interface ConfirmDialogProps {
    * step that takes nothing away.
    */
   initialFocus?: 'cancel' | 'confirm';
-  /** A yes is on its way: nothing can be pressed until it is answered. */
+  /** A yes is on its way. The buttons keep focus, and neither does anything. */
   busy?: boolean;
   /** Why the last yes failed. */
   error?: ReactNode;
@@ -64,9 +64,11 @@ export function ConfirmDialog({
           <button
             type="button"
             data-cancel=""
-            disabled={busy}
-            onClick={onCancel}
-            className="ui-button ui-button-secondary"
+            aria-disabled={busy}
+            onClick={() => {
+              if (!busy) onCancel();
+            }}
+            className="ui-button ui-button-secondary ui-button-held"
           >
             {cancelLabel}
           </button>
@@ -74,9 +76,12 @@ export function ConfirmDialog({
             <button
               type="button"
               data-confirm=""
-              disabled={busy}
-              onClick={onConfirm}
-              className={`ui-button ${danger ? 'ui-button-danger' : 'ui-button-primary'}`}
+              aria-disabled={busy}
+              aria-busy={busy}
+              onClick={() => {
+                if (!busy) onConfirm();
+              }}
+              className={`ui-button ui-button-held ${danger ? 'ui-button-danger' : 'ui-button-primary'}`}
             >
               {confirmLabel}
             </button>

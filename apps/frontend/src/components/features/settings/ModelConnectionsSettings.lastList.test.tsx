@@ -4,6 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAccountResources } from '@/components/features/profile/accountResource';
+import * as edits from '@/lib/api/modelConnectionEdits';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 import { expectWaiting, held, press } from '@/test/heldRequest';
@@ -19,12 +20,15 @@ vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
   listModelConnections: vi.fn(),
   listKeptModels: vi.fn(),
+  createModelAccount: vi.fn(),
+  addConnectionModel: vi.fn(),
+}));
+vi.mock('@/lib/api/modelConnectionEdits', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/modelConnectionEdits')>()),
   updateModelConnection: vi.fn(),
   deleteModelConnection: vi.fn(),
-  createModelAccount: vi.fn(),
   refreshModelConnectionEfforts: vi.fn(),
   recheckConnectionModel: vi.fn(),
-  addConnectionModel: vi.fn(),
 }));
 vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/providers/AuthProvider')>()),
@@ -102,9 +106,9 @@ describe('an edit begun on the last list', () => {
 
     expect(toSave()).toHaveTextContent('theirs');
     expect(toSave()).not.toHaveTextContent('m2');
-    vi.mocked(api.updateModelConnection).mockResolvedValue({ ...added, updated_at: 'third' });
+    vi.mocked(edits.updateModelConnection).mockResolvedValue({ ...added, updated_at: 'third' });
     await act(async () => fireEvent.click(button('Verify and save')));
-    expect(api.updateModelConnection).toHaveBeenCalledWith(
+    expect(edits.updateModelConnection).toHaveBeenCalledWith(
       one.id,
       {
         models: ['m1', 'theirs', 'mine'],
@@ -115,15 +119,15 @@ describe('an edit begun on the last list', () => {
 
   it('waits to be saved until the list is read, and is then sent', async () => {
     const read = await revisit();
-    vi.mocked(api.updateModelConnection).mockResolvedValue({ ...one, name: 'Mine' });
+    vi.mocked(edits.updateModelConnection).mockResolvedValue({ ...one, name: 'Mine' });
     fireEvent.click(button('Edit', card('One')));
     fireEvent.change(field()!, { target: { value: 'Mine' } });
     await act(async () => press(button('Save')));
-    expect(api.updateModelConnection).not.toHaveBeenCalled();
+    expect(edits.updateModelConnection).not.toHaveBeenCalled();
     expect(button('Working…')).toHaveFocus();
 
     await read.answer(connectionList([one, two]));
-    expect(api.updateModelConnection).toHaveBeenCalledWith(one.id, { name: 'Mine' }, undefined);
+    expect(edits.updateModelConnection).toHaveBeenCalledWith(one.id, { name: 'Mine' }, undefined);
     expect(await screen.findByRole('article', { name: 'Mine' })).toBeInTheDocument();
   });
 
@@ -134,12 +138,12 @@ describe('an edit begun on the last list', () => {
     await act(async () => fireEvent.click(button('Verify and save')));
     await read.answer(connectionList([added, two]));
 
-    expect(api.updateModelConnection).not.toHaveBeenCalled();
+    expect(edits.updateModelConnection).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent('Nothing was saved; try again.');
     expect(toSave()).toHaveTextContent('theirs');
-    vi.mocked(api.updateModelConnection).mockResolvedValue({ ...added, updated_at: 'third' });
+    vi.mocked(edits.updateModelConnection).mockResolvedValue({ ...added, updated_at: 'third' });
     await act(async () => fireEvent.click(button('Verify and save')));
-    expect(api.updateModelConnection).toHaveBeenCalledWith(
+    expect(edits.updateModelConnection).toHaveBeenCalledWith(
       one.id,
       {
         models: ['m1', 'm2', 'theirs', 'mine'],
@@ -163,16 +167,16 @@ describe('an edit begun on the last list', () => {
     // Not saved as if the key had been stored, whatever else was changed.
     fireEvent.change(field()!, { target: { value: 'Mine' } });
     await act(async () => fireEvent.click(button('Save')));
-    expect(api.updateModelConnection).not.toHaveBeenCalled();
+    expect(edits.updateModelConnection).not.toHaveBeenCalled();
     expect(field()).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Check the highlighted fields');
     expect(key).toBeInvalid();
 
     fireEvent.change(key, { target: { value: 'new-key' } });
     expect(key).not.toHaveAccessibleDescription(/Type the key for this Base URL/);
-    vi.mocked(api.updateModelConnection).mockResolvedValue({ ...moved, name: 'Mine' });
+    vi.mocked(edits.updateModelConnection).mockResolvedValue({ ...moved, name: 'Mine' });
     await act(async () => fireEvent.click(button('Verify and save')));
-    expect(api.updateModelConnection).toHaveBeenCalledWith(
+    expect(edits.updateModelConnection).toHaveBeenCalledWith(
       one.id,
       {
         name: 'Mine',
@@ -202,7 +206,7 @@ describe('an edit begun on the last list', () => {
 describe('an action confirmed on the last list', () => {
   const confirmed = async (item: 'Delete' | 'Disable') => {
     const read = await revisit();
-    vi.mocked(api.updateModelConnection).mockResolvedValue({
+    vi.mocked(edits.updateModelConnection).mockResolvedValue({
       ...one,
       enabled: false,
       updated_at: 'disabled',
@@ -213,11 +217,11 @@ describe('an action confirmed on the last list', () => {
   };
   const expectSentOnce = (item: 'Delete' | 'Disable') => {
     if (item === 'Delete') {
-      expect(vi.mocked(api.deleteModelConnection).mock.calls).toEqual([[one.id]]);
+      expect(vi.mocked(edits.deleteModelConnection).mock.calls).toEqual([[one.id]]);
       expect(card('One')).not.toBeInTheDocument();
       expect(button('Edit', card('Two'))).toHaveFocus();
     } else {
-      expect(vi.mocked(api.updateModelConnection).mock.calls).toEqual([
+      expect(vi.mocked(edits.updateModelConnection).mock.calls).toEqual([
         [one.id, { enabled: false }],
       ]);
       expect(card('One')).toHaveTextContent('Disabled');
@@ -227,8 +231,8 @@ describe('an action confirmed on the last list', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   };
   const expectUnsent = () => {
-    expect(api.updateModelConnection).not.toHaveBeenCalled();
-    expect(api.deleteModelConnection).not.toHaveBeenCalled();
+    expect(edits.updateModelConnection).not.toHaveBeenCalled();
+    expect(edits.deleteModelConnection).not.toHaveBeenCalled();
   };
 
   it.each(['Disable', 'Delete'] as const)(
@@ -272,7 +276,7 @@ describe('an action confirmed on the last list', () => {
     const confirm = confirmOn('One', 'Delete');
     await act(async () => fireEvent.click(confirm));
     await read.answer(connectionList([two]));
-    expect(api.deleteModelConnection).not.toHaveBeenCalled();
+    expect(edits.deleteModelConnection).not.toHaveBeenCalled();
     expect(screen.getByRole('status')).toHaveTextContent('One has been deleted.');
     expect(button('Edit', card('Two'))).toHaveFocus();
   });
@@ -283,12 +287,12 @@ describe('an action confirmed on the last list', () => {
     await act(async () => fireEvent.click(confirm));
     await read.refuse(new Error('offline'));
     expect(within(card('One')!).getByRole('alert')).toHaveTextContent('The request failed.');
-    expect(api.deleteModelConnection).not.toHaveBeenCalled();
+    expect(edits.deleteModelConnection).not.toHaveBeenCalled();
 
     vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([one, two]));
     await act(async () => fireEvent.click(confirm));
     expect(api.listModelConnections).toHaveBeenCalledTimes(2);
-    expect(api.deleteModelConnection).toHaveBeenCalledWith(one.id);
+    expect(edits.deleteModelConnection).toHaveBeenCalledWith(one.id);
   });
 
   it('does not make a second account where another device has set one up', async () => {
@@ -318,9 +322,9 @@ describe('a card’s one-press actions on the last list', () => {
   };
 
   it.each([
-    ['Enable', off, () => chosen('Enable'), api.updateModelConnection],
-    ['Refresh', one, () => chosen('Refresh reasoning levels'), api.refreshModelConnectionEfforts],
-    ['Re-check', limited, () => pressed(button('Re-check m1')), api.recheckConnectionModel],
+    ['Enable', off, () => chosen('Enable'), edits.updateModelConnection],
+    ['Refresh', one, () => chosen('Refresh reasoning levels'), edits.refreshModelConnectionEfforts],
+    ['Re-check', limited, () => pressed(button('Re-check m1')), edits.recheckConnectionModel],
     ['Add', one, () => pressed(button('Add kept')), api.addConnectionModel],
   ])('%s is sent once, and only to the version it was pressed on', async (_, shown, act, sent) => {
     vi.mocked(api.listKeptModels).mockResolvedValue([
@@ -378,13 +382,13 @@ describe('an Add on the last list', () => {
     );
     await read.answer(connectionList([one, two]));
     expect(api.addConnectionModel).toHaveBeenCalledTimes(1);
-    expect(api.updateModelConnection).not.toHaveBeenCalled();
+    expect(edits.updateModelConnection).not.toHaveBeenCalled();
     expect(card('One')).toHaveTextContent('kept');
     expect(within(card('One')!).getByRole('alert')).toHaveTextContent('nothing was done');
 
-    vi.mocked(api.updateModelConnection).mockResolvedValue({ ...one, enabled: false });
+    vi.mocked(edits.updateModelConnection).mockResolvedValue({ ...one, enabled: false });
     await act(async () => fireEvent.click(confirm));
-    expect(api.updateModelConnection).toHaveBeenCalledWith(one.id, { enabled: false });
+    expect(edits.updateModelConnection).toHaveBeenCalledWith(one.id, { enabled: false });
   });
 });
 
@@ -393,14 +397,14 @@ describe('a newer version read while an action is out', () => {
     const read = await revisit();
     await read.answer(connectionList([one, two]));
     const deleting = held<void>();
-    vi.mocked(api.deleteModelConnection).mockReturnValue(deleting.promise);
+    vi.mocked(edits.deleteModelConnection).mockReturnValue(deleting.promise);
     const confirm = confirmOn('One', 'Delete');
     fireEvent.click(confirm);
     vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([added, two]));
     await act(async () => announceModelConnectionsChanged());
     expect(card('One')).toHaveTextContent('theirs');
     expect(button('Confirm', card('One'))).toBe(confirm);
-    expectWaiting(confirm, api.deleteModelConnection);
+    expectWaiting(confirm, edits.deleteModelConnection);
 
     await deleting.refuse(new APIError('SERVER_ERROR', 'HTTP 502', 502));
     expect(within(card('One')!).getByRole('alert')).toHaveTextContent('The request failed.');
@@ -469,11 +473,11 @@ describe('a save whose end is not known', () => {
   ])('leaves no list for the next visit when it %s, whatever is saved after', async (_, cause) => {
     const read = await revisit();
     await read.answer(connectionList([one, two]));
-    vi.mocked(api.updateModelConnection).mockRejectedValueOnce(cause);
+    vi.mocked(edits.updateModelConnection).mockRejectedValueOnce(cause);
     await rename('One', 'Perhaps');
     expect(screen.getByRole('alert')).toBeInTheDocument();
     fireEvent.click(button('Cancel'));
-    vi.mocked(api.updateModelConnection).mockResolvedValue({ ...two, name: 'Saved' });
+    vi.mocked(edits.updateModelConnection).mockResolvedValue({ ...two, name: 'Saved' });
     await rename('Two', 'Saved');
     expect(card('Saved')).toBeInTheDocument();
     cleanup();
@@ -486,12 +490,12 @@ describe('a save whose end is not known', () => {
   it('keeps the list after a refusal, which saved nothing', async () => {
     const read = await revisit();
     await read.answer(connectionList([one, two]));
-    vi.mocked(api.updateModelConnection).mockRejectedValueOnce(
+    vi.mocked(edits.updateModelConnection).mockRejectedValueOnce(
       new APIError('model_connection_name_taken', 'taken', 409),
     );
     await rename('One', 'Two');
     fireEvent.click(button('Cancel'));
-    vi.mocked(api.updateModelConnection).mockResolvedValue({ ...two, name: 'Saved' });
+    vi.mocked(edits.updateModelConnection).mockResolvedValue({ ...two, name: 'Saved' });
     await rename('Two', 'Saved');
     cleanup();
 
@@ -504,7 +508,7 @@ describe('a save whose end is not known', () => {
     const read = await revisit();
     await read.answer(connectionList([one, two]));
     vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([added, two]));
-    vi.mocked(api.updateModelConnection).mockRejectedValueOnce(
+    vi.mocked(edits.updateModelConnection).mockRejectedValueOnce(
       new APIError(api.CONNECTION_CHANGED, 'changed', 409),
     );
     fireEvent.click(button('Edit', card('One')));
@@ -512,9 +516,9 @@ describe('a save whose end is not known', () => {
     await act(async () => fireEvent.click(button('Verify and save')));
     expect(screen.getByRole('alert')).toHaveTextContent('Nothing was saved; try again.');
 
-    vi.mocked(api.updateModelConnection).mockResolvedValue({ ...added, updated_at: 'third' });
+    vi.mocked(edits.updateModelConnection).mockResolvedValue({ ...added, updated_at: 'third' });
     await act(async () => fireEvent.click(button('Verify and save')));
-    expect(api.updateModelConnection).toHaveBeenLastCalledWith(
+    expect(edits.updateModelConnection).toHaveBeenLastCalledWith(
       one.id,
       {
         models: ['m1', 'm2', 'theirs', 'mine'],

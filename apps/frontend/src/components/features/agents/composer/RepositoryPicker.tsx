@@ -345,8 +345,8 @@ export function RepositoryPicker({
               <button
                 type="button"
                 onClick={onRefresh}
-                disabled={refreshing}
-                className={`${MENU_FOOTER_ACTION} flex-none disabled:cursor-wait disabled:opacity-60`}
+                aria-disabled={refreshing}
+                className={`${MENU_FOOTER_ACTION} ui-button-held flex-none`}
               >
                 {refreshing ? t('composer.repositoryRefreshing') : t('composer.repositoryRefresh')}
               </button>

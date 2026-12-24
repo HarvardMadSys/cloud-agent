@@ -15,6 +15,7 @@ import type { AgentDiffFile } from '../types';
 import { loadWorkspaceGit } from '../workspace/workspaceGitCache';
 import { GitPanel } from './GitPanel';
 import { chooseOption } from '@/components/ui/__tests__/select';
+import { expectReady } from '@/test/heldRequest';
 
 // A recorded turn's panel reads nothing.
 vi.mock('../workspace/workspaceGitCache', async (importOriginal) => ({
@@ -326,11 +327,11 @@ describe('Git panel in Chinese', () => {
       commits: [],
     });
     renderLive();
-    expect(await screen.findByRole('button', { name: 'Refresh' })).toBeEnabled();
+    expectReady(await screen.findByRole('button', { name: 'Refresh' }));
 
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
 
-    expect(screen.getByRole('button', { name: '刷新' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: '刷新' }));
     expect(loadWorkspaceGit).toHaveBeenCalledTimes(1);
   });
 

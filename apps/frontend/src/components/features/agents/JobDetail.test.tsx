@@ -63,6 +63,7 @@ import { DEFAULT_KEYBOARD_SHORTCUTS } from '@/lib/keyboardShortcuts';
 import { onPlatform } from '@/lib/platformTestSupport';
 import { listThreadQuestions } from '@/lib/api/questions';
 import { jobRow, threadFields } from '@/test/agentJobs';
+import { expectReady, expectWaiting, press } from '@/test/heldRequest';
 
 import { installSideChatLocks } from './conversation/sideChatTestSupport';
 import { FirstRunProvider } from './firstRun';
@@ -1347,15 +1348,14 @@ describe('JobDetail', () => {
     try {
       render(<JobDetail job={makeJob({ threadId: 'thread-1' })} />);
       fireEvent.click(screen.getByRole('button', { name: 'Task actions' }));
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Download log' }));
-      expect(screen.getByRole('menuitem', { name: 'Downloading…' })).toBeDisabled();
+      press(screen.getByRole('menuitem', { name: 'Download log' }));
+      expectWaiting(screen.getByRole('menuitem', { name: 'Downloading…' }));
       expect(listAllAgentThreadEvents).toHaveBeenCalledWith('ajob_1', {
         signal: expect.any(AbortSignal),
       });
       await act(async () => held.resolve(stored));
       await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
-      expect(saved).toHaveLength(1);
-      expect(saved[0].name).toBe('task-log-thread-1.ndjson');
+      expect(saved.map(({ name }) => name)).toEqual(['task-log-thread-1.ndjson']);
       expect(saved[0].blob.type).toBe('application/x-ndjson');
       expect((await saved[0].blob.text()).split('\n').map((line) => JSON.parse(line))).toEqual(
         stored,
@@ -1379,7 +1379,7 @@ describe('JobDetail', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Task actions' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Download log' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('job not found');
-    expect(screen.getByRole('menuitem', { name: 'Download log' })).toBeEnabled();
+    expectReady(screen.getByRole('menuitem', { name: 'Download log' }));
   });
 
   it('says a session log failed even after its menu was dismissed, and leaves focus alone', async () => {
@@ -1817,7 +1817,7 @@ describe('JobDetail', () => {
     expect(screen.getByRole('region', { name: 'Task workspace' })).toBeInTheDocument();
     await waitFor(() => expect(getAgentJobGit).toHaveBeenCalledWith('ajob_1'));
     const git = screen.getByLabelText('Git workspace');
-    await waitFor(() => expect(within(git).getByRole('button', { name: 'Refresh' })).toBeEnabled());
+    await waitFor(() => expectReady(within(git).getByRole('button', { name: 'Refresh' })));
     expect(git).toHaveTextContent('agent/ajob_1');
     expect(git).not.toHaveTextContent('Live workspace');
     expect(git).not.toHaveTextContent('Shared workspace');
@@ -3056,7 +3056,7 @@ describe('JobDetail', () => {
     openWorkspace();
 
     const git = screen.getByLabelText('Git workspace');
-    expect(within(git).getByRole('button', { name: 'Refreshing…' })).toBeDisabled();
+    expect(within(git).getByText('Refreshing…')).toHaveAttribute('aria-disabled', 'true');
     expect(git).not.toHaveTextContent('Loading');
     expect(git).not.toHaveTextContent('Unavailable');
 
@@ -3070,7 +3070,7 @@ describe('JobDetail', () => {
       });
     });
 
-    expect(within(git).getByRole('button', { name: 'Refresh' })).toBeEnabled();
+    expectReady(within(git).getByRole('button', { name: 'Refresh' }));
     expect(git).toHaveTextContent('agent/ajob_1');
     expect(git).not.toHaveTextContent('Unavailable');
   });
@@ -3137,7 +3137,7 @@ describe('JobDetail', () => {
     expect(terminal).not.toHaveTextContent('2 passed');
     expect(terminal).not.toHaveTextContent('Terminal input is available after the agent finishes');
     expect(within(terminal).queryByRole('note')).not.toBeInTheDocument();
-    expect(within(terminal).getByRole('button', { name: 'New terminal' })).toBeEnabled();
+    expectReady(within(terminal).getByRole('button', { name: 'New terminal' }));
     expect(listAgentTerminals).toHaveBeenCalledTimes(1);
 
     view.rerender(
@@ -3166,7 +3166,7 @@ describe('JobDetail', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Terminal' }));
 
     await waitFor(() => expect(listAgentTerminals).toHaveBeenCalledWith('ajob_1'));
-    expect(screen.getByRole('button', { name: 'New terminal' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'New terminal' }));
   });
 
   it('opens a changed text file and handles nullable file metadata', async () => {

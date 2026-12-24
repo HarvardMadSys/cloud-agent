@@ -18,6 +18,7 @@ import {
 import { APIError } from '@/lib/utils/errors';
 import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 import { answerConfirmations } from '@/test/dialogs';
+import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 import { fakePollTimers } from '@/test/pollTimers';
 import { setPageHidden } from '@/test/pageVisibility';
 
@@ -121,6 +122,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** Each button waits while another's request is out. */
+function expectHeld(...names: string[]) {
+  for (const name of names) {
+    expect(screen.getByRole('button', { name })).toHaveAttribute('aria-disabled', 'true');
+  }
+}
+
 describe('sandbox member visibility and control', () => {
   it('reloads after a Strict Mode effect cleanup aborts the first read', async () => {
     render(
@@ -138,6 +146,38 @@ describe('sandbox member visibility and control', () => {
     expect(vi.mocked(getAdminSandbox).mock.calls[0][1]?.aborted).toBe(true);
   });
 
+  it('leaves the keyboard on a button while the details are read again', async () => {
+    mount();
+    const stop = await screen.findByRole('button', { name: 'Stop idle sandbox' });
+    const reading = held<AdminSandboxDetail>();
+    vi.mocked(getAdminSandbox).mockReturnValue(reading.promise);
+    press(screen.getByRole('button', { name: 'Refresh details' }));
+    expectWaiting(screen.getByRole('button', { name: 'Refresh details' }), getAdminSandbox, 2);
+    expect(stop).toBeEnabled();
+    await reading.answer(detail());
+    expectReady(stop);
+  });
+
+  it('keeps a refusal, and opens no confirmation, for a press while the details are read', async () => {
+    mount();
+    const refresh = await screen.findByRole('button', { name: 'Refresh details' });
+    const discard = await screen.findByRole('button', { name: 'Delete without archive' });
+    const reading = held<AdminSandboxDetail>();
+    vi.mocked(stopAdminSandbox).mockRejectedValueOnce(new Error('newer activity'));
+    vi.mocked(getAdminSandbox).mockReturnValue(reading.promise);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop idle sandbox' }));
+    expect(await screen.findByText('newer activity')).toBeInTheDocument();
+    press(refresh);
+    expectWaiting(refresh, getAdminSandbox, 2);
+    expect(screen.getByText('newer activity')).toBeInTheDocument();
+    press(discard);
+    expectWaiting(discard);
+    expect(screen.queryByLabelText('Type the phrase below to confirm')).not.toBeInTheDocument();
+    await reading.answer(detail());
+    fireEvent.click(discard);
+    expect(screen.getByLabelText('Type the phrase below to confirm')).toBeInTheDocument();
+  });
+
   it('shows member session links and current residency metadata', async () => {
     mount();
     expect(await screen.findByRole('link', { name: 'Main session' })).toHaveAttribute(
@@ -147,7 +187,7 @@ describe('sandbox member visibility and control', () => {
     expect(screen.getByRole('list', { name: 'Sandbox sessions' })).toHaveTextContent(
       'Resident: idle · Context: ready · Agent: running',
     );
-    expect(screen.getByRole('button', { name: 'Stop idle sandbox' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Stop idle sandbox' }));
   });
 
   it.each([
@@ -184,9 +224,7 @@ describe('sandbox member visibility and control', () => {
       expect(stopAdminSandbox).not.toHaveBeenCalled();
 
       fireEvent.click(screen.getByRole('button', { name: 'Refresh details' }));
-      await waitFor(() =>
-        expect(screen.getByRole('button', { name: 'Stop idle sandbox' })).toBeEnabled(),
-      );
+      await waitFor(() => expectReady(screen.getByRole('button', { name: 'Stop idle sandbox' })));
       expect(getAdminSandbox).toHaveBeenCalledTimes(2);
       expect(screen.queryByText(message)).not.toBeInTheDocument();
       expect(stopAdminSandbox).not.toHaveBeenCalled();
@@ -358,7 +396,7 @@ describe('sandbox member visibility and control', () => {
       { generation: 4, container_id: null, last_activity_at: observedAt },
       expect.any(AbortSignal),
     );
-    expect(await screen.findByRole('button', { name: 'Restore to inventory' })).toBeEnabled();
+    expectReady(await screen.findByRole('button', { name: 'Restore to inventory' }));
     expect(screen.getByText(/Removed from the admin inventory\./)).toBeInTheDocument();
     expect(onChanged).toHaveBeenCalledOnce();
     expect(stopAdminSandbox).not.toHaveBeenCalled();
@@ -407,7 +445,7 @@ describe('sandbox member visibility and control', () => {
         expect.any(AbortSignal),
         true,
       );
-      expect(await screen.findByRole('button', { name: 'Restore to inventory' })).toBeEnabled();
+      expectReady(await screen.findByRole('button', { name: 'Restore to inventory' }));
       expect(onChanged).toHaveBeenCalledOnce();
       expect(stopAdminSandbox).not.toHaveBeenCalled();
       expect(deleteAdminSandbox).not.toHaveBeenCalled();
@@ -430,7 +468,7 @@ describe('sandbox member visibility and control', () => {
         onChanged={onChanged}
       />,
     );
-    expect(screen.getByRole('button', { name: 'Remove stale entry' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Remove stale entry' }));
   });
 
   it('keeps the activity guard for an offline host', async () => {
@@ -458,7 +496,7 @@ describe('sandbox member visibility and control', () => {
       { generation: 4, container_id: 'container-one', last_activity_at: observedAt },
       expect.any(AbortSignal),
     );
-    expect(await screen.findByRole('button', { name: 'Restore to inventory' })).toBeEnabled();
+    expectReady(await screen.findByRole('button', { name: 'Restore to inventory' }));
   });
 
   it('restores a removed sandbox using its current identity without changing lifecycle state', async () => {
@@ -551,11 +589,10 @@ describe('sandbox member visibility and control', () => {
       }),
     );
     const view = mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove from inventory' }));
+    press(await screen.findByRole('button', { name: 'Remove from inventory' }));
     await act(async () => {});
-    expect(screen.getByRole('button', { name: 'Removing…' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Refresh details' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Stop idle sandbox' })).toBeDisabled();
+    expectWaiting(screen.getByRole('button', { name: 'Removing…' }), archiveAdminSandbox);
+    expectHeld('Refresh details', 'Stop idle sandbox');
     const signal = vi.mocked(archiveAdminSandbox).mock.calls[0][2];
     view.unmount();
     expect(signal?.aborted).toBe(true);
@@ -627,7 +664,7 @@ describe('archive before physical sandbox deletion', () => {
     const button = await screen.findByRole('button', {
       name: 'Verify stopped and force delete',
     });
-    expect(button).toBeEnabled();
+    expectReady(button);
     fireEvent.click(button);
     await act(async () => {});
 
@@ -667,7 +704,7 @@ describe('archive before physical sandbox deletion', () => {
       false,
     );
     await waitFor(() => expect(getAdminSandbox).toHaveBeenCalledTimes(2));
-    expect(screen.getByRole('button', { name: 'Verify stopped and force delete' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Verify stopped and force delete' }));
     expect(onChanged).not.toHaveBeenCalled();
   });
 
@@ -708,7 +745,7 @@ describe('archive before physical sandbox deletion', () => {
       detail({ state: 'stopped', terminal_count: null, terminal_count_observed_at: null }),
     );
     mount();
-    expect(await screen.findByRole('button', { name: 'Archive to S3 and delete' })).toBeEnabled();
+    expectReady(await screen.findByRole('button', { name: 'Archive to S3 and delete' }));
   });
 
   it.each(['pending'] as const)(
@@ -720,7 +757,7 @@ describe('archive before physical sandbox deletion', () => {
       mount();
       expect(await screen.findByRole('button', { name: 'Restore to inventory' })).toBeDisabled();
       expect(screen.getByRole('button', { name: 'Archive to S3 and delete' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Refresh details' })).toBeEnabled();
+      expectReady(screen.getByRole('button', { name: 'Refresh details' }));
       expect(restoreAdminSandbox).not.toHaveBeenCalled();
     },
   );
@@ -841,7 +878,7 @@ describe('archive before physical sandbox deletion', () => {
       { generation: 4, container_id: null, last_activity_at: observedAt },
       expect.any(AbortSignal),
     );
-    expect(await screen.findByRole('button', { name: 'Restore to inventory' })).toBeEnabled();
+    expectReady(await screen.findByRole('button', { name: 'Restore to inventory' }));
     expect(screen.getByText('sandbox-archives/sandbox-one.tar.gz')).toBeInTheDocument();
     expect(screen.getByText(/Sandbox deleted\./)).toHaveTextContent(/archived in S3/);
     expect(screen.getByRole('button', { name: 'Archive to S3 and delete' })).toBeDisabled();
@@ -869,7 +906,7 @@ describe('archive before physical sandbox deletion', () => {
     expect(confirm.mock.calls[0][0]).not.toMatch(/Its S3 archive/);
     expect(await screen.findByText(/Removed from the admin inventory\./)).toBeInTheDocument();
     expect(screen.queryByText(/S3 archive and chat history/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Restore to inventory' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Restore to inventory' }));
   });
 
   it('shows an archive failure and retries deletion from the current reviewed identity', async () => {
@@ -954,12 +991,10 @@ describe('archive before physical sandbox deletion', () => {
       }),
     );
     const view = mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'Archive to S3 and delete' }));
+    press(await screen.findByRole('button', { name: 'Archive to S3 and delete' }));
     await act(async () => {});
-    expect(screen.getByRole('button', { name: 'Requesting deletion…' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Refresh details' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Remove from inventory' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Stop idle sandbox' })).toBeDisabled();
+    expectWaiting(screen.getByRole('button', { name: 'Requesting deletion…' }), deleteAdminSandbox);
+    expectHeld('Refresh details', 'Remove from inventory', 'Stop idle sandbox');
     const signal = vi.mocked(deleteAdminSandbox).mock.calls[0][2];
     view.unmount();
     expect(signal?.aborted).toBe(true);
@@ -982,7 +1017,7 @@ describe('a cold sandbox, which only its checkpoint holds', () => {
     mount();
 
     const discard = await screen.findByRole('button', { name: 'Delete without archive' });
-    expect(discard).toBeEnabled();
+    expectReady(discard);
     expect(screen.getByRole('button', { name: 'Archive to S3 and delete' })).toBeDisabled();
     expect(screen.getByText(/so there is no container to archive/)).toBeInTheDocument();
     expect(screen.queryByText(/clean stop/)).not.toBeInTheDocument();
@@ -1057,7 +1092,7 @@ describe('a cold sandbox, which only its checkpoint holds', () => {
     expect(
       screen.getByText(/Until then, remove it from inventory to hide it\./),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Remove stale entry' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Remove stale entry' }));
     expect(screen.queryByText(/clean stop/)).not.toBeInTheDocument();
   });
 });

@@ -168,7 +168,10 @@ export function LocaleProvider({
     [shown, sent],
   );
 
-  // The client's own error messages follow the language on screen too.
+  // The client's own error messages follow the language on screen too. It is named before the page
+  // is drawn, which words the errors it shows as it draws them, and never on the server, where one
+  // request's language would reach another's.
+  if (typeof window !== 'undefined') speakErrorsIn(t);
   useEffect(() => speakErrorsIn(t), [t]);
 
   const value = useMemo(

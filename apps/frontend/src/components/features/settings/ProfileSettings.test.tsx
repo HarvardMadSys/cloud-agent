@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from '@/lib/utils/errors';
 import { getUserProfile, saveUserProfile, type UserProfile } from '@/lib/api/userProfile';
 import { useUserProfile } from '@/components/features/profile/useUserProfile';
+import { expectReady } from '@/test/heldRequest';
 import { deferred } from '@/test/deferred';
 import { ProfileSettings } from './ProfileSettings';
 
@@ -170,11 +171,11 @@ describe('Profile settings', () => {
     expect(last).toHaveValue('Lee Smith');
     expect(save).toBeDisabled();
     fireEvent.change(first, { target: { value: 'Jay' } });
-    expect(save).toBeEnabled();
+    expectReady(save);
     fireEvent.change(first, { target: { value: ' Jason ' } });
     expect(save).toBeDisabled();
     fireEvent.change(first, { target: { value: '' } });
-    expect(save).toBeEnabled();
+    expectReady(save);
     fireEvent.change(last, { target: { value: '' } });
     expect(save).toBeDisabled();
     fireEvent.change(first, { target: { value: 'Jay' } });
@@ -230,7 +231,7 @@ describe('Profile settings', () => {
     expect(first).toHaveValue('Jay');
     expect(screen.getByLabelText('Last name')).toHaveValue('Lee');
     expect(screen.getByRole('img', { name: 'Your profile image' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Save' }));
   });
 
   it('says nothing of a sign-up name once a name is saved, or without one', async () => {
@@ -367,7 +368,7 @@ describe('Profile settings', () => {
       expect(screen.getByRole('img', { name: 'Your profile image' })).toHaveAttribute('src', photo);
 
       fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Alicia' } });
-      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+      expectReady(screen.getByRole('button', { name: 'Save' }));
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await screen.findByText('Profile saved.');
       expect(saveUserProfile).toHaveBeenCalledWith(
@@ -492,7 +493,7 @@ describe('Profile settings', () => {
 
     fireEvent.change(screen.getByLabelText('Last name'), { target: { value: 'Tian' } });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Save' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Profile saved.');
     expect(saveUserProfile).toHaveBeenLastCalledWith(
@@ -517,7 +518,7 @@ describe('Profile settings', () => {
     expect(screen.queryByText(READ_ERROR)).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Alicia' } });
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Save' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Profile saved.');
     expect(saveUserProfile).toHaveBeenLastCalledWith(
@@ -543,7 +544,7 @@ describe('Profile settings', () => {
       { first_name: 'Alice\u0085', last_name: 'Yang', expected_revision: 3, image_data_url: null },
       expect.any(AbortSignal),
     );
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Save' }));
   });
 
   it('keeps unsaved changes on failure and can retry', async () => {

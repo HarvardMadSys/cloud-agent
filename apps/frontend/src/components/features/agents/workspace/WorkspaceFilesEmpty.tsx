@@ -69,7 +69,7 @@ export function WorkspaceFilesEmpty({
         type="button"
         onClick={refreshing ? undefined : onRefresh}
         aria-disabled={refreshing}
-        className="ui-button ui-button-secondary mt-4 text-[13px] aria-disabled:opacity-50"
+        className="ui-button ui-button-secondary mt-4 text-[13px] ui-button-held"
       >
         {t('workspaceFiles.refresh')}
       </button>

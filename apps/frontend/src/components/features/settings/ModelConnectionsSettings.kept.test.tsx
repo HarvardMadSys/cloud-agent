@@ -3,10 +3,12 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import * as edits from '@/lib/api/modelConnectionEdits';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 import { announceModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
+import { expectReady } from '@/test/heldRequest';
 import { connectionList, modelConnection, readyModel } from '@/test/modelConnections';
 
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
@@ -14,6 +16,9 @@ vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   listModelConnections: vi.fn(),
   listKeptModels: vi.fn(),
   addConnectionModel: vi.fn(),
+}));
+vi.mock('@/lib/api/modelConnectionEdits', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/modelConnectionEdits')>()),
   updateModelConnection: vi.fn(),
 }));
 
@@ -82,7 +87,7 @@ describe('models the provider keeps for this service', () => {
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Add kept-b' })).not.toBeInTheDocument(),
     );
-    expect(screen.getByRole('button', { name: 'Add kept-c' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Add kept-c' }));
     expect(within(card()).getByText('kept-b')).toBeInTheDocument();
   });
 
@@ -97,7 +102,7 @@ describe('models the provider keeps for this service', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Too many verifications in the last hour. Nothing was added; try again later.',
     );
-    expect(screen.getByRole('button', { name: 'Add kept-b' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Add kept-b' }));
   });
 
   it('are not offered again once any connection lists them', async () => {
@@ -139,7 +144,7 @@ describe('models the provider keeps for this service', () => {
     vi.mocked(api.listModelConnections).mockResolvedValue(
       connectionList([{ ...connection, enabled: false }]),
     );
-    vi.mocked(api.updateModelConnection).mockResolvedValue({
+    vi.mocked(edits.updateModelConnection).mockResolvedValue({
       ...connection,
       updated_at: '2026-10-28T00:00:00Z',
     });
@@ -149,7 +154,7 @@ describe('models the provider keeps for this service', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Enable' }));
 
     await waitFor(() =>
-      expect(api.updateModelConnection).toHaveBeenCalledWith(connection.id, { enabled: true }),
+      expect(edits.updateModelConnection).toHaveBeenCalledWith(connection.id, { enabled: true }),
     );
     expect(
       await screen.findByRole('group', { name: 'Also available on Example Inference' }),

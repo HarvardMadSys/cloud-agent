@@ -78,6 +78,7 @@ import { useUserHomeProfile } from './useUserHomeProfile';
 import { AUTO_GROW_CLASS, useAutoGrow } from './useAutoGrow';
 import { useStarterInsert } from './suggestionStarter';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
+import { useAction } from '@/lib/useAction';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { useAgentReads } from '../AgentReadProvider';
 import { useWasDrawn } from '../opening';
@@ -149,7 +150,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const [repoPickerFromTask, setRepoPickerFromTask] = useState(false);
   // A repository the opening link asked for that this account cannot use.
   const [unavailableRepo, setUnavailableRepo] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
+  const { busy: refreshing, run: runRefresh } = useAction();
   const [createRepositoryOpen, setCreateRepositoryOpen] = useState(false);
   const [leaving, setLeaving] = useState<'connect' | 'manage' | null>(null);
   const keyboardHintId = useId();
@@ -349,7 +350,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
 
   /** Read the repository list again, for a repository just given to the App. */
   async function refreshRepositories() {
-    setRefreshing(true);
     const cfg = await refreshConfig({ fresh: true });
     if (cfg) {
       setError(null);
@@ -358,7 +358,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         setUnavailableRepo(null);
       }
     }
-    setRefreshing(false);
   }
 
   function insertGoalCommand() {
@@ -593,7 +592,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                       if (next) openRepositoryPicker(false);
                       else setRepoPickerOpen(false);
                     }}
-                    onRefresh={() => void refreshRepositories()}
+                    onRefresh={() => void runRefresh(refreshRepositories)}
                     onConfigure={
                       config?.github_install_url ? () => void goToGitHub('manage') : undefined
                     }

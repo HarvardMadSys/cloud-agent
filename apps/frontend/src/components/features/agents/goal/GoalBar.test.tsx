@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAgentGoal, pauseAgentGoal, resumeAgentGoal, setAgentGoal } from '@/lib/api/agents';
 import { onPlatform } from '@/lib/platformTestSupport';
 import { APIError } from '@/lib/utils/errors';
+import { expectReady } from '@/test/heldRequest';
 
 import { GoalBar } from './GoalBar';
 import { hasActiveGoal, hasLiveWork } from './liveWork';
@@ -283,7 +284,7 @@ describe('GoalBar controls', () => {
     );
     expect(screen.getByRole('status')).toHaveTextContent('Needs your input');
     expect(screen.getByRole('status')).toHaveTextContent('Which branch?');
-    expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Resume' }));
   });
 
   it('pauses the goal without stopping the round already running', async () => {
@@ -443,7 +444,7 @@ describe('GoalBar controls', () => {
       />,
     );
     const resume = screen.getByRole('button', { name: 'Resume' });
-    expect(resume).toBeEnabled();
+    expectReady(resume);
     expect(resume.getAttribute('title')).toMatch(/without the round limit/);
     expect(
       screen.getByText('Resuming continues without the 10-round limit you set for this goal.'),

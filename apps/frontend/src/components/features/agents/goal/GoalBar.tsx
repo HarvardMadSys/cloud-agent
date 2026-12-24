@@ -6,7 +6,6 @@ import { clearAgentGoal, pauseAgentGoal, resumeAgentGoal } from '@/lib/api/agent
 import type { AgentGoal } from '../types';
 import { useT } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
-import { say, type Message } from '@/lib/i18n/translate';
 import { GoalIcon } from './GoalIcon';
 import { writeGoal } from './goalApi';
 import { useGoalWrite } from './useGoalWrite';
@@ -48,7 +47,7 @@ export function GoalBar({
   const clearPrompt = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const wasEditing = useRef(false);
-  const { busy, error, run, clearError } = useGoalWrite(onChanged);
+  const { busy, error, run, clear } = useGoalWrite(onChanged);
 
   useEffect(() => {
     if (wasEditing.current && !editing) trigger.current?.focus();
@@ -143,7 +142,7 @@ export function GoalBar({
         <div className="flex shrink-0 items-center gap-0.5">
           {!complete && !editing ? (
             <GoalAction
-              disabled={busy}
+              busy={busy}
               tone={paused ? 'primary' : 'plain'}
               label={t(paused ? 'goal.resume' : 'goal.pause')}
               hint={paused ? resumeHint : t('goal.pauseHint')}
@@ -159,12 +158,12 @@ export function GoalBar({
             canEdit={!complete}
             disabled={busy || editing}
             onEdit={() => {
-              clearError();
+              clear();
               setConfirmingClear(false);
               setEditing(true);
             }}
             onClear={() => {
-              clearError();
+              clear();
               setConfirmingClear(true);
             }}
           />
@@ -200,8 +199,10 @@ export function GoalBar({
           </button>
           <button
             type="button"
-            disabled={busy}
+            aria-disabled={busy}
+            aria-busy={busy}
             onClick={() => {
+              if (busy) return;
               // A goal changed from another tab since is refused, not cleared.
               void run(() => clearAgentGoal(threadId, goal.revision)).then((landed) => {
                 setConfirmingClear(false);
@@ -209,7 +210,7 @@ export function GoalBar({
                 else trigger.current?.focus();
               });
             }}
-            className={`${BUTTON} ui-button-danger`}
+            className={`${BUTTON} ui-button-danger ui-button-held`}
           >
             {t('goal.clear')}
           </button>
@@ -223,7 +224,7 @@ export function GoalBar({
             busy={busy}
             error={error}
             onCancel={() => {
-              clearError();
+              clear();
               setEditing(false);
             }}
             onSave={(objective) => {
@@ -236,7 +237,7 @@ export function GoalBar({
       ) : null}
       {error && !editing ? (
         <ErrorText role="alert" className="mt-2 text-xs">
-          {say(t, error)}
+          {error}
         </ErrorText>
       ) : null}
     </section>
@@ -258,7 +259,7 @@ function GoalEditor({
   initial: string;
   limits: GoalLimitsApi | undefined;
   busy: boolean;
-  error: Message | null;
+  error: string | null;
   onSave: (objective: string) => void;
   onCancel: () => void;
 }) {
@@ -277,7 +278,7 @@ function GoalEditor({
   const trimmed = draft.trim();
   const maxChars = limits?.max_objective_chars;
   const tooLong = maxChars !== undefined && draft.length > maxChars;
-  const canSave = trimmed.length > 0 && !tooLong && !busy;
+  const canSave = trimmed.length > 0 && !tooLong;
 
   return (
     <div
@@ -321,8 +322,10 @@ function GoalEditor({
         <button
           type="button"
           disabled={!canSave}
+          aria-disabled={busy}
+          aria-busy={busy}
           onClick={() => onSave(trimmed)}
-          className={`${BUTTON} ui-button-primary`}
+          className={`${BUTTON} ui-button-primary ui-button-held`}
         >
           {busy ? t('goal.editSaving') : t('goal.editSave')}
         </button>
@@ -333,7 +336,7 @@ function GoalEditor({
         ) : null}
         {error ? (
           <ErrorText as="span" role="alert" className="w-full text-xs">
-            {say(t, error)}
+            {error}
           </ErrorText>
         ) : null}
       </div>
@@ -356,14 +359,14 @@ function roundsText(
 function GoalAction({
   children,
   onClick,
-  disabled,
+  busy,
   label,
   hint,
   tone = 'plain',
 }: {
   children: React.ReactNode;
   onClick: () => void;
-  disabled?: boolean;
+  busy: boolean;
   label: string;
   hint: string;
   tone?: 'plain' | 'primary';
@@ -372,10 +375,10 @@ function GoalAction({
     <button
       type="button"
       onClick={onClick}
-      disabled={disabled}
+      aria-disabled={busy}
       aria-label={label}
       title={hint}
-      className={`ui-button shrink-0 px-2 text-[13px] [@media(pointer:coarse)]:min-w-11 ${
+      className={`ui-button ui-button-held shrink-0 px-2 text-[13px] [@media(pointer:coarse)]:min-w-11 ${
         tone === 'primary' ? 'ui-button-primary' : 'ui-button-ghost'
       }`}
     >

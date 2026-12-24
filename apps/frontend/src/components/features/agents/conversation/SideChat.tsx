@@ -316,9 +316,11 @@ function SideChatContent({
               <button
                 type="button"
                 title={t('review.fixHint')}
-                disabled={!canFixReview}
+                disabled={!canFixReview && !submitting}
+                aria-disabled={submitting}
+                aria-busy={submitting}
                 onClick={() => void fixReview()}
-                className="ui-button ui-button-primary text-[13px]"
+                className="ui-button ui-button-primary ui-button-held text-[13px]"
               >
                 {t(submitting ? 'review.fixing' : 'review.fix')}
               </button>

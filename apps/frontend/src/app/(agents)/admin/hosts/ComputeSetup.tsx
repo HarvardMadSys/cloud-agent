@@ -18,7 +18,7 @@ import {
   type ComputeConnection,
   type ComputeProvider,
 } from '@/lib/api/compute';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { useAction } from '@/lib/useAction';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 
 import { Notice } from '../console';
@@ -312,8 +312,7 @@ function AutomaticComputeSetup({
   // Read once: the deployment named no address for this node, so the
   // override that holds it starts open and stays as the administrator leaves it.
   const [addressMissing, setAddressMissing] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run, fail, clear } = useAction();
   const [pending, setPending] = useState(false);
   // The key a pending request started with: resuming it keeps that key, so it
   // stays the same request; only a new setup takes the one key named now.
@@ -361,10 +360,10 @@ function AutomaticComputeSetup({
         setStatus(result);
       })
       .catch((reason) => {
-        if (!controller.signal.aborted) setError(getErrorMessage(reason));
+        if (!controller.signal.aborted) fail(reason);
       });
     return () => controller.abort();
-  }, []);
+  }, [fail]);
 
   // Setup signs in with the one SSH key every machine does; none is chosen here.
   const oneKey = namedKey(oneKeyId, sshConnections, added);
@@ -401,10 +400,8 @@ function AutomaticComputeSetup({
   }
 
   async function submit() {
-    if (busy || !status?.available) return;
-    setBusy(true);
+    if (!status?.available) return;
     onBusy(true);
-    setError(null);
     try {
       const connectionId = view.resumed
         ? await resumeWith(view.resumed, view.shown)
@@ -440,10 +437,7 @@ function AutomaticComputeSetup({
       setPending(false);
       setResumeKey(null);
       onSaved();
-    } catch (reason) {
-      setError(getErrorMessage(reason));
     } finally {
-      setBusy(false);
       onBusy(false);
     }
   }
@@ -454,7 +448,7 @@ function AutomaticComputeSetup({
       onInvalid={revealInvalidControl}
       onSubmit={(event) => {
         event.preventDefault();
-        void submit();
+        void run(submit);
       }}
     >
       {status && !status.available && (
@@ -548,7 +542,7 @@ function AutomaticComputeSetup({
               intent.current = null;
               setPending(false);
               setResumeKey(null);
-              setError(null);
+              clear();
               saveSetupIntent(null);
             }}
           >
@@ -558,8 +552,10 @@ function AutomaticComputeSetup({
       )}
       <div className="flex justify-end border-t border-border pt-4">
         <button
-          className={primaryClass}
-          disabled={busy || !status?.available || !choice}
+          className={`${primaryClass} ui-button-held`}
+          disabled={!status?.available || !choice}
+          aria-disabled={busy}
+          aria-busy={busy}
           type="submit"
         >
           {busy
@@ -581,33 +577,23 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
   const [environment, setEnvironment] = useState('');
   const [bundle, setBundle] = useState<File | null>(null);
   const [files, setFiles] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
 
-  async function submit() {
-    if (!bundle || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await saveComputeDeploymentProfile({
-        id,
-        label,
-        deployment_sha: sha,
-        deploy_root: root,
-        environment,
-        files: Object.fromEntries(
-          CREDENTIALS.map(([name]) => [`.compute-secrets/${name}`, files[name] ?? '']),
-        ),
-        source_bundle_base64: await encode(bundle),
-        install_prerequisites: true,
-        timeout_seconds: 3600,
-      });
-      onSaved();
-    } catch (reason) {
-      setError(getErrorMessage(reason));
-    } finally {
-      setBusy(false);
-    }
+  async function submit(release: File) {
+    await saveComputeDeploymentProfile({
+      id,
+      label,
+      deployment_sha: sha,
+      deploy_root: root,
+      environment,
+      files: Object.fromEntries(
+        CREDENTIALS.map(([name]) => [`.compute-secrets/${name}`, files[name] ?? '']),
+      ),
+      source_bundle_base64: await encode(release),
+      install_prerequisites: true,
+      timeout_seconds: 3600,
+    });
+    onSaved();
   }
 
   return (
@@ -616,7 +602,7 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
       onInvalid={revealInvalidControl}
       onSubmit={(event) => {
         event.preventDefault();
-        void submit();
+        if (bundle) void run(() => submit(bundle));
       }}
     >
       <div>
@@ -708,7 +694,13 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
         {error}
       </Notice>
       <div className="flex justify-end border-t border-border pt-4">
-        <button className={primaryClass} disabled={busy || !bundle} type="submit">
+        <button
+          className={`${primaryClass} ui-button-held`}
+          disabled={!bundle}
+          aria-disabled={busy}
+          aria-busy={busy}
+          type="submit"
+        >
           {busy ? 'Encrypting and saving…' : 'Save server setup'}
         </button>
       </div>

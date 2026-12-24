@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAdminSandbox, getAdminSandboxes, type AdminSandbox } from '@/lib/api/adminSandboxes';
+import { expectReady } from '@/test/heldRequest';
 import { SandboxResults } from './SandboxResults';
 import { summarizeSandboxes } from './present';
 import { selectSandboxes } from './inventory';
@@ -199,11 +200,9 @@ describe('sandbox inventory clock isolation', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select sandbox sandbox-0' }));
     fireEvent.click(screen.getByRole('button', { name: 'Stop idle sandboxes' }));
     await act(async () => {});
-    expect(screen.getByRole('button', { name: 'Stop idle sandbox' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Stop idle sandbox' }));
     const management = screen.getByRole('region', { name: 'Sandbox management' });
-    expect(
-      screen.getByRole('button', { name: 'Stop 1 idle sandbox owned by owner' }),
-    ).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Stop 1 idle sandbox owned by owner' }));
 
     await act(async () => vi.advanceTimersByTimeAsync(91_000));
 

@@ -14,13 +14,19 @@ import {
   unpinAgentJob,
 } from '@/lib/api/agents';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
-import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
+import { failure, say, type TranslationKey } from '@/lib/i18n/translate';
+import { useAction } from '@/lib/useAction';
 import { ForkMenuItem } from '../fork/ForkMenuItem';
 import { saveTaskLog } from '../trajectory/taskLog';
 import type { AgentJob } from '../types';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { DownloadIcon, MoreIcon } from '@/components/ui/icons';
 import { IconButton } from '@/components/ui/IconButton';
+
+const ACTION_FAILED = {
+  rename: 'taskActions.renameFailed',
+  pin: 'taskActions.pinFailed',
+} as const;
 
 export function ThreadActions({
   job,
@@ -48,10 +54,18 @@ export function ThreadActions({
   const [renaming, setRenaming] = useState(false);
   const [title, setTitle] = useState(job.title);
   const [pinned, setPinned] = useState(Boolean(job.pinnedAt));
-  const [busy, setBusy] = useState(false);
   const [downloading, setDownloading] = useState(false);
-  const [error, setError] = useState<Message | null>(null);
-  const mutation = useRef(false);
+  // A failed download is told by `fail`, without a key.
+  const {
+    busy: pending,
+    error,
+    run,
+    fail,
+    clear,
+  } = useAction<'rename' | 'pin'>((cause, key) =>
+    say(t, failure(cause, key === true ? 'taskActions.downloadLogFailed' : ACTION_FAILED[key])),
+  );
+  const busy = pending !== false;
   const download = useRef<AbortController | null>(null);
 
   // Opening another conversation remounts this menu: an unfinished read must not save a file the
@@ -71,7 +85,7 @@ export function ThreadActions({
   function close() {
     setOpen(false);
     setRenaming(false);
-    setError(null);
+    clear();
     trigger.current?.focus();
   }
 
@@ -82,7 +96,7 @@ export function ThreadActions({
   const popup = usePopupMenu({
     open,
     onOpenChange: (nextOpen) => {
-      if (nextOpen) setError(null);
+      if (nextOpen) clear();
       setOpen(nextOpen);
     },
     triggerRef: trigger,
@@ -91,38 +105,15 @@ export function ThreadActions({
   });
 
   async function saveTitle() {
-    const nextTitle = title.trim();
-    if (!nextTitle || mutation.current) return;
-    mutation.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      const result = await renameAgentJob(job.id, nextTitle);
-      onRename(result.title);
-      close();
-    } catch (cause) {
-      setError(failure(cause, 'taskActions.renameFailed'));
-    } finally {
-      mutation.current = false;
-      setBusy(false);
-    }
+    const result = await renameAgentJob(job.id, title.trim());
+    onRename(result.title);
+    close();
   }
 
   async function togglePin() {
-    if (mutation.current) return;
-    mutation.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      const result = await (pinned ? unpinAgentJob(job.id) : pinAgentJob(job.id));
-      setPinned(result.pinned);
-      close();
-    } catch (cause) {
-      setError(failure(cause, 'taskActions.pinFailed'));
-    } finally {
-      mutation.current = false;
-      setBusy(false);
-    }
+    const result = await (pinned ? unpinAgentJob(job.id) : pinAgentJob(job.id));
+    setPinned(result.pinned);
+    close();
   }
 
   /**
@@ -134,7 +125,7 @@ export function ThreadActions({
     const controller = new AbortController();
     download.current = controller;
     setDownloading(true);
-    setError(null);
+    clear();
     try {
       const events = await listAllAgentThreadEvents(job.id, { signal: controller.signal });
       saveTaskLog(events, `task-log-${job.threadId}.ndjson`, t);
@@ -142,9 +133,8 @@ export function ThreadActions({
       if (openRef.current) close();
     } catch (cause) {
       if (controller.signal.aborted) return;
-      const reason = failure(cause, 'taskActions.downloadLogFailed');
-      if (openRef.current) setError(reason);
-      else toast.error(say(t, reason));
+      if (openRef.current) fail(cause);
+      else toast.error(say(t, failure(cause, 'taskActions.downloadLogFailed')));
     } finally {
       download.current = null;
       if (!controller.signal.aborted) setDownloading(false);
@@ -162,7 +152,7 @@ export function ThreadActions({
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => {
-          setError(null);
+          clear();
           setOpen(!open);
         }}
         onKeyDown={popup.triggerKeyDown}
@@ -186,7 +176,7 @@ export function ThreadActions({
             className={itemClass(busy)}
             onClick={() => {
               setTitle(job.title);
-              setError(null);
+              clear();
               setOpen(false);
               setRenaming(true);
             }}
@@ -210,9 +200,9 @@ export function ThreadActions({
           <button
             role="menuitem"
             tabIndex={-1}
-            disabled={busy}
+            aria-disabled={busy}
             className={itemClass(busy)}
-            onClick={() => void togglePin()}
+            onClick={() => void run(togglePin, 'pin')}
           >
             {t(pinned ? 'taskActions.unpin' : 'taskActions.pin')}
           </button>
@@ -228,7 +218,7 @@ export function ThreadActions({
           <button
             role="menuitem"
             tabIndex={-1}
-            disabled={downloading}
+            aria-disabled={downloading}
             aria-busy={downloading}
             className={itemClass(downloading)}
             onClick={() => void downloadSessionLog()}
@@ -238,7 +228,7 @@ export function ThreadActions({
           </button>
           {error && (
             <ErrorText role="alert" className="px-3 py-2 text-xs">
-              {say(t, error)}
+              {error}
             </ErrorText>
           )}
         </div>
@@ -254,7 +244,7 @@ export function ThreadActions({
           returnFocus={trigger}
           onSubmit={(event) => {
             event.preventDefault();
-            void saveTitle();
+            if (title.trim()) void run(saveTitle, 'rename');
           }}
           footer={
             <>
@@ -268,8 +258,10 @@ export function ThreadActions({
               </button>
               <button
                 type="submit"
-                disabled={busy || !title.trim()}
-                className="ui-button ui-button-primary"
+                disabled={!title.trim()}
+                aria-disabled={busy}
+                aria-busy={busy}
+                className="ui-button ui-button-primary ui-button-held"
               >
                 {t(busy ? 'taskActions.saving' : 'taskActions.save')}
               </button>
@@ -289,7 +281,7 @@ export function ThreadActions({
           </FormField>
           {error && (
             <ErrorText role="alert" className="mt-3 text-sm">
-              {say(t, error)}
+              {error}
             </ErrorText>
           )}
         </DialogFrame>

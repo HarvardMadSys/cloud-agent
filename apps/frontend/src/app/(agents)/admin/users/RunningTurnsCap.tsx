@@ -7,7 +7,7 @@ import { useT } from '@/components/providers/LocaleProvider';
 import { Select } from '@/components/ui/Select';
 import { saveRunningTurns } from '@/lib/api/accountAdmin';
 import type { AccountEntry, RunningTurns, RunningTurnsMode } from '@/lib/api/accounts';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { useAction } from '@/lib/useAction';
 import { Section } from '@/components/ui/Section';
 import { FORM_ACTIONS, Notice } from '../console';
 
@@ -52,25 +52,16 @@ function CapForm({
   const id = useId();
   const [mode, setMode] = useState<RunningTurnsMode>(saved.mode);
   const [typed, setTyped] = useState(saved.limit === null ? '' : String(saved.limit));
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run } = useAction();
   const limit = wholeLimit(typed);
   const changed = mode !== saved.mode || (mode === 'limited' && limit !== saved.limit);
   const outOfRange = mode === 'limited' && typed !== '' && limit === null;
   const ready = changed && (mode !== 'limited' || limit !== null);
 
   async function save() {
-    setBusy(true);
-    setError(null);
-    try {
-      if (mode !== 'limited') await saveRunningTurns(account, { mode });
-      else if (limit !== null) await saveRunningTurns(account, { mode, limit });
-      onSaved();
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-    } finally {
-      setBusy(false);
-    }
+    if (mode !== 'limited') await saveRunningTurns(account, { mode });
+    else if (limit !== null) await saveRunningTurns(account, { mode, limit });
+    onSaved();
   }
 
   return (
@@ -121,9 +112,10 @@ function CapForm({
       {error && <Notice error>{error}</Notice>}
       <div className={FORM_ACTIONS}>
         <button
-          className="ui-button ui-button-secondary"
-          disabled={busy || !ready}
-          onClick={() => void save()}
+          className="ui-button ui-button-secondary ui-button-held"
+          disabled={!ready}
+          aria-disabled={busy}
+          onClick={() => void run(save)}
         >
           {t('adminAccounts.runningTurns.save')}
         </button>

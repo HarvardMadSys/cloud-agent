@@ -15,7 +15,7 @@ vi.mock('@/lib/api/mcp', async (importOriginal) => {
 });
 
 import { getMcpThreadBindings, updateMcpThreadBinding } from '@/lib/api/mcp';
-import { held } from '@/test/heldRequest';
+import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 
 const mockedBindings = getMcpThreadBindings as unknown as ReturnType<typeof vi.fn>;
 const mockedUpdate = updateMcpThreadBinding as unknown as ReturnType<typeof vi.fn>;
@@ -213,13 +213,23 @@ describe('McpSessionPanel', () => {
     const finish = held<{ bindings: McpBindingApi[] }>();
     mockedUpdate.mockReturnValue(finish.promise);
     render(<McpSessionPanel threadId="thread-1" />);
-    fireEvent.click(await screen.findByRole('switch', { name: /Use Team wiki/ }));
-    expect(screen.getByRole('switch')).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
+    press(await screen.findByRole('switch', { name: /Use Team wiki/ }));
+    expectWaiting(screen.getByRole('switch'), mockedUpdate);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(mockedBindings).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText('Tools and permissions'));
+    const denied = screen.getAllByRole('radio', { name: 'Deny', hidden: true })[0];
+    press(denied);
+    expectWaiting(denied);
+    expect(denied).not.toBeChecked();
+    press(screen.getByRole('switch'));
     await finish.answer({ bindings: [{ ...binding, enabled: false }] });
     expect(screen.getByRole('switch')).not.toBeChecked();
-    expect(screen.getByRole('switch')).toBeEnabled();
+    expect(screen.getByRole('switch')).toHaveFocus();
+    expectReady(denied);
+    fireEvent.click(denied);
+    expect(denied).toBeChecked();
+    expect(screen.getByRole('switch')).not.toHaveAttribute('aria-disabled');
   });
 
   it('keeps the saved switch state after a failed update', async () => {

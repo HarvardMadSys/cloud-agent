@@ -4,14 +4,13 @@ import { useLocale, useT } from '@/components/providers';
 import { About } from '@/components/ui/About';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { ShowMore } from '@/components/ui/ShowMore';
-import { LoadingLine } from '@/components/ui/LoadingLine';
-import { RetryNotice } from '@/components/ui/RetryNotice';
 import type { AgentGitWorkspaceApi } from '@/lib/api/agents';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
-import { onDemand, useLoadWhen, type Waiting } from '@/lib/onDemand';
+import { useLoadWhen } from '@/lib/onDemand';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { AgentDiffFile, AgentJob } from '../types';
+import { DeferredChangedFilePreview } from '../workspace/DeferredChangedFilePreview';
 import { DiffFileFacts } from '../workspace/DiffFileFacts';
 import { useChangeCount, type ShownChangeCount } from '../workspace/changeCount';
 import { diffDisplay } from '../workspace/diffDisplay';
@@ -44,25 +43,6 @@ const SCRATCH_VIEWS: GitView[] = ['preview', 'diff', 'commits'];
 const diffHeight = (file: AgentDiffFile) =>
   `${(Math.min(file.lines.length, MAX_DIFF_LINES) * 1.22).toFixed(2)}rem`;
 const PREVIEW_HEIGHT = 'min(28rem, 60vh)';
-
-function PreviewWaiting({ failed, retry }: Waiting) {
-  const t = useT();
-  return (
-    <div style={{ height: PREVIEW_HEIGHT }}>
-      {failed ? (
-        <RetryNotice message={t('common.partFailed')} onRetry={retry} className="p-4 text-sm" />
-      ) : (
-        <LoadingLine className="p-4 text-sm">{t('workspaceFiles.loadingFile')}</LoadingLine>
-      )}
-    </div>
-  );
-}
-
-// Brings all that Files can draw, and only a task without a repository opens it here.
-const ChangedFilePreview = onDemand(
-  () => import('../workspace/ChangedFilePreview').then((module) => module.ChangedFilePreview),
-  (_, waiting) => <PreviewWaiting {...waiting} />,
-);
 
 function DiffLinesView({ file }: { file: AgentDiffFile }) {
   const { locale, t } = useLocale();
@@ -222,8 +202,9 @@ export function GitPanel({
   onShowFiles?: () => void;
 }) {
   const t = useT();
-  const views = isTemporaryWorkspace(job.repo) ? SCRATCH_VIEWS : REPOSITORY_VIEWS;
-  useLoadWhen(views === SCRATCH_VIEWS, ChangedFilePreview);
+  const scratch = isTemporaryWorkspace(job.repo);
+  const views = scratch ? SCRATCH_VIEWS : REPOSITORY_VIEWS;
+  useLoadWhen(scratch, DeferredChangedFilePreview);
   const [view, setView] = useState<GitView>(views[0]);
   const gitId = useId();
   const [live, setLive] = useState<AgentGitWorkspaceApi | null>(null);
@@ -324,9 +305,11 @@ export function GitPanel({
         <GitReadChip read={read} />
         <button
           type="button"
-          onClick={() => setRefreshKey((value) => value + 1)}
-          disabled={loading}
-          className="ui-focus-ring ml-auto min-h-8 rounded-md px-2.5 text-xs font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          onClick={() => {
+            if (!loading) setRefreshKey((value) => value + 1);
+          }}
+          aria-disabled={loading}
+          className="ui-focus-ring ml-auto min-h-8 rounded-md px-2.5 text-xs font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11 ui-button-held"
         >
           {t(loading ? 'gitPanel.refreshing' : 'gitPanel.refresh')}
         </button>
@@ -349,11 +332,7 @@ export function GitPanel({
         ) : null}
       </div>
 
-      <GitReadNotice
-        failure={error}
-        scratch={isTemporaryWorkspace(job.repo)}
-        onShowFiles={onShowFiles}
-      />
+      <GitReadNotice failure={error} scratch={scratch} onShowFiles={onShowFiles} />
 
       <div id={`${gitId}-panel`} role="tabpanel" aria-labelledby={`${gitId}-tab-${view}`}>
         {view === 'review' ? (
@@ -436,7 +415,7 @@ export function GitPanel({
           >
             {(file) =>
               view === 'preview' ? (
-                <ChangedFilePreview
+                <DeferredChangedFilePreview
                   jobId={job.id}
                   file={file}
                   active={active}

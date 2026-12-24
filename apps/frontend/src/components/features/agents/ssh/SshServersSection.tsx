@@ -7,6 +7,8 @@ import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { RowMenu } from '@/components/ui/RowMenu';
 import { deleteSshServer, rotateSshServerKey, type SshServerApi } from '@/lib/api/sshServers';
 import { say, type Message, type TranslationKey } from '@/lib/i18n/translate';
+import { useAction } from '@/lib/useAction';
+import { useRefocus } from '@/lib/useRefocus';
 import { ERROR_MESSAGES, getErrorMessage } from '@/lib/utils/errors';
 import { SshCheckDialog } from './SshCheckDialog';
 import { WAITING } from './sshStyles';
@@ -42,7 +44,7 @@ function Messages({
   onRetry,
 }: {
   notice: Message | null;
-  error: Message | null;
+  error: string | null;
   /** Changes with each failed read: the error is put there anew, to be said again. */
   errorKey: number;
   configured: boolean;
@@ -60,7 +62,7 @@ function Messages({
       {error ? (
         <RetryNotice
           className="mt-3 text-[13px] leading-5"
-          message={<span key={errorKey}>{say(t, error)}</span>}
+          message={<span key={errorKey}>{error}</span>}
           busy={loading}
           onRetry={onRetry}
         />
@@ -80,43 +82,27 @@ export function SshServersSection() {
   const [servers, setServers] = useState<SshServerApi[]>(kept?.servers ?? []);
   const [configured, setConfigured] = useState(kept?.configured ?? true);
   const [loading, setLoading] = useState(kept === null);
-  const [error, setError] = useState<Message | null>(null);
+  const { busy, error, run, fail, clear } = useAction<string>((cause, key) => {
+    const said = getErrorMessage(cause);
+    // A failed read with neither a known code nor words of its own says the section's sentence,
+    // not getErrorMessage's generic English one.
+    const wordless = !said.trim() || said === ERROR_MESSAGES.UNKNOWN_ERROR;
+    return key === true && wordless ? t('ssh.loadFailed') : said;
+  });
   const [notice, setNotice] = useState<Message | null>(null);
   const [editing, setEditing] = useState<SshServerApi | 'new' | null>(null);
   const [checking, setChecking] = useState<SshServerApi | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
   const latest = useRef(0);
-  // A button can go with what it did. `refocus` names, by `data-focus`, the buttons to focus once
-  // the rows are drawn: the first that can take it does, else Add server. Focus the owner moved
-  // elsewhere meanwhile stays.
   const heading = useRef<HTMLHeadingElement>(null);
   const section = useRef<HTMLDivElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
-  const [refocus, setRefocus] = useState<string[] | null>(null);
-  useEffect(() => {
-    if (!refocus) return;
-    setRefocus(null);
-    const active = document.activeElement;
-    if (active && active !== document.body) return;
-    const buttons = [
-      ...(section.current?.querySelectorAll<HTMLButtonElement>('[data-focus]') ?? []),
-    ];
-    const target = refocus
-      .map((name) => buttons.find((button) => button.dataset.focus === name && !button.disabled))
-      .find(Boolean);
-    (target ?? addButton.current)?.focus();
-  }, [refocus]);
+  // A button can go with what it did.
+  const refocus = useRefocus(section, addButton);
   // An error stays on screen while the servers are read again, its Retry holding focus. Once they
   // are read the alert goes and the page's heading takes focus.
-  const [toHeading, setToHeading] = useState(false);
+  const toHeading = useRefocus(section, heading);
   const [failedReads, setFailedReads] = useState(0);
-  useEffect(() => {
-    if (!toHeading) return;
-    setToHeading(false);
-    const active = document.activeElement;
-    if (!active || active === document.body) heading.current?.focus();
-  }, [toHeading]);
 
   const load = useCallback(
     async ({ opening = false }: { opening?: boolean } = {}) => {
@@ -127,18 +113,11 @@ export function SshServersSection() {
         if (request !== latest.current) return undefined;
         setServers(found.servers);
         setConfigured(found.configured);
-        setError(null);
+        clear();
         return found.servers;
       } catch (cause) {
         if (request === latest.current) {
-          // With neither a known code nor words of its own, say the section's sentence, not
-          // getErrorMessage's generic English one.
-          const said = getErrorMessage(cause);
-          setError(
-            !said.trim() || said === ERROR_MESSAGES.UNKNOWN_ERROR
-              ? { key: 'ssh.loadFailed' }
-              : { text: said },
-          );
+          fail(cause);
           setFailedReads((count) => count + 1);
         }
         return undefined;
@@ -146,7 +125,7 @@ export function SshServersSection() {
         if (request === latest.current) setLoading(false);
       }
     },
-    [account],
+    [account, clear, fail],
   );
 
   useEffect(() => {
@@ -176,43 +155,30 @@ export function SshServersSection() {
 
   async function retry() {
     if (loading) return;
-    if (await load()) setToHeading(true);
+    if (await load()) toHeading([]);
   }
 
   async function rotate(server: SshServerApi) {
-    setBusy(server.id);
-    setError(null);
     setNotice(null);
-    try {
-      const next = await rotateSshServerKey(server);
-      replace(next);
-      setChecking(next);
-    } catch (cause) {
-      setError({ text: getErrorMessage(cause) });
-    } finally {
-      setBusy(null);
-    }
+    const next = await rotateSshServerKey(server);
+    replace(next);
+    setChecking(next);
   }
 
   async function remove(server: SshServerApi) {
-    if (busy === server.id) return;
-    setBusy(server.id);
-    setError(null);
     setNotice(null);
+    // The question closes either way. Refused: back to Manage, where Delete was chosen.
+    let near = [`manage:${server.id}`];
     try {
       await deleteSshServer(server);
       // The next server's first button takes focus, else the one before's, else Add server.
       const at = servers.findIndex((row) => row.id === server.id);
-      const near = servers[at + 1] ?? servers[at - 1];
-      setRefocus(near ? [`check:${near.id}`, `manage:${near.id}`] : []);
+      const next = servers[at + 1] ?? servers[at - 1];
+      near = next ? [`check:${next.id}`, `manage:${next.id}`] : [];
       changed((old) => old.filter((row) => row.id !== server.id));
       setNotice({ key: 'ssh.deleted', vars: { name: server.name } });
-    } catch (cause) {
-      setError({ text: getErrorMessage(cause) });
-      // The question closes: back to Manage, where Delete was chosen.
-      setRefocus([`manage:${server.id}`]);
     } finally {
-      setBusy(null);
+      refocus(near);
       setConfirming(null);
     }
   }
@@ -285,10 +251,11 @@ export function SshServersSection() {
                           confirmLabel={t('ssh.delete')}
                           cancelLabel={t('ssh.cancel')}
                           busy={busy === server.id}
-                          onConfirm={() => void remove(server)}
+                          held={busy !== false && busy !== server.id}
+                          onConfirm={() => void run(() => remove(server), server.id)}
                           onCancel={() => {
                             setConfirming(null);
-                            setRefocus([`manage:${server.id}`]);
+                            refocus(`manage:${server.id}`);
                           }}
                         />
                       ) : undefined
@@ -318,8 +285,8 @@ export function SshServersSection() {
                             { label: t('ssh.edit'), onSelect: () => setEditing(server) },
                             {
                               label: t('ssh.rotate'),
-                              disabled: busy === server.id,
-                              onSelect: () => void rotate(server),
+                              disabled: busy !== false,
+                              onSelect: () => void run(() => rotate(server), server.id),
                             },
                             {
                               label: t('ssh.delete'),

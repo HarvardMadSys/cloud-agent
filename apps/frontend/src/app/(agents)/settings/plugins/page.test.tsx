@@ -59,6 +59,7 @@ vi.mock('@/lib/api/mcp', () => ({
 import { getAgentConfig, getAgentIntegrations } from '@/lib/api/agents';
 import { listMcpConnections, testMcpConnection } from '@/lib/api/mcp';
 import { agentConfig } from '@/test/connectionConfig';
+import { expectReady } from '@/test/heldRequest';
 
 const connection: McpConnectionApi = {
   id: 3,
@@ -141,7 +142,7 @@ describe('MCP authorization return', () => {
     });
     render(<PluginsPage />);
     expect(await screen.findByRole('alert')).toHaveTextContent('access_denied');
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Sign in' }));
     expect(screen.queryByText(/Team wiki authorized/)).not.toBeInTheDocument();
   });
 
@@ -172,6 +173,6 @@ describe('MCP authorization return', () => {
     render(<PluginsPage />);
     await screen.findByText('Team wiki');
     expect(screen.queryByText(/Team wiki authorized/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Sign in' }));
   });
 });

@@ -58,9 +58,13 @@ export function SubscriptionSignIn({
       </p>
       <button
         type="button"
-        onClick={onSignIn}
-        disabled={!canCreate || busy}
-        className="ui-button ui-button-primary mt-2 text-[13px]"
+        onClick={() => {
+          if (!busy) onSignIn();
+        }}
+        disabled={!canCreate}
+        aria-disabled={busy}
+        aria-busy={busy}
+        className="ui-button ui-button-primary mt-2 text-[13px] ui-button-held"
       >
         {label}
       </button>

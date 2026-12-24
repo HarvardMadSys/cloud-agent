@@ -66,6 +66,7 @@ import { deferred } from '@/test/deferred';
 import { STALLED_READ_MS } from '@/lib/usePoll';
 import AdminMeasurementsPage from './page';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+import { expectReady, expectWaiting, press } from '@/test/heldRequest';
 import { runnerPool } from '@/test/runnerPool';
 import { inTimeZone } from '@/test/timeZone';
 import { search } from '../searchParamsTestFixtures';
@@ -875,7 +876,7 @@ describe('measurement collection control', () => {
       expect(within(card()).getByText('Measurement on')).toBeInTheDocument();
       expect(within(card()).getAllByRole('button')).toHaveLength(1);
       expect(within(card()).queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument();
-      fireEvent.click(turnOff);
+      press(turnOff);
 
       await waitFor(() => expect(stopProfilingRun).toHaveBeenCalledTimes(1));
       expect(vi.mocked(stopProfilingRun).mock.calls[0][0]).toBe('prun-1');
@@ -884,9 +885,7 @@ describe('measurement collection control', () => {
       });
       expect(confirm).not.toHaveBeenCalled();
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      await waitFor(() =>
-        expect(screen.getByRole('button', { name: 'Turning off…' })).toBeDisabled(),
-      );
+      expectWaiting(screen.getByRole('button', { name: 'Turning off…' }), stopProfilingRun);
       await act(async () => {
         release();
       });
@@ -937,7 +936,7 @@ describe('measurement collection control', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await screen.findByText(/showing the last successful read/);
     expect(within(card()).getByText('Measurement off')).toBeInTheDocument();
-    expect(within(card()).getByRole('button', { name: 'Turn on' })).toBeEnabled();
+    expectReady(within(card()).getByRole('button', { name: 'Turn on' }));
   });
 
   it('re-reads a live run within five seconds and an idle one only at thirty', async () => {
@@ -973,10 +972,10 @@ describe('measurement collection control', () => {
         await vi.advanceTimersByTimeAsync(30_000);
       });
       expect(getProfilingControl).toHaveBeenCalledTimes(before + 1);
-      expect(within(card()).getByRole('button', { name: 'Turn off' })).toBeEnabled();
+      expectReady(within(card()).getByRole('button', { name: 'Turn off' }));
       live = control();
       await act(async () => slow.resolve(live));
-      expect(within(card()).getByRole('button', { name: 'Turn on' })).toBeEnabled();
+      expectReady(within(card()).getByRole('button', { name: 'Turn on' }));
     } finally {
       vi.useRealTimers();
     }
@@ -997,7 +996,7 @@ describe('measurement collection control', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(5_000 + STALLED_READ_MS);
       });
-      expect(within(card()).getByRole('button', { name: 'Turn on' })).toBeEnabled();
+      expectReady(within(card()).getByRole('button', { name: 'Turn on' }));
     } finally {
       vi.useRealTimers();
     }
