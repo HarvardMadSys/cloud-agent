@@ -87,6 +87,8 @@ class PiRuntime(AgentRuntime):
         # pi gives its messages no id of its own: counting them gives each text block a
         # preview id that its ``text_end`` can name again.
         self._message_no = 0
+        # How the run's last answer ended, for an ``agent_end`` that came without its messages.
+        self._last_answer: list[dict[str, Any]] = []
         # The completed blocks waiting for the ``message_end`` that names their response.
         self._held: list[NormalizedEvent] = []
 
@@ -142,6 +144,17 @@ class PiRuntime(AgentRuntime):
             env["PI_GATEWAY_REASONING"] = "1"
         return argv, env
 
+    def shorten_line(self, start: str) -> str | None:
+        """An ``agent_end`` or ``turn_end`` without its messages, images included.
+
+        Each is on a ``message_end`` line of its own before it. Those of a whole run pass the
+        limit together once the agent has looked at several images.
+        """
+        for kind in ("agent_end", "turn_end"):
+            if start.startswith(f'{{"type":"{kind}",'):
+                return json.dumps({"type": kind})
+        return None
+
     def parse_events(self, line: str) -> list[NormalizedEvent]:
         """Every event one line stands for, in order.
 
@@ -158,6 +171,8 @@ class PiRuntime(AgentRuntime):
             return [self._raw(line, "not json")]
         if not isinstance(event, dict):
             return [self._raw(line, "not an object")]
+        if event.get("type") == "agent_start":
+            self._last_answer = []
         if event.get("type") == "message_end":
             return self._from_message_end(event, line)
         if event.get("type") == "agent_end":
@@ -213,10 +228,9 @@ class PiRuntime(AgentRuntime):
             return [*released, NormalizedEvent(ERROR, cut_by_runner({"text": failure}, text=4000))]
         return [*released, NormalizedEvent(LIFECYCLE, {"phase": "result"})]
 
-    @staticmethod
-    def agent_error(event: dict[str, Any]) -> str | None:
+    def agent_error(self, event: dict[str, Any]) -> str | None:
         """The final assistant message's error, whole; an outcome that cannot be read is one."""
-        messages = event.get("messages")
+        messages = event.get("messages", self._last_answer)
         if not isinstance(messages, list):
             problem = unreadable(event, "messages", *OPTIONAL_LIST)
             return unreadable_text(problem) if problem else None
@@ -315,6 +329,8 @@ class PiRuntime(AgentRuntime):
             return [self._raw(line, "message_end without a message")]
         role = message.get("role")
         if role == "assistant":
+            kept = ("role", "stopReason", "errorMessage")
+            self._last_answer = [{key: message[key] for key in kept if key in message}]
             response = self._response_identity(event)
             released = [
                 NormalizedEvent(held.event_type, {**held.payload, **response})

@@ -300,6 +300,14 @@ class AgentRuntime:
             endpoints[SANDBOX_MCP_SERVER_NAME] = SANDBOX_MCP_URL
         return endpoints
 
+    def shorten_line(self, start: str) -> str | None:
+        """What to read for a line past the byte limit that begins with ``start``.
+
+        ``None`` refuses the line. Only one that repeats what earlier lines said can be left out.
+        """
+        del start
+        return None
+
     def parse_event(self, line: str) -> NormalizedEvent | None:
         """Map one output line onto a normalized event, or ``None`` to skip."""
         raise NotImplementedError

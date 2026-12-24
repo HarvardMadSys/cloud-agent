@@ -881,7 +881,7 @@ class _RetainedExecProcess(SandboxProcess):
 
     def lines(self) -> Iterator[str]:
         try:
-            yield from protocol_lines(self.chunks())
+            yield from protocol_lines(self.chunks(), shorten=self.shorten_line)
         except SandboxError:
             # Docker's attached exec channels can backpressure cleanup execs, so discard the
             # remaining stdout while the scoped reaper runs.
