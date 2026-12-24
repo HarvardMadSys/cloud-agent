@@ -59,6 +59,7 @@ from cloud_agent.mcp.net_policy import (
     EndpointRejected,
     check_addresses,
     dial_host,
+    look_up,
     protected_policy,
     validate_endpoint,
 )
@@ -190,10 +191,7 @@ class CheckResult:
 
 
 async def _system_resolve(host: str, port: int) -> list[str]:
-    loop = asyncio.get_running_loop()
-    infos = await asyncio.wait_for(
-        loop.getaddrinfo(dial_host(host), port, type=0), _CONNECT_TIMEOUT_S
-    )
+    infos = await asyncio.wait_for(look_up(dial_host(host), port), _CONNECT_TIMEOUT_S)
     return [str(info[4][0]).split("%", 1)[0] for info in infos]
 
 

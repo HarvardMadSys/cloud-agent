@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import socket
+from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
+from functools import partial
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit, urlunsplit
 
 from cloud_agent_shared.egress import PROTECTED_CIDRS_ENV, SandboxNetworkError, protected_cidrs
@@ -329,14 +332,39 @@ def _is_resolvable_name(host: str) -> bool:
     return True
 
 
+#: Lookups of names that users choose. Such a lookup keeps its thread until the resolver gives up,
+#: so these have threads of their own, and the service's other lookups do not wait for them.
+#: Sixty-four is how many requests the MCP relay lets one chat have open.
+_LOOKUPS = ThreadPoolExecutor(max_workers=64, thread_name_prefix="name-lookup")
+_looking_up: dict[tuple[object, ...], asyncio.Future[list[Any]]] = {}
+
+
+async def look_up(host: str, port: int | None, *, type: int = 0) -> list[Any]:
+    """``getaddrinfo`` for a name a user chose. All who ask while it runs share one lookup."""
+    loop = asyncio.get_running_loop()
+    key = (loop, host, port, type)  # A future serves one loop.
+    lookup = _looking_up.get(key)
+    if lookup is None:
+        ask = partial(socket.getaddrinfo, host, port, type=type)
+        lookup = _looking_up[key] = loop.run_in_executor(_LOOKUPS, ask)
+        lookup.add_done_callback(partial(_looked_up, key))
+    # Shielded, so that a caller who gives up does not cancel it for the others.
+    return await asyncio.shield(lookup)
+
+
+def _looked_up(key: tuple[object, ...], lookup: asyncio.Future[list[Any]]) -> None:
+    del _looking_up[key]
+    # Read here too: if everyone gave up, asyncio would log the failure as an error.
+    lookup.exception()
+
+
 async def resolve_checked(endpoint: NormalizedEndpoint, policy: EgressPolicy) -> tuple[str, ...]:
     """Resolve ``endpoint`` as it will be dialled, check every address and pin them.
 
     Raises :class:`EndpointRejected` when the policy refuses an address, and
     :class:`OSError` when the lookup fails; either way nothing has been sent.
     """
-    loop = asyncio.get_running_loop()
-    infos = await loop.getaddrinfo(dial_host(endpoint.host), endpoint.port, type=0)
+    infos = await look_up(dial_host(endpoint.host), endpoint.port)
     # In the resolver's order, once each.
     addresses = dict.fromkeys(str(info[4][0]) for info in infos)
     return check_addresses(endpoint.host, addresses, policy)
