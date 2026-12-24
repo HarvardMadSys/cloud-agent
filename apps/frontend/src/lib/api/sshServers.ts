@@ -1,53 +1,21 @@
+import type { ApiSchemas } from './generated';
 import { getJson, jsonRequest, requestJson, requestOk } from './request';
 
 const SSH = '/v1/agent/ssh-servers';
 
-/** The fingerprint as `ssh-keygen -l` prints it. */
-interface SshHostKeyApi {
-  type: string;
-  fingerprint: string;
-}
-
-export interface SshServerApi {
-  id: string;
-  name: string;
-  description: string;
-  address: string;
-  port: number;
-  username: string;
-  /** `ready` once a check confirmed its host key and logged in. */
+/** `status` is `ready` once a check confirmed its host key and logged in (schema: any string). */
+export type SshServerApi = Omit<ApiSchemas['SshServerView'], 'status'> & {
   status: 'pending' | 'ready';
-  pinned_address: string | null;
-  host_key: SshHostKeyApi | null;
-  /** What the last check found, waiting for the owner to confirm. */
-  scan: { address: string; host_keys: SshHostKeyApi[] } | null;
-  install_command: string;
-  /** Waiting for its first successful check. */
-  pending_public_key: string | null;
-  pending_install_command: string | null;
-  last_check_error: string | null;
-  last_check_message: string | null;
-  revision: number;
-}
+};
 
-interface SshServerListApi {
-  /** False when the deployment cannot store keys. */
-  configured: boolean;
+type SshServerListApi = Omit<ApiSchemas['SshServerList'], 'servers'> & {
   servers: SshServerApi[];
-}
+};
 
-export interface SshServerInput {
-  name: string;
-  address: string;
-  port: number;
-  username: string;
-  description: string;
-}
+/** The form always sends every field. */
+export type SshServerInput = Required<ApiSchemas['SshServerCreate']>;
 
-export interface SshBindingApi {
-  server_id: string;
-  enabled: boolean;
-}
+export type SshBindingApi = ApiSchemas['SshBindingView'];
 
 function server(id: string, suffix = ''): string {
   return `${SSH}/${encodeURIComponent(id)}${suffix}`;

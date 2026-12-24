@@ -58,6 +58,8 @@ const owned: Team = {
   role: 'owner',
   revision: 1,
   member_count: 1,
+  owner_user_id: 'alice',
+  created_at: '2026-10-15T00:00:00Z',
 };
 const bobAsks: TeamJoinRequest = {
   id: 'atjr_1',
@@ -75,6 +77,8 @@ const alice: TeamMember = {
   email: 'alice@example.com',
   avatar_data_url: 'data:image/svg+xml,<svg/>',
   role: 'owner',
+  joined_at: '2026-10-15T00:00:00Z',
+  you: true,
 };
 const openInvitation: TeamInvitation = {
   id: 'ativ_1',
@@ -82,6 +86,8 @@ const openInvitation: TeamInvitation = {
   created_at: '2026-10-15T00:00:00Z',
   expires_at: '2026-10-16T00:00:00Z',
   request_state: null,
+  claimed_by_user_id: null,
+  created_by_user_id: 'alice',
 };
 
 function view() {
@@ -364,10 +370,10 @@ describe('TeamsSettingsView', () => {
   it('gives admins daily management but no ownership or role controls', async () => {
     vi.mocked(listTeams).mockResolvedValue([{ ...owned, role: 'admin' }]);
     vi.mocked(listMembers).mockResolvedValue([
-      { ...alice, user_id: 'bob', display_name: 'Bob', role: 'owner' },
+      { ...alice, user_id: 'bob', display_name: 'Bob', role: 'owner', you: false },
       { ...alice, role: 'admin' },
-      { ...alice, user_id: 'carol', display_name: 'Carol', role: 'admin' },
-      { ...alice, user_id: 'dave', display_name: 'Dave', role: 'member' },
+      { ...alice, user_id: 'carol', display_name: 'Carol', role: 'admin', you: false },
+      { ...alice, user_id: 'dave', display_name: 'Dave', role: 'member', you: false },
     ]);
     view();
     expect(await screen.findByRole('button', { name: 'Create invitation link' })).toBeVisible();
@@ -460,7 +466,13 @@ describe('TeamsSettingsView', () => {
   });
 
   it('reads a handed-over team as a member, never again as its owner', async () => {
-    const bob = { ...alice, user_id: 'bob', display_name: 'Bob', role: 'member' as const };
+    const bob = {
+      ...alice,
+      user_id: 'bob',
+      display_name: 'Bob',
+      role: 'member' as const,
+      you: false,
+    };
     vi.mocked(listMembers).mockResolvedValue([alice, { ...bob }]);
     vi.mocked(transferOwnership).mockImplementation(async () => {
       // Only owners and admins may read requests and invitations: as a

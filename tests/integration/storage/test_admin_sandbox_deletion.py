@@ -25,6 +25,8 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 ARCHIVE_URI = "s3://sandbox-archive-bucket/archives/exact-request.tar"
 DIGEST = "a" * 64
+#: What the result of an archived deletion names.
+STORED = {"archive_key": ARCHIVE_URI, "sha256": DIGEST, "size_bytes": 4096}
 
 
 async def final_result(conn, sandbox_request="agent.sandbox.delete.requested"):
@@ -161,7 +163,7 @@ async def test_deletion_requires_verified_archive_and_retains_native_and_job_led
     # Requested twice, recorded once; the steps stay in the sandbox's trajectory.
     assert [row["action"] for row in logs] == ["agent.sandbox.delete.requested"]
     assert logs[0]["actor_id"] == "admin:operator"
-    assert result == ("applied", "sandbox-deletion-worker", {"archive_key": ARCHIVE_URI})
+    assert result == ("applied", "sandbox-deletion-worker", STORED)
     assert await ledger_store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600) is None
     assert await archive_request(ledger_store, "asbx_delete", archived=False) == "accepted"
     assert await archive_request(ledger_store, "asbx_delete", archived=True) == "accepted"
@@ -861,7 +863,7 @@ async def test_nontransient_failure_stops_retries_and_preserves_archive(
         requested = await final_result(conn)
         resumed_result = await final_result(conn, "agent.sandbox.delete.retry_resumed")
     assert requested == ("failed", "sandbox-deletion-worker", {})
-    assert resumed_result == ("applied", "sandbox-deletion-worker", {"archive_key": ARCHIVE_URI})
+    assert resumed_result == ("applied", "sandbox-deletion-worker", STORED)
 
 
 async def test_automatic_retry_budget_exhaustion_preserves_receipt_and_resumes_same_request(

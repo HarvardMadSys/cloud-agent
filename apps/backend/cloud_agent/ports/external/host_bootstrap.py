@@ -199,12 +199,20 @@ class RecordedHostState(ComputeValue):
     digest, ...). ``removals`` maps the request id of each removal of a
     container left behind there that the Host confirmed to the exact
     ``thread_id``, ``sandbox_id``, ``generation`` and ``container_id`` it
-    removed. Either can grow with the Host's history, so it travels on the
-    inventory's standard input, never in its command line.
+    removed. ``deletions`` maps the request id of each finished deletion of a
+    sandbox there to the same four and its ``archive_key``, and says whether it
+    was ``archived``; then ``sha256`` and ``size_bytes`` are the archive's.
+    ``aborted`` maps the request id of each deletion request that ended without
+    success to those four and its ``archive_key``. Its receipts are excused only
+    when the sandbox was deleted or removed since.
+    Each can grow with the Host's history, so they travel on the inventory's
+    standard input, never in its command line.
     """
 
     checkpoints: dict[str, dict[str, Any]] = Field(default_factory=dict)
     removals: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    deletions: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    aborted: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
 
 class SshTransport(Protocol):

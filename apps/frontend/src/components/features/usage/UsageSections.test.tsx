@@ -58,6 +58,7 @@ function insights(overrides: Partial<ContextInsightsPage> = {}): ContextInsights
       compactions: 0,
       peak_prompt_tokens: null,
       deleted_conversation_runs: 0,
+      turns: 0,
     },
     profiling: { pending_attempts: 0, pending_capped: false, complete: true },
     conversations: [],
@@ -77,15 +78,17 @@ function box(overrides: Partial<OwnerContainer> = {}): OwnerContainer {
     id: 'asbx_one',
     state: 'running',
     repo: 'example-org/app',
-    chats: [{ job_id: 'job-one', title: 'Fix login bug', archived: false }],
+    chats: [{ thread_id: 'athr_one', job_id: 'job-one', title: 'Fix login bug', archived: false }],
     chat_count: 1,
     cpu_limit_cores: 2,
     memory_limit_bytes: 4 * GIB,
     reading: {
       cpu_cores: 0.8,
       memory_bytes: 2 * GIB,
+      sampled_at: '2026-10-15T11:59:00Z',
       stale: false,
     },
+    created_at: '2026-10-15T08:00:00Z',
     last_activity_at: '2026-10-15T11:50:00Z',
     idle_deadline: '2026-10-15T12:18:00Z',
     ...overrides,
@@ -94,9 +97,18 @@ function box(overrides: Partial<OwnerContainer> = {}): OwnerContainer {
 
 function list(overrides: Partial<OwnerContainerList> = {}): OwnerContainerList {
   return {
-    counts: { running: 1, stopped: 1 },
+    observed_at: '2026-10-15T12:00:00Z',
+    counts: {
+      starting: 0,
+      running: 1,
+      stopping: 0,
+      stopped: 1,
+      stored: 0,
+      deleting: 0,
+      unavailable: 0,
+    },
     total_count: 2,
-    current: { cpu_cores: 0.8, memory_bytes: 2 * GIB, unmeasured: 0 },
+    current: { cpu_cores: 0.8, memory_bytes: 2 * GIB, measured: 1, unmeasured: 0 },
     containers: [
       box(),
       box({
@@ -104,8 +116,8 @@ function list(overrides: Partial<OwnerContainerList> = {}): OwnerContainerList {
         state: 'stopped',
         repo: 'example-org/api',
         chats: [
-          { job_id: 'job-two', title: 'Refactor API', archived: true },
-          { job_id: 'job-fork', title: 'Fork', archived: false },
+          { thread_id: 'athr_two', job_id: 'job-two', title: 'Refactor API', archived: true },
+          { thread_id: 'athr_fork', job_id: 'job-fork', title: 'Fork', archived: false },
         ],
         chat_count: 2,
         reading: null,
@@ -155,6 +167,8 @@ function tokens(): OwnerTokenUsage {
       ],
       other: null,
     },
+    since: WEEK.since,
+    until: WEEK.until,
     period: WEEK,
   };
 }
@@ -179,6 +193,8 @@ function resources(): OwnerResourceHistory {
         memory_byte_seconds: 3 * 3600 * GIB,
       },
     ],
+    since: WEEK.since,
+    until: WEEK.until,
     period: WEEK,
   };
 }
@@ -490,6 +506,7 @@ function conversation(overrides: Partial<ConversationContext> = {}): Conversatio
     attempts: 4,
     attempts_profiled: 4,
     main_requests: 12,
+    subagent_requests: 0,
     peak_prompt_tokens: 90_000,
     latest_prompt_tokens: 30_000,
     context_window: 200_000,
@@ -527,6 +544,7 @@ function richInsights(period: UsageRange = WEEK): ContextInsightsPage {
         conversations: 1,
         main_requests: 12,
         compactions: 1,
+        peak_prompt_tokens: 90_000,
         prompt_tokens: 412_800,
       },
     ],

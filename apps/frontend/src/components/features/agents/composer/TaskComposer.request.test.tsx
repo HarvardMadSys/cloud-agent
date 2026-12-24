@@ -102,6 +102,8 @@ function skill(id: number, name: string) {
     source_url: null,
     source_revision: null,
     default_enabled: true,
+    content_revision: 1,
+    instruction_bytes: 0,
     created_at: '',
     updated_at: '',
   };
