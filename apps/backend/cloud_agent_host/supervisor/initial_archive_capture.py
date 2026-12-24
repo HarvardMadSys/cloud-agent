@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import functools
 import logging
-import secrets
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -31,6 +30,7 @@ from cloud_agent_host.session_lifecycle import (
 from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_host.supervisor.group_lifecycle_state import ExclusiveHolder
 from cloud_agent_host.supervisor.shared_session_state import Fence
+from cloud_agent_host.supervisor.unresumed_writers import freeze_writers, thaw_writers
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -96,7 +96,7 @@ class InitialArchiveCapture:
             raise SessionBusy("a sibling member is active during initial archive capture")
 
     def _freeze_and_read_marker(
-        self, spec: ChatSandboxSpec, *, slots: list[int], expected_container_id: str
+        self, group: _Group, spec: ChatSandboxSpec, *, slots: list[int], expected_container_id: str
     ) -> tuple[str, bytes | BaseException | None]:
         """Freeze the workspace's writers and, meanwhile, read the initial archive's marker.
 
@@ -107,10 +107,11 @@ class InitialArchiveCapture:
         """
         calls: list[Callable[[], Any]] = [
             functools.partial(
-                self._manager.freeze_shared_writers,
+                freeze_writers,
+                self._state,
+                group,
                 spec,
-                slot_ids=slots,
-                token=secrets.token_hex(16),
+                slots=slots,
                 expected_container_id=expected_container_id,
             ),
             functools.partial(
@@ -217,7 +218,10 @@ class InitialArchiveCapture:
         result: dict[str, Any] | None = None
         try:
             manifest, marker = self._freeze_and_read_marker(
-                authoritative_spec, slots=slots, expected_container_id=expected_container_id
+                group,
+                authoritative_spec,
+                slots=slots,
+                expected_container_id=expected_container_id,
             )
             if isinstance(marker, BaseException):
                 raise marker
@@ -281,9 +285,10 @@ class InitialArchiveCapture:
         if manifest is not None and not preserve_frozen_writers:
             identity_error = self._identity_error(group)
             try:
-                self._manager.thaw_shared_writers(
-                    group.spec,
-                    slot_ids=slots,
+                thaw_writers(
+                    self._state,
+                    group,
+                    slots=slots,
                     manifest=manifest,
                     expected_container_id=expected_container_id,
                 )

@@ -84,6 +84,7 @@ class StopHolder(Enum):
 class ExclusiveHolder(Enum):
     """Who holds a group's exclusive workspace (the wire's ``snapshotting``)."""
 
+    #: An environment preparation, or the resume of what an earlier freeze left stopped.
     ENVIRONMENT = "environment"
     INITIAL_ARCHIVE = "initial_archive"
 

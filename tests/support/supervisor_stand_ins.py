@@ -252,6 +252,7 @@ class StandInManager:
         *,
         slot_ids: list[int],
         manifest: str,
+        require_exact_census: bool = True,
         expected_container_id: str | None = None,
     ) -> None:
         if expected_container_id is not None:
