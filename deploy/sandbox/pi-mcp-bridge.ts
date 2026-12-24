@@ -11,15 +11,24 @@
  *   the model would call it wrongly.
  * - A relay that cannot be reached fails the run, or the agent would work around
  *   missing tools and the job would read as a success.
+ *
+ * It also numbers the chat's turns in pi's session: see `numberTurns`.
  */
 
-import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+  SessionEntry,
+} from "@mariozechner/pi-coding-agent";
 
 /** The relay entry, as `{name: url}`. Written by the control plane. */
 const MCP_SERVERS_ENV = "AGENT_MCP_SERVERS";
 
 /** The `mcp`-scoped job token, referenced here rather than in any config. */
 const MCP_TOKEN_ENV = "AGENT_MCP_TOKEN";
+
+/** The command that numbers turns, and the type of the entries it writes. */
+const TURNS_COMMAND = "cloud-agent-turns";
 
 /** The JSON-RPC methods this bridge uses. */
 const INITIALIZE = "initialize";
@@ -373,10 +382,75 @@ function parametersOf(schema: unknown): Record<string, unknown> {
 }
 
 /**
+ * Let the host number the chat's turns in pi's session, and fork at the end of one.
+ *
+ * pi keeps no record of a plugin's command that asks the model nothing, so its messages
+ * do not tell the turns of a chat with plugins. In such a chat the host runs this command,
+ * whose entries the model never reads:
+ *
+ * - `new` before the first turn of a new session, and `next` before every later one. A
+ *   session whose first turn was not numbered stays without numbers.
+ * - `lost` when a turn has run without its number, and `lost new` when that was the first.
+ * - `list` reports how the session's entries follow each other, for the host to choose from.
+ * - `fork <entry>` moves pi to a new session that holds everything up to that entry.
+ *
+ * A plugin can move pi to another session too, and the turns there are missing from this
+ * one if pi comes back to it. A 0 among the numbers says so, and that a number was lost. A
+ * session that was begun before turns were numbered gets none: there the host counts messages,
+ * or refuses to fork.
+ */
+function numberTurns(pi: ExtensionAPI): void {
+  let hostForks = false;
+  const isNumber = (entry: SessionEntry) =>
+    entry.type === "custom" && entry.customType === TURNS_COMMAND;
+  const write = (turn: number) => pi.appendEntry(TURNS_COMMAND, { turn });
+  const lose = (ctx: ExtensionContext) => {
+    if (ctx.sessionManager.getEntries().some(isNumber)) write(0);
+  };
+  const leave = (_event: unknown, ctx: ExtensionContext) => {
+    if (!hostForks) lose(ctx);
+  };
+  pi.on("session_before_switch", leave);
+  pi.on("session_before_fork", leave);
+  pi.registerCommand(TURNS_COMMAND, {
+    description: "Cloud Agent's own: number the turns of this chat",
+    handler: async (args, ctx) => {
+      const [action, argument] = args.split(" ");
+      const session = ctx.sessionManager;
+      const entries = session.getEntries().map((entry) => ({
+        id: entry.id,
+        parent: entry.parentId,
+        turn: isNumber(entry) ? (entry as { data: { turn: number } }).data.turn : null,
+        answer: entry.type === "message" && entry.message.role === "assistant",
+      }));
+      const turns = entries.filter((entry) => entry.turn !== null).length;
+      if (action === "new" || (action === "next" && turns > 0)) {
+        write(turns + 1);
+      } else if (action === "lost") {
+        if (argument === "new") write(0);
+        else lose(ctx);
+      } else if (action === "list") {
+        const report = { id: session.getSessionId(), leaf: session.getLeafId() };
+        ctx.ui.notify(JSON.stringify({ [TURNS_COMMAND]: entries, ...report }));
+      } else if (action === "fork") {
+        hostForks = true;
+        try {
+          await ctx.fork(argument, { position: "at" });
+        } finally {
+          hostForks = false;
+        }
+      }
+    },
+  });
+}
+
+/**
  * Register every tool this job's connections offer. At load time, so a failure
  * stops the run.
  */
 export default async function bridge(pi: ExtensionAPI): Promise<void> {
+  numberTurns(pi);
+
   const raw = process.env[MCP_SERVERS_ENV] || "{}";
   let endpoints: Record<string, string>;
   try {
