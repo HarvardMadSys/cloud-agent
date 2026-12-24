@@ -40,7 +40,6 @@ beforeEach(() => {
   vi.mocked(previewMcpImport).mockResolvedValue({
     rejected: [],
     saved: [],
-    dialect: 'json',
     drafts: [mcpImportDraft({ label: 'Docs' })],
   });
 });

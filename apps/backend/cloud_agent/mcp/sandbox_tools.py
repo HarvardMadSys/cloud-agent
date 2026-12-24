@@ -96,7 +96,6 @@ async def store_report(
             resources=[],
             resource_templates=[],
             prompts=[],
-            support={},
             expected_authorization_epoch=connection.authorization_epoch,
             expected_capability_revision=connection.capability_revision,
             expected_credential_version=connection.credential_version,

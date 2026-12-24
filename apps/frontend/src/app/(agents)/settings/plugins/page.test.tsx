@@ -105,14 +105,9 @@ describe('MCP authorization return', () => {
       ok: true,
       error_kind: 'none',
       message: '',
-      protocol_version: null,
-      server_name: null,
-      server_version: null,
       tool_count: 2,
       resource_count: 0,
       prompt_count: 0,
-      support: {},
-      capabilities: [],
     });
     render(<PluginsPage />);
     expect(await screen.findByText('Team wiki connected. 2 tools.')).toBeInTheDocument();

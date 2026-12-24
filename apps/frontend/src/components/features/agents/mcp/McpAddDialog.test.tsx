@@ -73,7 +73,6 @@ const catalog: McpCatalogApi = {
 const preview: McpImportPreviewApi = {
   rejected: [],
   saved: [],
-  dialect: 'json',
   drafts: [mcpImportDraft()],
 };
 const text = '{"mcpServers":{"docs":{"url":"https://docs.example.com/mcp"}}}';

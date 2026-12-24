@@ -34,12 +34,10 @@ from cloud_agent.application.runtime_upgrades import RegistryClient
 from cloud_agent.deployment import operational_health
 from cloud_agent.environments import environment_source
 from cloud_agent.mcp import transports
-from cloud_agent.mcp.models import AuthKind, AuthProfile
-from cloud_agent.mcp.net_policy import EgressPolicy, normalize_url
+from cloud_agent.mcp.net_policy import EgressPolicy
 from cloud_agent.mcp.package_pins import Releases
 from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent.mcp.transports import (
-    RemoteTransportConfig,
     TransportError,
     _PinnedNetworkBackend,
     build_client,
@@ -145,15 +143,6 @@ def _record_pools(monkeypatch: pytest.MonkeyPatch) -> list[httpcore.AsyncConnect
     return built
 
 
-def _config() -> RemoteTransportConfig:
-    return RemoteTransportConfig(
-        endpoint=normalize_url("https://mcp.example.com/mcp"),
-        auth=AuthProfile(kind=AuthKind.NONE),
-        policy=EgressPolicy(),
-        secret=None,
-    )
-
-
 @contextlib.asynccontextmanager
 async def _tls_server(certificate: tuple[Path, Path], served: list[str]) -> AsyncIterator[int]:
     """Answer one JSON document over TLS on 127.0.0.1, presenting ``certificate``."""
@@ -237,7 +226,7 @@ async def test_clients_built_in_a_row_share_it_and_keep_their_own_pools_and_pins
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("HTTPS_PROXY", "http://proxy.invalid:3128")
     pools = _record_pools(monkeypatch)
-    sessions = [build_client(_config()), build_client(_config())]
+    sessions = [build_client(), build_client()]
     session_pools = list(pools)
     streams = [sandbox_manager_client._stream_client(), sandbox_manager_client._stream_client()]
     try:

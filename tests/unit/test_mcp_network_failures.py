@@ -75,7 +75,7 @@ def _transport(
         policy=policy,
         secret=None,
     )
-    return StreamableHttpTransport(config, client or build_client(config), owns_client=True)
+    return StreamableHttpTransport(config, client or build_client(), owns_client=True)
 
 
 def _refused_dial() -> BaseException:
@@ -281,7 +281,7 @@ def test_testing_an_address_that_answers_with_a_web_page(
         access_token_ciphertext=None,
     )
     monkeypatch.setenv("AGENT_MCP_ALLOW_PRIVATE_TARGETS", "1")
-    monkeypatch.setattr("cloud_agent.mcp.transports.build_client", lambda config: _answering(body))
+    monkeypatch.setattr("cloud_agent.mcp.transports.build_client", lambda: _answering(body))
     with _client(store) as client:
         result = client.post(f"/v1/agent/mcp/connections/{connection_id}/test").json()
 

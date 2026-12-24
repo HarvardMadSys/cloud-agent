@@ -11,7 +11,6 @@ from cloud_agent.mcp import github_oauth
 from cloud_agent.mcp.models import CapabilityKind
 from cloud_agent.mcp.net_policy import EgressPolicy, policy_from_environment
 from cloud_agent.settings import public_api_url, setting_env
-from cloud_agent_shared.event_payloads import flattened_event_payload
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -74,27 +73,19 @@ def _bad_request(message: str) -> HTTPException:
 
 
 class CapabilityView(BaseModel):
-    """One discovered capability, as the selection dialog shows it.
-
-    Its server chose how deep the schema and the annotations nest.
-    """
+    """One discovered capability, as the selection dialog shows it."""
 
     kind: CapabilityKind
     name: str
     description: str
-    input_schema: dict[str, Any] | None
-    annotations: dict[str, Any]
 
 
 def _capability_view(entry: Mapping[str, Any], kind: CapabilityKind) -> CapabilityView:
     """Render one stored capability for the selection dialog."""
-    schema = entry.get("input_schema")
     return CapabilityView(
         kind=kind,
         name=str(entry.get("name") or ""),
         description=str(entry.get("description") or ""),
-        input_schema=flattened_event_payload(schema) if schema else schema,
-        annotations=flattened_event_payload(entry.get("annotations") or {}),
     )
 
 

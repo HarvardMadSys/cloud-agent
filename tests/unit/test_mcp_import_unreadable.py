@@ -7,9 +7,9 @@ import pytest
 from cloud_agent.mcp import config_import
 
 
-def _refusal(text: str, format_hint: str | None = None) -> str:
+def _refusal(text: str) -> str:
     with pytest.raises(config_import.ImportError_) as refused:
-        config_import.parse_import(text, format_hint=format_hint)
+        config_import.parse_import(text)
     return str(refused.value)
 
 
@@ -41,15 +41,3 @@ def test_toml_that_ends_too_soon_says_so() -> None:
     assert _refusal('[mcp_servers.docs]\nurl = "https://docs.example.com/mcp"\nargs = [1,') == (
         "This is not valid JSON or TOML. Read as TOML, it stops at the end: Invalid value."
     )
-
-
-@pytest.mark.parametrize(
-    ("text", "hint", "expected"),
-    [
-        ("{bad", "json", "This is not valid JSON. It stops at line 1, column 2: "),
-        ("[x", "toml", "This is not valid TOML. It stops at the end: "),
-    ],
-    ids=["json", "toml"],
-)
-def test_a_hinted_format_is_the_one_reported(text: str, hint: str, expected: str) -> None:
-    assert _refusal(text, hint).startswith(expected)

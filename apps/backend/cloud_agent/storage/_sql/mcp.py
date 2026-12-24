@@ -85,7 +85,7 @@ async def ensure_mcp_bindings(conn: Any, *, thread_id: str) -> None:
 async def write_mcp_bindings(
     conn: Any, *, thread_id: str, bindings: list[dict[str, Any]] | None
 ) -> None:
-    """Insert a conversation's initial MCP selection inside its transaction."""
+    """Insert bindings a conversation does not have yet, inside its transaction."""
     for binding in bindings or []:
         await conn.execute(
             """

@@ -2888,12 +2888,9 @@ msgstr ""
 
 #: ../developer/operations.md:1270
 msgid ""
-"Of the optional protocol capabilities, the platform answers only `roots`."
-" When a server offers elicitation, sampling, resource subscriptions, "
-"tasks or MCP Apps, the connection's diagnostics mark them unsupported."
-msgstr ""
-"在可选的协议能力中，平台只响应 `roots`。服务器提供 elicitation、sampling、资源订阅、tasks 或 MCP Apps "
-"时，连接的诊断信息会把它们标记为不支持。"
+"Of the optional protocol capabilities, the platform answers only `roots`:"
+" not elicitation, sampling, resource subscriptions, tasks or MCP Apps."
+msgstr "在可选的协议能力中，平台只响应 `roots`，不响应 elicitation、sampling、资源订阅、tasks 或 MCP Apps。"
 
 #: ../developer/operations.md:1274
 #, python-brace-format

@@ -42,7 +42,6 @@ def _capabilities(store: FakeStore, connection_id: int) -> None:
         "resources": [],
         "resource_templates": [],
         "prompts": [],
-        "support": {},
         "discovered_at": datetime.now(UTC),
     }
 
@@ -58,17 +57,13 @@ def test_a_second_connection_of_one_template_is_told_apart_by_its_id(reverse: bo
     selected = [first, second][::-1] if reverse else [first, second]
 
     with _client(store) as client:
-        response = client.put(
-            "/v1/agent/mcp/threads/thread-1/bindings",
-            json={
-                "bindings": [
-                    {"connection_id": connection_id, "tools": {"search": "allow"}}
-                    for connection_id in selected
-                ]
-            },
-        )
+        for connection_id in selected:
+            response = client.put(
+                f"/v1/agent/mcp/threads/thread-1/bindings/{connection_id}",
+                json={"connection_id": connection_id, "tools": {"search": "allow"}},
+            )
+            assert response.status_code == 200
 
-    assert response.status_code == 200
     aliases = {row["connection_id"]: row["alias"] for row in store.bindings["thread-1"]}
     expected = binding_aliases(
         [(connection_id, None, "docs") for connection_id in selected],

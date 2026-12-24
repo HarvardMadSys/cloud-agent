@@ -498,7 +498,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
                 "resources": [],
                 "resource_templates": [],
                 "prompts": [],
-                "support": {},
                 "discovered_at": None,
             }
         return row

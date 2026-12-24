@@ -23,7 +23,7 @@ class McpRepositoryBase:
         "registration_endpoint, client_auth_method, "
         "registration, credential_version, config_revision, authorization_epoch, "
         "oauth_generation, capability_revision, account_label, last_checked_at, "
-        "request_timeout_s, refresh_generation, refresh_lease_expires_at, "
+        "refresh_generation, refresh_lease_expires_at, "
         "created_at, updated_at, deleted_at"
     )
 

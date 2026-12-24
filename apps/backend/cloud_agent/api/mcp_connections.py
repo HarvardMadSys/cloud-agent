@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
-from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
 from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response
@@ -41,7 +40,6 @@ from cloud_agent.application import mcp_connection_inputs as inputs
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp import config_import, sandbox_servers as sandbox
-from cloud_agent.mcp.errors import McpCredentialWriteRejected
 from cloud_agent.mcp.host import HostError, McpHost, SessionKey
 from cloud_agent.mcp.models import (
     MAX_LABEL_CHARS,
@@ -59,7 +57,7 @@ from cloud_agent.mcp.refresh import (
     renew_refused,
     token_refused,
 )
-from cloud_agent.mcp.registry import McpRegistryError, connection_from_row, resolve_connection
+from cloud_agent.mcp.registry import connection_from_row, resolve_connection
 from cloud_agent_shared.storable_fields import DbBigint
 
 if TYPE_CHECKING:
@@ -230,20 +228,14 @@ class ConnectionView(BaseModel):
     account_label: str | None = None
     has_credential: bool = False
     secret_hint: str | None = None
-    expires_at: datetime | None = None
     config_revision: int = 1
     authorization_epoch: int = 1
-    capability_revision: int = 1
-    request_timeout_s: float | None = None
     server_name: str | None = None
     server_version: str | None = None
     protocol_version: str | None = None
     tool_count: int = 0
     resource_count: int = 0
     prompt_count: int = 0
-    support: dict[str, Any] = Field(default_factory=dict)
-    created_at: datetime | None = None
-    updated_at: datetime | None = None
 
 
 class ConnectionsResponse(BaseModel):
@@ -265,8 +257,6 @@ class CreateConnectionRequest(BaseModel):
     launch: dict[str, Any] | None = None
     auth_kind: str = AuthKind.NONE.value
     template: str | None = None
-    #: Seconds one call to this server may take; omitted means the relay's default.
-    request_timeout_s: float | None = Field(default=None, ge=5, le=900)
     #: The static credential. Write-only.
     secret: str | None = None
     header_name: str | None = None
@@ -282,11 +272,9 @@ class ImportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: str = Field(min_length=1)
-    format_hint: str | None = None
     save: bool = False
     #: Per-draft locations, keyed by the draft's label.
     locations: dict[str, str] = Field(default_factory=dict)
-    env_secrets: dict[str, str] = Field(default_factory=dict)
     #: Keyed by server, even when several use the same name.
     server_secrets: dict[str, dict[str, str]] = Field(default_factory=dict)
 
@@ -335,7 +323,6 @@ class ImportPreview(BaseModel):
     drafts: list[ImportDraftView] = Field(default_factory=list)
     saved: list[ConnectionView] = Field(default_factory=list)
     rejected: list[ImportRejection] = Field(default_factory=list)
-    dialect: str = "unknown"
 
 
 class UpdateConnectionRequest(BaseModel):
@@ -349,7 +336,6 @@ class UpdateConnectionRequest(BaseModel):
     launch: dict[str, Any] | None = None
     auth_kind: str | None = None
     account_label: str | None = None
-    request_timeout_s: float | None = Field(default=None, ge=5, le=900)
     #: New values for a stdio launch's ``secret://NAME`` keys. Write-only; one left out or blank
     #: keeps its stored value.
     env_secrets: dict[str, str] = Field(default_factory=dict)
@@ -381,14 +367,9 @@ class TestResult(BaseModel):
     ok: bool
     error_kind: ConnectionErrorKind = ConnectionErrorKind.NONE
     message: str = ""
-    protocol_version: str | None = None
-    server_name: str | None = None
-    server_version: str | None = None
     tool_count: int = 0
     resource_count: int = 0
     prompt_count: int = 0
-    support: dict[str, Any] = Field(default_factory=dict)
-    capabilities: list[CapabilityView] = Field(default_factory=list)
 
 
 async def _views(
@@ -429,20 +410,14 @@ def _rendered(row: Mapping[str, Any], summary: Mapping[str, Any]) -> ConnectionV
         # send.
         has_credential=bool(row.get("access_token_ciphertext")),
         secret_hint=inputs.render_secret_hint(settings.get("hint")),
-        expires_at=row.get("expires_at"),
         config_revision=connection.config_revision,
         authorization_epoch=connection.authorization_epoch,
-        capability_revision=connection.capability_revision,
-        request_timeout_s=connection.request_timeout_s,
         server_name=summary.get("server_name") or None,
         server_version=summary.get("server_version") or None,
         protocol_version=summary.get("protocol_version") or None,
         tool_count=summary.get("tool_count", 0),
         resource_count=summary.get("resource_count", 0),
         prompt_count=summary.get("prompt_count", 0),
-        support=summary.get("support", {}),
-        created_at=row.get("created_at"),
-        updated_at=row.get("updated_at"),
     )
 
 
@@ -529,26 +504,22 @@ async def create_connection(
         else None
     )
 
-    try:
-        row = await job_store.mcp.create_mcp_connection(
-            user_id=user["user_id"],
-            label=body.label.strip(),
-            transport=transport.value,
-            location=location.value,
-            url=url,
-            launch_spec=launch_spec,
-            auth_kind=auth_kind.value,
-            auth_config=auth_config,
-            template=template,
-            account_label=body.account_label,
-            request_timeout_s=body.request_timeout_s,
-            reuse_pending=not body.secret and not body.env_secrets,
-            access_token_ciphertext=access_token_ciphertext,
-            auth_config_patch=auth_config_patch,
-            sealed_launch_spec=sealed_launch_spec,
-        )
-    except McpCredentialWriteRejected as exc:
-        raise _conflict("the credential could not be stored with this connection") from exc
+    row = await job_store.mcp.create_mcp_connection(
+        user_id=user["user_id"],
+        label=body.label.strip(),
+        transport=transport.value,
+        location=location.value,
+        url=url,
+        launch_spec=launch_spec,
+        auth_kind=auth_kind.value,
+        auth_config=auth_config,
+        template=template,
+        account_label=body.account_label,
+        reuse_pending=not body.secret and not body.env_secrets,
+        access_token_ciphertext=access_token_ciphertext,
+        auth_config_patch=auth_config_patch,
+        sealed_launch_spec=sealed_launch_spec,
+    )
     logger.info(
         "agent_mcp_connection_created",
         extra={"event": "agent_mcp_connection_created", "connection_id": row["id"]},
@@ -568,7 +539,7 @@ async def import_connections(
     """Parse a pasted MCP configuration, and save it only when asked."""
     job_store = _require_store(store)
     try:
-        result = config_import.parse_import(body.text, format_hint=body.format_hint)
+        result = config_import.parse_import(body.text)
     except config_import.ImportError_ as exc:
         raise _bad_request(str(exc)) from exc
     result = await pin_import(result)  # a bare package name, at its current release
@@ -577,11 +548,7 @@ async def import_connections(
     preview = [ImportDraftView.model_validate(draft.summary()) for draft in result.drafts]
     rejected = [ImportRejection(name=name, reason=reason) for name, reason in result.rejected]
     if not body.save:
-        return ImportPreview(
-            drafts=preview,
-            rejected=rejected,
-            dialect=result.dialect,
-        )
+        return ImportPreview(drafts=preview, rejected=rejected)
 
     # Prepare every draft, encryption included, before any insert, so a failure saves none.
     prepared = [
@@ -589,39 +556,18 @@ async def import_connections(
             draft,
             user_id=user["user_id"],
             locations=body.locations,
-            env_secrets=body.env_secrets,
             server_secrets=body.server_secrets,
         )
         for draft in result.drafts
     ]
-    try:
-        rows = await job_store.mcp.create_mcp_connections(connections=prepared)
-    except McpCredentialWriteRejected as exc:
-        raise _conflict("the credential could not be stored with this connection") from exc
+    rows = await job_store.mcp.create_mcp_connections(connections=prepared)
     saved: list[ConnectionView] = []
     for row in rows:
         refreshed = await job_store.mcp.get_mcp_connection(
             connection_id=int(row["id"]), user_id=user["user_id"]
         )
         saved.append(await _view(job_store, refreshed or row))
-    return ImportPreview(
-        drafts=preview,
-        saved=saved,
-        rejected=rejected,
-        dialect=result.dialect,
-    )
-
-
-@router.get("/connections/{connection_id}", response_model=ConnectionView)
-async def get_connection(
-    connection_id: int,
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: _McpConnectionsStorage | None = Depends(get_storage),
-) -> ConnectionView:
-    """One connection, with what discovery last found."""
-    job_store = _require_store(store)
-    row = await _owned_connection(job_store, connection_id, user)
-    return await _view(job_store, row)
+    return ImportPreview(drafts=preview, saved=saved, rejected=rejected)
 
 
 @router.patch("/connections/{connection_id}", response_model=ConnectionView)
@@ -670,7 +616,6 @@ async def update_connection(
         launch_spec=launch_spec,
         auth_kind=auth_kind,
         account_label=body.account_label,
-        request_timeout_s=body.request_timeout_s,
     )
     if updated is None:
         raise _conflict("this connection changed since you loaded it; reload and try again")
@@ -853,7 +798,7 @@ async def _test_remote(job_store: _McpConnectionsStorage, row: dict[str, Any]) -
             snapshot = await discover()
     except RefreshRefused as exc:
         return await not_renewed(exc)
-    except (HostError, McpRegistryError, CredentialCipherError) as exc:
+    except (HostError, CredentialCipherError) as exc:
         kind = getattr(exc, "kind", ConnectionErrorKind.UNREACHABLE.value)
         await record_status(ConnectionStatus.ERROR.value, kind, str(exc))
         return TestResult(ok=False, error_kind=ConnectionErrorKind(kind), message=str(exc))
@@ -873,7 +818,6 @@ async def _test_remote(job_store: _McpConnectionsStorage, row: dict[str, Any]) -
         resources=[_capability_payload(item) for item in snapshot.resources],
         resource_templates=[_capability_payload(item) for item in snapshot.resource_templates],
         prompts=[_capability_payload(item) for item in snapshot.prompts],
-        support=dict(snapshot.support),
     )
     if not revision:
         raise _conflict("this connection changed during testing; reload and test again")
@@ -882,17 +826,9 @@ async def _test_remote(job_store: _McpConnectionsStorage, row: dict[str, Any]) -
     )
     return TestResult(
         ok=True,
-        protocol_version=snapshot.protocol_version,
-        server_name=snapshot.server_name,
-        server_version=snapshot.server_version,
         tool_count=len(snapshot.tools),
         resource_count=len(snapshot.resources),
         prompt_count=len(snapshot.prompts),
-        support=dict(snapshot.support),
-        capabilities=[
-            _capability_view(_capability_payload(item), item.kind)
-            for item in snapshot.all_capabilities()
-        ],
     )
 
 

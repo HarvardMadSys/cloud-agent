@@ -512,7 +512,6 @@ async def _seed(
             },
         ],
         prompts=[],
-        support={},
     )
     job = await store.conversation_commands.create_job(
         user_id=_OWNER,
@@ -523,25 +522,23 @@ async def _seed(
         base_sha="deadbeef",
         environment_selection={},
     )
-    await store.mcp.replace_mcp_bindings(
+    await store.mcp.save_mcp_binding(
         thread_id=str(job["thread_id"]),
-        bindings=[
-            {
-                "connection_id": int(connection["id"]),
-                "alias": _ALIAS,
-                "enabled": True,
-                "config_revision": 1,
-                "authorization_epoch": 1,
-                "capability_revision": 2,
-                "policy_revision": 1,
-                "rules": {tool_name: {"policy": "allow"}},
-                "resource_rules": {
-                    "repo://files/{path}": "allow",
-                    "repo://mirrors/{+path}/again/{+path}": "allow",
-                },
-                "prompt_rules": {},
-            }
-        ],
+        binding={
+            "connection_id": int(connection["id"]),
+            "alias": _ALIAS,
+            "enabled": True,
+            "config_revision": 1,
+            "authorization_epoch": 1,
+            "capability_revision": 2,
+            "policy_revision": 1,
+            "rules": {tool_name: {"policy": "allow"}},
+            "resource_rules": {
+                "repo://files/{path}": "allow",
+                "repo://mirrors/{+path}/again/{+path}": "allow",
+            },
+            "prompt_rules": {},
+        },
     )
     async with pool.acquire() as conn:
         # The relay fence asks that the machine holding the worker token still

@@ -293,7 +293,7 @@ def test_a_sandbox_connection_keeps_its_owner() -> None:
     assert created["location"] == "sandbox"
     assert created["transport"] == "stdio"
     with _client(store, user_id="someone-else") as client:
-        assert client.get(f"/v1/agent/mcp/connections/{created['id']}").status_code == 404
+        assert client.get("/v1/agent/mcp/connections").json()["connections"] == []
     assert store.connections[int(created["id"])]["user_id"] == _OWNER
 
 

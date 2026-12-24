@@ -6,15 +6,13 @@ from collections.abc import Mapping
 from typing import Any
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.api.mcp_connections_shared import (
     CapabilityView,
     _bad_request,
-    _capability_payload,
-    _capability_view,
     _McpConnectionsStorage,
     _not_found,
     _require_store,
@@ -46,24 +44,12 @@ class BindingResponse(BaseModel):
     tools: dict[str, ToolPolicy] = Field(default_factory=dict)
     resources: dict[str, ToolPolicy] = Field(default_factory=dict)
     prompts: dict[str, ToolPolicy] = Field(default_factory=dict)
-    config_revision: int = 1
-    authorization_epoch: int = 1
-    capability_revision: int = 1
-    policy_revision: int = 1
 
 
 class BindingsResponse(BaseModel):
     """Every connection a session may use."""
 
     bindings: list[BindingResponse] = Field(default_factory=list)
-
-
-class ReplaceBindingsRequest(BaseModel):
-    """Replace a session's selection wholesale."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    bindings: list[McpBindingInput] = Field(default_factory=list)
 
 
 async def _require_thread(
@@ -89,17 +75,6 @@ async def get_thread_bindings(
     )
 
 
-@router.put("/threads/{thread_id}/bindings", response_model=BindingsResponse)
-async def replace_thread_bindings(
-    thread_id: str,
-    body: ReplaceBindingsRequest,
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: _McpConnectionsStorage | None = Depends(get_storage),
-) -> BindingsResponse:
-    """Replace explicit conversation overrides."""
-    return await _save_thread_bindings(thread_id, body, user, store, merge=False)
-
-
 @router.put("/threads/{thread_id}/bindings/{connection_id}", response_model=BindingsResponse)
 async def update_thread_binding(
     thread_id: str,
@@ -111,44 +86,25 @@ async def update_thread_binding(
     """Change one server without overwriting another server's rules."""
     if body.connection_id != connection_id:
         raise _bad_request("the connection id does not match the requested server")
-    return await _save_thread_bindings(
-        thread_id, ReplaceBindingsRequest(bindings=[body]), user, store, merge=True
-    )
-
-
-async def _save_thread_bindings(
-    thread_id: str,
-    body: ReplaceBindingsRequest,
-    user: dict[str, Any],
-    store: _McpConnectionsStorage | None,
-    *,
-    merge: bool,
-) -> BindingsResponse:
-    """Replace a session's selection."""
     job_store = _require_store(store)
     await _require_thread(job_store, thread_id=thread_id, user_id=user["user_id"])
-    # Without the defaults: a server left out of a whole selection would be turned off by it.
-    rows = await job_store.mcp.list_mcp_bindings(thread_id=thread_id, add_defaults=merge)
-    reserved: list[tuple[int, str]] = []
-    if merge:
-        changed = {item.connection_id for item in body.bindings}
-        reserved = [
-            (int(row["connection_id"]), str(row["alias"]))
-            for row in rows
-            if int(row["connection_id"]) not in changed
-        ]
-    prepared = await prepare_bindings(
+    rows = await job_store.mcp.list_mcp_bindings(thread_id=thread_id)
+    [prepared] = await prepare_bindings(
         job_store.mcp,
-        body.bindings,
+        [body],
         user_id=user["user_id"],
         require_usable=False,
-        reserved=reserved,
+        reserved=[
+            (int(row["connection_id"]), str(row["alias"]))
+            for row in rows
+            if int(row["connection_id"]) != connection_id
+        ],
         held={
             int(row["connection_id"]): binding_from_row({**row, "thread_id": thread_id})
             for row in rows
         },
     )
-    await job_store.mcp.replace_mcp_bindings(thread_id=thread_id, bindings=prepared, merge=merge)
+    await job_store.mcp.save_mcp_binding(thread_id=thread_id, binding=prepared)
     logger.info(
         "agent_mcp_bindings_replaced",
         extra={"event": "agent_mcp_bindings_replaced", "thread_id": thread_id},
@@ -174,7 +130,7 @@ async def _binding_views(
         snapshot = resolved.snapshot
         capabilities = (
             [
-                _capability_view(_capability_payload(item), item.kind)
+                CapabilityView(kind=item.kind, name=item.name, description=item.description)
                 for item in snapshot.all_capabilities()
             ]
             if snapshot
@@ -204,10 +160,6 @@ async def _binding_views(
                 prompts={
                     str(k): ToolPolicy(str(v)) for k, v in (row.get("prompt_rules") or {}).items()
                 },
-                config_revision=int(row["config_revision"]),
-                authorization_epoch=int(row["authorization_epoch"]),
-                capability_revision=int(row["capability_revision"]),
-                policy_revision=int(row["policy_revision"]),
             )
         )
     return views

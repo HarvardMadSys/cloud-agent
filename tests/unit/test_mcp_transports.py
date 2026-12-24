@@ -72,7 +72,7 @@ def _reply(request: httpx.Request, result: Any, **headers: str) -> httpx.Respons
     )
 
 
-async def test_existing_transport_uses_updated_default_timeouts_and_keeps_overrides(monkeypatch):
+async def test_an_existing_transport_uses_the_updated_timeouts(monkeypatch):
     values = {"mcp_request_timeout_s": 120.0, "mcp_connect_timeout_s": 10.0}
     monkeypatch.setattr(
         transports, "number_setting", lambda name: values.get(name, number_setting(name))
@@ -84,15 +84,13 @@ async def test_existing_transport_uses_updated_default_timeouts_and_keeps_overri
         return _reply(request, {"tools": []})
 
     async with _client(handle) as http:
-        implicit = StreamableHttpTransport(_config(), http)
-        explicit = StreamableHttpTransport(_config(request_timeout=17), http)
+        transport = StreamableHttpTransport(_config(), http)
         # A JSON reply, the common case, is read directly.
-        assert await implicit.request("tools/list") == {"tools": []}
+        assert await transport.request("tools/list") == {"tools": []}
         values.update(mcp_request_timeout_s=31.0, mcp_connect_timeout_s=2.0)
-        await implicit.request("tools/list")
-        await explicit.request("tools/list")
-    assert [timeout["read"] for timeout in timeouts] == [120, 31, 17]
-    assert [timeout["connect"] for timeout in timeouts] == [10, 2, 2]
+        await transport.request("tools/list")
+    assert [timeout["read"] for timeout in timeouts] == [120, 31]
+    assert [timeout["connect"] for timeout in timeouts] == [10, 2]
 
 
 def _sse(payloads: list[Any], **headers: str) -> httpx.Response:
@@ -534,14 +532,14 @@ class TestTheCallDeadline:
             )
 
         client = _client(handler)
-        transport = StreamableHttpTransport(_config(request_timeout=30.0), client, owns_client=True)
+        transport = StreamableHttpTransport(_config(), client, owns_client=True)
         assert await asyncio.wait_for(transport.request("tools/call"), timeout=5) == {"ok": True}
         assert streams[0].closed, "the answered stream was not released"
         await client.aclose()
 
     @pytest.mark.parametrize("shape", ["sse-keep-alive", "trickled-json"])
     async def test_a_reply_that_never_completes_ends_at_the_request_timeout(
-        self, shape: str
+        self, shape: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Comments every few milliseconds, or a body a byte at a time."""
         stream = (
@@ -555,7 +553,12 @@ class TestTheCallDeadline:
                 200, headers={"content-type": content_type}, stream=stream
             )
         )
-        transport = StreamableHttpTransport(_config(request_timeout=0.05), client, owns_client=True)
+        monkeypatch.setattr(
+            transports,
+            "number_setting",
+            lambda name: 0.05 if name == "mcp_request_timeout_s" else number_setting(name),
+        )
+        transport = StreamableHttpTransport(_config(), client, owns_client=True)
         with pytest.raises(TransportError) as raised:
             await asyncio.wait_for(transport.request("tools/call"), timeout=5)
         assert raised.value.kind == "unreachable"
@@ -625,7 +628,7 @@ class TestAddressPinning:
             endpoint=normalize_url(f"http://rebind.test:{checked.server_port}/mcp"),
             policy=EgressPolicy(allow_private=True, allow_plain_http=True),
         )
-        client = build_client(config)
+        client = build_client()
         transport = StreamableHttpTransport(config, client, owns_client=True)
         try:
             assert await transport.request("tools/list") == {"ok": True}
@@ -890,7 +893,7 @@ class TestAddressPinning:
             endpoint=normalize_url(f"http://faß.example:{server.server_port}/mcp"),
             policy=EgressPolicy(allow_private=True, allow_plain_http=True),
         )
-        client = build_client(config)
+        client = build_client()
         transport = StreamableHttpTransport(config, client, owns_client=True)
         try:
             assert await transport.request("tools/list") == {"ok": True}

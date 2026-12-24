@@ -118,7 +118,6 @@ def _snapshot(
     *tools: str,
     resources: tuple[str, ...] = (),
     prompts: tuple[str, ...] = (),
-    partial: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """A discovery result offering exactly what it is given."""
     return {
@@ -145,7 +144,6 @@ def _snapshot(
         "prompts": [
             {"name": name, "description": f"{name} on {connection_id}"} for name in prompts
         ],
-        "support": partial or {},
         "discovered_at": None,
     }
 
@@ -808,7 +806,7 @@ def real_host(monkeypatch: pytest.MonkeyPatch) -> FakeUpstream:
     monkeypatch.setenv("AGENT_MCP_ALLOW_PRIVATE_TARGETS", "1")
     monkeypatch.setattr(
         "cloud_agent.mcp.transports.build_client",
-        lambda config: httpx.AsyncClient(transport=httpx.MockTransport(upstream.handler)),
+        lambda: httpx.AsyncClient(transport=httpx.MockTransport(upstream.handler)),
     )
     # ``_host()`` caches its instance; None makes it build one under the patched
     # policy, and monkeypatch restores the global afterwards.

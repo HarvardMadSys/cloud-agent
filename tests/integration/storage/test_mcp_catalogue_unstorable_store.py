@@ -53,7 +53,7 @@ def _server(answer: str) -> Any:
 
 
 async def _test(monkeypatch: pytest.MonkeyPatch, store: Any, answer: str) -> tuple[Any, Any, Any]:
-    """Press Test on a new connection: the answer, and the connection as its owner then reads it."""
+    """Press Test on a new connection: the answer, the connection as listed, and its snapshot."""
 
     async def connect(config: Any) -> Any:
         client = httpx.AsyncClient(transport=httpx.MockTransport(_server(answer)))
@@ -78,23 +78,22 @@ async def _test(monkeypatch: pytest.MonkeyPatch, store: Any, answer: str) -> tup
     transport = ASGITransport(app=app, raise_app_exceptions=False)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         tested = await client.post(f"{_PATH}/{row['id']}/test")
-        read = await client.get(f"{_PATH}/{row['id']}")
-        listed = await client.get(f"{_PATH}/{row['id']}/capabilities")
+        listed = await client.get(_PATH)
     assert tested.status_code == 200, tested.text
-    return tested.json(), read.json(), listed.json()
+    [connection] = listed.json()["connections"]
+    return tested.json(), connection, await store.mcp.get_mcp_capabilities(connection_id=row["id"])
 
 
 async def test_a_catalogue_postgres_cannot_store_as_sent_is_repaired(monkeypatch, storage):
-    tested, connection, listed = await _test(
+    tested, connection, stored = await _test(
         monkeypatch, storage, f'"result": {{"tools": {_TOOLS}}}'
     )
 
-    assert (tested["ok"], tested["server_name"]) == (True, "d\ufffdc")
-    assert connection["status"] == "active"
-    assert tested["capabilities"] == listed
+    assert (tested["ok"], tested["tool_count"]) == (True, 3)
+    assert (connection["status"], connection["server_name"]) == ("active", "d\ufffdc")
     # A name is never repaired: the server knows no tool by the repaired one.
-    assert [tool["name"] for tool in listed] == ["split", "cut", "mean"]
-    split, cut, mean = listed
+    split, cut, mean = stored["tools"]
+    assert [tool["name"] for tool in stored["tools"]] == ["split", "cut", "mean"]
     assert split["description"] == "Splits on \ufffd bytes"
     assert (cut["description"], cut["annotations"]) == ("cut emoji \ufffd", {"title": "\ufffd"})
     assert mean["input_schema"] == {"properties": {"t\ufffd": {"default": None}}}

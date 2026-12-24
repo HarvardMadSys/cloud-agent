@@ -1787,17 +1787,13 @@ export interface ApiSchemas {
   /** What one session is currently allowed to use. */
   BindingResponse: {
     alias: string;
-    authorization_epoch?: number;
     available: boolean;
     capabilities?: ApiSchemas['CapabilityView'][];
-    capability_revision?: number;
-    config_revision?: number;
     connection_id: number;
     connection_label: string;
     enabled: boolean;
     error?: string | null;
     location?: ApiSchemas['ExecutionLocation'];
-    policy_revision?: number;
     prompts?: Record<string, ApiSchemas['ToolPolicy']>;
     resources?: Record<string, ApiSchemas['ToolPolicy']>;
     selection_pending: boolean;
@@ -1887,15 +1883,9 @@ export interface ApiSchemas {
   };
   /** Which of the protocol's three top-level surfaces a capability is on. */
   CapabilityKind: 'tool' | 'resource' | 'resource_template' | 'prompt';
-  /**
-   * One discovered capability, as the selection dialog shows it.
-   *
-   * Its server chose how deep the schema and the annotations nest.
-   */
+  /** One discovered capability, as the selection dialog shows it. */
   CapabilityView: {
-    annotations: Record<string, unknown>;
     description: string;
-    input_schema: Record<string, unknown> | null;
     kind: ApiSchemas['CapabilityKind'];
     name: string;
   };
@@ -2441,30 +2431,24 @@ export interface ApiSchemas {
     argv?: string[];
     auth_kind: ApiSchemas['AuthKind'];
     authorization_epoch?: number;
-    capability_revision?: number;
     config_revision?: number;
-    created_at?: string | null;
     enabled?: boolean;
     error_detail?: string | null;
     error_kind?: ApiSchemas['ConnectionErrorKind'];
-    expires_at?: string | null;
     has_credential?: boolean;
     id: number;
     label: string;
     location: ApiSchemas['ExecutionLocation'];
     prompt_count?: number;
     protocol_version?: string | null;
-    request_timeout_s?: number | null;
     resource_count?: number;
     secret_hint?: string | null;
     server_name?: string | null;
     server_version?: string | null;
     status: ApiSchemas['ConnectionStatus'];
-    support?: Record<string, unknown>;
     template?: string | null;
     tool_count?: number;
     transport: ApiSchemas['Transport'];
-    updated_at?: string | null;
     url?: string | null;
   };
   /** Every connection this user owns. */
@@ -2657,7 +2641,6 @@ export interface ApiSchemas {
     label: string;
     launch?: Record<string, unknown> | null;
     location?: string;
-    request_timeout_s?: number | null;
     secret?: string | null;
     template?: string | null;
     transport?: string;
@@ -3495,7 +3478,6 @@ export interface ApiSchemas {
   };
   /** What a paste turned into, and the connections an explicit save created. */
   ImportPreview: {
-    dialect?: string;
     drafts?: ApiSchemas['ImportDraftView'][];
     rejected?: ApiSchemas['ImportRejection'][];
     saved?: ApiSchemas['ConnectionView'][];
@@ -3507,8 +3489,6 @@ export interface ApiSchemas {
   };
   /** Parse a pasted configuration, and optionally save what it produced. */
   ImportRequest: {
-    env_secrets?: Record<string, string>;
-    format_hint?: string | null;
     locations?: Record<string, string>;
     save?: boolean;
     server_secrets?: Record<string, Record<string, string>>;
@@ -4546,10 +4526,6 @@ export interface ApiSchemas {
     stop_claims_before_seconds?: number;
     stop_new_groups_before_seconds?: number;
   };
-  /** Replace a session's selection wholesale. */
-  ReplaceBindingsRequest: {
-    bindings?: ApiSchemas['McpBindingInput'][];
-  };
   /** Branches of one repository the caller is entitled to. */
   RepoBranchesResponse: {
     branches?: string[];
@@ -5339,16 +5315,11 @@ export interface ApiSchemas {
   };
   /** What a staged diagnostic found. */
   TestResult: {
-    capabilities?: ApiSchemas['CapabilityView'][];
     error_kind?: ApiSchemas['ConnectionErrorKind'];
     message?: string;
     ok: boolean;
     prompt_count?: number;
-    protocol_version?: string | null;
     resource_count?: number;
-    server_name?: string | null;
-    server_version?: string | null;
-    support?: Record<string, unknown>;
     tool_count?: number;
   };
   /** Bounded execution results under a matching host lease. */
@@ -5537,7 +5508,6 @@ export interface ApiSchemas {
     expected_config_revision: number;
     label?: string | null;
     launch?: Record<string, unknown> | null;
-    request_timeout_s?: number | null;
     url?: string | null;
   };
   /** New text and scope for a memory, at the version the owner examined. */

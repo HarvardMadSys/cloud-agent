@@ -120,7 +120,6 @@ async def test_disconnecting_a_program_removes_its_stored_keys(job_store) -> Non
         )
         sealed = before["launch_spec"]["env_secrets"]["API_KEY"]
         gone = await client.delete(f"{_PATH}/{connection['id']}")
-        shown = await client.get(f"{_PATH}/{connection['id']}")
 
     assert gone.status_code == 204, gone.text
     row = await job_store.mcp.get_mcp_connection(connection_id=connection["id"], user_id=_OWNER)
@@ -133,9 +132,7 @@ async def test_disconnecting_a_program_removes_its_stored_keys(job_store) -> Non
     kept = {key: value for key, value in row["launch_spec"].items() if key != "env_secrets"}
     assert kept == launch
     assert set(row["launch_spec"]) == set(launch)
-    # A disconnected program still reads, and a claim would refuse to start it.
-    assert shown.status_code == 200, shown.text
-    assert shown.json()["argv"] == ["npx", "-y", "@scope/search-mcp@1.0.0"]
+    # A claim would refuse to start a disconnected program.
     assert await _opened_keys(job_store, connection["id"]) is None
 
 
@@ -157,13 +154,9 @@ async def test_disconnecting_removes_the_hint_of_a_static_key(job_store) -> None
         connection_id = created.json()["id"]
         before = await job_store.mcp.get_mcp_connection(connection_id=connection_id)
         gone = await client.delete(f"{_PATH}/{connection_id}")
-        shown = await client.get(f"{_PATH}/{connection_id}")
 
     assert gone.status_code == 204, gone.text
     assert before["auth_config"].pop("hint")
     row = await job_store.mcp.get_mcp_connection(connection_id=connection_id)
     assert row["auth_config"] == before["auth_config"]
     assert row["access_token_ciphertext"] is None
-    # The disconnected connection still reads, without a hint.
-    assert shown.status_code == 200, shown.text
-    assert shown.json()["secret_hint"] is None

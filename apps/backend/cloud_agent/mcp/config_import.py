@@ -142,11 +142,10 @@ class ImportResult:
     drafts: tuple[ImportDraft, ...] = ()
     #: Entries that could not be turned into a draft, each with the reason.
     rejected: tuple[tuple[str, str], ...] = ()
-    dialect: str = "unknown"
 
 
-def parse_import(text: str, *, format_hint: str | None = None) -> ImportResult:
-    """Parse pasted configuration, as ``format_hint`` ("json" or "toml") or else as JSON, then TOML."""
+def parse_import(text: str) -> ImportResult:
+    """Parse pasted configuration, as JSON, then as TOML."""
     if len(text) > _MAX_PASTE:
         raise ImportError_(
             f"that configuration is longer than {_MAX_PASTE:,} characters; "
@@ -154,16 +153,16 @@ def parse_import(text: str, *, format_hint: str | None = None) -> ImportResult:
         )
     try:
         # json.loads refuses a byte-order mark.
-        return _read(text.removeprefix("\ufeff"), kind=(format_hint or "").lower())
+        return _read(text.removeprefix("\ufeff"))
     except RecursionError as exc:
         # json.loads, tomllib and str() recurse once per nested level.
         raise ImportError_("that configuration is nested too deeply to read") from exc
 
 
-def _read(text: str, *, kind: str) -> ImportResult:
+def _read(text: str) -> ImportResult:
     payload: Any
     errors: dict[str, ValueError] = {}
-    for candidate in (kind,) if kind in ("json", "toml") else ("json", "toml"):
+    for candidate in ("json", "toml"):
         try:
             payload = json.loads(text) if candidate == "json" else _toml(text)
         except _CrowdedLine as exc:
@@ -176,7 +175,7 @@ def _read(text: str, *, kind: str) -> ImportResult:
         except ValueError as exc:
             errors[candidate] = exc
             continue
-        return _from_mapping(payload, dialect=candidate)
+        return _from_mapping(payload)
     raise ImportError_(_unreadable(text, errors))
 
 
@@ -227,7 +226,7 @@ def _toml(text: str) -> Any:
     return tomllib.loads(text)
 
 
-def _from_mapping(payload: Any, *, dialect: str) -> ImportResult:
+def _from_mapping(payload: Any) -> ImportResult:
     if not isinstance(payload, Mapping):
         raise ImportError_("an MCP configuration must be an object at the top level")
     _refuse_unstorable(payload)
@@ -255,7 +254,7 @@ def _from_mapping(payload: Any, *, dialect: str) -> ImportResult:
             drafts[name] = _draft(name, raw, declared_inputs=declared_inputs)
         except ImportError_ as exc:
             rejected.append((name, str(exc)))
-    return ImportResult(drafts=tuple(drafts.values()), rejected=tuple(rejected), dialect=dialect)
+    return ImportResult(drafts=tuple(drafts.values()), rejected=tuple(rejected))
 
 
 #: Where a walk stands in a document: the key or index it took last, and the link it took that step

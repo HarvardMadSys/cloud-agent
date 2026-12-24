@@ -146,29 +146,29 @@ def test_errors_nested_in_a_body_are_listed_in_the_order_validation_found_them(
     client: TestClient,
 ) -> None:
     """Unknown keys in each item of a list, then beside it: the first are the items'."""
-    per_binding = MAX_LISTED_ERRORS // 2 + 1
+    per_item = MAX_LISTED_ERRORS // 2 + 1
     body: dict[str, Any] = {
-        "bindings": [
-            {"connection_id": item + 1, **dict.fromkeys(_unknown(per_binding), 0)}
+        "name": "env",
+        "revision": 0,
+        "variables": [
+            {"name": f"NAME_{item}", "value": "x", **dict.fromkeys(_unknown(per_item), 0)}
             for item in range(3)
         ],
         **{key: {"deeper": {"still": 0}} for key in _unknown(MAX_LISTED_ERRORS)},
     }
 
-    response = client.put(
-        "/v1/agent/mcp/threads/athr_0123456789abcdef/bindings",
+    response = client.post(
+        "/v1/agent/environments",
         content=json.dumps(body).encode(),
         headers=JSON,
     )
 
     assert response.status_code == 422, response.text
     *listed, how_many = response.json()["detail"]
-    in_items = [
-        ["body", "bindings", item, key] for item in range(3) for key in _unknown(per_binding)
-    ]
+    in_items = [["body", "variables", item, key] for item in range(3) for key in _unknown(per_item)]
     assert [entry["loc"] for entry in listed] == in_items[:MAX_LISTED_ERRORS]
     assert all(set(entry) == {"loc", "msg", "type"} for entry in listed)
-    assert how_many == _how_many(3 * per_binding + MAX_LISTED_ERRORS)
+    assert how_many == _how_many(3 * per_item + MAX_LISTED_ERRORS)
 
 
 def test_a_refused_value_is_not_repeated_however_large(client: TestClient) -> None:
