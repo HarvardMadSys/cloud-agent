@@ -20,8 +20,8 @@ class ExecutionQueries(Protocol):
 
     async def list_thread_events_after(
         self, *, job_id: str, user_id: str, after_id: int = 0, limit: int = 500
-    ) -> list[dict[str, Any]] | None:
-        """Page a whole thread's events, payloads intact.
+    ) -> tuple[list[dict[str, Any]], bool] | None:
+        """Page a whole thread's events, payloads intact, and whether more may follow.
 
         The per-job read beside this one is scoped to the turn being watched.
         Without this thread read, history keeps only durable messages, so
@@ -30,7 +30,9 @@ class ExecutionQueries(Protocol):
 
         Payloads are intentionally preserved: the caller needs tool inputs and
         outputs to reconstruct the historical activity. The result is paged so
-        a long thread is not pulled into memory in one response.
+        a long thread is not pulled into memory in one response, and large
+        events end a page before its ``limit``. Each event carries its payload
+        undecoded, as :meth:`job_stream_page`'s do.
 
         :returns: ``None`` when the job does not exist or is not the caller's,
             matching :meth:`get_thread_for_job`.
@@ -102,8 +104,11 @@ class ExecutionQueries(Protocol):
 
     async def list_events_after(
         self, *, job_id: str, after_id: int = 0, limit: int = 500
-    ) -> list[dict[str, Any]]:
-        """Return events for a job with a global id strictly greater than the cursor."""
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Page a job's events as :meth:`list_thread_events_after` pages its thread's.
+
+        The events are those with a global id strictly greater than the cursor.
+        """
         ...
 
     async def job_stream_page(
@@ -111,10 +116,9 @@ class ExecutionQueries(Protocol):
     ) -> tuple[list[dict[str, Any]], JobStreamState] | None:
         """One wake-up of a job's event stream: its next events and its state.
 
-        The events are :meth:`list_events_after`'s, except that each carries
-        its payload undecoded, as ``payload_json``: the stored ``jsonb`` text
-        (``None`` for no payload), which the stream writes into its frame as it
-        is. The state is the owned job's, read together so they come from one
-        snapshot. ``None`` when the job is not this owner's.
+        Each event carries its payload undecoded, as ``payload_json``: the
+        stored ``jsonb`` text (``None`` for no payload), which the stream writes
+        into its frame as it is. The state is the owned job's, read together so
+        they come from one snapshot. ``None`` when the job is not this owner's.
         """
         ...

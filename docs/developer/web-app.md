@@ -333,6 +333,12 @@ UTF-8 bytes or JavaScript UTF-16 units. `thread_preview` marks a job whose wide
 fields need the single-job detail read. The page carries no waiting messages:
 read the queue from `GET /v1/agent/threads/{thread_id}/messages`.
 
+`GET /v1/agent/jobs/{job_id}/thread/events` pages the event log of every turn
+of the conversation, `GET /v1/agent/jobs/{job_id}/events` that of one turn. A
+page holds at most `limit` events, 500 by default and up to 1,000, and also
+ends once its payloads pass 4 MiB, so one shorter than `limit` need not be the
+last. While `has_more` is true, pass `next_cursor` as `after` to read on.
+
 ## New task
 
 The new-task page (`/`) is for its task box. In a 1084 x 685 window the box

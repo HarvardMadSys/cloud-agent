@@ -29,10 +29,11 @@ const SECOND = said(2, 'Second');
 const pageOf = (...events: AgentThreadEventApi[]): AgentThreadEventsPage => ({
   events,
   next_cursor: events.at(-1)?.id ?? 0,
+  has_more: false,
 });
 
-/** A page as long as a page can be, so that more events may follow it. */
-const FULL = pageOf(...Array.from({ length: 1000 }, (_, at) => ({ ...FIRST, id: at + 1 })));
+/** A page that more events may follow. */
+const FULL = { ...pageOf(FIRST, { ...FIRST, id: 2 }), has_more: true };
 
 let page: ReturnType<typeof useAgentJob>;
 /** What every render showed. */

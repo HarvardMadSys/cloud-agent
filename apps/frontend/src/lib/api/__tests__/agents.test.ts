@@ -88,7 +88,9 @@ describe('agents api', () => {
   });
 
   it('reads a conversation event log from a held position to its end', async () => {
-    fetchWithAuth.mockResolvedValueOnce(jsonResponse({ events: [{ id: 43 }], next_cursor: 43 }));
+    fetchWithAuth.mockResolvedValueOnce(
+      jsonResponse({ events: [{ id: 43 }], next_cursor: 43, has_more: false }),
+    );
 
     const events = await listAllAgentThreadEvents('job/one', { after: 42 });
 
@@ -104,8 +106,8 @@ describe('agents api', () => {
     const first = Array.from({ length: 1000 }, (_, index) => ({ id: index + 1 }));
     const last = { id: 1001 };
     fetchWithAuth
-      .mockResolvedValueOnce(jsonResponse({ events: first, next_cursor: 1000 }))
-      .mockResolvedValueOnce(jsonResponse({ events: [last], next_cursor: 1001 }));
+      .mockResolvedValueOnce(jsonResponse({ events: first, next_cursor: 1000, has_more: true }))
+      .mockResolvedValueOnce(jsonResponse({ events: [last], next_cursor: 1001, has_more: false }));
     const controller = new AbortController();
     const onPage = vi.fn();
     const result = await listAllAgentThreadEvents('job/one', { signal: controller.signal, onPage });
@@ -127,7 +129,9 @@ describe('agents api', () => {
 
   it('stops fetching further activity pages when the reader is cancelled', async () => {
     const first = Array.from({ length: 1000 }, (_, index) => ({ id: index + 1 }));
-    fetchWithAuth.mockResolvedValue(jsonResponse({ events: first, next_cursor: 1000 }));
+    fetchWithAuth.mockResolvedValue(
+      jsonResponse({ events: first, next_cursor: 1000, has_more: true }),
+    );
     const controller = new AbortController();
     const onPage = vi.fn(() => controller.abort());
     await expect(
@@ -145,7 +149,7 @@ describe('agents api', () => {
     const pending = listAllAgentThreadEvents('job', { signal: controller.signal, onPage });
     const outcome = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
     controller.abort();
-    answer(jsonResponse({ events: [{ id: 1 }], next_cursor: 1 }));
+    answer(jsonResponse({ events: [{ id: 1 }], next_cursor: 1, has_more: false }));
     await outcome;
     expect(onPage).not.toHaveBeenCalled();
     expect(fetchWithAuth).toHaveBeenCalledOnce();

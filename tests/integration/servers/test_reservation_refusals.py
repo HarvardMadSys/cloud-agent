@@ -12,6 +12,7 @@ from tests.support.agent_jobs import (
     claim_job,
     create_job,
     expire_attempt,
+    job_events,
     reserve_shared_chat,
 )
 from tests.support.follow_ups import append_follow_up
@@ -122,7 +123,7 @@ async def _state(pool: Any, claim: dict[str, Any]) -> tuple[str, str]:
 
 
 async def _assert_returned_for(store: Storage, claim: dict[str, Any], reason: str) -> None:
-    events = await store.execution_queries.list_events_after(job_id=claim["id"])
+    events = await job_events(store, claim["id"])
     assert [event["payload"] for event in events if event["event_type"] == "attempt_aborted"] == [
         {"reason": reason}
     ]

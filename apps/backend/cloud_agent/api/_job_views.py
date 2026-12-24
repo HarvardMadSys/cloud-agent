@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from cloud_agent.domain.execution import QUEUED, RUNNING, SUCCEEDED
 from cloud_agent.domain.sandbox_group import GroupState
 from cloud_agent.goals.models import GoalView
-from cloud_agent.schemas.events import EVENT_TYPE_PATTERN, AgentJobEvent
+from cloud_agent.schemas.events import EVENT_TYPE_PATTERN
 from cloud_agent.schemas.jobs import BASE_REF_METADATA_KEY, AgentJobResponse
 from cloud_agent.schemas.mcp import McpBindingSummary
 from cloud_agent.schemas.messages import AgentPendingMessageAttachment, AgentPendingMessageResponse
@@ -228,18 +228,6 @@ def _job_response(
         attempt_telemetry=[
             _attempt_summary_response(attempt) for attempt in (attempt_telemetry or [])
         ],
-    )
-
-
-def _event_response(event: dict[str, Any]) -> AgentJobEvent:
-    """Shape a store event row for the API."""
-    return AgentJobEvent(
-        id=event["id"],
-        attempt_id=event["attempt_id"],
-        seq=event["seq"],
-        event_type=event["event_type"],
-        payload=event["payload"],
-        created_at=_iso(event["created_at"]),
     )
 
 

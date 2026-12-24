@@ -21,7 +21,11 @@ const LIVE = { live: () => true };
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(listAgentThreadEvents).mockResolvedValue({ events: [], next_cursor: 0 });
+  vi.mocked(listAgentThreadEvents).mockResolvedValue({
+    events: [],
+    next_cursor: 0,
+    has_more: false,
+  });
 });
 afterEach(() => vi.useRealTimers());
 
@@ -278,7 +282,7 @@ describe('reads ahead of an opening', () => {
 });
 
 describe('the events read ahead', () => {
-  const page = { events: [], next_cursor: 7 };
+  const page = { events: [], next_cursor: 7, has_more: false };
   const settle = () => new Promise((resolve) => setTimeout(resolve));
   function serveRow(row = JOB) {
     vi.mocked(getAgentJob).mockResolvedValue(row);

@@ -6066,6 +6066,11 @@
             "title": "Events",
             "type": "array"
           },
+          "has_more": {
+            "description": "Whether more events may follow. Large events make a page shorter than its limit.",
+            "title": "Has More",
+            "type": "boolean"
+          },
           "next_cursor": {
             "title": "Next Cursor",
             "type": "integer"
@@ -6073,7 +6078,8 @@
         },
         "required": [
           "events",
-          "next_cursor"
+          "next_cursor",
+          "has_more"
         ],
         "title": "AgentJobEventsResponse",
         "type": "object"
@@ -8732,6 +8738,11 @@
             "title": "Events",
             "type": "array"
           },
+          "has_more": {
+            "description": "Whether more events may follow. Large events make a page shorter than its limit.",
+            "title": "Has More",
+            "type": "boolean"
+          },
           "next_cursor": {
             "title": "Next Cursor",
             "type": "integer"
@@ -8739,7 +8750,8 @@
         },
         "required": [
           "events",
-          "next_cursor"
+          "next_cursor",
+          "has_more"
         ],
         "title": "AgentThreadEventsResponse",
         "type": "object"

@@ -1,9 +1,10 @@
 """Reading a chat's transcript: thread, stats, event pages, and the SSE stream.
 
-A frame's data is the event's JSON with the stored payload's text spliced in: every open stream
-renders every frame, and a copy is cheaper than a parse and a dump. PostgreSQL prints a
-``jsonb`` value on one line, with every control character escaped, so it cannot end the
-``data:`` line; ``_sse_frame`` checks anyway, as it checks the stored event name.
+A frame's data, and each event of a page, is the event's JSON with the stored payload's text
+spliced in: every open stream renders every frame, and a copy is cheaper than a parse and a dump.
+PostgreSQL prints a ``jsonb`` value on one line, with every control character escaped, so it
+cannot end the ``data:`` line; ``_payload_json`` checks anyway, as ``_sse_frame`` checks the stored
+event name.
 """
 
 from __future__ import annotations
@@ -12,18 +13,12 @@ import asyncio
 import contextlib
 import json
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Annotated, Any, Protocol, TypeVar
+from typing import TYPE_CHECKING, Annotated, Any, Protocol
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request
 from fastapi.responses import Response, StreamingResponse
-from pydantic import TypeAdapter
 
-from cloud_agent.api._job_views import (
-    _EVENT_PAGE_SIZE,
-    _SAFE_EVENT_TYPE,
-    _event_response,
-    _iso,
-)
+from cloud_agent.api._job_views import _EVENT_PAGE_SIZE, _SAFE_EVENT_TYPE, _iso
 from cloud_agent.api._owner_auth import (
     OWNER_STREAM_MAX_S,
     _require_owned_job,
@@ -40,17 +35,13 @@ from cloud_agent.domain.execution import TERMINAL_STATES
 from cloud_agent.domain.thread_history import THREAD_DETAIL_CHARS, THREAD_PAGE_MAX, THREAD_PAGE_SIZE
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.conversations import AgentThreadResponse, AgentThreadStatsResponse
-from cloud_agent.schemas.events import (
-    AgentJobEventsResponse,
-    AgentThreadEvent,
-    AgentThreadEventsResponse,
-)
+from cloud_agent.schemas.events import AgentJobEventsResponse, AgentThreadEventsResponse
 from cloud_agent.schemas.messages import AgentThreadMessageResponse
 from cloud_agent.workers.job_event_signal import (  # noqa: TC001 — FastAPI resolves it.
     JobEventSignal,
 )
 from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
-from cloud_agent_shared.event_payloads import flattened_event_payload
+from cloud_agent_shared.event_payloads import MAX_EVENT_BATCH_EVENTS
 from cloud_agent_shared.storable_fields import BIGINT_MAX, DbBigint
 
 if TYPE_CHECKING:
@@ -79,6 +70,9 @@ _SSE_HEADERS = {
     "X-Accel-Buffering": "no",
 }
 
+#: How many events a stream reads at a time, and holds until its client has taken them. One upload
+#: brings no more, so a stream that keeps up needs one read.
+_STREAM_PAGE_SIZE = MAX_EVENT_BATCH_EVENTS
 #: How long a stream waits for its job's notification before it reads anyway.
 _IDLE_READ_S = 15.0
 #: The clock a stream reads on while nothing listens for job events.
@@ -120,22 +114,31 @@ def _payload_json(stored: str | None) -> str:
     return stored
 
 
-def _sse_frame(event: dict[str, Any]) -> str:
-    """Render one stored event as an SSE frame with a safe event name.
+def _event_json(event: dict[str, Any]) -> str:
+    """:class:`AgentJobEvent`'s JSON, or :class:`AgentThreadEvent`'s for an event with its turn.
 
-    The data is :class:`AgentJobEvent`'s JSON, field by field and in its order.
+    Field by field and in the model's order.
     """
+    turn = (
+        f',"job_id":{json.dumps(event["job_id"])},"turn_no":{event["turn_no"]:d}'
+        if "turn_no" in event
+        else ""
+    )
+    return (
+        f'{{"id":{event["id"]:d},"attempt_id":{event["attempt_id"]:d},"seq":{event["seq"]:d},'
+        f'"event_type":{json.dumps(event["event_type"])},'
+        f'"payload":{_payload_json(event["payload_json"])},'
+        f'"created_at":{json.dumps(_iso(event["created_at"]))}{turn}}}'
+    )
+
+
+def _sse_frame(event: dict[str, Any]) -> str:
+    """Render one stored event as an SSE frame with a safe event name."""
     event_type = event["event_type"]
     # fullmatch, not match: `$` also matches before a trailing newline, which would split the
     # frame.
     name = event_type if _SAFE_EVENT_TYPE.fullmatch(event_type or "") else "malformed"
-    payload = _payload_json(event["payload_json"])
-    data = (
-        f'{{"id":{event["id"]:d},"attempt_id":{event["attempt_id"]:d},"seq":{event["seq"]:d},'
-        f'"event_type":{json.dumps(event_type)},"payload":{payload},'
-        f'"created_at":{json.dumps(_iso(event["created_at"]))}}}'
-    )
-    return f"id: {event['id']:d}\nevent: {name}\ndata: {data}\n\n"
+    return f"id: {event['id']:d}\nevent: {name}\ndata: {_event_json(event)}\n\n"
 
 
 @router.get("/jobs/{job_id}/thread", response_model=AgentThreadResponse)
@@ -227,28 +230,12 @@ async def list_agent_thread_events(
 ) -> Response:
     """Page every turn's event log, with payloads and turn labels intact."""
     job_store = require_store(store)
-    events = await job_store.execution_queries.list_thread_events_after(
+    page = await job_store.execution_queries.list_thread_events_after(
         job_id=job_id, user_id=user["user_id"], after_id=after, limit=limit
     )
-    if events is None:
+    if page is None:
         raise HTTPException(status_code=404, detail="job not found")
-    page = AgentThreadEventsResponse(
-        events=[
-            AgentThreadEvent(
-                id=event["id"],
-                job_id=event["job_id"],
-                turn_no=event.get("turn_no") or 1,
-                attempt_id=event["attempt_id"],
-                seq=event["seq"],
-                event_type=event["event_type"],
-                payload=event["payload"],
-                created_at=_iso(event["created_at"]),
-            )
-            for event in events
-        ],
-        next_cursor=events[-1]["id"] if events else after,
-    )
-    return _events_page(request, _THREAD_EVENTS_PAGE, page)
+    return _events_page(request, page, after)
 
 
 @router.get("/jobs/{job_id}/events", response_model=AgentJobEventsResponse)
@@ -265,39 +252,19 @@ async def list_agent_job_events(
     """Page through a job's append-only event log (non-streaming)."""
     job_store = require_store(store)
     await _require_owned_job(job_store.conversation_queries, job_id, user)
-    events = await job_store.execution_queries.list_events_after(
+    page = await job_store.execution_queries.list_events_after(
         job_id=job_id, after_id=after, limit=limit
     )
-    page = AgentJobEventsResponse(
-        events=[_event_response(event) for event in events],
-        next_cursor=events[-1]["id"] if events else after,
-    )
-    return _events_page(request, _JOB_EVENTS_PAGE, page)
+    return _events_page(request, page, after)
 
 
-_Page = TypeVar("_Page", AgentThreadEventsResponse, AgentJobEventsResponse)
-_THREAD_EVENTS_PAGE = TypeAdapter(AgentThreadEventsResponse)
-_JOB_EVENTS_PAGE = TypeAdapter(AgentJobEventsResponse)
-
-
-def _events_page(request: Request, adapter: TypeAdapter[_Page], page: _Page) -> Response:
-    """``page`` encoded as FastAPI encodes a response model, its payloads flattened if need be.
-
-    pydantic encodes at most 255 levels, and a payload stored before ``MAX_EVENT_PAYLOAD_DEPTH``
-    applied may nest deeper.
-    """
-    try:
-        content = adapter.dump_json(page, by_alias=True)
-    # pydantic's serialization error is a ValueError.
-    except ValueError:
-        events = [
-            event.model_copy(update={"payload": flattened_event_payload(event.payload)})
-            if event.payload is not None
-            else event
-            for event in page.events
-        ]
-        content = adapter.dump_json(page.model_copy(update={"events": events}), by_alias=True)
-    return revalidated_json(request, content)
+def _events_page(request: Request, page: tuple[list[dict[str, Any]], bool], after: int) -> Response:
+    """The events read after ``after``, and whether more may follow, as either page's JSON."""
+    events, more = page
+    items = ",".join(map(_event_json, events))
+    cursor = events[-1]["id"] if events else after
+    content = f'{{"events":[{items}],"next_cursor":{cursor:d},"has_more":{json.dumps(more)}}}'
+    return revalidated_json(request, content.encode())
 
 
 async def _finished_job_frames(
@@ -310,7 +277,7 @@ async def _finished_job_frames(
     """Drain a finished job's remaining events, however many pages, then announce its end."""
     while True:
         page = await job_store.execution_queries.job_stream_page(
-            job_id=job_id, user_id=user_id, after_id=cursor, limit=_EVENT_PAGE_SIZE
+            job_id=job_id, user_id=user_id, after_id=cursor, limit=_STREAM_PAGE_SIZE
         )
         tail = page[0] if page is not None else []
         if not tail:
@@ -392,7 +359,7 @@ async def stream_agent_job_events(
                     job_id=job_id,
                     user_id=user["user_id"],
                     after_id=cursor,
-                    limit=_EVENT_PAGE_SIZE,
+                    limit=_STREAM_PAGE_SIZE,
                 )
                 if page is None:
                     return
@@ -405,7 +372,7 @@ async def stream_agent_job_events(
                         yield frame
                         await pace.sent(frame)
                     last_frame = clock()
-                    if len(events) >= _EVENT_PAGE_SIZE:
+                    if len(events) >= _STREAM_PAGE_SIZE:
                         # A full page: more may already be stored.
                         continue
                 elif clock() - last_frame >= _KEEPALIVE_S:

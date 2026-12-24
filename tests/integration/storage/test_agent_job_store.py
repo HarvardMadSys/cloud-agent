@@ -14,6 +14,7 @@ from tests.support.agent_jobs import (
     claim_job as _claim,
     create_job as _create_job,
     expire_attempt as _expire_attempt,
+    job_events,
     reserve_retained_chat as _reserve_retained_chat,
     reserve_shared_chat as _reserve_shared_chat,
     settled as _settled,
@@ -2569,12 +2570,11 @@ async def test_event_seq_and_global_cursor(job_store: Storage):
         ids.append(event_id)
     assert ids == sorted(ids)
 
-    events = await job_store.execution_queries.list_events_after(job_id=job["id"], after_id=0)
+    events = await job_events(job_store, job["id"])
     assert [event["seq"] for event in events] == [1, 2, 3]
     assert [event["payload"]["index"] for event in events] == [0, 1, 2]
 
-    tail = await job_store.execution_queries.list_events_after(job_id=job["id"], after_id=ids[1])
-    assert [event["id"] for event in tail] == [ids[2]]
+    assert await job_events(job_store, job["id"], after_id=ids[1]) == events[2:]
 
 
 async def test_retained_workspace_readiness_is_a_durable_thread_wide_fence(
@@ -2655,7 +2655,7 @@ async def test_zombie_worker_is_fenced_out_after_reap(job_pool, job_store: Stora
     assert actions == [{"job_id": job["id"], "attempt_id": old["attempt_id"], "action": "queued"}]
 
     # The supersede is announced as an append-only control event.
-    events = await job_store.execution_queries.list_events_after(job_id=job["id"], after_id=0)
+    events = await job_events(job_store, job["id"])
     assert events[-1]["event_type"] == "attempt_superseded"
     assert events[-1]["payload"]["reason"] == "lease_expired"
 
@@ -4570,7 +4570,7 @@ async def test_a_release_records_the_reason_it_was_given(job_store: Storage):
         job_id=job["id"], attempt_id=claim["attempt_id"], reason="launch_failed"
     )
 
-    events = await job_store.execution_queries.list_events_after(job_id=job["id"])
+    events = await job_events(job_store, job["id"])
     aborted = [e for e in events if e["event_type"] == "attempt_aborted"]
     assert aborted and aborted[0]["payload"]["reason"] == "launch_failed"
     assert aborted[0]["attempt_id"] == claim["attempt_id"]
@@ -4633,11 +4633,11 @@ async def test_a_release_writes_its_event_into_the_right_job(job_store: Storage)
     wrong = victim["id"] if claim["id"] != victim["id"] else target["id"]
     await job_store.attempt_commands.release_claim(job_id=wrong, attempt_id=claim["attempt_id"])
 
-    stray = await job_store.execution_queries.list_events_after(job_id=wrong)
+    stray = await job_events(job_store, wrong)
     assert not [e for e in stray if e["event_type"] == "attempt_aborted"], (
         "the event must follow the attempt's real job, not the caller's claim"
     )
-    owned = await job_store.execution_queries.list_events_after(job_id=claim["id"])
+    owned = await job_events(job_store, claim["id"])
     assert [e for e in owned if e["event_type"] == "attempt_aborted"]
 
 

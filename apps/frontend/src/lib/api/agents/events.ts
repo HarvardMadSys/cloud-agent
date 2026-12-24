@@ -25,7 +25,7 @@ export type AgentThreadEventsPage = Sent<ApiSchemas['AgentThreadEventsResponse']
 
 /** Whether no event follows the page that was read after event `after`. */
 export function endsEvents(page: AgentThreadEventsPage, after = 0): boolean {
-  return page.events.length < PAGE || page.next_cursor <= after;
+  return !page.has_more || page.next_cursor <= after;
 }
 
 export async function listAgentThreadEvents(

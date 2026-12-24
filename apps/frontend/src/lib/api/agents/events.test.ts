@@ -204,9 +204,10 @@ describe('streamAgentJob reconnecting', () => {
 });
 
 describe('listAllAgentThreadEvents with its first page read ahead', () => {
-  const pageOf = (count: number, from = 1) => ({
+  const pageOf = (count: number, from = 1, has_more = false) => ({
     events: Array.from({ length: count }, (_, index) => ({ id: from + index })),
     next_cursor: from + count - 1,
+    has_more,
   });
   const answers = (body: unknown) => async () => Response.json(body);
   const paths = () => fetchWithAuth.mock.calls.map(([path]: unknown[]) => String(path));
@@ -214,11 +215,19 @@ describe('listAllAgentThreadEvents with its first page read ahead', () => {
   it('goes on from it, and shows it as any other page', async () => {
     fetchWithAuth.mockImplementation(answers(pageOf(2, 1001)));
     const onPage = vi.fn();
-    const first = Promise.resolve(pageOf(1000) as never);
+    const first = Promise.resolve(pageOf(1000, 1, true) as never);
     const events = await listAllAgentThreadEvents('ajob_1', { onPage, first });
     expect(events).toHaveLength(1002);
     expect(onPage).toHaveBeenCalledTimes(2);
     expect(paths()).toEqual([expect.stringContaining('after=1000')]);
+  });
+
+  it('goes on from a page of large events, which is shorter', async () => {
+    fetchWithAuth.mockImplementation(answers(pageOf(2, 21)));
+    const first = Promise.resolve(pageOf(20, 1, true) as never);
+    const events = await listAllAgentThreadEvents('ajob_1', { first });
+    expect(events).toHaveLength(22);
+    expect(paths()).toEqual([expect.stringContaining('after=20')]);
   });
 
   it('reads the page itself when that failed', async () => {

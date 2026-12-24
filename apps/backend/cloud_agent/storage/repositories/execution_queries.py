@@ -22,6 +22,13 @@ if TYPE_CHECKING:
     import asyncpg
 
 
+#: A page of events ends with the event that takes its payloads past this many bytes. A page is
+#: held until its reader has it; a thousand ordinary events take about 1.2 MB.
+EVENT_PAGE_BYTES = 4 * 1024 * 1024
+#: How many events such a page reads at a time. Each may be ``MAX_EVENT_PAYLOAD_BYTES``.
+_EVENTS_PER_READ = 50
+
+
 class PostgresExecutionQueries(ExecutionQueries):
     """Reading events, attempts and telemetry for one thread or job."""
 
@@ -37,7 +44,7 @@ class PostgresExecutionQueries(ExecutionQueries):
         user_id: str,
         after_id: int = 0,
         limit: int = 500,
-    ) -> list[dict[str, Any]] | None:
+    ) -> tuple[list[dict[str, Any]], bool] | None:
         # The page's ids are picked first (issue #810): the events of a thread
         # are interleaved with every other thread's in `agent_job_events`, so
         # ordering the full remaining scan fetched nearly every heap row to keep
@@ -69,7 +76,8 @@ class PostgresExecutionQueries(ExecutionQueries):
             )
             if thread_id is None:
                 return None
-            rows = await conn.fetch(
+            rows, more = await _bounded_page(
+                conn,
                 """
                 WITH bound AS MATERIALIZED (
                     SELECT CASE WHEN count(*) = $3 THEN max(taken.id) END AS id
@@ -127,9 +135,9 @@ class PostgresExecutionQueries(ExecutionQueries):
                 """,
                 thread_id,
                 after_id,
-                limit,
+                limit=limit,
             )
-        return [{**dict(row), "payload": load_json(row["payload"])} for row in rows]
+        return [{**_stream_event(row), "turn_no": row["turn_no"]} for row in rows], more
 
     @override
     async def thread_stats(self, *, job_id: str, user_id: str) -> dict[str, Any] | None:
@@ -401,9 +409,10 @@ class PostgresExecutionQueries(ExecutionQueries):
         job_id: str,
         after_id: int = 0,
         limit: int = 500,
-    ) -> list[dict[str, Any]]:
+    ) -> tuple[list[dict[str, Any]], bool]:
         async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
+            rows, more = await _bounded_page(
+                conn,
                 """
                 SELECT id, job_id, attempt_id, seq, event_type, payload, created_at
                 FROM agent_job_events
@@ -413,9 +422,9 @@ class PostgresExecutionQueries(ExecutionQueries):
                 """,
                 job_id,
                 after_id,
-                limit,
+                limit=limit,
             )
-        return [{**dict(row), "payload": load_json(row["payload"])} for row in rows]
+        return [_stream_event(row) for row in rows], more
 
     @override
     async def job_stream_page(
@@ -451,11 +460,29 @@ class PostgresExecutionQueries(ExecutionQueries):
         return [_stream_event(row) for row in rows if row["id"] is not None], state
 
 
-def _stream_event(row: Any) -> dict[str, Any]:
-    """One stored event as the job's event stream sends it.
+async def _bounded_page(
+    conn: Any, statement: str, *args: Any, limit: int
+) -> tuple[list[Any], bool]:
+    """The statement's rows up to ``limit`` or ``EVENT_PAGE_BYTES``, and whether more may follow.
 
-    ``payload_json`` is the ``jsonb`` text as asyncpg hands it over, one line of JSON, which the
-    stream splices into the frame. Not cast in the statement: a cast in the page's subquery
+    Through a cursor, so that few payloads are printed and sent that the page does not take.
+    """
+    rows: list[Any] = []
+    size = 0
+    async with conn.transaction(readonly=True):
+        async for row in conn.cursor(statement, *args, limit, prefetch=_EVENTS_PER_READ):
+            rows.append(row)
+            size += len((row["payload"] or "").encode())
+            if size >= EVENT_PAGE_BYTES:
+                return rows, True
+    return rows, len(rows) == limit
+
+
+def _stream_event(row: Any) -> dict[str, Any]:
+    """One stored event as a page of events or the job's event stream sends it.
+
+    ``payload_json`` is the ``jsonb`` text as asyncpg hands it over, one line of JSON, which both
+    splice into what they send. Not cast in the statement: a cast in the page's subquery
     prints every payload its scan reads, before the limit.
     """
     return {

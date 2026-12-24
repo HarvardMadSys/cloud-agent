@@ -22,7 +22,7 @@ import type { SidebarConversation } from './sidebar/useConversationList';
 
 /** How many of the conversations with the newest activity are read ahead. */
 export const TASKS_AHEAD_MAX = 12;
-/** A log with more pages of events than this, of 1,000 each, is left to its page. */
+/** A log with more pages of events than this, of 1,000 or about 4 MB each, is left to its page. */
 export const EVENT_PAGES_MAX = 4;
 /** How many are read at a time, so that the page's own reads find a free connection. */
 const AT_ONCE = 2;

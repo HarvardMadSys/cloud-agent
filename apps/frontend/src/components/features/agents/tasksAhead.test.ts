@@ -100,7 +100,11 @@ beforeEach(() => {
     .mockImplementation(async (id, after = 0) => {
       const log = logs.get(threadOf(id)) ?? [];
       const events = log.filter((item) => item.id > after).slice(0, PAGE);
-      return { events, next_cursor: events.at(-1)?.id ?? after };
+      return {
+        events,
+        next_cursor: events.at(-1)?.id ?? after,
+        has_more: events.length === PAGE,
+      };
     });
   const reads = createAgentReadScope();
   shownTasks = reads.shownTasks;
@@ -209,7 +213,7 @@ describe('a task that changes while it is read ahead', () => {
     vi.mocked(listAgentThreadEvents).mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          answer = () => resolve({ events: [], next_cursor: 0 });
+          answer = () => resolve({ events: [], next_cursor: 0, has_more: false });
         }),
     );
     return () => answer();

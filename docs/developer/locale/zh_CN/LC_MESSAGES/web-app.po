@@ -690,6 +690,21 @@ msgstr ""
 "/v1/agent/threads/{thread_id}/messages` 读取。"
 
 #: ../developer/web-app.md:336
+#, python-brace-format
+msgid ""
+"`GET /v1/agent/jobs/{job_id}/thread/events` pages the event log of every "
+"turn of the conversation, `GET /v1/agent/jobs/{job_id}/events` that of "
+"one turn. A page holds at most `limit` events, 500 by default and up to "
+"1,000, and also ends once its payloads pass 4 MiB, so one shorter than "
+"`limit` need not be the last. While `has_more` is true, pass "
+"`next_cursor` as `after` to read on."
+msgstr ""
+"`GET /v1/agent/jobs/{job_id}/thread/events` 分页返回对话中每一轮的事件日志，`GET "
+"/v1/agent/jobs/{job_id}/events` 分页返回一个轮次的事件日志。每页最多 `limit` 个事件，默认 500 "
+"个，最大 1,000；载荷总量超过 4 MiB 时这一页也会结束，所以不足 `limit` 的一页未必是最后一页。只要 `has_more` "
+"为 true，就把 `next_cursor` 作为 `after` 传入，继续读取。"
+
+#: ../developer/web-app.md:336
 msgid "New task"
 msgstr "新建任务"
 

@@ -4,9 +4,9 @@ The real store selects each job through ``JOB_SELECT``: it derives the
 conversation's state (``CONVERSATION_STATE_SQL``) and reads the row's
 ``revision`` column, which defaults to 0. A fake that keeps its rows in a dict
 adds the same through :func:`read_job`, so the response builder sees the shape
-the database gives it. A job stream's page reads each event's payload as the
-text the database prints, and :func:`stream_events` gives a fake's events that
-shape.
+the database gives it. A page of events, a job stream's too, reads each event's
+payload as the text the database prints, and :func:`stream_events` gives a
+fake's events that shape.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ def read_job(job: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]) -> dict[
 
 
 def stream_events(events: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """Stored events as the job stream's page reads them: each payload as its JSON text.
+    """Stored events as a page reads them: each payload as its JSON text.
 
     The database prints that text with ``jsonb``'s output function, which
     separates tokens with ``", "`` and ``": "`` and keeps non-ASCII characters

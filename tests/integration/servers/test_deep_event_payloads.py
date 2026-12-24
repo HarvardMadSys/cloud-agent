@@ -1,8 +1,8 @@
 """A tool input nested deeper than Python's recursion limit leaves its thread readable.
 
-pydantic refuses to serialize a payload nested past 255 levels, so what is
-stored nests no deeper than ``MAX_EVENT_PAYLOAD_DEPTH``, the deeper part kept as
-its JSON text; a row stored before that is flattened as its page is read.
+What is stored nests no deeper than ``MAX_EVENT_PAYLOAD_DEPTH``, the deeper part
+kept as its JSON text. A page carries the stored text, so a row stored before
+that is read as it is.
 """
 
 from __future__ import annotations
@@ -103,13 +103,12 @@ async def test_a_deep_tool_input_is_stored_and_the_thread_still_reads(
         _assert_flattened(stored, levels)
 
 
-async def test_a_row_stored_deeper_than_the_serializer_goes_is_flattened_as_it_is_read(
-    api: Api,
-):
+async def test_a_row_stored_deeper_than_the_bound_is_read_as_it_is(api: Api):
     job = await api.create()
     turn = await api.start(job)
     shallow = {"tool_use_id": "toolu_1", "name": "X", "input": {"q": "shallow"}}
     await _report(api, turn, "runner", shallow)
+    deep = {"tool_use_id": "toolu_2", "name": "X", "input": {"q": _nested(300)}}
     # Stored as a worker's events were before what is stored was bounded.
     await api.pool.execute(
         """
@@ -121,10 +120,8 @@ async def test_a_row_stored_deeper_than_the_serializer_goes_is_flattened_as_it_i
         WHERE job_id = $1 AND event_type = 'tool_use'
         """,
         job["id"],
-        json.dumps({"tool_use_id": "toolu_2", "name": "X", "input": {"q": _nested(300)}}),
+        json.dumps(deep),
     )
 
     for path in ("thread/events", "events"):
-        stored = await _tool_inputs(api, job, path)
-        assert stored["toolu_1"] == shallow
-        _assert_flattened(stored["toolu_2"], 300)
+        assert await _tool_inputs(api, job, path) == {"toolu_1": shallow, "toolu_2": deep}

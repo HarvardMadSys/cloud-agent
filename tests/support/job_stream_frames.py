@@ -15,8 +15,8 @@ import json
 import re
 from typing import Any
 
-from cloud_agent.api._job_views import _event_response
 from cloud_agent.mcp.sse import SseDecoder, SseEvent
+from cloud_agent.schemas.events import AgentJobEvent
 
 #: Payloads whose text could end a frame's data line, or change what it parses to.
 PAYLOADS: dict[str, dict[str, Any] | None] = {
@@ -40,8 +40,8 @@ PAYLOADS: dict[str, dict[str, Any] | None] = {
 
 def old_frame_data(event: dict[str, Any], payload: Any) -> str:
     """The data the stream sent before for ``event``, carrying the decoded ``payload``."""
-    row = {**event, "payload": payload}
-    return json.dumps(_event_response(row).model_dump(), separators=(",", ":"))
+    row = {**event, "payload": payload, "created_at": event["created_at"].isoformat()}
+    return json.dumps(AgentJobEvent.model_validate(row).model_dump(), separators=(",", ":"))
 
 
 def spec_events(frame: str) -> list[SseEvent]:
