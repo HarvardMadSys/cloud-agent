@@ -20,14 +20,20 @@ def read_entries(value: dict[str, Any]) -> dict[str, Any] | None:
     return report if isinstance(report, dict) and TURNS_COMMAND in report else None
 
 
+def has_numbers(session: dict[str, Any]) -> bool:
+    """Whether any turn of the session was numbered, or lost its number."""
+    return any(entry["turn"] is not None for entry in session[TURNS_COMMAND])
+
+
 def end_of_turn(session: dict[str, Any], turn_no: int) -> str | None:
     """The last entry of turn ``turn_no``; ``None`` if the session does not tell it for certain.
 
     Every turn begins with an entry that holds its number, so a turn ends with the entry before
     the next number, or with the last entry of all. The way there from the session's beginning
     has to pass each number up to ``turn_no`` once, and no other: it does not in a chat that was
-    begun without numbers, nor after a plugin has moved pi to an earlier entry or another session.
-    It also has to pass an answer, because pi saves no session without one.
+    begun without numbers, nor after a plugin has moved pi to an earlier entry or another session,
+    nor after a number was lost. It also has to pass an answer, because pi saves no session
+    without one.
     """
     entries = {entry["id"]: entry for entry in session[TURNS_COMMAND]}
     following = next((e for e in entries.values() if e["turn"] == turn_no + 1), None)

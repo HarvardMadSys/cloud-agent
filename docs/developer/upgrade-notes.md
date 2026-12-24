@@ -772,6 +772,8 @@ records still open, with less detail:
   settings before and after it reads *Changed sandbox archive settings*. A
   server request whose server was removed by an earlier build lost its result,
   and reads *Outcome no longer recorded*.
+- **pi chats.** A Fork of an older pi chat is refused if one of its plugins has a
+  command that runs the plugin's own code.
 
 ## When a change needs a note here
 

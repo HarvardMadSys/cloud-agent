@@ -16,7 +16,9 @@ from tests.support.pi_process import PiProcess, pi_answer
 from tests.unit.test_live_sessions import _protocol_context
 
 from cloud_agent_host.drivers import DriverError, HarnessSession, TurnInput
+from cloud_agent_host.runtimes import PI_MCP_BRIDGE
 from cloud_agent_host.runtimes.live import get_driver
+from cloud_agent_host.runtimes.pi import session as pi_session, turn as pi_turn
 from cloud_agent_host.runtimes.pi.fork_point import TURNS_COMMAND, end_of_turn
 
 _REFUSED = "pi native history does not contain the requested fork turn"
@@ -83,14 +85,37 @@ def test_turns_after_a_plugin_left_the_session_are_refused(turn_no, end):
     assert end_of_turn(session, turn_no) == end
 
 
+def _command(name: str, source: str, path: str) -> dict[str, Any]:
+    """A command as pi 0.73.1 and 1.2.0 list it."""
+    return {"name": name, "source": source, "sourceInfo": {"path": path, "source": "cli"}}
+
+
+_BRIDGE = _command(TURNS_COMMAND, "extension", PI_MCP_BRIDGE)
+_REVIEW = _command("review", "extension", "/plugins/one/index.ts")
+#: What a package can bring besides an extension.
+_MESSAGES = [
+    _command("skill:notes", "skill", "/plugins/one/skills/notes/SKILL.md"),
+    _command("greet", "prompt", "/plugins/one/prompts/greet.md"),
+]
+_OLDER_CHAT = _entries("user", "answer", "user", "answer", "user", "answer")
+
+
 class _Pi:
     """A session of a chat with plugins, and the process it writes to."""
 
-    def __init__(self, tmp_path: Path, *, resumes: str | None = None, bridge: bool = True) -> None:
+    def __init__(
+        self,
+        tmp_path: Path,
+        *,
+        resumes: str | None = None,
+        commands: tuple[dict[str, Any], ...] = (_REVIEW, _BRIDGE),
+    ) -> None:
         self.process = PiProcess()
         self.process.before_reading = self._read
         self.entries = _entries(1, "user", "answer", 2, 3, "user", "answer")
-        self._bridge = bridge
+        self.commands = [*commands, *_MESSAGES]
+        #: What pi writes when it is to number a turn, given the request's id.
+        self.numbered = lambda request_id: [pi_answer("prompt", request_id)]
         context, _spawned = _protocol_context(self.process, tmp_path)
         env = {**context.base_env, "AGENT_PLUGIN_PATHS": '["/plugins/one"]'}
         context = replace(context, base_env=env)
@@ -104,9 +129,15 @@ class _Pi:
     def _read(self, line: str) -> None:
         command = json.loads(line)
         if command["type"] == "get_commands":
-            names = ["review", *([TURNS_COMMAND] if self._bridge else [])]
-            commands = [{"name": name, "source": "extension"} for name in names]
-            self.process.say(pi_answer("get_commands", command["id"], commands=commands))
+            self.process.say(pi_answer("get_commands", command["id"], commands=self.commands))
+        elif command["type"] == "get_fork_messages":
+            messages = [{"entryId": f"e{at}", "text": "said"} for at in (0, 2, 4)]
+            self.process.say(pi_answer("get_fork_messages", command["id"], messages=messages))
+        elif command["type"] in ("fork", "clone"):
+            self.process.state["sessionId"] = "pi-child"
+            self.process.say(pi_answer(command["type"], command["id"], cancelled=False))
+        elif command["type"] == "prompt" and command["id"].startswith("number-"):
+            self.process.say(*self.numbered(command["id"]))
         elif command["type"] == "prompt":
             words = command["message"].split(" ")
             if words == [f"/{TURNS_COMMAND}", "list"]:
@@ -186,15 +217,52 @@ def test_a_fork_ends_with_the_last_entry_of_its_turn(tmp_path, turn_no, entry):
     assert pi.prompts == [f"/{TURNS_COMMAND} list", f"/{TURNS_COMMAND} fork {entry}"]
 
 
-def test_a_chat_begun_without_numbers_is_not_forked_and_goes_on(tmp_path):
+@pytest.mark.parametrize(
+    ("turn_no", "command"),
+    [
+        (1, {"type": "fork", "entryId": "e2"}),
+        (2, {"type": "fork", "entryId": "e4"}),
+        (3, {"type": "clone"}),
+    ],
+)
+def test_an_older_chat_whose_plugins_have_no_command_is_forked_by_its_messages(
+    tmp_path, turn_no, command
+):
+    pi = _Pi(tmp_path, resumes="pi-a", commands=(_BRIDGE,))
+    pi.entries = _OLDER_CHAT
+
+    assert pi.fork(turn_no) == "pi-child"
+
+    [sent] = [sent for sent in pi.process.commands if sent["type"] in ("fork", "clone")]
+    assert {key: value for key, value in sent.items() if key != "id"} == command
+
+
+def test_an_older_chat_whose_plugin_has_a_command_is_not_forked_and_goes_on(tmp_path):
     pi = _Pi(tmp_path, resumes="pi-a")
-    pi.entries = _entries("user", "answer", "user", "answer")
+    pi.entries = _OLDER_CHAT
 
     with pytest.raises(DriverError, match=_REFUSED):
         pi.fork(2)
 
-    assert pi.prompts == [f"/{TURNS_COMMAND} list"]
+    assert not pi.process.sent_of("get_fork_messages")
     assert not [event for event in pi.turn("three") if event.event_type == "raw"]
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        pytest.param(_entries(1, "user", "answer", 0, "user", "answer"), id="numbered"),
+        pytest.param(_entries("user", "answer", 0, "user", "answer"), id="only-a-lost-number"),
+    ],
+)
+def test_a_chat_with_numbers_is_never_forked_by_its_messages(tmp_path, entries):
+    pi = _Pi(tmp_path, resumes="pi-a", commands=(_BRIDGE,))
+    pi.entries = entries
+
+    with pytest.raises(DriverError, match=_REFUSED):
+        pi.fork(2)
+
+    assert not pi.process.sent_of("get_fork_messages")
 
 
 def test_a_session_that_a_plugin_moved_pi_to_is_not_forked(tmp_path):
@@ -205,15 +273,79 @@ def test_a_session_that_a_plugin_moved_pi_to_is_not_forked(tmp_path):
         pi.fork(1)
 
 
-def test_a_pi_without_the_command_is_sent_none(tmp_path):
+@pytest.mark.parametrize(
+    "commands",
+    [
+        pytest.param((_REVIEW,), id="none"),
+        pytest.param(
+            (_command(TURNS_COMMAND, "extension", "/plugins/one/index.ts"),), id="a-plugins-own"
+        ),
+    ],
+)
+def test_a_pi_without_the_bridges_command_is_sent_none(tmp_path, commands):
     """It would take the line for a message to the model."""
-    pi = _Pi(tmp_path, bridge=False)
+    pi = _Pi(tmp_path, commands=commands)
     pi.turn("one")
 
     with pytest.raises(DriverError, match=_REFUSED):
         pi.fork(1)
 
     assert pi.prompts == ["one"]
+
+
+_THREW = {
+    "type": "extension_error",
+    "extensionPath": f"command:{TURNS_COMMAND}",
+    "event": "command",
+    "error": "ENOSPC",
+}
+
+
+@pytest.mark.parametrize(
+    "numbered",
+    [
+        pytest.param(lambda request_id: [_THREW, pi_answer("prompt", request_id)], id="throws"),
+        pytest.param(
+            lambda request_id: [{**pi_answer("prompt", request_id), "success": False}],
+            id="is-refused",
+        ),
+        pytest.param(lambda _request_id: [], id="gives-no-answer"),
+    ],
+)
+def test_a_turn_whose_number_fails_goes_on_and_the_session_notes_it(
+    tmp_path, numbered, monkeypatch
+):
+    monkeypatch.setattr(pi_session, "_LOST_NUMBERS", set())
+    pi = _Pi(tmp_path)
+    pi.numbered = numbered
+
+    pi.turn("one")
+    pi.turn("two")
+
+    lost = f"/{TURNS_COMMAND} lost"
+    assert pi.prompts == [f"/{TURNS_COMMAND} new", "one", lost, lost, "two"]
+    # The next process of the same session, had pi not noted it either.
+    resumed = _Pi(tmp_path, resumes="pi-a")
+    with pytest.raises(DriverError, match=_REFUSED):
+        resumed.fork(1)
+
+
+def test_a_number_that_a_stopped_pi_never_read_is_lost(tmp_path, monkeypatch):
+    monkeypatch.setattr(pi_session, "_LOST_NUMBERS", set())
+    monkeypatch.setattr(pi_turn, "PI_STOP_S", 0.05)
+    pi = _Pi(tmp_path, resumes="pi-a")
+    pi.session.ensure_started(model="m", reasoning_effort=None)
+    pi.process.before_reading = lambda _line: None
+    pi.process.mute = True
+
+    turn = pi.session.start_turn(TurnInput(prompt="three", model="m"))
+    turn.interrupt()
+    for _event in turn.iter_events():
+        pass
+
+    assert turn.wait().native_turn_settled
+    with pytest.raises(DriverError, match=_REFUSED):
+        _Pi(tmp_path, resumes="pi-a").fork(1)
 
 
 def test_the_bridge_offers_the_command_that_the_host_runs():

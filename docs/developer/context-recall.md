@@ -28,6 +28,12 @@ The web app asks before either, and says that the workspace is shared and
 that a rewind undoes no file change
 ([Forking a task](web-app.md#forking-a-task)).
 
+A command of a pi plugin can end a turn without leaving anything in pi's
+session. In a chat with plugins the host therefore writes each turn's number
+into the session, where the model does not see it, and forks at that number. A
+chat that began before turns were numbered is forked by its messages, or
+refused if one of its plugins has such a command.
+
 After a Fork the histories diverge but the files do not. Parent and child can
 run turns at the same time on the one workspace, with no lock between them:
 each sees the other's changes at once, partial edits included; Git commands

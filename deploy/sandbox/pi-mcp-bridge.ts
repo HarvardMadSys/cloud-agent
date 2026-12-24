@@ -386,16 +386,18 @@ function parametersOf(schema: unknown): Record<string, unknown> {
  *
  * - `new` before the first turn of a new session, and `next` before every later one. A
  *   session whose first turn was not numbered stays without numbers.
+ * - `lost` when the host learns that a turn's number was not written.
  * - `list` reports how the session's entries follow each other, for the host to choose from.
  * - `fork <entry>` moves pi to a new session that holds everything up to that entry.
  *
  * A plugin can move pi to another session too, and the turns there are missing from this
- * one if pi comes back to it. A 0 among the numbers says so.
+ * one if pi comes back to it. A 0 among the numbers says so, and that a number was lost.
  */
 function numberTurns(pi: ExtensionAPI): void {
   let hostForks = false;
+  const write = (turn: number) => pi.appendEntry(TURNS_COMMAND, { turn });
   const leave = () => {
-    if (!hostForks) pi.appendEntry(TURNS_COMMAND, { turn: 0 });
+    if (!hostForks) write(0);
   };
   pi.on("session_before_switch", leave);
   pi.on("session_before_fork", leave);
@@ -415,7 +417,9 @@ function numberTurns(pi: ExtensionAPI): void {
       }));
       const turns = entries.filter((entry) => entry.turn !== null).length;
       if (action === "new" || (action === "next" && turns > 0)) {
-        pi.appendEntry(TURNS_COMMAND, { turn: turns + 1 });
+        write(turns + 1);
+      } else if (action === "lost") {
+        write(0);
       } else if (action === "list") {
         const report = { id: session.getSessionId(), leaf: session.getLeafId() };
         ctx.ui.notify(JSON.stringify({ [TURNS_COMMAND]: entries, ...report }));

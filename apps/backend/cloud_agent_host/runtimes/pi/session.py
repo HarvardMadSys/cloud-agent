@@ -18,7 +18,13 @@ from cloud_agent_host.drivers import (
 from cloud_agent_host.harness_event import LINE, HarnessEvent
 from cloud_agent_host.member_setup.other_plugins import PLUGIN_PATHS_ENV
 from cloud_agent_host.runtimes import ERROR, LIFECYCLE, PiRuntime, cut_by_runner, one_of
-from cloud_agent_host.runtimes.pi.fork_point import TURNS_COMMAND, end_of_turn, read_entries
+from cloud_agent_host.runtimes.pi import adapter
+from cloud_agent_host.runtimes.pi.fork_point import (
+    TURNS_COMMAND,
+    end_of_turn,
+    has_numbers,
+    read_entries,
+)
 from cloud_agent_host.runtimes.pi.turn import PiTurn
 from cloud_agent_host.runtimes.unreadable import require, unreadable
 
@@ -27,6 +33,10 @@ if TYPE_CHECKING:
 
 #: The host's own line in a turn's stream: pi let the turn's deadline pass.
 _OVERDUE = json.dumps({"type": "host_overdue"})
+#: Sessions in which a turn's number is missing, though pi may not have noted it.
+_LOST_NUMBERS: set[str | None] = set()
+#: The sources of commands that send a message to the model.
+_MESSAGES = ("skill", "prompt")
 #: How often a turn that waits for a line looks whether it was stopped meanwhile.
 _POLL_S = 0.5
 
@@ -58,6 +68,8 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
     _numbers_turns = False
     #: Whether the next turn is the first of a new session.
     _first_turn = False
+    #: The request for this turn's number, until pi has answered it.
+    _number_request: str | None = None
 
     def _initialize_protocol(self) -> None:
         assert self._process is not None and self._lines is not None
@@ -80,11 +92,25 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         """Note that plugins are loaded, and whether the bridge can number the turns."""
         self._plugins = True
         self._first_turn = self._resume_session_id is None
-        _response, data = self._command("commands", {"type": "get_commands"})
-        self._numbers_turns = any(
-            isinstance(command, dict) and command.get("name") == TURNS_COMMAND
-            for command in data.get("commands") or ()
+        self._numbers_turns = (TURNS_COMMAND, adapter.PI_MCP_BRIDGE) in (
+            self._extension_commands("commands") or ()
         )
+
+    def _extension_commands(self, label: str) -> list[tuple[object, object]] | None:
+        """The name and file of each command that is an extension's code; ``None`` if unknown.
+
+        A skill or a prompt template is a message to the model. Only code can end a turn
+        without one.
+        """
+        _response, data = self._command(label, {"type": "get_commands"})
+        commands = data.get("commands")
+        if not isinstance(commands, list) or not all(isinstance(c, dict) for c in commands):
+            return None
+        files = [(c, c.get("sourceInfo")) for c in commands if c.get("source") not in _MESSAGES]
+        return [
+            (command.get("name"), info.get("path") if isinstance(info, dict) else None)
+            for command, info in files
+        ]
 
     def _pumped_lines(self, stdout: OutputPump[str]) -> Iterator[str]:
         while not self._stdout_ended:
@@ -157,11 +183,13 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         if self._numbers_turns:
             # pi runs a command before it reads its next line, so the number comes before all
             # that the turn adds. A turn that gets this far settles, or the chat ends with it.
-            number = f"/{TURNS_COMMAND} {'new' if self._first_turn else 'next'}"
+            # The prompt waits for no answer: a number that fails costs the chat its Forks.
+            if self.runtime.session_id in _LOST_NUMBERS:
+                self._ask_turns("number", "lost")
+            else:
+                action = "new" if self._first_turn else "next"
+                self._number_request = self._ask_turns("number", action)
             self._first_turn = False
-            self._write_json(
-                {"id": self._request_id("number"), "type": "prompt", "message": number}
-            )
             if prompt.startswith(f"/{TURNS_COMMAND}"):
                 prompt = f" {prompt}"  # Only the host runs it: for pi this is text.
         request_id = self._request_id("prompt")
@@ -178,6 +206,7 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         """Recognize a refused prompt, or pi's word that it is idle; see :class:`PiTurn`."""
         assert isinstance(turn, PiTurn)
         if line is _OVERDUE:
+            self._lose_number()
             # The session pi saved outlives the process, and holds every message it finished.
             self.retire_after_turn = self.saved
             return True, turn.problem is not None, self.saved
@@ -185,10 +214,29 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         if value is None:
             return False, False, False
         require(value, "type", str)
+        self._watch_number(value)
         over = turn.observe(value)
+        if over:
+            self._lose_number()
         if self._prompt_refused(value, turn):
             return True, True, False
         return over, over and turn.problem is not None, over
+
+    def _watch_number(self, value: dict[str, Any]) -> None:
+        """Follow the bridge's command, whose failure pi reports before it answers it."""
+        if value.get("type") == "extension_error":
+            if value.get("extensionPath") == f"command:{TURNS_COMMAND}":
+                self._lose_number()
+        elif value.get("id") == self._number_request and value.get("success") is True:
+            self._number_request = None
+
+    def _lose_number(self) -> None:
+        """If pi has not written this turn's number, note that, here and in the session."""
+        if self._number_request is not None:
+            self._number_request = None
+            _LOST_NUMBERS.add(self.runtime.session_id)
+            with contextlib.suppress(DriverError):
+                self._ask_turns("number", "lost")
 
     @staticmethod
     def _prompt_refused(value: dict[str, Any], turn: JsonResidentTurn[PiRuntime]) -> bool:
@@ -343,25 +391,42 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
             raise DriverError(f"pi native fork failed: {forked.get('error') or data}")
 
     def _fork_at_number(self, operation_id: str, turn_no: int) -> None:
-        """Move pi to a copy that ends where turn ``turn_no`` did, by the turns' own numbers."""
+        """Move pi to a copy that ends where turn ``turn_no`` did, by the turns' own numbers.
+
+        A chat from before turns were numbered is forked by its messages if no plugin has a
+        command. That count is wrong where an extension takes prompts in an ``input`` handler or
+        sends messages of its own, which pi does not report.
+        """
         entry_id = None
-        if self._numbers_turns:
-            request_id = self._ask_turns(f"fork-list-{operation_id}", "list")
-            said = self._read_until(
-                lambda value: value.get("id") == request_id or read_entries(value) is not None
-            )
-            session = read_entries(said)
-            if session is not None:
-                self._read_until(lambda value: value.get("id") == request_id)
-                # A plugin can have moved pi to a session of its own.
-                if session.get("id") == self.runtime.session_id:
-                    entry_id = end_of_turn(session, turn_no)
+        session = None
+        if self._numbers_turns and self.runtime.session_id not in _LOST_NUMBERS:
+            session = self._entries(operation_id)
+        # A plugin can have moved pi to a session of its own.
+        if session is not None and session.get("id") == self.runtime.session_id:
+            if has_numbers(session):
+                entry_id = end_of_turn(session, turn_no)
+            elif self._extension_commands(f"fork-commands-{operation_id}") == [
+                (TURNS_COMMAND, adapter.PI_MCP_BRIDGE)
+            ]:
+                self._fork_at_message(operation_id, turn_no)
+                return
         if entry_id is None:
             raise DriverError(
                 f"pi native history does not contain the requested fork turn ({turn_no})"
             )
         request_id = self._ask_turns(f"fork-{operation_id}", f"fork {entry_id}")
         self._read_until(lambda value: value.get("id") == request_id)
+
+    def _entries(self, operation_id: str) -> dict[str, Any] | None:
+        """The session's entries, as the bridge reports them; ``None`` if it does not."""
+        request_id = self._ask_turns(f"fork-list-{operation_id}", "list")
+        said = self._read_until(
+            lambda value: value.get("id") == request_id or read_entries(value) is not None
+        )
+        session = read_entries(said)
+        if session is not None:
+            self._read_until(lambda value: value.get("id") == request_id)
+        return session
 
     def _ask_turns(self, label: str, action: str) -> str:
         """Run the bridge's command; returns the id that pi's answer to it has."""

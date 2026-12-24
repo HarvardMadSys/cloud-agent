@@ -2,7 +2,8 @@
 
 The oldest pi the platform runs and a 1.x release are installed from npm, and answer from a
 local model. A plugin adds two commands that end a turn without a message: ``/quiet`` does
-nothing, and ``/leave`` moves pi to a session of its own.
+nothing, and ``/leave`` moves pi to a session of its own. Another package has an extension
+without a command, a skill and a prompt template.
 """
 
 from __future__ import annotations
@@ -31,6 +32,11 @@ pytestmark = pytest.mark.external
 
 _SANDBOX = Path(__file__).resolve().parents[2] / "deploy" / "sandbox"
 _RELEASES = ("@mariozechner/pi-coding-agent@0.73.1", "@earendil-works/pi-coding-agent@1.2.0")
+_PACKAGE_FILES = {
+    "extensions": ["./index.ts"],
+    "skills": ["./skills"],
+    "prompts": ["./prompts"],
+}
 _PLUGIN = """
 export default function (pi) {
   pi.registerCommand("quiet", { description: "", handler: async () => {} });
@@ -40,6 +46,25 @@ export default function (pi) {
   });
 }
 """
+#: A bridge that writes no number, as before turns were numbered, or fails at the second.
+_WRITES = 'if (action === "new" || (action === "next" && turns > 0)) {'
+_OLDER = "if (false) {"
+_FAILS = f'if (turns === 1) throw new Error("disk full");\n      {_WRITES}'
+
+
+def _package(root: Path) -> Path:
+    """A package that brings no command of its own code."""
+    skill = root / "skills" / "notes" / "SKILL.md"
+    template = root / "prompts" / "greet.md"
+    for file, text in (
+        (root / "package.json", json.dumps({"name": "words", "pi": _PACKAGE_FILES})),
+        (root / "index.ts", 'export default (pi) => pi.on("agent_start", () => {});'),
+        (skill, "---\nname: notes\ndescription: Takes notes.\n---\nTake notes."),
+        (template, "---\ndescription: Greets.\n---\nSay hello."),
+    ):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text)
+    return root
 
 
 class _Model(ThreadingHTTPServer):
@@ -113,6 +138,10 @@ class _Chat:
         self._url = ExactBaseUrl(f"http://127.0.0.1:{port}/v1")
         self.session: Any = None
 
+    def use(self, plugin: Path) -> None:
+        """Load ``plugin`` alone from the next start on."""
+        self._env["AGENT_PLUGIN_PATHS"] = json.dumps([str(plugin)])
+
     def open(self, session_id: str | None = None) -> None:
         """Start pi, on a new session or on ``session_id``."""
         self.close()
@@ -158,19 +187,36 @@ class _Chat:
 
 
 @pytest.fixture
-def chat(
+def new_chat(
     tmp_path: Path, pi_bin: Path, model: _Model, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[_Chat]:
-    """A chat of a message, a plugin's command and two more messages."""
+    """A chat without a turn, whose pi is not started yet."""
     monkeypatch.setattr(adapter, "PI_MCP_BRIDGE", str(_SANDBOX / "pi-mcp-bridge.ts"))
     chat = _Chat(tmp_path, pi_bin, model.server_address[1])
     try:
-        chat.open()
-        for prompt in ("ALPHA", "/quiet", "BRAVO", "CHARLIE"):
-            chat.turn(prompt)
         yield chat
     finally:
         chat.close()
+
+
+@pytest.fixture
+def chat(new_chat: _Chat) -> _Chat:
+    """A chat of a message, a plugin's command and two more messages."""
+    new_chat.open()
+    for prompt in ("ALPHA", "/quiet", "BRAVO", "CHARLIE"):
+        new_chat.turn(prompt)
+    return new_chat
+
+
+def _open_with_bridge(chat: _Chat, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, does: str):
+    """Start a new session with a bridge that numbers turns in another way."""
+    source = (_SANDBOX / "pi-mcp-bridge.ts").read_text()
+    assert _WRITES in source
+    bridge = tmp_path / "bridge.ts"
+    bridge.write_text(source.replace(_WRITES, does))
+    with monkeypatch.context() as patched:
+        patched.setattr(adapter, "PI_MCP_BRIDGE", str(bridge))
+        chat.open()
 
 
 @pytest.mark.parametrize(
@@ -222,3 +268,49 @@ def test_turns_after_a_plugin_left_the_session_are_refused(chat, model, back):
     chat.turn("FOXTROT")
     assert "BRAVO" in model.asked[-1]
     assert "CHARLIE" not in model.asked[-1]
+
+
+@pytest.mark.parametrize(
+    ("turn_no", "held"),
+    [(1, {"ALPHA"}), (2, {"ALPHA", "Say hello"}), (3, {"ALPHA", "Say hello", "BRAVO"})],
+)
+def test_an_older_chat_whose_plugins_have_no_command_is_forked(
+    new_chat, model, monkeypatch, tmp_path, turn_no, held
+):
+    new_chat.use(_package(tmp_path / "words"))
+    _open_with_bridge(new_chat, monkeypatch, tmp_path, _OLDER)
+    for prompt in ("ALPHA", "/greet"):
+        new_chat.turn(prompt)
+    new_chat.open(new_chat.session.runtime.session_id)
+    new_chat.turn("BRAVO")
+
+    new_chat.open(new_chat.fork(turn_no))
+    new_chat.turn("DELTA")
+
+    messages = {name for name in ("ALPHA", "Say hello", "BRAVO") if name in model.asked[-1]}
+    assert messages == held
+
+
+def test_an_older_chat_whose_plugin_has_a_command_is_refused(new_chat, monkeypatch, tmp_path):
+    _open_with_bridge(new_chat, monkeypatch, tmp_path, _OLDER)
+    new_chat.turn("ALPHA")
+    new_chat.open(new_chat.session.runtime.session_id)
+    new_chat.turn("BRAVO")
+
+    with pytest.raises(DriverError, match="does not contain the requested fork turn"):
+        new_chat.fork(1)
+
+
+def test_a_turn_whose_number_fails_is_answered_and_costs_the_chat_its_forks(
+    new_chat, model, monkeypatch, tmp_path
+):
+    new_chat.use(_package(tmp_path / "words"))
+    _open_with_bridge(new_chat, monkeypatch, tmp_path, _FAILS)
+    monkeypatch.setattr(adapter, "PI_MCP_BRIDGE", str(tmp_path / "bridge.ts"))
+    for prompt in ("ALPHA", "BRAVO", "CHARLIE"):
+        new_chat.turn(prompt)
+        assert prompt in model.asked[-1]
+
+    for turn_no in (2, 3):
+        with pytest.raises(DriverError, match="does not contain the requested fork turn"):
+            new_chat.fork(turn_no)
