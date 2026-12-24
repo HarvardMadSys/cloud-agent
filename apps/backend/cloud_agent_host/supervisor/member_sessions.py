@@ -74,7 +74,7 @@ from cloud_agent_shared.shared_protocol import INPUT_TURN_ENDED
 
 if TYPE_CHECKING:
     import builtins
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from cloud_agent_host.archive.sandbox_checkpoints import CheckpointRestore
     from cloud_agent_host.observe.member_window_census import MemberWindow
@@ -225,7 +225,7 @@ class MemberSessions:
             environment_snapshot=environment_snapshot,
             wait_until=wait_until,
         )
-        with self._state.lock:
+        with self._closing_ended() as ended, self._state.lock:
             group, member = self._state.member(thread_id)
             if group.spec != spec:
                 raise SessionLeaseLost("a newer generation replaced this shared sandbox")
@@ -240,7 +240,9 @@ class MemberSessions:
                 thread_id,
                 group,
                 member,
+                ended,
                 owner=owner,
+                activation_generation=activation_generation,
                 facts=facts,
                 recorder=recorder,
                 call_id=call_id,
@@ -272,7 +274,7 @@ class MemberSessions:
             self._manager.warm_guest_observer(group.spec, inspection.container_id)
             self._manager.warm_first_launch(group.spec, inspection.container_id)
         finish_thaw(self._state, group, until=conflict_deadline(wait_until))
-        with self._state.lock:
+        with self._closing_ended() as ended, self._state.lock:
             if not self._state.holds_locked(group, member):
                 raise SessionLeaseLost("shared sandbox lifecycle changed during activation")
             if group.life.generation != lifecycle_generation:
@@ -284,7 +286,9 @@ class MemberSessions:
                 thread_id,
                 group,
                 member,
+                ended,
                 owner=owner,
+                activation_generation=activation_generation,
                 facts=facts,
                 recorder=recorder,
                 call_id=call_id,
@@ -329,67 +333,102 @@ class MemberSessions:
             member.lease_owner = None
             self._state.arm_idle_if_quiescent(group)
 
+    @staticmethod
+    @contextlib.contextmanager
+    def _closing_ended() -> Iterator[builtins.list[ResidentTransport[DialectRuntime]]]:
+        """Collect transports under the state's lock, to close them once it is released."""
+        ended: builtins.list[ResidentTransport[DialectRuntime]] = []
+        try:
+            yield ended
+        finally:
+            for transport in ended:
+                with contextlib.suppress(Exception):
+                    transport.close()
+
     def _end_superseded_lease(
         self, spec: ChatSandboxSpec, thread_id: str, owner: str, activation_generation: int
     ) -> None:
-        """Release a lease that an older activation of the member left behind.
+        """Release a lease that an older activation of the member left behind, if there is one.
+
+        A lease in an older generation of the group is left alone: registration replaces that
+        group only when nothing can write to it.
+        """
+        with self._closing_ended() as ended, self._state.lock:
+            group = self._state.members.get(thread_id)
+            member = None if group is None else group.members.get(thread_id)
+            if group is None or member is None or group.spec.generation != spec.generation:
+                return
+            self._end_superseded_lease_locked(
+                thread_id,
+                group,
+                member,
+                ended,
+                owner=owner,
+                activation_generation=activation_generation,
+            )
+
+    def _end_superseded_lease_locked(
+        self,
+        thread_id: str,
+        group: _Group,
+        member: _Member,
+        ended: builtins.list[ResidentTransport[DialectRuntime]],
+        *,
+        owner: str,
+        activation_generation: int,
+    ) -> None:
+        """Release an older activation's lease on ``member``, and add its process to ``ended``.
 
         An acquire whose answer was lost leaves a lease whose token nobody has, and
         :meth:`release_unanswered` does not see every such loss. The control plane gives out a
         newer generation only once the older attempt gave the chat up, ended, or let its own
-        lease expire, after which its runner stops too. From here on the older token is refused
-        everywhere, and a turn it is about to send is checked again before the prompt is
-        written. A lease that is still doing something is left alone, and the newer activation
-        is refused as busy. So is one in an older generation of the group, which registration
-        replaces only when nothing can write to it.
+        lease expire, after which its runner stops too.
+
+        From here on the sandbox manager refuses the older token for every request, and checks a
+        turn it is about to send again before the prompt is written. That holds for requests to
+        the sandbox manager only. A turn's process also writes to the workspace through Docker
+        itself, and an import of the checkout that has begun is not cancelled.
+
+        A lease that is still doing something is left alone, and the newer activation is refused
+        as busy.
         """
-        with self._state.lock:
-            group = self._state.members.get(thread_id)
-            member = None if group is None else group.members.get(thread_id)
-            if (
-                group is None
-                or group.spec.generation != spec.generation
-                or member is None
-                or member.lease_token is None
-                or member.lease_owner == owner
-                or activation_generation <= member.activation_generation
-                # Held through a turn, and while a process or a turn is being started.
-                or member.current_turn is not None
-                or member.turn_lock.locked()
-                # A request on the chat's workspace that was already running.
-                or thread_id in group.operation_tokens.values()
-                # Held through an Environment preparation, an initial archive and a start.
-                or group.life.exclusive is not None
-                or group.life.start is not None
-            ):
-                return
-            # A process that activation took on is ended as `abandon` ends it, with the commands
-            # it left in the background. One that only an earlier, settled activation used is
-            # left to its residency, which the control plane ends when a turn gives the chat up.
-            residency = member.lease_residency
-            opened = residency is not None and residency[0] == member.lease_token
-            transport = member.transport if opened else None
-            if opened:
-                member.transport = None
-                member.resident_state = "restarting" if member.native_session_id else "stopped"
-            older_generation = member.activation_generation
-            member.lease_token = None
-            member.lease_owner = None
-            member.settlement_receipt = None
-            member.lost_turn = None
-            self._state.arm_idle_if_quiescent(group)
+        if (
+            member.lease_token is None
+            or member.lease_owner == owner
+            or activation_generation <= member.activation_generation
+            # Held through a turn, and while a process or a turn is being started.
+            or member.current_turn is not None
+            or member.turn_lock.locked()
+            # A request on the chat's workspace that was already running.
+            or thread_id in group.operation_tokens.values()
+            # Held through an Environment preparation, an initial archive and a start.
+            or group.life.exclusive is not None
+            or group.life.start is not None
+        ):
+            return
+        # A process that activation took on is ended as `abandon` ends it, with the commands
+        # it left in the background. One that only an earlier, settled activation used is
+        # left to its residency, which the control plane ends when a turn gives the chat up.
+        residency = member.lease_residency
+        if residency is not None and residency[0] == member.lease_token:
+            if member.transport is not None:
+                ended.append(member.transport)
+            member.transport = None
+            member.resident_state = "restarting" if member.native_session_id else "stopped"
         logger.warning(
             "released the lease an older activation of a shared member left behind",
             extra={
                 "event": "shared_member_superseded_lease_released",
                 "thread_id": thread_id,
-                "activation_generation": older_generation,
+                "activation_generation": member.activation_generation,
                 "next_activation_generation": activation_generation,
             },
         )
-        if transport is not None:
-            with contextlib.suppress(Exception):
-                transport.close()
+        member.lease_token = None
+        member.lease_owner = None
+        member.settlement_receipt = None
+        member.lost_turn = None
+        self._state.arm_idle_if_quiescent(group)
 
     @staticmethod
     def _refuse_moved_on_locked(
@@ -412,13 +451,27 @@ class MemberSessions:
         thread_id: str,
         group: _Group,
         member: _Member,
+        ended: builtins.list[ResidentTransport[DialectRuntime]],
         *,
         owner: str,
+        activation_generation: int,
         facts: SandboxActionFacts,
         recorder: StageRecorder | None,
         call_id: str | None,
     ) -> SharedSessionLease | None:
-        """Return the owner's existing lease, refuse a busy member, else None."""
+        """Return the owner's existing lease, refuse a busy member, else None.
+
+        An older activation that was still creating or starting the container took its lease
+        after this one asked, so it is looked for here too.
+        """
+        self._end_superseded_lease_locked(
+            thread_id,
+            group,
+            member,
+            ended,
+            owner=owner,
+            activation_generation=activation_generation,
+        )
         if member.lease_token is not None:
             if member.lease_owner == owner:
                 return self._lease(group, member, facts=facts, recorder=recorder, call_id=call_id)
