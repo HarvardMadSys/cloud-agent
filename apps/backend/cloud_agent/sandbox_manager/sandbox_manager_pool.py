@@ -42,6 +42,7 @@ class SandboxManagerPoolLease:
         An owner's request first waits, at most ``timeout`` seconds, for one of its chat's
         ``places`` and one of the server's. So such requests never hold every connection.
         """
+        self._refuse_retired()
         async with AsyncExitStack() as held:
             if places is not None:
                 try:
@@ -50,10 +51,8 @@ class SandboxManagerPoolLease:
                         await held.enter_async_context(self._owner_connections)
                 except TimeoutError as exc:
                     raise httpx.PoolTimeout("earlier owners' requests did not end") from exc
-            if self.retired:
-                raise SandboxManagerError(
-                    503, "The owning host connection was retired. Retry the request."
-                )
+                # The host may have been removed or moved during the wait.
+                self._refuse_retired()
             self.active += 1
             self.last_used = time.monotonic()
             self._drained.clear()
@@ -64,6 +63,12 @@ class SandboxManagerPoolLease:
                 self.last_used = time.monotonic()
                 if not self.active:
                     self._drained.set()
+
+    def _refuse_retired(self) -> None:
+        if self.retired:
+            raise SandboxManagerError(
+                503, "The owning host connection was retired. Retry the request."
+            )
 
     async def aclose(self) -> None:
         """Wait for current borrowers before releasing the sockets."""

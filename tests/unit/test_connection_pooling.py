@@ -15,6 +15,8 @@ from __future__ import annotations
 import asyncio
 import re
 from contextlib import AsyncExitStack
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 
 import asyncpg
@@ -23,7 +25,9 @@ import pytest
 from fastapi import FastAPI
 from tests.support.owners import use_session_secret
 
+from cloud_agent.api._workspace_access import _registered_sandbox_manager
 from cloud_agent.app import lifespan
+from cloud_agent.ports.sandbox import TerminalControlRoute
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.source_control.github_app import AppConfig, GitHubAppCredentials
 
@@ -260,13 +264,14 @@ async def test_idle_sweep_expires_missed_removals_but_keeps_active_requests(
         assert not sandbox_manager_routing._PROBE_CACHE
 
 
-class _SilentReads:
-    """A sandbox manager on a loopback port whose file reads end only once ``answer`` is set."""
+class _SilentManager:
+    """A sandbox manager on a loopback port. Requests to ``route`` end only once ``answer`` is set."""
 
-    def __init__(self) -> None:
+    def __init__(self, route: bytes) -> None:
+        self.route = route
         self.answer = asyncio.Event()
-        #: File reads open now.
-        self.reads = 0
+        #: Requests to ``route`` open now.
+        self.open = 0
 
     async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
@@ -274,10 +279,10 @@ class _SilentReads:
                 head = await reader.readuntil(b"\r\n\r\n")
                 length = re.search(rb"content-length: (\d+)", head, re.IGNORECASE)
                 await reader.readexactly(int(length[1]) if length else 0)
-                if b"/files" in head.split(b"\r\n", 1)[0]:
-                    self.reads += 1
+                if self.route in head.split(b"\r\n", 1)[0]:
+                    self.open += 1
                     await self.answer.wait()
-                    self.reads -= 1
+                    self.open -= 1
                 writer.write(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}")
                 await writer.drain()
         except (asyncio.IncompleteReadError, ConnectionError):
@@ -285,9 +290,9 @@ class _SilentReads:
         finally:
             writer.close()
 
-    async def reads_open(self, number: int) -> None:
+    async def opened(self, number: int) -> None:
         async with asyncio.timeout(10):
-            while self.reads < number:
+            while self.open < number:
                 await asyncio.sleep(0.01)
 
 
@@ -295,7 +300,7 @@ async def test_a_chats_waiting_reads_leave_connections_for_every_other_call(
     sandbox_manager_pools,
 ) -> None:
     """A chat's sandbox decides how long its reads take, and a pool has a hundred connections."""
-    manager = _SilentReads()
+    manager = _SilentManager(b"/files")
     async with await asyncio.start_server(manager.serve, "127.0.0.1", 0) as server:
         port = server.sockets[0].getsockname()[1]
         client = sandbox_manager_routing._client_for(_row("host-a", f"http://127.0.0.1:{port}"))
@@ -305,13 +310,13 @@ async def test_a_chats_waiting_reads_leave_connections_for_every_other_call(
             for _ in range(120)
         ]
         try:
-            await manager.reads_open(8)
+            await manager.opened(8)
             await client.health()
             await client.stop_shared_turn("athr_two", owner="attempt:2")
             await client.delete_terminal("athr_one", "term_a")
             reads.append(asyncio.create_task(client.files("athr_two", "")))
-            await manager.reads_open(9)
-            assert manager.reads == 9, "one chat took more connections than its places"
+            await manager.opened(9)
+            assert manager.open == 9, "one chat took more connections than its places"
             # The manager never hears of a read that gives up while it waits here.
             assert count_start.await_count == 8, "a read that was not sent counted a start"
             # A read that its owner no longer waits for gives its place back.
@@ -345,6 +350,89 @@ async def test_owners_requests_wait_for_a_place_only_as_long_as_they_may(
     async with lease.borrow("athr_0", 10):
         assert lease.active == 1
     assert lease.active == 0
+
+
+async def test_a_retired_pool_keeps_no_request_waiting_for_a_place(sandbox_manager_pools) -> None:
+    client = sandbox_manager_routing._client_for(_row("host-a", "http://manager:9000"))
+    lease = sandbox_manager_routing._POOL_LEASES[client._client]
+
+    async def borrow(timeout: float) -> None:
+        async with lease.borrow("athr_one", timeout):
+            pytest.fail("a retired pool accepted another borrower")
+
+    async with AsyncExitStack() as held:
+        for _ in range(8):
+            await held.enter_async_context(lease.borrow("athr_one", 10))
+        waiting = asyncio.create_task(borrow(10))
+        await asyncio.sleep(0)
+        sandbox_manager_routing.retire_sandbox_manager_hosts(["host-a"])
+        with pytest.raises(sandbox_manager_routing.SandboxManagerError, match="retired"):
+            await borrow(0.01)
+    with pytest.raises(sandbox_manager_routing.SandboxManagerError, match="retired"):
+        await waiting
+
+
+def _chat(number: int, host: dict[str, str]) -> tuple[Any, Any]:
+    """The storage and the job of a chat on ``host``, as a workspace request reads them."""
+    thread_id = f"athr_{number}"
+    route = TerminalControlRoute(
+        thread_id=thread_id,
+        workspace_ready=True,
+        terminal_resume_pending=False,
+        group_state="running",
+        host_revoked=False,
+        host=host,
+    )
+    sandbox = {
+        "sandbox_id": f"asbx_{number}",
+        "state": "running",
+        "host": host["host"],
+        "generation": 1,
+        "origin_thread_id": thread_id,
+        "runtime_id": "claude-code",
+        "resident_slot_capacity": 8,
+        "memory_limit": "4g",
+        "cpu_limit": "2",
+        "disk_limit_mib": 16384,
+        "stop_timeout_seconds": 10,
+        "group_members": [{"thread_id": thread_id}],
+    }
+    store = SimpleNamespace(
+        sandbox=SimpleNamespace(terminal_control_route=AsyncMock(return_value=route))
+    )
+    return store, {"id": f"ajob_{number}", "user_id": "owner", "thread_sandbox": sandbox}
+
+
+async def test_registrations_of_many_chats_leave_connections_for_every_other_call(
+    sandbox_manager_pools,
+) -> None:
+    """The server holds one while the chat's sandbox starts or stops, as many may at once."""
+    manager = _SilentManager(b"/register")
+    async with await asyncio.start_server(manager.serve, "127.0.0.1", 0) as server:
+        url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        host = _row("host-a", url)
+        client = sandbox_manager_routing._client_for(host)
+        requests = [
+            asyncio.create_task(_registered_sandbox_manager(*_chat(chat, host)))
+            for chat in range(26)
+            for _ in range(4)
+        ]
+        try:
+            await manager.opened(16)
+            await client.health()
+            await client.stop_shared_turn("athr_0", owner="attempt:2")
+            assert manager.open == 16, "one server's registrations took more than their places"
+            # Another server has places of its own.
+            elsewhere = _chat(26, _row("host-b", url))
+            requests.append(asyncio.create_task(_registered_sandbox_manager(*elsewhere)))
+            await manager.opened(17)
+            manager.answer.set()
+            assert all(await asyncio.gather(*requests))
+        finally:
+            manager.answer.set()
+            for request in requests:
+                request.cancel()
+            await sandbox_manager_routing.close_sandbox_manager_clients()
 
 
 @pytest.mark.parametrize(

@@ -218,8 +218,10 @@ and terminal requests therefore go through `ManagerContext.owner_request`: they
 run on a pool of their own, at most eight of one chat at a time, and the others
 wait without a thread. Turn starts, Stop and the health check use the event
 loop's default executor. The control plane takes a place of the same kind
-before it takes a connection (`SandboxManagerPoolLease.borrow`), so these
-requests never hold all of its connections to a server.
+before it takes a connection (`SandboxManagerPoolLease.borrow`). Before such a
+request it registers the chat's group with the server, and these registrations
+have places of their own (`_registered_sandbox_manager`), a few for each chat
+and for each server. So neither ever holds all of its connections to a server.
 
 `runner.py` is the command line. The host service (`service/host_service.py`)
 enrolls the host, heartbeats, claims turns up to its limit and drains on
