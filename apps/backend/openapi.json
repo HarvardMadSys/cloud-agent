@@ -5072,6 +5072,31 @@
         "title": "AgentGitCommit",
         "type": "object"
       },
+      "AgentGitLeftOut": {
+        "description": "A path whose changes the patch cannot hold.",
+        "properties": {
+          "path": {
+            "description": "A directory's ends with a slash.",
+            "title": "Path",
+            "type": "string"
+          },
+          "reason": {
+            "description": "unreadable: only the user that owns it may read it. no_commit: it is a repository of its own without a commit.",
+            "enum": [
+              "unreadable",
+              "no_commit"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "reason"
+        ],
+        "title": "AgentGitLeftOut",
+        "type": "object"
+      },
       "AgentGitWorkspaceMetadataResponse": {
         "description": "Cheap status and revision data for invalidating an on-demand Git view.",
         "properties": {
@@ -5158,6 +5183,13 @@
               "$ref": "#/components/schemas/AgentGitCommit"
             },
             "title": "Commits",
+            "type": "array"
+          },
+          "left_out": {
+            "items": {
+              "$ref": "#/components/schemas/AgentGitLeftOut"
+            },
+            "title": "Left Out",
             "type": "array"
           },
           "patch": {

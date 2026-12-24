@@ -353,6 +353,7 @@ def _name(argv: list[str]) -> str:
         return "hooks"
     for marker, name in (
         ("resident-*.pid", "stale"),
+        ("member home is not this member", "closed"),
         ("Claude history path is not a directory", "claude-home"),
         (".freeinference-member-state-v1", "home"),
         ("mkdir -m 3770", "collections"),
@@ -490,10 +491,10 @@ def driver(monkeypatch):
     ("runtime_id", "queue"),
     [
         # Claude reaps before its home, as it always has; the hook merge follows.
-        ("claude-code", ["reap", "stale", "claude-home", "hooks"]),
+        ("claude-code", ["reap", "stale", "closed", "claude-home", "hooks"]),
         # The others prepared their home at open, and reaped at the spawn.
-        ("codex", ["home", "reap", "stale"]),
-        ("pi", ["reap", "stale"]),
+        ("codex", ["closed", "home", "reap", "stale"]),
+        ("pi", ["closed", "reap", "stale"]),
     ],
 )
 def test_a_launch_runs_its_member_steps_in_one_exec_in_their_order(driver, runtime_id, queue):
@@ -551,7 +552,7 @@ def test_plugin_installers_find_their_slot_reaped_and_home_prepared(
     home = {"claude-code": ["claude-home"], "codex": ["home"], "pi": []}[runtime_id]
     hooks = [("exec", "hooks", MEMBER_UID_BASE + 1)] if runtime_id == "claude-code" else []
     assert _launched(guest) == [
-        ("runner", ["reap", "stale", *home], MEMBER_UID_BASE + 1),
+        ("runner", ["reap", "stale", "closed", *home], MEMBER_UID_BASE + 1),
         ("install", None, None),
         # After the installers, alone, as before: its failure is the driver's to report.
         *hooks,
@@ -620,8 +621,19 @@ def test_a_home_that_cannot_be_prepared_stops_the_launch_before_its_reap(driver)
         factory.open(_SPEC, _launch("codex"))
 
     assert _launched(guest) == [
-        ("runner", ["home", "reap", "stale"], MEMBER_UID_BASE + 1),
+        ("runner", ["closed", "home", "reap", "stale"], MEMBER_UID_BASE + 1),
     ]
+
+
+@pytest.mark.parametrize("runtime_id", ["claude-code", "codex", "pi"])
+def test_a_home_that_cannot_be_closed_stops_the_launch(driver, runtime_id):
+    """The CLI's own files are open to the group: only the closed home keeps them private."""
+    guest = _Guest({"closed": [1]})
+
+    with pytest.raises(DriverError, match="member home could not be closed"):
+        ResidentTransportFactory(_manager(guest)).open(_SPEC, _launch(runtime_id))
+
+    assert not [event for event in guest.events if event[0] == "spawn"]
 
 
 def test_an_untrusted_collection_is_secured_and_the_queue_resumed_from_the_home(driver):
@@ -631,7 +643,7 @@ def test_an_untrusted_collection_is_secured_and_the_queue_resumed_from_the_home(
     factory.open(_SPEC, _launch("opencode"))
 
     assert _launched(guest) == [
-        ("runner", ["home", "reap", "stale"], MEMBER_UID_BASE + 1),
+        ("runner", ["closed", "home", "reap", "stale"], MEMBER_UID_BASE + 1),
         ("exec", "collections", None),  # as the sandbox user, never a member
         ("runner", ["home", "reap", "stale"], MEMBER_UID_BASE + 1),
         ("spawn", None, None),
@@ -696,7 +708,7 @@ def test_a_cli_is_told_of_its_sandbox_servers_once_they_are_served(driver):
         _ADMIT,
         _GATEWAY_START,
         _RUNNER_START,
-        ("runner", ["reap", "stale", "claude-home", "hooks"], MEMBER_UID_BASE + 1),
+        ("runner", ["reap", "stale", "closed", "claude-home", "hooks"], MEMBER_UID_BASE + 1),
     ]
     (context,) = driver
     assert context.mcp_config.sandbox is True
@@ -736,7 +748,11 @@ def test_claude_slot_is_reaped_before_new_member_launch_state(monkeypatch):
         backend=SimpleNamespace(gid=10001, base_env=lambda: {}),
         reap_member_processes=lambda *_args, **_kwargs: events.append("reap"),
         exec_capture=lambda _spec, argv, **_kwargs: (
-            events.append({LAUNCHER: "browser", GATEWAY: "mcp"}.get(argv[0], argv[0]))
+            events.append(
+                {LAUNCHER: "browser", GATEWAY: "mcp", "/bin/sh": "home closed"}.get(
+                    argv[0], argv[0]
+                )
+            )
             or subprocess.CompletedProcess(argv, 0, b"", b"")
         ),
         spawn=lambda *_args, **_kwargs: events.append("spawn"),
@@ -767,6 +783,7 @@ def test_claude_slot_is_reaped_before_new_member_launch_state(monkeypatch):
     assert [event for event in events if event not in ("browser", "mcp")] == [
         "reap",
         "prepare",
+        "home closed",
         "helper",
         "spawn",
     ]
