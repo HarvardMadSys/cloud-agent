@@ -398,6 +398,11 @@ class PostgresConversationCommands(ConversationCommands):
                 "DELETE FROM agent_pending_messages WHERE thread_id = ANY($1::text[])",
                 thread_ids,
             )
+            # And the keys of those taken or deleted before: each has a hash of the message's text.
+            await conn.execute(
+                "DELETE FROM agent_spent_message_keys WHERE thread_id = ANY($1::text[])",
+                thread_ids,
+            )
         return {
             "thread_ids": selection,
             "released_residencies": [dict(row) for row in released],

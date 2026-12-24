@@ -278,3 +278,21 @@ async def test_a_deleted_message_is_not_made_again_by_its_repeated_send(api: Api
     assert "made" not in again.json()["detail"]["error"]
     assert (await api.queue(thread_id))["messages"] == []
     assert (await api.send(thread_id, "continue", key="new-key")).json()["pending"] is not None
+
+
+async def test_deleting_a_chat_removes_the_keys_of_its_messages(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+):
+    turn = await _taken_by_a_running_turn(api, monkeypatch)
+    thread_id = turn["thread_id"]
+    withdrawn = (await api.send(thread_id, "continue", key="another-key")).json()["pending"]
+    assert (await api.delete(thread_id, withdrawn)).status_code == 200
+    await api.finish(turn)
+    keys = "SELECT client_request_id FROM agent_spent_message_keys ORDER BY 1"
+    assert [row[0] for row in await api.pool.fetch(keys)] == ["another-key", "message-key"]
+
+    await api.store.conversation_commands.delete_sessions(thread_ids=[thread_id], user_id=_OWNER)
+
+    assert await api.pool.fetch(keys) == []
+    again = await api.send(thread_id, "also the docs", key="message-key", model="glm-5.1")
+    assert again.status_code == 404, again.text
