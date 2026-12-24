@@ -178,11 +178,6 @@ def test_the_image_serves_metrics_and_compose_publishes_no_port_for_them() -> No
 # --- The listener ---------------------------------------------------------------
 
 
-def _free_port() -> int:
-    with socket.create_server(("127.0.0.1", 0)) as probe:
-        return probe.getsockname()[1]
-
-
 def _application(source: _Source, port: int) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app):
@@ -204,8 +199,10 @@ def _application(source: _Source, port: int) -> FastAPI:
     return app
 
 
-async def test_a_scrape_holds_the_expected_metrics_and_labels_and_nothing_a_user_supplied() -> None:
-    port = _free_port()
+async def test_a_scrape_holds_the_expected_metrics_and_labels_and_nothing_a_user_supplied(
+    free_port,
+) -> None:
+    port = free_port()
     turn = TurnProgress(turn_id="ajob_secret", state="running", start_wait_s=None)
     app = _application(_Source(_reading(turn)), port)
     async with (
@@ -259,9 +256,9 @@ async def test_a_scrape_holds_the_expected_metrics_and_labels_and_nothing_a_user
         await asyncio.open_connection("127.0.0.1", port)
 
 
-async def test_no_scrape_is_answered_while_the_application_starts_or_stops() -> None:
+async def test_no_scrape_is_answered_while_the_application_starts_or_stops(free_port) -> None:
     """Loops that are not started yet, or already cancelled, are never seen as down."""
-    port = _free_port()
+    port = free_port()
     refused = []
 
     async def probe(when: str) -> None:
@@ -312,9 +309,9 @@ def create():
 """
 
 
-async def test_the_api_keeps_its_access_log_beside_the_listener(tmp_path) -> None:
+async def test_the_api_keeps_its_access_log_beside_the_listener(tmp_path, free_port) -> None:
     """Both servers share uvicorn's process-wide loggers, so this runs the image's command."""
-    api_port, metrics_port = _free_port(), _free_port()
+    api_port, metrics_port = free_port(), free_port()
     (tmp_path / "served.py").write_text(_SERVED.format(port=metrics_port))
     dockerfile = (ROOT / "deploy/control-plane/Dockerfile").read_text()
     command = json.loads(dockerfile[dockerfile.rindex("CMD [") + 4 :].replace("\\\n", ""))

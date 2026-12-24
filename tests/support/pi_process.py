@@ -1,0 +1,100 @@
+"""A pi in RPC mode for unit tests: its output stays open, and it says whether it is idle."""
+
+from __future__ import annotations
+
+import json
+import queue
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+
+SESSION_FILE = "/agent-state/pi-a.jsonl"
+
+
+def pi_answer(command: str, request_id: str, **data: Any) -> dict[str, Any]:
+    """pi's answer to a command that it carried out."""
+    answer = {"id": request_id, "type": "response", "command": command, "success": True}
+    return {**answer, "data": data} if data else answer
+
+
+class PiProcess:
+    """A resident pi: the lines a test has it write, and its answers to ``get_state``.
+
+    An answer comes after every line written before the question, as the real program's does.
+    A test gives the state it reports: idle unless ``state`` says otherwise. ``mute`` keeps it
+    from answering, and ``before_reading`` runs before it reads a command.
+    """
+
+    def __init__(self, session_id: str = "pi-a") -> None:
+        self.sent: list[str] = []
+        self.killed = False
+        self.stdin_closed = False
+        self.mute = False
+        self.before_reading: Callable[[str], None] = lambda _line: None
+        self.state: dict[str, Any] = {
+            "sessionId": session_id,
+            "sessionFile": SESSION_FILE,
+            "isStreaming": False,
+            "isCompacting": False,
+            "pendingMessageCount": 0,
+        }
+        self._stdout: queue.Queue[str | None] = queue.Queue()
+
+    @property
+    def commands(self) -> list[dict[str, Any]]:
+        """Every command pi was sent, decoded."""
+        return [json.loads(line) for line in self.sent]
+
+    def sent_of(self, kind: str) -> list[dict[str, Any]]:
+        """The commands of one type that pi was sent."""
+        return [command for command in self.commands if command["type"] == kind]
+
+    def say(self, *records: dict[str, Any]) -> None:
+        """Write one line for each record."""
+        self.feed = [json.dumps(record) for record in records]
+
+    @property
+    def feed(self) -> list[str]:
+        """Lines a test writes at once; reading them back is not supported."""
+        raise AttributeError("pi's written lines are not kept")
+
+    @feed.setter
+    def feed(self, lines: list[str]) -> None:
+        for line in lines:
+            self._stdout.put(line)
+
+    def exit(self) -> None:
+        """End the output, as a pi that has ended does."""
+        self._stdout.put(None)
+
+    def write_line(self, text: str) -> None:
+        self.before_reading(text)
+        self.sent.append(text)
+        command = json.loads(text)
+        if command["type"] == "get_state" and not self.mute:
+            self.say(pi_answer("get_state", command["id"], **self.state))
+
+    def lines(self) -> Iterator[str]:
+        while (line := self._stdout.get()) is not None:
+            yield line
+
+    def close_stdin(self) -> None:
+        self.stdin_closed = True
+
+    def kill(self) -> None:
+        self.killed = True
+        self.exit()
+
+    def poll(self) -> int | None:
+        return None
+
+    def wait(self) -> int:
+        return 0
+
+    def stderr_text(self) -> str:
+        return ""
+
+    def request_prefixes(self) -> list[dict[str, Any]]:
+        """No request meter runs beside this stand-in."""
+        return []

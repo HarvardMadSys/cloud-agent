@@ -63,6 +63,9 @@ class StandInManager:
         self.initial_archive_marker: bytes | None = None
         self.exact = self  # The stand-in is its own identity gate.
 
+    def ensure_fork_helper(self, spec: ChatSandboxSpec) -> None:
+        """The stand-in's container already holds it."""
+
     @staticmethod
     def _inspection(spec: ChatSandboxSpec, *, running: bool = True) -> ChatSandboxInspection:
         return ChatSandboxInspection(
@@ -405,10 +408,12 @@ class StandInTransport:
     def compatible_with(self, launch: ResidentLaunch) -> bool:
         # Mirror ResidentTransport: the renewable credential and its generation
         # are not ordinary config equality. The supervisor must separately
-        # force a restart when the residency fence rotates.
+        # force a restart when the residency fence rotates. It compares the
+        # native session too, which a process opened for a new chat lacks here.
         return (
             replace(
                 self.launch,
+                native_session_id=launch.native_session_id,
                 credential=launch.credential,
                 residency_generation=launch.residency_generation,
             )

@@ -2,11 +2,14 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { cancelAgentJob } from '@/lib/api/agents';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import type { AgentJob } from '../types';
 import { useSideChatSend } from './useSideChatSend';
 
 vi.mock('@/lib/api/pendingMessages', () => ({ submitThreadMessage: vi.fn() }));
+const toast = vi.hoisted(() => vi.fn());
+vi.mock('react-hot-toast', () => ({ default: toast }));
 vi.mock('@/lib/api/agents', () => ({ cancelAgentJob: vi.fn() }));
 
 afterEach(() => vi.resetAllMocks());
@@ -75,4 +78,17 @@ describe('a message held until the side chat is ready', () => {
       prompt: 'Held message',
     });
   });
+});
+
+it('says that the turn had ended before its Stop arrived, and reads the side chat again', async () => {
+  vi.mocked(cancelAgentJob).mockResolvedValue({
+    id: 'side-copy',
+    state: 'succeeded',
+    cancel_requested: false,
+  });
+  const props = options({ running: true, sendWhenReady: false });
+  const { result } = renderHook(() => useSideChatSend(props));
+  await act(() => result.current.stop());
+  expect(toast).toHaveBeenCalledWith('This run had already ended. Nothing was stopped.');
+  expect(props.reload).toHaveBeenCalledOnce();
 });

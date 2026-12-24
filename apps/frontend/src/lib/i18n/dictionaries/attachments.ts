@@ -43,6 +43,7 @@ export const attachmentsEn = {
   'attach.errorFileTooLarge': 'over {limit}, not attached',
   'attach.errorTotalTooLarge': 'over the {limit} total, not attached',
   'attach.errorTooMany': 'over {limit} files, not attached',
+  'attach.errorBusy': 'the service is busy, attach it again in a moment',
   'attach.dropFailed': 'Could not read dropped files',
   'attach.sent': 'Attached files',
   'attach.sentAt': 'In the sandbox at /uploads/{path}',

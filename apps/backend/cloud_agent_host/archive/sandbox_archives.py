@@ -137,7 +137,7 @@ class ArchiveNoSpace(SandboxError):
         self.free_bytes = free_bytes
 
 
-def _disk_was_full(error: BaseException) -> bool:
+def disk_was_full(error: BaseException) -> bool:
     """Whether ``error``, or one that led to it, found no space or no quota left to write."""
     current: BaseException | None = error
     for _ in range(8):
@@ -1356,7 +1356,7 @@ def _full_disk_as_no_space(operation: _Capture) -> Iterator[None]:
     except ArchiveNoSpace:
         raise
     except (SandboxError, OSError) as exc:
-        if not _disk_was_full(exc):
+        if not disk_was_full(exc):
             raise
         raise ArchiveNoSpace(operation.raw_bytes, free_bytes=free_scratch_bytes()) from exc
 

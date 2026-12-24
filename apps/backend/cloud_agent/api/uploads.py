@@ -9,11 +9,12 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from cloud_agent.api._admitted_bodies import AdmittedBodyRoute
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
@@ -34,9 +35,10 @@ if TYPE_CHECKING:
 
 router = APIRouter(prefix="/v1/agent/uploads", tags=["agent-uploads"])
 
-#: Base64 expands by 4/3, plus padding. The request's own size is limited in front of this
-#: service: the shipped nginx configs allow this route 8 MiB.
+#: Base64 expands by 4/3, plus padding.
 _MAX_ENCODED = (MAX_ATTACHMENT_FILE_BYTES // 3 + 1) * 4 + 16
+#: One file as base64 JSON. The shipped nginx configurations allow this route the same.
+MAX_UPLOAD_REQUEST_BYTES = 8 * 1024 * 1024
 #: Base64 characters decoded per call, a whole number of quanta. binascii holds the GIL for a
 #: whole call; between slices the event loop can take it back.
 _DECODE_SLICE = 256 * 1024
@@ -58,6 +60,19 @@ class CreateUpload(BaseModel):
     content_type: str = Field(
         default="application/octet-stream", min_length=1, max_length=MAX_CONTENT_TYPE_LENGTH
     )
+
+
+class _UploadRoute(AdmittedBodyRoute):
+    """Staging a file carries the whole of it."""
+
+    admit = staticmethod(require_agent_owner)
+    body_limit: ClassVar[int] = MAX_UPLOAD_REQUEST_BYTES
+    body_name: ClassVar[str] = "An upload"
+    places: ClassVar[str] = "uploads"
+    #: A user attaches several files at once.
+    place_wait_s: ClassVar[float] = 30.0
+    #: A proxy other than the shipped edge may pass a body on as it arrives, from a slow line.
+    read_s: ClassVar[float] = 120.0
 
 
 def _decode_upload(content: str) -> bytes:
@@ -85,7 +100,6 @@ def upload_http_error(exc: AttachmentError) -> HTTPException:
     return typed_error(400, "invalid_upload", str(exc))
 
 
-@router.post("", response_model=AttachmentView, status_code=201)
 async def create_upload(
     body: CreateUpload,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -115,6 +129,16 @@ async def create_upload(
     except AttachmentError as exc:
         raise upload_http_error(exc) from exc
     return AttachmentView.model_validate(row)
+
+
+router.add_api_route(
+    "",
+    create_upload,
+    methods=["POST"],
+    response_model=AttachmentView,
+    status_code=201,
+    route_class_override=_UploadRoute,
+)
 
 
 @router.delete("/{attachment_id}", status_code=204)

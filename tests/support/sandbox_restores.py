@@ -28,6 +28,8 @@ if TYPE_CHECKING:
 
 
 BASE = "ghcr.io/harvardmadsys/cloud-agent-sandbox@sha256:" + "a" * 64
+#: The container name :func:`reserve` gives.
+CONTAINER_NAME = "freeinference-chat-restore"
 _ARCHIVES = {
     "enabled": True,
     "region": "us-east-1",
@@ -102,7 +104,7 @@ async def reserve(
         lease_generation=claim["lease_generation"],
         host=host,
         sandbox_id=sandbox_id,
-        container_name="freeinference-chat-restore",
+        container_name=CONTAINER_NAME,
         runtime_id="claude-code",
         runtime_version=claim.get("runtime_version"),
         sandbox_image_digest=claim.get("sandbox_image_digest"),

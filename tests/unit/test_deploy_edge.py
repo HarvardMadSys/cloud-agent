@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import math
 import re
 import subprocess
 from pathlib import Path
@@ -39,6 +40,9 @@ from types import SimpleNamespace
 import pytest
 import yaml
 from fastapi.routing import APIRoute
+from pydantic import TypeAdapter
+
+from cloud_agent.api._admitted_bodies import AdmittedBodyRoute
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EDGE = REPO_ROOT / "deploy/control-plane/edge.nginx.conf"
@@ -679,6 +683,89 @@ def test_the_edge_s_own_questions_are_closed_to_everybody_else(config: Path) -> 
         and (proxied := _directive(children, "proxy_pass"))
     ]
     assert sorted(asked) == sorted(EDGE_QUESTIONS)
+
+
+# --- Large bodies ---------------------------------------------------------------
+
+#: What the edge accepts for a route that names no larger limit: nginx's own default.
+MIB = 1024 * 1024
+
+
+def _depends_on(route: APIRoute) -> set:
+    """Every function among the route's dependencies, the nested ones included."""
+    found, todo = set(), [route.dependant]
+    while todo:
+        dependant = todo.pop()
+        found.add(dependant.call)
+        todo.extend(dependant.dependencies)
+    return found
+
+
+def _most_characters(schema: dict, definitions: dict, seen: tuple[str, ...] = ()) -> float:
+    """The most text a value of this JSON schema holds; infinite when nothing bounds it."""
+    if "$ref" in schema:
+        name = schema["$ref"].rsplit("/", 1)[-1]
+        if name in seen:
+            return math.inf
+        return _most_characters(definitions[name], definitions, (*seen, name))
+    for choice in ("anyOf", "oneOf", "allOf"):
+        if choice in schema:
+            return max(_most_characters(each, definitions, seen) for each in schema[choice])
+    kind = schema.get("type")
+    if kind in {"integer", "number", "boolean", "null"} or {"enum", "const"} & schema.keys():
+        return 0
+    if kind == "string":
+        return schema.get("maxLength", math.inf)
+    if kind == "array":
+        each = _most_characters(schema.get("items", {}), definitions, seen)
+        return schema.get("maxItems", math.inf) * max(each, 1)
+    if kind == "object" and "properties" in schema:
+        fields = schema["properties"].values()
+        return sum(_most_characters(field, definitions, seen) for field in fields)
+    return math.inf
+
+
+def test_a_route_that_takes_more_than_a_mebibyte_confirms_its_caller_first() -> None:
+    """FastAPI alone reads and parses a body before it runs the access check.
+
+    A route with a field that nothing bounds is held to 1 MiB by the edge.
+    """
+    unconfirmed = []
+    for path, route in _main_api_routes():
+        if route.body_field is None or path.startswith(HOST_ONLY_PREFIXES):
+            continue
+        schema = TypeAdapter(route.body_field.field_info.annotation).json_schema()
+        most = _most_characters(schema, schema.get("$defs", {}))
+        if MIB < most < math.inf and not isinstance(route, AdmittedBodyRoute):
+            unconfirmed.append(path)
+    assert unconfirmed == []
+
+
+@pytest.mark.parametrize("config", [EDGE, LOCAL_EDGE], ids=["standalone", "local"])
+def test_the_edge_takes_a_large_body_only_after_the_route_s_own_check(config: Path) -> None:
+    """Each larger limit belongs to routes that confirm the caller, and the edge asks first."""
+    server = _block(_parse(config.read_text()), "server")
+    routes = _main_api_routes()
+    served = {path: route for path, route in routes if "POST" in route.methods}
+    taken = set()
+    for arguments, children in _block(server, "location", "/api/"):
+        if children is None or not (limit := _directive(children, "client_max_body_size")):
+            continue
+        assert arguments[1] in {"=", "~"}, f"{arguments} would raise the limit of other routes"
+        where = re.escape(arguments[2]) + "$" if arguments[1] == "=" else _unquote(arguments[2])
+        (check,) = _directive(children, "auth_request")
+        asked = _block(server, "location", "=", check)
+        question = served[_directive(asked, "proxy_pass")[0].removeprefix("http://cloud_agent_api")]
+        assert _bytes(_directive(asked, "client_max_body_size")[0]) >= _bytes(limit[0])
+        for path, route in routes:
+            concrete = "/api" + re.sub(r"\{[^}]+\}", "0f3c2a9e", path)
+            if route.body_field is None or not re.match(where, concrete):
+                continue
+            assert isinstance(route, AdmittedBodyRoute), path
+            assert route.body_limit <= _bytes(limit[0]) < route.body_limit + MIB, path
+            assert route.admit in _depends_on(question) & _depends_on(route), path
+            taken.add(path)
+    assert taken == {path for path, route in routes if isinstance(route, AdmittedBodyRoute)}
 
 
 def test_node_registration_stays_on_the_edge() -> None:

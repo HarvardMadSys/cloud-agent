@@ -18436,6 +18436,18 @@
             "title": "Connection Id",
             "type": "string"
           },
+          "context_length": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Length"
+          },
           "local_token": {
             "default": "",
             "title": "Local Token",

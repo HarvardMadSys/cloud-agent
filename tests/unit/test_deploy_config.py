@@ -389,7 +389,7 @@ def test_edge_allows_the_largest_supported_attachment_json(file, prefix, upstrea
     """A valid base64 upload must fit the proxy limit and retain its API path."""
     config = (REPO_ROOT / file).read_text()
     route = f"{prefix}/v1/agent/uploads"
-    match = re.search(r"location " + re.escape(route) + r"\s*\{([^}]+)\}", config)
+    match = re.search(r"location = " + re.escape(route) + r"\s*\{([^}]+)\}", config)
     assert match is not None, "uploads need a distinct bounded proxy body limit"
     block = match.group(1)
     limit = re.search(r"client_max_body_size\s+(\d+)([km]?)\s*;", block)
@@ -1109,6 +1109,35 @@ def test_pi_wrapper_writes_the_provider_config_and_execs_pi(tmp_path):
         "-p",
         prompt,
     ]
+
+
+@pytest.mark.parametrize(
+    ("given", "declared"),
+    [("200000", 200_000), ("40000", 40_000), ("39999", None), ("", None), ("many", None)],
+)
+def test_pi_wrapper_declares_a_context_window_pi_can_work_in(tmp_path, given, declared):
+    """pi takes 128,000 tokens otherwise, and compacts after every run in a small window."""
+    install = _pi_install(tmp_path, "@mariozechner/pi-coding-agent", "0.73.1")
+    result = subprocess.run(
+        [sys.executable, str(_PI_WRAPPER), "--mode", "rpc"],
+        env={
+            "PATH": f"{install / 'bin'}:{os.environ['PATH']}",
+            "HOME": str(tmp_path),
+            "OPENAI_BASE_URL": "http://backend:8080/v1",
+            "OPENAI_API_KEY": "ajt.attempt.key",
+            "PI_GATEWAY_MODEL": "glm-5.1",
+            "PI_GATEWAY_CONTEXT_WINDOW": given,
+            "PI_CODING_AGENT_DIR": str(tmp_path / "activation"),
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    config = json.loads((tmp_path / "activation/models.json").read_text())
+    [provider] = config["providers"].values()
+    [model] = provider["models"]
+    assert model.get("contextWindow") == declared
 
 
 def _pi_install(tmp_path, package: str, version: str) -> Path:

@@ -722,7 +722,8 @@ refuses a checkpoint upload that returns no version.
 
 The edge accepted at most 1 MiB for a file saved through the API and for a server
 setup entered by hand, which refused large files and every release bundle. These
-two locations now have their own limits:
+two locations now have their own limits, and the locations for attachments and
+profile pictures keep theirs:
 
 - `/api/v1/agent/jobs/<job>/files`: 13 MiB.
 - `/api/admin/agent/compute-deployment-profiles`: 16 MiB.
@@ -730,8 +731,9 @@ two locations now have their own limits:
 The sign-in is checked before the body is read: `auth_request` asks
 `POST /v1/session/file-save-access` or
 `POST /admin/agent/compute-deployment-profiles/access`, which answer `204`,
-`401`, `403` or `409`. A new edge in front of the earlier control plane answers
-these two paths with `503` until the control plane is replaced.
+`401`, `403` or `409`. The first is also asked for an attachment and a profile
+picture. A new edge in front of the earlier control plane answers these four paths
+with `503` until the control plane is replaced.
 
 - With the shipped edge there is nothing to do.
 - A file named by `AGENT_EDGE_CONFIG_FILE` and a proxy of your own keep their
@@ -739,7 +741,8 @@ these two paths with `503` until the control plane is replaced.
   both locations from `deploy/control-plane/edge.nginx.conf` together with the
   locations and the `map` and `limit_conn_zone` lines they name. Do not raise a
   limit without the check. Answer `404` to requests from outside for the two
-  addresses the check uses.
+  addresses the check uses. Copy the locations for attachments and profile pictures
+  too, so that the sign-in is checked before their body is read.
 - The API takes at most 16 MiB for a server setup, so a release bundle of up to
   about 11 MiB.
 

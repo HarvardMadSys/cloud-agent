@@ -10,6 +10,7 @@ import {
   type SetStateAction,
 } from 'react';
 
+import { useT } from '@/components/providers';
 import { cancelAgentJob, type AgentJobApi } from '@/lib/api/agents';
 import {
   submitThreadMessage,
@@ -22,6 +23,7 @@ import type { ModelChoice } from '../composer/modelSource';
 import type { PendingQueue } from '../composer/usePendingMessages';
 import type { AgentJob } from '../types';
 import { codeReviewFixPrompt } from './codeReview';
+import { sayIfTooLate } from './stopTooLate';
 import { sideChatFailure } from './useSideChatSession';
 
 interface SideChatSendOptions {
@@ -85,6 +87,7 @@ export function useSideChatSend({
   sendWhenReady,
   setSendWhenReady,
 }: SideChatSendOptions) {
+  const t = useT();
   const { reset: resetAttachments, whileSending: sendingAttachments } = attachments;
 
   async function send(event: FormEvent<HTMLFormElement>) {
@@ -199,8 +202,10 @@ export function useSideChatSend({
     setStopping(true);
     setActionError(null);
     try {
-      await cancelAgentJob(current.id);
-      if (mounted.current) reload();
+      const answer = await cancelAgentJob(current.id);
+      if (!mounted.current) return;
+      sayIfTooLate(answer, t);
+      reload();
     } catch (cause) {
       stopRequested.current = false;
       if (mounted.current) {
@@ -208,7 +213,7 @@ export function useSideChatSend({
         setActionError(sideChatFailure(cause, 'sideChat.stopFailed'));
       }
     }
-  }, [current, running, reload, stopRequested, setStopping, setActionError, mounted]);
+  }, [current, running, reload, stopRequested, setStopping, setActionError, mounted, t]);
 
   return { send, fixReview, stop };
 }

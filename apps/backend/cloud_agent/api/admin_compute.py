@@ -64,6 +64,7 @@ class _DeploymentProfileRoute(ComputeSensitiveRoute, AdmittedBodyRoute):
     admit = staticmethod(verify_admin_access)
     body_limit: ClassVar[int] = MAX_DEPLOYMENT_PROFILE_REQUEST_BYTES
     body_name: ClassVar[str] = "A server setup"
+    places: ClassVar[str] = "server setups"
 
 
 def get_compute_commands(request: Request) -> ComputeCommands:

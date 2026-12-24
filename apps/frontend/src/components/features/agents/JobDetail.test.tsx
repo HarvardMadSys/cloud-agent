@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { stopAnswer } from '@/test/stopAnswer';
 import { laterTurn, navigation, pageConfig, threadQueue } from '@/test/jobDetailPage';
 import { stepRow, stepToggle, trajectoryLink } from '@/test/chatSteps';
 import { displayJob } from '@/test/displayJob';
@@ -1061,7 +1062,7 @@ describe('JobDetail', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Upload files' }));
     expect(pick).toHaveBeenCalledOnce();
     fireEvent.change(input, { target: { files: [file] } });
-    expect(uploadAttachment).toHaveBeenCalledWith(file, 'spec.txt');
+    expect(uploadAttachment).toHaveBeenCalledWith(file, 'spec.txt', expect.any(Function));
     expect(screen.getByText('spec.txt')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^(Send|Queue)$/ })).toBeDisabled();
     fireEvent.keyDown(box, { key: 'Enter' });
@@ -1160,10 +1161,10 @@ describe('JobDetail', () => {
     render(<JobDetail job={makeJob()} />);
     const box = screen.getByLabelText('Add a follow-up');
     const file = new File(['data'], 'notes.txt');
-    fireEvent.drop(box.closest('form')!, {
-      dataTransfer: { files: [file], items: [], types: ['Files'] },
-    });
-    await waitFor(() => expect(uploadAttachment).toHaveBeenCalledWith(file, 'notes.txt'));
+    const dataTransfer = { files: [file], items: [], types: ['Files'] };
+    fireEvent.drop(box.closest('form')!, { dataTransfer });
+    await waitFor(() => expect(uploadAttachment).toHaveBeenCalledOnce());
+    expect(uploadAttachment).toHaveBeenCalledWith(file, 'notes.txt', expect.any(Function));
     fireEvent.click(await screen.findByRole('button', { name: 'Remove notes.txt' }));
     await waitFor(() => expect(deleteAttachment).toHaveBeenCalledWith(12));
     fireEvent.change(box, { target: { value: 'Without the file' } });
@@ -1574,9 +1575,7 @@ describe('JobDetail', () => {
 
   it('uses the real cancel endpoint and refreshes the job', async () => {
     const reload = vi.fn();
-    vi.mocked(cancelAgentJob).mockResolvedValue({
-      id: 'ajob_1',
-    });
+    vi.mocked(cancelAgentJob).mockResolvedValue(stopAnswer('ajob_1'));
     render(<JobDetail job={makeJob()} onReload={reload} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
@@ -1586,9 +1585,7 @@ describe('JobDetail', () => {
   });
 
   it('stops an active run with Escape without intercepting a draft or repeating', async () => {
-    vi.mocked(cancelAgentJob).mockResolvedValue({
-      id: 'ajob_1',
-    });
+    vi.mocked(cancelAgentJob).mockResolvedValue(stopAnswer('ajob_1'));
     render(<JobDetail job={makeJob()} />);
 
     const composer = screen.getByLabelText('Add a follow-up');
@@ -1606,9 +1603,7 @@ describe('JobDetail', () => {
   });
 
   it('resets the Escape stop guard when navigation supplies a different active job', async () => {
-    vi.mocked(cancelAgentJob).mockResolvedValue({
-      id: 'ajob_1',
-    });
+    vi.mocked(cancelAgentJob).mockResolvedValue(stopAnswer('ajob_1'));
     const view = render(<JobDetail job={makeJob()} />);
     fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => expect(cancelAgentJob).toHaveBeenCalledWith('ajob_1'));

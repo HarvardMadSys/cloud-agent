@@ -1087,6 +1087,7 @@ async def test_sweep_asks_for_an_archive_when_the_archive_policy_is_enabled():
     store = _sweep_store(AsyncMock(return_value=policy))
     assert await worker.retire_deleted_session_sandboxes(store) == 1  # type: ignore[arg-type]
     assert store.sandbox.request_admin_delete.await_args.kwargs["discard"] is False
+    assert store.sandbox.sandboxes_of_deleted_sessions.await_args.kwargs["archives_enabled"]
 
 
 @pytest.mark.asyncio
@@ -1094,3 +1095,5 @@ async def test_sweep_discards_when_the_archive_policy_is_disabled():
     store = _sweep_store(AsyncMock(return_value=SimpleNamespace(enabled=False)))
     assert await worker.retire_deleted_session_sandboxes(store) == 1  # type: ignore[arg-type]
     assert store.sandbox.request_admin_delete.await_args.kwargs["discard"] is True
+    # So it lists no sandbox that only has to be archived.
+    assert not store.sandbox.sandboxes_of_deleted_sessions.await_args.kwargs["archives_enabled"]

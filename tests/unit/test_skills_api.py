@@ -197,8 +197,9 @@ async def test_private_import_checks_entitlement_before_minting_credentials(monk
     from cloud_agent.source_control.entitlement import RepoNotAllowed
 
     token_for = AsyncMock(return_value="scoped-token")
-    credentials = SimpleNamespace(token_for=token_for)
-    storage = SimpleNamespace(source_control=object())
+    credentials = SimpleNamespace(token_for=token_for, serves_github_com=True)
+    unconnected = SimpleNamespace(get_github_account=AsyncMock(return_value=None))
+    storage = SimpleNamespace(source_control=unconnected)
     fetch = AsyncMock(side_effect=SkillImportNotFound("Not found"))
     entitled = AsyncMock(side_effect=RepoNotAllowed("Not allowed"))
     monkeypatch.setattr(skills, "fetch_github_skill", fetch)

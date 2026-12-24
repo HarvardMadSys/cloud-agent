@@ -134,6 +134,7 @@ class SharedChatSessionSupervisor:
         self.guard_network = self._lifecycle.guard_network
 
         self.acquire = self._sessions.acquire
+        self.release_unanswered = self._sessions.release_unanswered
         self.ensure_resident = self._sessions.ensure_resident
         self.start_turn = self._sessions.start_turn
         self.complete_turn = self._sessions.complete_turn

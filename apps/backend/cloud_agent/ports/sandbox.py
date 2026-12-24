@@ -339,11 +339,16 @@ class SandboxRepository(Protocol):
         """
         ...
 
-    async def sandboxes_of_deleted_sessions(self, *, limit: int = 20) -> list[dict[str, Any]]:
+    async def sandboxes_of_deleted_sessions(
+        self, *, archives_enabled: bool, limit: int = 20
+    ) -> list[dict[str, Any]]:
         """List live sandboxes on online hosts whose every chat was deleted.
 
         Also those that never recorded a container, once unchanged for a while: their
         ``container_id`` is ``None``.
+
+        One whose archive its host refused for a full disk is listed again later, but only with
+        ``archives_enabled``: it must be archived, never deleted without that.
 
         Read without locks. The stop and deletion requests that act on a row
         lock the group and check its own fence again.
@@ -473,7 +478,12 @@ class SandboxRepository(Protocol):
         container_id: str,
         context_status: str,
     ) -> ThreadSandboxRow | None:
-        """Confirm Docker start under both attempt and sandbox generations."""
+        """Confirm Docker start under both attempt and sandbox generations.
+
+        The answer's ``residency_generation`` is 0 once the chat's residency was released or
+        has expired. The runner uses it to take on the chat's live process, and a turn on a
+        process whose residency has ended is refused.
+        """
         ...
 
     async def record_thread_sandbox_process(

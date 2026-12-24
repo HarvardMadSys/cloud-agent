@@ -48,7 +48,10 @@ server {
     location = /v1/agent/uploads {
         return 201 '{"path":"$uri","body_bytes":$http_content_length}';
     }
-    # The two routes whose sign-in the edge asks about first, and those questions. A
+    location = /v1/agent/profile {
+        return 201 '{"path":"$request_uri","body_bytes":"$http_content_length"}';
+    }
+    # Two more routes whose sign-in the edge asks about first, and the questions. A
     # question that carries a body fails, which the edge answers as 503.
     location ~ ^/v1/agent/jobs/[^/]+/files$ {
         return 201 '{"path":"$request_uri","body_bytes":"$http_content_length"}';
@@ -188,7 +191,7 @@ def test_shipped_edges_accept_advertised_uploads_and_enforce_bounded_limits(edge
         response = client.post(
             base + "/v1/agent/uploads",
             content=body,
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "Cookie": "session=owner"},
         )
         assert response.status_code == 201, response.text
         assert response.json() == {"path": "/v1/agent/uploads", "body_bytes": len(body)}
@@ -229,13 +232,15 @@ def _kept_body_bytes(network: str) -> int:
     return sum(int(size) for size in sizes.split())
 
 
-LARGE_BODIES = pytest.mark.parametrize(
-    ("method", "path", "largest"),
-    [
-        ("PUT", "/v1/agent/jobs/ajob_1/files?path=src%2Fa%20b.txt", 13 << 20),
-        ("POST", "/admin/agent/compute-deployment-profiles", 16 << 20),
-    ],
-)
+#: The bodies of which the edge keeps four for one address.
+COUNTED = [
+    ("PUT", "/v1/agent/jobs/ajob_1/files?path=src%2Fa%20b.txt", 13 << 20),
+    ("POST", "/admin/agent/compute-deployment-profiles", 16 << 20),
+]
+#: Several people at one address may attach files at the same time.
+NOT_COUNTED = [("POST", "/v1/agent/uploads", 8 << 20), ("PATCH", "/v1/agent/profile", 3 << 20)]
+COUNTED_BODIES = pytest.mark.parametrize(("method", "path", "largest"), COUNTED)
+LARGE_BODIES = pytest.mark.parametrize(("method", "path", "largest"), COUNTED + NOT_COUNTED)
 
 
 @LARGE_BODIES
@@ -244,7 +249,8 @@ def test_shipped_edges_pass_a_large_body_of_a_signed_in_caller(edge, method, pat
     signed_in = {"Cookie": "session=owner"}
     accepted = client.request(method, base + path, content=bytes(largest), headers=signed_in)
     assert accepted.status_code == 201, accepted.text
-    assert accepted.json() == {"path": path, "body_bytes": str(largest)}
+    answer = accepted.json()
+    assert (answer["path"], str(answer["body_bytes"])) == (path, str(largest))
     larger = client.request(method, base + path, content=bytes(largest + 1), headers=signed_in)
     assert larger.status_code == 413
     # Reading the same address is not asked about; any request with a body is.
@@ -303,7 +309,23 @@ def test_shipped_edges_keep_nothing_of_a_refused_body(edge, nginx_network, metho
             connection.close()
 
 
-@LARGE_BODIES
+def test_shipped_edges_do_not_count_attachments(edge):
+    base, size = edge[1], 1 << 20
+    waiting = [
+        _unfinished(base, "POST", "/v1/agent/uploads", size, "session=owner") for _ in range(20)
+    ]
+    try:
+        for connection in waiting:
+            connection.sendall(bytes(size - 1))
+        for connection in waiting:
+            connection.sendall(b"0")
+            assert connection.recv(65536).startswith(b"HTTP/1.1 201 ")
+    finally:
+        for connection in waiting:
+            connection.close()
+
+
+@COUNTED_BODIES
 def test_shipped_edges_keep_four_bodies_of_an_address(edge, nginx_network, method, path, largest):
     waiting = [_unfinished(edge[1], method, path, largest, "session=owner") for _ in range(10)]
     try:

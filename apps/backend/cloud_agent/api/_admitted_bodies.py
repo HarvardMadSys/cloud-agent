@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from collections import defaultdict
 from contextlib import asynccontextmanager, nullcontext
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -35,7 +36,8 @@ _STRING = re.compile(rb'"(?:[^"\\]++|\\.)*+(?:"|\\?\Z)', re.DOTALL)
 #: The bytes that begin no character in UTF-8.
 _CONTINUATION = bytes(range(0x80, 0xC0))
 
-#: A larger body, or one that does not say its size, needs one of the process's places.
+#: A larger body, or one that does not say its size, needs one of its route's places in the
+#: process.
 LARGE_BODY_BYTES = 1024 * 1024
 LARGE_BODIES_AT_A_TIME = 2
 #: How long a request waits for a place. It holds none of its body meanwhile.
@@ -45,17 +47,20 @@ LARGE_BODY_READ_S = 30.0
 
 
 class LargeBodies:
-    """The places for large bodies in this process, for every route that takes one."""
+    """The places for large bodies in this process, by the name of the routes that share them."""
 
     def __init__(self) -> None:
-        self._places = asyncio.Semaphore(LARGE_BODIES_AT_A_TIME)
+        self._places: defaultdict[str, asyncio.Semaphore] = defaultdict(
+            lambda: asyncio.Semaphore(LARGE_BODIES_AT_A_TIME)
+        )
 
     @asynccontextmanager
-    async def place(self) -> AsyncIterator[None]:
-        """Hold a place, or answer 503 when none is free soon."""
+    async def place(self, name: str, wait_s: float) -> AsyncIterator[None]:
+        """Hold a place, or answer 503 when none is free within ``wait_s``."""
+        places = self._places[name]
         try:
-            async with asyncio.timeout(LARGE_BODY_WAIT_S):
-                await self._places.acquire()
+            async with asyncio.timeout(wait_s):
+                await places.acquire()
         except TimeoutError:
             raise typed_error(
                 503,
@@ -66,7 +71,7 @@ class LargeBodies:
         try:
             yield
         finally:
-            self._places.release()
+            places.release()
 
 
 def _large_bodies(request: Request) -> LargeBodies:
@@ -114,7 +119,7 @@ class AdmittedBodyRoute(APIRoute):
     """Confirm the caller, then read at most ``body_limit`` bytes, then parse them.
 
     A subclass names its route's own check in ``admit``; the route declares it as well, for its
-    value. A large body holds one of the process's places until the route has answered.
+    value. A large body holds one of its places until the route has answered.
     """
 
     admit: ClassVar[Callable[..., Any]]
@@ -123,6 +128,11 @@ class AdmittedBodyRoute(APIRoute):
     body_name: ClassVar[str]
     #: The most characters of text the route takes, when that is fewer than fit ``body_limit``.
     text_limit: ClassVar[int | None] = None
+    #: The routes with this name share their places. One whose answer can take long, because it
+    #: waits for a host, must not keep those of the others.
+    places: ClassVar[str]
+    place_wait_s: ClassVar[float] = LARGE_BODY_WAIT_S
+    read_s: ClassVar[float] = LARGE_BODY_READ_S
 
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         """Put the check and the bounds before FastAPI's handler."""
@@ -143,8 +153,12 @@ class AdmittedBodyRoute(APIRoute):
             )
             if solved.errors:
                 raise RequestValidationError(solved.errors)
-            place = _large_bodies(request).place() if _may_be_large(request) else nullcontext(None)
-            async with place:
+            places = _large_bodies(request)
+            async with (
+                places.place(self.places, self.place_wait_s)
+                if _may_be_large(request)
+                else nullcontext(None)
+            ):
                 refusal = await self._read(request)
                 return refusal or await handler(request)
 
@@ -153,7 +167,7 @@ class AdmittedBodyRoute(APIRoute):
     async def _read(self, request: Request) -> Response | None:
         """Read the body for the handler, or answer the request here."""
         try:
-            async with asyncio.timeout(LARGE_BODY_READ_S):
+            async with asyncio.timeout(self.read_s):
                 body = await read_bounded_body(request, self.body_limit)
         except TimeoutError:
             return error_response(408, "request_timeout", "The request took too long to arrive.")

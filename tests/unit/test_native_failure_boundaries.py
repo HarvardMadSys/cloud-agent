@@ -3,13 +3,16 @@
 import json
 
 import pytest
+from tests.support.pi_process import PiProcess, pi_answer
 from tests.unit.test_live_sessions import _LiveProcess, _protocol_context
 
-from cloud_agent_host.drivers import DriverError
+from cloud_agent_host.drivers import DriverError, TurnInput
 from cloud_agent_host.runtimes.live import get_driver
 
 
 def _turn(tmp_path, runtime, frames):
+    if runtime == "pi":
+        return _pi_turn(tmp_path, frames)
     process = _LiveProcess()
     context, _ = _protocol_context(process, tmp_path)
     session = get_driver(runtime).launch_live(context)
@@ -18,6 +21,23 @@ def _turn(tmp_path, runtime, frames):
     session._lines = iter(json.dumps(frame) for frame in frames)
     turn = session._new_turn()
     turn.protocol_turn_id = "turn-a"
+    return turn
+
+
+def _pi_turn(tmp_path, frames):
+    """A turn whose end pi confirms, or none if it was given no frame to write."""
+    process = PiProcess()
+    context, _ = _protocol_context(process, tmp_path)
+    session = get_driver("pi").launch_live(context)
+    turn = session.start_turn(TurnInput(prompt="go", model="m"))
+    if not frames:
+        process.exit()
+        return turn
+    request_id = turn.protocol_turn_id
+    if frames[0]["type"] == "response":
+        process.say(*({**frame, "id": request_id} for frame in frames))
+    else:
+        process.say(pi_answer("prompt", request_id), *frames)
     return turn
 
 

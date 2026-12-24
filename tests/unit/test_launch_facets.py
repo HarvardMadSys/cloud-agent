@@ -90,6 +90,10 @@ def _hand_list(held: ResidentLaunch, launch: ResidentLaunch) -> tuple[str, ...]:
         ),
         ("inference_local_token", held.inference_local_token == launch.inference_local_token),
         ("inference_relayed", held.inference_relayed == launch.inference_relayed),
+        (
+            "inference_context_length",
+            held.inference_context_length == launch.inference_context_length,
+        ),
         ("mcp", same_mcp),
         ("github", same_github),
         ("github_repo", held.github_repo == launch.github_repo),
@@ -167,6 +171,7 @@ _CHANGES: dict[str, list[dict[str, object]]] = {
     ],
     "inference_local_token": [{"inference_local_token": "b" * 64}],
     "inference_relayed": [{"inference_relayed": "1"}],
+    "inference_context_length": [{"inference_context_length": 200_000}],
     # The owner's own vendor sign-in: no key, relay or translation comes with it.
     "inference_subscription": [
         {

@@ -136,7 +136,11 @@ describe('useAttachments reservation ownership', () => {
     const empty = new File([], '__init__.py');
     act(() => result.current.add([empty, file('main.py')]));
 
-    expect(uploadAttachment).toHaveBeenCalledExactlyOnceWith(expect.any(File), 'main.py');
+    expect(uploadAttachment).toHaveBeenCalledExactlyOnceWith(
+      expect.any(File),
+      'main.py',
+      expect.any(Function),
+    );
     expect(result.current.entries).toMatchObject([
       { path: '__init__.py', status: 'rejected', error: 'attach.errorEmpty' },
       { path: 'main.py', status: 'uploading' },
@@ -145,6 +149,20 @@ describe('useAttachments reservation ownership', () => {
     expect(held(result.current).count).toBe(1);
     await act(async () => upload.resolve(saved(3)));
     expect(result.current.ids).toEqual([3]);
+  });
+
+  it('no longer wants a file that was removed, or whose composer has gone', () => {
+    vi.mocked(uploadAttachment).mockReturnValue(deferredUpload().promise);
+    const { result, unmount } = renderHook(() => useAttachments(t, { ...limits, max_files: 10 }), {
+      wrapper,
+    });
+    act(() => result.current.add([file('a.txt'), file('b.txt')]));
+    const wanted = vi.mocked(uploadAttachment).mock.calls.map((call) => call[2]);
+    expect(wanted.map((still) => still())).toEqual([true, true]);
+    act(() => result.current.remove(result.current.entries[0]!.key));
+    expect(wanted.map((still) => still())).toEqual([false, true]);
+    unmount();
+    expect(wanted.map((still) => still())).toEqual([false, false]);
   });
 
   it('refuses a second file at a path until the first is gone', async () => {

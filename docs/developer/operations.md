@@ -292,32 +292,42 @@ again asks with `If-None-Match`, and an unchanged page is answered with an empty
 compresses. A proxy that takes the edge's place should do the same; if it drops
 either header, only this saving is lost.
 
-Two routes take a larger body than the others:
+Four routes take a larger body than the others:
 
 | Path under `/api` | Request | Limit |
 |---|---|---|
+| `/v1/agent/uploads` | A user attaches a file of up to 5 MiB | 8 MiB |
+| `/v1/agent/profile` | A user saves a profile picture of up to 2 MiB | 3 MiB |
 | `/v1/agent/jobs/<job>/files` | An API client saves a file of up to 2 MiB of text | 13 MiB |
 | `/admin/agent/compute-deployment-profiles` | An administrator enters a server setup by hand, release bundle included | 16 MiB |
 
-The limit is on the request as JSON, where a character can take six bytes.
+The limit is on the request as JSON, where a character of text can take six bytes
+and a file or picture is base64, a third larger.
 
 The sign-in is checked before the body is read. The edge asks the API with
 `auth_request`, a request that carries the caller's session or token and no body,
 and answers `401`, `403` or `409` when the API refuses. If the API cannot be
 asked, the answer is `503`. The API checks again, and holds the body to the same
-limit. One address may have four of these bodies in progress, and more are
-answered with `429`; a refused request does not count.
+limit. One address may have four file saves and server setups in progress, and
+more are answered with `429`; a refused request does not count. Attachments and
+pictures have no such count.
 
-Each control-plane process reads and holds two bodies over 1 MiB at a time, from
-any address. Another waits up to five seconds for one of the two to end, and is
-then answered with `503` and `Retry-After`. A body that takes more than 30 seconds
-to arrive from the edge is answered with `408`.
+Each control-plane process reads and holds two bodies over 1 MiB at a time of
+each kind, from any address: two file saves, two server setups, and two
+attachments or pictures. Another waits for one of the two to end, a file save or
+a server setup up to 5 seconds and an attachment or a picture up to 30, and is
+then answered with `503` and `Retry-After`. The web app sends attachments two at
+a time and repeats one that was answered so. A body that takes more than 30
+seconds to arrive, or two minutes for an attachment or a picture, is answered
+with `408`.
 
-A proxy that takes the edge's place should raise its own limit for these two paths
-only, and only behind the same check. It must answer `404` to requests from outside
-for the two addresses the check uses, as the edge does:
-`/v1/session/file-save-access` and
-`/admin/agent/compute-deployment-profiles/access` under `/api`.
+A proxy that takes the edge's place should raise its own limit for these four
+paths only, and only behind the same check. Like the edge, it should read a body
+whole before it passes it on, so that a slow sender does not hold one of the two
+places. It must answer `404` to requests from outside for the two addresses the
+check uses, as the edge does: `/v1/session/file-save-access`, which also covers
+attachments and pictures, and `/admin/agent/compute-deployment-profiles/access`
+under `/api`.
 
 There are two request logs:
 
@@ -447,8 +457,16 @@ most 20 GiB, for the running sandboxes and their own archives. A smaller one
 leaves 1 GiB, so that a nearly full host can still remove small sandboxes. The
 host refuses to pack a sandbox that does not fit, and stops when the disk fills
 up meanwhile. The request then fails: free some disk space and make it again, or
-delete the sandbox without an archive. A request that finds four deletions'
-archives on its host already is tried again, like after an error of S3.
+delete the sandbox without an archive. For the sandbox of a deleted chat, the
+control plane makes the request again by itself while archives are enabled: an
+hour later at first, then after twice the wait each time, up to a day. It never
+deletes the sandbox without an archive by itself. If the host did not confirm
+that it dropped the archive it had begun, the control plane first asks for that
+again. A host from before
+[#2231](https://github.com/HarvardMadSys/cloud-agent/pull/2231) does not report a
+full disk as such, so this works for requests made after the host was updated. A
+request that finds four deletions' archives on its host already is tried again,
+like after an error of S3.
 
 The control plane has one archive packed and sent at a time, so an archive waits
 until the ones before it are stored. **Delete without archive**, the removal of a
@@ -848,18 +866,21 @@ made one, or its last restore failed. While one of its chats may still continue 
 it, the deletion is refused: the checkpoint can be tried again
 (`restore_awaited`), or a message waits to run (`turn_awaited`). Have the waiting
 message stopped or the chats deleted, then delete the sandbox. The chats of a
-deleted account do not count.
+closed account do not count, so close the account of an owner who is suspended.
+Chats that lost their context do not count either, and a checkpoint cannot be
+tried again while archives are disabled.
 
 Otherwise **Delete without archive** asks the host to prove that it holds no
-container. The host also records that it must not create one of this
-generation later, under `deleted-sandboxes/` in its archive state directory, and only then is the sandbox
-deleted (`container_absent`). Its chats cannot continue, and the files saved in a
-checkpoint are lost to them. If the host does hold a container, the request fails
-and nothing is deleted. The host's next report then adds the container. It does not
-for a `cold` sandbox, whose container is left from a failed restore: remove that
-container on the host and delete the sandbox again. A host removed from the pool is
-not asked, and its history record can be forgotten. The host must run this release
-or a later one; an older one fails the request.
+container. The host also records that it must not create one of this generation
+later, under `deleted-sandboxes/` in its archive state directory, and only then
+is the sandbox deleted (`container_absent`). Its chats cannot continue, and the
+files saved in a checkpoint are lost to them. If the host does hold a container,
+the request fails and nothing is deleted. The host's next report then adds the
+container. It does not for a `cold` sandbox, whose container is left from a
+failed restore: remove that container on the host, restart the host's sandbox
+manager, which counts it until then, and delete the sandbox again. A host
+removed from the pool is not asked, and its history record can be forgotten. The
+host must run this release or a later one; an older one fails the request.
 
 **Sandboxes of deleted chats are removed automatically.** When an owner
 permanently deletes the last chat in a sandbox on an online host, a sweep that
@@ -2242,11 +2263,12 @@ them. See
 #### Fork compatibility and turn ordering
 
 The claiming process must advertise `shared-sandbox-v1`. Forking from an earlier
-point also needs the host's current image to be the group's own, or else the
-group's recorded `claude-session-fork` helper
-(`agent_sandboxes.fork_helper_version`) to be the reviewed one and the host's
-image to still ship the CLI version the container runs. A group with an older or
-unknown helper needs the exact image.
+point also needs the host's image to still ship the CLI version the container
+runs, or to be the group's own. Before it forks a Claude Code chat, the host
+puts its own `claude-session-fork` helper into the container, so a chat in an
+older image uses the current one. A host that does this advertises
+`fork-helper-v1`. On another host, a group whose image is not the host's needs
+the reviewed helper version (`agent_sandboxes.fork_helper_version`).
 Sending a message into a running turn follows the same CLI-version rule.
 
 The Docker socket (or a reviewed mTLS Engine endpoint) is the host's only
@@ -2730,6 +2752,11 @@ Sandbox Manager:
    itself;
 4. loads it, creates the container with the group's limits and network, and
    resumes each native session.
+
+At most half of a host's slots restore at the same time, but at least one may. A
+restore holds its slot for minutes before its turn starts, so without this limit
+the restores after a lost host could take every slot of the hosts that are left.
+A turn over the limit stays queued, and the host claims the next turn it can run.
 
 Restores need no permission beyond the archive grant: the control plane signs
 the restoring host's downloads. Downloads are
@@ -4616,7 +4643,8 @@ A model's context size is the
 listing's `context_length`, a positive whole number of tokens; anything else is
 kept as none. A connection saved before context sizes were kept has none until
 its listing is read again, by **Read models again** or by saving a new key or
-Base URL. A model ID can come from at most
+Base URL. Pi is told this size and compacts by it, from 40,000 tokens up; for
+every other model it assumes 128,000 tokens. A model ID can come from at most
 one provided connection, and an owner's own enabled connection offering the same
 model takes precedence for that owner.
 
