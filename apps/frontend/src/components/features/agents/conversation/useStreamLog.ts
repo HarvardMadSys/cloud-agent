@@ -11,148 +11,84 @@ import {
   useState,
 } from 'react';
 
-import type { AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
+import type { AgentThreadEventApi } from '@/lib/api/agents';
 import { mergeEventRows, STREAM_BATCH_MS } from './eventLog';
-
-interface EventLog {
-  /** The turn on screen, unlabelled. */
-  live: AgentJobEventApi[];
-  /** Every turn, labelled with the job and turn it belongs to. */
-  thread: AgentThreadEventApi[];
-}
-
-/** The rows of a conversation, with those of its turn `jobId` as the one on screen. */
-function logOf(thread: AgentThreadEventApi[], jobId: string): EventLog {
-  return { live: thread.filter((row) => row.job_id === jobId), thread };
-}
 
 interface StreamLogOps {
   /**
-   * Show the turn asked for over `held`, the rows of its conversation as last read, and what has
-   * been streamed since to `turns`, the conversation's jobs. Another conversation's rows go.
+   * Show `held`, the rows of the conversation as last read, and what has been streamed since to
+   * `turns`, its jobs. Another conversation's rows go.
    */
   open: (held: AgentThreadEventApi[], turns: ReadonlySet<string>) => void;
-  merge: (page: EventLog) => void;
+  merge: (page: AgentThreadEventApi[]) => void;
   /** Publish a complete read, with the frames buffered since it began on top. */
-  settle: (read: EventLog) => void;
+  settle: (read: AgentThreadEventApi[]) => void;
   /** Buffer one streamed frame. One that can move the turn's row commits the window at once. */
-  queue: (event: AgentJobEventApi, threadEvent: AgentThreadEventApi) => void;
+  queue: (event: AgentThreadEventApi) => void;
   /** Commit buffered frames now, before a read replaces them. */
   flush: (urgent?: boolean) => void;
   reset: () => void;
-  /**
-   * Show the turn asked for with its own rows of the conversation, when a read puts its row on
-   * screen without publishing a log of its own.
-   */
-  focus: () => void;
 }
 
 interface StreamLog {
-  log: EventLog;
+  /** Every turn's rows, labelled with the job and turn they belong to. */
+  log: AgentThreadEventApi[];
   ops: StreamLogOps;
 }
 
-function scopedBuffered(
-  buffered: { live: AgentJobEventApi[]; thread: AgentThreadEventApi[] },
-  jobId: string,
-): { live: AgentJobEventApi[]; thread: AgentThreadEventApi[] } {
-  if (buffered.thread.every((row) => row.job_id === jobId)) return buffered;
-  const thread = buffered.thread.filter((row) => row.job_id === jobId);
-  const ids = new Set(thread.map((row) => row.id));
-  return { live: buffered.live.filter((row) => ids.has(row.id)), thread };
-}
-
-/**
- * `start` is what the page has of the conversation as it mounts: whole, as `open` takes it, and at
- * the turn it was left at, which can be the one before `jobId`.
- */
-export function useStreamLog(
-  jobId: string,
-  start: { jobId: string; events: AgentThreadEventApi[] } = { jobId, events: [] },
-): StreamLog {
-  const [log, setLog] = useState<EventLog>(() => logOf(start.events, start.jobId));
-  const logRef = useRef<EventLog>(log);
-  const pending = useRef<{ live: AgentJobEventApi[]; thread: AgentThreadEventApi[] }>({
-    live: [],
-    thread: [],
-  });
+/** `start` is what the page has of the conversation as it mounts. */
+export function useStreamLog(jobId: string, start: AgentThreadEventApi[] = []): StreamLog {
+  const [log, setLog] = useState(start);
+  const logRef = useRef(log);
+  const pending = useRef<AgentThreadEventApi[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const scope = useRef(start.jobId);
+  const scope = useRef(jobId);
 
-  const stopTimer = useCallback(() => {
-    if (timer.current === undefined) return;
-    clearTimeout(timer.current);
-    timer.current = undefined;
+  const publish = useCallback((next: AgentThreadEventApi[]) => {
+    logRef.current = next;
+    setLog(next);
   }, []);
 
-  // The turn `log.live` holds: the turn being left stays on screen until the next one's row is
-  // read.
-  const liveScope = useRef(start.jobId);
-
-  const publish = useCallback((next: EventLog) => {
-    logRef.current = next;
-    liveScope.current = scope.current;
-    setLog(next);
+  /** Empties the buffer: its frames, without those of a turn left meanwhile. */
+  const take = useCallback(() => {
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    const buffered = pending.current;
+    pending.current = [];
+    return buffered.filter((row) => row.job_id === scope.current);
   }, []);
 
   // The stream has already marked the old turn's buffered frames read, so dropping them on a
   // switch would lose them.
   useLayoutEffect(() => {
     if (scope.current === jobId) return;
-    stopTimer();
-    const buffered = scopedBuffered(pending.current, scope.current);
-    pending.current = { live: [], thread: [] };
-    if (buffered.thread.length) {
-      const next = {
-        live: mergeEventRows(logRef.current.live, buffered.live),
-        thread: mergeEventRows(logRef.current.thread, buffered.thread),
-      };
-      logRef.current = next;
-      setLog(next);
-    }
+    publish(mergeEventRows(logRef.current, take()));
     scope.current = jobId;
-  }, [jobId, stopTimer]);
-
-  const focus = useCallback(() => {
-    if (liveScope.current === scope.current) return;
-    publish(logOf(logRef.current.thread, scope.current));
-  }, [publish]);
+  }, [jobId, publish, take]);
 
   const open = useCallback(
     (held: AgentThreadEventApi[], turns: ReadonlySet<string>) => {
-      const kept = logRef.current.thread.filter((row) => turns.has(row.job_id));
-      publish(logOf(mergeEventRows(held, kept), scope.current));
+      const kept = logRef.current.filter((row) => turns.has(row.job_id));
+      publish(mergeEventRows(held, kept));
     },
     [publish],
   );
 
   const flush = useCallback(
     (urgent = false) => {
-      stopTimer();
-      const buffered = pending.current;
-      if (!buffered.live.length && !buffered.thread.length) return;
-      pending.current = { live: [], thread: [] };
-      const scoped = scopedBuffered(buffered, scope.current);
-      if (!scoped.live.length && !scoped.thread.length) return;
-      const commit = () => {
-        const next = {
-          live: mergeEventRows(logRef.current.live, scoped.live),
-          thread: mergeEventRows(logRef.current.thread, scoped.thread),
-        };
-        logRef.current = next;
-        setLog(next);
-      };
+      const buffered = take();
+      if (!buffered.length) return;
+      const commit = () => publish(mergeEventRows(logRef.current, buffered));
       // The transcript is not urgent: input and the status pill stay responsive.
       if (urgent) commit();
       else startTransition(commit);
     },
-    [stopTimer],
+    [publish, take],
   );
 
   const queue = useCallback(
-    (event: AgentJobEventApi, threadEvent: AgentThreadEventApi) => {
-      pending.current.live.push(event);
-      pending.current.thread.push(threadEvent);
+    (event: AgentThreadEventApi) => {
+      pending.current.push(event);
       // The caller applies a lifecycle frame to the turn's row right after this; committing now
       // lands both in one render.
       if (event.event_type === 'lifecycle' || event.event_type === 'attempt_superseded')
@@ -163,40 +99,25 @@ export function useStreamLog(
   );
 
   const merge = useCallback(
-    (page: EventLog) => {
-      const held = logRef.current;
-      publish({
-        live: mergeEventRows(held.live, page.live),
-        thread: mergeEventRows(held.thread, page.thread),
-      });
-    },
+    (page: AgentThreadEventApi[]) => publish(mergeEventRows(logRef.current, page)),
     [publish],
   );
 
   const settle = useCallback(
-    (read: EventLog) => {
-      stopTimer();
-      const buffered = scopedBuffered(pending.current, scope.current);
-      pending.current = { live: [], thread: [] };
-      publish({
-        live: mergeEventRows(read.live, buffered.live),
-        thread: mergeEventRows(read.thread, buffered.thread),
-      });
-    },
-    [publish, stopTimer],
+    (read: AgentThreadEventApi[]) => publish(mergeEventRows(read, take())),
+    [publish, take],
   );
 
   const reset = useCallback(() => {
-    stopTimer();
-    pending.current = { live: [], thread: [] };
-    publish({ live: [], thread: [] });
-  }, [publish, stopTimer]);
+    take();
+    publish([]);
+  }, [publish, take]);
 
-  useEffect(() => stopTimer, [stopTimer]);
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   const ops = useMemo(
-    () => ({ open, merge, settle, queue, flush, reset, focus }),
-    [open, merge, settle, queue, flush, reset, focus],
+    () => ({ open, merge, settle, queue, flush, reset }),
+    [open, merge, settle, queue, flush, reset],
   );
   return { log, ops };
 }

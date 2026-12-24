@@ -28,6 +28,8 @@ function row(id: number, jobId = 'a'): AgentThreadEventApi {
   };
 }
 
+const ids = (rows: { id: number }[]) => rows.map((item) => item.id);
+
 // Both effects in useAgentJob depend on `ops` alone: a new identity would reopen the stream on a
 // render.
 it('keeps the ops object across commits and a turn switch', () => {
@@ -37,16 +39,15 @@ it('keeps the ops object across commits and a turn switch', () => {
   const ops = result.current.ops;
 
   act(() => {
-    const event = row(1);
-    result.current.ops.queue(event, event);
+    result.current.ops.queue(row(1));
     vi.advanceTimersByTime(STREAM_BATCH_MS);
   });
-  expect(result.current.log.thread.map((item) => item.id)).toEqual([1]);
+  expect(ids(result.current.log)).toEqual([1]);
   expect(result.current.ops).toBe(ops);
 
   act(() => {
-    result.current.ops.merge({ live: [row(2)], thread: [row(2)] });
-    result.current.ops.settle({ live: [row(3)], thread: [row(3)] });
+    result.current.ops.merge([row(2)]);
+    result.current.ops.settle([row(3)]);
   });
   rerender({ jobId: 'a' });
   expect(result.current.ops).toBe(ops);
@@ -55,11 +56,9 @@ it('keeps the ops object across commits and a turn switch', () => {
   act(() => {
     result.current.ops.reset();
   });
-  expect(result.current.log.thread).toEqual([]);
+  expect(result.current.log).toEqual([]);
   expect(result.current.ops).toBe(ops);
 });
-
-const ids = (rows: { id: number }[]) => rows.map((item) => item.id);
 
 // The stream marks a frame read when it buffers it, so a turn switch inside the window must keep
 // it.
@@ -69,39 +68,18 @@ it('keeps a left turn’s buffered frames for when the reader comes back', () =>
   });
   act(() => {
     result.current.ops.open([row(1, 'b'), row(2, 'b')], new Set(['b']));
-    result.current.ops.queue(row(3, 'b'), row(3, 'b'));
-    result.current.ops.queue(row(4, 'b'), row(4, 'b'));
+    result.current.ops.queue(row(3, 'b'));
+    result.current.ops.queue(row(4, 'b'));
   });
 
   rerender({ jobId: 'a' });
-  expect(ids(result.current.log.live)).toEqual([1, 2, 3, 4]);
+  expect(ids(result.current.log)).toEqual([1, 2, 3, 4]);
   rerender({ jobId: 'b' });
   act(() => {
     vi.advanceTimersByTime(STREAM_BATCH_MS);
   });
 
-  expect(ids(result.current.log.live)).toEqual([1, 2, 3, 4]);
-  expect(ids(result.current.log.thread)).toEqual([1, 2, 3, 4]);
-});
-
-it('focuses a turn switched to on its own rows of the conversation, not the left turn’s', () => {
-  const thread = [row(1, 'a'), row(2, 'a'), row(3, 'b'), row(4, 'b')];
-  const { result, rerender } = renderHook(({ jobId }) => useStreamLog(jobId), {
-    initialProps: { jobId: 'b' },
-  });
-  act(() => {
-    result.current.ops.open(thread, new Set(['a', 'b']));
-  });
-
-  rerender({ jobId: 'a' });
-  // The turn being left stays on screen until the next one's row is read.
-  expect(ids(result.current.log.live)).toEqual([3, 4]);
-  act(() => {
-    result.current.ops.focus();
-  });
-
-  expect(ids(result.current.log.live)).toEqual([1, 2]);
-  expect(result.current.log.thread).toBe(thread);
+  expect(ids(result.current.log)).toEqual([1, 2, 3, 4]);
 });
 
 it('opens the next turn over what the conversation streamed since it was read', () => {
@@ -109,8 +87,8 @@ it('opens the next turn over what the conversation streamed since it was read', 
     initialProps: { jobId: 'a' },
   });
   act(() => {
-    result.current.ops.settle({ live: [row(1, 'a')], thread: [row(1, 'a')] });
-    result.current.ops.queue(row(2, 'a'), row(2, 'a'));
+    result.current.ops.settle([row(1, 'a')]);
+    result.current.ops.queue(row(2, 'a'));
     result.current.ops.flush();
   });
 
@@ -118,23 +96,22 @@ it('opens the next turn over what the conversation streamed since it was read', 
   act(() => {
     result.current.ops.open([row(1, 'a')], new Set(['a', 'b']));
   });
-  expect(ids(result.current.log.live)).toEqual([]);
-  expect(ids(result.current.log.thread)).toEqual([1, 2]);
+  expect(ids(result.current.log)).toEqual([1, 2]);
 
   rerender({ jobId: 'other' });
   act(() => {
     result.current.ops.open([], new Set(['other']));
   });
-  expect(ids(result.current.log.thread)).toEqual([]);
+  expect(ids(result.current.log)).toEqual([]);
 });
 
 it('commits a lifecycle frame’s window at once, with the frames before it', () => {
   const { result } = renderHook(() => useStreamLog('a'));
   const lifecycle = { ...row(2), event_type: 'lifecycle', payload: { phase: 'started' } };
   act(() => {
-    result.current.ops.queue(row(1), row(1));
-    result.current.ops.queue(lifecycle, lifecycle);
+    result.current.ops.queue(row(1));
+    result.current.ops.queue(lifecycle);
   });
 
-  expect(ids(result.current.log.live)).toEqual([1, 2]);
+  expect(ids(result.current.log)).toEqual([1, 2]);
 });

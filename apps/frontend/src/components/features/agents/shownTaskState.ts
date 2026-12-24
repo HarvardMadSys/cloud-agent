@@ -33,7 +33,6 @@ interface TaskStart {
   thread: AgentThreadApi | null;
   /** The same thread as its reader starts from, with where it was read. */
   read?: { jobId: string; reads: AgentReadScope; thread: AgentThreadApi };
-  log?: { jobId: string; events: AgentThreadEventApi[] };
   seen: Map<number, AgentThreadEventApi>;
   heldLog: HeldThreadLog | null;
   loaded: LoadedTurn | null;
@@ -65,7 +64,6 @@ function startFrom(shown: ShownTask | undefined, jobId: string, reads: AgentRead
     api: overlayPushed(job),
     thread,
     read: { jobId: job.id, reads, thread },
-    log: { jobId: job.id, events },
     seen: new Map(own.map((event) => [event.id, event])),
     heldLog: { threadId: thread.thread_id, reads, events, after },
     // The log is whole, so every turn is drawn from its events and none from its stored previews.
