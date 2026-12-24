@@ -20,6 +20,7 @@ export function readyModel(model: string): ModelStatus {
     checked_at: '2026-11-12T00:00:00Z',
     efforts: {},
     efforts_checked_at: null,
+    agent_efforts: {},
   };
 }
 

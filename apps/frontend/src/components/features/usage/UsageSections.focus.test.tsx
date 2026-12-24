@@ -30,16 +30,28 @@ function box(id: string): OwnerContainer {
     cpu_limit_cores: 2,
     memory_limit_bytes: 4 * 1024 ** 3,
     reading: null,
+    created_at: '2026-10-15T08:00:00Z',
     last_activity_at: '2026-10-15T11:50:00Z',
     idle_deadline: null,
   };
 }
 
+const NO_CONTAINERS: OwnerContainerList['counts'] = {
+  starting: 0,
+  running: 0,
+  stopping: 0,
+  stopped: 0,
+  stored: 0,
+  deleting: 0,
+  unavailable: 0,
+};
+
 function list(ids: string[], nextCursor: string | null): OwnerContainerList {
   return {
-    counts: { stopped: 5 },
+    observed_at: '2026-10-15T12:00:00Z',
+    counts: { ...NO_CONTAINERS, stopped: 5 },
     total_count: 5,
-    current: { cpu_cores: 0, memory_bytes: 0, unmeasured: 0 },
+    current: { cpu_cores: 0, memory_bytes: 0, measured: 0, unmeasured: 0 },
     containers: ids.map(box),
     next_cursor: nextCursor,
   };

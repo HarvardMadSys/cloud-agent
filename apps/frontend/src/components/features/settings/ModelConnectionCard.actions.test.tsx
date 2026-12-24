@@ -8,7 +8,12 @@ import * as edits from '@/lib/api/modelConnectionEdits';
 import * as api from '@/lib/api/modelConnections';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 import { expectReady, held } from '@/test/heldRequest';
-import { connectionList, modelConnection, readyModel } from '@/test/modelConnections';
+import {
+  connectionList,
+  modelConnection,
+  protocolResult,
+  readyModel,
+} from '@/test/modelConnections';
 
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
@@ -163,7 +168,7 @@ describe('a model’s row', () => {
     const limited: api.ModelStatus = {
       ...ready('a-model'),
       protocols: {
-        responses: { status: 'failed', category: 'rate_limited' },
+        responses: protocolResult('failed', 'rate_limited'),
       },
       unavailable: { 'claude-code': ['responses'] },
     };
@@ -186,6 +191,7 @@ describe('a model’s row', () => {
     vi.mocked(edits.refreshModelConnectionEfforts).mockResolvedValue({
       ...first,
       updated_at: 'refreshed',
+      kept_previous_efforts: false,
     });
     show(first, second);
     await screen.findByRole('article', { name: second.name });
