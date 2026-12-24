@@ -29,9 +29,13 @@ ACCESS_ENDED_DETAIL = "Agent access ended for this account; resume the goal once
 
 #: The owner's groups that may still hold processes, and only those whose every member is the
 #: owner's: another owner's member is never touched. ``workspace_id`` is the member chat the
-#: sandbox manager addresses the group by.
+#: sandbox manager addresses the group by: one its host knows, if there is one. A host knows no
+#: member without a slot (a failed Fork, a deleted chat), nor the child of a Fork in progress.
 OWNED_LIVE_GROUPS_SQL = f"""
-SELECT g.id AS sandbox_id, g.host, min(m.thread_id) AS workspace_id
+SELECT g.id AS sandbox_id, g.host, (array_agg(m.thread_id ORDER BY
+      (m.resident_slot_id IS NOT NULL
+       AND (m.thread_id = g.origin_thread_id OR m.native_session_id IS NOT NULL)) DESC,
+      m.thread_id))[1] AS workspace_id
 FROM agent_sandboxes g
 JOIN agent_thread_sandbox_memberships m ON m.sandbox_id = g.id
 WHERE g.user_id = $1 AND g.state IN {sql_list(GroupState.STARTING, GroupState.RUNNING)}
