@@ -31,6 +31,7 @@ from cloud_agent_host.runtimes.context_snapshot import bridge_report
 from cloud_agent_host.runtimes.events import reported_compaction
 from cloud_agent_host.runtimes.http_bridge.parts import (
     ContextRecords,
+    RunningOutput,
     answer_preview,
     compaction_event,
     cut_off,
@@ -95,6 +96,7 @@ class HttpAgentLiveTurn(JsonResidentTurn[ResidentLiveRuntime]):
         self.cut_off: str | None = None
         #: What the next compaction to finish was started for.
         self.compaction_trigger: str | None = None
+        self.running_output = RunningOutput()
 
     def set_text(self, part_id: str, message_id: str, text: str) -> None:
         """Keep a text part's whole text so far, and the message it belongs to."""
@@ -547,7 +549,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
     def _tool_part(
         self, part: dict[str, Any], part_id: str, line: str, turn: HttpAgentLiveTurn
     ) -> HarnessEvent:
-        """A tool part's call when it starts running, and its result when it ends."""
+        """A tool part's call when it starts running, its output meanwhile, and its result."""
         state = part.get("state")
         state = state if isinstance(state, dict) else {}
         call_id = str(part.get("callID") or part_id)
@@ -561,6 +563,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
             turn.reported_tools.add(call_id)
             return tool_call_event(part, state, call_id, line)
         if one_of(status, {"completed", "error"}):
+            turn.running_output.ended(call_id)
             if call_id not in turn.reported_tools:
                 # An interrupt ended the call before it ran.
                 turn.reported_tools.add(call_id)
@@ -582,6 +585,8 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
                 ),
                 raw_line=line,
             )
+        if status == "running" and not turn.running_output.due(call_id, state, line):
+            return HarnessEvent(LINE, raw_line=line)
         return _raw_row(line)
 
     def events_for_protocol_line(
