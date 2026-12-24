@@ -60,7 +60,8 @@ def environment_references(values: object) -> set[str]:
 class SandboxMcpServer(BaseModel):
     """One admitted sandbox server, as a claim carries it to the host."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    # An error's text would otherwise quote the input, which holds the keys.
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
     alias: str = Field(pattern=ALIAS_PATTERN)
     command: Literal["npx", "uvx"]
