@@ -73,13 +73,13 @@ export function ProviderDefaults<Defaults extends { duration: number; node_types
   const [saved, setSaved] = useState<Defaults | null>(null);
   const [draft, setDraft] = useState<Defaults | null>(null);
   const [nodeTypes, setNodeTypes] = useState('');
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const editButton = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const review = useReview<Defaults>();
+  const busy = review.applying;
 
   const fail = useCallback(
     (cause: unknown) => {
@@ -133,7 +133,6 @@ export function ProviderDefaults<Defaults extends { duration: number; node_types
   }
 
   async function save(defaults: Defaults): Promise<ReviewOutcome> {
-    setBusy(true);
     setError(null);
     setNotice(null);
     try {
@@ -146,8 +145,6 @@ export function ProviderDefaults<Defaults extends { duration: number; node_types
       return accessDenied(cause)
         ? { saved: false }
         : { saved: false, refusal: getErrorMessage(cause) };
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -221,7 +218,6 @@ export function ProviderDefaults<Defaults extends { duration: number; node_types
       )}
       <OpenReview
         review={review}
-        busy={busy}
         description={reviewDescription}
         save={save}
         onSaved={() => setEditing(false)}

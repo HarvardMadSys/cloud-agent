@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import * as edits from '@/lib/api/modelConnectionEdits';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
@@ -16,6 +17,9 @@ vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
   listModelConnections: vi.fn(),
   listKeptModels: vi.fn(),
+}));
+vi.mock('@/lib/api/modelConnectionEdits', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/modelConnectionEdits')>()),
   createModelConnection: vi.fn(),
   updateModelConnection: vi.fn(),
   deleteModelConnection: vi.fn(),
@@ -56,7 +60,7 @@ afterEach(cleanup);
 
 it('cannot cancel a pending create that can still commit on the server', async () => {
   const save = held<api.ModelConnection>();
-  vi.mocked(api.createModelConnection).mockReturnValue(save.promise);
+  vi.mocked(edits.createModelConnection).mockReturnValue(save.promise);
   mount();
   fireEvent.click(await screen.findByRole('button', { name: 'Add connection' }));
   fireEvent.change(screen.getByLabelText('Connection name'), { target: { value: 'Late' } });
@@ -78,7 +82,7 @@ it('cannot cancel a pending create that can still commit on the server', async (
 
 it('can cancel after a refused save, leaving the saved configuration unchanged', async () => {
   const save = held<api.ModelConnection>();
-  vi.mocked(api.updateModelConnection).mockReturnValue(save.promise);
+  vi.mocked(edits.updateModelConnection).mockReturnValue(save.promise);
   mount();
   await screen.findByRole('article', { name: 'My provider' });
   editBaseUrl('https://new.example/v1');
@@ -94,8 +98,8 @@ it('can cancel after a refused save, leaving the saved configuration unchanged',
 
 it('an edit answered after the connection was deleted cannot resurrect it', async () => {
   const save = held<api.ModelConnection>();
-  vi.mocked(api.updateModelConnection).mockReturnValue(save.promise);
-  vi.mocked(api.deleteModelConnection).mockResolvedValue();
+  vi.mocked(edits.updateModelConnection).mockReturnValue(save.promise);
+  vi.mocked(edits.deleteModelConnection).mockResolvedValue();
   mount();
   await screen.findByRole('article', { name: 'My provider' });
   editBaseUrl('https://new.example/v1');
@@ -113,18 +117,18 @@ it('an edit answered after the connection was deleted cannot resurrect it', asyn
 
 it('leaving the page while verifying applies nothing and sends nothing more', async () => {
   const save = held<api.ModelConnection>();
-  vi.mocked(api.updateModelConnection).mockReturnValue(save.promise);
+  vi.mocked(edits.updateModelConnection).mockReturnValue(save.promise);
   const page = mount();
   await screen.findByRole('article', { name: 'My provider' });
   editBaseUrl('https://new.example/v1');
   page.unmount();
   await save.answer({ ...connection, base_url: 'https://new.example/v1', updated_at: 'later' });
-  expect(api.updateModelConnection).toHaveBeenCalledTimes(1);
-  expect(api.createModelConnection).not.toHaveBeenCalled();
+  expect(edits.updateModelConnection).toHaveBeenCalledTimes(1);
+  expect(edits.createModelConnection).not.toHaveBeenCalled();
 });
 
 it('a refused edit keeps the old card, and any change clears the stale per-model results', async () => {
-  vi.mocked(api.updateModelConnection).mockRejectedValue(
+  vi.mocked(edits.updateModelConnection).mockRejectedValue(
     new APIError(api.VERIFICATION_FAILED, 'no', 422, {
       models: [
         {
@@ -156,7 +160,7 @@ it('a refused edit keeps the old card, and any change clears the stale per-model
 
 it('a verifying save cannot be submitted twice', async () => {
   const save = held<api.ModelConnection>();
-  vi.mocked(api.updateModelConnection).mockReturnValue(save.promise);
+  vi.mocked(edits.updateModelConnection).mockReturnValue(save.promise);
   mount();
   await screen.findByRole('article', { name: 'My provider' });
   editBaseUrl('https://new.example/v1');
@@ -164,7 +168,7 @@ it('a verifying save cannot be submitted twice', async () => {
   expect(busy).toHaveAttribute('aria-disabled', 'true');
   fireEvent.click(busy);
   fireEvent.submit(busy.closest('form')!);
-  expect(api.updateModelConnection).toHaveBeenCalledTimes(1);
+  expect(edits.updateModelConnection).toHaveBeenCalledTimes(1);
   await save.answer({ ...connection, base_url: 'https://new.example/v1', updated_at: 'later' });
   expect(await screen.findByText('https://new.example/v1', { exact: true })).toBeVisible();
 });
@@ -189,7 +193,7 @@ it.each(['edit-first', 'disable-first', 'same-batch'])(
     const disable = held<api.ModelConnection>();
     const edited = { ...connection, base_url: 'https://new.example/v1', updated_at: 'edited' };
     const disabled = { ...edited, enabled: false, updated_at: 'disabled' };
-    vi.mocked(api.updateModelConnection).mockImplementation((_id, changes) =>
+    vi.mocked(edits.updateModelConnection).mockImplementation((_id, changes) =>
       changes.enabled === false ? disable.promise : edit.promise,
     );
     mount();
@@ -227,10 +231,10 @@ it('a delayed list refresh cannot restore a connection deleted by a later action
   const edit = held<api.ModelConnection>();
   const disable = held<api.ModelConnection>();
   const refresh = held<api.ModelConnectionList>();
-  vi.mocked(api.updateModelConnection).mockImplementation((_id, changes) =>
+  vi.mocked(edits.updateModelConnection).mockImplementation((_id, changes) =>
     changes.enabled === false ? disable.promise : edit.promise,
   );
-  vi.mocked(api.deleteModelConnection).mockResolvedValue();
+  vi.mocked(edits.deleteModelConnection).mockResolvedValue();
   mount();
   await screen.findByRole('article', { name: 'My provider' });
   editBaseUrl('https://new.example/v1');
@@ -257,7 +261,7 @@ it('a delayed list refresh cannot restore a connection deleted by a later action
 });
 
 it('saving an unchanged editor does not restore the snapshot from before a disable', async () => {
-  vi.mocked(api.updateModelConnection).mockResolvedValue({
+  vi.mocked(edits.updateModelConnection).mockResolvedValue({
     ...connection,
     enabled: false,
     updated_at: 'disabled',
@@ -271,7 +275,7 @@ it('saving an unchanged editor does not restore the snapshot from before a disab
   await waitFor(() => expect(screen.queryByLabelText('API key')).not.toBeInTheDocument());
   expect(screen.getByText('Disabled')).toBeVisible();
   expect(moreActions()).toEqual(['Refresh reasoning levels', 'Enable', 'Delete']);
-  expect(api.updateModelConnection).toHaveBeenCalledTimes(1);
+  expect(edits.updateModelConnection).toHaveBeenCalledTimes(1);
 });
 
 it('a delayed list refresh cannot discard a connection created after the read began', async () => {
@@ -279,10 +283,10 @@ it('a delayed list refresh cannot discard a connection created after the read be
   const disable = held<api.ModelConnection>();
   const refresh = held<api.ModelConnectionList>();
   const added = { ...connection, id: `mconn_${'f'.repeat(32)}`, name: 'New provider' };
-  vi.mocked(api.updateModelConnection).mockImplementation((_id, changes) =>
+  vi.mocked(edits.updateModelConnection).mockImplementation((_id, changes) =>
     changes.enabled === false ? disable.promise : edit.promise,
   );
-  vi.mocked(api.createModelConnection).mockResolvedValue(added);
+  vi.mocked(edits.createModelConnection).mockResolvedValue(added);
   mount();
   await screen.findByRole('article', { name: 'My provider' });
   editBaseUrl('https://new.example/v1');

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/compute';
 import type { ComputeAllocation, ComputeOperation } from '@/lib/api/compute';
 import { renewalPolicy } from '@/test/compute';
+import { expectReady, expectWaiting, press } from '@/test/heldRequest';
 import { inTimeZone } from '@/test/timeZone';
 
 import { OperationList, ServerActivity, SetupNeedsAttention } from './ServerOperations';
@@ -103,8 +104,11 @@ describe('SetupNeedsAttention', () => {
       'if sudo test -e "$store"; then sudo mv "$store" "$store.old-$(date +%Y%m%d%H%M%S)"; fi',
     );
     expect(notice()).not.toHaveTextContent(/\brm\b/);
-    fireEvent.click(screen.getByRole('button', { name: 'Retry setup' }));
-    expect(screen.getByRole('button', { name: 'Retrying setup…' })).toBeDisabled();
+    press(screen.getByRole('button', { name: 'Retry setup' }));
+    expectWaiting(
+      screen.getByRole('button', { name: 'Retrying setup…' }),
+      api.actOnComputeOperation,
+    );
     await waitFor(() => expect(onOperation).toHaveBeenCalledWith(retried));
     expect(api.actOnComputeOperation).toHaveBeenCalledWith('setup-1', 'retry');
   });
@@ -146,10 +150,13 @@ describe('SetupNeedsAttention', () => {
   it('does not carry a retry still running for one server over to the next', () => {
     vi.mocked(api.actOnComputeOperation).mockReturnValue(new Promise<never>(() => {}));
     const { openOther } = renderNotice([setup()]);
-    fireEvent.click(screen.getByRole('button', { name: 'Retry setup' }));
-    expect(screen.getByRole('button', { name: 'Retrying setup…' })).toBeDisabled();
+    press(screen.getByRole('button', { name: 'Retry setup' }));
+    expectWaiting(screen.getByRole('button', { name: 'Retrying setup…' }));
     openOther();
-    expect(screen.getByRole('button', { name: 'Retry setup' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Retry setup' })).toHaveAttribute(
+      'aria-disabled',
+      'false',
+    );
   });
 
   it.each<[string, ComputeAllocation['nodes'], string]>([
@@ -201,7 +208,7 @@ describe('SetupNeedsAttention', () => {
       'All configured server setups are in use.',
     );
     expect(onOperation).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Retry setup' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Retry setup' }));
     openOther();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });

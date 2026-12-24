@@ -252,7 +252,12 @@ function SetupForm({
           {error}
         </ErrorText>
       )}
-      <button type="submit" disabled={creating} className="ui-button ui-button-primary px-5">
+      <button
+        type="submit"
+        aria-disabled={creating}
+        aria-busy={creating}
+        className="ui-button ui-button-primary px-5 ui-button-held"
+      >
         {creating ? 'Setting up pgAdmin…' : 'Set up pgAdmin'}
       </button>
     </form>

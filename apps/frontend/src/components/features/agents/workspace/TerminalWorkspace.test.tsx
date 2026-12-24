@@ -22,7 +22,7 @@ import {
 import { TERMINAL_INPUT_LIMIT, terminal, terminalListing, openedTerminal } from '@/test/terminals';
 
 import { TerminalWorkspace } from './TerminalWorkspace';
-import { held, press } from '@/test/heldRequest';
+import { expectReady, held, press } from '@/test/heldRequest';
 import { resetXterm, xterm } from '@/test/xterm';
 
 vi.mock('@xterm/xterm', () => import('@/test/xterm'));
@@ -83,7 +83,7 @@ describe('TerminalWorkspace', () => {
     expect(screen.getByRole('button', { name: 'New terminal' })).toBeDisabled();
     view.rerender(<TerminalWorkspace jobId="job-2" active />);
     await screen.findByRole('application', { name: 'Terminal 1 terminal' });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'New terminal' })).toBeEnabled());
+    await waitFor(() => expectReady(screen.getByRole('button', { name: 'New terminal' })));
   });
 
   it('creates, switches, splits, and kills real terminal sessions', async () => {
@@ -284,7 +284,7 @@ describe('TerminalWorkspace', () => {
       </StrictMode>,
     );
 
-    expect(await screen.findByRole('button', { name: 'New terminal' })).toBeEnabled();
+    expectReady(await screen.findByRole('button', { name: 'New terminal' }));
     expect(screen.queryByText('Loading terminals…')).not.toBeInTheDocument();
   });
 
@@ -515,7 +515,7 @@ describe('TerminalWorkspace', () => {
     expect(screen.getByRole('button', { name: 'New terminal' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
-    await waitFor(() => expect(screen.getByRole('button', { name: 'New terminal' })).toBeEnabled());
+    await waitFor(() => expectReady(screen.getByRole('button', { name: 'New terminal' })));
     expect(listAgentTerminals).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Terminal 2 · zsh' })).toBeInTheDocument();
@@ -652,7 +652,7 @@ describe('TerminalWorkspace', () => {
     expect(listAgentTerminals).not.toHaveBeenCalled();
 
     view.rerender(<TerminalWorkspace jobId="job-1" active ready />);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'New terminal' })).toBeEnabled());
+    await waitFor(() => expectReady(screen.getByRole('button', { name: 'New terminal' })));
   });
 
   it('keeps its terminals open across turns of the same chat', async () => {
@@ -714,7 +714,7 @@ describe('TerminalWorkspace', () => {
     expect(deleteAgentTerminal).not.toHaveBeenCalled();
 
     const create = screen.getByRole('button', { name: 'New terminal' });
-    expect(create).toBeEnabled();
+    expectReady(create);
     fireEvent.click(create);
     expect(await screen.findByRole('tab', { name: 'Terminal 1 · bash' })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /exited/ })).not.toBeInTheDocument();

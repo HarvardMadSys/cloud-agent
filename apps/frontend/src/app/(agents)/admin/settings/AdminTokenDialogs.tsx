@@ -16,7 +16,7 @@ import {
   type AdminTokenScope,
   type CreatedAdminToken,
 } from '@/lib/api/adminTokens';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { useAction } from '@/lib/useAction';
 
 import {
   daysLabel,
@@ -90,24 +90,18 @@ export function CreateAdminTokenDialog({
   const [purpose, setPurpose] = useState('');
   const [scope, setScope] = useState<AdminTokenScope>('read');
   const [days, setDays] = useState(defaultDays);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
   const nameInvalid = name !== '' && !NAME_RULE.test(name);
   const ready = NAME_RULE.test(name) && purpose.trim() !== '';
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
-    if (!ready || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
+    if (!ready) return;
+    void run(async () =>
       onCreated(
         await createAdminToken({ name, purpose: purpose.trim(), scope, expires_in_days: days }),
-      );
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-      setBusy(false);
-    }
+      ),
+    );
   }
 
   return (
@@ -120,7 +114,7 @@ export function CreateAdminTokenDialog({
       initialFocus="#admin-token-name"
       returnFocus={returnFocus}
       onClose={onClose}
-      onSubmit={(event) => void submit(event)}
+      onSubmit={submit}
       noValidate
       // The scope and the expiry are choices too, and a press outside would drop them.
       closeOnScrim={false}
@@ -129,7 +123,13 @@ export function CreateAdminTokenDialog({
           <button type="button" className={SECONDARY} disabled={busy} onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="ui-button ui-button-primary" disabled={!ready || busy}>
+          <button
+            type="submit"
+            className="ui-button ui-button-primary ui-button-held"
+            disabled={!ready}
+            aria-disabled={busy}
+            aria-busy={busy}
+          >
             {busy ? 'Creating…' : 'Create token'}
           </button>
         </>
@@ -257,7 +257,7 @@ export function RevokeAdminTokenDialog({
   busy: boolean;
   error: string | null;
   onClose: () => void;
-  onConfirm: () => void;
+  onConfirm: (token: AdminToken) => void;
 }) {
   return (
     <ConfirmDialog
@@ -269,7 +269,7 @@ export function RevokeAdminTokenDialog({
       busy={busy}
       error={error}
       onCancel={onClose}
-      onConfirm={onConfirm}
+      onConfirm={() => onConfirm(token)}
     >
       {revokeDescription(token)}
     </ConfirmDialog>

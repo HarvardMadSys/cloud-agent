@@ -42,7 +42,7 @@ interface HostGroupRowsProps {
   settingDefinitions: HostSettingDefinition[];
   hostSettings: HostSettingValues;
   onToggle: (name: string, facts: HostGroupCapacity) => void;
-  onSlots: (host: string, slots: number) => Promise<void>;
+  onSlots: (host: string, slots: number) => void;
   onUndrain: (name: string, host: string) => void;
   onRemove: (host: AgentRunnerHost) => void;
   onServerSetting: (host: string, key: string, value: number | null) => void;

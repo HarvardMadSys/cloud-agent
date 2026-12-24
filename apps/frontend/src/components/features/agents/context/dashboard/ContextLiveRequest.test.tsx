@@ -51,6 +51,7 @@ function point(index: number, overrides: Partial<ContextPointApi> = {}): Context
     model: null,
     delta_tokens: null,
     after_compaction: false,
+    usage_id: null,
     categories: [100 * (index + 1)],
     step_ms: 1000,
     ...overrides,

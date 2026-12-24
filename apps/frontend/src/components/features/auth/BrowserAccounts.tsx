@@ -12,7 +12,7 @@ import {
   type BrowserAccounts as Accounts,
 } from '@/lib/api/accounts';
 import { announceSession, listenForSession } from '@/lib/auth/sessionSync';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { leaving, useAction } from '@/lib/useAction';
 import { clearAccountDrafts } from './accountDrafts';
 import { AccountFrame, AccountNotice } from './AccountFrame';
 import '@/lib/i18n/dictionaries/accountParity';
@@ -20,15 +20,14 @@ import '@/lib/i18n/dictionaries/accountParity';
 export function BrowserAccounts() {
   const t = useT();
   const [accounts, setAccounts] = useState<Accounts | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run, fail } = useAction();
   const load = useCallback(async () => {
     try {
       setAccounts(await listBrowserAccounts());
     } catch (cause) {
-      setError(getErrorMessage(cause));
+      fail(cause);
     }
-  }, []);
+  }, [fail]);
   useEffect(() => {
     void load();
     const reload = () => void load();
@@ -42,18 +41,6 @@ export function BrowserAccounts() {
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [load]);
-  async function run(action: () => Promise<unknown>, after: () => void) {
-    setBusy(true);
-    setError(null);
-    try {
-      await action();
-      after();
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-    } finally {
-      setBusy(false);
-    }
-  }
   const full = accounts ? accounts.accounts.length >= accounts.max_accounts : false;
   return (
     <AccountFrame title={t('accounts.title')}>
@@ -87,16 +74,15 @@ export function BrowserAccounts() {
               <div className="flex gap-2">
                 {!account.active && account.signed_in && (
                   <button
-                    className="ui-button ui-button-primary"
-                    disabled={busy}
+                    className="ui-button ui-button-primary ui-button-held"
+                    aria-disabled={busy}
                     onClick={() =>
-                      void run(
-                        () => switchAccount(account.id),
-                        () => {
-                          announceSession(account.id);
-                          window.location.assign('/');
-                        },
-                      )
+                      void run(async () => {
+                        await switchAccount(account.id);
+                        announceSession(account.id);
+                        window.location.assign('/');
+                        await leaving();
+                      })
                     }
                   >
                     {t('accounts.switch')}
@@ -108,17 +94,15 @@ export function BrowserAccounts() {
                   </Link>
                 )}
                 <button
-                  className="ui-button ui-button-secondary"
-                  disabled={busy}
+                  className="ui-button ui-button-secondary ui-button-held"
+                  aria-disabled={busy}
                   onClick={() =>
-                    void run(
-                      () => removeBrowserAccount(account.id),
-                      () => {
-                        clearAccountDrafts(account.id);
-                        if (account.active) announceSession(null);
-                        void load();
-                      },
-                    )
+                    void run(async () => {
+                      await removeBrowserAccount(account.id);
+                      clearAccountDrafts(account.id);
+                      if (account.active) announceSession(null);
+                      void load();
+                    })
                   }
                 >
                   {t('accounts.remove')}
@@ -140,13 +124,15 @@ export function BrowserAccounts() {
         )}
         {accounts && accounts.accounts.length > 0 && (
           <button
-            className="ui-button ui-button-secondary"
-            disabled={busy}
+            className="ui-button ui-button-secondary ui-button-held"
+            aria-disabled={busy}
             onClick={() =>
-              void run(signOutEverywhereHere, () => {
+              void run(async () => {
+                await signOutEverywhereHere();
                 for (const { id } of accounts.accounts) clearAccountDrafts(id);
                 announceSession(null);
                 window.location.assign('/login');
+                await leaving();
               })
             }
           >

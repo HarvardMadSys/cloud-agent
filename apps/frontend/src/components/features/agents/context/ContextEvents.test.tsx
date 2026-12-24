@@ -231,6 +231,9 @@ function request(index: number, overrides: Partial<ContextPointApi> = {}): Conte
     model: null,
     delta_tokens: null,
     after_compaction: false,
+    categories: null,
+    step_ms: null,
+    usage_id: null,
     ...overrides,
   };
 }

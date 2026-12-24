@@ -16,6 +16,7 @@ import {
 } from '@/lib/api/agents';
 
 import { FileActivity } from './FileActivity';
+import { expectReady } from '@/test/heldRequest';
 
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
@@ -62,6 +63,7 @@ function view(overrides: Partial<FileActivityApi> = {}): FileActivityApi {
         removed: 5,
         added_unknown_ops: 0,
         removed_unknown_ops: 0,
+        operations: 3,
         last_at: '2026-10-31T09:59:00Z',
       },
       {
@@ -80,6 +82,7 @@ function view(overrides: Partial<FileActivityApi> = {}): FileActivityApi {
         removed: 0,
         added_unknown_ops: 0,
         removed_unknown_ops: 1,
+        operations: 1,
         last_at: '2026-10-31T08:30:00Z',
       },
     ],
@@ -731,7 +734,7 @@ describe('Operations ownership and terminal settlement', () => {
     // The stale page resolves now: it must not append, and loading must clear.
     releasePage2(second);
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Show earlier operations' })).toBeEnabled(),
+      expectReady(screen.getByRole('button', { name: 'Show earlier operations' })),
     );
     mockedOperations.mockResolvedValueOnce(third);
     fireEvent.click(screen.getByRole('button', { name: 'Show earlier operations' }));
@@ -850,7 +853,7 @@ describe('a failed later page stays retryable', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show more files' }));
 
     const retry = await screen.findByRole('button', { name: 'Retry' });
-    expect(retry).toBeEnabled();
+    expectReady(retry);
     expect(screen.getByText('The rest of the list could not be read.')).toBeInTheDocument();
 
     fireEvent.click(retry);

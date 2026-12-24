@@ -4,6 +4,7 @@ import { useT } from '@/components/providers';
 import { cancelAgentJob, forkAgentJob, restoreAgentJob } from '@/lib/api/agents';
 import { failure, say } from '@/lib/i18n/translate';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
+import { useAction } from '@/lib/useAction';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { updateStoredComposerDraft } from '../composer/useComposerDraft';
@@ -48,7 +49,7 @@ export function useJobRunActions({
   const [stopping, setStopping] = useState(false);
   const [forking, setForking] = useState(false);
   const [forkRequest, setForkRequest] = useState<ForkRequest | null>(null);
-  const [restoring, setRestoring] = useState(false);
+  const { busy: restoring, run } = useAction();
   useEffect(() => {
     stopRequestedRef.current = false;
     setStopping(false);
@@ -156,19 +157,16 @@ export function useJobRunActions({
   };
   const forkPhase: ForkPhase = forking ? 'creating' : forkRequest ? 'confirming' : 'idle';
 
-  async function unarchive() {
-    if (restoring) return;
-    setRestoring(true);
-    onError(null);
-    try {
-      await restoreAgentJob(job.id);
-      onReload?.();
-    } catch (cause: unknown) {
-      onError(say(t, failure(cause, 'sessionArchive.restoreFailed')));
-    } finally {
-      setRestoring(false);
-    }
-  }
+  const unarchive = () =>
+    run(async () => {
+      onError(null);
+      try {
+        await restoreAgentJob(job.id);
+        onReload?.();
+      } catch (cause: unknown) {
+        onError(say(t, failure(cause, 'sessionArchive.restoreFailed')));
+      }
+    });
 
   const canForkWorkspace = Boolean(
     job.sandboxId && job.workspaceShared && !isActive && !isArchived,

@@ -54,6 +54,8 @@ type SegmentedControlProps<T extends string> = {
   items: readonly Segment<T>[];
   value: string;
   onChange: (value: T) => void;
+  /** Takes no choice for now, as while one is saved, and keeps focus. */
+  held?: boolean;
   size?: keyof typeof SIZES;
   layout?: keyof typeof LAYOUTS;
   className?: string;
@@ -80,7 +82,16 @@ const ROLES = { radio: 'radiogroup', tab: 'tablist', pressed: 'group' };
  * Every label has one weight, so a segment keeps its width when it is chosen.
  */
 export function SegmentedControl<T extends string>(props: SegmentedControlProps<T>) {
-  const { label, items, value, onChange, size = 'md', layout = 'fit', className = '' } = props;
+  const {
+    label,
+    items,
+    value,
+    onChange,
+    held,
+    size = 'md',
+    layout = 'fit',
+    className = '',
+  } = props;
   const { bar, pill } = useTravellingPill(value);
   const scroller = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -109,8 +120,12 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
       <TravellingPill pill={pill} />
       {items.map((item) => {
         const current = item.value === value;
-        const ink = current ? CURRENT : item.disabled ? 'text-secondary' : OTHER;
-        const look = `${SEGMENT} ${SIZES[size]} ${ink} ${item.disabled ? DISABLED : ''}`;
+        const inactive = held || item.disabled;
+        const ink = current ? CURRENT : inactive ? 'text-secondary' : OTHER;
+        const look = `${SEGMENT} ${SIZES[size]} ${ink} ${inactive ? DISABLED : ''}`;
+        const choose = () => {
+          if (!held) onChange(item.value);
+        };
         const place = `relative ${LAYOUTS[layout].segment}`;
         return props.kind === 'radio' ? (
           <label
@@ -125,7 +140,8 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
               value={item.value}
               checked={current}
               disabled={item.disabled}
-              onChange={() => onChange(item.value)}
+              aria-disabled={held}
+              onChange={choose}
               className="peer sr-only"
             />
             <span
@@ -142,7 +158,8 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
             {...(props.onePanel ? { 'aria-controls': `${props.idPrefix}-panel` } : null)}
             title={item.title}
             disabled={item.disabled}
-            onClick={() => onChange(item.value)}
+            aria-disabled={held}
+            onClick={choose}
             className={`${look} ${place} ui-focus-ring`}
           >
             {content(item)}

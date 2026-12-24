@@ -1,0 +1,81 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '../agentPush';
+import { changesSidebarRows, SIDEBAR_ACTIVITY_REFRESH_MS } from './sidebarRecordChanges';
+import { useSidebarBackgroundRefresh } from './useSidebarBackgroundRefresh';
+
+/**
+ * When the sidebar's lists read again. `refresh` counts full reloads and
+ * `activityMoved` counts changes that only moved activity (see
+ * `useSidebarBackgroundRefresh`).
+ *
+ * A pushed change that adds, removes or alters a row reloads at once; one that
+ * only moved activity reorders at most once per `SIDEBAR_ACTIVITY_REFRESH_MS`.
+ * While a project has running tasks, a poll refreshes too, slower while the
+ * push stream is live.
+ */
+export function useSidebarRefresh({
+  active,
+  userId,
+  pathname,
+  hasActiveProjects,
+  reloadProjects,
+}: {
+  active: boolean;
+  userId: string | undefined;
+  pathname: string;
+  hasActiveProjects: boolean;
+  reloadProjects: () => void;
+}) {
+  const [refresh, setRefresh] = useState(0);
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  const reload = useCallback(() => {
+    refreshRef.current += 1;
+    setRefresh(refreshRef.current);
+  }, []);
+  const { refreshInBackground, reorderInBackground, activityMoved } = useSidebarBackgroundRefresh(
+    active,
+    reload,
+    reloadProjects,
+    pathname,
+  );
+  const pushedRecords = useMemo(
+    () => ({ userId, shown: new Map<string, string>() }),
+    [userId],
+  ).shown;
+
+  const activityRefresh = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (!active) return;
+    const unsubscribe = onAgentRecordsChanged((change) => {
+      // Usage and queue hints belong to detail panes.
+      if (!change.resync && change.jobs.length === 0 && change.threads.length === 0) return;
+      if (changesSidebarRows(change, pushedRecords)) {
+        if (activityRefresh.current) clearTimeout(activityRefresh.current);
+        activityRefresh.current = null;
+        refreshInBackground();
+        return;
+      }
+      // Only activity moved, which can only reorder rows: read it at most once per window.
+      activityRefresh.current ??= setTimeout(() => {
+        activityRefresh.current = null;
+        reorderInBackground();
+      }, SIDEBAR_ACTIVITY_REFRESH_MS);
+    });
+    return () => {
+      unsubscribe();
+      if (activityRefresh.current) clearTimeout(activityRefresh.current);
+      activityRefresh.current = null;
+    };
+  }, [active, pushedRecords, refreshInBackground, reorderInBackground]);
+
+  const pushLive = useAgentPushLive();
+  useEffect(() => {
+    if (!active || !hasActiveProjects) return;
+    const timer = setInterval(refreshInBackground, pushLive ? PUSH_FALLBACK_POLL_MS : 10000);
+    return () => clearInterval(timer);
+  }, [active, hasActiveProjects, pushLive, refreshInBackground]);
+
+  return { refresh, refreshRef, reload, activityMoved };
+}

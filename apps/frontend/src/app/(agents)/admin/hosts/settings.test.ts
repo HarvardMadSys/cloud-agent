@@ -26,6 +26,7 @@ const TIMEOUT: HostSettingDefinition = {
   minimum: 60,
   maximum: 86400,
   scope: 'runner',
+  guide: '',
 };
 
 const IMPORT: HostSettingDefinition = {

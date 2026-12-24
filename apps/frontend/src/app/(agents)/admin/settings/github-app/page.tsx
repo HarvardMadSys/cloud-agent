@@ -1,7 +1,7 @@
 'use client';
 
 import { useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 
 import { FormField } from '@/components/ui/FormField';
 import { useDocumentTitle } from '@/components/DocumentTitle';
@@ -14,6 +14,7 @@ import {
   type GitHubAppCreated,
 } from '@/lib/api/adminGitHubApp';
 import { appQueryClient } from '@/lib/query/appQueryClient';
+import { leaving, useAction } from '@/lib/useAction';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { LoadingLine } from '@/components/ui/LoadingLine';
@@ -54,8 +55,7 @@ function CreateForm() {
   const [organization, setOrganization] = useState('');
   const [isPublic, setIsPublic] = useState(true);
   const [replace, setReplace] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run, fail } = useAction();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -72,35 +72,27 @@ function CreateForm() {
         setName((value) => value || next.defaultName);
       })
       .catch((cause: unknown) => {
-        if (!controller.signal.aborted) setError(getErrorMessage(cause));
+        if (!controller.signal.aborted) fail(cause);
       });
     return () => controller.abort();
-  }, [account]);
+  }, [account, fail]);
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  const submit = async () => {
     // `required` lets a login of only spaces through, and the server reads an
     // empty login as the administrator's own account: the App would have been
     // created there, not on the organization chosen.
     const owner = ownerKind === 'organization' ? organization.trim() : '';
     if (ownerKind === 'organization' && !owner) {
-      setError('Enter the organization’s GitHub login, such as my-org.');
-      return;
+      throw new Error('Enter the organization’s GitHub login, such as my-org.');
     }
-    setBusy(true);
-    setError(null);
-    try {
-      const started = await startGitHubAppManifest({
-        name,
-        organization: owner,
-        public: isPublic,
-        replace,
-      });
-      postManifestToGitHub(started);
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-      setBusy(false);
-    }
+    const started = await startGitHubAppManifest({
+      name,
+      organization: owner,
+      public: isPublic,
+      replace,
+    });
+    postManifestToGitHub(started);
+    await leaving();
   };
 
   if (!current) {
@@ -116,7 +108,12 @@ function CreateForm() {
   const configured = current.appId !== '';
   const inputClass = 'ui-input w-full';
   return (
-    <form onSubmit={(event) => void submit(event)}>
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void run(submit);
+      }}
+    >
       <Section id="github-app-create-heading" title="Create the GitHub App">
         <div>
           {configured && (
@@ -209,8 +206,10 @@ function CreateForm() {
         <div className={ACTIONS}>
           <button
             type="submit"
-            disabled={busy || (configured && !replace)}
-            className="ui-button ui-button-primary px-5 disabled:opacity-50"
+            disabled={configured && !replace}
+            aria-disabled={busy}
+            aria-busy={busy}
+            className="ui-button ui-button-primary ui-button-held px-5"
           >
             {busy ? 'Opening GitHub…' : 'Continue on GitHub'}
           </button>

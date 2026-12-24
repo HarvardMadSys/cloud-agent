@@ -13,7 +13,7 @@ import { OutcomeCard } from '../job-detail/RunOutcome';
 import { WorkspaceDownloadButton } from './TemporaryWorkspace';
 import type { AgentJob } from '../types';
 import { soleTurnConversationState } from '@/test/conversationState';
-import { held } from '@/test/heldRequest';
+import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 
 vi.mock('@/components/providers', async () => {
   const { translate } = await import('@/lib/i18n/translate');
@@ -80,10 +80,10 @@ describe('WorkspaceDownloadButton', () => {
     const timers = vi.spyOn(window, 'setTimeout');
     render(<WorkspaceDownloadButton jobId="ajob_1" />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Download workspace' }));
+    press(screen.getByRole('button', { name: 'Download workspace' }));
 
     const pending = screen.getByRole('button', { name: 'Preparing download…' });
-    expect(pending).toBeDisabled();
+    expectWaiting(pending);
     expect(pending).toHaveAttribute('aria-busy', 'true');
     expect(downloadAgentWorkspace).toHaveBeenCalledExactlyOnceWith('ajob_1');
 
@@ -95,7 +95,7 @@ describe('WorkspaceDownloadButton', () => {
       { href: 'blob:workspace', download: 'Plot the survey results.tar.gz', attached: true },
     ]);
     expect(document.querySelector('a[download]')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Download workspace' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Download workspace' }));
     // Released later, once the browser has certainly taken the bytes.
     expect(revoked).not.toHaveBeenCalled();
     const release = timers.mock.calls.find(([, delay]) => delay === 60_000)?.[0];
@@ -116,7 +116,7 @@ describe('WorkspaceDownloadButton', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Could not download the workspace. The workspace is larger than this server’s 1024 MiB download limit.',
     );
-    expect(screen.getByRole('button', { name: 'Download workspace' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Download workspace' }));
     expect(click).not.toHaveBeenCalled();
   });
 });
@@ -138,10 +138,10 @@ describe('a temporary workspace where a repository would be', () => {
     const download = screen.getByRole('button', { name: 'Download workspace' });
     expect(download).toHaveTextContent(/^Download$/);
 
-    fireEvent.click(download);
+    press(download);
     expect(download).toHaveAccessibleName('Preparing download…');
     expect(download).toHaveTextContent(/^Download$/);
-    expect(download).toBeDisabled();
+    expectWaiting(download);
     expect(download).toHaveAttribute('aria-busy', 'true');
 
     await finish.refuse(new Error('The workspace is too large.'));
@@ -149,7 +149,8 @@ describe('a temporary workspace where a repository would be', () => {
       'Could not download the workspace. The workspace is too large.',
     );
     expect(screen.getByRole('alert')).toHaveClass('order-last', 'basis-full');
-    expect(download).toBeEnabled();
+    expect(download).toHaveFocus();
+    expect(download).toHaveAttribute('aria-disabled', 'false');
   });
 
   it('keeps the download for a run that failed, whose files are still there', async () => {

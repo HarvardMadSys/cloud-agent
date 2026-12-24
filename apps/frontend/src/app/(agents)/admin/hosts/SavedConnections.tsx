@@ -21,6 +21,8 @@ import {
   type ComputeConnection,
   type ComputeProvider,
 } from '@/lib/api/compute';
+import { useAction } from '@/lib/useAction';
+import { useRefocus } from '@/lib/useRefocus';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { LoadingLine } from '@/components/ui/LoadingLine';
@@ -35,19 +37,15 @@ import {
   initialCredential,
   saveNewCredential,
 } from './ComputeCredentials';
-import { buttonClass, inputClass, primaryClass, Reasons, WARNING_TEXT } from './compute-ui';
+import { buttonClass, FormEnd, inputClass, Reasons, WARNING_TEXT } from './compute-ui';
 import { adminKept, useAgainAfterChange } from '../adminKept';
 import { HeadingAbout, Notice } from '../console';
 import { SUBGROUP_LABEL } from '../settings/settingRows';
 import SshKeyFacts from './SshKeyFacts';
 import SshKeyName from './SshKeyName';
 
-// The `data-focus` of the list's heading, and of each Remove.
-const HEADING = 'heading';
+// The `data-focus` of each Remove.
 const removeOf = (id: string) => `remove:${id}`;
-// While a request is sent its controls are aria-disabled, not disabled: a
-// browser takes focus from a disabled button, the one just pressed.
-const BUSY = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 const SSH = 'existing_ssh';
 // What `adding` holds while Generate SSH key's form is open.
 const GENERATE = 'generate-ssh-key';
@@ -254,7 +252,7 @@ function ConnectionList({
   onChanged,
 }: {
   catalog: ComputeCatalog;
-  heading: RefObject<HTMLHeadingElement | null>;
+  heading: RefObject<HTMLHeadingElement>;
   adding: string | null;
   clouds: ComputeProvider[];
   ssh?: ComputeProvider;
@@ -269,24 +267,8 @@ function ConnectionList({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
 
-  // Once the row whose Remove was pressed is gone, focus moves to the next
-  // row's Remove, else the one before, else the list's heading; after Cancel,
-  // back to its Remove: the `data-focus` named here. Focus moved elsewhere
-  // meanwhile stays.
   const list = useRef<HTMLDivElement>(null);
-  const [refocus, setRefocus] = useState<string | null>(null);
-  useEffect(() => {
-    if (refocus === null) return;
-    setRefocus(null);
-    const active = document.activeElement;
-    if (active && active !== document.body) return;
-    const targets = list.current?.querySelectorAll<HTMLElement>('[data-focus]') ?? [];
-    const target =
-      refocus === HEADING
-        ? heading.current
-        : [...targets].find((control) => control.dataset.focus === refocus);
-    target?.focus();
-  }, [heading, refocus]);
+  const refocus = useRefocus(list, heading);
 
   if (!saved) {
     if (loadError) return <ReadNotice error={loadError} onRetry={retry} className="my-3" />;
@@ -339,7 +321,7 @@ function ConnectionList({
 
   const toggle = (id: string | null) => {
     if (busy) return;
-    if (id === null && confirming) setRefocus(removeOf(confirming));
+    if (id === null && confirming) refocus(removeOf(confirming));
     setConfirming(id);
     setError(null);
   };
@@ -361,7 +343,8 @@ function ConnectionList({
       );
       setConfirming(null);
       setNotice({ text: `${connection.name} was removed.` });
-      setRefocus(next ? removeOf(next.id) : HEADING);
+      // The next row's Remove, else the one before's, else the list's heading.
+      refocus(next ? removeOf(next.id) : []);
       onChanged?.();
     } catch (cause) {
       setError(getErrorMessage(cause));
@@ -499,8 +482,7 @@ function AddConnectionForm({
   const title = ssh ? 'Add SSH key' : 'Add account';
   const suggested = ssh ? 'SSH key' : `${provider.label} account`;
   const [draft, setDraft] = useState(() => initialCredential(provider, []));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
     form.current?.scrollIntoView?.({ block: 'nearest' });
@@ -511,17 +493,9 @@ function AddConnectionForm({
       ref={form}
       aria-label={title}
       className="border-t border-border/60 pt-3.5"
-      onSubmit={async (event) => {
+      onSubmit={(event) => {
         event.preventDefault();
-        if (busy) return;
-        setBusy(true);
-        setError(null);
-        try {
-          onAdded(await saveNewCredential(provider, draft, suggested));
-        } catch (cause) {
-          setError(getErrorMessage(cause));
-          setBusy(false);
-        }
+        void run(async () => onAdded(await saveNewCredential(provider, draft, suggested)));
       }}
     >
       <h3 className={SECTION_HEADING}>{title}</h3>
@@ -542,18 +516,10 @@ function AddConnectionForm({
           onChange={setDraft}
           suggestedName={suggested}
         />
-        <Notice error className="my-3">
-          {error}
-        </Notice>
-        <div className="flex flex-wrap gap-2 pb-4 pt-2">
-          <button className={primaryClass} type="submit">
-            {busy ? 'Saving…' : 'Save and check'}
-          </button>
-          <button className={buttonClass} type="button" onClick={onCancel}>
-            Cancel
-          </button>
-        </div>
       </fieldset>
+      <FormEnd className="pb-4" busy={busy && 'Saving…'} error={error} onCancel={onCancel}>
+        Save and check
+      </FormEnd>
     </form>
   );
 }
@@ -570,8 +536,7 @@ function GenerateKeyForm({
   onAdded: (connection: ComputeConnection) => void;
 }) {
   const [name, setName] = useState('Node SSH key');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
     form.current?.scrollIntoView?.({ block: 'nearest' });
@@ -582,17 +547,9 @@ function GenerateKeyForm({
       ref={form}
       aria-label="Generate SSH key"
       className="border-t border-border/60 pt-3.5"
-      onSubmit={async (event) => {
+      onSubmit={(event) => {
         event.preventDefault();
-        if (busy) return;
-        setBusy(true);
-        setError(null);
-        try {
-          onAdded((await generateComputeSshKey(name.trim())).connection);
-        } catch (cause) {
-          setError(getErrorMessage(cause));
-          setBusy(false);
-        }
+        void run(async () => onAdded((await generateComputeSshKey(name.trim())).connection));
       }}
     >
       <HeadingAbout
@@ -612,18 +569,10 @@ function GenerateKeyForm({
             onChange={(event) => setName(event.target.value)}
           />
         </FormField>
-        <Notice error className="my-3">
-          {error}
-        </Notice>
-        <div className="flex flex-wrap gap-2 pb-4 pt-2">
-          <button className={primaryClass} type="submit">
-            {busy ? 'Generating…' : 'Generate and check'}
-          </button>
-          <button className={buttonClass} type="button" onClick={onCancel}>
-            Cancel
-          </button>
-        </div>
       </fieldset>
+      <FormEnd className="pb-4" busy={busy && 'Generating…'} error={error} onCancel={onCancel}>
+        Generate and check
+      </FormEnd>
     </form>
   );
 }
@@ -686,7 +635,7 @@ function ConnectionRow({
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            className={`${buttonClass} ${BUSY}`}
+            className={`${buttonClass} ui-button-held`}
             aria-label={`Check ${connection.name}`}
             aria-disabled={!usable || busy !== null}
             onClick={() => usable && busy === null && onCheck()}
@@ -695,7 +644,7 @@ function ConnectionRow({
           </button>
           <button
             type="button"
-            className={`${buttonClass} ${BUSY}`}
+            className={`${buttonClass} ui-button-held`}
             aria-label={`Edit ${connection.name}`}
             aria-expanded={editing}
             aria-disabled={!usable || busy !== null}
@@ -707,7 +656,7 @@ function ConnectionRow({
             <button
               type="button"
               data-focus={removeOf(connection.id)}
-              className={`${buttonClass} ${BUSY}`}
+              className={`${buttonClass} ui-button-held`}
               aria-label={`Remove ${connection.name}`}
               aria-expanded={confirming}
               aria-disabled={busy !== null}

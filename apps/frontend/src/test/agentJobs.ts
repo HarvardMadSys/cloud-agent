@@ -1,4 +1,9 @@
-import type { AgentJobApi, AgentThreadApi } from '@/lib/api/agents';
+import type {
+  AgentAttemptSummaryApi,
+  AgentAttemptTelemetryApi,
+  AgentJobApi,
+  AgentThreadApi,
+} from '@/lib/api/agents';
 import type { ApiSchemas } from '@/lib/api/generated';
 
 export function jobRow(fields: Partial<AgentJobApi>): AgentJobApi {
@@ -39,3 +44,24 @@ const running: AgentJobApi & ApiSchemas['AgentJobResponse'] = {
 };
 
 export const RUNNING_JOB: AgentJobApi = running;
+
+/** An attempt as a turn row lists it, with nothing known about its context or timing. */
+export function attemptSummary(
+  attemptId = 1,
+  fields: Partial<AgentAttemptSummaryApi> = {},
+): AgentAttemptSummaryApi {
+  return {
+    attempt_id: attemptId,
+    attempt_no: 1,
+    continuity_mode: null,
+    context_status: null,
+    started_at: null,
+    duration_ms: null,
+    ...fields,
+  };
+}
+
+/** An attempt's telemetry read before anything was measured. */
+export function attemptTelemetry(attemptId = 1): AgentAttemptTelemetryApi {
+  return { ...attemptSummary(attemptId), resources: null };
+}

@@ -84,7 +84,7 @@ function RunSummary({
             type="button"
             onClick={onRestart}
             aria-disabled={restarting || undefined}
-            className="ui-button ui-button-secondary text-[13px] aria-disabled:opacity-60"
+            className="ui-button ui-button-secondary text-[13px] ui-button-held"
           >
             {restarting ? t('runDetails.restarting') : t('runDetails.restart')}
           </button>

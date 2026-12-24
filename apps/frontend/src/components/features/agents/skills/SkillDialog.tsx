@@ -5,9 +5,6 @@ import { ErrorText } from '@/components/ui/ErrorText';
 
 export const SKILL_BUTTON = 'ui-button ui-button-secondary';
 export const SKILL_PRIMARY = 'ui-button ui-button-primary';
-// For a control the owner just pressed: aria-disabled while its change is sent, not disabled, so it
-// keeps focus.
-export const SKILL_BUSY = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
 export function SkillIcon({ className }: { className: string }) {
   return (
@@ -49,7 +46,7 @@ export function SkillDefault({
   checked: boolean;
   onChange: (value: boolean) => void;
   disabled?: boolean;
-  /** Its own change is being saved: see `SKILL_BUSY`. */
+  /** Its own change is being saved: held, so that it keeps focus. */
   busy?: boolean;
 }) {
   return (
@@ -62,7 +59,7 @@ export function SkillDefault({
         }}
         disabled={disabled}
         aria-disabled={busy || undefined}
-        className={`mt-0.5 ${SKILL_BUSY}`}
+        className="ui-button-held mt-0.5"
       />
       Use by default in new tasks
     </label>

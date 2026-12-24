@@ -24,7 +24,7 @@ import {
   SandboxDetails,
 } from './SandboxLiveValues';
 import { SandboxStatus } from './SandboxStatus';
-import { SortMark } from './SortMark';
+import { SortMark } from '@/components/ui/SortMark';
 
 //: A row's own actions: quiet, so the table reads as rows.
 const ROW_ACTION = 'ui-button ui-button-ghost px-2 text-secondary';

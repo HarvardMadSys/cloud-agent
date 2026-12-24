@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 
 import { FormField } from '@/components/ui/FormField';
 import { PasswordInput } from '@/components/features/auth/PasswordInput';
@@ -14,7 +14,9 @@ import {
 } from '@/lib/api/adminOperatorModels';
 import { refusedModels, type ModelStatus } from '@/lib/api/modelConnections';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import { useAction } from '@/lib/useAction';
 import { useMountedRef } from '@/lib/useMountedRef';
+import { Refusal } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
 
 import { HeadingAbout } from '../console';
@@ -91,8 +93,7 @@ export function ProvidedConnectionForm({
   // list has read since.
   const [connection] = useState(edited);
   const [fields, setFields] = useState<ProvidedFields>(() => initialFields(connection));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const { busy, error, run, clear } = useAction((cause) => providedFailure(cause, t));
   const [problems, setProblems] = useState<Problems>({});
   const [results, setResults] = useState<ModelStatus[]>([]);
   const mounted = useMountedRef();
@@ -119,33 +120,24 @@ export function ProvidedConnectionForm({
     setFields((value) => ({ ...value, ...change }));
     setResults([]);
     setProblems({});
-    setError('');
+    clear();
   }
 
-  function failed(cause: unknown) {
-    if (isAccessDenied(cause)) onAccessDenied?.(cause);
-    setResults(refusedModels(cause) ?? []);
-    setProblems(refusedFields(cause));
-    setError(providedFailure(cause, t));
-  }
-
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    if (busy) return;
+  async function save() {
     const found = providedFieldProblems(current, keyRequired);
-    const invalid = Object.keys(found).length > 0;
     setProblems(found);
     setResults([]);
-    setError(invalid ? t('connections.invalid') : '');
-    if (invalid) return;
-    setBusy(true);
+    if (Object.keys(found).length > 0) throw new Refusal('connections.invalid');
     try {
       const saved = await submit(connection, current);
       if (mounted.current) onSaved(saved);
     } catch (cause) {
-      if (mounted.current) failed(cause);
-    } finally {
-      if (mounted.current) setBusy(false);
+      if (mounted.current) {
+        if (isAccessDenied(cause)) onAccessDenied?.(cause);
+        setResults(refusedModels(cause) ?? []);
+        setProblems(refusedFields(cause));
+      }
+      throw cause;
     }
   }
 
@@ -154,7 +146,10 @@ export function ProvidedConnectionForm({
 
   return (
     <form
-      onSubmit={(event) => void save(event)}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void run(save);
+      }}
       noValidate
       aria-label={heading.name}
       className="mt-4 space-y-4 rounded-xl border border-border p-4"
@@ -225,9 +220,10 @@ export function ProvidedConnectionForm({
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="submit"
-          disabled={busy || incomplete}
-          aria-busy={busy || undefined}
-          className="ui-button ui-button-primary"
+          disabled={incomplete}
+          aria-disabled={busy}
+          aria-busy={busy}
+          className="ui-button ui-button-primary ui-button-held"
         >
           {actionLabel(busy, verify, t)}
         </button>

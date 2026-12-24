@@ -13,6 +13,7 @@ import {
 import { getAdminQueueStatus } from '@/lib/api/queueStatus';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError } from '@/lib/utils/errors';
+import { expectReady } from '@/test/heldRequest';
 import { deferred } from '@/test/deferred';
 
 import { AdminNavigation } from './AdminNavigation';
@@ -269,7 +270,7 @@ describe('the settings editor beside them', () => {
     await waitFor(() => expect(retry).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: /Review/ }));
     const apply = within(screen.getByRole('dialog')).getByRole('button', { name: 'Apply changes' });
-    expect(apply).toBeEnabled();
+    expectReady(apply);
   });
 
   it('reads its own settings also after the clock was set back', async () => {
@@ -297,9 +298,7 @@ describe('the settings editor beside them', () => {
     expect(review.getByRole('button', { name: 'Apply changes' })).toBeDisabled();
 
     await act(async () => after.resolve(settings('Sign-in')));
-    await waitFor(() =>
-      expect(review.getByRole('button', { name: 'Apply changes' })).toBeEnabled(),
-    );
+    await waitFor(() => expectReady(review.getByRole('button', { name: 'Apply changes' })));
     expect(readSettings).toHaveBeenCalledTimes(3);
   });
 

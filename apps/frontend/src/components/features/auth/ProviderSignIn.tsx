@@ -3,10 +3,10 @@
 // created, so the notice under the button says that continuing accepts the Terms: it is the
 // agreement the server records.
 import Link from 'next/link';
-import { useState } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import { startProviderSignIn, type SignInProvider } from '@/lib/api/accounts';
-import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
+import { failure, say, type TranslationKey } from '@/lib/i18n/translate';
+import { leaving, useAction } from '@/lib/useAction';
 import { APIError } from '@/lib/utils/errors';
 import { departure } from '@/lib/utils/tripReturn';
 import { leaveFor } from '../agents/githubAccess';
@@ -16,25 +16,22 @@ import '@/lib/i18n/dictionaries/providerSignIn';
 
 const TERMS_LINK = 'ui-focus-ring rounded-sm font-medium ui-link';
 /** Beside the deployment's own form: a small link-like line, so the form stays the way in. */
-const QUIET_CHOICE = 'ui-focus-ring rounded-sm text-[13px] font-medium ui-link disabled:opacity-60';
+const QUIET_CHOICE = 'ui-focus-ring rounded-sm text-[13px] font-medium ui-link ui-button-held';
 
 /** Off to the provider's page, noting where to land once signed in. */
 function useProviderSignInStart(name: string, kind: 'sign_in' | 'again') {
-  const [leaving, setLeaving] = useState(false);
-  const [error, setError] = useState<Message | null>(null);
-  async function start(returnTo: string) {
-    setLeaving(true);
-    setError(null);
-    try {
+  const t = useT();
+  const { busy, error, run } = useAction((cause) =>
+    say(t, failure(cause, 'providerSignIn.startFailed', { name })),
+  );
+  const start = (returnTo: string) =>
+    run(async () => {
       const trip = departure(await startProviderSignIn());
       if (!trip.moved) rememberProviderTrip({ kind, returnTo });
       leaveFor(trip.to);
-    } catch (cause) {
-      setLeaving(false);
-      setError(failure(cause, 'providerSignIn.startFailed', { name }));
-    }
-  }
-  return { leaving, error, start };
+      await leaving();
+    });
+  return { busy, error, start };
 }
 
 /**
@@ -77,16 +74,16 @@ function ProviderChoice({
 }) {
   const t = useT();
   const { name } = provider;
-  const { leaving, error, start } = useProviderSignInStart(name, 'sign_in');
+  const { busy, error, start } = useProviderSignInStart(name, 'sign_in');
   return (
     <div className={alone ? 'space-y-2' : 'space-y-1 text-center'}>
       <button
         type="button"
-        className={alone ? 'ui-button ui-button-secondary w-full' : QUIET_CHOICE}
-        disabled={leaving}
+        className={alone ? 'ui-button ui-button-secondary ui-button-held w-full' : QUIET_CHOICE}
+        aria-disabled={busy}
         onClick={() => void start(returnTo)}
       >
-        {t(leaving ? 'providerSignIn.leaving' : 'providerSignIn.continue', { name })}
+        {t(busy ? 'providerSignIn.leaving' : 'providerSignIn.continue', { name })}
       </button>
       <p className="text-center text-xs leading-5 text-secondary">
         {t('providerSignIn.termsBefore', { name })}{' '}
@@ -100,7 +97,7 @@ function ProviderChoice({
           {t('providerSignIn.existingHint', { name })}
         </p>
       )}
-      {error && <AccountNotice error>{say(t, error)}</AccountNotice>}
+      {error && <AccountNotice error>{error}</AccountNotice>}
     </div>
   );
 }
@@ -111,18 +108,18 @@ function ProviderChoice({
  */
 export function ProviderSignInAgain({ name }: { name: string }) {
   const t = useT();
-  const { leaving, error, start } = useProviderSignInStart(name, 'again');
+  const { busy, error, start } = useProviderSignInStart(name, 'again');
   return (
     <div className="space-y-2">
       <button
         type="button"
-        className="ui-button ui-button-secondary"
-        disabled={leaving}
+        className="ui-button ui-button-secondary ui-button-held"
+        aria-disabled={busy}
         onClick={() => void start(window.location.pathname)}
       >
-        {t(leaving ? 'providerSignIn.leaving' : 'providerSignIn.signInAgain', { name })}
+        {t(busy ? 'providerSignIn.leaving' : 'providerSignIn.signInAgain', { name })}
       </button>
-      {error && <AccountNotice error>{say(t, error)}</AccountNotice>}
+      {error && <AccountNotice error>{error}</AccountNotice>}
     </div>
   );
 }

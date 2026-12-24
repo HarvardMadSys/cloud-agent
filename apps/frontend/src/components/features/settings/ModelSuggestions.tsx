@@ -82,9 +82,12 @@ export function ModelSuggestions({
     <div className="mt-1.5">
       <button
         type="button"
-        onClick={onLoad}
-        disabled={disabled || loading || missing !== null}
-        className="ui-focus-ring inline-flex min-h-8 items-center rounded text-[13px] font-medium text-foreground underline decoration-border-strong underline-offset-4 hover:decoration-foreground disabled:cursor-not-allowed disabled:text-muted disabled:no-underline [@media(pointer:coarse)]:min-h-11"
+        onClick={() => {
+          if (!loading) onLoad();
+        }}
+        disabled={disabled || missing !== null}
+        aria-disabled={loading}
+        className="ui-focus-ring inline-flex min-h-8 items-center rounded text-[13px] font-medium text-foreground underline decoration-border-strong underline-offset-4 hover:decoration-foreground disabled:cursor-not-allowed disabled:text-muted disabled:no-underline [@media(pointer:coarse)]:min-h-11 ui-button-held"
       >
         {t(loading ? 'connections.suggest.loadingShort' : 'connections.suggest.load')}
       </button>

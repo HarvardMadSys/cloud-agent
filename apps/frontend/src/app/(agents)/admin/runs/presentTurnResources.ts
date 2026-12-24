@@ -74,7 +74,8 @@ const UNAVAILABLE = 'Unavailable';
  * enum so that nothing else can be said through it. Sentences name the effect
  * on the reader's number and never the mechanism's identifiers.
  */
-const REASON_SENTENCES: Record<TurnResourceReasonCode, string> = {
+// `estimates_diverged` has no sentence yet, so it reads as an unreported reason.
+const REASON_SENTENCES: Record<Exclude<TurnResourceReasonCode, 'estimates_diverged'>, string> = {
   missing_thread_baseline:
     'Some threads had no starting counter, so their CPU before the first reading is not counted.',
   counter_regressed:
@@ -108,7 +109,9 @@ export const UNKNOWN_REASON_SENTENCE =
 
 /** The fixed sentence for one reason code, never the code itself. */
 export function reasonSentence(code: TurnResourceReasonCode): string {
-  return Object.hasOwn(REASON_SENTENCES, code) ? REASON_SENTENCES[code] : UNKNOWN_REASON_SENTENCE;
+  return Object.hasOwn(REASON_SENTENCES, code)
+    ? REASON_SENTENCES[code as keyof typeof REASON_SENTENCES]
+    : UNKNOWN_REASON_SENTENCE;
 }
 
 /**

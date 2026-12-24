@@ -48,14 +48,14 @@ function ArchiveSessionReviewBadge({ session }: { session: AgentSessionApi }) {
 /** One archived task: its title, when it was archived, and what can be done with it. */
 function ArchivedRow({
   session,
-  disabled,
+  held,
   unarchiving,
   dates,
   onUnarchive,
   onDelete,
 }: {
   session: AgentSessionApi;
-  disabled: boolean;
+  held: boolean;
   unarchiving: boolean;
   dates: Intl.DateTimeFormat;
   onUnarchive: () => void;
@@ -110,8 +110,11 @@ function ArchivedRow({
               ? t('archive.deleteSession', { title: session.title })
               : t('archive.deleteBusy')
           }
-          disabled={disabled || !session.can_delete}
-          onClick={onDelete}
+          disabled={!session.can_delete}
+          aria-disabled={held}
+          onClick={() => {
+            if (!held) onDelete();
+          }}
           danger
         >
           <TrashIcon />
@@ -119,9 +122,12 @@ function ArchivedRow({
         <button
           type="button"
           aria-label={t('archive.unarchiveSession', { title: session.title })}
-          disabled={disabled}
-          onClick={onUnarchive}
-          className="ui-button ui-button-secondary shrink-0 text-[13px]"
+          data-focus={`unarchive:${session.thread_id}`}
+          aria-disabled={held}
+          onClick={() => {
+            if (!held) onUnarchive();
+          }}
+          className="ui-button ui-button-secondary ui-button-held shrink-0 text-[13px]"
         >
           {unarchiving ? t('archive.unarchiving') : t('archive.unarchive')}
         </button>
@@ -135,7 +141,7 @@ function ArchivedRows({
   sessions,
   count,
   busy,
-  disabled,
+  held,
   firstRead,
   loading,
   loadingMore,
@@ -149,8 +155,8 @@ function ArchivedRows({
   sessions: AgentSessionApi[];
   /** How many tasks the project has in all. */
   count: number;
-  busy: string | null;
-  disabled: boolean;
+  busy: string | boolean;
+  held: boolean;
   /** Loading, with no task read yet. */
   firstRead: boolean;
   loading: boolean;
@@ -182,7 +188,7 @@ function ArchivedRows({
         <ArchivedRow
           key={session.thread_id}
           session={session}
-          disabled={disabled || loading}
+          held={held || loading}
           unarchiving={busy === session.thread_id}
           dates={dates}
           onUnarchive={() => onUnarchive(session)}
@@ -211,7 +217,7 @@ function ArchivedRows({
           onRetry={() => (cursor ? onLoadMore() : onRetry())}
         />
       ) : null}
-      {!disabled && !loading && !error && cursor ? <ArchiveAutoLoad onLoad={onLoadMore} /> : null}
+      {!held && !loading && !error && cursor ? <ArchiveAutoLoad onLoad={onLoadMore} /> : null}
       {!loading && !error && !cursor && !sessions.length ? (
         <p className="py-4 text-center text-xs text-secondary">{t('archive.groupEmpty')}</p>
       ) : null}
@@ -225,7 +231,7 @@ export function ArchiveProjectSection({
   filters,
   revision,
   removed,
-  disabled,
+  held,
   busy,
   onUnarchive,
   onDelete,
@@ -238,8 +244,9 @@ export function ArchiveProjectSection({
   filters: AgentSessionListOptions;
   revision: number;
   removed: Set<string>;
-  disabled: boolean;
-  busy: string | null;
+  /** While the list is read or changed, its buttons wait. */
+  held: boolean;
+  busy: string | boolean;
   onUnarchive: (session: AgentSessionApi) => void;
   onDelete: (session: AgentSessionApi) => void;
   onUnarchiveGroup: () => void;
@@ -375,7 +382,7 @@ export function ArchiveProjectSection({
         <ArchiveProjectMenu
           project={projectTitle(project.repo, t)}
           count={project.count}
-          disabled={disabled || loading}
+          held={held || loading}
           onUnarchive={onUnarchiveGroup}
           onDelete={onDeleteGroup}
         />
@@ -390,7 +397,7 @@ export function ArchiveProjectSection({
             sessions={visible}
             count={project.count}
             busy={busy}
-            disabled={disabled}
+            held={held}
             firstRead={loading && !sessions.length}
             loading={loading}
             loadingMore={loadingMore}

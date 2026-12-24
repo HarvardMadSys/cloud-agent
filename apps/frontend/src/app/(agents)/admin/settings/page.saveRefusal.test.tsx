@@ -77,6 +77,7 @@ function pool(): AgentRunnerHostPool {
         minimum: 0,
         maximum: 16777216,
         scope: 'runner',
+        guide: '',
       },
       {
         key: 'sandbox_memory_mib',
@@ -88,6 +89,7 @@ function pool(): AgentRunnerHostPool {
         minimum: 256,
         maximum: 16777216,
         scope: 'runner',
+        guide: '',
       },
       {
         key: 'terminal_max_sessions',
@@ -99,6 +101,7 @@ function pool(): AgentRunnerHostPool {
         minimum: 1,
         maximum: 4096,
         scope: 'sandbox_manager',
+        guide: '',
       },
     ],
   };

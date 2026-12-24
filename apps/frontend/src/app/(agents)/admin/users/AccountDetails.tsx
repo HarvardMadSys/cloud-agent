@@ -4,7 +4,7 @@
 // sign-in attempts (which can be purged, once typed confirmation is given), as
 // HybridInference's user detail.
 import Link from 'next/link';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
@@ -16,7 +16,7 @@ import {
 } from '@/lib/api/accountAdmin';
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { useAction } from '@/lib/useAction';
 import { Section } from '@/components/ui/Section';
 import { FORM_ACTIONS, Notice } from '../console';
 import { dateTime, timeTitle } from '../shared';
@@ -85,20 +85,11 @@ export function AccountNotes({ account, onSaved }: { account: AccountEntry; onSa
     if (!edited) setNotes(now);
     if (!edited || (before.note === now.note && before.message === now.message)) setFrom(account);
   }
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run } = useAction();
   const id = useId();
   async function save() {
-    setBusy(true);
-    setError(null);
-    try {
-      setFrom(await saveAccountNotes(from, { admin_note: note, suspension_message: message }));
-      onSaved();
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-    } finally {
-      setBusy(false);
-    }
+    setFrom(await saveAccountNotes(from, { admin_note: note, suspension_message: message }));
+    onSaved();
   }
   return (
     <Section id={`${id}-notes`} title={t('adminAccounts.heading.notes')}>
@@ -125,9 +116,9 @@ export function AccountNotes({ account, onSaved }: { account: AccountEntry; onSa
       {error && <Notice error>{error}</Notice>}
       <div className={FORM_ACTIONS}>
         <button
-          className="ui-button ui-button-secondary"
-          disabled={busy}
-          onClick={() => void save()}
+          className="ui-button ui-button-secondary ui-button-held"
+          aria-disabled={busy}
+          onClick={() => void run(save)}
         >
           {t('adminAccounts.notes.save')}
         </button>
@@ -140,32 +131,35 @@ export function SignInHistory({ account }: { account: AccountEntry }) {
   const { locale, t } = useLocale();
   const accountId = account.id;
   const [events, setEvents] = useState<LoginEvent[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const reading = useAction();
+  const purging = useAction();
+  const purges = useRef(0);
   const [confirming, setConfirming] = useState(false);
   const id = useId();
   async function load() {
-    setError(null);
-    try {
-      setEvents((await listLoginEvents(accountId)).events);
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-    }
+    purging.clear();
+    const before = purges.current;
+    const read = await listLoginEvents(accountId);
+    // Records read before a purge are gone.
+    if (before === purges.current) setEvents(read.events);
   }
   async function purge() {
-    setError(null);
     setConfirming(false);
-    try {
-      await purgeLoginEvents({ accountId });
-      setEvents([]);
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-    }
+    reading.clear();
+    await purgeLoginEvents({ accountId });
+    purges.current += 1;
+    setEvents([]);
   }
+  const error = purging.error ?? reading.error;
   return (
     <Section id={`${id}-history`} title={t('adminAccounts.heading.history')}>
       <div className="space-y-3">
         <div className="flex flex-wrap gap-2">
-          <button className="ui-button ui-button-secondary" onClick={() => void load()}>
+          <button
+            className="ui-button ui-button-secondary ui-button-held"
+            aria-disabled={reading.busy}
+            onClick={() => void reading.run(load)}
+          >
             {t('adminAccounts.history.show')}
           </button>
           <Link
@@ -193,7 +187,8 @@ export function SignInHistory({ account }: { account: AccountEntry }) {
               confirm={t('adminAccounts.history.deleteOf', { label: accountLabel(account, t) })}
               cancel={t('adminAccounts.confirm.keep')}
               autoFocus
-              onConfirm={() => void purge()}
+              busy={purging.busy}
+              onConfirm={() => void purging.run(purge)}
               onCancel={() => setConfirming(false)}
             />
           </div>

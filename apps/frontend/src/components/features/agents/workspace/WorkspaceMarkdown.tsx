@@ -144,8 +144,14 @@ function rehypeWorkspaceDocument() {
 
 const REHYPE_PLUGINS: PluggableList = [rehypeWorkspaceDocument];
 
-/** The default transform, except that an explicit sandbox file link stays a link. */
+const ATTACHMENT = 'attachment:';
+
+/**
+ * The default transform, except that an explicit sandbox file link stays a link, and a notebook's
+ * attachment keeps its name for `DocumentImage`, the only reader of that scheme.
+ */
 function documentUrl(url: string): string {
+  if (url.startsWith(ATTACHMENT)) return url;
   return url.startsWith('file:///workspace/') && workspaceLinkPath(url)
     ? url
     : defaultUrlTransform(url);
@@ -157,6 +163,8 @@ interface DocumentLinks {
   path: string;
   openFile: (path: string) => void;
   goTo: (fragment: string) => void;
+  /** Pictures the document itself holds: their addresses, by name. */
+  attachments?: Map<string, string>;
 }
 
 const DocumentLinksContext = createContext<DocumentLinks | null>(null);
@@ -254,6 +262,14 @@ function DocumentImage({ src, alt }: Props<'img'>) {
   const label = name
     ? t('conversation.markdownImage', { alt: name })
     : t('conversation.markdownImageUntitled');
+  const attached = source.startsWith(ATTACHMENT)
+    ? links?.attachments?.get(linkPathPart(source.slice(ATTACHMENT.length)) ?? '')
+    : undefined;
+  if (attached) {
+    // Raster bytes from the document itself.
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={attached} alt={name ?? ''} className="inline-block max-w-full rounded" />;
+  }
   const target = source && links ? documentLinkTarget(links.path, source) : null;
   if (links && target?.kind === 'file' && looksLikeImage(target.path)) {
     return (
@@ -377,11 +393,16 @@ export function WorkspaceMarkdown({
   path,
   text,
   onOpenFile,
+  attachments,
+  className = 'mx-auto max-w-[60rem] px-6 py-5',
 }: {
   jobId: string;
   path: string;
   text: string;
   onOpenFile: (path: string) => void;
+  attachments?: Map<string, string>;
+  /** Its place on the page. */
+  className?: string;
 }): ReactNode {
   const container = useRef<HTMLDivElement | null>(null);
   const goTo = useCallback((fragment: string) => {
@@ -391,17 +412,21 @@ export function WorkspaceMarkdown({
     } catch {
       // Look for it as written.
     }
-    const targets = Array.from(
-      container.current?.querySelectorAll<HTMLElement>('[data-slug], [id]') ?? [],
-    );
+    const find = (place: Element | null | undefined) => {
+      const targets = Array.from(place?.querySelectorAll<HTMLElement>('[data-slug], [id]') ?? []);
+      return (
+        targets.find((node) => node.dataset.slug === name || node.id === name) ??
+        targets.find((node) => node.dataset.slug === name.toLowerCase())
+      );
+    };
+    // Its own text first: every cell of a notebook may have a footnote 1.
     const target =
-      targets.find((node) => node.dataset.slug === name || node.id === name) ??
-      targets.find((node) => node.dataset.slug === name.toLowerCase());
+      find(container.current) ?? find(container.current?.closest('[data-document-links]'));
     target?.scrollIntoView?.({ block: 'start' });
   }, []);
   const links = useMemo(
-    () => ({ jobId, path, openFile: onOpenFile, goTo }),
-    [jobId, path, onOpenFile, goTo],
+    () => ({ jobId, path, openFile: onOpenFile, goTo, attachments }),
+    [jobId, path, onOpenFile, goTo, attachments],
   );
   // Parsing is the costly part, and only the text changes what it builds.
   const document = useMemo(
@@ -422,7 +447,7 @@ export function WorkspaceMarkdown({
           the workspace pane overflow and scroll. */}
       <article
         ref={container}
-        className="relative mx-auto max-w-[60rem] break-words px-6 py-5 text-[14px] leading-[1.7] text-foreground [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_[data-slug]]:scroll-mt-12 [&_[id]]:scroll-mt-12"
+        className={`relative break-words text-[14px] leading-[1.7] text-foreground [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_[data-slug]]:scroll-mt-12 [&_[id]]:scroll-mt-12 ${className}`.trimEnd()}
       >
         {document}
       </article>

@@ -1,7 +1,5 @@
 'use client';
 
-import { getErrorMessage } from '@/lib/utils/errors';
-
 import { useEffect, useState } from 'react';
 import { useSignedInAccount, useT } from '@/components/providers';
 import { say } from '@/lib/i18n/translate';
@@ -12,13 +10,8 @@ import {
   type SkillApi,
   type SkillSummaryApi,
 } from '@/lib/api/skills';
-import {
-  SkillDefault,
-  SkillDialog,
-  SkillErrorMessage,
-  SKILL_BUSY,
-  SKILL_BUTTON,
-} from './SkillDialog';
+import { useAction } from '@/lib/useAction';
+import { SkillDefault, SkillDialog, SkillErrorMessage, SKILL_BUTTON } from './SkillDialog';
 import { SkillEditor } from './SkillEditor';
 import { SkillImportDialog } from './SkillImportDialog';
 import { useSkillLibrary } from './useSkillLibrary';
@@ -52,20 +45,19 @@ function SkillDetails({
 }) {
   const [skill, setSkill] = useState<SkillApi | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run, fail, clear } = useAction();
   const [removing, setRemoving] = useState(action === 'remove');
-  const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let current = true;
     setLoading(true);
-    setError(null);
+    clear();
     getSkill(summary.id)
       .then((result) => {
         if (current) setSkill(result);
       })
       .catch((cause) => {
-        if (current) setError(getErrorMessage(cause));
+        if (current) fail(cause);
       })
       .finally(() => {
         if (current) setLoading(false);
@@ -73,38 +65,17 @@ function SkillDetails({
     return () => {
       current = false;
     };
-  }, [summary.id, retry]);
+  }, [summary.id, retry, clear, fail]);
 
-  async function changeDefault(value: boolean) {
-    if (!skill || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const updated = await updateSkill(skill.id, {
-        revision: skill.revision,
-        default_enabled: value,
-      });
-      setSkill(updated);
-      onChanged(updated);
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-    } finally {
-      setBusy(false);
-    }
+  async function changeDefault({ id, revision }: SkillApi, value: boolean) {
+    const updated = await updateSkill(id, { revision, default_enabled: value });
+    setSkill(updated);
+    onChanged(updated);
   }
 
-  async function remove() {
-    if (!skill || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await deleteSkill(skill.id, skill.revision);
-      onRemoved(skill.id);
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-    } finally {
-      setBusy(false);
-    }
+  async function remove({ id, revision }: SkillApi) {
+    await deleteSkill(id, revision);
+    onRemoved(id);
   }
 
   if (skill && action === 'edit') {
@@ -136,8 +107,9 @@ function SkillDetails({
               <button
                 type="button"
                 aria-disabled={busy}
-                onClick={() => void remove()}
-                className={`ui-button ui-button-danger ${SKILL_BUSY}`}
+                aria-busy={busy}
+                onClick={() => void run(() => remove(skill))}
+                className="ui-button ui-button-danger ui-button-held"
               >
                 {busy ? 'Removing…' : 'Confirm removal'}
               </button>
@@ -200,7 +172,7 @@ function SkillDetails({
           </CodeBox>
           <SkillDefault
             checked={skill.default_enabled}
-            onChange={(value) => void changeDefault(value)}
+            onChange={(value) => void run(() => changeDefault(skill, value))}
             disabled={removing}
             busy={busy}
           />
@@ -234,8 +206,7 @@ export function SkillsSection() {
   const t = useT();
   const { skills, setSkills, loading, error, reload } = useSkillLibrary(useSignedInAccount());
   const [dialog, setDialog] = useState<DialogState>(null);
-  const [busyId, setBusyId] = useState<number | null>(null);
-  const [mutationError, setMutationError] = useState<string | null>(null);
+  const { busy, error: mutationError, run, clear } = useAction();
   const [notice, setNotice] = useState<string | null>(null);
 
   function changed(skill: SkillApi) {
@@ -248,13 +219,10 @@ export function SkillsSection() {
   function saved(skill: SkillApi) {
     changed(skill);
     setDialog(null);
-    setMutationError(null);
+    clear();
     setNotice(`${skill.name} saved to your skills.`);
   }
   async function toggle(skill: SkillSummaryApi) {
-    if (busyId !== null) return;
-    setBusyId(skill.id);
-    setMutationError(null);
     setNotice(null);
     try {
       changed(
@@ -265,10 +233,8 @@ export function SkillsSection() {
       );
       setNotice('Defaults updated for new tasks.');
     } catch (cause) {
-      setMutationError(getErrorMessage(cause));
       void reload();
-    } finally {
-      setBusyId(null);
+      throw cause;
     }
   }
 
@@ -330,8 +296,8 @@ export function SkillsSection() {
               <SkillRow
                 key={skill.id}
                 skill={skill}
-                busy={busyId !== null}
-                onToggle={() => void toggle(skill)}
+                busy={busy}
+                onToggle={() => void run(() => toggle(skill))}
                 onAction={(action) => setDialog({ kind: 'detail', skill, action })}
               />
             ))}
