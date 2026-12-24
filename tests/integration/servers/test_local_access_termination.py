@@ -19,6 +19,7 @@ import pytest
 import pytest_asyncio
 import tests.integration.servers.test_pending_message_queue as queue
 from fastapi import HTTPException
+from tests.integration.servers.test_fork_source_release import _fork
 from tests.integration.servers.test_pending_message_queue import (
     _claim_body,
     api as api,
@@ -44,6 +45,7 @@ from cloud_agent.application.owner_termination import (
 from cloud_agent.domain.accounts import AccountTransitionRefused
 from cloud_agent.domain.execution import CANCELLED, RUNNING
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
+from cloud_agent.storage.repositories import session_fork
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -262,6 +264,30 @@ async def test_an_unacknowledged_terminal_cleanup_keeps_the_record_open(api):
     await _end_turn(api, turn)
     assert await terminate_owner_access(api.store, OWNER, generation)
     assert await api.store.local_accounts.open_terminations(limit=10) == []
+
+
+@pytest.mark.parametrize("child", ["athr_0000000000000000", "athr_ffffffffffffffff"])
+async def test_a_pass_asks_the_host_for_a_chat_it_knows(api, monkeypatch, child):
+    """A failed Fork's child stays a member of the group, but its host was never told of it."""
+    job = await api.create()
+    await api.run(job)
+    # Fork ids are random, and may sort on either side of the source chat's.
+    monkeypatch.setattr(session_fork, "new_thread_id", lambda: child)
+    with monkeypatch.context() as away:
+        away.setattr(
+            "cloud_agent.sandbox_manager.sandbox_manager_routing.sandbox_manager_for_host",
+            lambda host: None,
+        )
+        await _fork(api, job, "one")
+    members = await api.pool.fetch("SELECT thread_id FROM agent_thread_sandbox_memberships")
+    assert {row["thread_id"] for row in members} == {job["thread_id"], child}
+
+    revoked = await act(api.store, OWNER, "revoke")
+    assert await terminate_owner_access(api.store, OWNER, revoked.account.version)
+
+    asked = [call[:2] for call in api.manager.calls if call[0] in ("suspend", "list", "resume")]
+    assert asked == [(name, job["thread_id"]) for name in ("suspend", "list", "resume")]
+    assert api.manager.terminals == []
 
 
 async def _record_row(api) -> dict[str, Any]:
