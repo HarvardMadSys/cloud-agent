@@ -180,7 +180,7 @@ class HostCommands:
         """Revoke Host access without releasing any underlying machine.
 
         Returns whether the removal was deferred, until its sandboxes have moved and
-        its running attempts end.
+        its running turns and environment runs end.
         """
         outcome = await self.repository.remove_host(
             host=host, force=force, allow_unmoved=allow_unmoved

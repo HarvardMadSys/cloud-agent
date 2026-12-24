@@ -1,4 +1,4 @@
-"""Removing a host ends its name's enrollment, against real Postgres."""
+"""What removing a host waits for, and that it ends its name's enrollment, against real Postgres."""
 
 from __future__ import annotations
 
@@ -7,7 +7,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 from tests.support.db import settle_task, waiting_on
-from tests.support.host_pool import claim_job as _claim, create_job as _create_job
+from tests.support.environments import save as _save_environment
+from tests.support.host_pool import (
+    claim_job as _claim,
+    create_job as _create_job,
+    shared_attestation as _attestation,
+)
 
 from cloud_agent.domain.host_pool import (
     HOST_DISABLED,
@@ -81,6 +86,24 @@ async def _end_turn(store: Storage, claim: dict) -> None:
     )
 
 
+async def _queue_environment_test(store: Storage, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
+    environment = await _save_environment(store)
+    await store.environments.create_environment_run(
+        "alice",
+        repo="org/repo",
+        base_sha="a" * 40,
+        selection={"environment_id": environment["id"], "environment_id_provided": True},
+        key=None,
+    )
+
+
+async def _claim_environment_run(store: Storage) -> dict | None:
+    return await store.environments.claim_environment_run(
+        _HOST, hash_secret(_CREDENTIAL), _attestation()
+    )
+
+
 async def _remove(store: Storage, hosts: PostgresHostPoolRepository, removal: str) -> None:
     """Take ``_HOST`` out of the pool the way ``removal`` names; it ends revoked."""
     if removal == "forced":
@@ -95,6 +118,67 @@ async def _remove(store: Storage, hosts: PostgresHostPoolRepository, removal: st
     removed = await hosts.get_host(host=_HOST)
     assert removed is not None
     assert removed["status"] == HOST_DISABLED and removed["enrolled"] is False
+
+
+async def test_a_removal_waits_for_the_environment_run_the_host_holds(
+    host_pool_store: Storage, hosts: PostgresHostPoolRepository, monkeypatch: pytest.MonkeyPatch
+):
+    """Revoked now, the host could not report the outcome, and the run would fail."""
+    await _enrol(hosts)
+    await _queue_environment_test(host_pool_store, monkeypatch)
+    run = await _claim_environment_run(host_pool_store)
+    assert run is not None
+
+    assert await hosts.remove_host(host=_HOST) == "draining"
+    assert await hosts.finish_host_removals() == []
+    waiting = await hosts.get_host(host=_HOST)
+    assert waiting is not None
+    assert waiting["status"] == HOST_DRAINING and waiting["enrolled"] is True
+
+    assert await host_pool_store.environments.update_environment_run(
+        run["id"],
+        _HOST,
+        run["lease_generation"],
+        {"state": "succeeded", "cleanup_complete": True},
+    )
+    assert await hosts.finish_host_removals() == [_HOST]
+
+
+async def test_a_forced_removal_does_not_wait_for_an_environment_run(
+    host_pool_store: Storage, hosts: PostgresHostPoolRepository, monkeypatch: pytest.MonkeyPatch
+):
+    await _enrol(hosts)
+    await _queue_environment_test(host_pool_store, monkeypatch)
+    assert await _claim_environment_run(host_pool_store) is not None
+
+    await _remove(host_pool_store, hosts, "forced")
+
+
+async def test_a_removal_behind_a_claim_waits_for_the_environment_run_it_took(
+    host_pool_db: asyncpg.Pool,
+    host_pool_store: Storage,
+    hosts: PostgresHostPoolRepository,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    await _enrol(hosts)
+    await _queue_environment_test(host_pool_store, monkeypatch)
+
+    claiming = removing = None
+    try:
+        async with host_pool_db.acquire() as blocker, blocker.transaction():
+            # Holding the host's row stops the claim halfway, with its first locks taken.
+            await blocker.execute(
+                "SELECT 1 FROM agent_runner_hosts WHERE host = $1 FOR UPDATE", _HOST
+            )
+            claiming = asyncio.create_task(_claim_environment_run(host_pool_store))
+            claim = await waiting_on(host_pool_db, blocker.get_server_pid())
+            removing = asyncio.create_task(hosts.remove_host(host=_HOST))
+            await waiting_on(host_pool_db, claim)
+        assert await claiming is not None
+        assert await removing == "draining"
+    finally:
+        await settle_task(claiming)
+        await settle_task(removing)
 
 
 @pytest.mark.parametrize("removal", ["forced", "idle", "deferred"])

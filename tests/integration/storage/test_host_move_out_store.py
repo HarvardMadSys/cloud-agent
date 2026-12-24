@@ -10,9 +10,13 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from tests.support.admin_sandboxes import seed
-from tests.support.agent_jobs import create_job as _create_job
+from tests.support.agent_jobs import (
+    create_job as _create_job,
+    shared_claim_attestation as _attestation,
+)
 from tests.support.compute_resources import autoscaling_slot_member
 from tests.support.db import settle_task as _settle, waiting_on as _waiting_on
+from tests.support.environments import save as _save_environment
 from tests.support.follow_ups import append_follow_up
 from tests.support.sandbox_checkpoints import checkpoint
 from tests.support.sandbox_restores import (
@@ -436,6 +440,46 @@ async def test_a_turn_claimed_before_the_removal_moves_out_the_group_it_starts(
         checkpoint=_receipt(stopped, follow_up, checkpoint_id="f" * 32),
     )
     assert (await _state(job_pool))["state"] == "cold"
+    assert await job_store.host_pool.finish_host_removals() == ["runner-a"]
+
+
+async def test_removing_a_host_hands_covered_groups_over_while_an_environment_test_runs(
+    job_pool, job_store: Storage, monkeypatch: pytest.MonkeyPatch
+):
+    """The chat's next message is not held up until the test ends."""
+    monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
+    job, group = await _covered(job_pool, job_store)
+    environment = await _save_environment(job_store)
+    await job_store.environments.create_environment_run(
+        "alice",
+        repo="org/repo",
+        base_sha="a" * 40,
+        selection={"environment_id": environment["id"], "environment_id_provided": True},
+        key=None,
+    )
+    run = await job_store.environments.claim_environment_run(
+        "runner-a", "runner-a-hash", _attestation()
+    )
+    assert run is not None
+    await _host(job_store, "runner-c", _RESTORE_HOST)
+
+    assert await job_store.host_pool.remove_host(host="runner-a") == "moving_out"
+    assert await job_store.sandbox.release_moving_out_groups() == [group["sandbox_id"]]
+
+    follow_up = await append_follow_up(
+        job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
+    )
+    assert follow_up is not None
+    claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
+    assert claim is not None and claim["id"] == follow_up["id"]
+    # The host still finishes the test before it is revoked.
+    assert await job_store.host_pool.finish_host_removals() == []
+    assert await job_store.environments.update_environment_run(
+        run["id"],
+        "runner-a",
+        run["lease_generation"],
+        {"state": "succeeded", "cleanup_complete": True},
+    )
     assert await job_store.host_pool.finish_host_removals() == ["runner-a"]
 
 

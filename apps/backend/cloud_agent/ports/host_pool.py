@@ -405,19 +405,20 @@ class HostPoolRepository(Protocol):
         the host moves to ``draining`` and moves out (``"moving_out"``): it
         claims nothing, its idle groups stop into checkpoints and are handed
         over one at a time, and :meth:`finish_host_removals` revokes it once
-        none is left and its last running turn has ended. Nothing running is
-        interrupted. A host still running turns moves out whenever it can,
+        none is left and its last turn and environment run have ended. Nothing
+        running is interrupted. A host that still runs either moves out whenever it can,
         even with no group to stop yet: a turn restoring a group, or one that
         claimed a covered group before the removal, leaves that group running
-        here once it ends.
+        here once it ends, and a covered group is handed over without waiting
+        for an environment run.
 
         A removal that would leave groups bound to the host needs
         ``allow_unmoved``: ``"no_move_target"`` when groups could move but no
         host or checkpoint is there to take them, ``"cannot_move"`` when some
         never can (``UNMOVABLE_GROUP_SQL``: a stopped group whose checkpoint
         failed, say). With it, whatever can move still moves first; then a
-        host still holding slots drains (``"draining"``) and is revoked once
-        its running attempts end, and an idle one is revoked now. A group that
+        host still running turns or environment runs drains (``"draining"``)
+        and is revoked once they end, and an idle one is revoked now. A group that
         stops moving during the move, as when its checkpoint fails, holds the
         removal until the administrator repeats it with ``allow_unmoved``.
         ``"busy"`` is left for the busy host that cannot drain at all.
@@ -428,7 +429,9 @@ class HostPoolRepository(Protocol):
         host, so a lease left to run would let the removed machine keep
         renewing it. A retained activation cannot be replayed safely after its
         host disappears, so its expiry marks that chat LOST and fails
-        already-queued descendants instead. Covered stopped groups still move.
+        already-queued descendants instead. An environment run fails once its
+        lease lapses, which only its host's credential renews. Covered stopped
+        groups still move.
 
         A removal deletes the enrollment tokens issued for the host's name
         (``cancel_enroll_tokens``), when it is requested and again when the

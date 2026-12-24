@@ -1325,7 +1325,7 @@ export interface ApiSchemas {
     removal_leaves_unmoved?: boolean;
     /** Whether that Remove also moves the host's sandboxes to other hosts. */
     removal_moves_out?: boolean;
-    /** Whether an operator's Remove waits for this host's running attempts. */
+    /** Whether an operator's Remove waits for this host's running work. */
     removal_pending?: boolean;
     runner_version?: string | null;
     /** The default CLI version per runtime id. */
