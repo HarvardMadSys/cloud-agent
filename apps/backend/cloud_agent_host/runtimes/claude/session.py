@@ -120,11 +120,6 @@ def _unreadable_answer(record: dict[str, Any]) -> str | None:
     return problem
 
 
-def _json_copy(value: dict[str, Any]) -> dict[str, Any]:
-    """A deep copy made through JSON: ``copy.deepcopy`` recurses, and a deep input failed the turn."""
-    return json.loads(json.dumps(value))
-
-
 #: The longest reason of the CLI's a refusal passes on to the model.
 _REFUSAL_REASON_MAX_CHARS = 400
 _TERMINAL_ESCAPE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
@@ -612,7 +607,8 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             )
             return
         assert isinstance(original, dict)
-        original_input: dict[str, Any] = _json_copy(original)
+        # Kept as text: decoded, an input can take many times the memory.
+        original_input = json.dumps(original)
 
         def respond(
             answers: dict[str, list[str]],
@@ -627,7 +623,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                 response = {
                     "behavior": "allow",
                     "updatedInput": {
-                        **original_input,
+                        **json.loads(original_input),
                         "answers": {
                             question["question"]: ", ".join(answers[question["id"]])
                             for question in questions
@@ -636,11 +632,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                 }
             self._reply_permission(native_id, response, admission=admission)
 
-        self.remember_question(
-            native_id,
-            questions,
-            respond,
-        )
+        self.remember_question(native_id, questions, respond, kept=original_input)
 
     def _track_plan_approval(self, native_id: str, original: Any) -> None:
         """Approve the native mode transition through the existing question channel."""
@@ -655,9 +647,9 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                 },
             )
             return
-        original_input = _json_copy(original)
+        original_input = json.dumps(original)
         text = "Approve this plan and continue implementation?"
-        plan = original_input.get("plan")
+        plan = original.get("plan")
         if isinstance(plan, str) and plan.strip():
             text += "\n\n" + plan
         if len(text) > 10_000:
@@ -685,7 +677,10 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             feedback = ", ".join(answers.get("0", [])).strip()
             approved = not reject and feedback == "Approve plan"
             if approved:
-                response: dict[str, Any] = {"behavior": "allow", "updatedInput": original_input}
+                response: dict[str, Any] = {
+                    "behavior": "allow",
+                    "updatedInput": json.loads(original_input),
+                }
             else:
                 declined = (
                     "The user declined this plan. Keep planning."
@@ -695,11 +690,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                 response = {"behavior": "deny", "message": declined}
             self._reply_permission(native_id, response, admission=admission)
 
-        self.remember_question(
-            native_id,
-            questions,
-            respond,
-        )
+        self.remember_question(native_id, questions, respond, kept=original_input)
 
     def _reply_permission(
         self,

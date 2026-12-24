@@ -693,10 +693,11 @@ credential, the relay read-only; the deployment tests pin both.
   reads back from a sandbox is held to a byte bound: a bounded exec
   (`exec_capture`) keeps at most 1 MiB of each stream, unless its caller names
   the larger bound its honest reply needs, and stops a command that writes
-  past it. The answer text and unread lines the host keeps in memory of a
-  live CLI are capped too (`HeldOutput`, 32 MiB for each accumulator); passing
-  the cap fails the session. A script that walks a tree the sandbox controls
-  names only that tree when it fails, never what it met there.
+  past it. The answer text, questions and unread lines the host keeps in
+  memory of a live CLI are capped too (`HeldOutput`, 32 MiB for each
+  accumulator), and so are the questions a turn leaves unanswered (32);
+  passing a cap fails the session. A script that walks a tree the sandbox
+  controls names only that tree when it fails, never what it met there.
 - The Docker socket is the host's authority. Only the runner and the Sandbox
   Manager mount it, and `:ro` on that mount does not narrow the Docker API:
   either can start a privileged container, so a flaw in either is a host

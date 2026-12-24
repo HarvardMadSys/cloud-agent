@@ -724,8 +724,9 @@ native tool call. **Answer later** closes it, **Review question** reopens it,
 and **Skip** declines. Claude Code `ExitPlanMode` uses the same dialog:
 **Approve plan** lets Claude leave plan mode, and **Skip** asks it to keep
 planning. Pending questions are read from the resident agent, so a reload finds
-them again. An answer names the job, attempt and request, both the API and the
-host fence it, and answers are never queued as follow-ups.
+them again. A turn that leaves more than 32 of them unanswered fails. An answer
+names the job, attempt and request, both the API and the host fence it, and
+answers are never queued as follow-ups.
 
 Deploy the runner, Sandbox Manager and rebuilt sandbox image together. The
 `http-agent-live-bridge` helper pin is `5`
