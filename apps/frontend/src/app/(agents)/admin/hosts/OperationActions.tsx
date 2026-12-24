@@ -14,7 +14,7 @@ import { buttonClass } from './compute-ui';
 
 const WHY_LAST: Record<LastCopyReason, string> = {
   source_ended_copy_kept: 'The old server has ended.',
-  source_silent_copy_kept: 'The old server’s Host did not answer when the move stopped.',
+  source_silent_copy_kept: 'The old server’s Host did not answer when the move last checked.',
 };
 
 /**

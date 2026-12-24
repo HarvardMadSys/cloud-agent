@@ -1776,6 +1776,20 @@ msgstr ""
 
 #: ../developer/operations-compute.md:731
 msgid ""
+"Blazar puts a lease in `ERROR` when an update of it, such as an "
+"extension, fails inside Blazar. While the lease's instance still runs, "
+"the server shows `unknown`: it takes no new chats, and its chats go on "
+"until the lease ends. A server of the auto-scaling pool takes no turns in"
+" that state, as in any state other than `ready`. `compute_lease_error` "
+"alerts once, and again only after the server has been `ready` in between."
+" A lease in `ERROR` without a running instance has failed."
+msgstr ""
+"对租约的更新（例如延长）在 Blazar 内部失败时，Blazar 会把租约置为 `ERROR`。只要租约的实例仍在运行，服务器就显示 "
+"`unknown`：它不接收新对话，已有的对话可以继续，直到租约结束。自动扩缩容池中的服务器在这种状态下不接收任何轮次，与 `ready` "
+"以外的其他状态一样。`compute_lease_error` 只告警一次，服务器恢复为 `ready` 之后再次出错才会再告警。处于 `ERROR` 且没有运行中实例的租约视为失败。"
+
+#: ../developer/operations-compute.md:731
+msgid ""
 "To grow the autoscaling pool with Chameleon leases, choose **Chameleon** "
 "as the **Provider** under **Auto-scaling** in **Admin → Settings → "
 "Compute**, with a verified Chameleon account. The pool uses one provider "
@@ -2739,14 +2753,19 @@ msgstr "替换节点上有最终副本，但 Host 没有启动：迁移以同样
 
 #: ../developer/operations-compute.md:1068
 msgid ""
-"A replacement that failed after its copy began is also kept while the "
-"source Host has been silent for 90 seconds (`source_silent_copy_kept`): "
-"the provider may not have reported the end yet. **Retry** once the Host "
-"answers, or **Cancel**, with the same confirmation, to release the "
-"replacement and delete its copy."
+"A replacement that failed after its copy began is released only once a "
+"heartbeat of the source Host has arrived after the failure, or the source"
+" Host was started again and serves. The move waits for that heartbeat, "
+"and **Cancel** asks for the same confirmation during the wait. When none "
+"has come for 90 seconds, it keeps the replacement and blocks "
+"(`source_silent_copy_kept`): the provider may not have reported the end "
+"of the source server yet. **Retry** once the Host answers, or **Cancel**,"
+" with the same confirmation, to release the replacement and delete its "
+"copy."
 msgstr ""
-"替换节点在开始复制之后失败，而源节点的 Host 已经静默 90 "
-"秒时，也会保留替换节点（`source_silent_copy_kept`）：服务商可能还没有报告源节点已结束。等 Host 恢复应答后用 "
+"替换节点在开始复制之后失败时，只有在失败之后又收到源节点 Host 的心跳，或源节点的 Host "
+"已重新启动并恢复服务，才会释放它。迁移会等待这次心跳，等待期间 **Cancel** 也要求作同样的确认。如果 90 "
+"秒没有心跳，迁移会保留替换节点并受阻（`source_silent_copy_kept`）：服务商可能还没有报告源节点已结束。等 Host 恢复应答后用 "
 "**Retry**，或者用 **Cancel** 并作同样的确认，释放替换节点并删除它的副本。"
 
 #: ../developer/operations-compute.md:1074
