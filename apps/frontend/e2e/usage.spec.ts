@@ -406,21 +406,20 @@ test.describe('where the page is', () => {
     const usage = page.getByRole('menuitem', { name: 'Usage', exact: true });
     await page.goto('/');
     await account.click();
-    await expect.poll(() => [...reads.sent].sort()).toEqual(['containers', 'resources', 'tokens']);
+    const all = ['containers', 'context', 'resources', 'tokens'] as const;
+    await expect.poll(() => [...reads.sent].sort()).toEqual(all);
     const answered = Promise.all(
-      ['containers', 'resources', 'tokens'].map((read) =>
-        page.waitForResponse(`**/v1/agent/usage/${read}*`),
-      ),
+      all.map((read) => page.waitForResponse(`**/v1/agent/usage/${read}*`)),
     );
-    for (const read of ['containers', 'tokens', 'resources'] as const) reads.answer(read);
+    for (const read of all) reads.answer(read);
     await answered;
-    const again = await holdUsage(page);
+    // Nothing it asks from here on is answered.
+    await holdUsage(page);
     await usage.click();
     await expect(
       page.getByRole('region', { name: 'Containers' }).getByRole('listitem'),
     ).toHaveCount(6);
     await expect(history(page).locator('table').first()).toBeAttached();
-    again.answer('context');
     await expect(row(page, 'task-c')).toBeAttached();
 
     await page.getByRole('link', { name: 'New task', exact: true }).click();

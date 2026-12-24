@@ -14,6 +14,7 @@ from cloud_agent.storage.repositories import (
     PostgresAgentMemoryRepository,
     PostgresAttachmentRepository,
     PostgresAttemptCommands,
+    PostgresAttemptSummaryRepository,
     PostgresAuditLogRepository,
     PostgresAuditRepository,
     PostgresChangeWakes,
@@ -85,6 +86,7 @@ if TYPE_CHECKING:
         AgentMemoryRepository,
         AttachmentRepository,
         AttemptCommands,
+        AttemptSummaries,
         AuditLogQueries,
         AuditRepository,
         CommandExecutionQueries,
@@ -159,6 +161,7 @@ class Storage:
             PostgresEnvironmentSnapshotRepository(pool, wakes)
         )
         self.attempt_commands: AttemptCommands = PostgresAttemptCommands(pool, wakes)
+        self.attempt_summaries: AttemptSummaries = PostgresAttemptSummaryRepository(pool)
         self._admin_access(pool)
         self.compute_resources: ComputeResourceRepository = PostgresComputeResourceRepository(pool)
         self.conversation_commands: ConversationCommands = PostgresConversationCommands(pool)

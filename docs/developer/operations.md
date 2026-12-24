@@ -922,6 +922,13 @@ retry's attempt counts as its own report, and a Fork's copied history is not
 counted again. A turn that reported nothing shows as pending, then unavailable,
 never as zero.
 
+The control plane builds this rollup and the context profile behind Context
+insights within about 15 seconds of an attempt's end, so that opening the Usage
+page does not wait for them. After a release that changes how either is reduced,
+it builds them again, the newest attempts first and up to 10,000 events in 15
+seconds. A page opened before that is done builds what it needs itself: the token
+history waits for all of it, and Context insights fills in as it asks again.
+
 | Agent | What it reports | Input total |
 |---|---|---|
 | Claude Code | Anthropic counters per response, and at the end of a turn for everything it spent, subagents and compactions included: uncached input, cache reads, cache writes, output | The three input counters added |

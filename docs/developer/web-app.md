@@ -141,9 +141,8 @@ reads ahead
 Usage keeps its answers in the same way
 ([`usageReads.ts`](../../apps/frontend/src/components/features/usage/usageReads.ts)).
 Opening the account menu reads what the page opens with, where nothing is kept
-yet ([`usePreloadedUsage.ts`](../../apps/frontend/src/components/features/usage/usePreloadedUsage.ts)).
-Context insights is not read ahead, because it is the heaviest read
-([`usage.spec.ts`](../../apps/frontend/e2e/usage.spec.ts)).
+yet ([`usePreloadedUsage.ts`](../../apps/frontend/src/components/features/usage/usePreloadedUsage.ts),
+[`usage.spec.ts`](../../apps/frontend/e2e/usage.spec.ts)).
 
 Admin's pages work the same way. Their reads are in
 [`admin/reads/`](../../apps/frontend/src/app/(agents)/admin/reads), a file for
