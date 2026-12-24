@@ -7,11 +7,10 @@ import {
   type ComputeCatalog,
   type ComputeConnection,
 } from '@/lib/api/compute';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { useAction } from '@/lib/useAction';
 
 import { CredentialFields, type CredentialDraft } from './ComputeCredentials';
-import { buttonClass, parseFields, primaryClass } from './compute-ui';
-import { Notice } from '../console';
+import { FormEnd, parseFields } from './compute-ui';
 
 export default function ComputeConnectionForm({
   catalog,
@@ -39,8 +38,7 @@ export default function ComputeConnectionForm({
   });
   // The revision belongs to the draft, even when inventory polling returns a newer record.
   const [revision] = useState(connection.revision);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
 
   if (!catalog.secret_store_configured || !formProvider) {
     return <p className="text-sm text-secondary">Credential editing is unavailable.</p>;
@@ -49,12 +47,9 @@ export default function ComputeConnectionForm({
   return (
     <form
       className="border-t border-border/60"
-      onSubmit={async (event) => {
+      onSubmit={(event) => {
         event.preventDefault();
-        if (busy) return;
-        setBusy(true);
-        setError(null);
-        try {
+        void run(async () => {
           const request: Parameters<typeof saveComputeConnection>[0] = {
             name: draft.name,
             provider_id: formProvider.id,
@@ -67,29 +62,15 @@ export default function ComputeConnectionForm({
           const result = await saveComputeConnection(request, connection.id);
           setDraft((current) => ({ ...current, secret: '' }));
           onSaved(result.connection);
-        } catch (error) {
-          setError(getErrorMessage(error));
-        } finally {
-          setBusy(false);
-        }
+        });
       }}
     >
       <fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0">
         <CredentialFields provider={formProvider} value={draft} onChange={setDraft} editing />
-        <Notice error className="my-3">
-          {error}
-        </Notice>
-        <div className="flex flex-wrap gap-2 pt-2">
-          <button className={primaryClass} disabled={busy} type="submit">
-            {busy ? 'Saving…' : 'Save changes'}
-          </button>
-          {onCancel && (
-            <button className={buttonClass} type="button" onClick={onCancel}>
-              Cancel
-            </button>
-          )}
-        </div>
       </fieldset>
+      <FormEnd busy={busy && 'Saving…'} error={error} onCancel={onCancel}>
+        Save changes
+      </FormEnd>
     </form>
   );
 }

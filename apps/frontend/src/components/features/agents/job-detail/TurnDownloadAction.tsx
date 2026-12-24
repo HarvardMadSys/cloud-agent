@@ -20,11 +20,11 @@ export function TurnDownloadAction({ jobId }: { jobId: string }) {
       <button
         type="button"
         onClick={() => void download()}
-        disabled={downloading}
-        aria-busy={downloading || undefined}
+        aria-disabled={downloading}
+        aria-busy={downloading}
         aria-label={name}
         title={name}
-        className={`${TURN_ACTION} disabled:cursor-wait disabled:opacity-70`}
+        className={`${TURN_ACTION} ui-button-held`}
       >
         <span className="ui-quiet-mark">
           {downloading ? <Spinner /> : <DownloadIcon size={14} />}

@@ -93,7 +93,6 @@ export default function CloudLabAutoscaling({
   const [snapshot, setSnapshot] = useState<CloudLabAutoscalingSnapshot | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [conflict, setConflict] = useState(false);
@@ -106,6 +105,7 @@ export default function CloudLabAutoscaling({
   const form = useRef<HTMLFormElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
   const review = useReview<AutoscalingRequest>();
+  const saving = review.applying;
   const loadGeneration = useRef(0);
   /** The load in flight. */
   const reading = useRef<AbortController | null>(null);
@@ -333,7 +333,6 @@ export default function CloudLabAutoscaling({
     savingRef.current = true;
     loadGeneration.current += 1;
     reading.current?.abort();
-    setSaving(true);
     setError(null);
     try {
       const next = await updateCloudLabAutoscaling(request);
@@ -350,7 +349,6 @@ export default function CloudLabAutoscaling({
       return { saved: false, refusal: message };
     } finally {
       savingRef.current = false;
-      if (mounted.current) setSaving(false);
     }
   }
 
@@ -462,7 +460,7 @@ export default function CloudLabAutoscaling({
       {review.review && (
         <ReviewChangesDialog
           rows={review.review.rows}
-          busy={saving || review.applying}
+          busy={saving}
           refusal={review.refusal}
           description="Servers it already added keep running."
           onClose={review.close}

@@ -7,6 +7,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import * as edits from '@/lib/api/modelConnectionEdits';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
+import { expectReady, expectWaiting, press } from '@/test/heldRequest';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 import { connectionList, modelConnection, readyModel } from '@/test/modelConnections';
 
@@ -106,7 +107,7 @@ describe('a new connection', () => {
     type('Base URL', `${URL}/`);
     expect(load).toBeDisabled();
     type('API key', ` ${KEY} `);
-    expect(load).toBeEnabled();
+    expectReady(load);
     fireEvent.click(screen.getByRole('button', { name: 'About Model IDs' }));
     expect(screen.getByRole('dialog', { name: 'About Model IDs' })).toHaveTextContent(
       /hourly checks/,
@@ -169,7 +170,7 @@ describe('a new connection', () => {
     expect(screen.getByText(/All listed models have been added/)).toBeVisible();
     type('Model IDs', 'other-model');
     expect(screen.getByText(/No listed model matches/)).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Verify and save' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Verify and save' }));
   });
 
   it('explains a failed or empty listing and keeps every input usable', async () => {
@@ -194,7 +195,7 @@ describe('a new connection', () => {
     expect(input).toHaveValue('half-typed');
     expect(input).toBeEnabled();
     expect(screen.getByRole('list', { name: 'Models to save' })).toHaveTextContent('kept-model');
-    expect(screen.getByRole('button', { name: 'Verify and save' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Verify and save' }));
 
     vi.mocked(edits.discoverModels).mockResolvedValueOnce([]);
     fireEvent.click(screen.getByRole('button', { name: LOAD }));
@@ -307,8 +308,9 @@ describe('late answers', () => {
     await openNew();
     type('Base URL', URL);
     type('API key', KEY);
-    fireEvent.click(screen.getByRole('button', { name: LOAD }));
-    expect(screen.getByRole('button', { name: 'Loading…' })).toBeDisabled();
+    press(screen.getByRole('button', { name: LOAD }));
+    expectWaiting(screen.getByRole('button', { name: 'Loading…' }));
+    expect(calls).toHaveLength(1);
     expect(screen.getByLabelText('API key')).toBeEnabled();
     type('API key', `${KEY}-2`);
     expect(calls[0].signal.aborted).toBe(true);

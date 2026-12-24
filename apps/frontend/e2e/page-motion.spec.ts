@@ -256,13 +256,18 @@ async function archive(page: Page, count: number, wait: number | Promise<void> =
       },
     });
   });
-  await page.route('**/api/v1/agent/sessions/archive', async (route) => {
-    const { thread_ids: ids } = route.request().postDataJSON() as { thread_ids: string[] };
-    left = left.filter((id) => !ids.includes(`archived-${id}`));
-    await route.fulfill({
-      json: { sessions: ids.map((id) => ({ thread_id: id, archived_at: null })) },
+  for (const action of ['archive', 'delete']) {
+    await page.route(`**/api/v1/agent/sessions/${action}`, async (route) => {
+      const { thread_ids: ids } = route.request().postDataJSON() as { thread_ids: string[] };
+      left = left.filter((id) => !ids.includes(`archived-${id}`));
+      await route.fulfill({
+        json: {
+          thread_ids: ids,
+          sessions: ids.map((id) => ({ thread_id: id, archived_at: null })),
+        },
+      });
     });
-  });
+  }
 }
 
 test('on a phone the archive’s button, which has words, goes under the title', async ({ page }) => {
@@ -329,6 +334,31 @@ test('the archive draws three rows while it is read, and its rows close the gap 
   expect(partway).toBeLessThan(start - 1);
   expect(partway).toBeGreaterThan(rest + 1);
   await expect(page.getByText('Loading archived tasks…')).toHaveCount(0);
+});
+
+test('the keyboard goes on to the next archived task when one leaves', async ({ page }) => {
+  await archive(page, 4);
+  await page.goto('/archived');
+  const unarchive = (id: number) =>
+    page.getByRole('button', { name: `Unarchive Archived task ${id}`, exact: true });
+  await unarchive(2).focus();
+  await page.keyboard.press('Enter');
+  await expect(unarchive(2)).toHaveCount(0);
+  await expect(unarchive(3)).toBeFocused();
+
+  // The list was read again after that, and its buttons could be pressed all along.
+  await expect(unarchive(3)).toBeEnabled();
+  await expect(unarchive(3)).toBeFocused();
+
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Permanently delete 1 task' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(unarchive(3)).toHaveCount(0);
+  await expect(unarchive(4)).toBeFocused();
+  await expect(unarchive(4)).toBeEnabled();
+  await page.keyboard.press('Enter');
+  await expect(unarchive(1)).toBeFocused();
 });
 
 test('an archive read within the wait draws no outline', async ({ page }) => {

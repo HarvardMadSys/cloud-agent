@@ -16,6 +16,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { expectReady } from '@/test/heldRequest';
 import { countReads } from '@/test/countReads';
 import { holdFrames } from '@/test/heldFrames';
 import type { AgentAccessApi } from '@/lib/api/session';
@@ -338,7 +339,7 @@ describe('turn level', () => {
       // loading finished to the parent toolbar. Clicking during that gap is
       // correctly ignored because Refresh is still disabled.
       const refresh = screen.getByRole('button', { name: 'Refresh' });
-      await waitFor(() => expect(refresh).toBeEnabled());
+      await waitFor(() => expectReady(refresh));
       vi.setSystemTime(new Date('2026-09-10T09:00:00Z'));
       fireEvent.click(refresh);
       await waitFor(() => expect(getAdminRuns).toHaveBeenCalledTimes(2));
@@ -368,7 +369,7 @@ describe('turn level', () => {
       expect(screen.getByLabelText('Turn created')).toHaveTextContent('Custom');
 
       const refresh = screen.getByRole('button', { name: 'Refresh' });
-      await waitFor(() => expect(refresh).toBeEnabled());
+      await waitFor(() => expectReady(refresh));
       fireEvent.click(refresh);
       await waitFor(() => expect(getAdminRuns).toHaveBeenCalledTimes(3));
       const filters = vi.mocked(getAdminRuns).mock.lastCall![0];

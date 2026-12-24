@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useT } from '@/components/providers';
 import { scanSshServer, verifySshServer, type SshServerApi } from '@/lib/api/sshServers';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { useAction } from '@/lib/useAction';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { BUTTON, PRIMARY, WAITING } from './sshStyles';
 import { ErrorText } from '@/components/ui/ErrorText';
@@ -45,8 +45,7 @@ export function SshCheckDialog({
   const t = useT();
   const [server, setServer] = useState(initial);
   const [fingerprint, setFingerprint] = useState(initial.scan?.host_keys[0]?.fingerprint ?? '');
-  const [busy, setBusy] = useState<'scan' | 'verify' | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run, fail } = useAction<'scan' | 'verify'>();
   const [done, setDone] = useState(false);
   const [notCopied, setNotCopied] = useState<string>();
   const rotating = server.pending_install_command !== null;
@@ -58,30 +57,26 @@ export function SshCheckDialog({
     onChanged(next);
   }
 
-  // The steps are aria-disabled while one runs, so the one pressed keeps focus.
-  async function run(step: 'scan' | 'verify', action: () => Promise<SshServerApi>) {
-    if (busy) return;
-    setBusy(step);
-    setError(null);
-    try {
-      const next = await action();
-      accept(next);
-      if (step === 'scan') setFingerprint(next.scan?.host_keys[0]?.fingerprint ?? '');
-      else setDone(true);
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-      const fresh = await refresh().catch(() => undefined);
-      if (fresh) accept(fresh);
-    } finally {
-      setBusy(null);
-    }
-  }
+  const take = (step: 'scan' | 'verify', request: () => Promise<SshServerApi>) =>
+    run(async () => {
+      try {
+        const next = await request();
+        accept(next);
+        if (step === 'scan') setFingerprint(next.scan?.host_keys[0]?.fingerprint ?? '');
+        else setDone(true);
+      } catch (cause) {
+        // Said at once; the steps wait until the server's new revision is known.
+        fail(cause);
+        const fresh = await refresh().catch(() => undefined);
+        if (fresh) accept(fresh);
+      }
+    }, step);
 
   const frame = {
     size: 'lg',
     title: t('ssh.checkTitle', { name: server.name }),
     closeLabel: t('ssh.close'),
-    busy: busy !== null,
+    busy: busy !== false,
     onClose,
   } as const;
   if (done) {
@@ -130,9 +125,9 @@ export function SshCheckDialog({
           <div className="flex justify-end">
             <button
               type="button"
-              aria-disabled={busy !== null}
+              aria-disabled={busy !== false}
               onClick={() =>
-                void run('verify', () =>
+                void take('verify', () =>
                   verifySshServer(server, server.host_key?.fingerprint ?? ''),
                 )
               }
@@ -147,8 +142,8 @@ export function SshCheckDialog({
               <h3 className="font-medium">{t('ssh.stepScan')}</h3>
               <button
                 type="button"
-                aria-disabled={busy !== null}
-                onClick={() => void run('scan', () => scanSshServer(server))}
+                aria-disabled={busy !== false}
+                onClick={() => void take('scan', () => scanSshServer(server))}
                 className={`${BUTTON} ${WAITING} mt-2`}
               >
                 {busy === 'scan' ? t('ssh.scanning') : t('ssh.scan')}
@@ -160,7 +155,7 @@ export function SshCheckDialog({
                 <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
                   {t('ssh.addressFound', { address: server.scan.address })}
                 </p>
-                <fieldset className="mt-2 space-y-2" disabled={busy !== null}>
+                <fieldset className="mt-2 space-y-2" disabled={busy !== false}>
                   {server.scan.host_keys.map((key) => (
                     <label key={key.fingerprint} className="flex items-start gap-2">
                       <input
@@ -184,8 +179,8 @@ export function SshCheckDialog({
                   <button
                     type="button"
                     disabled={!fingerprint}
-                    aria-disabled={busy !== null}
-                    onClick={() => void run('verify', () => verifySshServer(server, fingerprint))}
+                    aria-disabled={busy !== false}
+                    onClick={() => void take('verify', () => verifySshServer(server, fingerprint))}
                     className={`${PRIMARY} ${WAITING}`}
                   >
                     {busy === 'verify' ? t('ssh.verifying') : t('ssh.verify')}

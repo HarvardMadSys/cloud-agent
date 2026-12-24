@@ -4,6 +4,7 @@ import type { RefObject } from 'react';
 import { useT } from '@/components/providers';
 import { cancelEnvironmentRun } from '@/lib/api/environments';
 import type { EnvironmentConfig, EnvironmentRun } from '@/lib/api/environments';
+import type { Action } from '@/lib/useAction';
 import { EnvironmentSteps, StateBadge } from './EnvironmentStatus';
 import { About } from '@/components/ui/About';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -32,7 +33,7 @@ export function TestTab({
   /** The dialog's button that starts a test, which takes focus once one is cancelled. */
   testButton: RefObject<HTMLButtonElement>;
   setRun: (run: EnvironmentRun) => void;
-  perform: (action: () => Promise<unknown>) => Promise<void>;
+  perform: Action<never>['run'];
 }) {
   const t = useT();
   const testIsOlder =

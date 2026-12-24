@@ -32,7 +32,7 @@ const GITHUB_ABOUT = {
   repository: 'gettingStarted.repositoryAbout',
 } as const;
 
-const ACTION = 'ui-button shrink-0 aria-disabled:cursor-wait aria-disabled:opacity-70';
+const ACTION = 'ui-button shrink-0 ui-button-held';
 
 /** The steps; until `/config` is read for them, as the app's last read of it has them. */
 function useSteps() {

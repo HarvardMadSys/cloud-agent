@@ -226,6 +226,7 @@ export function MeasurementControlPanel({
   };
 
   const openForm = () => {
+    if (busy) return;
     setActionError(null);
     setFormOpen(true);
   };
@@ -349,9 +350,9 @@ export function MeasurementControlPanel({
       )}
       {commandable && !formOpen && (
         <button
-          className={BUTTON}
+          className={`${BUTTON} ui-button-held`}
           type="button"
-          disabled={busy}
+          aria-disabled={busy}
           onClick={collecting ? submitDisable : openForm}
         >
           {buttonLabel}
@@ -424,7 +425,7 @@ export function MeasurementControlPanel({
             </FormField>
 
             <div className="flex items-center gap-2">
-              <button className={BUTTON} type="submit" disabled={busy}>
+              <button className={`${BUTTON} ui-button-held`} type="submit" aria-disabled={busy}>
                 {busy ? 'Turning on…' : 'Turn on'}
               </button>
               <button className={BUTTON} type="button" disabled={busy} onClick={closeForm}>

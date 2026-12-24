@@ -13,6 +13,7 @@ import {
   updateOperatorModelConnection,
   type OperatorModelConnection,
 } from '@/lib/api/adminOperatorModels';
+import { useAction } from '@/lib/useAction';
 import { ErrorText } from '@/components/ui/ErrorText';
 
 import { HeadingAbout } from '../console';
@@ -22,6 +23,9 @@ import { ProvidedModelUsage } from './ProvidedModelUsage';
 import { isAccessDenied, pricesText, providedFailure } from './providedModelsForm';
 
 const buttonClass = 'ui-button ui-button-secondary';
+
+/** What the card is doing: reading the provider's models, or anything else. */
+type Working = 'refresh' | 'change';
 
 /** Read from the server only once it is opened; closing it keeps what it showed. */
 function ReadOnceOpened({
@@ -64,36 +68,38 @@ function ReadOnceOpened({
 
 function CardActions({
   connection,
-  held,
+  busy,
+  locked,
   blockedId,
   refreshBlocked,
-  refreshing,
   onEdit,
   onToggle,
   onRefresh,
   onDelete,
 }: {
   connection: OperatorModelConnection;
-  /** Working, or a form is open. */
-  held: boolean;
+  busy: Working | boolean;
+  /** A form is open. */
+  locked: boolean;
   blockedId: string;
   refreshBlocked: boolean;
-  refreshing: boolean;
   onEdit: () => void;
   onToggle: () => void;
   onRefresh: () => void;
   onDelete: () => void;
 }) {
   const t = useT();
+  const held = busy !== false;
   return (
     <div className="flex flex-wrap gap-2">
-      <button type="button" className={buttonClass} onClick={onEdit} disabled={held}>
+      <button type="button" className={buttonClass} onClick={onEdit} disabled={held || locked}>
         {t('connections.edit')}
       </button>
       <button
         type="button"
-        className={buttonClass}
-        disabled={held || blockedId !== ''}
+        className={`${buttonClass} ui-button-held`}
+        disabled={locked || blockedId !== ''}
+        aria-disabled={held}
         aria-describedby={blockedId || undefined}
         onClick={onToggle}
       >
@@ -101,14 +107,15 @@ function CardActions({
       </button>
       <button
         type="button"
-        className={buttonClass}
-        disabled={held || refreshBlocked}
-        aria-busy={refreshing || undefined}
+        className={`${buttonClass} ui-button-held`}
+        disabled={locked || refreshBlocked}
+        aria-disabled={held}
+        aria-busy={busy === 'refresh' || undefined}
         onClick={onRefresh}
       >
         {t('adminModels.card.refresh')}
       </button>
-      <button type="button" className={buttonClass} disabled={held} onClick={onDelete}>
+      <button type="button" className={buttonClass} disabled={held || locked} onClick={onDelete}>
         {t('connections.delete')}
       </button>
     </div>
@@ -184,47 +191,37 @@ export function ProvidedConnectionCard({
 }) {
   const { locale, t } = useLocale();
   const id = useId();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const { busy, error, run } = useAction<Working>((cause) => providedFailure(cause, t));
   const [confirm, setConfirm] = useState<'delete' | 'disable' | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
   const blockedBy = !connection.enabled && featureOff ? t('adminModels.card.enableFeatureOff') : '';
   const refusedSince = connection.key_refused_at
     ? dateTime(connection.key_refused_at, { locale })
     : '';
   const keyRefused = refusedSince ? t('adminModels.card.keyRefused', { since: refusedSince }) : '';
 
-  async function run(action: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      await action();
-      setConfirm(null);
-    } catch (cause) {
-      if (isAccessDenied(cause)) onAccessDenied?.(cause);
-      setError(providedFailure(cause, t));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const send = (action: () => Promise<void>, kind: Working = 'change') =>
+    run(async () => {
+      try {
+        await action();
+        setConfirm(null);
+      } catch (cause) {
+        if (isAccessDenied(cause)) onAccessDenied?.(cause);
+        throw cause;
+      }
+    }, kind);
 
   const setEnabled = (enabled: boolean) =>
-    run(async () => onChange(await updateOperatorModelConnection(connection.id, { enabled })));
+    send(async () => onChange(await updateOperatorModelConnection(connection.id, { enabled })));
 
   const remove = () =>
-    run(async () => {
+    send(async () => {
       await deleteOperatorModelConnection(connection.id);
       onDelete();
     });
   const confirmed = () => (confirm === 'delete' ? remove() : setEnabled(false));
 
-  const refresh = () => {
-    setRefreshing(true);
-    return run(async () => onChange(await refreshOperatorModels(connection.id))).finally(() =>
-      setRefreshing(false),
-    );
-  };
+  const refresh = () =>
+    send(async () => onChange(await refreshOperatorModels(connection.id)), 'refresh');
 
   return (
     <article className="min-w-0 py-4" aria-label={connection.name}>
@@ -238,12 +235,13 @@ export function ProvidedConnectionCard({
         </div>
         <CardActions
           connection={connection}
-          held={busy || locked}
+          busy={busy}
+          locked={locked}
           blockedId={blockedBy ? `${id}-blocked` : ''}
           refreshBlocked={featureOff}
-          refreshing={refreshing}
           onEdit={onEdit}
           onToggle={() => {
+            if (busy) return;
             if (connection.enabled) setConfirm('disable');
             else void setEnabled(true);
           }}
@@ -268,7 +266,7 @@ export function ProvidedConnectionCard({
       <div role="status" aria-live="polite">
         {busy ? (
           <p className="mt-2 text-sm text-secondary">
-            {t(refreshing ? 'adminModels.card.refreshing' : 'connections.busy')}
+            {t(busy === 'refresh' ? 'adminModels.card.refreshing' : 'connections.busy')}
           </p>
         ) : null}
       </div>
@@ -277,7 +275,7 @@ export function ProvidedConnectionCard({
           <ConfirmPanel
             kind={confirm}
             name={connection.name}
-            busy={busy}
+            busy={busy !== false}
             onConfirm={() => void confirmed()}
             onCancel={() => setConfirm(null)}
           />
@@ -298,7 +296,7 @@ export function ProvidedConnectionCard({
         <ProvidedModelNotes
           key={connection.models.join('\n')}
           connection={connection}
-          locked={busy || locked}
+          locked={busy !== false || locked}
           onChange={onChange}
           onAccessDenied={onAccessDenied}
         />

@@ -23,10 +23,11 @@ import {
   type AgentMemory,
   type AgentMemoryScope,
 } from '@/lib/api/agentMemory';
+import { useRefocus } from '@/lib/useRefocus';
 import { APIError } from '@/lib/utils/errors';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
 import { memoryScope } from './settingsReads';
-import { AddMemoryForm, BUSY, ClearConfirm, MemoryRow, ScopeUnread } from './MemoryScopeParts';
+import { AddMemoryForm, ClearConfirm, MemoryRow, ScopeUnread } from './MemoryScopeParts';
 
 const PROBLEMS = {
   error: 'settings.memory.error',
@@ -136,33 +137,16 @@ export function MemoryScopePanel({
     };
   }, [run, account, repo]);
 
-  // The `data-focus` of the control to focus once the one pressed has gone ('add': the new-memory
-  // field; 'clear': the Clear button, which may be outside the panel). Focus moved elsewhere
-  // meanwhile stays.
   const panel = useRef<HTMLDivElement>(null);
+  const refocus = useRefocus(panel);
+  // No name finds Clear, which may be drawn outside the panel.
   const clearButton = useRef<HTMLButtonElement>(null);
-  const [refocus, setRefocus] = useState<string | null>(null);
-  useEffect(() => {
-    if (refocus === null) return;
-    setRefocus(null);
-    const active = document.activeElement;
-    if (active && active !== document.body) return;
-    if (refocus === 'add') {
-      document.getElementById(addId)?.focus();
-      return;
-    }
-    if (refocus === 'clear') {
-      clearButton.current?.focus();
-      return;
-    }
-    const controls = panel.current?.querySelectorAll<HTMLElement>('[data-focus]') ?? [];
-    [...controls].find((control) => control.dataset.focus === refocus)?.focus();
-  }, [addId, refocus]);
+  const refocusClear = useRefocus(panel, clearButton);
 
   /** One change made from a row; once it is stored, focus goes to `target`. */
   const change = async (send: Change, target: string) => {
     if (pending) return;
-    if (await run(send)) setRefocus(target);
+    if (await run(send)) refocus(target);
   };
 
   const loadArchives = async () => {
@@ -175,7 +159,7 @@ export function MemoryScopePanel({
       return { ...page, archived: [...previous, ...page.archived] };
     }, true);
     // Show more stays while there are more and keeps focus, so this moves nothing.
-    if (loaded && added.first) setRefocus(`restore:${added.first}`);
+    if (loaded && added.first) refocus(`restore:${added.first}`);
   };
 
   const formatDate = (value: string) =>
@@ -203,7 +187,7 @@ export function MemoryScopePanel({
   ];
   const closeClear = () => {
     setConfirmClear(false);
-    setRefocus('clear');
+    refocusClear([]);
   };
 
   return (
@@ -222,7 +206,7 @@ export function MemoryScopePanel({
               }}
               // Marked, not disabled: focus comes back here once the scope is cleared.
               aria-disabled={pending || nothingToClear}
-              className={`ui-button ui-button-ghost ui-ghost-end aria-expanded:bg-surface-hover aria-expanded:text-foreground ${BUSY}`}
+              className="ui-button ui-button-ghost ui-ghost-end aria-expanded:bg-surface-hover aria-expanded:text-foreground ui-button-held"
             >
               {t('settings.memory.clear')}
             </button>
@@ -296,7 +280,7 @@ export function MemoryScopePanel({
                 onEdit={(text) => {
                   if (pending) return;
                   setEditing(text === null ? null : { id: memory.id, text });
-                  if (text === null) setRefocus(`edit:${memory.id}`);
+                  if (text === null) refocus(`edit:${memory.id}`);
                 }}
                 onSave={async () => {
                   if (!editing || pending) return;
@@ -304,12 +288,12 @@ export function MemoryScopePanel({
                   if (!(await run((signal) => updateMemory(memory, text, memory.repo, signal))))
                     return;
                   setEditing(null);
-                  setRefocus(`edit:${memory.id}`);
+                  refocus(`edit:${memory.id}`);
                 }}
                 onRemove={(confirming) => {
                   if (pending) return;
                   setRemoving(confirming ? memory.id : null);
-                  if (!confirming) setRefocus(`remove:${memory.id}`);
+                  if (!confirming) refocus(`remove:${memory.id}`);
                 }}
                 onConfirmRemove={async () => {
                   if (pending) return;
@@ -317,7 +301,7 @@ export function MemoryScopePanel({
                   const next = scope.memories[index + 1] ?? scope.memories[index - 1];
                   if (!(await run((signal) => deleteMemory(memory, signal)))) return;
                   setRemoving(null);
-                  setRefocus(next ? `edit:${next.id}` : 'add');
+                  refocus(next ? `edit:${next.id}` : 'add');
                 }}
               />
             ))}
@@ -445,7 +429,7 @@ function PendingSection({
                 type="button"
                 onClick={() => change((signal) => deleteMemory(memory, signal), target)}
                 aria-disabled={pending}
-                className={`ui-button ui-button-ghost ${BUSY}`}
+                className="ui-button ui-button-ghost ui-button-held"
               >
                 {t('settings.memory.discard')}
               </button>
@@ -454,7 +438,7 @@ function PendingSection({
                 data-focus={`approve:${memory.id}`}
                 onClick={() => change((signal) => approveMemory(memory, signal), target)}
                 aria-disabled={pending}
-                className={`ui-button ui-button-secondary ${BUSY}`}
+                className="ui-button ui-button-secondary ui-button-held"
               >
                 {t('settings.memory.approve')}
               </button>
@@ -518,7 +502,7 @@ function ArchivedSection({
                   data-focus={`restore:${memory.id}`}
                   onClick={() => change((signal) => restoreMemory(memory, signal), target)}
                   aria-disabled={pending}
-                  className={`ui-button ui-button-secondary ${BUSY}`}
+                  className="ui-button ui-button-secondary ui-button-held"
                 >
                   {t('settings.memory.restore')}
                 </button>

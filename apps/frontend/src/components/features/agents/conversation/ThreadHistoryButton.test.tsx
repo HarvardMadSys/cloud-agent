@@ -9,6 +9,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { ThreadHistoryButton } from './ThreadHistoryButton';
 import type { ThreadHistoryControl } from './useThreadHistory';
+import { expectReady } from '@/test/heldRequest';
 
 function history(overrides: Partial<ThreadHistoryControl> = {}): ThreadHistoryControl {
   return { hasOlder: true, loading: false, error: null, loadOlder: vi.fn(), ...overrides };
@@ -32,14 +33,14 @@ afterEach(() => {
 
 it('offers older history and says why it did not load, in English', () => {
   view(history({ error: { key: 'transcript.olderFailed' } }));
-  expect(screen.getByRole('button', { name: 'Load older history' })).toBeEnabled();
+  expectReady(screen.getByRole('button', { name: 'Load older history' }));
   expect(screen.getByRole('alert')).toHaveTextContent('Could not load older history');
 });
 
 it('says the same in Chinese, and the service’s own words as they are', async () => {
   localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
   const { rerender } = view(history({ error: { key: 'transcript.olderFailed' } }));
-  expect(await screen.findByRole('button', { name: '加载更早的对话记录' })).toBeEnabled();
+  expectReady(await screen.findByRole('button', { name: '加载更早的对话记录' }));
   expect(screen.getByRole('alert')).toHaveTextContent('无法加载更早的对话记录');
   rerender(
     <LocaleProvider>

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HostSettingDefinition } from '@/lib/api/admin';
 
 import { ServerDefaultsNote, ServerSettingsPanel } from './HostSettings';
+import { expectWaiting, press } from '@/test/heldRequest';
 import { runnerHost } from '@/test/runnerHost';
 
 afterEach(cleanup);
@@ -100,6 +101,35 @@ describe("one server's sandbox settings", () => {
     expect(screen.getByLabelText(`${label} unit`)).toHaveTextContent('h');
     fireEvent.submit(amount.closest('form')!);
     expect(onChange).toHaveBeenCalledWith('terminal_hard_ttl_s', 7200);
+  });
+
+  it('keeps what a value was refused for through a press while another change is sent', () => {
+    const onChange = vi.fn();
+    const view = (busy: boolean) => (
+      <ServerSettingsPanel
+        name="runner-a"
+        host={host}
+        definitions={[terminalLifetime]}
+        globalValues={{}}
+        busy={busy}
+        onChange={onChange}
+      />
+    );
+    const { rerender } = render(view(false));
+    fireEvent.change(screen.getByLabelText('Terminal max lifetime for runner-a'), {
+      target: { value: '0' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const refusal = screen.getByRole('alert').textContent;
+    rerender(view(true));
+    const clear = screen.getByRole('button', { name: 'Use default' });
+    press(clear);
+    expectWaiting(clear);
+    expect(screen.getByRole('alert')).toHaveTextContent(refusal!);
+    expect(onChange).not.toHaveBeenCalled();
+    rerender(view(false));
+    fireEvent.click(clear);
+    expect(onChange).toHaveBeenCalledWith('terminal_hard_ttl_s', null);
   });
 });
 

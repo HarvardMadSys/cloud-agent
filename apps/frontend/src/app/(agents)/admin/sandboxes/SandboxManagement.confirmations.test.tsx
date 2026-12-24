@@ -15,6 +15,7 @@ import {
   type AdminSandboxDetail,
 } from '@/lib/api/adminSandboxes';
 import { answerConfirmations, sayNo, sayYesTwice } from '@/test/dialogs';
+import { expectReady } from '@/test/heldRequest';
 import { fakePollTimers } from '@/test/pollTimers';
 
 vi.mock('@/lib/api/adminSandboxes', () => ({
@@ -185,7 +186,7 @@ describe('what the administrator confirms before each sandbox action', () => {
       />,
     );
     const control = await screen.findByRole('button', { name: button });
-    expect(control).toBeEnabled();
+    expectReady(control);
     fireEvent.click(control);
     if (button === 'Delete without archive') {
       // The files are lost for good: the phrase typed out comes first, and
@@ -338,6 +339,6 @@ describe('the phrase typed for Delete without archive', () => {
     await expectPhraseKept();
     // The fresh details enable the red button again, with the phrase still typed.
     await waitFor(() => expect(getAdminSandbox).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(within(panel).getByRole('button', remove)).toBeEnabled());
+    await waitFor(() => expectReady(within(panel).getByRole('button', remove)));
   });
 });

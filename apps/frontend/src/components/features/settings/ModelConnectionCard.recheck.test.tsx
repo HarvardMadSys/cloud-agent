@@ -8,7 +8,7 @@ import * as edits from '@/lib/api/modelConnectionEdits';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
-import { held, press } from '@/test/heldRequest';
+import { expectReady, held, press } from '@/test/heldRequest';
 import { connectionList, modelConnection } from '@/test/modelConnections';
 
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
@@ -100,7 +100,7 @@ describe('Re-check', () => {
     expect(within(row).getByText('Codex').nextElementSibling).toHaveTextContent(
       /^Responses check: .+ Chat Completions check: .+$/,
     );
-    expect(within(card()).getByRole('button', { name: 'Re-check glm-5.4' })).toBeEnabled();
+    expectReady(within(card()).getByRole('button', { name: 'Re-check glm-5.4' }));
     fireEvent.click(within(card()).getByRole('button', { name: 'Details for qwen3.6-35b' }));
     expect(within(card()).queryByRole('button', { name: 'Re-check qwen3.6-35b' })).toBeNull();
   });
@@ -123,7 +123,7 @@ describe('Re-check', () => {
     expect(row).toHaveTextContent('All agents');
     fireEvent.click(within(card()).getByRole('button', { name: 'Details for glm-5.3-flash' }));
 
-    expect(within(card()).getByRole('button', { name: 'Re-check glm-5.3-flash' })).toBeEnabled();
+    expectReady(within(card()).getByRole('button', { name: 'Re-check glm-5.3-flash' }));
   });
 
   it('is not offered on a disabled connection', async () => {

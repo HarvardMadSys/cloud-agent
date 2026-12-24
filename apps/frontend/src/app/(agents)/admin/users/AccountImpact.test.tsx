@@ -10,6 +10,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary, translate, type TranslationKey } from '@/lib/i18n/translate';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
+import { expectReady } from '@/test/heldRequest';
 import { ActionEditor } from './AccountActions';
 import { impactLines, RECOUNT_MS, stillStopping } from './AccountImpact';
 import { STATES, stateLabel } from './options';
@@ -170,7 +171,7 @@ describe('the confirmation of an action that ends access', () => {
       'Owns 1 team alone',
       'Owns 2 teams other members use',
     ]);
-    expect(within(dialog).getByRole('button', { name: 'Suspend account' })).toBeEnabled();
+    expectReady(within(dialog).getByRole('button', { name: 'Suspend account' }));
   });
   it('counts again each time it opens, holding Confirm until the new count arrives', async () => {
     const second = deferred<admin.AccountImpact>();
@@ -180,7 +181,7 @@ describe('the confirmation of an action that ends access', () => {
     render(<ActionEditor account={base} onDone={vi.fn()} onCancel={vi.fn()} />);
     let dialog = confirmStep('Suspend account');
     expect(await within(dialog).findByText('No running turns')).toBeVisible();
-    expect(within(dialog).getByRole('button', { name: 'Suspend account' })).toBeEnabled();
+    expectReady(within(dialog).getByRole('button', { name: 'Suspend account' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Go back' }));
 
     // A turn started meanwhile: opening again counts again, and waits for it.
@@ -192,7 +193,7 @@ describe('the confirmation of an action that ends access', () => {
     expect(within(dialog).getByRole('button', { name: 'Suspend account' })).toBeDisabled();
     second.resolve(BUSY);
     expect(await within(dialog).findByText('Stops 2 running turns')).toBeVisible();
-    expect(within(dialog).getByRole('button', { name: 'Suspend account' })).toBeEnabled();
+    expectReady(within(dialog).getByRole('button', { name: 'Suspend account' }));
   });
   it('says a count of nothing in words, and leaves sessions out of withdrawing access', async () => {
     render(<ActionEditor account={base} onDone={vi.fn()} onCancel={vi.fn()} />);
@@ -223,7 +224,7 @@ describe('the confirmation of an action that ends access', () => {
     );
     const dialog = confirmStep('Remove administrator');
     expect(within(dialog).queryByRole('status')).not.toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Remove administrator' })).toBeEnabled();
+    expectReady(within(dialog).getByRole('button', { name: 'Remove administrator' }));
     expect(admin.getAccountImpact).not.toHaveBeenCalled();
   });
   it('counts in the administrator’s language', async () => {

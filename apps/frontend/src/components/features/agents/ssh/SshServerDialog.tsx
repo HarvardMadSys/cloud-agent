@@ -8,7 +8,7 @@ import {
   type SshServerApi,
   type SshServerInput,
 } from '@/lib/api/sshServers';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { useAction } from '@/lib/useAction';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { FormField } from '@/components/ui/FormField';
 import { BUTTON, PRIMARY } from './sshStyles';
@@ -31,13 +31,9 @@ export function SshServerDialog({
   const [port, setPort] = useState(String(server?.port ?? 22));
   const [username, setUsername] = useState(server?.username ?? '');
   const [description, setDescription] = useState(server?.description ?? '');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
 
   async function save() {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
     const input: SshServerInput = {
       name: name.trim(),
       address: address.trim(),
@@ -45,24 +41,12 @@ export function SshServerDialog({
       username: username.trim(),
       description: description.trim(),
     };
-    try {
-      if (server) {
-        const changes = Object.fromEntries(
-          Object.entries(input).filter(
-            ([key, value]) => value !== server[key as keyof SshServerInput],
-          ),
-        ) as Partial<SshServerInput>;
-        onSaved(
-          Object.keys(changes).length ? await updateSshServer(server, changes) : server,
-          false,
-        );
-      } else {
-        onSaved(await createSshServer(input), true);
-      }
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-      setBusy(false);
-    }
+    if (!server) return onSaved(await createSshServer(input), true);
+    const changes = Object.fromEntries(
+      Object.entries(input).filter(([key, value]) => value !== server[key as keyof SshServerInput]),
+    ) as Partial<SshServerInput>;
+    const saved = Object.keys(changes).length ? await updateSshServer(server, changes) : server;
+    return onSaved(saved, false);
   }
 
   return (
@@ -75,14 +59,19 @@ export function SshServerDialog({
       initialFocus="input"
       onSubmit={(event) => {
         event.preventDefault();
-        void save();
+        void run(save);
       }}
       footer={
         <>
           <button type="button" onClick={onClose} disabled={busy} className={BUTTON}>
             {t('ssh.cancel')}
           </button>
-          <button type="submit" disabled={busy} className={PRIMARY}>
+          <button
+            type="submit"
+            aria-disabled={busy}
+            aria-busy={busy}
+            className={`${PRIMARY} ui-button-held`}
+          >
             {t('ssh.save')}
           </button>
         </>

@@ -7,6 +7,7 @@ import type { ComputeOperation, ComputeServerSnapshot } from '@/lib/api/compute'
 import { APIError } from '@/lib/utils/errors';
 import { renewalPolicy } from '@/test/compute';
 import { deferred } from '@/test/deferred';
+import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 import ComputeResources from './ComputeResources';
 
 vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
@@ -23,6 +24,7 @@ vi.mock('@/lib/api/compute', async (original) => ({
   getComputeConnections: vi.fn(async () => ({ connections: [] })),
   getComputeServers: vi.fn(),
   getComputeOperations: vi.fn(),
+  resolveComputeOperation: vi.fn(),
 }));
 afterEach(() => {
   cleanup();
@@ -88,6 +90,45 @@ it('says when the servers kept from the last visit were read, when they cannot b
   expect(await screen.findByText('Out of reach')).toBeInTheDocument();
   expect(screen.getByText('node-one')).toBeInTheDocument();
   expect(screen.getByText(/^Last updated/)).not.toHaveTextContent('Not observed');
+});
+
+it('holds the form of every unknown operation while one is reconciled', async () => {
+  const unknown = (id: string): ComputeOperation => ({
+    id,
+    request_id: `request-${id}`,
+    kind: 'acquire',
+    allocation_id: 'allocation-1',
+    state: 'unknown',
+    step: 'creating',
+    message: id,
+    created_at: '2026-12-22T00:00:00Z',
+    updated_at: '2026-12-22T00:00:00Z',
+    allowed_actions: ['resolve'],
+    blocked_reasons: [],
+  });
+  vi.mocked(api.getComputeServers).mockResolvedValue(servers);
+  vi.mocked(api.getComputeOperations).mockResolvedValue({
+    operations: [unknown('first'), unknown('second')],
+  });
+  const reconciling = held<{ operation: ComputeOperation }>();
+  vi.mocked(api.resolveComputeOperation).mockReturnValueOnce(reconciling.promise);
+  render(<ComputeResources onHostsChanged={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Activity/ }));
+  const open = async (index: number) =>
+    fireEvent.click((await screen.findAllByRole('button', { name: /acquire · node-one/ }))[index]);
+  const adopt = () => screen.getByRole('button', { name: 'Adopt this experiment and continue' });
+  await open(0);
+  fireEvent.change(screen.getByLabelText('Existing experiment UUID'), {
+    target: { value: 'uuid' },
+  });
+  press(adopt());
+  expectWaiting(adopt(), api.resolveComputeOperation);
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  await open(1);
+  press(adopt());
+  expectWaiting(adopt(), api.resolveComputeOperation);
+  await reconciling.answer({ operation: { ...unknown('first'), state: 'pending' } });
+  expectReady(adopt());
 });
 
 it('cancels a move kept from the last visit only for the reason it shows', async () => {

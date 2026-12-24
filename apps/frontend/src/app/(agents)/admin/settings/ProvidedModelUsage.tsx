@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useId, useState } from 'react';
 
 import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
@@ -13,6 +13,7 @@ import {
   type OperatorModelUsageRow,
 } from '@/lib/api/adminOperatorModels';
 import { formatUsdCost } from '@/lib/money';
+import { useAction } from '@/lib/useAction';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { EmptyState } from '@/components/ui/EmptyState';
 
@@ -134,26 +135,15 @@ export function ProvidedModelUsage({
   const [from, setFrom] = useState(() => utcDay(6));
   const [to, setTo] = useState(() => utcDay());
   const [usage, setUsage] = useState<OperatorModelUsage | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const request = useRef(0);
+  const { busy: loading, error, run } = useAction((cause) => providedFailure(cause, t));
   const valid = DAY.test(from) && DAY.test(to) && from <= to;
 
-  async function show(event: FormEvent) {
-    event.preventDefault();
-    if (!valid) return;
-    const current = ++request.current;
-    setLoading(true);
-    setError('');
+  async function show() {
     try {
-      const answer = await getOperatorModelUsage(connection.id, { from, to });
-      if (current === request.current) setUsage(answer);
+      setUsage(await getOperatorModelUsage(connection.id, { from, to }));
     } catch (cause) {
-      if (current !== request.current) return;
       if (isAccessDenied(cause)) onAccessDenied?.(cause);
-      setError(providedFailure(cause, t));
-    } finally {
-      if (current === request.current) setLoading(false);
+      throw cause;
     }
   }
 
@@ -165,7 +155,10 @@ export function ProvidedModelUsage({
         </h4>
       </HeadingAbout>
       <form
-        onSubmit={(event) => void show(event)}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (valid) void run(show);
+        }}
         className="mt-2 grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
       >
         <FormField label={t('adminModels.usage.from')}>
@@ -188,8 +181,9 @@ export function ProvidedModelUsage({
         </FormField>
         <button
           type="submit"
-          className="ui-button ui-button-secondary"
-          disabled={loading || !valid}
+          className="ui-button ui-button-secondary ui-button-held"
+          disabled={!valid}
+          aria-disabled={loading}
           aria-busy={loading || undefined}
         >
           {t(loading ? 'adminModels.usage.loading' : 'adminModels.usage.show')}

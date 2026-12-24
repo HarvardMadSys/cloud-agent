@@ -6,6 +6,7 @@ import { useT } from '@/components/providers';
 import { suggestEnvironmentScript } from '@/lib/api/environments';
 import type { EnvironmentConfig } from '@/lib/api/environments';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
+import type { Action } from '@/lib/useAction';
 
 /** In the order they run. */
 export const SCRIPTS = [
@@ -57,7 +58,7 @@ export function ScriptsTab({
   suggestions: ScriptSuggestion[] | null;
   setSuggestions: (suggestions: ScriptSuggestion[] | null) => void;
   change: (next: EnvironmentConfig) => void;
-  perform: (action: () => Promise<unknown>) => Promise<void>;
+  perform: Action<never>['run'];
 }) {
   const t = useT();
   return (

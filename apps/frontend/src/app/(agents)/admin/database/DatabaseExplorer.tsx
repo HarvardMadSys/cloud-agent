@@ -347,8 +347,9 @@ export function DatabaseExplorer({
                   </FormField>
                   <button
                     type="submit"
-                    disabled={querying}
-                    className="ui-button ui-button-primary px-5"
+                    aria-disabled={querying}
+                    aria-busy={querying}
+                    className="ui-button ui-button-primary px-5 ui-button-held"
                   >
                     Run query
                   </button>

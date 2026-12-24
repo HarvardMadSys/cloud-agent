@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { forgetAgentRunnerHost } from '@/lib/api/admin';
 import { removeComputeServer, type ComputeAllocation } from '@/lib/api/compute';
+import { useAction } from '@/lib/useAction';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { SECTION_HEADING } from '@/components/ui/Section';
 
@@ -65,18 +66,19 @@ export default function RemoveComputeServer({
   release?: { label: string; onSelect: () => void };
 }) {
   const [confirmed, setConfirmed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  /** Host records the last try removed before it was refused. */
+  const [removed, setRemoved] = useState(0);
+  const { busy, error, cause, run } = useAction(
+    (why) =>
+      `${removed > 0 ? `${countOf(removed, 'host record', 'host records')} removed. Remaining records: ` : ''}${getErrorMessage(why)}`,
+  );
+  const refusal = cause instanceof APIError ? cause.code : null;
   const [remainingHosts, setRemainingHosts] = useState([...new Set(hosts)]);
   const [forceOffered, setForceOffered] = useState(false);
 
   async function remove() {
-    if (busy || !confirmed) return;
-    setBusy(true);
-    setError(null);
-    setRefusal(null);
-    let removedHosts = 0;
+    let done = 0;
+    setRemoved(0);
     try {
       if (allocation) {
         await removeComputeServer(allocation.id, allocation.revision);
@@ -85,46 +87,32 @@ export default function RemoveComputeServer({
         // still has dependencies. Each Host endpoint enforces its own guards.
         for (const host of remainingHosts) {
           await forgetAgentRunnerHost(host);
-          removedHosts += 1;
+          setRemoved((done += 1));
           setRemainingHosts((current) => current.filter((item) => item !== host));
         }
       }
-      onRemoved();
     } catch (error) {
-      if (removedHosts > 0) onPartialRemoval();
-      setError(
-        `${removedHosts > 0 ? `${countOf(removedHosts, 'host record', 'host records')} removed. Remaining records: ` : ''}${getErrorMessage(error)}`,
-      );
-      const code = error instanceof APIError ? error.code : null;
-      setRefusal(code);
-      if (allocation && code !== null && forceable(allocation, code)) {
+      if (done > 0) onPartialRemoval();
+      if (allocation && error instanceof APIError && forceable(allocation, error.code)) {
         setForceOffered(true);
       }
-    } finally {
-      setBusy(false);
+      throw error;
     }
+    onRemoved();
   }
 
   async function forceRemove(server: ComputeAllocation) {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    setRefusal(null);
     try {
       await removeComputeServer(server.id, server.revision, { force: true });
-      onRemoved();
     } catch (error) {
-      const code = error instanceof APIError ? error.code : null;
-      if (code === ENDED_RECORDS_KEPT) {
+      if (error instanceof APIError && error.code === ENDED_RECORDS_KEPT) {
         // The server is recorded as gone now; only an ordinary removal is left.
         setForceOffered(false);
         onPartialRemoval();
       }
-      setError(getErrorMessage(error));
-      setRefusal(code);
-    } finally {
-      setBusy(false);
+      throw error;
     }
+    onRemoved();
   }
 
   return (
@@ -148,7 +136,7 @@ export default function RemoveComputeServer({
         cancel="Cancel"
         busy={busy}
         blocked={!confirmed}
-        onConfirm={() => void remove()}
+        onConfirm={() => void run(remove)}
         onCancel={onCancel}
       >
         <p className="text-sm leading-6 text-foreground">
@@ -192,7 +180,7 @@ export default function RemoveComputeServer({
           name={name}
           statement={removalStatement(allocation)}
           busy={busy}
-          onForce={() => void forceRemove(allocation)}
+          onForce={() => void run(() => forceRemove(allocation))}
         />
       )}
     </div>

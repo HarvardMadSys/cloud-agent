@@ -19,7 +19,7 @@ import { setPageHidden } from '@/test/pageVisibility';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { setBrowserLocale } from '@/test/browserLocale';
 import { globalEnvironment, savedEnvironment } from '@/test/environments';
-import { held } from '@/test/heldRequest';
+import { expectReady, held } from '@/test/heldRequest';
 vi.mock('@/components/providers', () => ({
   useT: () => (key: string) => key,
   useLocale: () => ({ locale: 'zh-CN' }),
@@ -68,7 +68,7 @@ it('requires explicit Plain classification before importing a short value', asyn
   expect(confirm).toBeDisabled();
   expect(screen.getByRole('alert')).toHaveTextContent('environment.shortSecret');
   chooseOption(screen.getByLabelText('environment.type DEBUG'), 'environment.ordinary');
-  expect(confirm).toBeEnabled();
+  expectReady(confirm);
   fireEvent.click(confirm);
   await waitFor(() =>
     expect(importEnvironmentVariables).toHaveBeenCalledWith('env', 1, 0, 'DEBUG=1', ['DEBUG']),

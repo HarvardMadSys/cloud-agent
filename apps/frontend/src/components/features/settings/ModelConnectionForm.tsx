@@ -351,7 +351,8 @@ export function ModelConnectionForm({
             type="submit"
             disabled={!busy && incomplete(fields, connection, maxModels)}
             aria-disabled={busy}
-            className="ui-button ui-button-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            aria-busy={busy}
+            className="ui-button ui-button-primary ui-button-held"
           >
             {actionLabel(busy, verify, t)}
           </button>

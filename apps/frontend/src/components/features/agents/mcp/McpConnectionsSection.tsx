@@ -117,15 +117,24 @@ function ServerDetails({
       {connection.status !== 'disabled' ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {connection.auth_kind === 'oauth' && connection.has_credential ? (
-            <button type="button" disabled={busy} onClick={onSignIn} className={QUIET}>
+            <button
+              type="button"
+              aria-disabled={busy}
+              onClick={() => {
+                if (!busy) onSignIn();
+              }}
+              className={`${QUIET} ui-button-held`}
+            >
               Sign in again
             </button>
           ) : null}
           <button
             type="button"
-            disabled={busy}
-            onClick={onDisconnect}
-            className={`${QUIET} text-status-error`}
+            aria-disabled={busy}
+            onClick={() => {
+              if (!busy) onDisconnect();
+            }}
+            className={`${QUIET} ui-button-held text-status-error`}
           >
             Disconnect
           </button>
@@ -464,6 +473,7 @@ export function McpConnectionsSection({
                           className="max-w-lg"
                           onSubmit={(event) => {
                             event.preventDefault();
+                            if (busy.size > 0) return;
                             void authorize(connection, clientId.trim(), clientSecret || undefined);
                           }}
                         >
@@ -508,8 +518,9 @@ export function McpConnectionsSection({
                           </FormField>
                           <button
                             type="submit"
-                            disabled={!clientId.trim() || busy.size > 0}
-                            className={`mt-3 ${BUTTON}`}
+                            disabled={!clientId.trim()}
+                            aria-disabled={busy.size > 0}
+                            className={`mt-3 ${BUTTON} ui-button-held`}
                           >
                             Continue
                           </button>
@@ -529,8 +540,6 @@ export function McpConnectionsSection({
                 }
               >
                 <StatusText tone={tone}>{state}</StatusText>
-                {/* This button and the switch are aria-disabled while a server is checked or
-                    switched, not disabled, so the one just pressed keeps focus. */}
                 {enabled && connection.status !== 'disabled' ? (
                   <button
                     type="button"
@@ -539,7 +548,7 @@ export function McpConnectionsSection({
                       if (busy.size > 0) return;
                       void (signIn ? authorize(connection) : check([connection]));
                     }}
-                    className={`${BUTTON} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+                    className={`${BUTTON} ui-button-held`}
                   >
                     {working
                       ? 'Connecting…'

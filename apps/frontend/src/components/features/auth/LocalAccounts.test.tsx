@@ -47,7 +47,7 @@ describe('independent account forms', () => {
     expect(document.body.textContent).not.toContain('mail-secret');
     fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
     await screen.findByText('Email verified. Sign in to apply for Cloud Agent access.');
-    expect(api.verifyAccountEmail).toHaveBeenCalledWith('mail-secret');
+    expect(api.verifyAccountEmail).toHaveBeenCalledWith('mail-secret', undefined);
   });
   it('a verified link names the application the deployment configured', async () => {
     vi.mocked(api.verifyAccountEmail).mockResolvedValue({ ok: true });
@@ -90,7 +90,7 @@ describe('independent account forms', () => {
     expect(asked).toHaveTextContent('Enter the password you chose for this account');
     expect(asked).toHaveTextContent('open the link in the email in the browser you signed up');
     expect(asked).toHaveTextContent('the reset link works in any browser');
-    expect(api.verifyAccountEmail).toHaveBeenCalledWith('mail-secret');
+    expect(api.verifyAccountEmail).toHaveBeenCalledWith('mail-secret', undefined);
     expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute(
       'href',
       '/forgot-password',
@@ -160,7 +160,12 @@ describe('independent account forms', () => {
     fill('Password', 'Goodpass123');
     fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
     await screen.findByText('Email verified. Sign in to apply for Cloud Agent access.');
-    expect(api.verifyAccountEmailCode).toHaveBeenNthCalledWith(1, 'ada@example.edu', '654321');
+    expect(api.verifyAccountEmailCode).toHaveBeenNthCalledWith(
+      1,
+      'ada@example.edu',
+      '654321',
+      undefined,
+    );
     expect(api.verifyAccountEmailCode).toHaveBeenLastCalledWith(
       'ada@example.edu',
       '654321',
@@ -263,7 +268,11 @@ describe('independent account forms', () => {
     fill('Code from the email', '123456');
     fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
     await screen.findByText('Email verified. Sign in to apply for Cloud Agent access.');
-    expect(api.verifyAccountEmailCode).toHaveBeenCalledWith('user@example.test', '123456');
+    expect(api.verifyAccountEmailCode).toHaveBeenCalledWith(
+      'user@example.test',
+      '123456',
+      undefined,
+    );
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
   });
 });

@@ -8,6 +8,7 @@ import { useLocale } from '@/components/providers';
 import { getEventContent, type CommandExecutionApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';
+import { useAction } from '@/lib/useAction';
 import { CHIP } from '@/components/features/agents/chipInks';
 import { Disclosing } from '@/components/ui/Disclosing';
 import { ErrorText } from '@/components/ui/ErrorText';
@@ -141,8 +142,7 @@ function CommandDetails({
   const { t, locale } = useLocale();
   const [full, setFull] = useState<string | null>(null);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const { busy: loading, error, run } = useAction(() => t('executions.details.loadFailed'));
   const facts = rowFacts(execution, t);
   const output = full ?? clip(execution.output_preview, OUTPUT_CLIP);
   // More of the stored result exists: as the last page read says, or the preview flag before one.
@@ -152,18 +152,10 @@ function CommandDetails({
 
   const load = async (offset: number) => {
     if (execution.result_event_id == null) return;
-    setLoading(true);
-    setFailed(false);
-    try {
-      const content = await getEventContent(jobId, execution.result_event_id, offset);
-      if (!content) return setFailed(true);
-      setFull((previous) => (offset === 0 ? content.text : (previous ?? '') + content.text));
-      setNextOffset(content.next_offset);
-    } catch {
-      setFailed(true);
-    } finally {
-      setLoading(false);
-    }
+    const content = await getEventContent(jobId, execution.result_event_id, offset);
+    if (!content) throw new Error('The stored output is gone.');
+    setFull((previous) => (offset === 0 ? content.text : (previous ?? '') + content.text));
+    setNextOffset(content.next_offset);
   };
 
   return (
@@ -219,7 +211,7 @@ function CommandDetails({
               <p className="mt-1 text-[12px] text-secondary">{t('executions.details.truncated')}</p>
             ) : null}
             {canLoad ? (
-              <ShowMore busy={loading} onClick={() => void load(nextOffset ?? 0)}>
+              <ShowMore busy={loading} onClick={() => void run(() => load(nextOffset ?? 0))}>
                 {loading
                   ? t('executions.details.loading')
                   : nextOffset !== null
@@ -227,9 +219,9 @@ function CommandDetails({
                     : t('executions.details.loadFull')}
               </ShowMore>
             ) : null}
-            {failed ? (
+            {error ? (
               <ErrorText role="alert" className="mt-1 text-[12px]">
-                {t('executions.details.loadFailed')}
+                {error}
               </ErrorText>
             ) : null}
           </dd>

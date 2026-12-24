@@ -39,7 +39,7 @@ export function PinIcon({ filled }: { filled: boolean }) {
  */
 export function TaskRowMenu({
   title,
-  disabled,
+  busy,
   className,
   open,
   onOpenChange: setOpen,
@@ -51,7 +51,8 @@ export function TaskRowMenu({
   onDelete,
 }: {
   title: string;
-  disabled: boolean;
+  /** While the row is pinned or archived: More keeps the focus its menu gave back. */
+  busy: boolean;
   className: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -97,9 +98,11 @@ export function TaskRowMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        disabled={disabled}
-        onClick={() => setOpen(!open)}
-        onKeyDown={contain(popup.triggerKeyDown)}
+        aria-disabled={busy}
+        onClick={() => {
+          if (!busy) setOpen(!open);
+        }}
+        onKeyDown={busy ? undefined : contain(popup.triggerKeyDown)}
         className={className}
       >
         <MoreIcon />

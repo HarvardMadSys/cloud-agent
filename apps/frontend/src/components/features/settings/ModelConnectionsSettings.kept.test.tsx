@@ -8,6 +8,7 @@ import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 import { announceModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
+import { expectReady } from '@/test/heldRequest';
 import { connectionList, modelConnection, readyModel } from '@/test/modelConnections';
 
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
@@ -86,7 +87,7 @@ describe('models the provider keeps for this service', () => {
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Add kept-b' })).not.toBeInTheDocument(),
     );
-    expect(screen.getByRole('button', { name: 'Add kept-c' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Add kept-c' }));
     expect(within(card()).getByText('kept-b')).toBeInTheDocument();
   });
 
@@ -101,7 +102,7 @@ describe('models the provider keeps for this service', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Too many verifications in the last hour. Nothing was added; try again later.',
     );
-    expect(screen.getByRole('button', { name: 'Add kept-b' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Add kept-b' }));
   });
 
   it('are not offered again once any connection lists them', async () => {

@@ -13,10 +13,6 @@ import { IconButton } from '@/components/ui/IconButton';
 
 const CONTENT_LIMIT = 240;
 
-// Controls are aria-disabled, not disabled, while a change is sent, so the one just pressed keeps
-// focus.
-export const BUSY = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
-
 const ORIGIN_LABEL: Record<AgentMemory['origin'], TranslationKey> = {
   agent: 'settings.memory.originAgent',
   manual: 'settings.memory.originManual',
@@ -78,8 +74,8 @@ export function AddMemoryForm({
         if (!content || pending) return;
         const form = event.currentTarget;
         if (await onAdd(content)) setDraft('');
-        // The browser took focus from the disabled Add: give it back to the field, unless the owner
-        // has moved on.
+        // Add is disabled once it has nothing to send, and the browser takes focus from it: give it
+        // to the field, unless the owner has moved on.
         const active = document.activeElement;
         if (!active || active === document.body || form.contains(active)) {
           field.current?.focus();
@@ -93,6 +89,7 @@ export function AddMemoryForm({
       <input
         ref={field}
         id={id}
+        data-focus="add"
         value={draft}
         maxLength={CONTENT_LIMIT}
         onChange={(event) => setDraft(event.target.value)}
@@ -102,8 +99,9 @@ export function AddMemoryForm({
       />
       <button
         type="submit"
-        disabled={pending || !draft.trim()}
-        className="ui-button ui-button-secondary"
+        disabled={!draft.trim()}
+        aria-disabled={pending}
+        className="ui-button ui-button-secondary ui-button-held"
       >
         {t('settings.memory.add')}
       </button>
@@ -173,6 +171,7 @@ export function MemoryRow({
       >
         <FormField label={t('settings.memory.editLabel')}>
           <textarea
+            data-focus={`edit:${memory.id}`}
             value={editing}
             maxLength={CONTENT_LIMIT}
             rows={2}
@@ -187,7 +186,7 @@ export function MemoryRow({
             type="submit"
             disabled={!editing.trim()}
             aria-disabled={pending}
-            className={`ui-button ui-button-secondary ${BUSY}`}
+            className="ui-button ui-button-secondary ui-button-held"
           >
             {t('settings.memory.save')}
           </button>
@@ -195,7 +194,7 @@ export function MemoryRow({
             type="button"
             onClick={() => onEdit(null)}
             aria-disabled={pending}
-            className={`ui-button ui-button-ghost ${BUSY}`}
+            className="ui-button ui-button-ghost ui-button-held"
           >
             {t('settings.memory.cancel')}
           </button>

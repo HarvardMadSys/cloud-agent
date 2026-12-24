@@ -97,9 +97,11 @@ export function AuditExport({
           <button
             key={format}
             type="button"
-            className={BUTTON}
-            disabled={reading}
-            onClick={() => void run(format)}
+            className={`${BUTTON} ui-button-held`}
+            aria-disabled={reading}
+            onClick={() => {
+              if (!reading) void run(format);
+            }}
           >
             {reading && state.format === format ? 'Exporting…' : `Export ${format.toUpperCase()}`}
           </button>

@@ -55,6 +55,7 @@ import type { ComputeServerSnapshot } from '@/lib/api/compute';
 import { useConfirm } from '@/components/ui/useConfirm';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { useLiveClock } from '@/lib/liveClock';
+import { useAction } from '@/lib/useAction';
 import { awaitsRead, startRead, usePoll } from '@/lib/usePoll';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -138,7 +139,7 @@ function HostsView() {
   const [loading, setLoading] = useState(pool === null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, run: send } = useAction();
   const [denied, setDenied] = useState(false);
   /** A failed background poll: the last good numbers stay, flagged. */
   const [refreshFailed, setRefreshFailed] = useState(false);
@@ -198,7 +199,6 @@ function HostsView() {
     setHistoryError(null);
     setHistoryLoading(false);
     setLoading(false);
-    setBusy(false);
     setNotice(null);
     setError(null);
     setRefreshFailed(false);
@@ -392,34 +392,29 @@ function HostsView() {
   const { confirm, confirmation } = useConfirm(ADMIN_CONFIRM);
 
   const run = useCallback(
-    async (
+    (
       action: () => Promise<AgentRunnerHostPool>,
       ok: string | null | ((pool: AgentRunnerHostPool) => string | null),
-    ) => {
-      setBusy(true);
-      setNotice(null);
-      try {
-        const next = await action();
-        if (!mounted.current) return;
-        // The action's snapshot is newer than any poll already in flight.
-        pollSeq.current += 1;
-        appliedSeq.current += 1;
-        const answer = { pool: next, readAtMs: monotonicNow() };
-        runnerPool.keep(account, answer);
-        applyPool(answer);
-        setNotice(typeof ok === 'function' ? ok(next) : ok);
-      } catch (e) {
-        if (!mounted.current) return;
-        if (accessDenied(e)) {
-          clearAll();
-          return;
+    ) =>
+      void send(async () => {
+        setNotice(null);
+        try {
+          const next = await action();
+          if (!mounted.current) return;
+          // The action's snapshot is newer than any poll already in flight.
+          pollSeq.current += 1;
+          appliedSeq.current += 1;
+          const answer = { pool: next, readAtMs: monotonicNow() };
+          runnerPool.keep(account, answer);
+          applyPool(answer);
+          setNotice(typeof ok === 'function' ? ok(next) : ok);
+        } catch (e) {
+          if (!mounted.current) return;
+          if (accessDenied(e)) clearAll();
+          else setNotice(getErrorMessage(e));
         }
-        setNotice(getErrorMessage(e));
-      } finally {
-        if (mounted.current) setBusy(false);
-      }
-    },
-    [account, applyPool, clearAll],
+      }),
+    [account, applyPool, clearAll, send],
   );
 
   const handlePin = (host: string | null) =>
@@ -439,7 +434,7 @@ function HostsView() {
   // No notice either: each setting's own line says how far a saved value has
   // reached, and keeps saying it as the servers take it up.
   const handleServerSetting = (host: string, key: string, value: number | null) =>
-    void run(() => setAgentRunnerHostSettings(host, { [key]: value }), null);
+    run(() => setAgentRunnerHostSettings(host, { [key]: value }), null);
 
   // A busy host is not cut off: it stops taking new work, and the control
   // plane removes it once its running turns end. The row says "removing" until
@@ -448,7 +443,7 @@ function HostsView() {
   // stay on it, the server says why, and removing anyway is the
   // administrator's decision.
   const handleRemove = (host: string) =>
-    void run(
+    run(
       async () => {
         try {
           return await removeAgentRunnerHost(host, false);
@@ -514,7 +509,7 @@ function HostsView() {
         'Retained sandboxes, running work, placement references, or managed cloud resources block this action.',
     });
     if (!ok) return;
-    void run(
+    run(
       () => forgetAgentRunnerHost(host),
       `Forgot ${host}. The machine and its files were not deleted.`,
     );
@@ -604,7 +599,7 @@ function HostsView() {
                         onToggle={() => toggleServer(name, facts)}
                         onSlots={handleSlots}
                         onUndrain={() =>
-                          void run(
+                          run(
                             () => undrainAgentRunnerHost(host.host),
                             `${name} is taking work again.`,
                           )
