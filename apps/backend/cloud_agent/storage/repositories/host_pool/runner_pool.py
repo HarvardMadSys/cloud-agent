@@ -8,6 +8,7 @@ from cloud_agent.domain.execution_profiles import KATA_RUNTIME
 from cloud_agent.domain.sandbox_group import GroupState, sql_list
 from cloud_agent.ports.host_pool import HostPoolRepository
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import stored_archive_policy
+from cloud_agent.storage._sql.environment_runs import env_runs_holding_slots
 from cloud_agent.storage._sql.hosts import (
     HOST_CAPACITY_COLUMNS,
     HOST_COLUMNS,
@@ -205,6 +206,7 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
             rows = await conn.fetch(
                 f"""
                 SELECT {HOST_COLUMNS}, {HOST_CAPACITY_COLUMNS},
+                       {env_runs_holding_slots("agent_runner_hosts.host")} AS environment_runs,
                        (SELECT count(*) FROM agent_sandboxes g
                         WHERE g.host = agent_runner_hosts.host AND {MOVABLE_GROUP_SQL})
                            AS sandboxes_left,
@@ -218,7 +220,15 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
         active = None if policy is None else policy["active_host"]
         selected = {} if policy is None else load_json(policy["runtime_versions"]) or {}
         return (
-            [{**self._host_row_to_dict(row), "is_active": row["host"] == active} for row in rows],
+            [
+                {
+                    **self._host_row_to_dict(row),
+                    # The column counts turns alone.
+                    "slots_used": row["slots_used"] + row["environment_runs"],
+                    "is_active": row["host"] == active,
+                }
+                for row in rows
+            ],
             active,
             selected,
             observed_at,

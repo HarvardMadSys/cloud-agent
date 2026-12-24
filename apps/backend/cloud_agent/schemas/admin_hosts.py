@@ -50,7 +50,9 @@ class AgentRunnerHost(BaseModel):
         None,
         description=("The concurrency limit this host says it is serving. Null means unmetered."),
     )
-    slots_used: int = Field(0, description="Attempts currently holding one of this host's slots.")
+    slots_used: int = Field(
+        0, description="Turns and environment runs currently holding one of this host's slots."
+    )
     slots_desired: int | None = Field(
         None,
         description="Turns at once an operator asked this host to run; null is its own default.",

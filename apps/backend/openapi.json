@@ -8247,7 +8247,7 @@
           },
           "slots_used": {
             "default": 0,
-            "description": "Attempts currently holding one of this host's slots.",
+            "description": "Turns and environment runs currently holding one of this host's slots.",
             "title": "Slots Used",
             "type": "integer"
           },

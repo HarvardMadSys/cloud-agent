@@ -169,7 +169,7 @@ interface ConcurrencyFacts {
   enforced: number | null;
   running: number;
   free: number | null;
-  /** Turns admitted before the limit came down. They are never interrupted. */
+  /** Turns and environment runs admitted before the limit came down. They are never interrupted. */
   finishing: number;
   /** Why a host with room is claiming nothing, straight from the host. */
   launchError: string | null;
@@ -227,8 +227,8 @@ export function concurrencyFacts(
  * merely saved — a page that showed the saved number would claim a change the
  * host has not made. Everything the two can disagree about is said in the
  * note instead: a saved number still being taken up, one an offline host
- * cannot take up yet, and turns that were admitted before a limit came down
- * and are finishing.
+ * cannot take up yet, and turns or environment runs that were admitted before
+ * a limit came down and are finishing.
  *
  * A host with nothing reported and nothing saved has an unknown number of free
  * slots, not zero and not every number: it says `Limit not set` and the
