@@ -635,7 +635,7 @@ def _the_call(turn: StreamedTurn, nonce: str) -> StreamedCall:
         raise CheckStop("missing_call_id")
     try:
         arguments = json.loads(call.arguments or "null")
-    except ValueError:
+    except (ValueError, RecursionError):
         raise CheckStop("wrong_tool_arguments") from None
     if not isinstance(arguments, dict) or arguments.get("value") != nonce:
         raise CheckStop("wrong_tool_arguments")
