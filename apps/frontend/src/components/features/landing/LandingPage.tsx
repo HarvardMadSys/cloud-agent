@@ -70,7 +70,7 @@ export function LandingPage() {
   const signupOpen = Boolean(options?.signup_enabled || options?.phone_signup_enabled);
   const signupHintId = signupOpen && !loading ? 'landing-signup-hint' : undefined;
   return (
-    <div className="flex min-h-screen flex-col overflow-x-clip bg-surface text-foreground">
+    <div className="ui-page-glow flex min-h-screen flex-col overflow-x-clip bg-surface text-foreground">
       <link rel="preload" as="font" type="font/woff2" href={TITLE_FONT} crossOrigin="anonymous" />
       <header className={`${COLUMN} relative z-[3] flex h-16 items-center justify-between gap-4`}>
         <div className="flex min-w-0 items-center gap-3">

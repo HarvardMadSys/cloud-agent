@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAccountResources } from '@/components/features/profile/accountResource';
 import * as edits from '@/lib/api/modelConnectionEdits';
 import * as api from '@/lib/api/modelConnections';
+import { createModelAccount } from '@/lib/api/modelSetup';
 import { APIError } from '@/lib/utils/errors';
 import { expectWaiting, held, press } from '@/test/heldRequest';
 import { connectionList, modelConnection, readyModel } from '@/test/modelConnections';
@@ -20,9 +21,9 @@ vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
   listModelConnections: vi.fn(),
   listKeptModels: vi.fn(),
-  createModelAccount: vi.fn(),
   addConnectionModel: vi.fn(),
 }));
+vi.mock('@/lib/api/modelSetup', () => ({ createModelAccount: vi.fn(), SETUP_RUNNING: 'running' }));
 vi.mock('@/lib/api/modelConnectionEdits', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnectionEdits')>()),
   updateModelConnection: vi.fn(),
@@ -310,7 +311,7 @@ describe('an action confirmed on the last list', () => {
     const read = again();
     await act(async () => fireEvent.click(button('Set up models')));
     await read.answer(connectionList([one]));
-    expect(api.createModelAccount).not.toHaveBeenCalled();
+    expect(createModelAccount).not.toHaveBeenCalled();
     expect(card('One')).toBeInTheDocument();
   });
 });

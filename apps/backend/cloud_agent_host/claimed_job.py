@@ -173,7 +173,7 @@ def claim_secret_values(job: ClaimedJob) -> dict[str, str]:
     return values
 
 
-def model_connection_launch(job: ClaimedJob) -> dict[str, str]:
+def model_connection_launch(job: ClaimedJob) -> dict[str, Any]:
     """The process-fixed launch fields of a turn's owner connection; none without one.
 
     A live process is compared against them, so a changed key starts a new process.

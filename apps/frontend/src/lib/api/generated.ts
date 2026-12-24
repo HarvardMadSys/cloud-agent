@@ -1883,6 +1883,10 @@ export interface ApiSchemas {
     public_network?: string;
     ssh_username?: string;
   };
+  /** Every saved Chameleon default. */
+  ChameleonDefaultsResponse: {
+    defaults: ApiSchemas['ChameleonDefaults'];
+  };
   /** Change the password (``old_password``), or set a first one (``phone_code``). */
   ChangePasswordRequest: {
     new_password: string;
@@ -1940,6 +1944,36 @@ export interface ApiSchemas {
     profile_project?: string;
     project?: string;
     ssh_username?: string;
+  };
+  /** Every saved CloudLab default. */
+  CloudLabDefaultsResponse: {
+    defaults: ApiSchemas['CloudLabDefaults'];
+  };
+  /** A CloudLab node type worth asking for, and how many are free now. */
+  CloudLabPreferredNode: {
+    available: number;
+    introduced_year: number;
+    logical_threads: number;
+    memory_gib: number;
+    node_type: string;
+    physical_cores: number;
+    site: string;
+    total: number;
+  };
+  /** What a node type needs to be listed. */
+  CloudLabPreferredNodeFilters: {
+    general_purpose_only: boolean;
+    minimum_introduced_year: number;
+    minimum_memory_gib: number;
+    minimum_physical_cores: number;
+    total_greater_than: number;
+  };
+  /** CloudLab's public availability of the preferred node types, in preference order. */
+  CloudLabPreferredNodes: {
+    filters: ApiSchemas['CloudLabPreferredNodeFilters'];
+    nodes: ApiSchemas['CloudLabPreferredNode'][];
+    observed_at: string;
+    source: string;
   };
   /** The executions worth a second look, over the same narrowed set. */
   CommandAttention: {
@@ -2061,8 +2095,278 @@ export interface ApiSchemas {
     truncated?: boolean;
     turn_no: number;
   };
+  /** A server: its provider resource, lifecycle policy and what an administrator may do. */
+  ComputeAllocation: {
+    allowed_actions: ('remove' | 'policy' | 'extend' | 'retire' | 'rotate')[];
+    blocked_reasons: ApiSchemas['ComputeBlockedReason'][];
+    check_interval_seconds: number | null;
+    connection_id: string | null;
+    created_at: string | null;
+    desired_state: 'present' | 'absent';
+    expiration_known: boolean;
+    expires_at: string | null;
+    external_id: string | null;
+    id: string;
+    management_mode: 'observe' | 'manage';
+    name: string;
+    nodes: ApiSchemas['ComputeNode'][];
+    observed_at: string | null;
+    policy: ApiSchemas['RenewalPolicy'];
+    predecessor_id: string | null;
+    provider_id: string;
+    revision: number;
+    rotation: ApiSchemas['ComputeRotation'];
+    sandbox_storage_path: string | null;
+    ssh_connection_id: string | null;
+    ssh_host_key_policy: 'known_hosts' | 'registration' | null;
+    state: string;
+  };
+  /** One server, after its renewal policy was saved. */
+  ComputeAllocationResponse: {
+    allocation: ApiSchemas['ComputeAllocation'];
+  };
+  /** The control-plane machine's address, as this deployment says. */
+  ComputeAutomaticSetupMachineDefaults: {
+    control: ApiSchemas['ComputeSetupMachineAddress'];
+  };
+  /** The server setups automatic setup made, in slot order. */
+  ComputeAutomaticSetupResponse: {
+    profiles: ApiSchemas['ComputeProfileName'][];
+  };
+  /**
+   * Whether automatic server setup can run, and the inputs of one already asked for.
+   *
+   * ``machine_defaults`` is sent before any setup was asked for; ``defaults`` and
+   * ``pending_request_id`` after.
+   */
+  ComputeAutomaticSetupStatus: {
+    available: boolean;
+    blocked_reasons: ApiSchemas['ComputeBlockedReason'][];
+    defaults?: Record<string, unknown>;
+    deployment_sha: string | null;
+    machine_defaults?: ApiSchemas['ComputeAutomaticSetupMachineDefaults'];
+    pending_request_id?: string | null;
+  };
+  /** Why an action is unavailable, in words an administrator can act on. */
+  ComputeBlockedReason: {
+    code: string;
+    message: string;
+  };
+  /** The providers, ready server setups and the SSH key every server signs in with. */
+  ComputeCatalog: {
+    deployment_profiles: ApiSchemas['ComputeProfileName'][];
+    providers: ApiSchemas['ComputeProvider'][];
+    secret_store_configured: boolean;
+    ssh_connection_id: string | null;
+  };
+  /**
+   * A provider account or SSH key, without its credential.
+   *
+   * Only an SSH key sends ``public_key_fingerprint``, ``host_keys`` and ``unreadable_host_keys``.
+   */
+  ComputeConnection: {
+    added_by: ApiSchemas['ComputeConnectionActor'] | null;
+    blocked_reasons: ApiSchemas['ComputeBlockedReason'][];
+    configuration: Record<string, unknown>;
+    created_at: string | null;
+    host_keys?: ApiSchemas['ComputeHostKey'][];
+    id: string;
+    masked_summary: string;
+    name: string;
+    observed_at: string | null;
+    provider_id: string;
+    public_key_fingerprint?: string | null;
+    revision: number;
+    status: string;
+    unreadable_host_keys?: number;
+    updated_at: string | null;
+  };
+  /** The administrator who added an account or SSH key, as the audit trail names them. */
+  ComputeConnectionActor: {
+    actor_account_id: string | null;
+    actor_deleted: boolean;
+    actor_erased: boolean;
+    actor_id: string | null;
+    actor_label: string | null;
+    actor_type: 'admin' | 'named_token' | 'break_glass' | 'service' | 'system' | 'user' | 'anonymous';
+  };
+  /** Every saved account and SSH key. */
+  ComputeConnectionList: {
+    connections: ApiSchemas['ComputeConnection'][];
+  };
+  /** One account or SSH key, as saved or checked. */
+  ComputeConnectionResponse: {
+    connection: ApiSchemas['ComputeConnection'];
+  };
+  /** The server setup saved by hand. */
+  ComputeDeploymentProfileResponse: {
+    profile: ApiSchemas['ComputeProfileName'];
+  };
+  /** One input of a provider's server or account form; only the options it sets are sent. */
+  ComputeField: {
+    advanced?: boolean;
+    default?: unknown;
+    deployment_only?: boolean;
+    description?: string;
+    key: string;
+    label: string;
+    max?: number;
+    max_length?: number;
+    min?: number;
+    modes?: ('attach' | 'provision')[];
+    options?: ApiSchemas['ComputeFieldOption'][];
+    required?: boolean;
+    section?: 'template' | 'access';
+    setting?: boolean;
+    type: 'text' | 'number' | 'select' | 'json' | 'textarea' | 'string_list';
+  };
+  /** One choice of a select field. */
+  ComputeFieldOption: {
+    label: string;
+    value: string;
+  };
+  /** One readable line of an SSH key's verified host keys. */
+  ComputeHostKey: {
+    fingerprint: string;
+    hosts: string[];
+    marker: '@cert-authority' | '@revoked' | null;
+    type: string;
+  };
+  /** A machine of a server, and the Hosts running on it. */
+  ComputeNode: {
+    address: string | null;
+    hosts: string[];
+    id: string;
+    name: string;
+    port: number | null;
+    username: string | null;
+  };
+  /** The progress of one resource operation, without its private inputs. */
+  ComputeOperation: {
+    allocation_id: string | null;
+    allowed_actions: ('retry' | 'cancel' | 'resolve' | 'confirm_absent')[];
+    blocked_reasons: ApiSchemas['ComputeBlockedReason'][];
+    cancel_acknowledgement: 'source_ended_copy_kept' | 'source_silent_copy_kept' | null;
+    created_at: string;
+    id: string;
+    kind: string;
+    message: string;
+    request_id: string;
+    result: Record<string, unknown>;
+    state: 'pending' | 'running' | 'waiting' | 'blocked' | 'succeeded' | 'failed' | 'unknown' | 'cancelled';
+    step: string;
+    updated_at: string;
+  };
   /** An explicit action whose current state is checked under the operation lock. */
   ComputeOperationAction: Record<string, never>;
+  /** Recent operations, or the ones of one request. */
+  ComputeOperationList: {
+    operations: ApiSchemas['ComputeOperation'][];
+  };
+  /** One operation, as queued or changed. */
+  ComputeOperationResponse: {
+    operation: ApiSchemas['ComputeOperation'];
+  };
+  /** A server setup, by id and label only. */
+  ComputeProfileName: {
+    id: string;
+    label: string;
+  };
+  /** A provider this control plane can manage servers with, and its forms. */
+  ComputeProvider: {
+    capabilities: Record<string, boolean>;
+    connection_fields: ApiSchemas['ComputeField'][];
+    fields: ApiSchemas['ComputeField'][];
+    id: string;
+    label: string;
+    modes: ('attach' | 'provision')[];
+    provision_storage_path: string | null;
+    requires_ssh_connection: boolean;
+    secret_label: string;
+  };
+  /** The records are gone. */
+  ComputeRemoved: {
+    removed: true;
+  };
+  /** Everything releasing a server ends, and what still stops it. */
+  ComputeRetirementImpact: {
+    active_attempts: number;
+    allocation_id: string;
+    allowed_actions: 'retire'[];
+    blocked_reasons: ApiSchemas['ComputeBlockedReason'][];
+    global_active_host: string | null;
+    hosts: string[];
+    nodes: ApiSchemas['ComputeRetirementNode'][];
+    retained_groups: number;
+    revision: number;
+  };
+  /** A machine a release ends, and its Hosts. */
+  ComputeRetirementNode: {
+    hosts: string[];
+    id: string;
+    name: string;
+  };
+  /** When the server's node is next renewed or replaced, and how the last move went. */
+  ComputeRotation: {
+    decide_at: string | null;
+    enabled: boolean;
+    last: ApiSchemas['ComputeRotationLast'] | null;
+    replace_after: string | null;
+  };
+  /** The server's latest node replacement. */
+  ComputeRotationLast: {
+    completed_at: string | null;
+    id: string;
+    message: string | null;
+    state: string;
+    step: string;
+    updated_at: string;
+  };
+  /** Whether a machine passed server setup's checks; ``reachable`` is false if none ran. */
+  ComputeServerCheck: {
+    architecture: string | null;
+    blocked_reasons: ApiSchemas['ComputeBlockedReason'][];
+    operating_system: string | null;
+    reachable: boolean;
+    ready: boolean;
+  };
+  /** The result of checking a machine before it is added. */
+  ComputeServerCheckResponse: {
+    check: ApiSchemas['ComputeServerCheck'];
+  };
+  /** A runner Host, and whether it takes new work. */
+  ComputeServerHost: {
+    allocation_id: string | null;
+    allows_claims: boolean;
+    allows_new_groups: boolean;
+    compute_node_id: string | null;
+    drain_fence_active: boolean;
+    host: string;
+    last_heartbeat_at: string | null;
+    physical_host: string | null;
+    removal_pending: boolean;
+    retained_groups: number;
+    sandbox_manager_url: string | null;
+    slots_desired: number | null;
+    slots_total: number | null;
+    slots_used: number;
+    status: string;
+  };
+  /** Every server and Host, read from one database snapshot. */
+  ComputeServerSnapshot: {
+    active_host: string | null;
+    allocations: ApiSchemas['ComputeAllocation'][];
+    hosts: ApiSchemas['ComputeServerHost'][];
+    observed_at: string;
+  };
+  /** Where a machine answers SSH; empty when this deployment does not say. */
+  ComputeSetupMachineAddress: {
+    address: string;
+  };
+  /** The SSH key every server and Server setup's machine sign in with. */
+  ComputeSignInKey: {
+    ssh_connection_id: string;
+  };
   /** One thing an account connected that holds a credential; never the credential. */
   ConnectedCredential: {
     added_at?: string | null;
@@ -3155,6 +3459,7 @@ export interface ApiSchemas {
     base_url: string;
     client_protocol?: string;
     connection_id: string;
+    context_length?: number | null;
     local_token?: string;
     protocol: string;
     relayed?: boolean;

@@ -28,6 +28,10 @@ export const TrajectoryInspector = lazyPanel(
   () => import('../trajectory/TrajectoryInspector').then((module) => module.TrajectoryInspector),
   'conversationPage.loadingDetails',
 );
+export const GitPanel = lazyPanel(
+  () => import('./GitPanel').then((module) => module.GitPanel),
+  'conversationPage.loadingChanges',
+);
 export const RecordedDiffPanel = lazyPanel(
   () => import('../workspace/RecordedDiffPanel').then((module) => module.RecordedDiffPanel),
   'conversationPage.loadingChanges',

@@ -15,6 +15,7 @@ from cloud_agent.storage._sql.hosts import (
     refuse_start_on_revoked_host,
 )
 from cloud_agent_shared.sandbox_restore import (
+    INVALID_REPORTS_COUNT_FOR_S,
     INVALID_REPORTS_OF_ONE_HOST,
     INVALID_REPORTS_WITHOUT_ANOTHER,
     INVALID_REPORTS_WITHOUT_ANOTHER_S,
@@ -24,6 +25,7 @@ from cloud_agent_shared.sandbox_restore import (
 )
 from cloud_agent_shared.shared_protocol import (
     FORK_HELPER,
+    FORK_HELPER_CAPABILITY,
     MID_TURN_INPUT_CAPABILITY_PREFIX,
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
@@ -33,6 +35,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 SHARED_SANDBOX_CAPABILITY_JSON = json.dumps([SHARED_SANDBOX_CAPABILITY], separators=(",", ":"))
+_FORK_HELPER_CAPABILITY_JSON = json.dumps([FORK_HELPER_CAPABILITY], separators=(",", ":"))
 
 # Host ``h`` ships the exact Agent CLI version group ``g``'s container runs.
 # Every release rebuilds the image, so asking whether the host still runs the
@@ -40,10 +43,9 @@ SHARED_SANDBOX_CAPABILITY_JSON = json.dumps([SHARED_SANDBOX_CAPABILITY], separat
 HOST_SHIPS_GROUP_CLI = "(h.runtime_versions_available -> g.runtime_id) ? g.runtime_version"
 
 # Whether the host holding group ``g`` can fork one of its members at a
-# historical anchor: the container's fork helper is the reviewed pin and the
-# host drives the CLI version the container runs. A host running the very image
-# the group was created from satisfies both, and is the only proof for a group
-# whose helper is not the pin.
+# historical anchor: it drives the CLI version the container runs, and either puts
+# its own fork helper there first or finds the reviewed pin. A host running the very
+# image the group was created from satisfies both.
 NATIVE_FORK_CAPABLE = f"""EXISTS (
     SELECT 1 FROM agent_runner_hosts h
     WHERE h.host = g.host
@@ -52,8 +54,11 @@ NATIVE_FORK_CAPABLE = f"""EXISTS (
       AND (
           h.sandbox_image_digest = g.sandbox_image_digest
           OR (
-              g.fork_helper_version = '{SHARED_SANDBOX_HELPER_PINS[FORK_HELPER]}'
-              AND {HOST_SHIPS_GROUP_CLI}
+              {HOST_SHIPS_GROUP_CLI}
+              AND (
+                  h.capabilities @> '{_FORK_HELPER_CAPABILITY_JSON}'::jsonb
+                  OR g.fork_helper_version = '{SHARED_SANDBOX_HELPER_PINS[FORK_HELPER]}'
+              )
           )
       )
 )"""
@@ -407,6 +412,14 @@ def _another_host_online(host: str) -> str:
                 )"""
 
 
+def _recent_report(report: str) -> str:
+    """SQL: whether a host's ``report`` still counts; not for a host without one."""
+    return (
+        f"COALESCE(({report} ->> 'last')::double precision"
+        f" > {_NOW_EPOCH_SQL} - {INVALID_REPORTS_COUNT_FOR_S!r}, FALSE)"
+    )
+
+
 def checkpoint_given_up(group: str) -> str:
     """SQL: whether ``group``, whose host just reported its checkpoint invalid, is lost.
 
@@ -417,12 +430,15 @@ def checkpoint_given_up(group: str) -> str:
     - no other host is online, and this one reported it ``INVALID_REPORTS_OF_ONE_HOST`` times;
     - this one reported it ``INVALID_REPORTS_WITHOUT_ANOTHER`` times over at least
       ``INVALID_REPORTS_WITHOUT_ANOTHER_S``: the others that are online cannot take the group.
+
+    A host's reports count only until ``INVALID_REPORTS_COUNT_FOR_S`` after its last one.
     """
     own = f"{group}.checkpoint_invalid_reports -> {group}.host"
-    count = f"(COALESCE(({own} ->> 'count')::int, 0) + 1)"
+    recent = _recent_report(f"({own})")
+    count = f"(CASE WHEN {recent} THEN ({own} ->> 'count')::int ELSE 0 END + 1)"
     return f"""(EXISTS (
                     SELECT 1 FROM jsonb_each({group}.checkpoint_invalid_reports) reported
-                    WHERE reported.key <> {group}.host
+                    WHERE reported.key <> {group}.host AND {_recent_report("reported.value")}
                       AND (reported.value ->> 'first')::double precision
                           <= {_NOW_EPOCH_SQL} - {SECOND_HOST_CONFIRMS_AFTER_S!r}
                 ) OR (
@@ -439,16 +455,21 @@ def checkpoint_invalid_reports(group: str, *, valid: str) -> str:
     """SQL: ``group``'s reports of an invalid checkpoint after a restore that failed.
 
     ``valid`` is what its host says of the checkpoint: false adds a report, true (it was read
-    whole, and something else failed) empties them, and null, not known, leaves them.
+    whole, and something else failed) empties them, and null, not known, leaves them. Each host
+    keeps ``first`` and ``last``, when it reported (seconds since 1970), and ``count``; its
+    reports begin again once the last one no longer counts.
     """
     own = f"{group}.checkpoint_invalid_reports -> {group}.host"
+    recent = _recent_report(f"({own})")
     return f"""CASE
                     WHEN {valid} THEN '{{}}'::jsonb
                     WHEN NOT {valid} THEN {group}.checkpoint_invalid_reports || jsonb_build_object(
                         {group}.host, jsonb_build_object(
-                            'first', COALESCE(({own} ->> 'first')::double precision,
-                                              {_NOW_EPOCH_SQL}),
-                            'count', COALESCE(({own} ->> 'count')::int, 0) + 1
+                            'first', CASE WHEN {recent} THEN ({own} ->> 'first')::double precision
+                                          ELSE {_NOW_EPOCH_SQL} END,
+                            'last', {_NOW_EPOCH_SQL},
+                            'count', CASE WHEN {recent} THEN ({own} ->> 'count')::int
+                                          ELSE 0 END + 1
                         )
                     )
                     ELSE {group}.checkpoint_invalid_reports

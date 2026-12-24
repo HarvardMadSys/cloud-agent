@@ -1006,10 +1006,14 @@ def test_pi_a_run_it_retries_is_not_the_turns_outcome():
             }
         )
     )
-    assert notice.event_type == "raw"
+    # The event of Claude Code's retries, which Chat shows with the time to the next try.
+    assert notice.event_type == "lifecycle"
     assert notice.payload == {
-        "text": "pi retries (1 of 3, in 2000 ms): 500: transient",
-        "reason": "retrying",
+        "phase": "api_retry",
+        "attempt": 1,
+        "max_retries": 3,
+        "retry_delay_ms": 2000,
+        "message": "500: transient",
     }
     for kind in ("auto_retry_end", "entry_appended", "agent_settled"):
         assert runtime.parse_events(json.dumps({"type": kind})) == []
@@ -1020,6 +1024,24 @@ def test_pi_a_run_it_retries_is_not_the_turns_outcome():
     assert [(event.event_type, event.payload) for event in final] == [
         ("lifecycle", {"phase": "result"})
     ]
+
+
+@pytest.mark.parametrize(
+    ("reasons", "ends_as"),
+    [
+        (["length"], ("error", "pi stopped: the answer reached the model's output limit.")),
+        # pi answers a tool call that was cut off, and the model goes on.
+        (["length", "stop"], ("lifecycle", None)),
+        (
+            ["toolUse", "length"],
+            ("error", "pi stopped: the answer reached the model's output limit."),
+        ),
+    ],
+)
+def test_pi_says_that_its_answer_was_cut_off(reasons, ends_as):
+    messages = [{"role": "assistant", "stopReason": reason} for reason in reasons]
+    [event] = PiRuntime().parse_events(json.dumps({"type": "agent_end", "messages": messages}))
+    assert (event.event_type, event.payload.get("text")) == ends_as
 
 
 def test_pi_1x_blocks_of_a_message_that_never_ended_still_come_out():

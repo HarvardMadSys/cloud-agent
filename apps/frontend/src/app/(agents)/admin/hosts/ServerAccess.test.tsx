@@ -9,7 +9,7 @@ import { optionNames } from '@/components/ui/__tests__/select';
 import * as api from '@/lib/api/compute';
 import type { ComputeAllocation, ComputeCatalog, ComputeConnection } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
-import { renewalPolicy } from '@/test/compute';
+import { allocationFields, connectionFields, providerFields, renewalPolicy } from '@/test/compute';
 import { expectReady } from '@/test/heldRequest';
 
 import { CredentialPicker, type CredentialDraft } from './ComputeCredentials';
@@ -22,6 +22,7 @@ vi.mock('@/lib/api/compute', () => ({
 }));
 
 const provider: ComputeCatalog['providers'][number] = {
+  ...providerFields,
   id: 'cloudlab',
   label: 'CloudLab',
   modes: ['provision', 'attach'],
@@ -32,11 +33,13 @@ const provider: ComputeCatalog['providers'][number] = {
   secret_label: 'Portal API token',
 };
 const catalog: ComputeCatalog = {
+  ssh_connection_id: null,
   secret_store_configured: true,
   deployment_profiles: [],
   providers: [provider],
 };
 const account: ComputeConnection = {
+  ...connectionFields,
   id: 'cloudlab-account',
   name: 'cloudlab agentfi',
   provider_id: 'cloudlab',
@@ -58,6 +61,7 @@ const rejected: ComputeConnection = {
   ],
 };
 const server: ComputeAllocation = {
+  ...allocationFields,
   id: 'resource-a',
   name: 'test',
   provider_id: 'cloudlab',

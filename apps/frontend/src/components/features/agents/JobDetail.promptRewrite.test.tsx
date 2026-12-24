@@ -4,6 +4,7 @@ import { answerQueue } from '@/test/jobDetailPage';
 import { deferred } from '@/test/deferred';
 import { trajectoryLink } from '@/test/chatSteps';
 import { displayJob } from '@/test/displayJob';
+import { waitingBody } from '@/test/connectionConfig';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -109,7 +110,7 @@ describe('Improve prompt in a conversation', () => {
 
     fireEvent.click(sendButton());
     await waitFor(() =>
-      expect(submitThreadMessage).toHaveBeenCalledWith('ajob_1', { prompt: DRAFT }),
+      expect(submitThreadMessage).toHaveBeenCalledWith('ajob_1', waitingBody(DRAFT)),
     );
     expect(signal?.aborted).toBe(true);
     await act(async () => request.resolve({ kind: 'prompt', prompt: OPTIMIZED }));
@@ -122,7 +123,7 @@ describe('Improve prompt in a conversation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Use this' }));
     fireEvent.click(sendButton());
     await waitFor(() =>
-      expect(submitThreadMessage).toHaveBeenCalledWith('ajob_1', { prompt: OPTIMIZED }),
+      expect(submitThreadMessage).toHaveBeenCalledWith('ajob_1', waitingBody(OPTIMIZED)),
     );
     await waitFor(() => expect(followUp()).toHaveValue(''));
     expect(screen.queryByRole('button', { name: 'Revert' })).not.toBeInTheDocument();

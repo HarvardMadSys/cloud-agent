@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ComputeField, ComputeOperation } from '@/lib/api/compute';
+import { operationFields } from '@/test/compute';
 
 import {
   elapsedSince,
@@ -124,6 +125,7 @@ describe('a server being created', () => {
   it('shows when an operation in progress started, and nothing once it is done', () => {
     const started = new Date(Date.now() - 6 * 60_000).toISOString();
     const acquire: ComputeOperation = {
+      ...operationFields,
       id: 'op-a',
       request_id: 'request-a',
       kind: 'acquire',

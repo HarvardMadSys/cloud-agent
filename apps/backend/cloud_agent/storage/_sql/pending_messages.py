@@ -30,6 +30,32 @@ WHERE t.id = ANY($1::text[])
   AND EXISTS (SELECT 1 FROM agent_pending_messages p WHERE p.thread_id = t.id)
 """
 
+#: The messages sent into a turn that goes back to the queue, whose next attempt needs them.
+#:
+#: One the agent took is gone from the table, and a host keeps what it holds for the attempt it
+#: was sent to, so none is given twice. The new revision keeps a late answer for that attempt from
+#: counting. ``updated_at`` as ``begin_send_now`` leaves it lets the next recovery pass take the
+#: message at once.
+HAND_OVER_AGAIN_SQL = """
+UPDATE agent_pending_messages
+SET send_now_handed_off = FALSE, revision = revision + 1, updated_at = send_now_requested_at
+WHERE send_now_job_id = $1 AND state = 'sending'
+"""
+
+
+async def remove_pending_message(conn: Any, *, thread_id: str, message_id: str) -> None:
+    """Take a message out of its thread's queue; the caller holds the thread's row lock.
+
+    The last one takes the pause with it, or the next message would wait for no visible cause.
+    """
+    await conn.execute("DELETE FROM agent_pending_messages WHERE id = $1", message_id)
+    await conn.execute(
+        "UPDATE agent_threads t SET queue_paused_reason = NULL "
+        "WHERE t.id = $1 AND t.queue_paused_reason IS NOT NULL "
+        "AND NOT EXISTS (SELECT 1 FROM agent_pending_messages p WHERE p.thread_id = t.id)",
+        thread_id,
+    )
+
 
 def pending_message_row(
     row: Any, attachments: list[dict[str, Any]] | None = None

@@ -19,6 +19,7 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, Any
 
@@ -176,14 +177,14 @@ class _Chat:
     """The pinned CLI under the production driver, as plain processes in ``tmp_path``."""
 
     def __init__(self, tmp_path: pathlib.Path, model: _Model) -> None:
-        self._work = tmp_path / "work"
+        self.work = tmp_path / "work"
         self._home = tmp_path / "home"
-        self._work.mkdir()
+        self.work.mkdir()
         self._home.mkdir()
-        subprocess.run(["git", "init", "-q", str(self._work)], check=True)
+        subprocess.run(["git", "init", "-q", str(self.work)], check=True)
         self._processes: list[subprocess.Popen[str]] = []
         self._context = LaunchContext(
-            workdir=str(self._work),
+            workdir=str(self.work),
             model_base_url=connection_url("claude-code", f"http://127.0.0.1:{model.port}"),
             credential="test-model-key",
             member_config_dir=str(self._home / "config"),
@@ -197,7 +198,7 @@ class _Chat:
         assert argv[0] == "claude"
         process = subprocess.Popen(
             ["npx", "--yes", f"@anthropic-ai/claude-code@{_pinned_cli_version()}", *argv[1:]],
-            cwd=self._work,
+            cwd=self.work,
             env={
                 "PATH": os.environ["PATH"],
                 "HOME": str(self._home),
@@ -397,6 +398,48 @@ def test_a_stop_while_claude_reports_on_the_last_of_its_background_agents(chat, 
         assert cut[:3] in (ANSWER[:3], (0, 0, 0))
     elif then == "a resume":
         talk.resume()
+    assert (talk.turn("again"), talk.turn("once more")) == (ANSWER, ANSWER)
+
+
+def test_a_stop_while_a_background_agent_runs_a_command(chat):
+    """Claude writes how the command ended after it answered the Stop: no call counts twice."""
+    seen: set[str] = set()
+    stopped = threading.Event()
+
+    def script(_number, body):
+        if _is_child(body):
+            command = {"command": "touch started; sleep 60", "description": "x"}
+            return _tool("Bash", command, AGENT, call_id="toolu_sleep")
+        if stopped.is_set():
+            return _text("ok", ANSWER)
+        if "toolu_" in json.dumps(body["messages"][-1]):
+            return _text("waiting", ANSWER)
+        return _agent(background=True)
+
+    ended: list[str] = []
+
+    def on_event(turn, event):
+        if event.payload.get("settles_turn") is False:
+            seen.add("result")
+        if "toolu_sleep" in json.dumps(event.payload):
+            seen.add("call")
+        if event.event_type == "tool_result":
+            ended.append(event.payload["tool_use_id"])
+        if seen == {"result", "call"} and not stopped.is_set():
+            stopped.set()
+            threading.Thread(target=stop, args=(turn,)).start()
+
+    def stop(turn):
+        # A call stopped before its command runs is answered before the Stop is.
+        while not (talk.work / "started").exists():
+            time.sleep(0.05)
+        time.sleep(0.5)
+        turn.interrupt()
+
+    talk, _model = chat(script)
+    first = talk.turn("go", on_event)
+    assert "toolu_sleep" in ended
+    assert first[:3] == _sum([ASK, ANSWER, AGENT])[:3]
     assert (talk.turn("again"), talk.turn("once more")) == (ANSWER, ANSWER)
 
 

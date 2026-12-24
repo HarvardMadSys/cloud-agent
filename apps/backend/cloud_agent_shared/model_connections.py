@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -31,6 +31,10 @@ from cloud_agent_shared.subscriptions import (
 MODEL_RELAY_CAPABILITY = "model-relay-v1"
 #: Where they reach it; its presence is what makes the host advertise the capability.
 MODEL_RELAY_URL_ENV = "AGENT_SANDBOX_MODEL_RELAY_URL"
+
+#: Advertised by a host that reads ``ModelConnectionAccess.context_length``; one that does not
+#: refuses the whole claim over the field, so its turns go without the size.
+MODEL_CONTEXT_CAPABILITY = "model-context-length-v1"
 
 CHAT_COMPLETIONS = "chat_completions"
 RESPONSES = "responses"
@@ -181,6 +185,9 @@ class ModelConnectionAccess(BaseModel):
     #: The turn runs on its owner's vendor sign-in: ``connection_id`` is the source id, and there
     #: is no key, relay or translation.
     subscription: bool = Field(False, exclude_if=lambda value: not value)
+    #: The model's context size in tokens, for a CLI that has to be told it; ``None`` if unknown.
+    #: Only a claim names it, to a host that advertises :data:`MODEL_CONTEXT_CAPABILITY`.
+    context_length: int | None = Field(None, ge=1, exclude_if=lambda value: value is None)
 
     @field_validator("connection_id")
     @classmethod
@@ -251,9 +258,9 @@ class ModelConnectionAccess(BaseModel):
         """The process-fixed identity: which connection, at which credential revision."""
         return f"{self.connection_id}@{self.revision}"
 
-    def launch_fields(self) -> dict[str, str]:
+    def launch_fields(self) -> dict[str, Any]:
         """The process-fixed launch fields a sandbox manager starts a member with, less the key."""
-        fields = {
+        fields: dict[str, Any] = {
             "inference_base_url": self.base_url,
             "inference_protocol": self.protocol,
             "inference_source": self.source,
@@ -265,6 +272,8 @@ class ModelConnectionAccess(BaseModel):
             fields["inference_relayed"] = "1"
         if self.subscription:
             fields["inference_subscription"] = "1"
+        if self.context_length is not None:
+            fields["inference_context_length"] = self.context_length
         return fields
 
     def secrets(self) -> dict[str, str]:

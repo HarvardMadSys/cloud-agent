@@ -163,6 +163,43 @@ def test_the_member_pass_opens_what_the_turn_left_and_nothing_else(monkeypatch, 
     assert _ctimes(tmp_path) == before, "a pass over an unchanged tree changes nothing"
 
 
+def _data_directory(path: Path, mode: int) -> Path:
+    """What ``initdb`` leaves of a PostgreSQL data directory."""
+    _make(path / "PG_VERSION", mode & 0o640)
+    _make(path / "base", mode, directory=True)
+    return _make(path, mode, directory=True)
+
+
+def test_the_member_pass_leaves_a_database_as_postgresql_wants_it(monkeypatch, tmp_path):
+    """PostgreSQL starts only from a directory of mode 0700 or 0750 (``initdb -g``).
+
+    A tool's other 0700 directories are still opened, also one that has the name but no such file.
+    """
+    workspace = tmp_path / "workspace"
+    _make(workspace, 0o2775, directory=True)
+    _make(tmp_path / "agent-state", 0o2775, directory=True)
+    # The second is as made in a setgid directory, which is what the workspace is.
+    databases = [
+        _data_directory(workspace / "data", 0o700),
+        _data_directory(workspace / "app" / "data", 0o2700),
+        _data_directory(workspace / "group" / "data", 0o750),
+        _data_directory(tmp_path / "agent-state" / "data", 0o700),
+    ]
+    renamed = _make(workspace / "dist", 0o700, directory=True)
+    named = _make(workspace / "named", 0o700, directory=True)
+    (named / "PG_VERSION").symlink_to(databases[0] / "PG_VERSION")
+    exported = _data_directory(workspace / "exported", 0o755)
+    before = {path: _ctimes(path) for path in databases}
+    command = _member_pass(monkeypatch, tmp_path)
+    _settle()
+
+    _run(command)
+
+    assert {path: _ctimes(path) for path in databases} == before
+    for directory in (databases[1].parent, renamed, named, exported, exported / "base"):
+        assert _mode(directory) & 0o2070 == 0o2070, directory
+
+
 @pytest.mark.skipif(os.geteuid() != 0, reason="needs root to own files as another user")
 def test_the_member_pass_leaves_every_other_users_entry_alone(monkeypatch, tmp_path):
     """Another user's directory and file are both skipped."""
@@ -412,6 +449,8 @@ def test_the_new_chat_pass_opens_the_imported_tree_once(tmp_path):
     kept = _make(workspace / "docs" / "README", 0o664)
     _make(state, 0o2775, directory=True)
     config = _make(state / "config.toml", 0o600)
+    # No agent runs as the user that owns the imported tree, so no agent could start this one.
+    imported_data = _data_directory(workspace / "fixtures" / "data", 0o700)
     script = _relocated(SHARED_WORKSPACE_PERMISSIONS_SCRIPT, tmp_path)
     untouched = {path: path.lstat().st_ctime_ns for path in (opened, kept)}
     _settle()
@@ -419,6 +458,7 @@ def test_the_new_chat_pass_opens_the_imported_tree_once(tmp_path):
     _run(["/bin/sh", "-c", script])
 
     assert _mode(source) & 0o2070 == 0o2070
+    assert _mode(imported_data) & 0o2070 == 0o2070
     assert _mode(code) & 0o060 == 0o060
     assert _mode(config) & 0o060 == 0o060
     assert {path: path.lstat().st_ctime_ns for path in untouched} == untouched

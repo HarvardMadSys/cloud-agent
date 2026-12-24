@@ -19,6 +19,7 @@ from cloud_agent.sandbox_archive.sandbox_archive import (
     S3SandboxArchiveStore,
     SandboxArchiveConfiguration,
     SandboxArchiveError,
+    SandboxArchiveMissing,
     SandboxArchiveUnavailable,
     SandboxArchiveVerificationError,
 )
@@ -412,3 +413,49 @@ async def test_the_policy_bucket_owner_is_asserted_on_its_own_bucket_only():
         Bucket="original-bucket", Key=old_key, ChecksumMode="ENABLED"
     )
     assert receipt.archive_uri == f"s3://original-bucket/{old_key}"
+
+
+CHECKPOINT_KEY = "cloud-agent/sandbox/v2/sandbox/g1/checkpoint.oci.tar"
+
+
+async def test_a_checkpoint_is_looked_up_by_the_version_its_record_names():
+    archives, client = store(expected_bucket_owner="123456789012")
+    await archives.verify_checkpoint(CHECKPOINT_KEY, "version-one", SIZE)
+    client.head_object.assert_called_once_with(
+        Bucket="archive-bucket",
+        Key=CHECKPOINT_KEY,
+        VersionId="version-one",
+        ExpectedBucketOwner="123456789012",
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "missing"),
+    # S3 also answers 403 for a missing object to a credential that may not list the bucket.
+    [(404, True), (403, False), (500, False)],
+)
+async def test_only_a_404_says_that_a_checkpoint_is_gone(status: int, missing: bool):
+    archives, client = store()
+    client.head_object.side_effect = ClientError(
+        {
+            "Error": {"Code": str(status), "Message": "provider-sensitive-detail"},
+            "ResponseMetadata": {"HTTPStatusCode": status},
+        },
+        "HeadObject",
+    )
+    with pytest.raises(SandboxArchiveError) as error:
+        await archives.verify_checkpoint(CHECKPOINT_KEY, "version-one", SIZE)
+    assert isinstance(error.value, SandboxArchiveMissing) is missing
+    assert "provider-sensitive-detail" not in str(error.value)
+
+
+async def test_a_checkpoint_of_another_size_is_not_the_reported_one():
+    archives, _ = store()
+    with pytest.raises(SandboxArchiveVerificationError):
+        await archives.verify_checkpoint(CHECKPOINT_KEY, "version-one", SIZE + 1)
+
+
+async def test_no_checkpoint_is_looked_up_without_a_bucket():
+    archives = S3SandboxArchiveStore(SandboxArchiveConfiguration(), client=MagicMock())
+    with pytest.raises(SandboxArchiveUnavailable):
+        await archives.verify_checkpoint(CHECKPOINT_KEY, "version-one", SIZE)

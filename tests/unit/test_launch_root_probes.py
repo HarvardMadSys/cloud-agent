@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import io
+import tarfile
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -14,6 +17,9 @@ from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.member_setup import mcp_helpers, runtime_install
 from cloud_agent_host.member_setup.install_locks import install_lock
 from cloud_agent_host.runtimes.http_bridge.kilo_mcp import KILO_MCP_PATCH_SHA256, KILO_MCP_VERSION
+from cloud_agent_shared.shared_protocol import FORK_HELPER
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 _MARKER = f"/opt/runtimes/claude-code/2.1.300/{runtime_install.MARKER}"
 _KILO_MARKER = f"/opt/runtimes/kilo/{KILO_MCP_VERSION}/mcp-isolation-patch.sha256"
@@ -215,6 +221,41 @@ def test_an_adapter_is_remembered_with_its_content(monkeypatch):
     (current,) = mcp_helpers._helpers("kilo")
     assert manager.exact.proven.holds_helper(proven, current.key)
     assert [key for _id, key in manager.exact.proven._helpers] == [current.key]
+
+
+def test_a_fork_uses_this_hosts_helper_whatever_the_image_holds(monkeypatch):
+    """The container outlives its image's release; only its Agent SDK is used from there."""
+    manager, execs = _manager(monkeypatch, answers=[1, 0])
+    spec = _spec()
+    proven = manager.exact.proven.record(spec, _running("container-one"))
+    monkeypatch.setattr(manager.exact, "require", lambda _spec: proven)
+    copied: list[tuple[list[str], tarfile.TarInfo, bytes]] = []
+
+    def copy(argv, *, input_bytes, **_kwargs):
+        with tarfile.open(fileobj=io.BytesIO(input_bytes)) as archive:
+            (entry,) = archive.getmembers()
+            copied.append((argv, entry, archive.extractfile(entry).read()))
+        return SimpleNamespace(returncode=0, stderr=b"")
+
+    monkeypatch.setattr(manager.exact, "run_bytes", copy)
+
+    manager.ensure_fork_helper(spec)
+    manager.ensure_fork_helper(spec)
+
+    ((argv, entry, content),) = copied
+    assert argv[-1] == "container-one:/usr/local/bin"
+    assert content == (REPO_ROOT / "deploy/sandbox/claude-session-fork").read_bytes()
+    assert (entry.uid, entry.gid, entry.mode) == (0, 0, 0o555)
+    (probe, _uid), (activate, uid) = execs
+    assert probe[-3] == "/usr/local/bin/claude-session-fork"
+    assert activate[-3].startswith("/usr/local/bin/.install-")
+    assert (activate[-2], uid) == ("/usr/local/bin/claude-session-fork", 0)
+
+
+def test_the_runner_image_holds_every_helper_it_installs():
+    copied = (REPO_ROOT / "deploy/host/Dockerfile.agent-runner").read_text()
+    names = {FORK_HELPER, *(name for names in mcp_helpers._HELPERS.values() for name in names)}
+    assert [name for name in sorted(names) if f"deploy/sandbox/{name}" not in copied] == []
 
 
 def test_a_failed_adapter_install_is_not_remembered(monkeypatch):

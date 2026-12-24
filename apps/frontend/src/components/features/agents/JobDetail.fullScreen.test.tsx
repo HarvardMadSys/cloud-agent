@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { stopAnswer } from '@/test/stopAnswer';
 import { answerQueue } from '@/test/jobDetailPage';
 import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
@@ -22,7 +23,7 @@ const RUNNING = displayJob({
 });
 
 beforeEach(() => {
-  vi.mocked(cancelAgentJob).mockReset().mockResolvedValue({ id: 'ajob_full' });
+  vi.mocked(cancelAgentJob).mockReset().mockResolvedValue(stopAnswer('ajob_full'));
   vi.mocked(getAgentJobFiles).mockReset().mockResolvedValue(workspaceDirectory());
 });
 

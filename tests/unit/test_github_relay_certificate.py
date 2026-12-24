@@ -14,7 +14,7 @@ import httpx
 import pytest
 import yaml
 from prometheus_client.parser import text_string_to_metric_families
-from tests.unit.test_relay_metrics import _free_port, _Relay
+from tests.unit.test_relay_metrics import _Relay
 
 from cloud_agent.api import _github_relay_certificate as certificate
 
@@ -91,8 +91,7 @@ async def test_a_running_relay_keeps_warning(caplog, monkeypatch) -> None:
     assert asyncio.all_tasks() <= before
 
 
-async def _scrape(service: str) -> dict[str, Any]:
-    port = _free_port()
+async def _scrape(service: str, port: int) -> dict[str, Any]:
     with pytest.MonkeyPatch.context() as patched:
         relay = _Relay(service, port, patched)
         return await _served(relay, port)
@@ -112,17 +111,17 @@ async def _served(relay: _Relay, port: int) -> dict[str, Any]:
 
 
 async def test_only_the_github_relay_serves_the_end_of_its_certificate(
-    made, monkeypatch, caplog
+    made, monkeypatch, caplog, free_port
 ) -> None:
     directory, _said = made
     monkeypatch.setattr(certificate, "RELAY_CERTIFICATE", directory / "relay.pem")
     end = certificate.certificate_end()
     assert end is not None
     monkeypatch.setattr(certificate, "WARN_BEFORE", timedelta(days=400))
-    assert (await _scrape("github-relay"))[METRIC] == end.timestamp()
+    assert (await _scrape("github-relay", free_port()))[METRIC] == end.timestamp()
     # The relay itself watches it.
     assert "agent_github_relay_certificate_ending" in caplog.messages
-    assert METRIC not in await _scrape("model-relay")
+    assert METRIC not in await _scrape("model-relay", free_port())
 
 
 async def test_the_sample_alert_fires_when_the_log_starts_to_warn() -> None:

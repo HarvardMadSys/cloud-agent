@@ -44,6 +44,7 @@ def launch_facets(launch: ResidentLaunch) -> tuple[LaunchFacet, ...]:
             and not launch.inference_subscription
             and meters_direct_plan(launch.runtime_id, launch.inference_base_url),
             subscription=launch.inference_subscription,
+            context_length=launch.inference_context_length,
         ),
         McpRelayFacet(
             server_ids=launch.mcp_server_ids,

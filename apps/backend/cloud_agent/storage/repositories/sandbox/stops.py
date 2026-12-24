@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.domain.sandbox_deletion import (
+    FULL_DISK_RETRY_SECONDS,
     NEVER_CREATED_QUIET_SECONDS,
     SWEEP_MAX_WAIT_SECONDS,
 )
@@ -53,14 +54,16 @@ AND NOT EXISTS (
 def _sweep_wait_sql(seconds: int) -> str:
     """SQL: how long the sweep leaves sandbox ``g`` alone.
 
-    ``seconds``, doubled for each deletion of it that has failed, up to
-    ``SWEEP_MAX_WAIT_SECONDS``. Each request leaves audit rows, and may leave files on its host.
+    ``seconds``, doubled for each time its deletion stopped at a failure, up to
+    ``SWEEP_MAX_WAIT_SECONDS``. A failure that is tried again by itself does not count. Each
+    request leaves audit rows, and may leave files on its host.
     """
     return f"""make_interval(secs => LEAST(
         {SWEEP_MAX_WAIT_SECONDS},
         {seconds} * power(2, LEAST(16, (
             SELECT COUNT(*) FROM agent_sandbox_events refused
             WHERE refused.sandbox_id = g.id AND refused.event_type = 'deletion_failed'
+              AND refused.details->>'retry_scheduled' = 'false'
         )))
     ))"""
 
@@ -73,6 +76,28 @@ _SWEEP_MAY_DELETE_SQL = f"""(
     OR (
         g.deletion_state = {DeletionState.FAILED.sql}
         AND g.deletion_request_id IS NOT NULL AND g.deletion_container_id IS NULL
+    )
+)"""
+
+#: The host's disk was too full to pack the archive that was asked for sandbox ``g``. Nobody reads that
+#: error when the sweep asked, so the sweep asks again, later after each refusal: nothing else frees
+#: the space the sandbox takes. Only while ``$2``, archives are enabled. A request still pending has
+#: used up its tries to have the host drop what it packed. Going on with it repeats only that, so
+#: nothing is packed again before the host has answered.
+_FULL_DISK_RETRY_SQL = f"""(
+    $2::boolean AND NOT g.deletion_discard AND g.state = {GroupState.STOPPED.sql}
+    AND (
+        g.deletion_state = {DeletionState.FAILED.sql}
+        OR (
+            g.deletion_state = {DeletionState.PENDING.sql}
+            AND g.deletion_cleanup_required AND g.deletion_retry_exhausted_at IS NOT NULL
+        )
+    )
+    AND (
+        SELECT bool_or(tried.sandbox_manager_status = 507)
+               AND max(tried.finished_at) < NOW() - {_sweep_wait_sql(FULL_DISK_RETRY_SECONDS)}
+        FROM agent_sandbox_deletion_attempts tried
+        WHERE tried.request_id = g.deletion_request_id
     )
 )"""
 
@@ -307,20 +332,23 @@ class GroupStopMixin(SandboxRepositoryBase, SandboxRepository):
         return "accepted"
 
     @override
-    async def sandboxes_of_deleted_sessions(self, *, limit: int = 20) -> list[dict[str, Any]]:
+    async def sandboxes_of_deleted_sessions(
+        self, *, archives_enabled: bool, limit: int = 20
+    ) -> list[dict[str, Any]]:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""
                 SELECT g.id AS sandbox_id, g.generation, g.container_id,
                        g.last_activity_at, g.state
                 FROM agent_sandboxes g
-                WHERE {_SWEEP_MAY_DELETE_SQL}
+                WHERE ({_SWEEP_MAY_DELETE_SQL} OR {_FULL_DISK_RETRY_SQL})
                   AND ({_RETAINED_SQL} OR {_NEVER_CREATED_SQL})
                   AND {_EVERY_CHAT_DELETED_SQL}
                 ORDER BY g.updated_at, g.id
                 LIMIT $1
                 """,
                 limit,
+                archives_enabled,
             )
         return [dict(row) for row in rows]
 

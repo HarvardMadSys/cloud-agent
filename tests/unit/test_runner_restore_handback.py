@@ -131,6 +131,22 @@ def test_a_restore_that_read_the_checkpoint_says_so(monkeypatch):
     turn.control.release_turn.assert_called_once_with("sandbox_restore_failed")
 
 
+def test_a_restore_that_worked_says_so_when_a_later_step_fails(monkeypatch):
+    """An earlier host's report against the checkpoint must not outlive it."""
+    turn = _restoring_turn(
+        monkeypatch,
+        # The host made the container, and answers for another activation.
+        acquire_error=lambda *_args, **_kwargs: {
+            "token": "lease-token",
+            "activation_generation": 99,
+            "container_id": "container-new",
+        },
+        group_after_abandon={"state": "cold"},
+    )
+
+    assert turn.control.abandon_chat_sandbox.call_args.kwargs["checkpoint_valid"] is True
+
+
 def test_a_checkpoint_given_up_on_fails_the_turn(monkeypatch):
     turn = _restoring_turn(
         monkeypatch,

@@ -10,6 +10,7 @@ import {
   deleteAdminSandbox,
   getAdminSandbox,
   restoreAdminSandbox,
+  restoreAdminSandboxCheckpoint,
   stopAdminSandbox,
   type AdminSandbox,
   type AdminSandboxDetail,
@@ -23,6 +24,7 @@ vi.mock('@/lib/api/adminSandboxes', () => ({
   deleteAdminSandbox: vi.fn(),
   getAdminSandbox: vi.fn(),
   restoreAdminSandbox: vi.fn(),
+  restoreAdminSandboxCheckpoint: vi.fn(),
   stopAdminSandbox: vi.fn(),
 }));
 
@@ -145,6 +147,13 @@ const CASES: Case[] = [
     confirmation: `Permanently delete sandbox sandbox-one, shared by 2 sessions? ${COLD_DISCARD_TAIL}`,
   },
   {
+    name: 'restore a lost sandbox from its checkpoint',
+    sandbox: { state: 'lost', container_id: null, restorable: true },
+    button: 'Restore from checkpoint',
+    confirmation:
+      'The server first checks that S3 still has the checkpoint. The next message to one of its 2 sessions then restores the sandbox. Messages that already failed are not sent again.',
+  },
+  {
     name: 'remove a stale entry',
     sandbox: stale,
     button: 'Remove stale entry',
@@ -214,6 +223,32 @@ describe('what the administrator confirms before each sandbox action', () => {
     expect(deleteAdminSandbox).not.toHaveBeenCalled();
     expect(archiveAdminSandbox).not.toHaveBeenCalled();
     expect(restoreAdminSandbox).not.toHaveBeenCalled();
+    expect(restoreAdminSandboxCheckpoint).not.toHaveBeenCalled();
+  });
+
+  it('restores a lost sandbox from its checkpoint after a yes', async () => {
+    confirm.mockReturnValue(true);
+    vi.mocked(getAdminSandbox).mockResolvedValue(
+      detail({ state: 'lost', container_id: null, restorable: true }),
+    );
+    vi.mocked(restoreAdminSandboxCheckpoint).mockResolvedValue(
+      detail({ state: 'cold', container_id: null, restorable: true }),
+    );
+    render(
+      <SandboxManagement
+        sandboxId="sandbox-one"
+        nowMs={performance.now()}
+        onDenied={vi.fn()}
+        onChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore from checkpoint' }));
+    await waitFor(() => expect(restoreAdminSandboxCheckpoint).toHaveBeenCalledOnce());
+    expect(vi.mocked(restoreAdminSandboxCheckpoint).mock.calls[0]?.[0]).toBe('sandbox-one');
+    // It waits in its checkpoint now, so nothing is left to restore this way.
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Restore from checkpoint' })).toBeNull(),
+    );
   });
 });
 

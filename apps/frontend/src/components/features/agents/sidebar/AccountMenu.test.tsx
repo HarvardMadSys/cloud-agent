@@ -580,9 +580,9 @@ describe('account menu sign-out', () => {
       expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
 
-    it('reads what Usage opens on as the menu opens, once, and not its heaviest read', async () => {
-      const first = [getOwnerContainers, getOwnerTokens, getOwnerResources].map((read) =>
-        vi.mocked(read as () => Promise<object>).mockResolvedValue({}),
+    it('reads what Usage opens on as the menu opens, once', async () => {
+      const first = [getOwnerContainers, getOwnerTokens, getOwnerResources, getContextInsights].map(
+        (read) => vi.mocked(read as () => Promise<object>).mockResolvedValue({}),
       );
       auth.user = {
         id: 'reads-ahead',
@@ -596,7 +596,6 @@ describe('account menu sign-out', () => {
         await waitFor(() => first.forEach((read) => expect(read).toHaveBeenCalledOnce()));
         await act(async () => fireEvent.click(trigger));
       }
-      expect(getContextInsights).not.toHaveBeenCalled();
     });
 
     it('offers no Usage, and reads none, for an account that may not use agents', async () => {

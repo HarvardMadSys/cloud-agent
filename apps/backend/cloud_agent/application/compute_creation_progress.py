@@ -76,6 +76,11 @@ def boot_wait_begins(now: datetime) -> dict[str, Any]:
     return {"boot_looked_at": now.isoformat(), "boot_waited_seconds": 0}
 
 
+def host_wait_begins(now: datetime) -> dict[str, Any]:
+    """The result that starts the wait for a Host again."""
+    return {"host_looked_at": now.isoformat(), "host_waited_seconds": 0}
+
+
 def boot_overdue(operation: dict[str, Any]) -> bool:
     """Whether the server was waited for as long as ``BOOT_LIMIT``."""
     waited = (operation.get("result") or {}).get("boot_waited_seconds") or 0

@@ -153,9 +153,8 @@ async def test_a_pinned_new_chat_taken_leaves_a_restore_chain_running(wait_clien
     assert open_changes(signal) == 1, "the restore is still open"
 
 
-async def test_a_waiting_host_is_told_when_the_process_stops(wait_client, monkeypatch) -> None:
+async def test_a_waiting_host_is_told_when_the_process_stops(wait_client) -> None:
     """With an error, after which a host pauses. After an answer it would claim at once."""
-    monkeypatch.setattr(STOP_NOTICE, "given", False)
     async_client, store, app = wait_client
     signal = app.state.work_signal
     headers = {"runner-a": _enrolled(store, "runner-a")}

@@ -8,6 +8,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.send_now import recover_handoffs
+from cloud_agent.application.session_fork import end_given_up_forks
 from cloud_agent.domain.host_pool import HEARTBEAT_INTERVAL_S, MISSED_HEARTBEATS_BEFORE_OFFLINE
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import integer_setting
@@ -251,12 +252,22 @@ async def _replay_settled_terminals(store: Storage, *, interval_seconds: float) 
     )
 
 
+async def _end_given_up_forks(store: Storage, *, interval_seconds: float) -> None:
+    """Have hosts end the Forks they had not confirmed the end of; see `end_given_up_forks`."""
+    await run_now_and_every(
+        interval_seconds,
+        partial(end_given_up_forks, store),
+        lambda _exc: logger.warning("Given-up Fork pass failed", exc_info=True),
+    )
+
+
 async def reap_expired_attempts(
     store: Storage, *, interval_seconds: float = REAP_INTERVAL_S, max_attempts: int | None = None
 ) -> None:
-    """Run attempt maintenance, with handoff recovery and terminal replay beside it.
+    """Run attempt maintenance, and beside it what asks hosts for something.
 
-    Those two run in tasks of their own, so a slow host cannot hold up reaping.
+    Handoff recovery, terminal replay and the end of given-up Forks run in tasks of their own, so
+    a slow host cannot hold up reaping.
     """
     # Created first, so a restarted control plane replays settled terminals at once.
     terminals = asyncio.create_task(
@@ -267,12 +278,16 @@ async def reap_expired_attempts(
         _recover_send_now_handoffs(store, interval_seconds=interval_seconds),
         name="agent-send-now-recovery",
     )
+    forks = asyncio.create_task(
+        _end_given_up_forks(store, interval_seconds=interval_seconds),
+        name="agent-given-up-forks",
+    )
     try:
         await _run_attempt_reaper(
             store, interval_seconds=interval_seconds, max_attempts=max_attempts
         )
     finally:
-        tasks = [recovery, terminals]
+        tasks = [recovery, terminals, forks]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)

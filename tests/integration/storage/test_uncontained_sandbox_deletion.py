@@ -13,6 +13,7 @@ import httpx
 import pytest
 from tests.support.agent_jobs import create_job
 from tests.support.follow_ups import append_follow_up
+from tests.support.host_pool import archive_settings
 from tests.support.local_accounts import LOCAL_SECRET, act, finish_termination, make_account
 from tests.support.sandbox_restores import (
     ARCHIVE_HOST,
@@ -29,6 +30,7 @@ from tests.support.supervisor_stand_ins import StandInManager
 
 from cloud_agent.accounts import config
 from cloud_agent.domain.accounts import AccountTransitionRefused
+from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.sandbox_deletion import NEVER_CREATED_QUIET_SECONDS
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.storage._sql.hosts import HOST_RETAINED_GROUP
@@ -418,14 +420,48 @@ async def test_a_failed_restore_is_deleted_once_its_host_proves_the_absence(
         ]
 
 
+@pytest.mark.parametrize("removed", [False, True])
+async def test_deleting_a_lost_sandbox_frees_the_bucket_its_checkpoint_is_in(
+    job_pool, job_store: Storage, host: _Host, removed: bool
+):
+    """Also when S3 no longer has the checkpoint: nothing asks S3 for it."""
+    await _failed_restores(job_pool, job_store, INVALID_REPORTS_OF_ONE_HOST, invalid=True)
+    settings = await job_store.host_pool.sandbox_archive_settings()
+
+    async def move() -> Any:
+        return await job_store.host_pool.set_sandbox_archive_settings(
+            expected_revision=settings["revision"],
+            settings=archive_settings(s3_uri="s3://example-archives/cloud-agent/sandbox"),
+        )
+
+    # An administrator could still let the chat be restored from it.
+    with pytest.raises(Refused) as refused:
+        await move()
+    assert refused.value.type == "archive_bucket_locked"
+    if removed:
+        assert await job_store.host_pool.remove_host(host="runner-c") == "ok"
+    assert await _delete(job_store, await _group(job_pool, MOVED)) == "accepted"
+    if not removed:
+        with pytest.raises(Refused):
+            await move()
+        assert await sandbox_deletion.delete_one_archived_sandbox(job_store)
+    assert host.asked == (0 if removed else 1)
+    assert await move() is not None
+
+
+@pytest.mark.parametrize("context", ["active", "lost"])
 async def test_a_lost_sandbox_is_kept_while_a_message_waits_and_its_checkpoint_exists(
-    job_pool, job_store: Storage
+    job_pool, job_store: Storage, context: str
 ):
     """Whatever queued it, a message that waits says that its chat is wanted."""
     await _failed_restores(job_pool, job_store, INVALID_REPORTS_OF_ONE_HOST, invalid=True)
     group = await _group(job_pool, MOVED)
     seen = await _seen(job_store, MOVED)
     assert (seen.state, seen.restorable, seen.awaited) == ("lost", True, None)
+    if context == "lost":
+        await _execute(
+            job_pool, "UPDATE agent_thread_sandbox_memberships SET context_status = 'lost'"
+        )
     await _execute(
         job_pool,
         "UPDATE agent_jobs SET state = 'queued' WHERE id = (SELECT MAX(id) FROM agent_jobs)",
@@ -476,6 +512,30 @@ async def test_a_message_no_host_takes_is_stopped_and_then_the_sandbox_goes(
     assert (await _group(job_pool))["deletion_state"] == "deleted"
 
 
+async def test_a_lost_sandbox_that_was_brought_back_is_kept_for_its_chats(
+    job_pool, job_store: Storage
+):
+    """An administrator returned it to its checkpoint, so a message can restore it again."""
+    await _failed_restores(job_pool, job_store, INVALID_REPORTS_OF_ONE_HOST, invalid=True)
+    lost = await _group(job_pool, MOVED)
+    assert (await _seen(job_store, MOVED)).awaited is None
+    assert (
+        await job_store.sandbox.return_lost_to_checkpoint(
+            sandbox_id=MOVED,
+            checkpoint_id=lost["restore_checkpoint_id"],
+            generation=lost["generation"],
+            container_id=None,
+            last_activity_at=lost["last_activity_at"],
+            actor_id="admin:operator",
+            admin_ip="127.0.0.1",
+        )
+        == "accepted"
+    )
+
+    assert (await _seen(job_store, MOVED)).awaited == "restore"
+    assert await _delete(job_store, await _group(job_pool, MOVED)) == "restore_awaited"
+
+
 async def test_a_restore_nobody_asks_for_ends_with_its_chat(
     job_pool, job_store: Storage, host: _Host
 ):
@@ -495,6 +555,29 @@ async def test_a_restore_nobody_asks_for_ends_with_its_chat(
     assert await _delete(job_store, group) == "accepted"
     assert await sandbox_deletion.delete_one_archived_sandbox(job_store)
     assert (await _group(job_pool, MOVED))["deletion_state"] == "deleted"
+
+
+@pytest.mark.parametrize(
+    "ended",
+    [
+        "UPDATE agent_thread_sandbox_memberships SET context_status = 'lost'",
+        "UPDATE agent_thread_sandbox_memberships SET native_state = 'lost'",
+        "UPDATE agent_runner_policy SET sandbox_archive_settings = "
+        "jsonb_set(sandbox_archive_settings, '{enabled}', 'false')",
+    ],
+)
+async def test_a_restore_that_no_host_can_try_again_keeps_nothing(
+    job_pool, job_store: Storage, ended: str
+):
+    """Its chats lost their context, or archives are off."""
+    await _failed_restores(job_pool, job_store, 1)
+    assert (await _seen(job_store, MOVED)).awaited == "restore"
+    await _execute(job_pool, ended)
+
+    assert await claim_on_host(job_store, "runner-b", ARCHIVE_HOST) is None
+    seen = await _seen(job_store, MOVED)
+    assert (seen.awaited, seen.restorable) == (None, True)
+    assert await _delete(job_store, await _group(job_pool, MOVED)) == "accepted"
 
 
 async def test_an_account_can_be_erased_with_a_failed_restore(

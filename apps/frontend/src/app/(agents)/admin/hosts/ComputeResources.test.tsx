@@ -14,7 +14,17 @@ import type {
 } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
 import { expectReady } from '@/test/heldRequest';
-import { confirmServerRemoval, passingCheck, renewalPolicy } from '@/test/compute';
+import {
+  allocationFields,
+  confirmServerRemoval,
+  connectionFields,
+  nodeAddress,
+  operationFields,
+  passingCheck,
+  providerFields,
+  renewalPolicy,
+  serverHost,
+} from '@/test/compute';
 import { openAbout } from '../aboutTestFixtures';
 import AddComputeServer from './AddComputeServer';
 import ComputeConnectionForm from './ComputeConnectionForm';
@@ -58,6 +68,7 @@ const catalog: ComputeCatalog = {
   deployment_profiles: [{ id: 'secure-kata', label: 'Kata isolation' }],
   providers: [
     {
+      ...providerFields,
       id: 'existing_ssh',
       label: 'Existing SSH server',
       modes: ['attach'],
@@ -67,6 +78,7 @@ const catalog: ComputeCatalog = {
       secret_label: 'SSH private key',
     },
     {
+      ...providerFields,
       id: 'cloudlab',
       label: 'CloudLab',
       modes: ['provision', 'attach'],
@@ -103,6 +115,7 @@ const catalog: ComputeCatalog = {
 };
 const connections: ComputeConnection[] = [
   {
+    ...connectionFields,
     id: 'ssh-account',
     name: 'Lab key',
     provider_id: 'existing_ssh',
@@ -113,6 +126,7 @@ const connections: ComputeConnection[] = [
     blocked_reasons: [],
   },
   {
+    ...connectionFields,
     id: 'cloudlab-account',
     name: 'FAST25',
     provider_id: 'cloudlab',
@@ -134,6 +148,7 @@ const cloudLabSshKey: ComputeConnection = {
 
 function operation(over: Partial<ComputeOperation> = {}): ComputeOperation {
   return {
+    ...operationFields,
     id: 'op-a',
     request_id: 'req-a',
     kind: 'acquire',
@@ -150,6 +165,7 @@ function operation(over: Partial<ComputeOperation> = {}): ComputeOperation {
 }
 function allocation(over: Partial<ComputeAllocation> = {}): ComputeAllocation {
   return {
+    ...allocationFields,
     id: 'resource-a',
     name: 'CloudLab experiment',
     provider_id: 'cloudlab',
@@ -162,7 +178,7 @@ function allocation(over: Partial<ComputeAllocation> = {}): ComputeAllocation {
     revision: 2,
     allowed_actions: ['policy', 'extend', 'retire'],
     blocked_reasons: [],
-    nodes: [{ id: 'node-a', name: 'node 1', hosts: ['host-a'] }],
+    nodes: [{ ...nodeAddress, id: 'node-a', name: 'node 1', hosts: ['host-a'] }],
     policy: renewalPolicy(),
     ...over,
   };
@@ -174,15 +190,7 @@ beforeEach(() => {
   vi.mocked(api.getComputeConnections).mockResolvedValue({ connections });
   vi.mocked(api.getComputeServers).mockResolvedValue({
     allocations: [allocation()],
-    hosts: [
-      {
-        host: 'old-host',
-        retained_groups: 3,
-        status: 'draining',
-        allocation_id: null,
-        compute_node_id: null,
-      },
-    ],
+    hosts: [serverHost('old-host', 'draining', { retained_groups: 3 })],
     active_host: 'host-a',
     observed_at: '2026-10-04T08:00:00Z',
   });
@@ -960,7 +968,7 @@ describe('resource dashboard', () => {
     });
     const closed = {
       ...lost,
-      state: 'cancelled',
+      state: 'cancelled' as const,
       message: 'An administrator confirmed the provider created nothing for this request.',
       allowed_actions: [],
     };
@@ -1014,20 +1022,12 @@ describe('resource dashboard', () => {
     vi.mocked(api.getComputeServers).mockResolvedValue({
       allocations: [allocation()],
       hosts: [
-        {
-          host: 'host-a',
-          status: 'online',
+        serverHost('host-a', 'online', {
           retained_groups: 5,
           allocation_id: 'resource-a',
           compute_node_id: 'node-a',
-        },
-        {
-          host: 'old-host',
-          status: 'online',
-          retained_groups: 3,
-          allocation_id: null,
-          compute_node_id: null,
-        },
+        }),
+        serverHost('old-host', 'online', { retained_groups: 3 }),
       ],
       active_host: 'host-a',
       observed_at: '2026-10-04T08:00:00Z',
@@ -1067,7 +1067,7 @@ describe('resource dashboard', () => {
           external_id: 'released-experiment',
           expires_at: '2000-10-05T08:00:00Z',
           blocked_reasons: [staleObservation],
-          nodes: [{ id: 'released-node', name: 'old node', hosts: ['old-host'] }],
+          nodes: [{ ...nodeAddress, id: 'released-node', name: 'old node', hosts: ['old-host'] }],
         }),
         allocation({
           id: 'absent-resource',
@@ -1079,15 +1079,7 @@ describe('resource dashboard', () => {
           nodes: [],
         }),
       ],
-      hosts: [
-        {
-          host: 'old-host',
-          status: 'online',
-          retained_groups: 3,
-          allocation_id: null,
-          compute_node_id: null,
-        },
-      ],
+      hosts: [serverHost('old-host', 'online', { retained_groups: 3 })],
       active_host: null,
       observed_at: '2026-10-04T08:00:00Z',
     });
@@ -1126,20 +1118,8 @@ describe('resource dashboard', () => {
     vi.mocked(api.getComputeServers).mockResolvedValue({
       allocations: [],
       hosts: [
-        {
-          host: 'old-host',
-          status: 'draining',
-          retained_groups: 3,
-          allocation_id: null,
-          compute_node_id: null,
-        },
-        {
-          host: 'kata-host',
-          status: 'online',
-          retained_groups: 4,
-          allocation_id: null,
-          compute_node_id: null,
-        },
+        serverHost('old-host', 'draining', { retained_groups: 3 }),
+        serverHost('kata-host', 'online', { retained_groups: 4 }),
       ],
       active_host: 'kata-host',
       observed_at: '2026-10-04T08:00:00Z',
@@ -1446,13 +1426,7 @@ describe('resource dashboard', () => {
     const hosts = ['old-host', 'kata-host'];
     vi.mocked(api.getComputeServers).mockResolvedValue({
       allocations: [],
-      hosts: hosts.map((host) => ({
-        host,
-        status: 'disabled',
-        retained_groups: 0,
-        allocation_id: null,
-        compute_node_id: null,
-      })),
+      hosts: hosts.map((host) => serverHost(host, 'disabled')),
       active_host: null,
       observed_at: '2026-10-04T08:00:00Z',
     });

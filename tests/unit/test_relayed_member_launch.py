@@ -23,6 +23,7 @@ from cloud_agent_host.claimed_job import (
     require_residency_connection,
 )
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
+from cloud_agent_host.launch.inference import InferenceFacet
 from cloud_agent_host.model_passthrough import PassthroughBinding, _PassthroughServer
 from cloud_agent_host.protocol_translator import Binding, LaunchError
 from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig, resident_launch
@@ -125,6 +126,14 @@ def test_the_sandbox_manager_launches_it_at_its_own_model_relay(monkeypatch) -> 
         assert launch.inference_relayed == "1"
         assert launch.credential == _PLACEHOLDER
         assert _PLACEHOLDER not in repr(launch)
+
+
+@pytest.mark.parametrize("length", [200_000, None])
+def test_the_members_environment_names_the_context_size_of_its_model(monkeypatch, length) -> None:
+    monkeypatch.setenv("AGENT_SANDBOX_MODEL_RELAY_URL", _RELAY)
+    launch = resident_launch("athr_1", _body(inference_context_length=length))
+    env = launch.facet(InferenceFacet).env()
+    assert env.get("PI_GATEWAY_CONTEXT_WINDOW") == (None if length is None else str(length))
 
 
 @pytest.mark.parametrize("relay", ["", "https://agent-models:8000", "http://agent-models:8000/v1"])

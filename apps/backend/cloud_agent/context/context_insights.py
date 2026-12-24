@@ -26,9 +26,10 @@ ContextSort = Literal["recent", "peak", "compactions", "requests"]
 DEFAULT_CONTEXT_PAGE = 25
 MAX_CONTEXT_PAGE = 50
 #: Attempts one page read may profile before answering, and the events it may read doing so; an
-#: attempt it starts is always finished.
+#: attempt it starts is always finished. Few, because the page waits for them: ``workers/
+#: attempt_summaries.py`` profiles ended attempts ahead, and the page asks again for the rest.
 REFRESH_ATTEMPTS_PER_READ = 40
-REFRESH_EVENTS_PER_READ = 40_000
+REFRESH_EVENTS_PER_READ = 4_000
 PENDING_COUNT_CAP = 10_000
 
 

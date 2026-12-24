@@ -335,9 +335,8 @@ async def test_an_idle_stream_sends_a_keepalive_at_the_backstop(monkeypatch):
     await stream.aclose()
 
 
-async def test_a_stream_ends_when_the_process_is_told_to_stop(idle_read_never, monkeypatch):
+async def test_a_stream_ends_when_the_process_is_told_to_stop(idle_read_never):
     """Without ``job_finished``, so the tab reads on from its cursor on another connection."""
-    monkeypatch.setattr(STOP_NOTICE, "given", False)
     queries, signal = Queries(), _listening()
     queries.store("one")
     stream = await _open(queries, signal)

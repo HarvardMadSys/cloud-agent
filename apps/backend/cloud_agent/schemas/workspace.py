@@ -84,10 +84,15 @@ class AgentWorkspaceImagesResponse(BaseModel):
     truncated: bool = False
 
 
+MAX_WORKSPACE_WRITE_CHARACTERS = 2 * 1024 * 1024
+#: Saving one file: 2 MiB of text, of which a character can take six bytes in JSON.
+MAX_WORKSPACE_WRITE_REQUEST_BYTES = 13 * 1024 * 1024
+
+
 class AgentWorkspaceWriteRequest(BaseModel):
     """Replace one UTF-8 file in a retained workspace."""
 
-    content: str = Field(..., max_length=2 * 1024 * 1024)
+    content: str = Field(..., max_length=MAX_WORKSPACE_WRITE_CHARACTERS)
 
 
 _MAX_TERMINAL_INPUT_BYTES = 64 * 1024

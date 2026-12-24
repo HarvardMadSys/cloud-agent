@@ -7,6 +7,7 @@ from cloud_agent.storage.repositories.admin_tokens import PostgresAdminTokenRepo
 from cloud_agent.storage.repositories.agent_memory import PostgresAgentMemoryRepository
 from cloud_agent.storage.repositories.attachments import PostgresAttachmentRepository
 from cloud_agent.storage.repositories.attempt_commands import PostgresAttemptCommands
+from cloud_agent.storage.repositories.attempt_summaries import PostgresAttemptSummaryRepository
 from cloud_agent.storage.repositories.audit import PostgresAuditRepository
 from cloud_agent.storage.repositories.audit_log import PostgresAuditLogRepository
 from cloud_agent.storage.repositories.change_wakes import PostgresChangeWakes
@@ -73,6 +74,7 @@ __all__ = [
     "PostgresAgentMemoryRepository",
     "PostgresAttachmentRepository",
     "PostgresAttemptCommands",
+    "PostgresAttemptSummaryRepository",
     "PostgresAuditLogRepository",
     "PostgresAuditRepository",
     "PostgresChangeWakes",

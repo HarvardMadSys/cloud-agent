@@ -1025,6 +1025,7 @@ async def test_an_idle_only_message_replays_after_its_turn_has_started(
     )
     assert changed_guard.status_code == 409, changed_guard.text
     assert changed_guard.json()["detail"]["error"]["type"] == "idempotency_conflict"
+    assert "made" not in changed_guard.json()["detail"]["error"]
     assert len(store.jobs) == 2
     assert store.pending == {}
     settlement.assert_not_awaited()

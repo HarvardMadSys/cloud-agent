@@ -1,0 +1,234 @@
+"""The sweep of deleted chats asks again for an archive that a full disk refused.
+
+The worker and the store are real. The host and S3 are stand-ins.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from tests.support.sandbox_restores import settled_stopped_group
+
+from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent.workers import sandbox_deletion as worker
+
+if TYPE_CHECKING:
+    from cloud_agent.storage.assembly import Storage
+
+pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
+
+
+class _Host:
+    """A sandbox manager that refuses to pack the sandbox with ``status``."""
+
+    def __init__(self) -> None:
+        self.status = 507
+        self.packs = 0
+        self.discards = 0
+        self.aborts = 0
+        self.answers_aborts = True
+
+    async def shared_chat_sandbox_status(self, thread_id: str, *, timeout: float) -> dict[str, Any]:
+        return {
+            "thread_id": thread_id,
+            "origin_thread_id": thread_id,
+            "sandbox_id": "asbx_restore",
+            "generation": 1,
+            "container_id": "container-aa",
+            "running": False,
+            "docker_status": "stopped",
+            "terminal_count": 0,
+            "operation_count": 0,
+            "busy": False,
+            "group_busy": False,
+            "snapshotting": False,
+        }
+
+    async def prepare_sandbox_deletion(self, _thread_id: str, _payload: dict) -> dict[str, Any]:
+        self.packs += 1
+        raise SandboxManagerError(self.status, "refused")
+
+    async def abort_sandbox_deletion(self, _thread_id: str, payload: dict) -> dict[str, Any]:
+        self.aborts += 1
+        if not self.answers_aborts:
+            raise SandboxManagerError(500, "internal error")
+        return {
+            "request_id": payload["request_id"],
+            "container_id": payload["expected_container_id"],
+            "archive_key": payload["archive_key"],
+            "aborted": True,
+        }
+
+    async def discard_sandbox_deletion(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        self.discards += 1
+        raise AssertionError("nothing may be deleted without an archive")
+
+
+class _Archives:
+    available = True
+
+    def key_for(self, sandbox: str, request: str) -> str:
+        return f"cloud-agent/sandbox/deletion/{sandbox}/{request}/archive.tar"
+
+    async def abort_upload(self, *_args: Any) -> None: ...
+
+
+@pytest.fixture
+def host(monkeypatch) -> _Host:
+    stand_in = _Host()
+
+    async def archives(_host_pool) -> _Archives:
+        return _Archives()
+
+    monkeypatch.setattr(worker.S3SandboxArchiveStore, "for_deployment", archives)
+    monkeypatch.setattr(worker, "sandbox_manager_for_host", lambda _host: stand_in)
+    return stand_in
+
+
+async def _execute(pool, sql: str) -> None:
+    async with pool.acquire() as conn:
+        await conn.execute(sql)
+
+
+async def _group(pool) -> dict[str, Any]:
+    async with pool.acquire() as conn:
+        return dict(await conn.fetchrow("SELECT * FROM agent_sandboxes"))
+
+
+async def _age(pool, minutes: int) -> None:
+    """Make the last answer of the host ``minutes`` old."""
+    await _execute(
+        pool,
+        "UPDATE agent_sandbox_deletion_attempts "
+        f"SET finished_at = NOW() - INTERVAL '{minutes} minutes'",
+    )
+
+
+async def _refused(pool, store: Storage, *, minutes_ago: int, state: str = "failed") -> str:
+    """A deleted chat whose sandbox its host refused to pack; the refused request's id."""
+    await settled_stopped_group(pool, store)
+    await _execute(pool, "UPDATE agent_threads SET deleted_at = NOW()")
+    assert await worker.retire_deleted_session_sandboxes(store) == 1
+    assert await worker.delete_one_archived_sandbox(store)
+    group = await _group(pool)
+    assert group["deletion_state"] == state
+    await _age(pool, minutes_ago)
+    return str(group["deletion_request_id"])
+
+
+async def test_it_is_asked_for_again_with_an_archive(job_pool, job_store: Storage, host: _Host):
+    refused = await _refused(job_pool, job_store, minutes_ago=61)
+
+    assert await worker.retire_deleted_session_sandboxes(job_store) == 1
+    group = await _group(job_pool)
+    assert (group["deletion_state"], group["deletion_discard"]) == ("pending", False)
+    assert group["deletion_request_id"] != refused
+
+    # Still full: the next try waits from the last answer, whatever the first one's age.
+    assert await worker.delete_one_archived_sandbox(job_store)
+    assert (host.packs, host.discards) == (2, 0)
+    assert (await _group(job_pool))["deletion_state"] == "failed"
+    assert await worker.retire_deleted_session_sandboxes(job_store) == 0
+
+
+async def test_it_waits_longer_after_each_refusal_up_to_a_day(
+    job_pool, job_store: Storage, host: _Host
+):
+    await _refused(job_pool, job_store, minutes_ago=0)
+    for hours in (1, 2, 4, 8, 16, 24, 24):
+        await _age(job_pool, hours * 60 - 1)
+        assert await worker.retire_deleted_session_sandboxes(job_store) == 0
+        await _age(job_pool, hours * 60 + 1)
+        assert await worker.retire_deleted_session_sandboxes(job_store) == 1
+        assert await worker.delete_one_archived_sandbox(job_store)
+    assert (host.packs, host.discards) == (8, 0)
+
+
+async def test_failures_that_were_tried_again_do_not_lengthen_the_wait(
+    job_pool, job_store: Storage, host: _Host
+):
+    host.status = 503
+    await _refused(job_pool, job_store, minutes_ago=0, state="pending")
+    host.status = 507
+    await _execute(job_pool, "UPDATE agent_sandboxes SET deletion_retry_at = NOW()")
+    assert await worker.delete_one_archived_sandbox(job_store)
+    assert (await _group(job_pool))["deletion_state"] == "failed"
+    await _age(job_pool, 61)
+    assert await worker.retire_deleted_session_sandboxes(job_store) == 1
+
+
+async def test_a_host_that_never_confirmed_it_dropped_the_archive_is_asked_that_first(
+    job_pool, job_store: Storage, host: _Host
+):
+    """The disk was too full for the host's own record that it stopped."""
+    host.answers_aborts = False
+    refused = await _refused(job_pool, job_store, minutes_ago=59, state="pending")
+    group = await _group(job_pool)
+    assert group["deletion_cleanup_required"] and group["deletion_retry_exhausted_at"] is not None
+    assert await worker.retire_deleted_session_sandboxes(job_store) == 0
+
+    # Each round asks the same request's question again, and packs nothing.
+    for hours in (1, 2):
+        await _age(job_pool, hours * 60 + 1)
+        assert await worker.retire_deleted_session_sandboxes(job_store) == 1
+        assert await worker.delete_one_archived_sandbox(job_store)
+        assert await worker.retire_deleted_session_sandboxes(job_store) == 0
+    assert (host.packs, host.aborts, host.discards) == (1, 3, 0)
+
+    host.answers_aborts = True
+    await _age(job_pool, 4 * 60 + 1)
+    assert await worker.retire_deleted_session_sandboxes(job_store) == 1
+    assert await worker.delete_one_archived_sandbox(job_store)
+    group = await _group(job_pool)
+    assert (group["deletion_state"], group["deletion_request_id"]) == ("failed", refused)
+    assert host.packs == 1
+
+    # The host answered, so a new request may pack the sandbox.
+    await _age(job_pool, 8 * 60 + 1)
+    assert await worker.retire_deleted_session_sandboxes(job_store) == 1
+    assert (await _group(job_pool))["deletion_request_id"] != refused
+    assert await worker.delete_one_archived_sandbox(job_store)
+    assert (host.packs, host.discards) == (2, 0)
+
+
+async def test_it_is_never_deleted_without_an_archive_once_archives_are_disabled(
+    job_pool, job_store: Storage, host: _Host
+):
+    await _refused(job_pool, job_store, minutes_ago=61)
+    disabled = await job_store.host_pool.set_sandbox_archive_settings(
+        expected_revision=1, settings={"enabled": False}
+    )
+    assert disabled is not None
+
+    assert await worker.retire_deleted_session_sandboxes(job_store) == 0
+    assert (await _group(job_pool))["deletion_state"] == "failed"
+
+
+@pytest.mark.parametrize("status", [409, 413])
+async def test_another_refusal_stays_with_the_administrator(
+    job_pool, job_store: Storage, host: _Host, status: int
+):
+    host.status = status
+    await _refused(job_pool, job_store, minutes_ago=61)
+    assert await worker.retire_deleted_session_sandboxes(job_store) == 0
+
+
+@pytest.mark.parametrize(
+    "kept",
+    [
+        "UPDATE agent_threads SET deleted_at = NULL",
+        "UPDATE agent_sandboxes SET deletion_discard = TRUE",
+        "UPDATE agent_sandboxes SET state = 'running'",
+        "UPDATE agent_sandboxes SET deletion_state = 'pending'",
+        "UPDATE agent_runner_hosts SET status = 'offline'",
+    ],
+)
+async def test_only_a_stopped_sandbox_of_deleted_chats_is_asked_for(
+    job_pool, job_store: Storage, host: _Host, kept: str
+):
+    await _refused(job_pool, job_store, minutes_ago=61)
+    await _execute(job_pool, kept)
+    # Listed, it would take the place of one that can be deleted.
+    assert await job_store.sandbox.sandboxes_of_deleted_sessions(archives_enabled=True) == []
+    assert await worker.retire_deleted_session_sandboxes(job_store) == 0

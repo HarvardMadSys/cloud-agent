@@ -6,14 +6,16 @@ never echo provider credentials into a response or log.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from cloud_agent.api._admitted_bodies import AdmittedBodyRoute
 from cloud_agent.api._compute_route_policy import (
     ComputeSensitiveRoute,
     compute_storage_error_message,
 )
+from cloud_agent.api.admin_token_access import SETUP_QUESTION
 from cloud_agent.api.deps import app_storage, get_client_ip, log_admin_action, verify_admin_access
 from cloud_agent.application.compute_resources import (
     ComputeCommands,  # noqa: TC001 - FastAPI resolves annotations.
@@ -22,7 +24,8 @@ from cloud_agent.domain.audit import actor_account_id
 from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode
-from cloud_agent.schemas.compute import (  # noqa: TC001 - FastAPI request models.
+from cloud_agent.schemas.compute import (
+    MAX_DEPLOYMENT_PROFILE_REQUEST_BYTES,
     AddComputeConnection,
     AddDeploymentProfile,
     AddServerRequest,
@@ -44,6 +47,28 @@ from cloud_agent.schemas.compute import (  # noqa: TC001 - FastAPI request model
     UpdateComputeConnection,
     UpdateComputePolicy,
 )
+from cloud_agent.schemas.compute_views import (
+    ChameleonDefaultsResponse,
+    CloudLabDefaultsResponse,
+    CloudLabPreferredNodes,
+    ComputeAllocationResponse,
+    ComputeAutomaticSetupResponse,
+    ComputeAutomaticSetupStatus,
+    ComputeCatalog,
+    ComputeConnectionList,
+    ComputeConnectionResponse,
+    ComputeDeploymentProfileResponse,
+    ComputeOperationList,
+    ComputeOperationResponse,
+    ComputeRemoved,
+    ComputeRetirementImpact,
+    ComputeServerCheckResponse,
+    ComputeServerSnapshot,
+    ComputeSignInKey,
+)
+
+if TYPE_CHECKING:
+    from pydantic import BaseModel
 
 logger = get_logger(__name__)
 
@@ -53,6 +78,28 @@ router = APIRouter(
     route_class=ComputeSensitiveRoute,
     dependencies=[Depends(verify_admin_access)],
 )
+
+
+def _answers(model: type[BaseModel], status: int = 200) -> dict[str, Any]:
+    """Publish ``model`` as what a route sends, without passing its answer through the model.
+
+    The answer keeps the bytes its command builds: a response model would re-serialize its times
+    and drop or reorder its keys.
+    """
+    return {
+        "status_code": status,
+        "response_model": None,
+        "responses": {status: {"model": model, "description": "Successful Response"}},
+    }
+
+
+class _DeploymentProfileRoute(ComputeSensitiveRoute, AdmittedBodyRoute):
+    """A setup entered by hand carries its release bundle."""
+
+    admit = staticmethod(verify_admin_access)
+    body_limit: ClassVar[int] = MAX_DEPLOYMENT_PROFILE_REQUEST_BYTES
+    body_name: ClassVar[str] = "A server setup"
+    places: ClassVar[str] = "server setups"
 
 
 def get_compute_commands(request: Request) -> ComputeCommands:
@@ -115,7 +162,7 @@ async def _with_added_by(request: Request, connections: list[dict[str, Any]]) ->
         )
 
 
-@router.get("/compute-providers")
+@router.get("/compute-providers", **_answers(ComputeCatalog))
 async def providers(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
@@ -123,7 +170,14 @@ async def providers(
     return await commands.catalog()
 
 
-@router.post("/compute-deployment-profiles", status_code=201)
+@router.post(SETUP_QUESTION, status_code=204, include_in_schema=False)
+async def may_create_deployment_profile() -> None:
+    """Confirm an administrator, for the edge, before it takes the body of the route below.
+
+    A ``POST``, so that a named admin token is judged as for that route.
+    """
+
+
 async def create_deployment_profile(
     request: Request,
     payload: AddDeploymentProfile,
@@ -134,6 +188,15 @@ async def create_deployment_profile(
     profile = await commands.create_deployment_profile(payload)
     await _audit(request, actor, "profile.create", profile_id=profile["id"])
     return {"profile": profile}
+
+
+router.add_api_route(
+    "/compute-deployment-profiles",
+    create_deployment_profile,
+    methods=["POST"],
+    route_class_override=_DeploymentProfileRoute,
+    **_answers(ComputeDeploymentProfileResponse, 201),
+)
 
 
 @router.get("/compute-deployment-profiles")
@@ -158,7 +221,7 @@ async def remove_setup(
     return result
 
 
-@router.get("/compute-automatic-setup")
+@router.get("/compute-automatic-setup", **_answers(ComputeAutomaticSetupStatus))
 async def automatic_setup_status(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
@@ -166,7 +229,9 @@ async def automatic_setup_status(
     return await commands.automatic_setup_status()
 
 
-@router.post("/compute-deployment-profiles/automatic", status_code=201)
+@router.post(
+    "/compute-deployment-profiles/automatic", **_answers(ComputeAutomaticSetupResponse, 201)
+)
 async def create_automatic_setup(
     request: Request,
     payload: AutomaticDeploymentSetup,
@@ -184,7 +249,7 @@ async def create_automatic_setup(
     return result
 
 
-@router.put("/compute-ssh-key")
+@router.put("/compute-ssh-key", **_answers(ComputeSignInKey))
 async def set_sign_in_key(
     request: Request,
     payload: SignInKey,
@@ -197,7 +262,7 @@ async def set_sign_in_key(
     return result
 
 
-@router.get("/compute-defaults/cloudlab")
+@router.get("/compute-defaults/cloudlab", **_answers(CloudLabDefaultsResponse))
 async def cloudlab_defaults(
     _actor: str = Depends(verify_admin_access),
     commands: ComputeCommands = Depends(get_compute_commands),
@@ -206,7 +271,7 @@ async def cloudlab_defaults(
     return {"defaults": await commands.provider_defaults("cloudlab")}
 
 
-@router.put("/compute-defaults/cloudlab")
+@router.put("/compute-defaults/cloudlab", **_answers(CloudLabDefaultsResponse))
 async def set_cloudlab_defaults(
     request: Request,
     payload: CloudLabDefaults,
@@ -219,7 +284,7 @@ async def set_cloudlab_defaults(
     return {"defaults": defaults}
 
 
-@router.get("/compute-defaults/chameleon")
+@router.get("/compute-defaults/chameleon", **_answers(ChameleonDefaultsResponse))
 async def chameleon_defaults(
     _actor: str = Depends(verify_admin_access),
     commands: ComputeCommands = Depends(get_compute_commands),
@@ -228,7 +293,7 @@ async def chameleon_defaults(
     return {"defaults": await commands.provider_defaults("chameleon")}
 
 
-@router.put("/compute-defaults/chameleon")
+@router.put("/compute-defaults/chameleon", **_answers(ChameleonDefaultsResponse))
 async def set_chameleon_defaults(
     request: Request,
     payload: ChameleonDefaults,
@@ -249,7 +314,7 @@ async def cloudlab_autoscaling(
     return await commands.cloudlab_autoscaling()
 
 
-@router.get("/compute-availability/cloudlab")
+@router.get("/compute-availability/cloudlab", **_answers(CloudLabPreferredNodes))
 async def cloudlab_preferred_nodes(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
@@ -270,7 +335,7 @@ async def set_cloudlab_autoscaling(
     return result
 
 
-@router.get("/compute-connections")
+@router.get("/compute-connections", **_answers(ComputeConnectionList))
 async def connections(
     request: Request,
     commands: ComputeCommands = Depends(get_compute_commands),
@@ -281,7 +346,7 @@ async def connections(
     return listing
 
 
-@router.post("/compute-connections", status_code=201)
+@router.post("/compute-connections", **_answers(ComputeConnectionResponse, 201))
 async def create_connection(
     request: Request,
     payload: AddComputeConnection,
@@ -295,7 +360,7 @@ async def create_connection(
     return {"connection": connection}
 
 
-@router.post("/compute-connections/ssh-key", status_code=201)
+@router.post("/compute-connections/ssh-key", **_answers(ComputeConnectionResponse, 201))
 async def generate_ssh_key(
     request: Request,
     payload: GenerateSshKey,
@@ -309,7 +374,7 @@ async def generate_ssh_key(
     return {"connection": connection}
 
 
-@router.patch("/compute-connections/{connection_id}")
+@router.patch("/compute-connections/{connection_id}", **_answers(ComputeConnectionResponse))
 async def update_connection(
     connection_id: str,
     request: Request,
@@ -324,7 +389,7 @@ async def update_connection(
     return {"connection": connection}
 
 
-@router.delete("/compute-connections/{connection_id}")
+@router.delete("/compute-connections/{connection_id}", **_answers(ComputeRemoved))
 async def remove_connection(
     connection_id: str,
     request: Request,
@@ -338,7 +403,7 @@ async def remove_connection(
     return {"removed": True}
 
 
-@router.post("/compute-connections/{connection_id}/validate")
+@router.post("/compute-connections/{connection_id}/validate", **_answers(ComputeConnectionResponse))
 async def validate_connection(
     connection_id: str,
     request: Request,
@@ -351,7 +416,7 @@ async def validate_connection(
     return {"connection": connection}
 
 
-@router.get("/servers")
+@router.get("/servers", **_answers(ComputeServerSnapshot))
 async def servers(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
@@ -359,7 +424,7 @@ async def servers(
     return await commands.servers()
 
 
-@router.post("/servers", status_code=202)
+@router.post("/servers", **_answers(ComputeOperationResponse, 202))
 async def add_server(
     request: Request,
     payload: AddServerRequest,
@@ -372,7 +437,7 @@ async def add_server(
     return {"operation": operation}
 
 
-@router.post("/servers/check")
+@router.post("/servers/check", **_answers(ComputeServerCheckResponse))
 async def check_server(
     payload: CheckServerRequest,
     actor: str = Depends(verify_admin_access),
@@ -382,7 +447,7 @@ async def check_server(
     return {"check": await commands.check_server(payload, actor=actor)}
 
 
-@router.delete("/servers/{allocation_id}")
+@router.delete("/servers/{allocation_id}", **_answers(ComputeRemoved))
 async def remove_server(
     allocation_id: str,
     request: Request,
@@ -426,7 +491,7 @@ async def remove_server(
     return {"removed": True}
 
 
-@router.post("/compute-allocations/import", status_code=202)
+@router.post("/compute-allocations/import", **_answers(ComputeOperationResponse, 202))
 async def import_resource(
     request: Request,
     payload: ImportComputeRequest,
@@ -439,7 +504,7 @@ async def import_resource(
     return {"operation": operation}
 
 
-@router.patch("/compute-allocations/{allocation_id}/policy")
+@router.patch("/compute-allocations/{allocation_id}/policy", **_answers(ComputeAllocationResponse))
 async def policy(
     allocation_id: str,
     request: Request,
@@ -453,7 +518,9 @@ async def policy(
     return {"allocation": allocation}
 
 
-@router.post("/compute-allocations/{allocation_id}/extend", status_code=202)
+@router.post(
+    "/compute-allocations/{allocation_id}/extend", **_answers(ComputeOperationResponse, 202)
+)
 async def extend(
     allocation_id: str,
     request: Request,
@@ -473,7 +540,9 @@ async def extend(
     return {"operation": operation}
 
 
-@router.post("/compute-allocations/{allocation_id}/rotate", status_code=202)
+@router.post(
+    "/compute-allocations/{allocation_id}/rotate", **_answers(ComputeOperationResponse, 202)
+)
 async def rotate(
     allocation_id: str,
     request: Request,
@@ -493,7 +562,9 @@ async def rotate(
     return {"operation": operation}
 
 
-@router.post("/compute-allocations/{allocation_id}/retire", status_code=202)
+@router.post(
+    "/compute-allocations/{allocation_id}/retire", **_answers(ComputeOperationResponse, 202)
+)
 async def retire(
     allocation_id: str,
     request: Request,
@@ -513,7 +584,9 @@ async def retire(
     return {"operation": operation}
 
 
-@router.get("/compute-allocations/{allocation_id}/retirement-impact")
+@router.get(
+    "/compute-allocations/{allocation_id}/retirement-impact", **_answers(ComputeRetirementImpact)
+)
 async def retirement_impact(
     allocation_id: str,
     commands: ComputeCommands = Depends(get_compute_commands),
@@ -522,7 +595,7 @@ async def retirement_impact(
     return await commands.retirement_impact(allocation_id)
 
 
-@router.get("/compute-operations")
+@router.get("/compute-operations", **_answers(ComputeOperationList))
 async def operations(
     request_id: str | None = Query(default=None, max_length=128),
     commands: ComputeCommands = Depends(get_compute_commands),
@@ -538,7 +611,7 @@ async def _operation(commands: ComputeCommands, operation_id: str) -> dict[str, 
     return await commands.operation_view(row)
 
 
-@router.get("/compute-operations/{operation_id}")
+@router.get("/compute-operations/{operation_id}", **_answers(ComputeOperationResponse))
 async def operation(
     operation_id: str,
     commands: ComputeCommands = Depends(get_compute_commands),
@@ -547,7 +620,7 @@ async def operation(
     return {"operation": await _operation(commands, operation_id)}
 
 
-@router.post("/compute-operations/{operation_id}/retry", status_code=202)
+@router.post("/compute-operations/{operation_id}/retry", **_answers(ComputeOperationResponse, 202))
 async def retry(
     operation_id: str,
     request: Request,
@@ -567,7 +640,7 @@ async def retry(
     return {"operation": result}
 
 
-@router.post("/compute-operations/{operation_id}/cancel", status_code=202)
+@router.post("/compute-operations/{operation_id}/cancel", **_answers(ComputeOperationResponse, 202))
 async def cancel(
     operation_id: str,
     request: Request,
@@ -591,7 +664,9 @@ async def cancel(
     return {"operation": result}
 
 
-@router.post("/compute-operations/{operation_id}/resolve", status_code=202)
+@router.post(
+    "/compute-operations/{operation_id}/resolve", **_answers(ComputeOperationResponse, 202)
+)
 async def resolve(
     operation_id: str,
     request: Request,
@@ -605,7 +680,9 @@ async def resolve(
     return {"operation": result}
 
 
-@router.post("/compute-operations/{operation_id}/confirm-absent", status_code=202)
+@router.post(
+    "/compute-operations/{operation_id}/confirm-absent", **_answers(ComputeOperationResponse, 202)
+)
 async def confirm_absent(
     operation_id: str,
     request: Request,

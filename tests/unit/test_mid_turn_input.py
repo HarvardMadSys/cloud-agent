@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.support.model_urls import connection_url
+from tests.support.pi_process import PiProcess
 from tests.support.supervisor_stand_ins import StandInTransport, StandInTransportFactory
 from tests.unit.test_shared_session_supervisor import _launch, _Manager, _members, _spec
 
@@ -197,7 +198,11 @@ def test_claude_writes_at_once_while_a_tool_is_running(tmp_path):
 
     assert turn.inject("also check the docs", message_id="apmsg_1") == InputOutcome(True)
 
-    assert process.sent[-1] == ClaudeCodeRuntime().user_message_line("also check the docs")
+    # With an id, by which a Stop can take it back.
+    sent_as = json.loads(process.sent[-1])["uuid"]
+    assert process.sent[-1] == ClaudeCodeRuntime().user_message_line(
+        "also check the docs", message_id=sent_as
+    )
 
 
 @pytest.mark.parametrize("text", ["/clear", "/new", "/reset the counter"])
@@ -687,16 +692,7 @@ def test_codex_refuses_a_message_for_a_turn_that_is_over(tmp_path):
 
 
 def test_a_driver_without_the_seam_declines(tmp_path):
-    process = _LiveProcess()
-    process.feed = _lines(
-        {
-            "id": "state-1",
-            "type": "response",
-            "command": "get_state",
-            "success": True,
-            "data": {"sessionId": "pi-a", "sessionFile": "/agent-state/pi-a.jsonl"},
-        }
-    )
+    process = PiProcess()
     session = driver_for(PiRuntime()).launch_live(_context(process, tmp_path, "pi"))
     session.ensure_started(model="m", reasoning_effort=None)
     turn = session.start_turn(TurnInput(prompt="hello", model="m"))
@@ -846,6 +842,14 @@ def test_a_turn_that_has_not_started_here_gets_its_message_when_it_starts():
     # One that waits too long is left to the control plane.
     now[0] += HELD_INPUT_TTL_S + 1
     assert supervisor._take_held_inputs("athr_9", "attempt:4") == []
+
+
+def test_a_message_held_for_an_attempt_that_ended_is_held_for_the_next_one_too():
+    supervisor = _supervisor({}, [0.0])
+    for owner in ("attempt:1", "attempt:2", "attempt:1"):
+        supervisor.inject_input("athr_1", owner=owner, message_id="apmsg_1", text="a")
+
+    assert supervisor._take_held_inputs("athr_1", "attempt:2") == [PendingInput("apmsg_1", "a")]
 
 
 def test_messages_held_for_a_codex_turn_start_it_without_waiting_for_their_answers(

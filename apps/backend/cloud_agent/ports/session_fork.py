@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 #: :class:`ForkRefused` with one of these; the caller words it for the owner.
 ForkRefusalCode = Literal[
     "anchor_not_settled",
+    "fork_given_up",
     "fork_in_progress",
     "host_removed",
     "idempotency_conflict",
@@ -78,7 +79,12 @@ class SessionForkRepository(Protocol):
         ...
 
     async def claim_session_fork_materialization(
-        self, *, operation_id: str, coordinator_token: str, lease_seconds: float
+        self,
+        *,
+        operation_id: str,
+        coordinator_token: str,
+        lease_seconds: float,
+        ending: bool = False,
     ) -> bool:
         """Lease the one external native mutation for a PREPARING saga.
 
@@ -87,7 +93,8 @@ class SessionForkRepository(Protocol):
         credentials and calling the host. This second durable fence prevents
         two workers handling the same request from rotating both member
         residencies and invoking the native fork concurrently. An abandoned
-        coordinator can be taken over after the bounded lease.
+        coordinator can be taken over after the bounded lease. A given-up Fork is
+        leased only with ``ending``, to a request that ends it on its host.
         """
         ...
 
@@ -121,11 +128,20 @@ class SessionForkRepository(Protocol):
 
     async def note_session_fork_failure(
         self, *, operation_id: str, coordinator_token: str, error: str
-    ) -> None:
-        """Keep why a Fork failed that its host may have ended without the answer arriving.
+    ) -> bool:
+        """Keep why a Fork failed that its host may still be making, or may have ended unheard.
 
-        The Fork stays PREPARING, and a replay reads ``error`` as its ``last_error``. Does
-        nothing when another coordinator has taken the Fork over.
+        The Fork is given up: it stays PREPARING, a replay reads ``error`` as its ``last_error``,
+        and no request can claim it but to end it. The first call sets when
+        `reap_stalled_session_forks` fails it, and nothing moves that time. Returns False, and
+        changes nothing, when another coordinator has taken the Fork over.
+        """
+        ...
+
+    async def given_up_session_forks(self) -> list[dict[str, Any]]:
+        """Forks `note_session_fork_failure` left PREPARING that no request holds.
+
+        Only those whose host is online, and that `reap_stalled_session_forks` does not fail yet.
         """
         ...
 
@@ -148,6 +164,7 @@ class SessionForkRepository(Protocol):
         A stale ``preparing`` operation has no receipt the control plane can
         trust, so it is failed without exposing its hidden target. Its exact
         source/target residency generations are lapsed for member-scoped host
-        cleanup; siblings are never touched.
+        cleanup; siblings are never touched. A given-up Fork is failed at the time
+        `note_session_fork_failure` set, whoever holds its lease then.
         """
         ...

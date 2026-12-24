@@ -49,6 +49,7 @@ export const conversationPageEn = {
   'fork.inheritedPartial': 'The earliest steps this fork continues from could not be loaded.',
   'fork.retry': 'Retry',
   'fork.openParent': 'Open the original task',
+  'conversationPage.stopTooLate': 'This run had already ended. Nothing was stopped.',
   'conversationPage.stopFailed': 'Could not stop this run',
   'conversationPage.loadingTerminal': 'Loading terminal…',
   'conversationPage.loadingEnvironment': 'Loading environment…',

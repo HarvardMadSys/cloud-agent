@@ -15,12 +15,17 @@ from cloud_agent.workers import attempts
 class _Pending:
     def __init__(self, count: int) -> None:
         self.candidates = [
-            {"message_id": f"apmsg_{index}", "revision": 2} for index in range(count)
+            {"message_id": f"apmsg_{index}", "revision": 2, "job_id": f"ajob_{index}"}
+            for index in range(count)
         ]
         self.expired_called = False
 
-    async def recoverable_send_now_handoffs(self, **_kwargs):
-        return list(self.candidates)
+    async def recoverable_send_now_handoffs(self, *, job_id=None, **_kwargs):
+        if job_id is None:
+            return list(self.candidates)
+        waiting = [each for each in self.candidates if each["job_id"] == job_id]
+        self.candidates = [each for each in self.candidates if each["job_id"] != job_id]
+        return waiting
 
     async def expired_send_now_handoffs(self, **_kwargs):
         self.expired_called = True

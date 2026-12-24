@@ -471,6 +471,27 @@ def test_a_restore_reuses_an_image_already_loaded_here(tmp_path):
     assert reference == _REFERENCE
 
 
+def test_a_load_that_runs_out_of_time_does_not_blame_the_checkpoint(tmp_path):
+    """The archive was read whole and checked before it."""
+    docker = _Docker(present={_BASE_IMAGE})
+    answer = docker.run
+
+    def run(command: list[str], **options: Any) -> Any:
+        if command[1:3] == ["image", "load"]:
+            raise subprocess.TimeoutExpired(command, options["timeout"])
+        return answer(command, **options)
+
+    docker.run = run
+    with pytest.raises(CheckpointNotLoaded, match="in time"):
+        _capture(tmp_path, docker).restore(
+            "asbx_shared",
+            _restore(),
+            download=_serve(_checkpoint_archive()),
+            max_bytes=10**6,
+            deadline=1e3,
+        )
+
+
 def test_a_failed_load_is_a_failed_restore(tmp_path):
     docker = _Docker(present={_BASE_IMAGE}, load_ok=False)
 

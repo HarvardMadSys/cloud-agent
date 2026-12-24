@@ -103,6 +103,10 @@ class MemberLaunch:
         """The member-private config directory the CLI is started with, if it has one."""
         return None
 
+    def prepare_fork(self, manager: ChatSandboxManager, spec: ChatSandboxSpec) -> None:
+        """Do what can fail before the fork is journaled. Nothing by default."""
+        return
+
     def fork_baseline(
         self,
         manager: ChatSandboxManager,

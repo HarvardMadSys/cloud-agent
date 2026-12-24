@@ -119,7 +119,7 @@ export function NewTaskFrame({
   return (
     <div
       ref={frame}
-      className={`px-4 pt-4 sm:px-6 sm:pt-6 [@media(min-height:800px)]:sm:pt-12 ${over === null ? 'h-full' : 'pb-8'}`}
+      className={`ui-page-glow px-4 pt-4 sm:px-6 sm:pt-6 [@media(min-height:800px)]:sm:pt-12 ${over === null ? 'h-full' : 'pb-8'}`}
     >
       <section
         ref={column}

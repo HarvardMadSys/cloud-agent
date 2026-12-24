@@ -23,7 +23,7 @@ import pytest
 from cloud_agent.providers.compute.setup_tunnels import _REMOTE_SCRIPT
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "deploy/host/agent-ssh-tunnel.sh"
@@ -32,11 +32,6 @@ SSHD = Path("/usr/sbin/sshd")
 pytestmark = pytest.mark.skipif(
     not SSHD.is_file() or shutil.which("ssh") is None, reason="OpenSSH is not installed"
 )
-
-
-def _free_port() -> int:
-    with socket.create_server(("127.0.0.1", 0)) as probe:
-        return probe.getsockname()[1]
 
 
 class _Network:
@@ -82,7 +77,9 @@ class _Network:
 
 
 @pytest.fixture
-def control_plane(tmp_path: Path) -> Iterator[tuple[dict[str, str], _Network]]:
+def control_plane(
+    tmp_path: Path, free_port: Callable[[], int]
+) -> Iterator[tuple[dict[str, str], _Network]]:
     """sshd with the generated policy, a service behind it, and the tunnel's environment."""
     for name in ("host", "client"):
         subprocess.run(
@@ -99,7 +96,7 @@ def control_plane(tmp_path: Path) -> Iterator[tuple[dict[str, str], _Network]]:
                 connection.close()
 
     threading.Thread(target=serve, daemon=True).start()
-    reverse, daemon_port = _free_port(), _free_port()
+    reverse, daemon_port = free_port(), free_port()
     account = getpass.getuser()
     namespace: dict = {"__name__": "remote"}
     exec(compile(_REMOTE_SCRIPT, "setup_tunnels", "exec"), namespace)
@@ -124,7 +121,7 @@ def control_plane(tmp_path: Path) -> Iterator[tuple[dict[str, str], _Network]]:
                 "TUNNEL_SSH_DESTINATION": f"{account}@127.0.0.1",
                 "TUNNEL_SSH_PORT": str(network.port),
                 "TUNNEL_REMOTE_PORT": str(service_port),
-                "TUNNEL_LISTEN_PORT": str(_free_port()),
+                "TUNNEL_LISTEN_PORT": str(free_port()),
                 "TUNNEL_REVERSE_BIND": "127.0.0.1",
                 "TUNNEL_REVERSE_PORT": str(reverse),
                 "TUNNEL_REVERSE_TARGET_HOST": "127.0.0.1",

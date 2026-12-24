@@ -99,6 +99,10 @@ class ResidentLiveRuntime(DialectRuntime, Protocol):
         """Build the argv and environment a resident live process starts with."""
         ...
 
+    def shorten_line(self, start: str) -> str | None:
+        """See :meth:`AgentRuntime.shorten_line`."""
+        ...
+
 
 _RuntimeT = TypeVar("_RuntimeT", bound=DialectRuntime)
 _RuntimeT_co = TypeVar("_RuntimeT_co", bound=DialectRuntime, covariant=True)
@@ -1175,6 +1179,7 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
             assert self._context.spawn_live is not None
             self._process = self._context.spawn_live(argv, env)
             self._input_writer = NativeProcessInput(self._process.write_line, self._process.kill)
+            self._process.shorten_line = self.runtime.shorten_line
             self._lines = self._process.lines()
             self._model = model
             self._reasoning_effort = reasoning_effort

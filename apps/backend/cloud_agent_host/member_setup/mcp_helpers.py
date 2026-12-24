@@ -1,4 +1,4 @@
-"""Refresh immutable MCP adapters in retained containers."""
+"""Refresh this host's MCP adapters and fork helper in retained containers."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from cloud_agent_host.member_setup.install_locks import install_lock
 from cloud_agent_host.member_setup.trusted_files import install_trusted_file
+from cloud_agent_shared.shared_protocol import FORK_HELPER
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
@@ -22,7 +23,7 @@ _HELPERS = {
 
 @dataclass(frozen=True)
 class _Helper:
-    """One adapter as this host ships it, and where it goes in the guest."""
+    """One helper as this host ships it, and where it goes in the guest."""
 
     target: str
     mode: int
@@ -38,34 +39,49 @@ class _Helper:
         return f"{self.target}@sha256:{self.digest}"
 
 
-def _helpers(runtime: str) -> list[_Helper]:
-    """``runtime``'s adapters, each read once from this host's copy."""
+def _shipped(names: tuple[str, ...]) -> list[_Helper]:
+    """The helpers of these names, each read once from this host's copy."""
     source_root = Path("/usr/local/libexec/mcp-runtime")
     if not source_root.is_dir():
         # A source checkout.
         source_root = Path(__file__).resolve().parents[4] / "deploy/sandbox"
     helpers = []
-    for name in _HELPERS.get(runtime, ()):
+    for name in names:
         directory = "/usr/local/libexec" if name.endswith(".ts") else "/usr/local/bin"
         mode = 0o444 if name.endswith(".ts") else 0o555
         helpers.append(_Helper(f"{directory}/{name}", mode, (source_root / name).read_bytes()))
     return helpers
 
 
+def _helpers(runtime: str) -> list[_Helper]:
+    """``runtime``'s adapters."""
+    return _shipped(_HELPERS.get(runtime, ()))
+
+
 def install_mcp_helpers_once(
     manager: ChatSandboxManager, spec: ChatSandboxSpec, runtime: str
 ) -> None:
-    """Install ``runtime``'s adapters under the chat's install lock, once per container.
+    """Install ``runtime``'s MCP adapters."""
+    _install_once(manager, spec, _helpers(runtime), what=f"{runtime} MCP adapter")
 
-    No member can change one, so an adapter found with its content in the container
+
+def install_fork_helper_once(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> None:
+    """Install the helper that forks a Claude session. It needs the image's Agent SDK."""
+    _install_once(manager, spec, _shipped((FORK_HELPER,)), what="fork helper")
+
+
+def _install_once(
+    manager: ChatSandboxManager, spec: ChatSandboxSpec, helpers: list[_Helper], *, what: str
+) -> None:
+    """Install ``helpers`` under the chat's install lock, once per container.
+
+    No member can change one, so a helper found with its content in the container
     ``spec``'s last proof verified is not looked for again, until this host ships
     other content.
     """
     proven = manager.exact.proven.get(spec)
     missing = [
-        helper
-        for helper in _helpers(runtime)
-        if not manager.exact.proven.holds_helper(proven, helper.key)
+        helper for helper in helpers if not manager.exact.proven.holds_helper(proven, helper.key)
     ]
     if missing:
         with install_lock(spec.container_name):
@@ -80,6 +96,6 @@ def install_mcp_helpers_once(
                     name=name,
                     content=helper.content,
                     mode=helper.mode,
-                    what=f"{runtime} MCP adapter",
+                    what=what,
                 )
                 manager.exact.proven.note_helper(proven, helper.key)

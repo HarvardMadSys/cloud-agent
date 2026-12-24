@@ -134,7 +134,8 @@ _ABSENCE_REFUSALS = {
     "later. Update that host.",
     409: "The owning host holds a container of this sandbox, or is creating one. "
     "Its next report adds the container here, unless the sandbox is cold: then a failed restore "
-    "left the container, and it has to be removed on that host.",
+    "left the container. Remove it on that host and restart the host's sandbox manager, which "
+    "counts the container until then.",
 }
 
 
@@ -916,14 +917,17 @@ async def retire_deleted_session_sandboxes(store: Storage) -> int:
     One that never recorded a container has nothing to stop.
 
     A later pass finds a stopped one and deletes it, archived first where archives
-    are enabled. Returns how many requests were accepted.
+    are enabled. One that did not fit on its host's disk is asked for again later,
+    always with an archive. Returns how many requests were accepted.
     """
     accepted = 0
     # Not ``for_deployment``: an unreadable policy must raise and skip this pass,
     # not read as "disabled" and discard without an archive.
     policy = await store.host_pool.sandbox_archive_policy()
     discard = not SandboxArchiveConfiguration.from_policy(policy).bucket
-    for row in await store.sandbox.sandboxes_of_deleted_sessions(limit=DELETED_SESSIONS_BATCH):
+    for row in await store.sandbox.sandboxes_of_deleted_sessions(
+        archives_enabled=not discard, limit=DELETED_SESSIONS_BATCH
+    ):
         container_id = row["container_id"]
         if row["state"] == "running" and container_id is not None:
             result = await store.sandbox.request_deleted_sessions_stop(

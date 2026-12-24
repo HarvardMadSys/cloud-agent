@@ -8,7 +8,7 @@ from fastapi import HTTPException
 
 from cloud_agent_host.archive.archive_failure_diagnostics import archive_failure_http_detail
 from cloud_agent_host.archive.sandbox_archive_presigned import SignedArchiveRequest
-from cloud_agent_host.archive.sandbox_archives import ArchiveNoSpace
+from cloud_agent_host.archive.sandbox_archives import ArchiveNoSpace, disk_was_full
 from cloud_agent_host.archive.sandbox_deletion_backup import ArchiveIdentity
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.sandbox import SandboxError
@@ -137,6 +137,13 @@ class ArchiveRoutes:
                 raise HTTPException(status_code=413, detail=str(exc)) from exc
             except ArchiveNoSpace as exc:
                 raise HTTPException(status_code=507, detail=str(exc)) from exc
+            except (SandboxError, OSError) as exc:
+                # Other programs can fill the disk between two checks of the free space.
+                if not disk_was_full(exc):
+                    raise
+                raise HTTPException(
+                    status_code=507, detail="the disk was full before the archive was packed"
+                ) from exc
 
         return await self._deletion_step(prepare)
 

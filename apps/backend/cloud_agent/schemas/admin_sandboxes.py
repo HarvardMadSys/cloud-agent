@@ -117,7 +117,8 @@ class AdminSandbox(BaseModel):
     memory_limit: str
     cpu_limit: str
     disk_limit_mib: int = Field(0, ge=0, le=MAX_SANDBOX_DISK_MIB, strict=True)
-    #: Whether a recorded checkpoint can still restore its chats.
+    #: Whether a recorded checkpoint can restore it. A lost sandbox also needs a chat that a
+    #: message could then continue.
     restorable: bool = False
     #: What a chat still waits for from a sandbox without a container, which keeps it from being
     #: deleted: another try to restore it, or a queued message.

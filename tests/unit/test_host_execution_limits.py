@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+import tracemalloc
 from types import SimpleNamespace
 
 import pytest
@@ -286,6 +287,59 @@ def test_a_live_process_stderr_is_read_without_waiting_for_its_exit(wrapper):
 def test_oversized_native_protocol_record_is_refused_before_full_accumulation():
     with pytest.raises(SandboxError, match="output record"):
         list(protocol_lines(iter(["x" * 512] * 10), max_bytes=1024))
+
+
+def _short(start: str) -> str | None:
+    return "short" if start.startswith("repeats,") else None
+
+
+@pytest.mark.parametrize("size", [1, 7, 700, 100_000])
+def test_a_line_past_the_limit_that_repeats_others_is_read_as_a_short_one(size):
+    text = "first\n" + "repeats," + "x" * 5000 + "\nrepeats, short enough\nlast\n"
+    chunks = [text[at : at + size] for at in range(0, len(text), size)]
+    assert list(protocol_lines(iter(chunks), max_bytes=1024, shorten=_short)) == [
+        "first\n",
+        "short\n",
+        "repeats, short enough\n",
+        "last\n",
+    ]
+
+
+@pytest.mark.parametrize("size", [7, 700, 100_000])
+def test_any_other_line_past_the_limit_is_refused(size):
+    text = "first\nnew, repeats," + "x" * 5000 + "\nlast\n"
+    lines = protocol_lines(
+        iter([text[at : at + size] for at in range(0, len(text), size)]),
+        max_bytes=1024,
+        shorten=_short,
+    )
+    assert next(lines) == "first\n"
+    with pytest.raises(SandboxError, match="exceeds the byte limit"):
+        next(lines)
+
+
+def test_a_shortened_line_is_never_held_past_the_limit():
+    limit = 1024 * 1024
+
+    def chunks():
+        yield "repeats,"
+        for _ in range(64):
+            yield "x" * (limit // 2)
+        yield "\n"
+
+    tracemalloc.start()
+    try:
+        assert list(protocol_lines(chunks(), max_bytes=limit, shorten=_short)) == ["short\n"]
+        _now, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 3 * limit
+
+
+def test_a_shortened_line_that_never_ended_is_no_line():
+    assert (
+        list(protocol_lines(iter(["repeats,", "x" * 5000]), max_bytes=1024, shorten=_short)) == []
+    )
 
 
 def test_fast_producer_backpressures_and_can_be_abandoned():

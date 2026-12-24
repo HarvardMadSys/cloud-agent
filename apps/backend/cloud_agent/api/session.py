@@ -11,6 +11,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
+from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import (
     get_current_user,
     get_owner_directory,
@@ -99,3 +100,13 @@ async def session_me(
         request=request, authorization=request.headers.get("authorization"), storage=storage
     )
     return await _local_me(request, owners, user["user_id"], storage)
+
+
+@router.post(
+    "/file-save-access",
+    status_code=204,
+    include_in_schema=False,
+    dependencies=[Depends(require_agent_owner)],
+)
+async def may_save_files() -> None:
+    """Confirm an owner, for the edge, before it takes the body of a file save."""

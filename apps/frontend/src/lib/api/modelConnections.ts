@@ -161,13 +161,13 @@ export async function addConnectionModel(id: string, model: string): Promise<Mod
   );
 }
 
-const SIGN_IN = '/v1/agent/model-sign-in';
+export const MODEL_SIGN_IN = '/v1/agent/model-sign-in';
 
 /**
  * The refusals said in the reader's language, by code (`application/model_sign_in.py`). The others
  * name the provider or a connection, so they keep the service's words.
  */
-const SIGN_IN_REFUSALS: Readonly<Record<string, TranslationKey>> = {
+export const SIGN_IN_REFUSALS: Readonly<Record<string, TranslationKey>> = {
   model_sign_in_expired: 'modelSignIn.refused.expired',
   model_sign_in_in_progress: 'modelSignIn.refused.inProgress',
   model_sign_in_rate_limited: 'modelSignIn.refused.rateLimited',
@@ -176,21 +176,8 @@ const SIGN_IN_REFUSALS: Readonly<Record<string, TranslationKey>> = {
 
 /** The provider's page, with a state and a challenge the server bound to this owner. */
 export async function startModelSignIn(): Promise<string> {
-  const started = await requestJson<ApiSchemas['ModelSignInStart']>(SIGN_IN, {
+  const started = await requestJson<ApiSchemas['ModelSignInStart']>(MODEL_SIGN_IN, {
     method: 'POST',
   }).catch(worded(SIGN_IN_REFUSALS));
   return started.authorization_url;
-}
-
-export async function createModelAccount(): Promise<ModelSignInResult> {
-  return connectionJson<ModelSignInResult>(
-    await fetchWithAuth(`${SIGN_IN}/account`, { method: 'POST' }),
-  ).catch(worded(SIGN_IN_REFUSALS));
-}
-
-/** Works once per state. */
-export async function finishModelSignIn(code: string, state: string): Promise<ModelSignInResult> {
-  return connectionJson<ModelSignInResult>(
-    await fetchWithAuth(`${SIGN_IN}/finish`, jsonRequest('POST', { code, state })),
-  ).catch(worded(SIGN_IN_REFUSALS));
 }

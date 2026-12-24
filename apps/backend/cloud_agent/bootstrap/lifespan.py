@@ -15,6 +15,7 @@ from cloud_agent.bootstrap.background_loops import BackgroundLoops
 from cloud_agent.bootstrap.readiness import Readiness, ask_database
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.workers.agent_memory import maintain_agent_memories
+from cloud_agent.workers.attempt_summaries import keep_attempt_summaries
 from cloud_agent.workers.attempts import reap_expired_attempts
 from cloud_agent.workers.change_wakes import NotifyOutbox, ProcessWakes
 from cloud_agent.workers.environment_maintenance import run_environment_maintenance
@@ -126,6 +127,7 @@ _SHUTDOWN_TASK_ATTRS: tuple[str, ...] = (
     "sandbox_deletion_task",
     "sandbox_move_out_task",
     "capacity_task",
+    "attempt_summaries_task",
     "agent_memory_task",
     "queue_monitor_task",
     "profiling_policy_task",
@@ -473,6 +475,11 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
             _spawn(app, "sandbox_move_out_task", partial(coordinate_move_out, storage))
             _spawn(
                 app, "capacity_task", partial(prune_host_capacity_history, storage.host_capacity)
+            )
+            _spawn(
+                app,
+                "attempt_summaries_task",
+                partial(keep_attempt_summaries, storage.attempt_summaries),
             )
             _spawn(app, "agent_memory_task", partial(maintain_agent_memories, storage.agent_memory))
             for name, work in account_tasks(

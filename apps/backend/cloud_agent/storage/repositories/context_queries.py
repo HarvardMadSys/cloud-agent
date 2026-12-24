@@ -174,7 +174,7 @@ def _range_runs_sql(f: int, *, day: bool = True, prompt: bool = False) -> str:
 _STALE_SQL = f"""
     /* context_insights_stale */
     WITH runs AS ({_range_runs_sql(6)})
-    SELECT a.id AS attempt_id, a.job_id, latest.event_seq
+    SELECT a.id AS attempt_id, a.job_id, a.status = 'running' AS running, latest.event_seq
     FROM runs r
     JOIN agent_attempts a ON a.job_id = r.id
     CROSS JOIN LATERAL (
@@ -547,10 +547,11 @@ async def _profile_attempt(
         if not rows:
             break
         read += len(rows)
-        reduction.fold(rows)
+        # On a thread: a page of long events is some 0.1 s of parsing and counting.
+        await asyncio.to_thread(reduction.fold, rows)
         if len(rows) < CONTEXT_EVENT_PAGE_SIZE:
             break
-    if kept is not None and target["running"]:
+    if kept is not None and target.get("running"):
         kept.keep(reduction)
     return reduction.accumulator.finish(), read
 
@@ -657,7 +658,12 @@ class PostgresContextQueries(ContextQueries):
                         *runs,
                     )
                 ]
-                refreshed = await refresh_profiles(conn, stale, event_budget=refresh_events)
+                refreshed = await refresh_profiles(
+                    conn, stale, event_budget=refresh_events, kept=self._kept
+                )
+                for target in stale:
+                    if target["attempt_id"] in refreshed and not target["running"]:
+                        self._kept.drop(target["attempt_id"])
             finally:
                 await conn.execute("RESET statement_timeout; RESET plan_cache_mode; RESET jit")
             async with conn.transaction(isolation="repeatable_read", readonly=True):

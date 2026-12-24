@@ -292,6 +292,43 @@ again asks with `If-None-Match`, and an unchanged page is answered with an empty
 compresses. A proxy that takes the edge's place should do the same; if it drops
 either header, only this saving is lost.
 
+Four routes take a larger body than the others:
+
+| Path under `/api` | Request | Limit |
+|---|---|---|
+| `/v1/agent/uploads` | A user attaches a file of up to 5 MiB | 8 MiB |
+| `/v1/agent/profile` | A user saves a profile picture of up to 2 MiB | 3 MiB |
+| `/v1/agent/jobs/<job>/files` | An API client saves a file of up to 2 MiB of text | 13 MiB |
+| `/admin/agent/compute-deployment-profiles` | An administrator enters a server setup by hand, release bundle included | 16 MiB |
+
+The limit is on the request as JSON, where a character of text can take six bytes
+and a file or picture is base64, a third larger.
+
+The sign-in is checked before the body is read. The edge asks the API with
+`auth_request`, a request that carries the caller's session or token and no body,
+and answers `401`, `403` or `409` when the API refuses. If the API cannot be
+asked, the answer is `503`. The API checks again, and holds the body to the same
+limit. One address may have four file saves and server setups in progress, and
+more are answered with `429`; a refused request does not count. Attachments and
+pictures have no such count.
+
+Each control-plane process reads and holds two bodies over 1 MiB at a time of
+each kind, from any address: two file saves, two server setups, and two
+attachments or pictures. Another waits for one of the two to end, a file save or
+a server setup up to 5 seconds and an attachment or a picture up to 30, and is
+then answered with `503` and `Retry-After`. The web app sends attachments two at
+a time and repeats one that was answered so. A body that takes more than 30
+seconds to arrive, or two minutes for an attachment or a picture, is answered
+with `408`.
+
+A proxy that takes the edge's place should raise its own limit for these four
+paths only, and only behind the same check. Like the edge, it should read a body
+whole before it passes it on, so that a slow sender does not hold one of the two
+places. It must answer `404` to requests from outside for the two addresses the
+check uses, as the edge does: `/v1/session/file-save-access`, which also covers
+attachments and pictures, and `/admin/agent/compute-deployment-profiles/access`
+under `/api`.
+
 There are two request logs:
 
 - **Each listener's uvicorn access log**, in its container's log, for example
@@ -420,8 +457,16 @@ most 20 GiB, for the running sandboxes and their own archives. A smaller one
 leaves 1 GiB, so that a nearly full host can still remove small sandboxes. The
 host refuses to pack a sandbox that does not fit, and stops when the disk fills
 up meanwhile. The request then fails: free some disk space and make it again, or
-delete the sandbox without an archive. A request that finds four deletions'
-archives on its host already is tried again, like after an error of S3.
+delete the sandbox without an archive. For the sandbox of a deleted chat, the
+control plane makes the request again by itself while archives are enabled: an
+hour later at first, then after twice the wait each time, up to a day. It never
+deletes the sandbox without an archive by itself. If the host did not confirm
+that it dropped the archive it had begun, the control plane first asks for that
+again. A host from before
+[#2231](https://github.com/HarvardMadSys/cloud-agent/pull/2231) does not report a
+full disk as such, so this works for requests made after the host was updated. A
+request that finds four deletions' archives on its host already is tried again,
+like after an error of S3.
 
 The control plane has one archive packed and sent at a time, so an archive waits
 until the ones before it are stored. **Delete without archive**, the removal of a
@@ -821,18 +866,21 @@ made one, or its last restore failed. While one of its chats may still continue 
 it, the deletion is refused: the checkpoint can be tried again
 (`restore_awaited`), or a message waits to run (`turn_awaited`). Have the waiting
 message stopped or the chats deleted, then delete the sandbox. The chats of a
-deleted account do not count.
+closed account do not count, so close the account of an owner who is suspended.
+Chats that lost their context do not count either, and a checkpoint cannot be
+tried again while archives are disabled.
 
 Otherwise **Delete without archive** asks the host to prove that it holds no
-container. The host also records that it must not create one of this
-generation later, under `deleted-sandboxes/` in its archive state directory, and only then is the sandbox
-deleted (`container_absent`). Its chats cannot continue, and the files saved in a
-checkpoint are lost to them. If the host does hold a container, the request fails
-and nothing is deleted. The host's next report then adds the container. It does not
-for a `cold` sandbox, whose container is left from a failed restore: remove that
-container on the host and delete the sandbox again. A host removed from the pool is
-not asked, and its history record can be forgotten. The host must run this release
-or a later one; an older one fails the request.
+container. The host also records that it must not create one of this generation
+later, under `deleted-sandboxes/` in its archive state directory, and only then
+is the sandbox deleted (`container_absent`). Its chats cannot continue, and the
+files saved in a checkpoint are lost to them. If the host does hold a container,
+the request fails and nothing is deleted. The host's next report then adds the
+container. It does not for a `cold` sandbox, whose container is left from a
+failed restore: remove that container on the host, restart the host's sandbox
+manager, which counts it until then, and delete the sandbox again. A host
+removed from the pool is not asked, and its history record can be forgotten. The
+host must run this release or a later one; an older one fails the request.
 
 **Sandboxes of deleted chats are removed automatically.** When an owner
 permanently deletes the last chat in a sandbox on an online host, a sweep that
@@ -953,6 +1001,13 @@ each model call does not read the turn again. A repeated report counts once, a
 retry's attempt counts as its own report, and a Fork's copied history is not
 counted again. A turn that reported nothing shows as pending, then unavailable,
 never as zero.
+
+The control plane builds this rollup and the context profile behind Context
+insights within about 15 seconds of an attempt's end, so that opening the Usage
+page does not wait for them. After a release that changes how either is reduced,
+it builds them again, the newest attempts first and up to 10,000 events in 15
+seconds. A page opened before that is done builds what it needs itself: the token
+history waits for all of it, and Context insights fills in as it asks again.
 
 | Agent | What it reports | Input total |
 |---|---|---|
@@ -1770,7 +1825,29 @@ refuses:
   repository's owner, are accepted;
 - an API path with an empty or a dot segment, also when whitespace or a `;`
   parameter sits beside it, or with a backslash, and anything but git's smart
-  HTTP protocol at the repository's Git address.
+  HTTP protocol at the repository's Git address, apart from the Git LFS requests
+  below.
+
+**Git LFS.** `git lfs pull` works in the conversation's repository: the relay
+sends the download request, and the list of locks that `git lfs` reads before a
+push, with the owner's token. GitHub's answer to a download holds an address for
+each object, signed for an hour, and the sandbox reads the object there directly.
+The relay writes that answer out again from the fields it knows. An answer that
+names a header to send could hold a credential, so it is withheld (`502`, logged
+as `agent_github_relay_lfs_answer_withheld`), and so is one with an address on
+`github.com` or `api.github.com`, which would need a credential. A download is asked for by the
+object's hash, and counts toward the repository owner's Git LFS bandwidth. Git LFS
+of another repository works where GitHub needs no credential for it. A `401` on
+any Git LFS request reaches the sandbox as a `403`, because `git lfs` repeats a
+request that got a `401` without end. So does GitHub's redirect of a repository
+that was renamed or moved, with the advice to start a new chat.
+
+**Git LFS uploads are refused**, because the answer to one can hold a credential
+for GitHub. A push from a chat fails when its commits add a file to Git LFS or
+change one. It also fails when they restore an earlier version of one, or when
+the clone has no remote branches to compare with, although GitHub has the
+objects: `git lfs` asks to upload them all the same. Taking and breaking locks is
+refused too.
 
 Reviewing a pull request is on the allowlist, approving and dismissing reviews
 included. Accepted: an agent can therefore approve, or dismiss a review of, any
@@ -2193,11 +2270,12 @@ them. See
 #### Fork compatibility and turn ordering
 
 The claiming process must advertise `shared-sandbox-v1`. Forking from an earlier
-point also needs the host's current image to be the group's own, or else the
-group's recorded `claude-session-fork` helper
-(`agent_sandboxes.fork_helper_version`) to be the reviewed one and the host's
-image to still ship the CLI version the container runs. A group with an older or
-unknown helper needs the exact image.
+point also needs the host's image to still ship the CLI version the container
+runs, or to be the group's own. Before it forks a Claude Code chat, the host
+puts its own `claude-session-fork` helper into the container, so a chat in an
+older image uses the current one. A host that does this advertises
+`fork-helper-v1`. On another host, a group whose image is not the host's needs
+the reviewed helper version (`agent_sandboxes.fork_helper_version`).
 Sending a message into a running turn follows the same CLI-version rule.
 
 The Docker socket (or a reviewed mTLS Engine endpoint) is the host's only
@@ -2371,7 +2449,8 @@ saved access key):
   the bucket, and with 403 to any other. A read names no prefix, and AWS does not
   document its answer when the permission depends on one. With a 403, a missing
   checkpoint looks like a refused one, and its sandbox waits instead of being
-  marked lost;
+  marked lost. The identity can then list the names of all objects in the bucket.
+  Use a bucket for this alone if it holds others whose names matter;
 - `s3:GetObject`, `s3:GetObjectVersion`, `s3:PutObject` and
   `s3:AbortMultipartUpload` on `arn:aws:s3:::<bucket>/cloud-agent/sandbox/*`;
 - for SSE-KMS, `kms:GenerateDataKey` and `kms:Decrypt` on the configured key;
@@ -2501,9 +2580,14 @@ object version their record names, in the bucket the policy names now, since
 the record names no bucket. A copy to another bucket does not keep object
 versions. So the control plane refuses to change the bucket (HTTP 409,
 `archive_bucket_locked`; the card shows the reason beside the bucket) while the
-current one holds a checkpoint of a sandbox that is not `lost` and whose
-deletion has not completed, or an environment snapshot that is being built,
-ready, superseded or being deleted. Disabling archives does not lift the
+current one holds a checkpoint of a sandbox whose deletion has not completed, or
+an environment snapshot that is being built, ready, superseded or being deleted.
+Of a `lost` sandbox, only the checkpoint that it can be
+[restored from again](#restoring-a-removed-hosts-sandboxes) counts. **Delete
+without archive** on the sandbox's page gives that checkpoint up, also when S3 no
+longer has it. The host first confirms that it holds no container of the sandbox;
+a host removed from the pool is not asked. If a message of one of its chats still
+waits, have it stopped first. Disabling archives does not lift the
 refusal, and the policy's other settings still save. The refusal has no
 override: not even a replica that keeps the object versions, such as one that S3
 Replication maintains, can take the bucket's place. A new deployment chooses its
@@ -2676,6 +2760,11 @@ Sandbox Manager:
 4. loads it, creates the container with the group's limits and network, and
    resumes each native session.
 
+At most half of a host's slots restore at the same time, but at least one may. A
+restore holds its slot for minutes before its turn starts, so without this limit
+the restores after a lost host could take every slot of the hosts that are left.
+A turn over the limit stays queued, and the host claims the next turn it can run.
+
 Restores need no permission beyond the archive grant: the control plane signs
 the restoring host's downloads. Downloads are
 unnamed files in `AGENT_SANDBOX_ARCHIVE_STATE_DIR/checkpoint-spool`. The loaded
@@ -2704,6 +2793,9 @@ marked lost, and its queued turns fail, only in one of these cases:
 - one host has reported it eight times over at least four hours. Other hosts are
   online then but did not take the group, for example because they are full.
 
+A host's reports count until a day after its last one. Two short faults of the
+store that lie days apart do not add up.
+
 A restore that could read the checkpoint clears the earlier reports, also when it
 then failed for another reason. Any other failure, such as a base image the host
 cannot pull, a full disk, or a missing bucket, never marks a group lost. Neither
@@ -2711,6 +2803,18 @@ does an `AccessDenied` answer from S3. If the log of a failing host shows one,
 check the [permissions of the control plane](#sandbox-archives): S3 also
 answers that way for an object that no longer exists when the control plane may
 not list the bucket.
+
+**A lost sandbox can be restored again** while its checkpoint is recorded, for
+example once a fault of the store has ended. Its page in the admin console then
+offers **Restore from checkpoint**. The control plane asks S3 for the recorded
+version of the object and refuses with the reason if S3 no longer has it, has
+another size, or does not say. Otherwise the group returns to `cold`, its count
+of failed restores and the hosts' reports are cleared, and the next message to
+one of its chats restores it. Messages that failed when it was marked lost are
+not sent again. A sandbox whose deletion is pending, archived or complete is
+refused, and so is one whose chats are all deleted or have lost their context.
+One whose deletion failed is not. The action is recorded in the audit
+log as `agent.sandbox.restore_checkpoint`.
 
 After the first failure the chat's owner reads under the waiting message that a
 server could not restore the sandbox from its saved copy and that it is tried
@@ -4023,13 +4127,16 @@ key flow
    the code and the verifier at the key exchange URL: a JSON POST of `code`,
    `code_verifier` and `code_challenge_method`, answered with `{"key": "…"}`.
    That call follows the same address rules as verification.
-4. The key is verified on each configured model, and a connection named after
-   the provider is saved with the models an agent can use. It is an ordinary
-   connection from then on.
+4. The key is verified on each configured model. A connection named after the
+   provider is saved as soon as one model can be used by an agent, and each
+   other usable model joins it once its own checks pass. It is an ordinary
+   connection from then on, and changes the owner makes meanwhile are kept.
+   The web app shows the step being done and which models are checked.
 
 Anything refused before step 3 issues no key. If the provider issues a key and
-no model verifies, or verification times out, nothing is saved here, and the
-message says the key can be deleted at the provider.
+no model verifies before verification ends or times out, nothing is saved here,
+and the message says the key can be deleted at the provider. If verification
+times out after a model was saved, the connection keeps the models it has.
 
 An owner may start five sign-ins an hour, finished or not; the sixth gets 429
 `model_sign_in_rate_limited`. Every sign-in that comes back makes the control
@@ -4138,8 +4245,8 @@ saves is named after the provider, as a sign-in's is.
    owner is sent: no email, name or account id. The call follows the same
    address rules as verification.
 3. The key is verified and the connection saved, as in step 4 above. If no
-   model verifies, or verification times out, nothing is saved. The whole
-   setup ends within seven minutes, inside its claim. The claim is given back
+   model verifies before verification ends or times out, nothing is saved. The
+   whole setup ends within seven minutes, inside its claim. The claim is given back
    however the setup ends, only by the setup that holds it, and lapses after
    ten minutes if the control plane stopped in the middle.
 
@@ -4547,7 +4654,8 @@ A model's context size is the
 listing's `context_length`, a positive whole number of tokens; anything else is
 kept as none. A connection saved before context sizes were kept has none until
 its listing is read again, by **Read models again** or by saving a new key or
-Base URL. A model ID can come from at most
+Base URL. Pi is told this size and compacts by it, from 40,000 tokens up; for
+every other model it assumes 128,000 tokens. A model ID can come from at most
 one provided connection, and an owner's own enabled connection offering the same
 model takes precedence for that owner.
 

@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentConfigApi } from '@/lib/api/agents';
+import { setModelSetup } from '@/components/features/settings/modelSetup';
 import { expectReady } from '@/test/heldRequest';
 import { agentConfig, providedSource } from '@/test/connectionConfig';
 
@@ -18,7 +19,10 @@ const createModelAccount = signIn.create;
 
 vi.mock('@/lib/api/modelConnections', () => ({
   startModelSignIn: signIn.start,
+}));
+vi.mock('@/lib/api/modelSetup', () => ({
   createModelAccount: signIn.create,
+  SETUP_RUNNING: 'running',
 }));
 vi.mock('../githubAccess', () => ({ leaveFor: vi.fn() }));
 
@@ -41,7 +45,10 @@ function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
   });
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setModelSetup({});
+});
 
 describe('ModelConnectionNotice', () => {
   it('asks an owner with nothing to run on to set up a connection', () => {
@@ -201,7 +208,7 @@ describe('ModelConnectionNotice', () => {
   });
 
   it('sets models up in one click where the provider makes the account, and stays', async () => {
-    createModelAccount.mockResolvedValue({ connection: {}, skipped_models: [] });
+    createModelAccount.mockResolvedValue({ connection: { models: [] }, skipped_models: [] });
     const changed = vi.fn();
     window.addEventListener('agents.model-connections.changed', changed);
     render(

@@ -38,6 +38,8 @@ export function sandboxActionButton(kind: SandboxAction, count: number, owners: 
   if (kind === 'stop') return `Stop ${sandboxes}`;
   if (kind === 'delete') return `Archive and delete ${sandboxes}`;
   if (kind === 'discard') return `Permanently delete ${sandboxes}`;
+  if (kind === 'recover')
+    return `Restore ${sandboxes} from ${count === 1 ? 'its checkpoint' : 'their checkpoints'}`;
   if (kind === 'archive') return `Remove ${sandboxes} from inventory`;
   return `Restore ${sandboxes} to inventory`;
 }
@@ -46,6 +48,7 @@ const ACTION_VERBS: Record<SandboxAction, string> = {
   stop: 'Stop',
   archive: 'Remove',
   restore: 'Restore',
+  recover: 'Restore',
   delete: 'Archive and delete',
   discard: 'Permanently delete',
 };

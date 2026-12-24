@@ -62,6 +62,15 @@ function queueJson<T>(resp: Response): Promise<T> {
   }).catch(worded(REFUSALS));
 }
 
+/** Reads an `idempotency_conflict`. Few sends meet one, so its code comes when it is needed. */
+async function earlierSend(conflict: Response, request: ThreadMessageRequest) {
+  const reader = await import('./earlierSend').catch(() => {
+    // Without a message of its own, the page says that the message could not be sent.
+    throw new APIError('conflict_unread', '');
+  });
+  return reader.readEarlierSend(conflict, request);
+}
+
 export async function submitThreadMessage(
   threadId: string,
   body: ThreadMessageRequest,
@@ -80,6 +89,7 @@ export async function submitThreadMessage(
   if (options.requestId !== undefined) return queueJson(await send(options.requestId));
   return submitOnce(`agent-message-request-thread:${threadId}`, send, {
     read: queueJson<ThreadMessageResultApi>,
+    earlier: (conflict) => earlierSend(conflict, request),
   });
 }
 

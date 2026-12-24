@@ -183,7 +183,8 @@ def _asks(runtime_id: str, state_dir: str, line: dict[str, Any]) -> bool | None:
     except Exception as exc:
         if "could not be read" in str(exc):
             return None
-    return bool(turn.pending_questions()) or len(process.sent) > sent
+    answered = [line for line in process.sent[sent:] if '"get_state"' not in line]
+    return bool(turn.pending_questions()) or bool(answered)
 
 
 @pytest.mark.parametrize("runtime_id", RUNTIME_IDS)
@@ -378,4 +379,8 @@ def test_a_line_is_parsed_once_for_all_that_read_it(tmp_path, monkeypatch, runti
     process.feed += lines
     for line in turn.raw_lines():
         turn.events_for_line(line)
+    if runtime_id == "pi":
+        # Its answers to the questions whether it is idle; the last one ends the turn.
+        assert '"command": "get_state"' in parsed[-1]
+        parsed = [line for line in parsed if '"command": "get_state"' not in line]
     assert parsed == lines

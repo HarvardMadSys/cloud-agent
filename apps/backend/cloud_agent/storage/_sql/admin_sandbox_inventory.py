@@ -4,8 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from cloud_agent.domain.sandbox_group import GroupState
 from cloud_agent.schemas.admin_sandboxes import AdminSandbox, resource_usage_view
-from cloud_agent.storage._sql.hosts import AWAITED_GROUP_SQL, RESTORE_POINT_SQL
+from cloud_agent.storage._sql.hosts import (
+    AWAITED_GROUP_SQL,
+    CONTINUABLE_GROUP_SQL,
+    RESTORE_POINT_SQL,
+)
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.sandbox import restore_failures
 from cloud_agent.storage._sql.server_names import server_name_sql
@@ -27,7 +32,9 @@ ADMIN_SANDBOX_COLUMNS_SQL = f"""
     g.terminal_count, g.terminal_count_observed_at,
     g.resource_snapshot, g.resource_sampled_at, g.resource_received_at,
     members.member_count, members.active_attempt_count,
-    {RESTORE_POINT_SQL} AS restorable, {AWAITED_GROUP_SQL} AS awaited,
+    {RESTORE_POINT_SQL} AND (g.state <> {GroupState.LOST.sql} OR {CONTINUABLE_GROUP_SQL})
+        AS restorable,
+    {AWAITED_GROUP_SQL} AS awaited,
     g.created_at, g.last_activity_at, g.idle_deadline, g.updated_at,
     h.last_heartbeat_at AS host_last_heartbeat_at, h.status AS host_status,
     {server_name_sql("h", "g.host")} AS physical_host

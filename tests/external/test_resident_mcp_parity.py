@@ -28,7 +28,6 @@ from tests.external.test_agent_mcp_end_to_end import (
     _RESOURCE_TEXT,
     _TOOL_TEXT,
     _decode,
-    _free_port,
     _handler,
     _Recorder,
     _rotate_residency,
@@ -541,10 +540,7 @@ for directory in (".kilo", ".kilocode"):
     ],
 )
 async def test_resident_mcp_call_followup_resume_and_fork(
-    runtime: str,
-    tool_name: str,
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
+    runtime: str, tool_name: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, free_port
 ) -> None:
     """Each native path calls the same real relay, with no manual retry."""
     image = os.getenv("MCP_TEST_SANDBOX_IMAGE")
@@ -569,7 +565,7 @@ async def test_resident_mcp_call_followup_resume_and_fork(
     await initialize_settings(Storage(pool).settings)
     upstream = Gateway(tmp_path / "model.jsonl", tool_name=tool_name)
     upstream_port, model_port = upstream.start()
-    relay_port = _free_port()
+    relay_port = free_port()
     from cloud_agent.app import create_mcp_app
 
     relay_app = create_mcp_app()
