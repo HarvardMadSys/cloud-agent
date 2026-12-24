@@ -55,6 +55,7 @@ async def _write_goal(api: Api, thread_id: str, write: str) -> None:
         goal = {
             "new_objective": {"objective": f"{_OBJECTIVE}, as CSV"},
             "new_bound": {"objective": _OBJECTIVE, "max_rounds": 9},
+            "last_round": {"objective": _OBJECTIVE, "max_rounds": 1},
         }[write]
         responses = [await api.client.put(url, json={"goal": goal})]
     assert [response.status_code for response in responses] == [200] * len(responses)
@@ -148,11 +149,8 @@ async def test_a_goal_write_after_the_stop_continues_the_goal(
     assert await _goal(api, thread_id) == ("active", None)
 
 
-@pytest.mark.parametrize("stopped", [True, False])
-async def test_a_round_of_a_replaced_goal_never_completes_the_new_one(api: Api, stopped: bool):
-    """Its report is about the objective it worked on, which the new goal is not."""
-    thread_id, turn = await _running_round(api)
-    report = '{"version":1,"outcome":"complete","reason":"the export works"}'
+async def _report(api: Api, turn: dict[str, Any], outcome: str) -> None:
+    report = f'{{"version":1,"outcome":"{outcome}","reason":"the export"}}'
     said = await api.client.post(
         f"/v1/agent/worker/jobs/{turn['job_id']}/events:batch",
         json={
@@ -167,6 +165,61 @@ async def test_a_round_of_a_replaced_goal_never_completes_the_new_one(api: Api, 
         headers={"Authorization": f"Bearer {turn['worker_token']}"},
     )
     assert said.status_code == 201, said.text
+
+
+@pytest.mark.parametrize("written_first", [True, False])
+@pytest.mark.parametrize("write", ["pause_resume", "new_bound", "last_round"])
+@pytest.mark.parametrize(
+    ("outcome", "goal"),
+    [("complete", ("complete", None)), ("needs_input", ("paused", "needs_input"))],
+)
+async def test_a_report_counts_although_the_goal_was_written_during_the_round(
+    api: Api, outcome: str, goal: tuple[str, str | None], write: str, written_first: bool
+):
+    """The write asks for a next round, but the one it was made in has settled the goal."""
+    thread_id, turn = await _running_round(api)
+    if written_first:
+        await _write_goal(api, thread_id, write)
+    await _report(api, turn, outcome)
+    if not written_first:
+        await _write_goal(api, thread_id, write)
+
+    await api.finish(turn, "succeeded")
+
+    assert await _after_a_pass(api, thread_id) == [("human", "succeeded"), ("goal", "succeeded")]
+    assert await _goal(api, thread_id) == goal
+
+
+async def test_a_goal_resumed_during_a_round_without_a_report_gets_its_next_round(api: Api):
+    thread_id, turn = await _running_round(api)
+    await _write_goal(api, thread_id, "pause_resume")
+
+    await api.finish(turn, "succeeded")
+
+    assert await _after_a_pass(api, thread_id) == [
+        ("human", "succeeded"),
+        ("goal", "succeeded"),
+        ("goal", "queued"),
+    ]
+    assert await _goal(api, thread_id) == ("active", None)
+
+
+async def test_a_round_that_failed_after_its_report_does_not_settle_the_goal(api: Api):
+    thread_id, turn = await _running_round(api)
+    await _write_goal(api, thread_id, "pause_resume")
+    await _report(api, turn, "complete")
+
+    await api.finish(turn, "failed")
+
+    await _after_a_pass(api, thread_id)
+    assert (await _goal(api, thread_id))[0] != "complete"
+
+
+@pytest.mark.parametrize("stopped", [True, False])
+async def test_a_round_of_a_replaced_goal_never_completes_the_new_one(api: Api, stopped: bool):
+    """Its report is about the objective it worked on, which the new goal is not."""
+    thread_id, turn = await _running_round(api)
+    await _report(api, turn, "complete")
     await _write_goal(api, thread_id, "new_objective")
     if stopped:
         await _stop(api, turn["job_id"])

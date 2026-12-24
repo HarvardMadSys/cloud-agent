@@ -10,6 +10,7 @@ from __future__ import annotations
 import html
 import json
 import re
+from bisect import bisect_left
 from typing import TYPE_CHECKING
 
 from cloud_agent.accounts.mail import render
@@ -31,6 +32,10 @@ logger = get_logger(__name__)
 #: Tencent SES documents this bound on the serialized template variables.
 TEMPLATE_DATA_LIMIT_BYTES = 800
 _SENDER = re.compile(r"[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+")
+
+#: The free text of a person's that a message carries: an application's use case and the reason
+#: for a refusal. Only these are shortened to fit; the console and the waiting list hold them whole.
+_FREE_TEXT = ("purpose", "reason")
 
 #: The approved template each kind of mail is sent through.
 TEMPLATE_FOR_KIND = {
@@ -67,11 +72,32 @@ def _data(mail: AccountMail, template: str) -> dict[str, str]:
 
 
 def _template_data(mail: AccountMail, template: str) -> str:
+    """The template's variables as SES takes them, the free text cut where they do not fit."""
+    data = _data(mail, template)
+    encoded = _encoded(data)
+    name = next((name for name in _FREE_TEXT if data.get(name)), None)
+    if _fits(encoded) or name is None:
+        return encoded
+    text = data[name]
+
+    def cut(length: int) -> str:
+        return _encoded({**data, name: text[:length].rstrip() + "…"})
+
+    # Escapes and wide characters make no fixed number of characters fit.
+    too_long = bisect_left(range(len(text)), True, key=lambda length: not _fits(cut(length)))
+    return cut(too_long - 1) if too_long else encoded
+
+
+def _encoded(data: dict[str, str]) -> str:
     return json.dumps(
-        {key: html.escape(value, quote=True) for key, value in _data(mail, template).items()},
+        {key: html.escape(value, quote=True) for key, value in data.items()},
         ensure_ascii=False,
         separators=(",", ":"),
     )
+
+
+def _fits(encoded: str) -> bool:
+    return len(encoded.encode("utf-8")) <= TEMPLATE_DATA_LIMIT_BYTES
 
 
 def template_refusal(mail: AccountMail) -> str | None:
@@ -118,8 +144,8 @@ class TencentSesMailer:
         """Whether a template approved with the verification code is configured."""
         return bool(_template_id("verification_code"))
 
-    def send(self, mail: AccountMail) -> bool:
-        """Deliver one message; whether SES accepted it. Never raises."""
+    def send(self, mail: AccountMail) -> bool | None:
+        """Deliver one message (``AccountMailer.send``)."""
         template = _template(mail)
         template_id = _template_id(template)
         if not self.configured or not template_id:
@@ -131,9 +157,15 @@ class TencentSesMailer:
             return False
         data = _template_data(mail, template)
         name = text_setting("accounts.tencent_ses_from_name").strip()
-        if len(data.encode("utf-8")) > TEMPLATE_DATA_LIMIT_BYTES or any(
-            char in name for char in "\r\n:<>"
-        ):
+        too_long = not _fits(data)
+        if too_long or any(char in name for char in "\r\n:<>"):
+            cause = "too_long" if too_long else "sender_name"
+            logger.warning(
+                "agent_ses_message_refused kind=%s cause=%s",
+                mail.kind,
+                cause,
+                extra={"event": "agent_ses_message_refused", "kind": mail.kind, "cause": cause},
+            )
             return False
         sender = text_setting("accounts.tencent_ses_from_email").strip()
         try:
@@ -156,5 +188,5 @@ class TencentSesMailer:
             logger.warning(
                 "agent_ses_send_failed code=%s", error, extra={"event": "agent_ses_send_failed"}
             )
-            return False
+            return None if error.may_pass else False
         return bool(result.get("MessageId"))

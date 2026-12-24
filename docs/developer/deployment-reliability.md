@@ -157,14 +157,17 @@ minutes old:
 | `execution_unconfigured` | The sandbox manager credential or the host and worker signing key the control plane reads is empty, so every claim is refused and no turn can start, queued or not. It is also logged once, as an error, when the monitor starts, and shown on every admin page. The saved setting is the one read: a value only in `AGENT_SANDBOX_MANAGER_TOKEN` or `AGENT_CONTROL_TOKEN_SECRET` does not count, and the alert's `sandbox_manager_credential_in_environment` or `control_signing_key_in_environment` says when that is the case. Save it in Admin → Settings. |
 | `queued_without_host` | Waiting work has no enrolled, fresh, compatible host, accounting for retained ownership and the new-chat placement pin. A turn of a `cold` sandbox counts any Host that restores, but not the Host it left while that one still holds its container. |
 | `queue_not_starting` | Old queue heads remain and no job is running, even if host heartbeats look healthy. |
+| `sandbox_restore_failing` | Restores of at least one `cold` sandbox that a turn waits for have failed three times or more. `restore_failing` counts these sandboxes. The queue goes on; see [Restores on another host](operations.md#restoring-a-removed-hosts-sandboxes). |
 | `queue_health_unavailable` | Repeated database observations failed. |
 | `queue_recovered` | A reported problem cleared. |
+| `sandbox_restore_not_waited_for` | `sandbox_restore_failing` ended: no turn waits for such a sandbox any more. A restore worked, its checkpoint was found invalid, or the waiting messages were cancelled. In the last case the sandbox is still `cold`, and its page still shows the failed restores. |
 
 Follow-ups waiting behind an earlier turn are excluded, and occupied slots with
 running work are normal backpressure. So is a turn held back by its user's limit
 on [running turns](operations.md#running-turns-per-user): it waits for the
 user's own turns, and counts only once the user has been below the limit for ten
-minutes. The limit hides no turn that lacks a host: `queued_without_host` reports
+minutes. A turn waiting for the next try of a failed restore is left out the same
+way unless no host can run it. The limit hides no turn that lacks a host: `queued_without_host` reports
 one that no host can run as soon as the turn is ten minutes old, whatever else
 its user runs. The monitor only reports: it never claims jobs, restarts hosts,
 changes scheduling or relaxes isolation. A dead API cannot monitor itself, so
@@ -307,6 +310,7 @@ A relay needs the same, with another port of the machine for each, such as
 | `cloud_agent_db_pool_acquire_wait_seconds` | Histogram: how long callers waited for a connection. |
 | `cloud_agent_background_loop_up{loop}` | 1 while a [background loop](#readiness-and-background-loops) runs; 0 when it stopped, waits to be restarted, or crashed more than once in a row and has not yet run for five minutes since. |
 | `cloud_agent_background_loop_restarts_total{loop}` | How often a loop was started again after a crash. |
+| `cloud_agent_github_relay_certificate_end_timestamp_seconds` | When the certificate that the GitHub relay serves ends, in seconds since 1970. Only that relay has it. |
 
 The queue, turn and Host values come from one database read, at most every 10
 seconds and only while something scrapes. When the read fails or takes over 5
@@ -339,9 +343,9 @@ than an hour without a scrape they also miss turns that both began and ended
 more than an hour before the next one.
 
 The relays serve only the `cloud_agent_http_*` and `cloud_agent_db_pool_*`
-metrics. The queue, turn and Host values describe the whole deployment and, like
-the background loop values, come from the API process alone, so nothing is
-counted twice. The GitHub and model
+metrics, and the GitHub relay the end of its certificate. The queue, turn and
+Host values describe the whole deployment and, like the background loop values,
+come from the API process alone, so nothing is counted twice. The GitHub and model
 relays pass answers through, so their status classes and times are largely
 GitHub's and the model providers' own.
 
@@ -364,7 +368,8 @@ The rules expect these names for the scrape jobs:
   on the database machine. The disk alerts and the disk panel need it. Keep its
   port private too.
 
-The relays' jobs are optional, under any other names, such as those above.
+The relays' jobs are optional, under any other names, such as those above. The
+alert on the end of the GitHub relay's certificate needs that relay's job.
 
 Before you rely on the alerts:
 

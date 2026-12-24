@@ -8,6 +8,8 @@ export interface OwnerQueueStatus {
   at_running_turn_cap: boolean;
   /** The server has no room to save the chat's files. False while `stalled` is set. */
   waits_for_disk_space: boolean;
+  /** The last restore of the chat's sandbox failed. False while `stalled` is set. */
+  sandbox_restore_failed: boolean;
 }
 
 export interface AdminQueueStatus {

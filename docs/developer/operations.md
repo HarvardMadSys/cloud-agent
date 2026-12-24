@@ -283,6 +283,9 @@ compression can hold a stream's events back. A proxy that takes the edge's place
 must treat those paths the same way. Every event stream also sends
 `X-Accel-Buffering: no`, which nginx obeys on any path.
 
+Every open page holds an event stream, which takes two of the 8,192 connections
+each nginx worker has, one worker per processor. The image's own limit is 1,024.
+
 A page of a task's events carries a weak `ETag`. A browser that opens the task
 again asks with `If-None-Match`, and an unchanged page is answered with an empty
 `304`. nginx passes both headers on, and leaves a weak tag as it is when it
@@ -338,6 +341,10 @@ in `/etc/docker/daemon.json`). To keep another driver or other sizes, set them
 for each service in the Compose override
 (`AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE`): other sizes merge with these
 options, and a different driver replaces them.
+
+The services on a host (`deploy/host/docker-compose.sandbox.yml`) keep the same
+five files of 100 MB each, whatever the host's Docker daemon has as its default.
+The containers of sandboxes are not among them.
 
 ## Sandbox archive storage
 
@@ -927,10 +934,10 @@ beside it. No agent reports a cost or a request count, so those are always null.
 
 **What is not counted.** Codex reports each model call with its thread's running
 total. A call counts toward a turn only when the notification names that running
-turn, or comes from a subagent spawned during it. Calls from a subagent after its
-turn ended, or spawned in an earlier turn or process, notifications replayed on
-resume, and malformed reports count nowhere, so a provider can bill more than the
-totals show. The pages say so where the numbers appear.
+turn, or comes from a subagent spawned during it. A call that Codex reports again
+in a later turn counts once. Calls from a subagent after its turn ended, or spawned
+in an earlier turn or process, and malformed reports count nowhere, so a provider
+can bill more than the totals show. The pages say so where the numbers appear.
 
 Claude Code reports everything it spent as a total of the whole session, so a turn
 counts as the growth of that total. The first turn of a process that resumes a
@@ -1277,6 +1284,14 @@ prompt. HTTP 400 and 403 are not retried, and 401 keeps the CLI's own credential
 refresh. The runner's execution timeout still bounds the turn, owner
 cancellation still interrupts a backoff, and the chat shows each retry.
 
+Codex is started with `request_max_retries=6`: it sends a request that got a
+connection failure or a 5xx again, up to 42 times in about 70 seconds, and then
+fails the turn. An HTTP 400 or 429 fails it at once, and a 401 after a few
+seconds. In a control-plane release the model relay is away until every replaced
+service has stopped, because Compose stops them all before it starts any. The
+control plane and the MCP relay may take 90 seconds when they have work to
+finish, and a Codex turn that needs the model in that time can then fail.
+
 The owner's Stop reaches the turn without waiting for the runner. The cancel
 request records it, then asks the sandbox manager of the attempt's host to
 interrupt that attempt's turn (`POST /shared-sandboxes/{thread_id}/stop-turn`
@@ -1485,6 +1500,17 @@ left by an interrupted create after a five-minute grace period. A bridge that an
 environment test or prebuild still uses is removed by that run; one that
 reconciliation cannot remove, such as one with an unknown container attached, is
 logged as `chat_network_prune_failed` and retried on the next pass.
+
+A container that Docker cannot inspect, for example because a power loss damaged
+its layer, does not affect the host's other sandboxes. Sandbox Manager logs it as
+the error `chat_sandbox_unreadable` once a minute, with `container_name`,
+`container_id`, `sandbox_id` and Docker's reason in `detail`, and never treats it
+as gone: it keeps its network, its chat cannot run, and it cannot be deleted from
+the admin console. The host adopts it again within a minute of Docker being able
+to inspect it. Run `docker container inspect` on the host with the logged name to
+see the error, and restart Docker or repair its storage to recover the container.
+`docker rm` deletes the chat's files with it, so use it only when they are not
+needed.
 
 ### 1. Only enrolled sandbox hosts run jobs
 
@@ -1805,6 +1831,33 @@ readable in the Git pane or as a download. There is no static-token fallback,
 and a host without the relay gives the sandbox no placeholder. The workspace is a shallow checkout of the pinned commit
 and its parent, with the base branch as a local branch at that commit, so a
 review can diff without fetching.
+
+#### Replacing the GitHub relay's certificate
+
+`relay.pem` lasts 397 days and its CA 1,825, and nothing renews either. Once
+`relay.pem` has ended, every `git` and `gh` request in every sandbox fails. The
+script prints the date. `openssl x509 -in <dir>/relay.pem -noout -enddate` shows
+it again.
+
+In the last 30 days the relay logs `agent_github_relay_certificate_ending` at
+start and once a day, and `agent_github_relay_certificate_ended` after the end.
+The sample alert `CloudAgentGitHubRelayCertificateEnding`
+([sample alerts](deployment-reliability.md#sample-dashboard-and-alerts)) fires at
+the same time if Prometheus scrapes the relay.
+
+A new certificate has a new CA, so the hosts must trust both before the relay
+changes:
+
+1. Run `deploy/control-plane/github-relay-certs.sh <new-dir>`.
+2. On every host, replace the file that `AGENT_SANDBOX_GITHUB_RELAY_CA_FILE`
+   names with the old and the new `ca.pem` one after the other
+   (`cat old/ca.pem new/ca.pem`), and run `deploy/host/sandbox_host.sh activate`.
+3. On the control-plane machine, replace `relay.pem` and `relay.key` in
+   `AGENT_GITHUB_RELAY_TLS_DIR` with the new ones, with the owner and mode that
+   step 2 of turning the relay on describes. Then run
+   `docker restart <project>-github-relay-1`, since the relay reads them only at
+   start. This cuts a clone or a push that takes longer than ten seconds.
+4. At the next change to a host, leave only the new `ca.pem` in its file.
 
 ## Running self-hosted
 
@@ -2287,8 +2340,12 @@ signs a write. Grant the control plane's AWS identity (its workload role, or the
 saved access key):
 
 - `s3:GetBucketVersioning` on `arn:aws:s3:::<bucket>`;
-- `s3:ListBucket` on the bucket, limited to the `cloud-agent/sandbox/*` prefix,
-  so an exact-key `HeadObject` can tell a missing object from a refusal;
+- `s3:ListBucket` on the bucket, without an `s3:prefix` condition. S3 answers a
+  read of an object that does not exist with 404 only to an identity that may list
+  the bucket, and with 403 to any other. A read names no prefix, and AWS does not
+  document its answer when the permission depends on one. With a 403, a missing
+  checkpoint looks like a refused one, and its sandbox waits instead of being
+  marked lost;
 - `s3:GetObject`, `s3:GetObjectVersion`, `s3:PutObject` and
   `s3:AbortMultipartUpload` on `arn:aws:s3:::<bucket>/cloud-agent/sandbox/*`;
 - for SSE-KMS, `kms:GenerateDataKey` and `kms:Decrypt` on the configured key;
@@ -2604,8 +2661,38 @@ A restore that fails before the group starts removes what it created (logging
 `sandbox_create_cleanup_failed` or `sandbox_checkpoint_image_remove_failed` if it
 cannot; `docker rm --volumes` or `docker image rm` clears the rest). The group
 returns to `cold` and the turn to the queue without spending an attempt, and is
-not claimed again for 30 seconds, 5 minutes and 30 minutes after its first three
-failures; the fourth marks it lost and fails its queued turns.
+not claimed again for 30 seconds after its first failure, 5 minutes after its
+second and 30 minutes after each later one. While another enrolled host reports
+heartbeats, the host that just failed waits 5 minutes longer, so the others get
+the group first.
+
+Restores go on until one works. Only a checkpoint that is itself invalid ends
+them. A host reports it invalid when S3 answers that the recorded object or
+version no longer exists (`NoSuchKey`, `NoSuchVersion`), or when the size, digest
+or content of what it downloaded is wrong. A host with a bad disk can find that
+too, and so can every host while the store has a fault. The group is therefore
+marked lost, and its queued turns fail, only in one of these cases:
+
+- another host reported the same at least 30 minutes earlier;
+- one host has reported it four times, and no other host is online;
+- one host has reported it eight times over at least four hours. Other hosts are
+  online then but did not take the group, for example because they are full.
+
+A restore that could read the checkpoint clears the earlier reports, also when it
+then failed for another reason. Any other failure, such as a base image the host
+cannot pull, a full disk, or a missing bucket, never marks a group lost. Neither
+does an `AccessDenied` answer from S3. If the log of a failing host shows one,
+check the [permissions of the control plane](#sandbox-archives): S3 also
+answers that way for an object that no longer exists when the control plane may
+not list the bucket.
+
+After the first failure the chat's owner reads under the waiting message that a
+server could not restore the sandbox from its saved copy and that it is tried
+again. The sandbox's page in the admin console shows the number of failed
+restores and the host that tried last, whose log names the cause. After three
+failures with a turn waiting, the queue monitor reports
+[`sandbox_restore_failing`](deployment-reliability.md#detection-after-deployment)
+and every admin page shows it.
 
 The Sandbox Manager gives the load 12 minutes, including its wait for a capture
 slot. The runner waits 15 minutes for the whole request, and counts a restore
@@ -4463,7 +4550,7 @@ dollar per request, as the inference gateway computes it), to the owner's use fo
 the day. An answer with no usage, or one cut short, is recorded by estimate (one
 token per four bytes of text; 85, 200 or 1,000 tokens per image, audio clip or
 video), and the usage table counts those separately. A request the provider did
-not serve records nothing.
+not serve records nothing, also when it answers 200 and sends only its error.
 
 **Nothing limits use here.** There is no budget, quota or cap on spending, per
 owner or per model. The provider's own budget and limits on the key bound
@@ -4531,8 +4618,11 @@ page warns while there are none.
 - **The relay is on the path.** Requests and answers pass through the control
   plane, which stores and logs none of their content: one log line per request
   (job, account id, model, status, duration) and `agent_model_relay_charged` for
-  its recorded use. A `model-relay` restart, as in a control-plane release, cuts
-  answers in flight; CLIs retry, and cut answers are recorded by estimate.
+  its recorded use. A `model-relay` restart, as in a control-plane release,
+  takes no new requests and gives the answers in flight ten seconds. One still
+  running then is cut and recorded by what it had named or by estimate, and the
+  agent's CLI sends its request again for as long as it retries
+  ([Runtime boundaries](#runtime-boundaries)).
 - **Use that could not be written** is retried after 1, 2, 5, 10, 30, 60 and 120
   seconds, then every 5 minutes (`agent_model_relay_charge_retry`,
   `agent_model_relay_charged_late`). A stopping relay logs

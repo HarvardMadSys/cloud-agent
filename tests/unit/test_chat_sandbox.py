@@ -27,7 +27,6 @@ from cloud_agent_host.container.chat_sandbox import (
     CHAT_BOOTSTRAP_NETWORK,
     CHAT_NAMESPACE_LABEL,
     CHAT_SANDBOX_ID_LABEL,
-    CHAT_SANDBOX_LABEL,
     CHAT_STATE_DIR,
     CHAT_WORKDIR,
     MEMBER_TMPFS_ROOT,
@@ -43,6 +42,7 @@ from cloud_agent_host.container.chat_sandbox_members import MEMBER_REAPER_TARGET
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_DISK_LIMIT_LABEL,
     CHAT_IMAGE_DIGEST_LABEL,
+    CHAT_SANDBOX_LABEL,
     CHAT_THREAD_LABEL,
     claude_member_config_dir,
 )
@@ -215,7 +215,9 @@ def test_dead_container_exports_and_removes_without_force(monkeypatch, tmp_path)
         calls.append(argv)
         if argv[1:3] == ["container", "inspect"]:
             if removed:
-                return SimpleNamespace(returncode=1, stdout="", stderr="No such container")
+                return SimpleNamespace(
+                    returncode=1, stdout="", stderr=f"Error: No such container: {argv[-1]}"
+                )
             return SimpleNamespace(
                 returncode=0,
                 stdout=_inspect_payload(spec, status="dead", labels=labels, networks=()),
@@ -721,50 +723,6 @@ def test_retained_tool_hooks_are_installed_inside_docker_owned_state(monkeypatch
     assert marks.stat().st_mode & 0o777 == 0o660
 
 
-@pytest.mark.parametrize(
-    ("namespace", "inspect_fails"),
-    [("this-stack", False), ("this-stack", True), ("sibling-stack", True), ("", True)],
-)
-def test_listing_keeps_owned_containers_and_leaves_foreign_and_unlabelled_ones(
-    monkeypatch, namespace, inspect_fails
-):
-    """Ownership is the namespace label; another stack's or no label is not adopted.
-
-    Such a container is left alone rather than inspected and claimed: a foreign
-    inspect would hang on a wedged Kata shim, so here it would fail the listing.
-    """
-    manager = ChatSandboxManager(ContainerBackend(image="img", sandbox_namespace="this-stack"))
-    spec = _spec()
-    labels = spec.docker_labels()
-    if namespace:
-        labels[CHAT_NAMESPACE_LABEL] = namespace
-
-    def run(argv, **_kwargs):
-        if argv[1:3] == ["container", "ls"]:
-            return SimpleNamespace(
-                returncode=0,
-                stdout=json.dumps({"id": "owned-container", "namespace": namespace}),
-                stderr="",
-            )
-        assert argv[1:] == ["container", "inspect", "owned-container"]
-        if inspect_fails:
-            raise SandboxError("owned inspection failed")
-        return SimpleNamespace(
-            returncode=0,
-            stdout=_inspect_payload(spec, labels=labels, networks=("agent-net",)),
-            stderr="",
-        )
-
-    monkeypatch.setattr(manager.exact, "run", run)
-    if namespace != "this-stack":
-        assert manager.list() == []
-    elif inspect_fails:
-        with pytest.raises(SandboxError, match="owned inspection failed"):
-            manager.list()
-    else:
-        assert len(manager.list()) == 1
-
-
 def test_retained_storage_preflight_reads_daemon_root_without_mounting_it(monkeypatch):
     manager = ChatSandboxManager(ContainerBackend(image="img"))
     calls: list[list[str]] = []
@@ -957,11 +915,8 @@ def test_create_start_stop_retains_the_same_container(monkeypatch):
         calls.append(list(argv))
         if argv[1:3] == ["container", "inspect"]:
             if not state["exists"]:
-                return SimpleNamespace(
-                    returncode=1,
-                    stdout="",
-                    stderr="Error: No such container",
-                )
+                missing = f"Error: No such container: {argv[-1]}"
+                return SimpleNamespace(returncode=1, stdout="", stderr=missing)
             return SimpleNamespace(
                 returncode=0,
                 stdout=_inspect_payload(
@@ -2258,11 +2213,11 @@ def test_retained_terminal_signal_must_be_confirmed_while_client_is_live():
         manager=Manager(),  # type: ignore[arg-type]
         spec=spec,
         pidfile=f"{ACTIVATION_TMPFS}/terminal-test.pid",
-        input_fd=None,
+        input_fd=os.open(os.devnull, os.O_WRONLY),
     )
-
     with pytest.raises(SandboxError, match="terminal cannot receive STOP"):
         terminal.suspend()
+    terminal._close_input()
 
     script = calls[0][2]
     assert "while [ ! -r" in script

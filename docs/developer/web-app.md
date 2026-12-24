@@ -1563,8 +1563,8 @@ appears only after the owner's Stop, and adds a line on what lost the session:
 | The sandbox was deleted, or lost with its server | The turn kept the session, no later turn ran, and `native_state` is now `lost` |
 | The agent session was lost | Any other case, such as a turn that never ran or one with a later turn after it |
 
-A sandbox group in state `lost`, such as one whose checkpoint restores ran
-out, reports `native_state: lost` for each of its chats, since the server
+A sandbox group in state `lost`, such as one whose checkpoint is
+invalid, reports `native_state: lost` for each of its chats, since the server
 refuses their follow-ups with `sandbox_context_lost`.
 
 **Continue in a new task** takes the place of the message box. It opens New
@@ -1796,6 +1796,11 @@ returned) ends with the turn, and so does a `Monitor`. When a command ends
 between turns, Claude Code starts a turn of its own to answer it. No run would
 show that turn, so the host stops it at once, and the agent reads that the
 command ended with the next message.
+
+A run in which Claude Code started a background agent or a workflow goes on
+until that has ended. Claude Code cannot set a prompt for later: the host
+launches it without its scheduler, so a schedule that the repository brings
+(`.claude/scheduled_tasks.json`) does not run either.
 
 Only Claude Code records enough to tell. A `Bash` call that runs in the
 background, because the agent asked (`run_in_background`) or because its

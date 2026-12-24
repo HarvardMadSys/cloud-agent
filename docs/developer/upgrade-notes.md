@@ -565,6 +565,21 @@ deletion may not have finished.
 
 Once every directory of the first two kinds is removed, retry the release.
 
+### Sandboxes keep which hosts found their checkpoint invalid
+
+`0175_checkpoint_invalid_reports` adds a column to `agent_sandboxes` that keeps
+which hosts found the sandbox's checkpoint invalid, since when and how often. It
+starts empty.
+The control plane being replaced serves on the revision, but still marks a
+sandbox lost after its fourth failed restore, whatever the cause. The revision
+waits at most five seconds for its lock and fails without a change when it
+cannot get it; apply it again. The downgrade drops the column.
+
+If the control plane's AWS policy limits `s3:ListBucket` with an `s3:prefix`
+condition, as the operations guide said before, remove the condition. S3 may
+otherwise answer a read of a missing checkpoint with 403, and its sandbox then
+waits instead of being marked lost.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier
@@ -648,6 +663,26 @@ each account of an earlier setup, and each one authorized by hand:
    The accounts are the user names in the host's `AGENT_*_TUNNEL_SSH_DESTINATION`
    values. Then end the drain with `host_fence undrain` and check in
    **Admin → Servers** that the host is online.
+
+### The edge starts nginx with more connections
+
+The `edge` service now has a `command` that starts nginx with 8,192 connections
+per worker in place of 1,024, and `ulimits` of 65,536 open files. An open page
+holds an event stream, which takes two connections.
+
+- With the shipped edge there is nothing to do. The deployment replaces its
+  container once.
+- A file named by `AGENT_EDGE_CONFIG_FILE` keeps working as it is, relative
+  `include` lines among them, and gets the new limit.
+- A Compose override that sets `command` for `edge` keeps its own start, and with
+  it the old limit. Set `worker_connections` there.
+- An override that sets only `entrypoint` must now set `command` too: Compose
+  appends the new `command` to it, and nginx then does not start. An entrypoint
+  that ends in `exec "$@"` needs no change and gets the new limit.
+- Where `/etc/nginx` cannot be written, as with `read_only: true` or another
+  `user`, nginx starts with the image's 1,024 connections and the log says so.
+- A proxy of your own in the edge's place needs the same room: two connections
+  and two open files for each open page.
 
 ### Archive reads name an exact object version
 

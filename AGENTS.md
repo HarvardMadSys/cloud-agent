@@ -284,7 +284,11 @@ design change, not a configuration.
   credential in a process argument. That stops reading, not writing. Siblings
   share one writable workspace, `.git` included, so code a member plants there
   (a Git hook, `core.fsmonitor`, a build or test script) runs with the
-  credentials of whichever member executes it next.
+  credentials of whichever member executes it next. An agent CLI runs with umask
+  `0002`, so that views, terminals, MCP servers and siblings can use what it
+  writes there while its turn runs: what only the member may read belongs in a
+  directory closed to the others (its home, its `TMPDIR` inside it, its tmpfs),
+  never directly in `/tmp`.
 - A member's CLI sends its MCP credential to the sandbox MCP gateway's fixed
   loopback address only after this launch's admission and gateway start
   succeeded, and the gateway does not start while another user listens there.

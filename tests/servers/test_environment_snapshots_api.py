@@ -6,12 +6,13 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
 
 from cloud_agent.api import environments
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory, get_storage
+from cloud_agent.source_control.entitlement import RepoAccessUnavailable
 from cloud_agent_shared.environment import BoundEnvironment
 
 pytestmark = pytest.mark.asyncio
@@ -192,6 +193,52 @@ async def test_a_prebuild_whose_snapshot_was_deleted_is_ended_at_its_claim(monke
     assert response.status_code == 200 and response.json() is None
     store.environments.fail_environment_preflight.assert_awaited_once_with(
         "run", "runner", 2, detail="The installation snapshot was deleted"
+    )
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        RepoAccessUnavailable("Repository access is temporarily unavailable."),
+        HTTPException(503, "Cannot confirm Agent access; try again shortly."),
+        OSError("connection reset"),
+    ],
+)
+@pytest.mark.parametrize("requeued", [True, False])
+async def test_a_claim_nobody_could_decide_on_goes_back_until_its_tries_are_used_up(
+    monkeypatch, failure, requeued
+):
+    snapshots = _snapshots(fail_capture=AsyncMock())
+    store = _claimed(monkeypatch, _RUN, snapshots)
+    store.environments.requeue_environment_run = AsyncMock(return_value=requeued)
+    monkeypatch.setattr(environments, "_entitled", AsyncMock(side_effect=failure))
+    async with AsyncClient(transport=ASGITransport(app=_app(store)), base_url="http://t") as http:
+        response = await http.post(
+            "/v1/agent/worker/environment-runs/claim", json={"attestation": {}}
+        )
+    assert response.status_code == 503
+    store.environments.requeue_environment_run.assert_awaited_once_with("run", "runner", 2)
+    if requeued:
+        store.environments.fail_environment_preflight.assert_not_awaited()
+        snapshots.fail_capture.assert_not_awaited()
+        return
+    detail = store.environments.fail_environment_preflight.await_args.kwargs["detail"]
+    assert "unavailable" in detail or "Cannot confirm" in detail
+    # An error of the service's own is not shown to the run's owner.
+    assert "connection reset" not in detail
+    snapshots.fail_capture.assert_awaited_once_with(run_id="run", detail=detail)
+
+
+async def test_a_refused_claim_ends_its_run_at_once(monkeypatch):
+    store = _claimed(monkeypatch, _RUN, _snapshots(fail_capture=AsyncMock()))
+    store.environments.requeue_environment_run = AsyncMock()
+    refusal = HTTPException(403, "Repository is not available to this owner")
+    monkeypatch.setattr(environments, "_entitled", AsyncMock(side_effect=refusal))
+    async with AsyncClient(transport=ASGITransport(app=_app(store)), base_url="http://t") as http:
+        await http.post("/v1/agent/worker/environment-runs/claim", json={"attestation": {}})
+    store.environments.requeue_environment_run.assert_not_awaited()
+    store.environments.fail_environment_preflight.assert_awaited_once_with(
+        "run", "runner", 2, detail="Repository is not available to this owner"
     )
 
 

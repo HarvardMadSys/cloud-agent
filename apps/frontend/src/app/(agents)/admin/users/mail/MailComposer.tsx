@@ -16,7 +16,6 @@ import {
   createMail,
   previewMail,
   testMail,
-  type AccountStatus,
   type MailMessage,
   type MailPreview,
 } from '@/lib/api/accountAdmin';
@@ -29,7 +28,7 @@ import { FORM_ACTIONS, Notice } from '../../console';
 import { FILTERS, STATES, stateLabel } from '../options';
 
 // A closed account (stored as `deleted`) is never mailed, so it is no audience.
-const STATUSES: AccountStatus[] = ['active', 'suspended'];
+const STATUSES: MailMessage['target_statuses'] = ['active', 'suspended'];
 const ADMISSIONS: WaitlistStatus[] = ['approved', 'pending', 'not_applied', 'rejected', 'revoked'];
 // Each template's values, and the label its field shows.
 const TEMPLATE_FIELDS: Record<

@@ -176,10 +176,12 @@ class MemberExecMixin(GuestRootExec):
         user_uid: int | None = None,
         user_gid: int | None = None,
         process_pidfile: str | None = None,
+        umask: int = 0o077,
         offline: bool = False,
     ) -> SandboxProcess:
         """Run an attached command inside the retained container.
 
+        ``umask`` is that of a command with a ``process_pidfile``, which itself is always 0600.
         ``offline`` skips the GitHub relay's trust, an exec of its own, for a command that opens no
         connection.
         """
@@ -203,6 +205,7 @@ class MemberExecMixin(GuestRootExec):
                 'case "$started" in ""|*[!0-9]*) exit 126;; esac; '
                 'printf "%s %s\\n" "$$" "$started" > "$temporary" || exit 126; '
                 'mv -f -- "$temporary" "$pidfile" || exit 126; '
+                f"umask {umask:04o}; "
                 'exec "$@"\' sh "$pidfile" "$temporary" "$@"'
             )
             exec_argv = ["/bin/sh", "-c", wrapper, "sh", process_pidfile, *argv]

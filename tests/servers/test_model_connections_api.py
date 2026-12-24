@@ -40,7 +40,12 @@ from cloud_agent.application.model_connections import (
     translator_token,
 )
 from cloud_agent.application.pending_messages import prepare_message
-from cloud_agent.domain.model_connections import ModelConnectionConflict
+from cloud_agent.domain.errors import Refused
+from cloud_agent.domain.model_connections import (
+    ModelConnectionConflict,
+    ModelConnectionModelTaken,
+    taken_model,
+)
 from cloud_agent.domain.model_sign_in import ModelAccountClaim
 from cloud_agent_shared.model_connections import PROTOCOLS
 
@@ -70,6 +75,16 @@ class FakeModelConnections:
         self.handles: dict[str, str] = {}
         self.claimed: dict[str, datetime] = {}
 
+    def _refuse_taken(self, user_id, models, *, other_than=""):
+        rows = [
+            row
+            for row in self.rows.values()
+            if row["user_id"] == user_id and row["deleted_at"] is None
+        ]
+        taken = taken_model(models, rows, other_than=other_than)
+        if taken is not None:
+            raise ModelConnectionModelTaken(*taken)
+
     async def create_model_connection(self, *, user_id, values):
         if any(
             row["user_id"] == user_id
@@ -78,6 +93,7 @@ class FakeModelConnections:
             for row in self.rows.values()
         ):
             raise ModelConnectionConflict(values["name"])
+        self._refuse_taken(user_id, values["models"])
         now = datetime.now(UTC)
         checks = {m: {**r, "revision": 1} for m, r in values["model_checks"].items()}
         row = {
@@ -138,6 +154,8 @@ class FakeModelConnections:
             or row["model_checks"] != expected["model_checks"]
         ):
             return None
+        added = [m for m in changes.get("models", ()) if m not in expected["models"]]
+        self._refuse_taken(user_id, added, other_than=connection_id)
         endpoint = bool({"base_url", "api_key_ciphertext"} & set(changes))
         row.update(changes)
         if endpoint or changes.get("enabled") is False:
@@ -1180,6 +1198,7 @@ async def _follow_up(connections, parent, **request):
     return await prepare_follow_up(
         parent,
         user={"user_id": _OWNER},
+        prompt=request.get("prompt", "go on"),
         skill_ids=None,
         attachment_ids=None,
         model=request.get("model"),
@@ -1203,6 +1222,18 @@ async def test_a_follow_up_inherits_its_source_and_rechecks_it():
         await _follow_up(connections, _parent())
     assert refused.value.status_code == 400
     assert refused.value.detail["error"]["reason"] == "disabled"
+
+
+async def test_only_claude_code_refuses_a_message_that_resets_its_session():
+    connections = FakeModelConnections()
+    row = _connection_row()
+    connections.rows[row["id"]] = row
+
+    # OpenCode reads it as the owner's text.
+    await _follow_up(connections, _parent(), prompt="/clear")
+    with pytest.raises(Refused) as refused:
+        await _follow_up(connections, _parent(runtime="claude-code"), prompt="/clear")
+    assert refused.value.type == "session_reset_refused"
 
 
 async def test_a_follow_up_switching_source_is_checked_against_the_new_one():
@@ -1262,6 +1293,7 @@ async def test_a_waiting_message_on_a_deleted_connection_is_held_with_the_reason
             "revision": 1,
             "user_id": _OWNER,
             "thread_id": "athr_1",
+            "prompt": "go on",
             "model": None,
             "model_connection_id": None,
         },

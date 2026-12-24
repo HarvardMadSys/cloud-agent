@@ -216,5 +216,7 @@ def test_claude_is_told_how_github_works_here_and_names_the_co_author():
     plain, plain_calls, _ = _context(github_credential="", git_coauthor="")
     plain.spawn_live(["claude", "-p"], plain.base_env)
     plain.install_tool_hooks({"hooks": {}})
-    assert plain_calls[0]["argv"] == [*LAUNCHER, "claude", "-p"]
+    *cli, option, instructions = plain_calls[0]["argv"]
+    assert (cli, option) == ([*LAUNCHER, "claude", "-p"], "--append-system-prompt")
+    assert "GitHub" not in instructions and "Co-Authored-By:" not in instructions
     assert plain_calls[1]["hooks"] == {"hooks": {}}

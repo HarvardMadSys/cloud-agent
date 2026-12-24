@@ -129,8 +129,16 @@ export interface AgentGitWorkspaceMetadataApi {
   too_large?: boolean;
 }
 
+/** A path whose changes the patch cannot hold. A folder's ends with a slash. */
+export interface AgentGitLeftOutApi {
+  path: string;
+  /** Only its own user may read it, or it is a repository of its own without a commit. */
+  reason: 'unreadable' | 'no_commit';
+}
+
 export interface AgentGitWorkspaceApi extends AgentGitWorkspaceMetadataApi {
   patch: string;
+  left_out?: AgentGitLeftOutApi[];
   commits: Array<{
     sha: string;
     short_sha: string;

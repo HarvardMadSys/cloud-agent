@@ -1,7 +1,7 @@
 """A small TC3-signed Tencent Cloud API client, shared by SMS and SES delivery.
 
-One signed request per call and never a retry, since a send is paid. Provider messages can carry
-personal data or codes, so a failure exposes only a bounded error code.
+One signed request per call and never a retry here, since a send is paid. Provider messages can
+carry personal data or codes, so a failure exposes only a bounded error code.
 """
 
 from __future__ import annotations
@@ -21,8 +21,17 @@ from cloud_agent.settings import text_setting
 _SAFE_CODE = re.compile(r"[A-Za-z0-9_.]{1,128}")
 
 
+#: The code of a request that never reached the provider.
+NOT_CONNECTED = "NotConnected"
+
+
 class TencentCloudError(RuntimeError):
     """A delivery failure carrying only a safe provider error code."""
+
+    @property
+    def may_pass(self) -> bool:
+        """Whether the same request may succeed later, having sent nothing now."""
+        return str(self).split(".")[0] in {NOT_CONNECTED, "RequestLimitExceeded"}
 
 
 def signed_headers(
@@ -121,5 +130,7 @@ def call_tencent_cloud(
         return result
     except TencentCloudError:
         raise
+    except (httpx.ConnectError, httpx.ConnectTimeout) as error:
+        raise TencentCloudError(NOT_CONNECTED) from error
     except (httpx.HTTPError, ValueError, AttributeError) as error:
         raise TencentCloudError("TransportError") from error

@@ -152,7 +152,7 @@ async def test_a_fork_refused_before_its_host_could_fork_ends_at_once(
     job = await _settled_chat(api, environment=why == "environment_refused")
     thread_id = job["thread_id"]
     before = await _group(api, thread_id)
-    other = await verified_connection(api.store, _OWNER, name="other", models=("glm-5.1",))
+    other = await verified_connection(api.store, _OWNER, name="other", models=("other-model",))
     if why == "connection_deleted":
         assert await api.store.model_connections.delete_model_connection(
             user_id=_OWNER, connection_id=api.connection["id"]
@@ -170,9 +170,9 @@ async def test_a_fork_refused_before_its_host_could_fork_ends_at_once(
     assert {key: after[key] for key in unchanged} == {key: before[key] for key in unchanged}
     assert await _children(api, thread_id) == [(True, None)]
     assert "fork" not in [action for action, _fence in host.requests]
-    assert await _claimed_next(api, thread_id, model="glm-5.1", model_connection_id=other["id"]), (
-        "the chat's next turn waits for a Fork that has ended"
-    )
+    assert await _claimed_next(
+        api, thread_id, model="other-model", model_connection_id=other["id"]
+    ), "the chat's next turn waits for a Fork that has ended"
 
 
 async def test_a_chat_can_be_deleted_after_its_fork_was_refused(api: Api, host: _Host) -> None:

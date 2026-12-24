@@ -11,10 +11,15 @@ from cloud_agent.application.job_admission import (
     resolve_attachment_selection,
     resolve_skill_selection,
 )
-from cloud_agent.domain.conversation_refusals import SandboxContextLost, SessionArchived
+from cloud_agent.domain.conversation_refusals import (
+    SandboxContextLost,
+    SessionArchived,
+    SessionResetRefused,
+)
 from cloud_agent.domain.errors import Refused
 from cloud_agent.schemas.jobs import RESET_REASONING_EFFORT
 from cloud_agent.source_control.entitlement import RepoNotAllowed, require_entitled_repo
+from cloud_agent_shared.runtime_catalog import RUNTIME_CATALOG
 
 if TYPE_CHECKING:
     from cloud_agent.domain.execution import JobRow
@@ -82,10 +87,18 @@ async def _prepare_model(
     return requested_effort, reset_effort
 
 
+def refuse_session_reset(parent: JobRow, prompt: str) -> None:
+    """Refuse a message that would drop the session the conversation continues."""
+    for runtime in RUNTIME_CATALOG:
+        if runtime.name == parent["runtime"] and runtime.resets_session(prompt):
+            raise SessionResetRefused(runtime.reset_commands)
+
+
 async def prepare_follow_up(
     parent: JobRow,
     *,
     user: dict[str, Any],
+    prompt: str,
     skill_ids: list[int] | None,
     attachment_ids: list[int] | None,
     model: str | None,
@@ -106,6 +119,7 @@ async def prepare_follow_up(
         retained.get("context_status") == "lost" or retained.get("state") == "lost"
     ):
         raise SandboxContextLost()
+    refuse_session_reset(parent, prompt)
     effort, reset_effort = await _prepare_model(
         parent,
         user=user,

@@ -16,7 +16,6 @@ from tests.unit.test_chat_group_network import _NAMESPACE, FakeDocker, FakeGuard
 from cloud_agent_host.container import chat_sandbox_members
 from cloud_agent_host.container.chat_sandbox import (
     CHAT_NAMESPACE_LABEL,
-    CHAT_SANDBOX_LABEL,
     ChatSandboxManager,
     ChatSandboxSpec,
 )
@@ -35,14 +34,6 @@ class _KataExecDocker(FakeDocker):
         if argv[1] == "exec":
             self.calls.append(list(argv))
             return subprocess.CompletedProcess(argv, 0, "", "")
-        if argv[1:3] == ["container", "ls"]:
-            self.calls.append(list(argv))
-            rows = [
-                {"id": container["Id"], "namespace": labels[CHAT_NAMESPACE_LABEL], "probe": ""}
-                for container in self.containers.values()
-                if (labels := container["labels"]).get(CHAT_SANDBOX_LABEL) == "true"
-            ]
-            return subprocess.CompletedProcess(argv, 0, "\n".join(map(json.dumps, rows)), "")
         return super().__call__(argv, **kwargs)
 
     def _container_json(self, container: dict[str, Any]) -> dict[str, Any]:

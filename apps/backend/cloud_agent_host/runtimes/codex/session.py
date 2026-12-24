@@ -33,16 +33,19 @@ from cloud_agent_host.runtimes import (
     TOOL_USE,
     USAGE,
     CodexRuntime,
+    ResponsesViaChatUrl,
     SubscriptionBaseUrl,
     cut_by_runner,
     one_of,
     raw_payload,
 )
 from cloud_agent_host.runtimes.codex.app_server import (
+    LAST_TOTAL_SCRIPT,
     CodexTurnUsage,
     codex_error_text,
     codex_tool_output,
 )
+from cloud_agent_host.runtimes.codex.open_reasoning import OpenReasoning
 from cloud_agent_host.runtimes.unreadable import OPTIONAL_TEXT, require, unreadable
 from cloud_agent_host.stream_deltas import StreamDelta
 from cloud_agent_shared.shared_protocol import (
@@ -52,12 +55,15 @@ from cloud_agent_shared.shared_protocol import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
 
 #: How long a steer waits for the CLI to say it took the message. Only the turn's
 #: own stream reads the reply, so a steer sent before that stream is read never waits.
 STEER_REPLY_TIMEOUT_S = 10.0
+
+#: What reading the end of a resumed thread's history may take of the CLI's start.
+LAST_TOTAL_TIMEOUT_MS = 5000
 
 #: The item types that are a tool the agent used.
 _TOOL_ITEMS = frozenset({"commandExecution", "mcpToolCall"})
@@ -305,6 +311,19 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         # outlive any one turn.
         self._agent_calls: dict[str, str] = {}
         self._usage = CodexTurnUsage()
+        translated = isinstance(context.model_base_url, ResponsesViaChatUrl)
+        self._reasoning = OpenReasoning() if translated else None
+
+    def turn_lines(self, turn: JsonResidentTurn[CodexRuntime]) -> Iterator[str]:
+        """Yield the turn's lines, and the end of each reasoning item a translated answer left open."""
+        for line in super().turn_lines(turn):
+            if self._reasoning is not None:
+                ended = self._reasoning.ended_before(
+                    self.read_line(line) or {}, own_thread=self.runtime.session_id
+                )
+                if ended is not None:
+                    yield ended
+            yield line
 
     def _thread_owner(self, params: dict[str, Any]) -> dict[str, str]:
         """What marks another thread's notification as that subagent's; empty for our own."""
@@ -371,18 +390,24 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         if self._resume_session_id:
             method = "thread/resume"
             params["threadId"] = self._resume_session_id
+            # Only the id and the path are read. The answer is one line, and a long chat's
+            # messages would pass the limit on a line's length.
+            params["excludeTurns"] = True
         else:
             method = "thread/start"
             # The rollout history every fork, clone and path rewrite here reads. From
             # 0.158.0 a thread named no mode is paginated instead; a resumed or forked
             # thread keeps its source's mode.
             params["historyMode"] = "legacy"
-        session_id = _mapping(self._result("thread", method, params).get("thread")).get("id")
+        thread = _mapping(self._result("thread", method, params).get("thread"))
+        session_id = thread.get("id")
         if not session_id:
             raise DriverError(f"Codex {method} returned no thread id")
         if self._resume_session_id and session_id != self._resume_session_id:
             raise DriverError("Codex resumed a different native thread")
         self.runtime.session_id = str(session_id)
+        if self._resume_session_id and thread.get("path"):
+            self._read_last_total(str(session_id), str(thread["path"]))
 
         if self._context.mcp_config.server_ids:
             status = self._call(
@@ -399,6 +424,21 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             )
             if status.get("error") or not serving:
                 raise DriverError("Codex could not initialize the session MCP relay")
+
+    def _read_last_total(self, thread_id: str, history: str) -> None:
+        """Have Codex print the resumed thread's total, which its own answer leaves out.
+
+        The history file moves with the chat to another host and into a checkpoint. Without the
+        total, a call Codex repeats before the first new one would count again.
+        """
+        params = {
+            "command": ["python3", "-I", "-c", LAST_TOTAL_SCRIPT, history],
+            "timeoutMs": LAST_TOTAL_TIMEOUT_MS,
+            # As in the thread itself: the sandbox around the member is the boundary.
+            "sandboxPolicy": {"type": "dangerFullAccess"},
+        }
+        done = _mapping(self._call("last-total", "command/exec", params).get("result"))
+        self._usage.resumed(thread_id, done.get("stdout"))
 
     def _list_models(self) -> None:
         """Ask which models the owner's ChatGPT sign-in offers; an error answer lists nothing."""
@@ -585,6 +625,9 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         """The event ``note`` stands for, or ``None`` to store it as it came."""
         match note.method:
             case "thread/tokenUsage/updated":
+                if self._usage.restated(note.params):
+                    # Stored, it would read as a request this turn made.
+                    return HarnessEvent(LINE, raw_line=note.line)
                 usage = self._usage.counted(note.params, turn.protocol_turn_id, note.owner)
                 return HarnessEvent(USAGE, usage, raw_line=note.line) if usage else None
             case "error":

@@ -461,7 +461,7 @@ async def test_a_rolled_back_move_withdraws_the_transfer_key_from_the_replacemen
     async def checkpoint(_operation, step, updates=None):
         calls.append(("checkpoint", step))
 
-    async def fail_candidate(*args):
+    async def fail_candidate(*args, **_kwargs):
         calls.append(("fail_candidate", args[3], args[4]))
 
     mover.bootstrap = SimpleNamespace(revoke_transfer=revoke_transfer)

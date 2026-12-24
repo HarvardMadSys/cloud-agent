@@ -739,30 +739,27 @@ class ComputeAcquisition:
         """Delete an experiment the provider failed before placing it; then try the next type.
 
         Once the provider no longer shows it after a DELETE it is gone. A DELETE
-        rejected meanwhile is sent again.
+        rejected meanwhile is sent again, after a read that still shows the experiment.
         """
         provider = self.commands.registry.get(allocation["provider_id"]).provider
-        await self.steps.checkpoint(operation, "releasing_unplaced", {"external_pending": True})
-        try:
-            receipt = await provider.release(
-                ref, self.reconciler.operation_intent(operation, allocation)
-            )
-        except ProviderError as exc:
-            if exc.code != "request_rejected":
-                raise
-            receipt = None
-        gone = (
-            receipt is not None
-            and receipt.observation is not None
-            and receipt.observation.state == "terminated"
+        gone = operation.get("step") == "releasing_unplaced" and await self._no_longer_shown(
+            provider, ref
         )
         if not gone:
+            await self.steps.checkpoint(operation, "releasing_unplaced", {"external_pending": True})
             try:
-                gone = (await provider.inspect(ref)).state == "terminated"
+                receipt = await provider.release(
+                    ref, self.reconciler.operation_intent(operation, allocation)
+                )
             except ProviderError as exc:
-                if exc.code != "resource_visibility_unknown":
+                if exc.code != "request_rejected":
                     raise
-                gone = True
+                receipt = None
+            gone = (
+                receipt is not None
+                and receipt.observation is not None
+                and receipt.observation.state == "terminated"
+            ) or await self._no_longer_shown(provider, ref)
         if not gone:
             raise ProviderError(
                 "release_pending",
@@ -795,6 +792,16 @@ class ComputeAcquisition:
             result={"blocked_reasons": []},
             retry=_NEXT_TYPE_SECONDS,
         )
+
+    @staticmethod
+    async def _no_longer_shown(provider: ComputeProvider, ref: ResourceRef) -> bool:
+        """Whether the provider shows an experiment it never placed as ended, or not at all."""
+        try:
+            return (await provider.inspect(ref)).state == "terminated"
+        except ProviderError as exc:
+            if exc.code != "resource_visibility_unknown":
+                raise
+            return True
 
     async def release_failed_acquisition(
         self, operation: dict[str, Any], allocation: dict[str, Any]

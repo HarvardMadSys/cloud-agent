@@ -135,6 +135,40 @@ export function upgrades(runtimes: RuntimeUpgradeItem[]): RuntimeUpgrades {
   return { runtimes, registry_waiting_on: [] };
 }
 
+/** An npm agent that nothing has been reported for. */
+export function runtimeUpgrade(over: Partial<RuntimeUpgradeItem> = {}): RuntimeUpgradeItem {
+  return {
+    runtime: 'codex',
+    current_version: null,
+    default_version: null,
+    latest_version: null,
+    latest_error: null,
+    update_available: false,
+    upgrade: null,
+    source: 'npm',
+    publisher: null,
+    ...over,
+  };
+}
+
+type UpgradeProgress = NonNullable<RuntimeUpgradeItem['upgrade']>;
+
+/** An update that is downloading, unless `over` says otherwise. */
+export function upgradeProgress(
+  over: Partial<UpgradeProgress> & Pick<UpgradeProgress, 'version'>,
+): UpgradeProgress {
+  return {
+    state: 'downloading',
+    progress: 0,
+    error: null,
+    previous_version: null,
+    activated_at: null,
+    requested_at: null,
+    kind: 'update',
+    ...over,
+  };
+}
+
 export function sandboxArchiveSettings(
   over: Partial<SandboxArchiveSettings> = {},
 ): SandboxArchiveSettings {

@@ -953,7 +953,8 @@ async def test_pinned_placement_blocks_actions_and_slot_mutation() -> None:
 
 
 @pytest.mark.asyncio
-async def test_disabled_policy_leaves_the_bootstrap_slot_hold_unchanged() -> None:
+async def test_disabled_policy_sizes_its_servers() -> None:
+    """A server still held for its slot limit would otherwise take no turn until the pool is on."""
     repository = Repository(
         configured_policy=policy(enabled=False),
         configured_runtime=runtime(),
@@ -964,7 +965,46 @@ async def test_disabled_policy_leaves_the_bootstrap_slot_hold_unchanged() -> Non
     await autoscaler(repository, pool).reconcile()
 
     assert pool.slot_writes == []
-    assert repository.slot_target_writes == []
+    assert [write["target_slots"] for write in repository.slot_target_writes] == [6]
+    assert repository.state["runtime"]["last_decision"] == {"action": "disabled"}
+
+
+LONG_AGO = NOW - timedelta(hours=1)
+
+
+@pytest.mark.parametrize(
+    ("limits", "clocks", "leaving", "turns", "wanted"),
+    [
+        pytest.param({"min_hosts": 3}, {}, False, 0, "scale_ups", id="below-minimum"),
+        pytest.param({"min_hosts": 2}, {}, True, 0, "scale_ups", id="replace-moving-out"),
+        pytest.param({}, {"pressure_since": LONG_AGO}, False, 5, "scale_ups", id="turns-wait"),
+        pytest.param(
+            {"scale_down_enabled": True},
+            {"idle_since": LONG_AGO},
+            False,
+            0,
+            "scale_downs",
+            id="idle",
+        ),
+    ],
+)
+@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.asyncio
+async def test_only_a_pool_that_is_on_adds_replaces_or_releases_a_server(
+    limits, clocks, leaving, turns, wanted, enabled
+) -> None:
+    repository = Repository(
+        configured_policy=policy(enabled=enabled, max_hosts=5, **limits),
+        configured_runtime=runtime(**clocks),
+        members=[{**member("a"), "moving_out": leaving}, member("b")],
+    )
+    pool = HostPool(hosts=[host("a"), host("b")], runnable=turns, unmatched=turns)
+
+    await autoscaler(repository, pool).reconcile()
+
+    queued = {"scale_ups": len(repository.scale_ups), "scale_downs": len(repository.scale_downs)}
+    assert queued == {"scale_ups": 0, "scale_downs": 0} | ({wanted: 1} if enabled else {})
+    assert len(repository.slot_target_writes) == 2
 
 
 @pytest.mark.asyncio

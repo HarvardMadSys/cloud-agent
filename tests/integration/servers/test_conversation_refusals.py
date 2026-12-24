@@ -408,6 +408,53 @@ async def test_an_upload_taken_meanwhile_undoes_the_send_or_the_edit(api: Api, m
     assert await _state(api, thread_id) == before
 
 
+_RESET_REFUSED = (
+    400,
+    "session_reset_refused",
+    "/clear, /new and /reset do not work in a task. To start over, open New task.",
+)
+
+
+@pytest.mark.parametrize("prompt", ["/clear", "/new\nfix the login", " /reset it "])
+async def test_a_message_that_would_reset_claude_is_refused_and_the_chat_goes_on(
+    api: Api, prompt: str
+) -> None:
+    _job, thread_id, waiting = await _waiting(api)
+    before = await _state(api, thread_id)
+
+    _assert_refused(await api.send(thread_id, prompt), _RESET_REFUSED)
+    _assert_refused(await api.edit(thread_id, waiting, prompt=prompt), _RESET_REFUSED)
+
+    assert await _state(api, thread_id) == before
+    sent = await api.send(thread_id, "/clearance is wrong")
+    assert sent.status_code == 201, sent.text
+
+
+async def test_a_reset_command_starts_no_turn_in_an_idle_chat(api: Api) -> None:
+    job = await api.create()
+    await api.run(job)
+    before = await _state(api, job["thread_id"])
+    _assert_refused(await api.send(job["thread_id"], "/clear"), _RESET_REFUSED)
+    assert await _state(api, job["thread_id"]) == before
+
+
+async def test_a_waiting_reset_command_is_held_with_its_reason(api: Api) -> None:
+    """One that was stored before the refusal, or past it, still does not become a turn."""
+    job = await api.create()
+    thread_id = job["thread_id"]
+    turn = await api.start(job)
+    sent = await api.send(thread_id, "next")
+    assert sent.status_code == 201, sent.text
+    await api.pool.execute(
+        "UPDATE agent_pending_messages SET prompt = '/clear' WHERE thread_id = $1", thread_id
+    )
+    await api.finish(turn)
+
+    messages = (await api.queue(thread_id))["messages"]
+    assert (messages[0]["state"], messages[0]["last_error"]) == ("held", _RESET_REFUSED[2])
+    assert len(await api.turns(thread_id)) == 1
+
+
 async def test_archiving_or_deleting_a_selection_is_refused_whole(api: Api) -> None:
     job = await api.create()
     thread_id = job["thread_id"]

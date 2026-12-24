@@ -312,12 +312,15 @@ class CloudLabAutoscaler:
         now = _moment(observation.get("observed_at")) or datetime.now(UTC)
         enabled = bool(policy.get("enabled"))
         active_host = observation.get("active_host")
+        # Also while the pool is off: a server it already has takes no work until its slot limit
+        # is confirmed. Only growth and release stop.
+        sizing = active_host is None
 
         slot_status = await self._size_owned_hosts(
             members=members,
             hosts=list(observation.get("hosts") or []),
             now=now,
-            apply=enabled and active_host is None,
+            apply=sizing,
             expected_policy_revision=int(policy["revision"]),
             expected_runtime_generation=int(runtime["generation"]),
         )
@@ -327,7 +330,7 @@ class CloudLabAutoscaler:
             hosts=list(observation.get("hosts") or []),
             runtime=runtime,
             now=now,
-            sizing=enabled and active_host is None,
+            sizing=sizing,
         )
         runnable = int(observation["runnable_new_group_jobs"])
         # A turn in claim backoff is no demand for a new Host, but the pool is not idle.

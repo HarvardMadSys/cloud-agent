@@ -13,6 +13,7 @@ const NOTHING_KNOWN: OwnerQueueStatus = {
   stalled: null,
   at_running_turn_cap: false,
   waits_for_disk_space: false,
+  sandbox_restore_failed: false,
 };
 
 /**
@@ -38,7 +39,14 @@ const STALL_TEXT = {
   queued_without_host: 'jobPage.queueStall.noHost',
   queue_not_starting: 'jobPage.queueStall.notStarting',
   disk_full: 'jobPage.queueStall.diskFull',
+  restore_failed: 'jobPage.queueStall.restoreFailed',
 } as const;
+
+function stallOf(status: OwnerQueueStatus): keyof typeof STALL_TEXT | null {
+  if (status.stalled) return status.stalled;
+  if (status.sandbox_restore_failed) return 'restore_failed';
+  return status.waits_for_disk_space ? 'disk_full' : null;
+}
 
 /** What a turn no host has taken yet is waiting for. */
 export function WaitingLine({ children }: { children: ReactNode }) {
@@ -56,17 +64,13 @@ export function WaitingLine({ children }: { children: ReactNode }) {
  */
 export function QueueWaitNotice({ jobId, waiting }: { jobId: string; waiting: boolean }) {
   const t = useT();
-  const {
-    stalled,
-    at_running_turn_cap: atCap,
-    waits_for_disk_space: diskFull,
-  } = useQueueStatus(jobId, waiting);
-  const stall = stalled ?? (diskFull ? 'disk_full' : null);
+  const status = useQueueStatus(jobId, waiting);
+  const stall = stallOf(status);
   if (!waiting) return null;
   if (!stall) {
     return (
       <WaitingLine>
-        {t(atCap ? 'jobPage.waitingForOwnTasks' : 'jobPage.waitingToStart')}
+        {t(status.at_running_turn_cap ? 'jobPage.waitingForOwnTasks' : 'jobPage.waitingToStart')}
       </WaitingLine>
     );
   }
