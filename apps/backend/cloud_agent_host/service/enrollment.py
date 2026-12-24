@@ -819,7 +819,8 @@ class HostHeartbeat:
                     on_retained_sandboxes_stop=self._on_retained_sandboxes_stop,
                     **self._report(),
                 )
-                # The registry before the targets that will use it.
+                # The registry before the targets that will use it, and the settings before
+                # the archive policy, which lets this host claim.
                 identity = self._identity
                 self._apply(
                     "agent_runtime_registry_apply_failed",

@@ -11,13 +11,20 @@ from tests.unit.test_agent_runner import (  # noqa: F401 - the autouse pytest fi
     _reset_profiling_cache,
     _stamp,
 )
+from tests.unit.test_runner_host_service import service as service
 
 from cloud_agent import settings
 from cloud_agent.application import runtime_upgrades
 from cloud_agent.schemas.hosts import HostHeartbeatRequest
 from cloud_agent_host.container.sandbox import ContainerBackend
 from cloud_agent_host.runtime_downloads import RuntimeDownloads
-from cloud_agent_host.service import attempt_lease, host_capabilities, local_settings
+from cloud_agent_host.service import (
+    attempt_lease,
+    host_capabilities,
+    host_service,
+    local_settings,
+    runner_stop,
+)
 from cloud_agent_host.service.runtime_settings import RuntimeSettings
 from cloud_agent_host.turn import turn_child
 from cloud_agent_shared.host_settings import (
@@ -48,7 +55,8 @@ def test_the_lease_is_a_bounded_runner_setting() -> None:
 
 
 def test_the_local_lease_is_reported_and_an_admin_value_replaces_it(monkeypatch) -> None:
-    local = local_settings._runner_local_settings(3600, 300.0)
+    monkeypatch.setenv("AGENT_LEASE_TTL", "300")
+    local = local_settings._runner_local_settings()
     assert local["lease_ttl_s"] == 300.0
     runtime = RuntimeSettings(local)
     assert runtime.turn_settings()["lease_ttl_s"] == 300.0
@@ -57,6 +65,24 @@ def test_the_local_lease_is_reported_and_an_admin_value_replaces_it(monkeypatch)
     applied, reported_local = runtime.report()
     assert applied["lease_ttl_s"] == 600
     assert reported_local["lease_ttl_s"] == 300.0
+
+
+def test_a_claim_asks_for_the_admin_lease(service, monkeypatch) -> None:
+    monkeypatch.setenv("AGENT_LEASE_TTL", "300")
+    identity, backend, _released = service
+    identity.settings = {"lease_ttl_s": 600}
+    asked: list[float] = []
+
+    def claim(**kwargs: Any) -> None:
+        asked.append(kwargs["lease_ttl"])
+        runner_stop.STOPPING.set()
+
+    monkeypatch.setattr(host_service, "claim_payload", claim)
+    host_service.run_forever(
+        base_url="http://control", worker_id="runner-a", backend=backend, host="host-a", tick_s=0.0
+    )
+
+    assert asked == [600]
 
 
 def test_a_handed_over_turn_keeps_the_lease_it_was_claimed_with() -> None:

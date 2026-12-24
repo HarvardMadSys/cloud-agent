@@ -121,8 +121,6 @@ def _serve(monkeypatch, payload: dict[str, Any]) -> dict[str, Any]:
                 handover_fd=write_fd,
                 base_url="http://control",
                 worker_id="runner-a",
-                lease_ttl=120.0,
-                agent_timeout_s=3600.0,
                 host="host-a",
             )
             == 0
@@ -153,7 +151,6 @@ def test_a_turn_runs_with_the_settings_it_was_handed(monkeypatch):
         },
     )
 
-    assert kwargs["agent_timeout_s"] == 900.0
     assert kwargs["host_settings"] == {
         "agent_timeout_s": 900.0,
         "source_import_max_mib": 4096.0,
@@ -161,11 +158,25 @@ def test_a_turn_runs_with_the_settings_it_was_handed(monkeypatch):
     }
 
 
-def test_a_turn_handed_no_settings_runs_with_the_hosts_own(monkeypatch):
-    kwargs = _serve(monkeypatch, dict(_PAYLOAD))
+def test_a_turn_renews_with_the_lease_it_was_handed(monkeypatch):
+    """The claim asked for that one; this host's own is only reported."""
+    monkeypatch.setenv("AGENT_LEASE_TTL", "300")
+    heartbeater = Mock()
+    monkeypatch.setattr(turn_child, "Heartbeater", heartbeater)
+    monkeypatch.setattr(turn_child, "ControlPlane", Mock())
+    monkeypatch.setattr(turn_child, "_run_shared_live_attempt", Mock(return_value=0))
 
-    assert kwargs["agent_timeout_s"] == 3600.0
-    assert kwargs["host_settings"] == {}
+    code = turn_child.run_turn(
+        _JOB,
+        base_url="http://control",
+        worker_id="runner-a",
+        backend=ProcessBackend(acknowledged_unsafe=True),
+        host="host-a",
+        host_settings={"lease_ttl_s": 45.0},
+    )
+
+    assert code == 0
+    assert heartbeater.call_args.kwargs["ttl"] == 45.0
 
 
 def _stamp(**_: object) -> dict[str, Any]:
@@ -311,11 +322,8 @@ def _run_new_chat(
     }
     supervisor.settle_shared.return_value = {"native_session_id": "native-new"}
     monkeypatch.setattr(shared_live_attempt, "sandbox_manager_from_env", lambda: supervisor)
-    monkeypatch.setattr(
-        shared_live_attempt,
-        "_stream_shared_agent_turn",
-        lambda **_kwargs: shared_live_attempt._TurnOutcome(0, "", [], None, None),
-    )
+    stream = Mock(return_value=shared_live_attempt._TurnOutcome(0, "", [], None, None))
+    monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
     monkeypatch.setenv("AGENT_SHARED_RESIDENT_CAPACITY", "8")
     monkeypatch.setenv("AGENT_CHAT_IDLE_TIMEOUT_S", "1800")
 
@@ -327,7 +335,6 @@ def _run_new_chat(
         heart=SimpleNamespace(cancel_requested=False, lease_lost=False),
         backend=backend,
         host="host-a",
-        agent_timeout_s=30,
         finish_attempt=finish,
         host_settings=host_settings,
     )
@@ -351,6 +358,7 @@ def _run_new_chat(
         result=result,
         reserved=reserved,
         settled=settled,
+        stream=stream,
         checkouts=checkouts,
         launches=launches,
         spec=supervisor.acquire_shared.call_args.args[0],
@@ -587,7 +595,6 @@ def test_an_existing_untrusted_sandbox_without_a_quota_is_not_warned_about(monke
             heart=SimpleNamespace(),
             backend=backend,
             host="host-a",
-            agent_timeout_s=30,
             finish_attempt=finish,
             host_settings={"sandbox_disk_mib": 0},
         )
@@ -650,18 +657,25 @@ def test_a_response_omitting_the_disk_limit_is_refused(monkeypatch):
     assert "did not confirm" in run.failure
 
 
-def test_a_new_chat_takes_its_capacity_import_limit_and_idle_timeout_from_the_settings(
+def test_a_new_chat_takes_its_capacity_import_limit_and_time_limits_from_the_settings(
     monkeypatch,
 ):
+    monkeypatch.setenv("AGENT_TIMEOUT_S", "600")
     run = _run_new_chat(
         monkeypatch,
-        {"shared_resident_capacity": 16, "source_import_max_mib": 4096, "chat_idle_timeout_s": 600},
+        {
+            "shared_resident_capacity": 16,
+            "source_import_max_mib": 4096,
+            "chat_idle_timeout_s": 600,
+            "agent_timeout_s": 900,
+        },
     )
 
     assert run.result == 0
     assert run.reserved["resident_slot_capacity"] == 16
     assert run.checkouts[0]["max_bytes"] == 4096 * 1024 * 1024
     assert run.settled["idle_timeout_seconds"] == 600
+    assert run.stream.call_args.kwargs["timeout_s"] == 900
 
 
 def test_with_no_settings_a_new_chat_reads_the_environment_as_before(monkeypatch):
@@ -671,7 +685,7 @@ def test_with_no_settings_a_new_chat_reads_the_environment_as_before(monkeypatch
     monkeypatch.setenv("AGENT_SANDBOX_DISK_MIB", "40960")
     monkeypatch.setenv("AGENT_SOURCE_IMPORT_MAX_MIB", "2048")
 
-    local = local_settings._runner_local_settings(3600)
+    local = local_settings._runner_local_settings()
     run = _run_new_chat(monkeypatch, None)
 
     assert local["sandbox_cpu_millicores"] == 3500
@@ -730,7 +744,6 @@ def test_an_existing_sandbox_keeps_the_capacity_and_resources_it_was_created_wit
         heart=SimpleNamespace(cancel_requested=False, lease_lost=False),
         backend=backend,
         host="host-a",
-        agent_timeout_s=30,
         finish_attempt=finish,
         host_settings=settings,
     )
@@ -800,7 +813,6 @@ def test_a_turn_with_tools_on_a_host_without_a_relay_says_the_site_is_misconfigu
         heart=SimpleNamespace(cancel_requested=False, lease_lost=False),
         backend=backend,
         host="host-a",
-        agent_timeout_s=30,
         finish_attempt=finish,
     )
 

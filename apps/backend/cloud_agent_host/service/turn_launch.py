@@ -76,8 +76,6 @@ def turn_argv(
     *,
     base_url: str,
     worker_id: str,
-    lease_ttl: float,
-    agent_timeout_s: float,
     host: str,
     spare: bool = False,
 ) -> list[str]:
@@ -95,10 +93,6 @@ def turn_argv(
         worker_id,
         "--host",
         host,
-        "--lease-ttl",
-        str(lease_ttl),
-        "--agent-timeout",
-        str(agent_timeout_s),
     ]
     return [*argv, "--spare"] if spare else argv
 
@@ -272,16 +266,12 @@ class TurnSpare:
         *,
         base_url: str,
         worker_id: str,
-        lease_ttl: float,
-        agent_timeout_s: float,
         host: str,
     ) -> None:
         self._argv = functools.partial(
             turn_argv,
             base_url=base_url,
             worker_id=worker_id,
-            lease_ttl=lease_ttl,
-            agent_timeout_s=agent_timeout_s,
             host=host,
             spare=True,
         )
@@ -346,8 +336,6 @@ def spawn_turn(
     *,
     base_url: str,
     worker_id: str,
-    lease_ttl: float,
-    agent_timeout_s: float,
     host: str,
     qualification: HostQualification | None = None,
     spare: TurnSpare | None = None,
@@ -380,8 +368,6 @@ def spawn_turn(
                     turn_argv,
                     base_url=base_url,
                     worker_id=worker_id,
-                    lease_ttl=lease_ttl,
-                    agent_timeout_s=agent_timeout_s,
                     host=host,
                 )
             )

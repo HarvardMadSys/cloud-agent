@@ -11,6 +11,7 @@ import pytest
 from tests.support.owners import residency_connection
 from tests.unit.test_agent_runner import (
     _JOB,
+    _LEASE_TTL_S,
     _event_control,
     _probe_then_replace,
     _run_shared_boundary_case,
@@ -19,14 +20,12 @@ from tests.unit.test_agent_runner import (
 )
 
 from cloud_agent_host.claimed_job import LeaseLost
-from cloud_agent_host.service import local_settings
 from cloud_agent_host.turn import startup_requests
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
 _DONE = {"kind": "result", "status": "completed"}
-_TTL = local_settings.DEFAULT_LEASE_TTL_S
 _RESIDENCY = {
     "credential": "residency-credential",
     "generation": 11,
@@ -85,7 +84,7 @@ class _Plane:
 
 
 def _heart() -> SimpleNamespace:
-    return SimpleNamespace(cancel_requested=False, lease_lost=False, ttl=_TTL)
+    return SimpleNamespace(cancel_requested=False, lease_lost=False, ttl=_LEASE_TTL_S)
 
 
 @pytest.fixture
@@ -178,7 +177,7 @@ def test_a_turn_whose_request_is_never_answered_goes_back_to_the_queue(monkeypat
     turn = start(path, _unanswered(path))
 
     assert turn.result == 0
-    assert clock.now <= _TTL
+    assert clock.now <= _LEASE_TTL_S
     turn.finish.assert_not_called()
     turn.control.release_turn.assert_called_once_with("control_plane_unavailable")
     assert turn.asked[-1] == "release"
@@ -282,7 +281,7 @@ def test_a_stop_while_a_request_is_repeated_ends_the_turn_at_once(monkeypatch, s
 
     class _Stopped:
         lease_lost = False
-        ttl = _TTL
+        ttl = _LEASE_TTL_S
 
         @property
         def cancel_requested(self) -> bool:
@@ -316,7 +315,7 @@ def test_a_lease_lost_while_a_request_is_repeated_leaves_the_turn_to_its_success
 
     class _Lost:
         cancel_requested = False
-        ttl = _TTL
+        ttl = _LEASE_TTL_S
 
         @property
         def lease_lost(self) -> bool:
@@ -353,7 +352,7 @@ def test_a_chat_is_released_when_the_control_plane_comes_back(monkeypatch, start
 def test_a_turn_goes_back_when_the_control_plane_answers_again(monkeypatch, start, path):
     """A reservation nobody releases costs the chat its context, though nothing ran."""
     clock = _virtual_clock(monkeypatch)
-    back_at = _TTL + 30
+    back_at = _LEASE_TTL_S + 30
     plane = _Plane(lambda asked: httpx.Response(503) if clock.now < back_at else None)
     if path != "sandbox/reserve":
         plane = _Plane(

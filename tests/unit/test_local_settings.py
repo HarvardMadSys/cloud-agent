@@ -19,9 +19,7 @@ def _no_host_values(monkeypatch) -> None:
 
 
 def test_with_nothing_set_every_local_value_is_the_built_in_default() -> None:
-    values = local_settings._runner_local_settings(
-        local_settings.host_setting("agent_timeout_s", None)
-    )
+    values = local_settings._runner_local_settings()
 
     assert values == {
         "agent_timeout_s": 7200.0,
@@ -37,7 +35,6 @@ def test_with_nothing_set_every_local_value_is_the_built_in_default() -> None:
     floats = {key for key, value in values.items() if isinstance(value, float)}
     assert floats == {
         "agent_timeout_s",
-        "lease_ttl_s",
         "chat_idle_timeout_s",
         "storage_min_available_mib",
     }
@@ -52,7 +49,7 @@ _NUMBERS = [
     ),
     (
         "AGENT_STORAGE_MIN_AVAILABLE_MIB",
-        lambda: local_settings._runner_local_settings(1)["storage_min_available_mib"],
+        lambda: local_settings._runner_local_settings()["storage_min_available_mib"],
         1024.0,
     ),
 ]

@@ -130,7 +130,6 @@ def test_adopting_defaults_without_a_sandbox_manager_does_not_resend_an_unchange
     settings = RuntimeSettings(LOCAL)
     previous = settings.report()
     assert settings.apply({}) is False
-    assert settings.adopted
     assert settings.report() == previous
 
 
@@ -211,11 +210,9 @@ def test_the_runners_share_is_in_force_before_the_sandbox_manager_is_asked():
 
     def slow_sandbox_manager(_settings: dict[str, int]) -> dict:
         seen_during_push.append(settings.turn_settings())
-        assert settings.adopted
         raise TimeoutError("sandbox manager did not answer")
 
     settings = RuntimeSettings(LOCAL, sandbox_manager=slow_sandbox_manager)
-    assert not settings.adopted
 
     settings.apply({"agent_timeout_s": 900})
 

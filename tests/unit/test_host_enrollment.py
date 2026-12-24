@@ -494,6 +494,26 @@ def test_the_beat_hands_on_the_settings_and_survives_a_failing_handler(monkeypat
     assert seen == [{"agent_timeout_s": 900}, {"agent_timeout_s": 900}]
 
 
+def test_a_beat_applies_the_settings_before_the_archive_policy(monkeypatch) -> None:
+    """The policy lets the host claim, and no turn runs with this host's own values."""
+    applied: list[str] = []
+    beat = enrollment.HostHeartbeat(
+        base_url="http://cp",
+        identity=enrollment.HostIdentity(host="h1", credential="c"),
+        on_settings=lambda _settings: applied.append("settings"),
+        on_sandbox_archive_settings=lambda _policy: applied.append("archive policy"),
+    )
+
+    def post(url, body, bearer=""):
+        beat._stop.set()
+        return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 0.01}
+
+    monkeypatch.setattr(enrollment, "_post", post)
+    beat._run()
+
+    assert applied == ["settings", "archive policy"]
+
+
 def test_wake_sends_the_next_beat_without_waiting_for_the_interval(monkeypatch) -> None:
     identity = enrollment.HostIdentity(host="h1", credential="c")
     identity.interval_s = 60.0

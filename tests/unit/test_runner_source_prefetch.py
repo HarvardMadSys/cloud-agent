@@ -167,7 +167,6 @@ def _run_turn(
         heart=heart or SimpleNamespace(cancel_requested=False, lease_lost=False, ttl=120.0),
         backend=backend,
         host="host-a",
-        agent_timeout_s=30,
         finish_attempt=finish,
         host_settings={"source_import_max_mib": 64},
     )

@@ -36,8 +36,6 @@ def test_sigterm_during_preflight_does_not_kill_the_turn_child() -> None:
             handover_fd=write_fd,
             base_url="http://control",
             worker_id="runner-a",
-            lease_ttl=120.0,
-            agent_timeout_s=3600.0,
             host="host-a",
         )
         print(os.read(read_fd, 256).decode(), flush=True)

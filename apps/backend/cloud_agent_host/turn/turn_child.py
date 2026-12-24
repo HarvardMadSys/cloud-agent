@@ -27,11 +27,7 @@ from cloud_agent_host.service.host_runtime import (
     decode_turn,
     write_handover,
 )
-from cloud_agent_host.service.local_settings import (
-    DEFAULT_AGENT_TIMEOUT_S,
-    DEFAULT_LEASE_TTL_S,
-    _new_sandbox_storage_error,
-)
+from cloud_agent_host.service.local_settings import _new_sandbox_storage_error, host_setting
 from cloud_agent_host.service.measurement_sender import enqueue_delivery
 from cloud_agent_host.service.runner_stop import drain_on_sigterm as _drain_on_sigterm
 from cloud_agent_host.service.turn_launch import handed_worker_id, read_turn_input
@@ -51,8 +47,6 @@ def run_turn(
     base_url: str,
     worker_id: str,
     backend: SandboxBackend,
-    lease_ttl: float = DEFAULT_LEASE_TTL_S,
-    agent_timeout_s: float = DEFAULT_AGENT_TIMEOUT_S,
     host: str | None = None,
     measurement: operation_profiling.Measurement | None = None,
     host_settings: Mapping[str, float] | None = None,
@@ -68,6 +62,8 @@ def run_turn(
     )
     control = ControlPlane(base_url, job.worker_token, secrets=_claim_secret_values(job))
     control.job_id = job.job_id
+    # As the parent claimed it, so renewals ask for the same length.
+    lease_ttl = host_setting("lease_ttl_s", host_settings)
     heart = Heartbeater(control, ttl=lease_ttl, interval=HEARTBEAT_INTERVAL_S)
     try:
         try:
@@ -86,7 +82,6 @@ def run_turn(
             heart=heart,
             backend=backend,
             host=host,
-            agent_timeout_s=agent_timeout_s,
             finish_attempt=control.finish,
             measurement=measurement,
             host_settings=host_settings,
@@ -131,8 +126,6 @@ def _serve_turn(
     handover_fd: int,
     base_url: str,
     worker_id: str,
-    lease_ttl: float,
-    agent_timeout_s: float,
     host: str | None,
     spare: bool = False,
 ) -> int:
@@ -202,9 +195,6 @@ def _serve_turn(
         job,
         base_url=base_url,
         worker_id=handed_worker_id(payload, worker_id),
-        # As the parent claimed it, so renewals ask for the same length.
-        lease_ttl=host_settings.get("lease_ttl_s", lease_ttl),
-        agent_timeout_s=host_settings.get("agent_timeout_s", agent_timeout_s),
         backend=backend,
         host=host,
         measurement=measurement,

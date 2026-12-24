@@ -32,9 +32,10 @@ after the reaper has superseded the attempt, when:
 - its last acknowledged renewal is a whole lease old.
 
 A lease must therefore outlast one heartbeat interval plus one request timeout
-(40 seconds): a shorter `AGENT_LEASE_TTL` is ignored in favour of the default,
-and a shorter `--lease-ttl` is refused. A cancellation does not stop renewal;
-the lease is kept while the runner releases or drains the turn.
+(40 seconds): the **Turn lease** setting takes 41 seconds or more, and an
+`AGENT_LEASE_TTL` outside its range is ignored in favour of the default. A
+cancellation does not stop renewal; the lease is kept while the runner releases
+or drains the turn.
 
 ## Diagnose from positive evidence
 

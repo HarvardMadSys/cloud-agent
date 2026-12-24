@@ -821,14 +821,9 @@ RAW_SETTING_READS: dict[tuple[str, str, str], str] = {
 #: environment, by (module, function), and why that is its bootstrap value.
 HOST_BOOTSTRAP_READS: dict[tuple[str, str], str] = {
     ("apps/backend/cloud_agent_host/service/local_settings.py", "host_setting"): (
-        "the runner's own value of each setting it applies: the --agent-timeout default, "
-        "the values reported as settings_local, and a turn's value when it carries none. The "
+        "the runner's own value of each setting it applies, reported as settings_local. The "
         "first settings heartbeat replaces them; an unusable sessions-per-sandbox value is the "
         "default, so it cannot withhold the shared-live capabilities"
-    ),
-    ("apps/backend/cloud_agent_host/runner.py", "_env_lease_ttl"): (
-        "AGENT_LEASE_TTL as the --lease-ttl default, the claim lease until a settings "
-        "answer replaces it"
     ),
     ("apps/backend/cloud_agent_host/sandbox_manager.py", "_local_settings"): (
         "the sandbox manager's clocks, terminal and workspace limits as local bootstrap "

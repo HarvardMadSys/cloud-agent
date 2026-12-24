@@ -95,8 +95,6 @@ def test_a_child_with_the_hosts_verdict_checks_only_the_network(monkeypatch, ver
             handover_fd=write_fd,
             base_url="http://control",
             worker_id="runner-a",
-            lease_ttl=120.0,
-            agent_timeout_s=3600.0,
             host="host-a",
         )
         if verdict in {"updating", "network_failure"}:
@@ -153,8 +151,6 @@ def _serve_child(monkeypatch, backend, payload: dict[str, Any]) -> tuple[int, st
             handover_fd=write_fd,
             base_url="http://control",
             worker_id="runner-a",
-            lease_ttl=120.0,
-            agent_timeout_s=3600.0,
             host="host-a",
         )
         return code, os.read(read_fd, 4096).decode()
@@ -336,8 +332,6 @@ def test_only_this_host_can_hand_a_child_a_runtime_verdict_or_its_verification_o
             forged,
             base_url="http://control",
             worker_id="runner-a",
-            lease_ttl=120.0,
-            agent_timeout_s=3600.0,
             host="host-a",
             qualification=qualification,
         )

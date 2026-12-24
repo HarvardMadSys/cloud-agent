@@ -224,7 +224,6 @@ def _run_turn(
         heart=SimpleNamespace(cancel_requested=False, lease_lost=False),
         backend=backend,
         host="host-a",
-        agent_timeout_s=30,
         finish_attempt=finish,
     )
     return retained, finish

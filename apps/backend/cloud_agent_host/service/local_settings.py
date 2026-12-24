@@ -7,16 +7,17 @@ import sys
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.storage_admission import new_sandbox_storage_error
-from cloud_agent_shared.host_settings import HOST_SETTINGS, HOST_SETTINGS_BY_KEY
+from cloud_agent_shared.host_settings import (
+    HOST_SETTINGS,
+    HOST_SETTINGS_BY_KEY,
+    RUNNER_SETTING_KEYS,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from cloud_agent_host.claimed_job import ClaimedJob
     from cloud_agent_shared.host_settings import HostSetting
-
-DEFAULT_LEASE_TTL_S = float(HOST_SETTINGS_BY_KEY["lease_ttl_s"].default)
-DEFAULT_AGENT_TIMEOUT_S = float(HOST_SETTINGS_BY_KEY["agent_timeout_s"].default)
 
 _MIB = 1024 * 1024
 _SETTINGS_BY_ENV = {setting.env: setting for setting in HOST_SETTINGS}
@@ -26,16 +27,6 @@ _ANY_NUMBER = frozenset({"agent_timeout_s", "chat_idle_timeout_s", "storage_min_
 #: given a limit nobody chose.
 _REFUSED_WHEN_UNUSABLE = frozenset(
     {"sandbox_cpu_millicores", "sandbox_memory_mib", "sandbox_disk_mib"}
-)
-#: What the runner reports as its own values, besides the turn limit and lease its arguments set.
-_LOCAL_KEYS = (
-    "chat_idle_timeout_s",
-    "source_import_max_mib",
-    "storage_min_available_mib",
-    "shared_resident_capacity",
-    "sandbox_cpu_millicores",
-    "sandbox_memory_mib",
-    "sandbox_disk_mib",
 )
 
 
@@ -134,12 +125,6 @@ def _new_sandbox_storage_error(job: ClaimedJob, settings: Mapping[str, float] | 
     return None if job.thread_sandbox else low_storage_error(settings)
 
 
-def _runner_local_settings(
-    agent_timeout_s: float, lease_ttl: float = DEFAULT_LEASE_TTL_S
-) -> dict[str, float]:
-    """This host's own value for each setting the runner applies, until the first answer."""
-    return {
-        "agent_timeout_s": agent_timeout_s,
-        "lease_ttl_s": lease_ttl,
-        **{key: host_setting(key, None) for key in _LOCAL_KEYS},
-    }
+def _runner_local_settings() -> dict[str, float]:
+    """This host's own value for each setting the runner applies, which it reports."""
+    return {key: host_setting(key, None) for key in RUNNER_SETTING_KEYS}
