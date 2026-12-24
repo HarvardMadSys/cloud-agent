@@ -343,10 +343,14 @@ An update that has to wait, for example because the control plane cannot reach
 the Host's sandbox manager, tries again after 30 seconds and then twice as long
 after each further try that fails for the same reason, up to every 10 minutes;
 `compute_operation_needs_attention` is logged once for each new reason. When a
-newer control-plane release replaces the one that queued an update, that
-update ends as cancelled (step `superseded`), keeping the reason it was still
-waiting, and the newer release queues its own. For a Host that is offline it waits
-until the Host is back, unless the unfinished update may have taken it down.
+newer control-plane release replaces the one that queued an update, that update
+ends as cancelled (step `superseded`), keeping the reason it was still waiting,
+and the newer release queues its own. For a Host that is offline it waits until
+the Host is back, unless the unfinished update may have taken it down. When an
+update has waited 30 minutes for its server or Host, before its deployment or
+after it, `compute_operation_failing` alerts once with what it waits for: the
+Host takes no new chats meanwhile. The update goes on, and finishes by itself
+when the Host is back.
 
 A rollout waits while a Host carries a deployment drain fence. If the fence
 stays 30 minutes on a Host off the control plane's commit,
