@@ -634,6 +634,17 @@ Hosts and the control plane can be updated in either order. A host of the earlie
 release does not report the state, so until it is updated it still claims a turn
 for a new sandbox and hands it back.
 
+### Environment tests and prebuilds get the size set for sandboxes
+
+The container of an environment test or a prebuild now gets the CPU, memory and
+disk set for new sandboxes on its server
+([Sandbox settings](operations.md#sandbox-settings)). Earlier releases gave it the
+default size. Where a server's sandboxes are smaller than that, an install script
+that needs more now fails in the test or the prebuild, as it already does in a
+chat that runs it. A chat that starts from an installation snapshot does not run
+it, and works until a new snapshot is needed. Raise the setting, or make the
+script need less. With the default settings nothing changes.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier

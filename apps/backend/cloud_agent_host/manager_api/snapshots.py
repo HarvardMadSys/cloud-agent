@@ -9,7 +9,7 @@ from fastapi import HTTPException
 
 from cloud_agent_host.container.chat_sandbox_models import ENVIRONMENT_TEST_LABEL
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.environment_tests import environment_run_spec
+from cloud_agent_host.environment_tests import as_created, environment_run_spec
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
     EnvironmentSnapshotCaptureRequest,
@@ -56,7 +56,7 @@ class SnapshotRoutes:
             return await self._context.endpoint_calls.run_on(
                 self._context.archive_pool,
                 archive_controller.capture_environment_snapshot,
-                spec,
+                as_created(spec, inspection),
                 inspection,
                 owner=body.owner,
                 snapshot_id=body.snapshot_id,

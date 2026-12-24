@@ -291,7 +291,7 @@ class _HeldTest:
         assert self.on_idle is not None, "the claim loop gave the worker no way to wake it"
         self.on_idle()
 
-    def poll(self, _credential: str, _attestation: Any = None, _answer: Any = None) -> None:
+    def poll(self, _credential: str, _attestation: Any, _answer: Any, *, settings: Any) -> None:
         pass
 
     def close(self) -> None:
@@ -396,7 +396,7 @@ def test_an_environment_test_frees_its_slot_before_it_wakes_the_loop(monkeypatch
     worker = environment_tests.EnvironmentTestWorker(
         "http://control", object(), on_idle=lambda: woken.append(worker.busy)
     )
-    worker.poll("credential")
+    worker.poll("credential", settings={})
     assert worker._thread is not None
     worker._thread.join(5)
     worker.close()
@@ -414,7 +414,7 @@ def test_a_poll_whose_thread_cannot_start_holds_no_slot(monkeypatch):
     worker = environment_tests.EnvironmentTestWorker("http://control", object())
     monkeypatch.setattr(environment_tests.threading.Thread, "start", refuse)
     with pytest.raises(RuntimeError, match="can't start"):
-        worker.poll("credential")
+        worker.poll("credential", settings={})
     assert not worker.busy
     assert worker._client is not None
     worker._client.close()

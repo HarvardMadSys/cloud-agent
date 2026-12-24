@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import shutil
@@ -10,6 +11,7 @@ import sys
 import tempfile
 import threading
 from dataclasses import replace
+from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -17,12 +19,17 @@ from typing import Any
 import httpx
 import pytest
 from tests.support.archive_policy import archive_hooks
+from tests.unit.test_chat_group_network import _world
 from tests.unit.test_repository_environments import _Backend
 from tests.unit.test_sandbox_restore import _inspection
 from tests.unit.test_shared_session_supervisor import _Manager, _members, _spec
 
 from cloud_agent_host.archive.sandbox_checkpoints import CheckpointArchiveInvalid
-from cloud_agent_host.container.chat_sandbox import ENVIRONMENT_TEST_LABEL, ChatSandboxManager
+from cloud_agent_host.container.chat_sandbox import (
+    ENVIRONMENT_TEST_LABEL,
+    ChatSandboxManager,
+    ChatSandboxSpec,
+)
 from cloud_agent_host.container.chat_sandbox_models import CHAT_ENVIRONMENT_SNAPSHOT_LABEL
 from cloud_agent_host.container.sandbox import (
     SANDBOX_GID,
@@ -31,6 +38,9 @@ from cloud_agent_host.container.sandbox import (
     SandboxError,
 )
 from cloud_agent_host.environment_preparation import EnvironmentPreparation
+from cloud_agent_host.environment_tests import _remove_orphans, environment_run_spec
+from cloud_agent_host.manager_api.models import EnvironmentSnapshotCaptureRequest
+from cloud_agent_host.manager_api.snapshots import SnapshotRoutes
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_host.turn.source_preparation import SANDBOX_GIT_ENV
 from cloud_agent_shared.environment import (
@@ -587,11 +597,17 @@ def test_a_tracked_directory_swapped_for_a_link_reaches_nothing_beyond_the_insta
 
 
 def _execute(
-    monkeypatch, tmp_path, *, lost: str | None = None, **run_fields: Any
+    monkeypatch,
+    tmp_path,
+    *,
+    lost: str | None = None,
+    settings: dict[str, float] | None = None,
+    created: list[ChatSandboxSpec] | None = None,
+    **run_fields: Any,
 ) -> tuple[list[str], dict[str, Any]]:
     """Run one environment run against stand-ins; return its steps and final report.
 
-    The first report that carries a truthy ``lost`` gets a 503.
+    The first report that carries a truthy ``lost`` gets a 503. ``created`` takes the container.
     """
     from cloud_agent_host import environment_tests
 
@@ -603,6 +619,8 @@ def _execute(
 
         def create(self, spec):
             events.append("create")
+            if created is not None:
+                created.append(spec)
 
         def start(self, spec):
             return SimpleNamespace(container_id="container-1")
@@ -668,6 +686,7 @@ def _execute(
             uid=1000, gid=1000, version_stamp=lambda: {"sandbox_image_digest": IMAGE}
         ),
         stop=threading.Event(),
+        settings=settings or {},
     )
     if run_fields.get("purpose") == "prebuild" and "save" in events:
         assert sum("snapshot" in report for report in reports) == 1
@@ -709,6 +728,107 @@ def test_a_prebuild_whose_snapshot_is_gone_installs_nothing(monkeypatch, tmp_pat
     events, final = _execute(monkeypatch, tmp_path, purpose="prebuild", snapshot=None)
     assert events == []
     assert final["state"] == "failed" and "no installation snapshot" in final["detail"]
+
+
+# -- the size of a run's container ------------------------------------------------
+
+_SIZE = {"sandbox_memory_mib": 2048, "sandbox_cpu_millicores": 1500, "sandbox_disk_mib": 20480}
+_SIZED = replace(
+    environment_run_spec("run-1", 1, IMAGE),
+    memory_limit="2048m",
+    cpu_limit="1.5",
+    disk_limit_mib=20480,
+)
+
+
+@pytest.mark.parametrize("purpose", ["test", "prebuild"])
+def test_a_run_gets_a_container_of_the_size_set_for_sandboxes(monkeypatch, tmp_path, purpose):
+    created: list[ChatSandboxSpec] = []
+    _execute(
+        monkeypatch,
+        tmp_path,
+        settings=_SIZE,
+        created=created,
+        purpose=purpose,
+        snapshot={"snapshot_id": SNAPSHOT, "owner": OWNER},
+    )
+    assert created == [_SIZED]
+
+
+def test_a_run_left_behind_is_removed_after_the_size_changed(monkeypatch):
+    manager, docker, _guard = _world(monkeypatch)
+    container = docker.add_sandbox(_SIZED, running=False)
+    removed: list[str] = []
+    acknowledged: list[bool] = []
+
+    def run(argv, **kwargs):
+        if argv[1] != "rm":
+            return docker(argv, **kwargs)
+        removed.append(argv[2])
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            left = {"id": "run-1", "lease_generation": 1, "image_digest": IMAGE, "state": "failed"}
+            return httpx.Response(200, json={"runs": [left]})
+        acknowledged.append(json.loads(request.content)["cleanup_complete"])
+        return httpx.Response(200)
+
+    monkeypatch.setattr(manager.exact, "run", run)
+    with httpx.Client(transport=httpx.MockTransport(handler), base_url="http://t") as client:
+        _remove_orphans(client, manager)
+    assert removed == [container["Id"]]
+    assert acknowledged == [True]
+
+
+def test_a_snapshot_is_saved_after_the_size_changed():
+    inspection = _inspection(_SIZED, image=IMAGE, labels=_SIZED.docker_labels())
+    captured: list[ChatSandboxSpec] = []
+
+    def capture(spec, *_args, **_kwargs):
+        captured.append(spec)
+        return {}
+
+    async def run(function, *args):
+        return function(*args)
+
+    async def run_on(_pool, function, *args, **kwargs):
+        return function(*args, **kwargs)
+
+    routes = SnapshotRoutes(
+        SimpleNamespace(  # type: ignore[arg-type]
+            archive_controller=SimpleNamespace(capture_environment_snapshot=capture),
+            retained_manager=SimpleNamespace(inspect=lambda _name: inspection),
+            archive_pool=None,
+            endpoint_calls=SimpleNamespace(run=run, run_on=run_on),
+        )
+    )
+    request = EnvironmentSnapshotCaptureRequest(
+        run_id="run-1",
+        lease_generation=1,
+        container_id=inspection.container_id,
+        sandbox_image_digest=IMAGE,
+        owner=OWNER,
+        snapshot_id=SNAPSHOT,
+    )
+    asyncio.run(routes.capture_installation_snapshot(request))
+    assert captured == [_SIZED]
+
+
+@pytest.mark.parametrize("disk_limit_mib", [0, 1024])
+def test_a_container_from_a_snapshot_has_its_own_disk_limit(disk_limit_mib):
+    spec = replace(_spec(), sandbox_image_digest=IMAGE, disk_limit_mib=disk_limit_mib)
+    manager = ChatSandboxManager(ContainerBackend(image="img"))
+    image = snapshot_image_reference(OWNER, SNAPSHOT)
+    command = manager.build_create_command(
+        spec, image=image, environment_snapshot=(OWNER, SNAPSHOT)
+    )
+    given = [value for option, value in pairwise(command) if option == "--label"]
+    # Docker adds the image's labels, which are those of the run that built it.
+    labels = {**_SIZED.docker_labels(), **dict(label.split("=", 1) for label in given)}
+
+    manager.exact.verify_identity(_inspection(spec, image=image, labels=labels), spec)
+    assert ChatSandboxSpec.from_labels(labels).disk_limit_mib == disk_limit_mib
 
 
 def test_a_finished_run_forgets_its_containers_preparation(monkeypatch, tmp_path):

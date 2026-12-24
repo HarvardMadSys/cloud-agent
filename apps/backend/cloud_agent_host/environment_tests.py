@@ -7,6 +7,7 @@ import logging
 import math
 import threading
 import time
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -31,6 +32,7 @@ from cloud_agent_host.sandbox_manager_client import (
     sandbox_manager_from_env,
 )
 from cloud_agent_host.service.host_capabilities import claim_attestation
+from cloud_agent_host.service.local_settings import container_limits
 from cloud_agent_host.turn.source_preparation import (
     SANDBOX_GIT_ENV,
     GitSourcePrefetch,
@@ -40,8 +42,9 @@ from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
+    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxInspection
     from cloud_agent_host.service.host_control import WorkWait
 
 logger = logging.getLogger(__name__)
@@ -64,7 +67,7 @@ _SNAPSHOT_CLEANUP_INTERVAL_S = 600.0
 
 
 def environment_run_spec(run_id: str, generation: int, image_digest: str | None) -> ChatSandboxSpec:
-    """The disposable group one environment run (test or prebuild) executes in."""
+    """The disposable group of one environment run (test or prebuild), with the default limits."""
     return ChatSandboxSpec(
         thread_id=f"athr_env_{run_id}",
         sandbox_id=f"aenv_{run_id}",
@@ -72,6 +75,17 @@ def environment_run_spec(run_id: str, generation: int, image_digest: str | None)
         runtime_id="claude-code",
         sandbox_image_digest=image_digest,
         labels={ENVIRONMENT_TEST_LABEL: run_id},
+    )
+
+
+def as_created(spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> ChatSandboxSpec:
+    """``spec`` with the limits its container was created with, whatever the settings are now."""
+    made = ChatSandboxSpec.from_labels(inspection.labels)
+    return replace(
+        spec,
+        memory_limit=made.memory_limit,
+        cpu_limit=made.cpu_limit,
+        disk_limit_mib=made.disk_limit_mib,
     )
 
 
@@ -83,10 +97,12 @@ def claim_and_execute(
     cleanup_orphans: bool,
     cleanup_snapshots: bool,
     attestation: dict[str, Any] | None,
+    settings: Mapping[str, float],
 ) -> bool:
     """Claim and execute one test or prebuild, after the cleanups that are due.
 
     ``attestation`` is the proof the claim loop just built; without one, this builds it.
+    ``settings`` are what a turn claimed now would run with.
     """
     if cleanup_orphans:
         _remove_orphans(client, ChatSandboxManager(backend))
@@ -102,7 +118,7 @@ def claim_and_execute(
     run = response.json()
     if not run:
         return False
-    execute_test(client=client, run=run, backend=backend, stop=stop)
+    execute_test(client=client, run=run, backend=backend, stop=stop, settings=settings)
     return True
 
 
@@ -115,7 +131,9 @@ def _remove_orphans(client: httpx.Client, manager: ChatSandboxManager) -> None:
         )
         inspection = manager.inspect(spec.container_name)
         if inspection is not None:
-            manager.remove_environment_test(spec, container_id=inspection.container_id)
+            manager.remove_environment_test(
+                as_created(spec, inspection), container_id=inspection.container_id
+            )
         client.post(
             f"/v1/agent/worker/environment-runs/{orphan['id']}",
             json={
@@ -305,7 +323,12 @@ class _RunReporter:
 
 
 def execute_test(
-    *, client: httpx.Client, run: dict[str, Any], backend: Any, stop: threading.Event
+    *,
+    client: httpx.Client,
+    run: dict[str, Any],
+    backend: Any,
+    stop: threading.Event,
+    settings: Mapping[str, float],
 ) -> None:
     """Prepare exact source, install/start/verify, then remove the ephemeral group."""
     bound = BoundEnvironment.model_validate(run["environment"])
@@ -315,10 +338,16 @@ def execute_test(
     prepared = bound.model_copy(update={"start_script": ""}) if prebuild else bound
     target = run.get("snapshot") if prebuild else None
     manager = ChatSandboxManager(backend)
-    spec = environment_run_spec(
-        run["id"],
-        int(run["lease_generation"]),
-        backend.version_stamp().get("sandbox_image_digest"),
+    memory_limit, cpu_limit, disk_limit_mib = container_limits(settings)
+    spec = replace(
+        environment_run_spec(
+            run["id"],
+            int(run["lease_generation"]),
+            backend.version_stamp().get("sandbox_image_digest"),
+        ),
+        memory_limit=memory_limit,
+        cpu_limit=cpu_limit,
+        disk_limit_mib=disk_limit_mib,
     )
     reporter = _RunReporter(
         client,
@@ -607,6 +636,8 @@ class EnvironmentTestWorker:
         credential: str,
         attestation: dict[str, Any] | None = None,
         answer: WorkWait | None = None,
+        *,
+        settings: Mapping[str, float],
     ) -> None:
         """Start at most one bounded poll without waiting for its HTTP or script work.
 
@@ -636,6 +667,7 @@ class EnvironmentTestWorker:
                     cleanup_orphans=cleanup,
                     cleanup_snapshots=snapshots,
                     attestation=attestation,
+                    settings=settings,
                 )
             except Exception:
                 logger.warning("environment_test_poll_failed")

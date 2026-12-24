@@ -8,6 +8,7 @@ from cloud_agent_host.archive.sandbox_checkpoints import checkpoint_image_refere
 from cloud_agent_host.container.chat_sandbox_models import (
     ACTIVATION_TMPFS,
     CHAT_CHECKPOINT_LABEL,
+    CHAT_DISK_LIMIT_LABEL,
     CHAT_ENVIRONMENT_SNAPSHOT_LABEL,
     CHAT_NAMESPACE_LABEL,
     CHAT_WORKDIR,
@@ -205,7 +206,9 @@ class ContainerCreationMixin:
             labels[CHAT_CHECKPOINT_LABEL] = checkpoint_id
         if environment_snapshot is not None:
             labels[CHAT_ENVIRONMENT_SNAPSHOT_LABEL] = ":".join(environment_snapshot)
+            # Docker adds the image's labels, which are those of the run that built it.
             labels[ENVIRONMENT_TEST_LABEL] = ""
+            labels.setdefault(CHAT_DISK_LIMIT_LABEL, "0")
         for key, value in sorted(labels.items()):
             argv += ["--label", f"{key}={value}"]
         argv += [
