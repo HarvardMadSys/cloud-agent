@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 
@@ -41,7 +42,8 @@ class RuntimeDefinition:
     from the Settings page: Kilo's build carries an isolation patch, and Grok
     Build is a binary the image pins. ``releases`` are vendor builds no image
     may carry, newest first. ``fork`` is false for the runtimes on ACP, which
-    has none.
+    has none. ``reset_commands`` are the messages on which the CLI drops the
+    session and starts another, which no chat survives.
     """
 
     name: str
@@ -52,6 +54,15 @@ class RuntimeDefinition:
     fork: bool = True
     releases: tuple[RuntimeRelease, ...] = ()
     publisher: str = ""
+    reset_commands: tuple[str, ...] = ()
+
+    def resets_session(self, message: str) -> bool:
+        """Whether the CLI would run ``message`` as one of its ``reset_commands``.
+
+        It does when the command opens the message, alone or before white space.
+        """
+        command = re.match(r"/([a-z]+)(?=[\s\ufeff]|\Z)", message)
+        return command is not None and command[1] in self.reset_commands
 
 
 CLAUDE_CODE = RuntimeDefinition(
@@ -60,6 +71,7 @@ CLAUDE_CODE = RuntimeDefinition(
     reasoning_efforts=("low", "medium", "high", "xhigh", "max"),
     npm_package="@anthropic-ai/claude-code",
     binary="claude",
+    reset_commands=("clear", "new", "reset"),
 )
 CODEX = RuntimeDefinition(
     name="codex",
