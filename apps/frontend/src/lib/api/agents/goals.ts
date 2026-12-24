@@ -1,16 +1,9 @@
+import type { ApiSchemas } from '../generated';
 import { jsonRequest, requestJson, requestOk } from '../request';
+import type { Sent } from '../sent';
 
-export interface GoalApi {
-  objective: string;
-  state: 'active' | 'paused' | 'complete';
-  revision: number;
-  /** The owner's own bound; null when they stated none. */
-  max_rounds: number | null;
-  rounds_used: number;
-  pause_reason: GoalPauseReason | null;
-  pause_detail: string | null;
-  completion_basis: 'model_reported' | null;
-}
+/** A conversation's goal, as a turn row carries it. */
+export type GoalApi = Sent<ApiSchemas['GoalView']>;
 
 export type GoalPauseReason =
   | 'user'

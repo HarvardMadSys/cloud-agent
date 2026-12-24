@@ -197,10 +197,11 @@ export function useAgentJob(
         // pending load.
         const threadId = api?.id === jobId ? api.thread_id : undefined;
         if (threadId && !change.threadIds.includes(threadId)) return;
-        if (threadId && change.titleSource === 'generated' && change.title !== undefined) {
+        const { title } = change;
+        if (threadId && change.titleSource === 'generated' && title !== undefined) {
           setApi((current) =>
             current && current.title_source !== 'manual'
-              ? { ...current, title: change.title, title_source: 'generated' }
+              ? { ...current, title, title_source: 'generated' }
               : current,
           );
           return;

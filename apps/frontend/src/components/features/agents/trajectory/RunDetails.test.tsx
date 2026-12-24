@@ -15,7 +15,7 @@ import {
 } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
-import { RUNNING_JOB } from '@/test/agentJobs';
+import { jobRow, RUNNING_JOB } from '@/test/agentJobs';
 import { LanguageMenu } from '@/test/locale';
 import { event as storedEvent } from '@/test/storedEvents';
 import { deferred } from '@/test/deferred';
@@ -55,7 +55,7 @@ afterEach(() => {
 const event = (over: Parameters<typeof storedEvent>[0]) =>
   storedEvent({ job_id: 'ajob_0', turn_no: 2, ...over });
 
-const HISTORY_JOB: AgentJobApi = {
+const HISTORY_JOB = jobRow({
   id: 'ajob_0',
   thread_id: 'athr_1',
   parent_job_id: 'previous-job',
@@ -89,7 +89,7 @@ const HISTORY_JOB: AgentJobApi = {
       duration_ms: 120000,
     },
   ],
-};
+});
 
 const CURRENT_JOB: AgentJob = {
   id: 'ajob_1',

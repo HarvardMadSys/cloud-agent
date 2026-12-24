@@ -11,7 +11,9 @@ describe('the files a turn’s prompt carried', () => {
   it('are named by path and size, and absent when there were none', () => {
     expect(
       attachedFiles({
-        attachments: [{ path: 'specs/api.md', size_bytes: 9 }],
+        attachments: [
+          { id: 1, path: 'specs/api.md', size_bytes: 9, content_type: 'text/markdown' },
+        ],
       }),
     ).toEqual([{ path: 'specs/api.md', sizeBytes: 9 }]);
     expect(attachedFiles({ attachments: [] })).toBeUndefined();
@@ -19,7 +21,12 @@ describe('the files a turn’s prompt carried', () => {
   });
 
   it('go with a stored turn', () => {
-    const job = { ...JOB, attachments: [{ id: 1, path: 'style_guide.md', size_bytes: 2048 }] };
+    const job = {
+      ...JOB,
+      attachments: [
+        { id: 1, path: 'style_guide.md', size_bytes: 2048, content_type: 'text/markdown' },
+      ],
+    };
     expect(displayHistoryTurn(job, [], []).attachments).toEqual([
       { path: 'style_guide.md', sizeBytes: 2048 },
     ]);

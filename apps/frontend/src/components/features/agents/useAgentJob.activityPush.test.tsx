@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { goalView } from '@/test/agentJobs';
 import { liveTurn, serveTurn } from '@/test/turnReads';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -8,16 +9,7 @@ import { getAgentJob, type AgentJobApi } from '@/lib/api/agents';
 import { PUSH_BATCH_MS, receiveThreadChange, resetAgentPush, setAgentPushLive } from './agentPush';
 import { useAgentJob } from './useAgentJob';
 
-const goal: AgentJobApi['goal'] = {
-  objective: 'make the tests pass',
-  state: 'active',
-  revision: 2,
-  max_rounds: 10,
-  rounds_used: 1,
-  pause_reason: null,
-  pause_detail: null,
-  completion_basis: null,
-};
+const goal = goalView({ revision: 2, max_rounds: 10, rounds_used: 1 });
 
 beforeEach(() => {
   vi.resetAllMocks();

@@ -31,11 +31,11 @@
     },
     {
       "files": ["src/components/features/agents/adapt/adapt.test.ts"],
-      "rules": { "max-lines": ["error", { "max": 1256 }] }
+      "rules": { "max-lines": ["error", { "max": 1255 }] }
     },
     {
       "files": ["src/components/features/agents/useAgentJob.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1223 }] }
+      "rules": { "max-lines": ["error", { "max": 1211 }] }
     },
     {
       "files": ["src/components/features/agents/sidebar/SidebarNavigation.test.tsx"],

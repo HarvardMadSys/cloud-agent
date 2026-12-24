@@ -28,7 +28,7 @@ import { buildTrajectorySteps } from './trajectory/trajectorySteps';
 import { turnContextFromJobs } from './trajectory/conversationSteps';
 import { STREAM_RETRY_MIN_MS, useAgentJob } from './useAgentJob';
 import { AgentReadProvider } from './AgentReadProvider';
-import { jobRow, threadFields } from '@/test/agentJobs';
+import { goalView, jobRow, threadFields } from '@/test/agentJobs';
 import { event, flushStream, stayOpen } from '@/test/agentStreamTestHelpers';
 import { deferred } from '@/test/deferred';
 
@@ -892,16 +892,7 @@ describe('useAgentJob live turn rows', () => {
       runtime: 'codex',
       model: 'test',
       title_source: 'generated',
-      goal: {
-        objective: 'make the tests pass',
-        state: 'active',
-        revision: 2,
-        max_rounds: 10,
-        rounds_used: 1,
-        pause_reason: null,
-        pause_detail: null,
-        completion_basis: null,
-      },
+      goal: goalView({ revision: 2, max_rounds: 10, rounds_used: 1 }),
     });
     vi.mocked(getAgentJob)
       .mockResolvedValueOnce(initial)
@@ -941,16 +932,13 @@ describe('useAgentJob live turn rows', () => {
       runtime: 'codex',
       model: 'test',
       title_source: 'generated',
-      goal: {
-        objective: 'make the tests pass',
+      goal: goalView({
         state: 'complete',
         revision: 3,
         max_rounds: 10,
         rounds_used: 4,
-        pause_reason: null,
-        pause_detail: null,
         completion_basis: 'model_reported',
-      },
+      }),
     });
     vi.mocked(getAgentJob).mockResolvedValue(initial);
     vi.mocked(getAgentJobThread).mockResolvedValue({
