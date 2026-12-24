@@ -26,13 +26,14 @@ def quiet_sandbox_manager():
     release = threading.Event()
     interrupted = threading.Event()
     event_sent = threading.Event()
+    bodies = []
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_args):
             pass
 
         def do_POST(self):
-            self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
             if self.path.endswith("/interrupt"):
                 interrupted.set()
                 release.set()
@@ -41,6 +42,7 @@ def quiet_sandbox_manager():
                 self.wfile.write(b'{"ok":true}')
                 return
             assert self.path.endswith("/turn")
+            bodies.append(json.loads(body))
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson")
             self.end_headers()
@@ -78,7 +80,11 @@ def quiet_sandbox_manager():
     )
     try:
         yield SimpleNamespace(
-            client=client, release=release, interrupted=interrupted, event_sent=event_sent
+            client=client,
+            release=release,
+            interrupted=interrupted,
+            event_sent=event_sent,
+            bodies=bodies,
         )
     finally:
         release.set()
@@ -105,6 +111,7 @@ def _run_turn(client, *, heart=None, control=None, timeout_s=5):
             job_id="ajob_quiet",
             thread_id="athr_quiet",
             task_prompt="inspect the repository",
+            prompt_lead=(7, 3),
             model="model",
             reasoning_effort=None,
         ),
@@ -113,6 +120,14 @@ def _run_turn(client, *, heart=None, control=None, timeout_s=5):
         lease_token="lease",
         timeout_s=timeout_s,
     )
+
+
+def test_the_prompt_goes_with_where_the_owners_words_begin(quiet_sandbox_manager):
+    quiet_sandbox_manager.release.set()
+    _run_turn(quiet_sandbox_manager.client)
+
+    [body] = quiet_sandbox_manager.bodies
+    assert (body["prompt"], body["prompt_lead"]) == ("inspect the repository", [7, 3])
 
 
 def test_quiet_turn_outlives_lifecycle_timeout(quiet_sandbox_manager):

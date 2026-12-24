@@ -546,6 +546,7 @@ class MemberSessions:
         token: str,
         *,
         prompt: str,
+        prompt_lead: tuple[int, int] = (0, 0),
         model: str,
         reasoning_effort: str | None,
     ) -> HarnessTurn[DialectRuntime]:
@@ -583,7 +584,10 @@ class MemberSessions:
                 if not self._turn_admissible_locked(fence, token, transport):
                     raise SessionLeaseLost("shared sandbox lifecycle changed before turn admission")
             turn = transport.start_turn(
-                prompt=prompt, model=model, reasoning_effort=reasoning_effort
+                prompt=prompt,
+                prompt_lead=prompt_lead,
+                model=model,
+                reasoning_effort=reasoning_effort,
             )
         except Exception:
             if fences is not None:

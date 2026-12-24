@@ -79,13 +79,13 @@ def test_pi_extension_message_is_an_injection():
     }
 
 
-def _bridge_turn(tmp_path, runtime):
+def _bridge_turn(tmp_path, runtime, **turn_input):
     process = _LiveProcess()
     context, _ = _protocol_context(process, tmp_path)
     process.feed = _turn_lines({"bridge": "ready", "session_id": "session-a"})
     session = driver_for(runtime()).launch_live(context)
     session.ensure_started(model="deepseek-v4-flash", reasoning_effort=None)
-    turn = session.start_turn(TurnInput(prompt="go", model="deepseek-v4-flash"))
+    turn = session.start_turn(TurnInput(prompt="go", model="deepseek-v4-flash", **turn_input))
     return process, turn, json.loads(process.sent[-1])["id"]
 
 

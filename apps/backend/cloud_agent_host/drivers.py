@@ -274,6 +274,9 @@ class TurnInput:
     model: str
     #: ``None`` is Auto. Fixed at spawn like the model, so changing it restarts the session.
     reasoning_effort: str | None = None
+    #: How many characters of the platform's notes, and then of the list of attached
+    #: files, come before the owner's own words in the prompt.
+    prompt_lead: tuple[int, int] = (0, 0)
 
 
 @dataclass(frozen=True)

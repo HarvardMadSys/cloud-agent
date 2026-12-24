@@ -257,7 +257,12 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         request_id = self._request_id("turn")
         turn.protocol_turn_id = request_id
         self._write_json(
-            {"id": request_id, "type": "turn", "prompt": turn_input.prompt},
+            {
+                "id": request_id,
+                "type": "turn",
+                "prompt": turn_input.prompt,
+                "prompt_lead": list(turn_input.prompt_lead),
+            },
             activation=turn,
             activate=True,
         )

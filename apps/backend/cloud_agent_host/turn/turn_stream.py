@@ -363,6 +363,7 @@ def _stream_shared_agent_turn(
         job.thread_id,
         token=lease_token,
         prompt=job.task_prompt,
+        prompt_lead=job.prompt_lead,
         model=job.model,
         reasoning_effort=job.reasoning_effort,
         # Outlasts the execution deadline, the drain and the next control-loop poll.

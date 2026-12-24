@@ -146,9 +146,17 @@ session. The bridge looks for one before the next prompt, and after a restart.
 OpenCode would answer the old prompt, or keep it in a history that is then too
 long to compact, so the bridge adds the new prompt to the unanswered one and
 has the same compaction made again. If the unanswered prompt was stopped, a
-note to the agent says so. For Kilo, which compacts a conversation of
-any size, it removes the request. A prompt that alone exceeds OpenCode's window
-is shortened in the session, with a note in its place, and the chat says so.
+note to the agent says so. For Kilo, which compacts a conversation of any size,
+and in OpenCode when nothing comes before the unanswered prompt, it removes the
+request.
+
+OpenCode writes the prompt again behind a summary, and the model may see both.
+The bridge removes the earlier copy before the next prompt. Only if the summary
+did not fit the window either, with nothing but the unanswered prompt left, is
+something left out of the session: the agent's steps for that prompt, or else
+the middle of the prompt. The owner's first and last words and the paths of
+attached files stay, and the chat says what was left out. For this the runner
+passes on where the owner's words begin in the prompt (`prompt_lead`).
 
 Kilo reports idle for every failed piece of a summary. After such a failure the
 bridge ends a turn only once the server confirms that it no longer runs.

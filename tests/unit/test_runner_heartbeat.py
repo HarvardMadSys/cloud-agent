@@ -280,6 +280,7 @@ def test_silent_turn_completes_across_three_lease_periods(monkeypatch, network_r
         job_id="ajob_silent",
         thread_id="athr_silent",
         task_prompt="wait",
+        prompt_lead=(0, 0),
         model="m",
         reasoning_effort=None,
     )

@@ -361,16 +361,202 @@ def test_joined_prompts_still_count_as_turns_for_a_fork():
     assert BRIDGE["fork_payload"](history, 3) == {"messageID": "m-9"}
 
 
-def test_a_prompt_too_long_by_itself_is_shortened_with_a_note():
+def _too_long_a_prompt(text: str, lead: list[int] | None = None) -> list[dict[str, Any]]:
+    """A chat whose only message did not fit, nor did its summary."""
+    prompt = _user("m-3", text)
+    if lead is not None:
+        prompt["parts"][0]["metadata"] = {BRIDGE["LEAD"]: lead}
+    request = _asked_to_compact("m-5", overflow=True)
+    return [prompt, request, _reply("m-6", "m-5", "error", summary=True, error=OVERFLOW)]
+
+
+def test_a_prompt_too_long_by_itself_keeps_the_owners_first_and_last_words():
+    notes, files = "n" * 20_000, '- "/uploads/data.csv"\n\n'
+    words = "Please sort this." + "x" * 900_000 + "By date, newest first."
     server = Server()
-    history = _left_in_a_compaction()[2:]
-    history[0]["parts"][0]["text"] = "x" * 900_000
-    _next_turn(server, *history)
+    _next_turn(server, *_too_long_a_prompt(notes + files + words, [len(notes), len(files)]))
 
     [[text]] = _texts(server.history)
-    assert text.startswith("x" * 4000 + "\n[The remaining 896000 characters")
-    assert "sees only its first 4000 characters" in server.errors[-1]
+    assert text.startswith(notes + files + "Please sort this.")
+    assert text.endswith("By date, newest first.")
+    assert "characters were left out here" in text
+    assert len(text) < len(notes) + 9_000
+    [part] = server.history[0]["parts"]
+    assert part["metadata"] == {BRIDGE["LEAD"]: [len(notes), len(files)]}
+    assert "its beginning and its end" in server.errors[-1]
     assert server.asked["parts"] == [{"type": "text", "text": "again"}]
+
+
+def test_the_platforms_notes_are_cut_when_they_are_the_long_part():
+    notes, files, words = "n" * 900_000, '- "/uploads/data.csv"\n\n', "Please sort this. " * 700
+    server = Server()
+    _next_turn(server, *_too_long_a_prompt(notes + files + words, [len(notes), len(files)]))
+
+    [[text]] = _texts(server.history)
+    assert text.endswith("n" + files + words)
+    assert len(text) < len(files + words) + 9_000
+    assert "a part of the notes" in server.errors[-1]
+
+
+def test_a_long_prompt_without_a_known_border_keeps_both_ends():
+    server = Server()
+    _next_turn(server, *_too_long_a_prompt("first " + "x" * 900_000 + " last"))
+
+    [[text]] = _texts(server.history)
+    assert (text[:6], text[-5:]) == ("first ", " last")
+
+
+def _tool_steps(parent: str) -> list[dict[str, Any]]:
+    return [_reply(f"{parent}-step-{n}", parent, "tool-calls") for n in range(2)]
+
+
+def _stopped_in(request: str) -> dict[str, Any]:
+    return _reply("m-s", request, summary=True, error={"name": "MessageAbortedError"})
+
+
+def _compacted_twice() -> list[dict[str, Any]]:
+    """The first compaction finished, then tool work filled the window again."""
+    long = "a prompt that fits " * 1000
+    return [
+        _user("m-1", "first"),
+        _reply("m-2", "m-1", "stop"),
+        _user("m-3", long),
+        _reply("m-4", "m-3"),
+        _asked_to_compact("m-5", overflow=True, tail_start_id="m-1"),
+        _reply("m-6", "m-5", "stop", summary=True),
+        _user("m-7", long),
+        *_tool_steps("m-7"),
+        _asked_to_compact("m-9", overflow=True),
+        _stopped_in("m-9"),
+    ]
+
+
+def test_a_prompt_that_fits_is_kept_whole_after_a_finished_compaction():
+    server = Server()
+    history = _compacted_twice()
+    long = _texts(history)[1]
+    _next_turn(server, *history)
+
+    # The server's repetition of the prompt is enough: seen twice, it may not fit.
+    assert _texts(server.history) == [["first"], [""], [*long, "again"], [""]]
+    assert server.asked["messageID"] == "m-9"
+    assert "does not fit" not in str(server.errors)
+
+
+@pytest.mark.parametrize("asked_again", [True, False])
+def test_a_prompt_of_half_the_window_fits_once_its_copies_are_gone(asked_again):
+    """The server repeats the prompt behind a summary, and the model saw it twice."""
+    server = Server()
+    history = _compacted_twice()
+    prompt = history[6]
+    _next_turn(server, *history[:7], *(history[-2:] if asked_again else []))
+
+    assert [m["info"]["id"] for m in server.history] == ["m-1", "m-2", "m-4", "m-5", "m-6", "m-7"]
+    assert server.history[-1] == prompt
+    assert server.asked["parts"] == [{"type": "text", "text": "again"}]
+
+
+def test_an_equal_message_of_an_answered_turn_is_no_copy():
+    history = _compacted_twice()
+    answered = [*history[:7], _reply("m-8", "m-7", "stop")]
+    later = [_user("m-a", *_texts(history)[1]), *history[-2:]]
+    server = Server()
+    _next_turn(server, *answered, *later)
+
+    assert server.history[:8] == answered
+
+
+def test_a_prompt_that_joined_the_servers_copy_counts_once_for_a_fork():
+    server = Server()
+    _next_turn(server, *_compacted_twice())
+    history = [*server.history, _reply("m-x", "m-9", "stop", summary=True), _user("m-y", "4th")]
+
+    # The turns are: first, the long one, again.
+    assert BRIDGE["fork_payload"](history, 3) == {"messageID": "m-y"}
+
+
+def test_the_first_prompt_and_its_tool_steps_are_kept_whole():
+    """Nothing comes before the prompt, so the server compacts it with the steps it led to."""
+    long = "a prompt that fits " * 1000
+    server = Server()
+    kept = [_user("m-1", long), *_tool_steps("m-1")]
+    _next_turn(server, *kept, _asked_to_compact("m-5", overflow=True), _stopped_in("m-5"))
+
+    assert server.history == kept
+    assert server.asked["parts"] == [{"type": "text", "text": "again"}]
+    assert "does not fit" not in str(server.errors)
+
+
+def test_the_agents_steps_are_left_out_before_the_prompt_is():
+    long = "a prompt that fits " * 1000
+    server = Server()
+    failed = _reply("m-6", "m-5", "error", summary=True, error=OVERFLOW)
+    request = _asked_to_compact("m-5", overflow=True)
+    _next_turn(server, _user("m-1", long), *_tool_steps("m-1"), request, failed)
+
+    assert server.history == [_user("m-1", long)]
+    assert "no longer sees it" in server.errors[-1]
+
+
+def test_a_prompt_that_joined_the_servers_request_to_go_on_counts_as_one_turn():
+    go_on = _user("m-4", "Continue if you have next steps")
+    go_on["parts"][0]["synthetic"] = True
+    server = Server()
+    _next_turn(
+        server,
+        _user("m-0", "first"),
+        *_tool_steps("m-0"),
+        _asked_to_compact("m-2", overflow=True, tail_start_id="m-0"),
+        _reply("m-3", "m-2", "stop", summary=True),
+        go_on,
+        *_tool_steps("m-4"),
+        _asked_to_compact("m-9", overflow=True),
+        _stopped_in("m-9"),
+    )
+
+    assert _texts(server.history)[-2] == ["Continue if you have next steps", "again"]
+    assert BRIDGE["fork_payload"]([*server.history, _user("m-y", "3rd")], 2) == {"messageID": "m-y"}
+
+
+def test_a_joined_prompt_is_not_sent_again_when_the_rest_of_the_repair_fails(capsys):
+    server = Server()
+    request = server.bridge.request
+
+    def refuse(method: str, path: str, *args: Any, **kwargs: Any) -> Any:
+        if method in {"DELETE", "PATCH"}:
+            raise BRIDGE["BridgeError"](f"{method} {path} returned 500")
+        return request(method, path, *args, **kwargs)
+
+    server.bridge.request = refuse
+    _next_turn(server, *_left_in_a_compaction())
+
+    assert _texts(server.history)[1] == ["the long one", "again"]
+    assert (server.asked["messageID"], server.asked["parts"]) == ("m-5", [])
+    assert "unfinished compaction" in capsys.readouterr().err
+
+
+def test_a_message_with_only_kilos_snapshot_notice_is_removed():
+    """Left by a kill, it makes Kilo refuse every later request."""
+    notice = _reply("m-2", "m-1")
+    mark = {"kilocode.lifecycle": "transient"}
+    notice["parts"] = [{"type": "text", "text": "Initializing snapshot…", "metadata": mark}]
+    working = _reply("m-4", "m-3")
+    working["parts"] = [*notice["parts"], {"type": "text", "text": "words"}]
+    history = [_user("m-1", "first"), notice, _user("m-3", "second"), working]
+    server = Server("kilo")
+    _next_turn(server, *history)
+
+    assert server.history == [history[0], *history[2:]]
+    assert server.asked["parts"] == [{"type": "text", "text": "again"}]
+
+
+def test_the_prompt_carries_where_the_owners_words_begin(tmp_path):
+    server = Server()
+    server.bridge._turn_id = None
+    process, _, _ = _bridge_turn(tmp_path, OpencodeRuntime, prompt_lead=(3, 2))
+    server.bridge.command(json.loads(process.sent[-1]))
+
+    assert server.asked["parts"][0]["metadata"] == {BRIDGE["LEAD"]: [3, 2]}
 
 
 @pytest.mark.parametrize(

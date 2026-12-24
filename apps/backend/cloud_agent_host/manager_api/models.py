@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, model_validator
 
 from cloud_agent_host.archive.sandbox_archive_presigned import (
     MAX_SIGNED_EXPIRES_S,
@@ -298,6 +298,8 @@ class SharedTurnRequest(SharedLeaseRequest):
     """One prompt delivered to an already-owned resident process."""
 
     prompt: str = Field(..., min_length=1, max_length=2_000_000)
+    #: ``ClaimedJob.prompt_lead``.
+    prompt_lead: tuple[NonNegativeInt, NonNegativeInt] = (0, 0)
     model: str = Field(..., min_length=1, max_length=256)
     reasoning_effort: str | None = Field(None, max_length=64)
 

@@ -191,6 +191,7 @@ def test_the_turn_is_interrupted_on_an_uploads_answer_before_its_next_heartbeat(
         job_id="ajob_stop",
         thread_id="athr_stop",
         task_prompt="work",
+        prompt_lead=(0, 0),
         model="m",
         reasoning_effort=None,
     )

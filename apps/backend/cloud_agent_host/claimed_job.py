@@ -121,6 +121,16 @@ class ClaimedJob:
             native_memory_import=body["native_memory_import"],
         )
 
+    @property
+    def prompt_lead(self) -> tuple[int, int]:
+        """How much of the prompt comes before the owner's own words, in characters.
+
+        First the platform's notes, then the list of attached files.
+        """
+        chars = {each["producer"]: each["chars"] or 0 for each in self.context_injections}
+        files = chars.pop("attachments", 0)
+        return sum(chars.values()), files
+
     def started_context_fields(self) -> dict[str, Any]:
         """What ``started`` records of the platform's prompt wrapping: sizes, never text."""
         return {"context_injections": self.context_injections} if self.context_injections else {}

@@ -80,13 +80,17 @@ def _is_platform_user(message: Any) -> bool:
     )
 
 
-def _texts(message: dict[str, Any]) -> list[Any]:
-    """The texts of a message's own text parts, not those the server added."""
+def _own_texts(message: dict[str, Any]) -> list[dict[str, Any]]:
+    """A message's own text parts, not those the server added."""
     return [
-        part.get("text")
+        part
         for part in message.get("parts") or []
         if isinstance(part, dict) and part.get("type") == "text" and part.get("synthetic") is not True
     ]
+
+
+def _texts(message: dict[str, Any]) -> list[Any]:
+    return [part.get("text") for part in _own_texts(message)]
 
 
 #: Marks a later prompt's text in the message it was folded into.
@@ -97,8 +101,11 @@ STOPPED_NOTE = (
     "[The previous message was stopped before it was answered. "
     "Do not act on it unless a later message asks for it.]"
 )
-#: What is left of a text that alone exceeds the model's window.
-SHORTENED_TEXT_CHARS = 4000
+#: On a prompt's text: how many characters of the platform's notes, and then of its
+#: attachment list, come before the owner's own words.
+LEAD = "cloud_agent_prompt_lead"
+#: What a text too long for the model's window keeps at its beginning, and at its end.
+KEPT_CHARS = 4000
 
 
 def _is_marked(part: Any, mark: str) -> bool:
@@ -118,7 +125,7 @@ def _folded_parts(first: dict[str, Any], later: list[dict[str, Any]]) -> list[di
         if part.get("type") == "text" and not _is_marked(part, STOPPED):
             # The server's own copy of a prompt is not another one.
             copied = part.get("text") in held
-            plain["metadata"] = {FOLDED: True}
+            plain["metadata"] = {**(part.get("metadata") or {}), FOLDED: True}
         elif part.get("type") != "text":
             copied = False
         if not copied:
@@ -132,27 +139,115 @@ class UnfinishedCompaction(NamedTuple):
     #: The message that requests it, and what the server wrote after that.
     request: dict[str, Any]
     leftovers: list[dict[str, Any]]
-    #: The owner's messages since the last finished answer, oldest first.
+    #: The unanswered prompts, oldest first: the last one is what the turn worked on.
     prompts: list[dict[str, Any]]
-    #: Those of them that a finished compaction was made for.
-    repeated: list[dict[str, Any]]
+    #: The prompts before those that the model still sees.
+    earlier: list[dict[str, Any]]
+    #: What the first of the unanswered prompts is the server's repetition of. The
+    #: model may still see it too, so that a prompt of half the window never fits.
+    copies: list[dict[str, Any]]
+    #: What the agent already did for the last prompt.
+    steps: list[dict[str, Any]]
     #: Whether the conversation did not fit the window.
     overflow: bool
-    #: Whether anything of the conversation is left to compact before those.
-    has_history: bool
+    #: Whether its summary did not fit either, with no answered prompt left to leave out.
+    too_long: bool
+    #: Whether the server compacts what comes before ``prompts`` and repeats those after.
+    repeats: bool
+
+    @property
+    def joins(self) -> bool:
+        """Whether the next prompt has to join the unanswered ones to be answered."""
+        # Without its copies, a prompt with no steps yet may fit as it is.
+        fits = bool(self.copies) and not self.steps
+        return self.overflow and self.repeats and not self.too_long and not fits
 
 
 def _finished(info: dict[str, Any]) -> bool:
     """Whether an assistant message is a whole answer, not a step before tool results."""
-    done = info.get("finish") not in {None, "error", "tool-calls"}
+    return _step_finished(info) and info.get("finish") != "tool-calls"
+
+
+def _step_finished(info: dict[str, Any]) -> bool:
+    done = info.get("finish") not in {None, "error"}
     return info.get("role") == "assistant" and done and not info.get("error")
+
+
+def _is_user(message: dict[str, Any]) -> bool:
+    return message["info"].get("role") == "user"
+
+
+def _copies(
+    rows: list[dict[str, Any]], prompts: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The messages of ``rows`` that the server repeated as the first of ``prompts``."""
+    texts = _texts(prompts[0]) if prompts else []
+    # A compaction that names a message as the first it keeps needs it.
+    kept = {(_compaction_part(m) or {}).get("tail_start_id") for m in rows}
+    copies: list[dict[str, Any]] = []
+    compacted = False
+    for message in reversed(rows):
+        info = message["info"]
+        own = _texts(message)
+        if _finished(info) and info.get("summary") is not True:
+            break
+        if _compaction_part(message) is not None:
+            compacted = True
+        elif not _is_user(message):
+            compacted = compacted and (info.get("summary") is True or not _step_finished(info))
+        elif compacted and own and texts[: len(own)] == own and info.get("id") not in kept:
+            copies.append(message)
+    return copies
+
+
+def _history(messages: Any) -> list[dict[str, Any]]:
+    if not isinstance(messages, list):
+        raise BridgeError("native message history has an invalid shape")
+    return [m for m in messages if isinstance(m, dict) and isinstance(m.get("info"), dict)]
+
+
+def _last_summary(rows: list[dict[str, Any]]) -> int:
+    """Where the summary of the last finished compaction is, or -1."""
+    requests = {m["info"].get("id") for m in rows if _compaction_part(m) is not None}
+    for i in reversed(range(len(rows))):
+        info = rows[i]["info"]
+        if info.get("summary") is True and _finished(info) and info.get("parentID") in requests:
+            return i
+    return -1
+
+
+def _unanswered(rows: list[dict[str, Any]]) -> tuple[int, list[dict[str, Any]]]:
+    """Where the unanswered prompts at the end of ``rows`` begin, and the steps after the last."""
+    first_at = len(rows)
+    steps: list[dict[str, Any]] = []
+    for i in reversed(range(_last_summary(rows) + 1, len(rows))):
+        info = rows[i]["info"]
+        if _is_user(rows[i]):
+            if _compaction_part(rows[i]) is None:
+                first_at = i
+        elif info.get("summary") is True or not _step_finished(info):
+            continue
+        elif _finished(info) or first_at < len(rows):
+            break
+        else:
+            steps.insert(0, rows[i])
+    return first_at, steps
+
+
+def _asked(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [m for m in rows if _is_user(m) and _compaction_part(m) is None]
+
+
+def repeated_prompts(messages: Any) -> list[dict[str, Any]]:
+    """The copies of the prompt that a turn left unanswered after a finished compaction."""
+    rows = _history(messages)
+    first_at, _ = _unanswered(rows)
+    return _copies(rows[:first_at], _asked(rows[first_at:]))
 
 
 def unfinished_compaction(messages: Any) -> UnfinishedCompaction | None:
     """The compaction left at the end of a session's history, if there is one."""
-    if not isinstance(messages, list):
-        raise BridgeError("native message history has an invalid shape")
-    rows = [m for m in messages if isinstance(m, dict) and isinstance(m.get("info"), dict)]
+    rows = _history(messages)
     at = next(
         (i for i in reversed(range(len(rows))) if _compaction_part(rows[i]) is not None), None
     )
@@ -161,30 +256,32 @@ def unfinished_compaction(messages: Any) -> UnfinishedCompaction | None:
     request, after = rows[at], rows[at + 1 :]
     if any(_finished(m["info"]) for m in after):
         return None
-    prompts: list[dict[str, Any]] = [m for m in after if _is_platform_user(m)]
-    requests = {m["info"].get("id") for m in rows if _compaction_part(m) is not None}
-    repeated: list[dict[str, Any]] = []
-    compacted = has_history = False
-    for message in reversed(rows[:at]):
-        info = message["info"]
-        if _finished(info) and info.get("summary") is not True:
-            has_history = not compacted
-            break
-        # The model sees what comes before a finished compaction only as its summary,
-        # except for the newest messages, which may hold the prompt it was made for.
-        compacted = compacted or (_finished(info) and info.get("parentID") in requests)
-        if _is_platform_user(message):
-            (repeated if compacted else prompts).insert(0, message)
+    first_at, steps = _unanswered(rows[:at])
+    prompts = [*_asked(rows[first_at:at]), *(m for m in after if _is_platform_user(m))]
+    copies = _copies(rows[:first_at], prompts)
+    seen = {m["info"].get("id") for m in carried_messages(rows[:at])}
+    earlier = [
+        m for m in _asked(rows[:first_at]) if m["info"].get("id") in seen and m not in copies
+    ]
+    answered = any(
+        _step_finished(m["info"]) and m["info"].get("summary") is not True
+        for m in rows[_last_summary(rows[:at]) + 1 : first_at]
+    )
     part = _compaction_part(request) or {}
     errors = [m["info"].get("error") for m in after]
+    overflowed = any(
+        isinstance(e, dict) and e.get("name") == "ContextOverflowError" for e in errors
+    )
     return UnfinishedCompaction(
         request,
         [m for m in after if not _is_platform_user(m)],
         prompts,
-        repeated,
-        part.get("overflow") is True
-        or any(isinstance(e, dict) and e.get("name") == "ContextOverflowError" for e in errors),
-        has_history,
+        earlier,
+        copies,
+        steps,
+        part.get("overflow") is True or overflowed,
+        overflowed and not answered,
+        bool(prompts and earlier),
     )
 
 
@@ -194,6 +291,58 @@ def _compaction_part(message: dict[str, Any]) -> dict[str, Any] | None:
         (part for part in parts if isinstance(part, dict) and part.get("type") == "compaction"),
         None,
     )
+
+
+def _is_transient(message: Any) -> bool:
+    """Whether Kilo was killed while this answer held only its notice of a snapshot.
+
+    Kilo marks the notice and removes it itself otherwise. Left in the history, it
+    makes every later request invalid.
+    """
+    info = message.get("info") if isinstance(message, dict) else None
+    parts = message.get("parts") if isinstance(info, dict) else None
+    if info is None or info.get("role") != "assistant" or info.get("finish") or not parts:
+        return False
+    marks = [part.get("metadata") if isinstance(part, dict) else None for part in parts]
+    return all(isinstance(m, dict) and m.get("kilocode.lifecycle") == "transient" for m in marks)
+
+
+def _pieces(part: dict[str, Any]) -> list[str]:
+    """A prompt's text as the platform's notes, its attachment list and the owner's words."""
+    text = str(part.get("text") or "")
+    lead = (part.get("metadata") or {}).get(LEAD)
+    notes, files = lead if isinstance(lead, list) and len(lead) == 2 else (0, 0)
+    return [text[:notes], text[notes : notes + files], text[notes + files :]]
+
+
+def _without_middle(text: str) -> str:
+    left_out = len(text) - 2 * KEPT_CHARS
+    return (
+        f"{text[:KEPT_CHARS]}\n[{left_out} characters were left out here, because this "
+        f"message did not fit the model's context window.]\n{text[-KEPT_CHARS:]}"
+    )
+
+
+def shortened_parts(messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
+    """The text parts of ``messages`` that are too long, cut, and whether owner's words were.
+
+    Cut are the longest piece and those at least half as long. An attachment list
+    stays whole.
+    """
+    parts = [part for message in messages for part in _own_texts(message)]
+    pieces = [_pieces(part) for part in parts]
+    longest = max((len(piece) for texts in pieces for piece in texts[::2]), default=0)
+    limit = max(3 * KEPT_CHARS, longest // 2)
+    cut, own = [], False
+    for part, (notes, files, words) in zip(parts, pieces, strict=True):
+        if max(len(notes), len(words)) < limit:
+            continue
+        own = own or len(words) >= limit
+        notes = _without_middle(notes) if len(notes) >= limit else notes
+        words = _without_middle(words) if len(words) >= limit else words
+        metadata = {**(part.get("metadata") or {}), LEAD: [len(notes), len(files)]}
+        cut.append({**part, "text": notes + files + words, "metadata": metadata})
+    return cut, own
 
 
 def _platform_users(messages: list[Any]) -> list[dict[str, Any]]:
@@ -221,9 +370,14 @@ def _platform_users(messages: list[Any]) -> list[dict[str, Any]]:
             continue
         if _is_platform_user(message):
             texts = _texts(message)
-            if not (compacted and texts == prompt):
-                folded = [part for part in message["parts"] if _is_marked(part, FOLDED)]
-                users.extend([info] * (1 + len(folded)))
+            # A copy may hold prompts that joined it later.
+            copied = compacted and (texts[: len(prompt)] == prompt if prompt else not texts)
+            own = _own_texts(message)
+            fresh = own[len(prompt) :] if copied else own
+            joined = sum(_is_marked(part, FOLDED) for part in fresh)
+            # The server's own request to go on is no turn, unlike a prompt that joined it.
+            asks = not own or not all(_is_marked(p, FOLDED) or _is_marked(p, STOPPED) for p in own)
+            users.extend([info] * (joined + (asks and not copied)))
             prompt = texts
         elif any(
             isinstance(part, dict)
@@ -1439,9 +1593,11 @@ class Bridge:
     def _prompt_body(self, parts: list[dict[str, Any]]) -> dict[str, Any]:
         return {"model": {"providerID": "freeinference", "modelID": self.model}, "parts": parts}
 
-    def _admission(self, prompt: str) -> dict[str, Any]:
+    def _admission(self, prompt: str, lead: Any) -> dict[str, Any]:
         """The request that sends ``prompt``; the caller holds the turn lock."""
-        text = {"type": "text", "text": prompt}
+        text: dict[str, Any] = {"type": "text", "text": prompt}
+        if isinstance(lead, list) and any(lead):
+            text["metadata"] = {LEAD: lead}
         body = self._prompt_body([text])
         if not self._compaction_open:
             return body
@@ -1449,9 +1605,12 @@ class Bridge:
             return self._mend(body, text)
         except (BridgeError, LookupError, TypeError, ValueError) as exc:
             # The chat goes on without it.
-            sys.stderr.write(f"[{self.runtime} bridge] unfinished compaction: {exc}\n")
-            sys.stderr.flush()
+            self._log(f"unfinished compaction: {exc}")
             return body
+
+    def _log(self, line: str) -> None:
+        sys.stderr.write(f"[{self.runtime} bridge] {line}\n")
+        sys.stderr.flush()
 
     def _mend(self, body: dict[str, Any], text: dict[str, Any]) -> dict[str, Any]:
         """``body``, once the history no longer ends in an unfinished compaction.
@@ -1460,44 +1619,75 @@ class Bridge:
         answer the prompt before it, and often no longer fit. So the prompt joins the
         unanswered one, which the server repeats once it has compacted what came
         before, and the same compaction is asked for again: it fits as it did the
-        first time, and both prompts are answered at once. Kilo compacts a
-        conversation of any size, so there the request is removed and the server
-        makes its own for the whole conversation.
+        first time, and both prompts are answered at once.
+
+        Elsewhere the request is removed, and the server makes its own for the whole
+        conversation: in Kilo, which compacts one of any size, and in OpenCode when
+        nothing comes before the unanswered prompt, or only the server's copy of it. If
+        that did not fit before, the agent's steps for the prompt are left out, or else
+        the prompt is shortened.
         """
         deadline = time.monotonic() + REST_TIMEOUT_S
         while self._is_running() and time.monotonic() < deadline:
             time.sleep(0.1)
-        left = unfinished_compaction(self.request("GET", self._session_path("message")))
+        history = self.request("GET", self._session_path("message"))
+        if self.runtime == "kilo" and isinstance(history, list):
+            for notice in [message for message in history if _is_transient(message)]:
+                self._delete(notice)
+                history.remove(notice)
+        left = unfinished_compaction(history)
+        if self.runtime != "kilo":
+            for message in repeated_prompts(history) if left is None else left.copies:
+                self._delete(message)
         if left is None:
             self._compaction_open = False
             return body
-        gone = [m["info"]["id"] for m in left.leftovers]
-        if self.runtime != "kilo" and left.overflow and not left.has_history:
-            # Nothing is there to compact: a prompt does not fit by itself.
-            self._shorten([*left.repeated, *left.prompts])
-        if self.runtime == "kilo" or not left.overflow or not left.has_history:
-            for message_id in [*gone, left.request["info"]["id"]]:
-                self.request("DELETE", self._session_path("message", message_id))
-            self._compaction_open = False
-            return body
+        if self.runtime != "kilo" and left.joins:
+            return self._join(left, body, text)
+        if self.runtime != "kilo" and left.too_long:
+            if left.steps and not left.repeats:
+                for message in left.steps:
+                    self._delete(message)
+                self._tell(
+                    "What the agent did for the last message does not fit the model's context "
+                    "window. The agent no longer sees it. Its changes to files are kept."
+                )
+            else:
+                self._shorten([*left.earlier, *left.prompts])
+        for message in [*left.leftovers, left.request]:
+            self._delete(message)
+        self._compaction_open = False
+        return body
+
+    def _delete(self, message: dict[str, Any]) -> None:
+        self.request("DELETE", self._session_path("message", message["info"]["id"]))
+
+    def _join(
+        self, left: UnfinishedCompaction, body: dict[str, Any], text: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Add the prompt to the unanswered ones and have the same compaction made again."""
         first, *later = left.prompts
-        first_id = first["info"]["id"]
-        added = [*_folded_parts(first, later), {**text, "metadata": {FOLDED: True}}]
+        folded = {**text, "metadata": {**text.get("metadata", {}), FOLDED: True}}
+        added = [*_folded_parts(first, later), folded]
         self.request(
             "POST",
             self._session_path("message"),
-            {**body, "messageID": first_id, "noReply": True, "parts": added},
+            {**body, "messageID": first["info"]["id"], "noReply": True, "parts": added},
         )
-        for message_id in [*gone, *(m["info"]["id"] for m in later)]:
-            self.request("DELETE", self._session_path("message", message_id))
+        # The history holds the prompt from here on: sent again, it would be there twice.
         request_id = left.request["info"]["id"]
         part = _compaction_part(left.request) or {}
         again = {k: v for k, v in part.items() if k != "tail_start_id"}
-        self.request(
-            "PATCH",
-            self._session_path("message", request_id, "part", str(part.get("id"))),
-            {**again, "auto": True, "overflow": True},
-        )
+        try:
+            for message in [*later, *left.leftovers]:
+                self._delete(message)
+            self.request(
+                "PATCH",
+                self._session_path("message", request_id, "part", str(part.get("id"))),
+                {**again, "auto": True, "overflow": True},
+            )
+        except BridgeError as exc:
+            self._log(f"unfinished compaction: {exc}")
         return {**body, "messageID": request_id, "parts": []}
 
     def _note_stop(self) -> None:
@@ -1505,7 +1695,7 @@ class Bridge:
         if self.runtime == "kilo" or not self._compaction_open:
             return
         left = unfinished_compaction(self.request("GET", self._session_path("message")))
-        if left is None or not (left.overflow and left.has_history and left.prompts):
+        if left is None or not left.joins:
             return
         note = {"type": "text", "text": STOPPED_NOTE, "metadata": {STOPPED: True}}
         message_id = left.prompts[-1]["info"]["id"]
@@ -1513,29 +1703,25 @@ class Bridge:
         self.request("POST", self._session_path("message"), body)
 
     def _shorten(self, messages: list[dict[str, Any]]) -> None:
-        """Cut the long texts of messages, and say so in them and in the chat."""
-        long = [
-            (message["info"]["id"], part)
-            for message in messages
-            for part in message["parts"]
-            if isinstance(part.get("text"), str) and len(part["text"]) > 2 * SHORTENED_TEXT_CHARS
-        ]
-        for message_id, part in long:
-            text = part["text"]
-            left_out = len(text) - SHORTENED_TEXT_CHARS
-            part["text"] = (
-                f"{text[:SHORTENED_TEXT_CHARS]}\n[The remaining {left_out} characters of this "
-                "message did not fit the model's context window and were left out.]"
-            )
-            path = self._session_path("message", message_id, "part", str(part["id"]))
+        """Cut what is too long in messages, and say so in them and in the chat."""
+        parts, own = shortened_parts(messages)
+        for part in parts:
+            path = self._session_path("message", part["messageID"], "part", str(part["id"]))
             self.request("PATCH", path, part)
-        if not long:
-            return
-        message = (
-            "An earlier message of this chat does not fit the model's context window. "
-            f"The agent sees only its first {SHORTENED_TEXT_CHARS} characters from now on."
-        )
-        error = {"name": "MessageShortened", "data": {"message": message}}
+        if parts:
+            self._tell(
+                "An earlier message of this chat does not fit the model's context window. "
+                + (
+                    "From now on the agent sees its beginning and its end, without the middle."
+                    if own
+                    else "From now on the agent sees it without a part of the notes, skills and "
+                    "memories that were sent with it."
+                )
+            )
+
+    def _tell(self, message: str) -> None:
+        """Show the owner a line in the chat."""
+        error = {"name": "HistoryShortened", "data": {"message": message}}
         event = {"type": "session.error", "properties": {"error": error}}
         self.emit({"bridge": "event", "turn_id": self._turn_id, "event": event})
 
@@ -1668,7 +1854,7 @@ class Bridge:
                 )
                 admitted_ms = time.time() * 1000 - 1
                 try:
-                    body = self._admission(prompt)
+                    body = self._admission(prompt, command.get("prompt_lead"))
                     if self.runtime == "kilo":
                         # Kilo otherwise stops a turn whose first snapshot takes over
                         # 10 s to ask whether to keep snapshots, and its "disable"
@@ -1700,8 +1886,7 @@ class Bridge:
             try:
                 self._note_stop()
             except (BridgeError, LookupError, TypeError) as exc:
-                sys.stderr.write(f"[{self.runtime} bridge] stopped prompt not noted: {exc}\n")
-                sys.stderr.flush()
+                self._log(f"stopped prompt not noted: {exc}")
             return
         if kind == "question":
             request_id = command.get("request_id")

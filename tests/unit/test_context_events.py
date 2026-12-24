@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 from tests.support.context_cuts import profile_at_every_cut
 
 from cloud_agent.application.prompt_injections import claim_prompt
+from cloud_agent.application.sandbox_incidents import SandboxNotes
 from cloud_agent.context.context_events import assemble_context_events, event_capabilities
 from cloud_agent.context.context_insights import RECORDED_CATEGORIES, compose
+from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_shared.text_tokens import estimate_from_counts, split_counts
 
 T0 = datetime(2026, 10, 1, tzinfo=UTC)
@@ -83,6 +86,25 @@ def test_claim_records_what_each_wrapper_added_and_never_its_text():
     }
     # Sizes and names only: no injected text travels in the record.
     assert all("text" not in item for item in injections)
+
+
+def test_the_runner_knows_where_the_owners_words_begin():
+    prompt, injections = claim_prompt(
+        "修复登录 bug",
+        attachments=[{"path": ".attachments/spec.md", "name": "spec.md", "size": 10}],
+        memories=None,
+        skills=[{"name": "reviewer", "description": "Review code", "path": "skills/reviewer"}],
+        ssh_servers=[],
+        goal={"state": "active", "objective": "ship", "rounds_used": 0, "max_rounds": None},
+        plugins=[{"plugin": "acme/lint"}],
+        sandbox=SandboxNotes(browser=True),
+    )
+    job = SimpleNamespace(context_injections=tuple(injections))
+    notes, files = ClaimedJob.prompt_lead.fget(job)
+
+    assert prompt[:notes].endswith("User task:\n")
+    assert prompt[notes:].startswith("The user attached these files")
+    assert prompt[notes + files :] == "修复登录 bug"
 
 
 def test_a_claim_without_platform_context_records_nothing():

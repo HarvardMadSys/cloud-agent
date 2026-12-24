@@ -601,6 +601,7 @@ class SandboxManagerClient:
         *,
         token: str,
         prompt: str,
+        prompt_lead: tuple[int, int] = (0, 0),
         model: str,
         reasoning_effort: str | None,
         read_timeout_s: float,
@@ -619,6 +620,7 @@ class SandboxManagerClient:
                     SharedTurnRequest.model_construct(
                         token=token,
                         prompt=prompt,
+                        prompt_lead=prompt_lead,
                         model=model,
                         reasoning_effort=reasoning_effort,
                     )
