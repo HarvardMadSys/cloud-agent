@@ -127,6 +127,23 @@ async def test_thread_context_is_the_owners_and_reads_real_payloads(
     assert await ledger_store.context_queries.thread_context(job_id=first, user_id=OWNER) is None
 
 
+async def test_each_turns_prompt_reads_as_the_shared_estimator_counts_it(ledger_db, ledger_store):
+    prompts = [
+        "Fix the login redirect, then run make check.",
+        "先看测试再改代码\uff0c然后提交。",  # a full-width comma, too
+        "Review PR 42: 先 run tests, é then 한국어 ok 🚀",
+        "",
+    ]
+    jobs = await _thread(ledger_db, ledger_store, "athr_prompts", turns=len(prompts))
+    async with ledger_db.acquire() as conn:
+        for job, prompt in zip(jobs, prompts, strict=True):
+            await conn.execute("UPDATE agent_jobs SET task_prompt = $2 WHERE id = $1", job, prompt)
+    result = await ledger_store.context_queries.thread_context(job_id=jobs[0], user_id=OWNER)
+    assert [job["prompt_tokens"] for job in result["jobs"]] == [
+        estimate_from_counts(*split_counts(prompt)) for prompt in prompts
+    ]
+
+
 async def test_dna_and_compositions_are_built_off_the_event_loop(
     ledger_db, ledger_store, monkeypatch
 ):

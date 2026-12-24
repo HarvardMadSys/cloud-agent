@@ -77,13 +77,27 @@ CJK_CLASS = r"[^぀-ヿ㐀-䶿一-鿿가-힯豈-﫿＀-￯]"
 ASCII_CLASS = r"[^\x01-\x7f]"
 
 
-def token_estimate_sql(text: str) -> str:
-    """The ``chars_cjk_v1`` estimate of ``text``, computed in Postgres."""
-    return f"""(CEIL(length(regexp_replace({text}, '{ASCII_CLASS}', '', 'g')) / 4.0)
-        + length(regexp_replace({text}, '{CJK_CLASS}', '', 'g'))
-        + CEIL(GREATEST(length({text})
-                        - length(regexp_replace({text}, '{ASCII_CLASS}', '', 'g'))
-                        - length(regexp_replace({text}, '{CJK_CLASS}', '', 'g')), 0) / 2.0))"""
+def token_estimate_join_sql(text: str, name: str) -> str:
+    """Join ``name.tokens``, the ``chars_cjk_v1`` estimate of ``text``, computed in Postgres.
+
+    As many bytes as characters is all ASCII and needs neither character class, which take a
+    hundred times as long as counting the characters. ``OFFSET 0`` keeps each count from being
+    computed again wherever the estimate uses it.
+    """
+    all_ascii = "octet_length(given.text) = length(given.text)"
+    return f"""CROSS JOIN LATERAL (
+        SELECT CEIL(n.ascii / 4.0) + n.cjk + CEIL(GREATEST(n.chars - n.ascii - n.cjk, 0) / 2.0)
+               AS tokens
+        FROM (
+            SELECT length(given.text) AS chars,
+                   CASE WHEN {all_ascii} THEN 0
+                        ELSE length(regexp_replace(given.text, '{CJK_CLASS}', '', 'g')) END AS cjk,
+                   CASE WHEN {all_ascii} THEN length(given.text)
+                        ELSE length(regexp_replace(given.text, '{ASCII_CLASS}', '', 'g')) END AS ascii
+            FROM (SELECT {text} AS text) given
+            OFFSET 0
+        ) n
+    ) {name}"""
 
 
 #: The stored text whose size a profile counts: conversation content, and the

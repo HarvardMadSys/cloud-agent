@@ -32,7 +32,7 @@ from cloud_agent.storage._sql.context import (
     CJK_CLASS,
     CONTEXT_EVENT_PAYLOAD_SQL,
     COUNTED_TEXT_JOIN_SQL,
-    token_estimate_sql,
+    token_estimate_join_sql,
 )
 from cloud_agent.storage._sql.context_reductions import (
     COVERED_SQL,
@@ -66,12 +66,13 @@ _THREAD_ROWS_SQL = f"""
            j.id AS job_id, j.turn_no, j.created_at, j.runtime, j.model, j.state,
            (j.fork_source_job_id IS NOT NULL) AS copied,
            length(j.task_prompt) AS prompt_chars,
-           {token_estimate_sql("COALESCE(j.task_prompt, '')")}::bigint AS prompt_tokens,
+           prompt.tokens::bigint AS prompt_tokens,
            a.id AS attempt_id, a.attempt_no, a.status = 'running' AS attempt_running,
            latest.event_seq,
            p.event_seq AS profile_seq, p.reducer_version, p.profile
     FROM owned
     JOIN agent_jobs j ON j.thread_id = owned.thread_id AND j.user_id = $2
+    {token_estimate_join_sql("COALESCE(j.task_prompt, '')", "prompt")}
     LEFT JOIN agent_attempts a ON a.job_id = j.id
     LEFT JOIN LATERAL (
         SELECT e.seq AS event_seq
@@ -358,15 +359,7 @@ _COMPOSITION_SQL = f"""
         SELECT p.attempt_id, p.profile FROM agent_attempt_context_profiles p
         WHERE p.attempt_id = k.attempt_id AND p.reducer_version = $4 OFFSET 0
     ) p ON TRUE
-    CROSS JOIN LATERAL (
-        SELECT CASE WHEN prompt_text !~ '{ASCII_CLASS}' THEN CEIL(length(prompt_text) / 4.0)
-                    ELSE CEIL(ascii / 4.0) + cjk + CEIL(GREATEST(chars - ascii - cjk, 0) / 2.0)
-               END AS tokens
-        FROM (SELECT prompt_text, length(prompt_text) AS chars,
-                     length(regexp_replace(prompt_text, '{CJK_CLASS}', '', 'g')) AS cjk,
-                     length(regexp_replace(prompt_text, '{ASCII_CLASS}', '', 'g')) AS ascii
-              FROM (SELECT COALESCE(r.task_prompt, '') AS prompt_text) given) counts
-    ) prompt
+    {token_estimate_join_sql("COALESCE(r.task_prompt, '')", "prompt")}
     CROSS JOIN LATERAL (
         SELECT SUM((ev->>'tokens')::bigint) AS tokens
         FROM jsonb_array_elements(COALESCE(p.profile->'events', '[]'::jsonb)) ev
