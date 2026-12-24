@@ -29,7 +29,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, NamedTuple
 
 _RUNTIMES = {
@@ -89,6 +89,87 @@ def _texts(message: dict[str, Any]) -> list[Any]:
     ]
 
 
+#: Marks a later prompt's text in the message it was folded into.
+FOLDED = "cloud_agent_folded_prompt"
+#: What is left of a text that alone exceeds the model's window.
+SHORTENED_TEXT_CHARS = 4000
+
+
+def _is_folded(part: Any) -> bool:
+    metadata = part.get("metadata") if isinstance(part, dict) else None
+    return isinstance(metadata, dict) and metadata.get(FOLDED) is True
+
+
+class UnfinishedCompaction(NamedTuple):
+    """A compaction that a turn ended in, and the prompts nobody has answered."""
+
+    #: The message that requests it, and what the server wrote after that.
+    request: dict[str, Any]
+    leftovers: list[dict[str, Any]]
+    #: The owner's messages since the last finished answer, oldest first.
+    prompts: list[dict[str, Any]]
+    #: Those of them that a finished compaction was made for.
+    repeated: list[dict[str, Any]]
+    #: Whether the conversation did not fit the window.
+    overflow: bool
+    #: Whether anything of the conversation is left to compact before those.
+    has_history: bool
+
+
+def _finished(info: dict[str, Any]) -> bool:
+    """Whether an assistant message is a whole answer, not a step before tool results."""
+    done = info.get("finish") not in {None, "error", "tool-calls"}
+    return info.get("role") == "assistant" and done and not info.get("error")
+
+
+def unfinished_compaction(messages: Any) -> UnfinishedCompaction | None:
+    """The compaction left at the end of a session's history, if there is one."""
+    if not isinstance(messages, list):
+        raise BridgeError("native message history has an invalid shape")
+    rows = [m for m in messages if isinstance(m, dict) and isinstance(m.get("info"), dict)]
+    at = next(
+        (i for i in reversed(range(len(rows))) if _compaction_part(rows[i]) is not None), None
+    )
+    if at is None:
+        return None
+    request, after = rows[at], rows[at + 1 :]
+    if any(_finished(m["info"]) for m in after):
+        return None
+    prompts: list[dict[str, Any]] = [m for m in after if _is_platform_user(m)]
+    requests = {m["info"].get("id") for m in rows if _compaction_part(m) is not None}
+    repeated: list[dict[str, Any]] = []
+    compacted = has_history = False
+    for message in reversed(rows[:at]):
+        info = message["info"]
+        if _finished(info) and info.get("summary") is not True:
+            has_history = not compacted
+            break
+        # The model sees what comes before a finished compaction only as its summary,
+        # except for the newest messages, which may hold the prompt it was made for.
+        compacted = compacted or (_finished(info) and info.get("parentID") in requests)
+        if _is_platform_user(message):
+            (repeated if compacted else prompts).insert(0, message)
+    part = _compaction_part(request) or {}
+    errors = [m["info"].get("error") for m in after]
+    return UnfinishedCompaction(
+        request,
+        [m for m in after if not _is_platform_user(m)],
+        prompts,
+        repeated,
+        part.get("overflow") is True
+        or any(isinstance(e, dict) and e.get("name") == "ContextOverflowError" for e in errors),
+        has_history,
+    )
+
+
+def _compaction_part(message: dict[str, Any]) -> dict[str, Any] | None:
+    parts = message.get("parts") or []
+    return next(
+        (part for part in parts if isinstance(part, dict) and part.get("type") == "compaction"),
+        None,
+    )
+
+
 def _platform_users(messages: list[Any]) -> list[dict[str, Any]]:
     """The info of each outer prompt, oldest first.
 
@@ -115,7 +196,8 @@ def _platform_users(messages: list[Any]) -> list[dict[str, Any]]:
         if _is_platform_user(message):
             texts = _texts(message)
             if not (compacted and texts == prompt):
-                users.append(info)
+                folded = [part for part in message["parts"] if _is_folded(part)]
+                users.extend([info] * (1 + len(folded)))
             prompt = texts
         elif any(
             isinstance(part, dict)
@@ -618,9 +700,9 @@ class _ServerHandler(urllib.request.HTTPHandler):
 #: How often a turn's request may exceed the model's context window with no
 #: finished answer in between. OpenCode itself would compact and try for ever.
 MAX_CONTEXT_OVERFLOWS = 3
-#: How long the bridge asks for an unfinished compaction's removal: a server
-#: whose turn just ended may still refuse as busy.
-REMOVE_TIMEOUT_S = 3.0
+
+#: How long a new prompt waits for what an ended turn left running in the server.
+REST_TIMEOUT_S = 10.0
 
 
 def _window_too_small(error: dict[str, Any]) -> str:
@@ -643,10 +725,12 @@ class TurnErrors:
     overflow: dict[str, Any] | None = None
     #: Overflows since the last finished answer, those of a compaction left out.
     overflows: int = 0
+    #: Whether a compaction finished and the model has not answered since.
+    unanswered: bool = False
     #: Whether the newest assistant message is a compaction's summary.
     compacting: bool = False
-    #: The messages of the compaction under way: its request, then its summaries.
-    compaction: list[str] = field(default_factory=list)
+    #: The error a compaction reported last. Kilo repeats it for each failed piece.
+    compaction_error: Any = None
     #: Whether the bridge itself aborted the turn.
     aborted: bool = False
 
@@ -654,6 +738,13 @@ class TurnErrors:
 class Bridge:
     #: Replaced at each admission.
     _errors = TurnErrors()
+    #: Whether the history may end in an unfinished compaction, which the next
+    #: admission looks for. True for a resumed session, whose last process may
+    #: have been killed in one.
+    _compaction_open = False
+    #: Whether a compaction failed in this process. Kilo reports idle for each
+    #: failed piece of a summary while the turn, or the next one, goes on.
+    _idle_doubtful = False
     #: The turn-start context read in flight, if any (see ``_start_context_read``).
     _context_reader: threading.Thread | None = None
     #: The ``serve`` process, once ``start`` has spawned it.
@@ -933,6 +1024,7 @@ class Bridge:
             )
             if not isinstance(resumed, dict) or resumed.get("id") != self.session_id:
                 raise BridgeError("server resumed a different native session")
+            self._compaction_open = True
         else:
             created = self.request(
                 "POST",
@@ -1238,23 +1330,22 @@ class Bridge:
                 if isinstance(status, dict) and status.get("type") != "idle":
                     self._turn_saw_busy = True
                 if isinstance(status, dict) and status.get("type") == "idle":
-                    self._settle_locked(active)
+                    if self._turn_saw_busy and not self._still_running():
+                        self._settle_locked(active)
                     return event_type
             elif event_type == "session.idle":
-                self._settle_locked(active)
+                if self._turn_saw_busy and not self._still_running():
+                    self._settle_locked(active)
                 return event_type
             elif event_type == "session.error":
                 forward, failure = self._take_error(active, event, properties.get("error"))
             elif event_type == "session.compacted":
                 self._errors.overflow = None
-                self._errors.compaction.clear()
+                self._errors.unanswered = True
             elif event_type == "message.updated":
                 self._note_message(info)
-            elif event_type == "message.removed":
-                with contextlib.suppress(ValueError):
-                    self._errors.compaction.remove(properties.get("messageID"))
             elif isinstance(part, dict) and part.get("type") == "compaction":
-                self._errors.compaction = [str(part.get("messageID") or "")]
+                self._compaction_open = True
         if failure is not None:
             self._fail_active_turn(active, failure, settle_without_idle=False, cause="model")
         if forward:
@@ -1272,6 +1363,7 @@ class Bridge:
         summarizes in pieces.
         """
         errors = self._errors
+        self._idle_doubtful = self._idle_doubtful or errors.compacting
         name = error.get("name") if isinstance(error, dict) else None
         if name == "ContextOverflowError":
             if errors.aborted:
@@ -1290,7 +1382,11 @@ class Bridge:
             # The bridge has given the reason for an abort of its own.
             return not errors.aborted, None
         self._report_overflow(turn_id)
-        return True, None
+        data = error.get("data") if isinstance(error, dict) else None
+        said = data.get("message") if isinstance(data, dict) else None
+        repeated = errors.compacting and said is not None and said == errors.compaction_error
+        errors.compaction_error = said if errors.compacting else None
+        return not repeated, None
 
     def _report_overflow(self, turn_id: str) -> None:
         """Report the overflow that no compaction followed; the caller holds the turn lock."""
@@ -1305,37 +1401,132 @@ class Bridge:
             return
         self._errors.compacting = info.get("summary") is True
         if self._errors.compacting:
-            message_id = info.get("id")
-            if self._errors.compaction and message_id not in self._errors.compaction:
-                self._errors.compaction.append(str(message_id))
-        elif (
-            info.get("finish")
-            and info["finish"] != "error"
-            and not info.get("error")
-        ):
+            return
+        self._errors.unanswered = False
+        if info.get("finish") not in {None, "error"} and not info.get("error"):
             self._errors.overflows = 0
 
-    def _drop_unfinished_compaction(self) -> None:
-        """Remove the compaction the turn ended in; the caller holds the turn lock.
+    def _session_path(self, *parts: str) -> str:
+        names = ("session", str(self.session_id), *parts)
+        return "".join(f"/{urllib.parse.quote(name, safe='')}" for name in names)
 
-        The servers would take it up again in the next turn, behind that turn's
-        prompt, and then answer the prompt of this one. The next turn compacts by
-        itself if it has to.
+    def _admission(self, prompt: str) -> dict[str, Any]:
+        """The request that sends ``prompt``; the caller holds the turn lock."""
+        text = {"type": "text", "text": prompt}
+        body: dict[str, Any] = {
+            "model": {"providerID": "freeinference", "modelID": self.model},
+            "parts": [text],
+        }
+        if not self._compaction_open:
+            return body
+        try:
+            return self._mend(body, text)
+        except (BridgeError, LookupError, TypeError, ValueError) as exc:
+            # The chat goes on without it.
+            sys.stderr.write(f"[{self.runtime} bridge] unfinished compaction: {exc}\n")
+            sys.stderr.flush()
+            return body
+
+    def _mend(self, body: dict[str, Any], text: dict[str, Any]) -> dict[str, Any]:
+        """``body``, once the history no longer ends in an unfinished compaction.
+
+        OpenCode would take the compaction up with the new prompt as its request,
+        answer the prompt before it, and often no longer fit. So the prompt joins the
+        unanswered one, which the server repeats once it has compacted what came
+        before, and the same compaction is asked for again: it fits as it did the
+        first time, and both prompts are answered at once. Kilo compacts a
+        conversation of any size, so there the request is removed and the server
+        makes its own for the whole conversation.
         """
-        messages, self._errors.compaction = self._errors.compaction, []
-        session = urllib.parse.quote(str(self.session_id), safe="")
-        deadline = time.monotonic() + REMOVE_TIMEOUT_S
-        while messages:
-            path = f"/session/{session}/message/{urllib.parse.quote(messages[-1], safe='')}"
-            try:
-                self.request("DELETE", path, timeout=REMOVE_TIMEOUT_S)
-                messages.pop()
-            except BridgeError as exc:
-                if time.monotonic() >= deadline:
-                    sys.stderr.write(f"[{self.runtime} bridge] {exc}\n")
-                    sys.stderr.flush()
-                    return
-                time.sleep(0.05)
+        deadline = time.monotonic() + REST_TIMEOUT_S
+        while self._is_running() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        left = unfinished_compaction(self.request("GET", self._session_path("message")))
+        if left is None:
+            self._compaction_open = False
+            return body
+        gone = [m["info"]["id"] for m in left.leftovers]
+        if self.runtime != "kilo" and left.overflow and not left.has_history:
+            # Nothing is there to compact: a prompt does not fit by itself.
+            self._shorten([*left.repeated, *left.prompts])
+        if self.runtime == "kilo" or not left.overflow or not left.has_history:
+            for message_id in [*gone, left.request["info"]["id"]]:
+                self.request("DELETE", self._session_path("message", message_id))
+            self._compaction_open = False
+            return body
+        first, *later = left.prompts
+        held = _texts(first)
+        parts = [part for m in later for part in m["parts"] if not part.get("synthetic")]
+        folded = [
+            {
+                **{k: v for k, v in part.items() if k not in {"id", "messageID", "sessionID"}},
+                **({"metadata": {FOLDED: True}} if part.get("type") == "text" else {}),
+            }
+            # The server's own copy of a prompt is not another one.
+            for part in parts
+            if part.get("type") != "text" or part.get("text") not in held
+        ]
+        first_id = first["info"]["id"]
+        added = [*folded, {**text, "metadata": {FOLDED: True}}]
+        self.request(
+            "POST",
+            self._session_path("message"),
+            {**body, "messageID": first_id, "noReply": True, "parts": added},
+        )
+        for message_id in [*gone, *(m["info"]["id"] for m in later)]:
+            self.request("DELETE", self._session_path("message", message_id))
+        request_id = left.request["info"]["id"]
+        part = _compaction_part(left.request) or {}
+        again = {k: v for k, v in part.items() if k != "tail_start_id"}
+        self.request(
+            "PATCH",
+            self._session_path("message", request_id, "part", str(part.get("id"))),
+            {**again, "auto": True, "overflow": True},
+        )
+        return {**body, "messageID": request_id, "parts": []}
+
+    def _shorten(self, messages: list[dict[str, Any]]) -> None:
+        """Cut the long texts of messages, and say so in them and in the chat."""
+        long = [
+            (message["info"]["id"], part)
+            for message in messages
+            for part in message["parts"]
+            if isinstance(part.get("text"), str) and len(part["text"]) > 2 * SHORTENED_TEXT_CHARS
+        ]
+        for message_id, part in long:
+            text = part["text"]
+            left_out = len(text) - SHORTENED_TEXT_CHARS
+            part["text"] = (
+                f"{text[:SHORTENED_TEXT_CHARS]}\n[The remaining {left_out} characters of this "
+                "message did not fit the model's context window and were left out.]"
+            )
+            path = self._session_path("message", message_id, "part", str(part["id"]))
+            self.request("PATCH", path, part)
+        if not long:
+            return
+        message = (
+            "An earlier message of this chat does not fit the model's context window. "
+            f"The agent sees only its first {SHORTENED_TEXT_CHARS} characters from now on."
+        )
+        error = {"name": "MessageShortened", "data": {"message": message}}
+        event = {"type": "session.error", "properties": {"error": error}}
+        self.emit({"bridge": "event", "turn_id": self._turn_id, "event": event})
+
+    def _still_running(self) -> bool:
+        """Whether an idle status came early, because a turn is still running."""
+        return self._idle_doubtful and self._is_running()
+
+    def _is_running(self) -> bool:
+        """Whether the server runs a turn of the session.
+
+        Restoring a revert changes nothing without one, and is refused while the
+        session runs.
+        """
+        try:
+            self.request("POST", self._session_path("unrevert"), timeout=5)
+        except BridgeError as exc:
+            return "returned 4" in str(exc)
+        return False
 
     def _start_context_read(self, turn_id: str, prompt: str, admitted_ms: float) -> None:
         """Read what this turn's first request carries, beside the turn.
@@ -1408,7 +1599,12 @@ class Bridge:
         if not self._turn_saw_busy:
             return
         self._report_overflow(turn_id)
-        self._drop_unfinished_compaction()
+        if self._errors.unanswered and not self._turn_failed:
+            self._turn_failed = True
+            detail = "The turn ended after compacting the conversation, without an answer."
+            self.emit(
+                {"bridge": "diagnostic", "turn_id": turn_id, "detail": detail, "cause": "model"}
+            )
         status = "failed" if self._turn_failed else "completed"
         self.emit({"bridge": "settled", "turn_id": turn_id, "status": status})
         self._turn_id = None
@@ -1444,19 +1640,13 @@ class Bridge:
                     else frozenset()
                 )
                 admitted_ms = time.time() * 1000 - 1
-                body: dict[str, Any] = {
-                    "model": {
-                        "providerID": "freeinference",
-                        "modelID": self.model,
-                    },
-                    "parts": [{"type": "text", "text": prompt}],
-                }
-                if self.runtime == "kilo":
-                    # Kilo otherwise stops a turn whose first snapshot takes over
-                    # 10 s to ask whether to keep snapshots, and its "disable"
-                    # answer writes .kilo/kilo.json into the user's repository.
-                    body["snapshotInitialization"] = "wait"
                 try:
+                    body = self._admission(prompt)
+                    if self.runtime == "kilo":
+                        # Kilo otherwise stops a turn whose first snapshot takes over
+                        # 10 s to ask whether to keep snapshots, and its "disable"
+                        # answer writes .kilo/kilo.json into the user's repository.
+                        body["snapshotInitialization"] = "wait"
                     # Held through admission: a concurrent stream loss waits here
                     # and then aborts this turn.
                     self.request(

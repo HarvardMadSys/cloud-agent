@@ -138,9 +138,19 @@ Both servers report a request that exceeds the model's context window as an
 error, compact the conversation and send the request again. The bridge fails the
 turn for that error only if no compaction follows. At the third such error
 without a finished answer in between it aborts the turn and says that the
-model's window is too small. It also removes a compaction the turn ended in:
-the server would take it up again in the next turn and answer the previous
-prompt. The summary is reported as a compaction, never as the agent's answer.
+model's window is too small. The summary is reported as a compaction, never as
+the agent's answer.
+
+When a turn ends during a compaction, its request stays at the end of the
+session. The bridge looks for one before the next prompt, and after a restart.
+OpenCode would answer the old prompt, or keep it in a history that is then too
+long to compact, so the bridge adds the new prompt to the unanswered one and
+has the same compaction made again. For Kilo, which compacts a conversation of
+any size, it removes the request. A prompt that alone exceeds OpenCode's window
+is shortened in the session, with a note in its place, and the chat says so.
+
+Kilo reports idle for every failed piece of a summary. After such a failure the
+bridge ends a turn only once the server confirms that it no longer runs.
 
 Claude Code 2.1.220, the CLI pinned before 2.1.337, has a reproduced defect:
 on a later resume, a delayed `system/api_error` can bypass an assistant reply that

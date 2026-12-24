@@ -5,10 +5,12 @@ The event orders are those of the pinned servers (OpenCode 1.18.9, Kilo 7.4.17).
 
 from __future__ import annotations
 
+import copy
 import json
 import runpy
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -28,9 +30,9 @@ OVERFLOW = {"name": "ContextOverflowError", "data": {"message": TOO_LONG}}
 class Server:
     """The bridge with a turn admitted, fed the events its server would send."""
 
-    def __init__(self) -> None:
+    def __init__(self, runtime: str = "opencode") -> None:
         bridge = object.__new__(BRIDGE["Bridge"])
-        bridge.runtime = "opencode"
+        bridge.runtime = runtime
         bridge.session_id = "session-a"
         bridge.model = "model-a"
         bridge._events_connected = threading.Event()
@@ -42,18 +44,38 @@ class Server:
         bridge.request = self._request
         self.emitted: list[dict[str, Any]] = []
         self.requested: list[str] = []
-        #: How many removals the server refuses as busy.
-        self.refusals = 0
+        #: The session's stored messages, what the last prompt asked, whether a turn
+        #: runs, and how often the bridge asked that.
+        self.history: list[dict[str, Any]] = []
+        self.asked: dict[str, Any] = {}
+        self.running = False
+        self.probes = 0
         bridge.emit = self.emitted.append
         self.bridge = bridge
         self.start("turn-a")
 
-    def _request(self, method: str, path: str, *_args: Any, **_kwargs: Any) -> None:
-        name = path.rsplit("/", 1)[1]
-        if method == "DELETE" and self.refusals:
-            self.refusals -= 1
-            raise BRIDGE["BridgeError"](f"DELETE {path} returned 400: busy")
-        self.requested.append(name if method == "POST" else f"{method} {name}")
+    def _request(self, method: str, path: str, payload: Any = None, *, timeout: float = 30) -> Any:
+        _, _, _, *names = path.split("/")
+        if names == ["unrevert"]:
+            self.probes += 1
+            if self.running:
+                raise BRIDGE["BridgeError"](f"POST {path} returned 400: busy")
+            return None
+        if method == "GET":
+            return copy.deepcopy(self.history)
+        self.requested.append(" ".join([method, *names]))
+        if method == "DELETE":
+            self.history = [m for m in self.history if m["info"]["id"] != names[1]]
+        elif method == "PATCH":
+            [message] = [m for m in self.history if m["info"]["id"] == names[1]]
+            message["parts"] = [payload if p["id"] == names[3] else p for p in message["parts"]]
+        elif names == ["message"]:
+            assert payload["noReply"] is True
+            [message] = [m for m in self.history if m["info"]["id"] == payload["messageID"]]
+            message["parts"] += payload["parts"]
+        elif names == ["prompt_async"]:
+            self.asked = payload
+        return None
 
     def start(self, turn_id: str) -> None:
         self.bridge.command({"id": turn_id, "type": "turn", "prompt": "hello"})
@@ -171,38 +193,225 @@ def test_a_stop_during_the_compaction_does_not_report_the_overflow():
     assert (server.outcome, server.errors) == ("failed", ["Aborted"])
 
 
-def test_a_compaction_the_turn_ended_in_is_removed():
-    """The server would finish it in the next turn, and then answer this turn's prompt again."""
-    server = Server()
-    server.refusals = 2
-    server.overflow()
+def _user(message_id: str, *texts: str) -> dict[str, Any]:
+    parts = [
+        {"id": f"{message_id}-{n}", "messageID": message_id, "type": "text", "text": text}
+        for n, text in enumerate(texts)
+    ]
+    return {"info": {"id": message_id, "role": "user"}, "parts": parts}
+
+
+def _asked_to_compact(message_id: str, **part: Any) -> dict[str, Any]:
+    whole = {"id": "part-c", "type": "compaction", "auto": True, "tail_start_id": "m-0", **part}
+    return {"info": {"id": message_id, "role": "user"}, "parts": [whole]}
+
+
+def _reply(message_id: str, parent: str, finish: str | None = None, **info: Any) -> dict[str, Any]:
+    fields = {"id": message_id, "role": "assistant", "parentID": parent, "finish": finish}
+    return {"info": {**fields, **info}, "parts": []}
+
+
+def _left_in_a_compaction(**compaction: Any) -> list[dict[str, Any]]:
+    """What a server stores of a turn that ended while it compacted for the turn's prompt."""
+    return [
+        _user("m-1", "first"),
+        _reply("m-2", "m-1", "stop"),
+        _user("m-3", "the long one"),
+        _reply("m-4", "m-3"),
+        _asked_to_compact("m-5", **{"overflow": True, **compaction}),
+        _reply("m-6", "m-5", summary=True, error={"name": "MessageAbortedError"}),
+    ]
+
+
+def _next_turn(server: Server, *history: dict[str, Any]) -> None:
+    """Send ``again`` after a turn that saw a compaction and ended in ``history``."""
     server.begin_compaction()
-    server.message("m-piece", summary=True, mode="compaction")
-    server.event("message.removed", messageID="m-piece")
     server.aborted()
+    server.history = list(history)
+    server.requested.clear()
+    server.bridge.command({"id": "turn-b", "type": "turn", "prompt": "again"})
 
-    assert server.outcome == "failed"
-    assert server.requested[1:] == ["DELETE m-summary", "DELETE m-compact"]
+
+def _texts(history: list[dict[str, Any]]) -> list[list[str]]:
+    return [[part.get("text", "") for part in m["parts"]] for m in history if m["parts"]]
 
 
-def test_a_turn_ends_when_the_unfinished_compaction_cannot_be_removed(monkeypatch, capsys):
-    monkeypatch.setitem(BRIDGE["Bridge"].command.__globals__, "REMOVE_TIMEOUT_S", 0.0)
+def test_the_next_prompt_joins_the_one_opencode_was_compacting_for():
+    """OpenCode would answer the old prompt, or keep it in a history too long to compact."""
     server = Server()
-    server.refusals = 100
+    _next_turn(server, *_left_in_a_compaction())
+
+    assert _texts(server.history) == [["first"], ["the long one", "again"], [""]]
+    [request] = server.history[-1]["parts"]
+    # What the failed compaction chose to keep would drop the rest of the history.
+    assert request == {"id": "part-c", "type": "compaction", "auto": True, "overflow": True}
+    assert (server.asked["messageID"], server.asked["parts"]) == ("m-5", [])
+
+
+def test_a_resumed_session_may_have_been_killed_in_a_compaction(monkeypatch):
+    server = Server()
+    bridge = server.bridge
+    names = BRIDGE["Bridge"].command.__globals__
+    child = SimpleNamespace(poll=lambda: None)
+    fake = SimpleNamespace(Popen=lambda *_args, **_kwargs: child, DEVNULL=0, PIPE=0)
+    monkeypatch.setitem(names, "subprocess", fake)
+    answers = {"/global/health": {"healthy": True}, "/session/session-a": {"id": "session-a"}}
+    bridge.request = lambda _method, path, **_kwargs: answers[path]
+    bridge.config = {"password_env": "P", "username_env": "U", "wrapper": "w"}
+    bridge.password = bridge.username = bridge.process_mark = bridge.workdir = ""
+    bridge.port = 0
+    bridge._port_reservation = SimpleNamespace(close=lambda: None)
+    for name in ("_relay_child_output", "_watch_child", "_start_event_stream"):
+        setattr(bridge, name, lambda *_args: None)
+    monkeypatch.delenv("AGENT_MCP_SERVERS", raising=False)
+    bridge.start()
+
+    bridge._turn_id = bridge.child = None
+    bridge.request = server._request
+    server.history = _left_in_a_compaction()
+    bridge.command({"id": "turn-b", "type": "turn", "prompt": "again"})
+    assert server.asked["messageID"] == "m-5"
+
+
+def test_prompts_sent_since_then_are_joined_too():
+    """As a chat holds them that got stuck; the server's copy of a prompt is not one more."""
+    history = [
+        *_left_in_a_compaction(),
+        _user("m-7", "a short one"),
+        _reply("m-8", "m-7", "stop", summary=True),
+        _user("m-9", "the long one"),
+        _reply("m-10", "m-9"),
+        _asked_to_compact("m-11", overflow=True),
+        _reply("m-12", "m-11", "error", summary=True, error=OVERFLOW),
+    ]
+    server = Server()
+    _next_turn(server, *history)
+
+    assert _texts(server.history) == [
+        ["first"],
+        ["the long one", "a short one", "again"],
+        [""],
+        [""],
+    ]
+    assert server.asked["messageID"] == "m-11"
+
+
+def test_joined_prompts_still_count_as_turns_for_a_fork():
+    server = Server()
+    _next_turn(server, *_left_in_a_compaction())
+    joined = server.history[1]
+    history = [
+        *server.history,
+        _reply("m-6", "m-5", "stop", summary=True),
+        {**copy.deepcopy(joined), "info": {"id": "m-7", "role": "user"}},
+        _reply("m-8", "m-7", "stop"),
+        _user("m-9", "the fourth turn"),
+    ]
+
+    assert BRIDGE["fork_payload"](history, 3) == {"messageID": "m-9"}
+
+
+def test_a_prompt_too_long_by_itself_is_shortened_with_a_note():
+    server = Server()
+    history = _left_in_a_compaction()[2:]
+    history[0]["parts"][0]["text"] = "x" * 900_000
+    _next_turn(server, *history)
+
+    [[text]] = _texts(server.history)
+    assert text.startswith("x" * 4000 + "\n[The remaining 896000 characters")
+    assert "sees only its first 4000 characters" in server.errors[-1]
+    assert server.asked["parts"] == [{"type": "text", "text": "again"}]
+
+
+@pytest.mark.parametrize(
+    ("runtime", "compaction"), [("kilo", {}), ("opencode", {"overflow": False})]
+)
+def test_only_the_request_is_removed_where_the_conversation_can_be_compacted_whole(
+    runtime, compaction
+):
+    server = Server(runtime)
+    _next_turn(server, *_left_in_a_compaction(**compaction))
+
+    assert _texts(server.history) == [["first"], ["the long one"]]
+    assert server.asked["parts"] == [{"type": "text", "text": "again"}]
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        [_reply("m-6", "m-5", "stop", summary=True)],
+        [
+            _reply("m-6", "m-5", summary=True, error={}),
+            _user("m-7", "x"),
+            _reply("m-8", "", "stop"),
+        ],
+    ],
+    ids=["finished", "answered since"],
+)
+def test_a_history_that_does_not_end_in_a_compaction_is_left_alone(after):
+    history = [*_left_in_a_compaction()[:-1], *after]
+    server = Server()
+    _next_turn(server, *history)
+
+    assert server.history == history
+    assert server.requested == ["POST prompt_async"]
+
+
+def test_the_prompt_is_sent_when_the_history_cannot_be_mended(capsys):
+    server = Server()
+    request = server.bridge.request
+
+    def refuse(method: str, path: str, *args: Any, **kwargs: Any) -> Any:
+        if method == "DELETE" or path.endswith("/message"):
+            raise BRIDGE["BridgeError"](f"{method} {path} returned 500")
+        return request(method, path, *args, **kwargs)
+
+    server.bridge.request = refuse
+    _next_turn(server, *_left_in_a_compaction())
+
+    assert server.asked["parts"] == [{"type": "text", "text": "again"}]
+    assert "unfinished compaction" in capsys.readouterr().err
+
+
+def test_an_idle_status_of_a_failed_summary_piece_does_not_end_the_turn():
+    """Kilo reports idle for each failed piece while the turn, or the next one, goes on."""
+    server = Server("kilo")
     server.begin_compaction()
-    server.aborted()
-
+    refused = {"name": "APIError", "data": {"message": "no credit"}}
+    server.running = True
+    for _ in range(3):
+        server.event("session.error", error=refused)
+        server.status("idle")
+    assert (server.outcome, server.errors) == (None, ["no credit"])
+    server.running = False
+    server.status("idle")
     assert server.outcome == "failed"
-    assert "returned 400: busy" in capsys.readouterr().err
+
+    server.start("turn-b")
+    server.running = True
+    server.status("idle")
+    assert server.bridge._turn_id == "turn-b"
+    server.answer()
+    server.running = False
+    server.status("idle")
+    assert server.outcome == "completed"
 
 
-def test_a_finished_compaction_is_kept():
+def test_a_turn_without_compaction_errors_ends_at_its_idle_status():
     server = Server()
-    server.overflow()
+    server.answer()
+    server.status("idle")
+
+    assert (server.outcome, server.probes) == ("completed", 0)
+
+
+def test_a_turn_that_ends_on_the_summary_is_not_completed():
+    server = Server()
     server.compact()
-    server.aborted()
+    server.status("idle")
 
-    assert server.requested == ["prompt_async"]
+    assert server.outcome == "failed"
+    assert "without an answer" in server.diagnostics[0]["detail"]
 
 
 def test_a_turn_ends_at_the_third_overflow_without_an_answer():
@@ -211,9 +420,9 @@ def test_a_turn_ends_at_the_third_overflow_without_an_answer():
     server.compact()
     server.overflow()
     server.compact()
-    assert "abort" not in server.requested
+    assert "POST abort" not in server.requested
     server.overflow()
-    assert server.requested[-1] == "abort"
+    assert server.requested[-1] == "POST abort"
     server.begin_compaction()
     server.aborted()
 
