@@ -3,7 +3,7 @@
 // Shared viewers for the trajectory inspector. Everything rendered here is untrusted stored data:
 // it is shown as text, never as HTML, and the copy actions copy exactly what was recorded.
 
-import { useState, type ReactNode } from 'react';
+import { memo, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import toast from 'react-hot-toast';
 
@@ -212,8 +212,7 @@ export function ValueBlock({
   );
 }
 
-/** A stored event, collapsed, for the Raw tabs. */
-export function StoredRecord({ title, event }: { title: string; event: unknown }) {
+function StoredRecordView({ title, event }: { title: string; event: unknown }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const text = JSON.stringify(event, null, 2) ?? '';
@@ -239,10 +238,17 @@ export function StoredRecord({ title, event }: { title: string; event: unknown }
   );
 }
 
-export function DownloadButton({ text, filename }: { text: string; filename: string }) {
+/**
+ * A stored event, collapsed, for the Raw tabs. Memoised: a running turn's records are listed again
+ * for every streamed event, and those listed before are as they were.
+ */
+export const StoredRecord = memo(StoredRecordView);
+
+/** `text` is asked for once the button is pressed: it can be a whole turn's log. */
+export function DownloadButton({ text, filename }: { text: () => string; filename: string }) {
   const t = useT();
   function download() {
-    saveFile(new Blob([text], { type: 'application/x-ndjson' }), filename);
+    saveFile(new Blob([text()], { type: 'application/x-ndjson' }), filename);
   }
   return (
     <button
