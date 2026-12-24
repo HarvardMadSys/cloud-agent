@@ -4660,11 +4660,12 @@ connection, forwards only the inference and model-listing paths an agent CLI
 calls to the connection's Base URL with the deployment's key, and records what
 the answer says it used. A request that names a model, a token count as well as
 an inference call, goes on only for a listed model an agent can use, and is
-otherwise answered `403 model_not_allowed`, as is one with an entry in `tools` that
-names another model for the provider to run. Of a request's query it forwards
-only what the CLIs send there (`beta=true`, and a listing's `limit`,
-`after_id` and `before_id`), written out again from the values it checked, and
-answers any other parameter with `400 query_not_allowed`: a gateway may read a
+otherwise answered `403 model_not_allowed`, as is one with a tool or plugin that
+names another model for the provider to run, at any depth, or with a field that
+has a gateway choose one, such as LiteLLM's `fallbacks` or `extra_body`. Of a
+request's query it forwards only what the CLIs send there (`beta=true`, and a
+listing's `limit`, `after_id` and `before_id`), written out again from the values
+it checked, and answers any other parameter with `400 query_not_allowed`: a gateway may read a
 `model` there over the body's. A request body goes on only as JSON: sent as
 `application/json`, with any parameters, or with no type, it reaches the
 provider typed `application/json` whatever the CLI said, and sent as any other

@@ -578,6 +578,8 @@ async def test_a_model_the_connection_does_not_list_is_refused() -> None:
         {"route": "fallback", "models": ["model-1", "model-9"]},
         {"context_window_fallbacks": [{"model-1": ["model-9"]}]},
         {"router_settings_override": {"fallbacks": [{"model-1": ["model-9"]}]}},
+        {"extra_body": {"model": "model-9"}},
+        {"providerOptions": {"gateway": {"models": ["model-9"]}}},
         # LiteLLM's proxy builds a router of the request's own from it, whose
         # ``model-1`` can be any model at all.
         {
@@ -594,6 +596,8 @@ async def test_a_model_the_connection_does_not_list_is_refused() -> None:
         "openrouter-route",
         "litellm-context-window-fallbacks",
         "litellm-router-settings-override",
+        "litellm-extra-body",
+        "vercel-provider-options",
         "litellm-user-config",
     ],
 )
