@@ -126,19 +126,6 @@ def test_backend_selection_from_env():
         build_backend_from_env({"AGENT_SANDBOX_BACKEND": "nonsense"})
 
 
-def test_explicit_runtime_override_wins():
-    backend = build_backend_from_env(
-        {
-            "AGENT_SANDBOX_BACKEND": "container",
-            "AGENT_SANDBOX_RUNTIME": "runsc",
-            "AGENT_SANDBOX_IMAGE": "img:1",
-            **_NET_ENV,
-        }
-    )
-    assert isinstance(backend, ContainerBackend)
-    assert backend.runtime == "runsc"
-
-
 def test_a_container_backend_without_an_image_refuses() -> None:
     """No default, because an unqualified name is not inert.
 

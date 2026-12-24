@@ -3723,8 +3723,11 @@ msgstr ""
 #: ../developer/configuration.md:1
 msgid ""
 "Worker-name prefix, default `runner`. The runner appends process identity"
-" so concurrent turn children have distinct worker names."
-msgstr "worker 名称的前缀，默认 `runner`。runner 会在后面加上进程标识，这样同时运行的轮次子进程，各自的 worker 名称都不一样。"
+" so concurrent turn children have distinct worker names. Only the "
+"complete local stack sets it; the host stack does not pass it on."
+msgstr ""
+"worker 名称的前缀，默认 `runner`。runner 会在后面加上进程标识，这样同时运行的轮次子进程，各自的 worker "
+"名称都不一样。只有完整的本地环境会设置它；主机这套服务不会传递它。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_REPO_CLONE_BASE_URL`"
@@ -3733,15 +3736,15 @@ msgstr ""
 #: ../developer/configuration.md:1
 msgid ""
 "Base the trusted runner builds source clone URLs from, default "
-"`https://github.com`; deployment configuration, never job input. The "
-"complete local stack points it at its private `git://local-repo` fixture."
-" `http`, `https` and `git` work for trusted mirrors, but a clone token is"
-" sent only over HTTPS. An address with a login in it is refused, because "
-"each sandbox keeps the address as its Git `origin`."
+"`https://github.com`; never job input. Only the complete local stack sets"
+" it, to its private `git://local-repo` fixture; the host stack does not "
+"pass it on. `http`, `https` and `git` work, but a clone token is sent "
+"only over HTTPS. An address with a login in it is refused, because each "
+"sandbox keeps the address as its Git `origin`."
 msgstr ""
 "可信的 runner 构造源码克隆 URL 时使用的基础地址，默认 "
-"`https://github.com`；属于部署配置，永远不是任务输入。完整的本地环境把它指向私有的 `git://local-repo` "
-"测试仓库。可信镜像可以使用 `http`、`https` 和 `git`，但克隆令牌只通过 HTTPS "
+"`https://github.com`；永远不是任务输入。只有完整的本地环境会设置它，指向私有的 `git://local-repo` "
+"测试仓库；主机这套服务不会传递它。可以使用 `http`、`https` 和 `git`，但克隆令牌只通过 HTTPS "
 "发送。地址中带有用户名或密码时会被拒绝，因为每个沙箱都会把这个地址保存为 Git 的 `origin`。"
 
 #: ../developer/configuration.md:1
@@ -3985,14 +3988,6 @@ msgstr ""
 "hosts/<host>/slots`）之前，这台主机同时运行的轮次数；默认 3，允许 2 到 128（Fork "
 "会与父对话同时运行）。runner "
 "只在低于上限时认领，每个轮次启动一个进程。新的数值随心跳应答下发，无需重启任何东西即可生效，正在运行的轮次绝不会被打断。调低立即生效，调高在主机确认后生效。"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_RUNNER_VERSION`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Free-text version for the pool listing; never a compatibility gate."
-msgstr "显示在主机池列表中的自由文本版本号；永远不作为兼容性检查。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_HOST_CAPACITY_ENABLED`"
@@ -4401,27 +4396,12 @@ msgstr ""
 
 #: ../developer/configuration.md:1
 msgid ""
-"Defaults to `kata`. `container` is the explicit trusted-repository "
-"downgrade. `process` is a non-claimable test seam and cannot serve "
-"retained chats."
+"Defaults to `kata`, the runtime `io.containerd.kata.v2`. `container` is "
+"the explicit trusted-repository downgrade to Docker's default runtime. "
+"`process` is a non-claimable test seam and cannot serve retained chats."
 msgstr ""
-"默认 `kata`。`container` 是明确选择的降级方案，只用于受信任的仓库。`process` "
-"只是测试用的接口，不能被认领，也不能服务保留对话。"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_SANDBOX_RUNTIME`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid ""
-"Unset selects `io.containerd.kata.v2` with backend `kata`, or Docker's "
-"default runtime with backend `container`. Set `runc` only for the trusted"
-" execution profile. The untrusted profile requires exactly "
-"`io.containerd.kata.v2`; gVisor needs a separate execution profile."
-msgstr ""
-"不设置时：后端是 `kata` 就用 `io.containerd.kata.v2`，后端是 `container` 就用 Docker "
-"的默认运行时。只有受信任的 execution profile 才能设成 `runc`。不受信任的 profile 必须正好是 "
-"`io.containerd.kata.v2`；要用 gVisor，需要另外定义一个 execution profile。"
+"默认 `kata`，即运行时 `io.containerd.kata.v2`。`container` 是明确选择的降级方案，使用 Docker "
+"的默认运行时，只用于受信任的仓库。`process` 只是测试用的接口，不能被认领，也不能服务保留对话。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_SANDBOX_IMAGE`"
@@ -4488,49 +4468,6 @@ msgstr ""
 "守护进程上并存的几套服务无法发现、停止或清理彼此的对话。它还用作这个部署的 nftables 表名和网桥接口前缀；没有它的 runner 或 "
 "sandbox manager 会拒绝启动。主机这套服务使用自己的 Compose 项目名；完整的本地环境根据 "
 "`LOCAL_PROJECT_NAME` 推导。"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_SANDBOX_DOCKER`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid ""
-"Docker executable used by the host backend, default `docker`. With the "
-"default, the runner and sandbox manager read container and network state "
-"from the daemon's Engine API, on the socket `DOCKER_HOST` or the default "
-"context names, instead of starting the executable for every read. Any "
-"other executable keeps every Docker call on it."
-msgstr ""
-"主机后端使用的 Docker 可执行文件，默认 `docker`。使用默认值时，runner 和 sandbox manager 通过 "
-"`DOCKER_HOST` 或默认 context 指定的 socket，从守护进程的 Engine API "
-"读取容器和网络状态，而不是每次读取都启动可执行文件。换成其他可执行文件时，所有 Docker 调用都通过它进行。"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_SANDBOX_HOME`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Sandbox user home, default `/home/agent`."
-msgstr "沙箱用户的主目录，默认 `/home/agent`。"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_SANDBOX_UID` / `AGENT_SANDBOX_GID`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Sandbox non-root identity, defaults `10001` / `10001`."
-msgstr "沙箱里非 root 用户的 UID 和 GID，默认 `10001` / `10001`。"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_SANDBOX_EXTRA_ARGS`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid ""
-"Additional Docker arguments parsed with `shlex.split`. Retained chats "
-"reject unsafe options; this is trusted deployment configuration, never "
-"job input."
-msgstr "额外的 Docker 参数，用 `shlex.split` 解析。保留对话会拒绝不安全的选项；这是受信任的部署配置，绝不是任务能提供的输入。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_SANDBOX_ALLOW_UNISOLATED`"

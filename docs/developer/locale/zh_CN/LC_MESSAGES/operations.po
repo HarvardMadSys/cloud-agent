@@ -4834,18 +4834,6 @@ msgstr ""
 "的初始值，主机第一次收到设置心跳后由管理端设置取代。可用空间低于该值时，主机只领取沙箱已在其上的轮次；新对话和恢复会等待或交给其他主机。这是准入保护，不是磁盘配额"
 
 #: ../developer/operations.md
-msgid "`AGENT_SANDBOX_UID` / `_GID`"
-msgstr "`AGENT_SANDBOX_UID` / `_GID`"
-
-#: ../developer/operations.md
-msgid "`10001`"
-msgstr "`10001`"
-
-#: ../developer/operations.md
-msgid "Only for a custom sandbox image; must match its user"
-msgstr "只用于自定义的沙箱镜像，必须和镜像里的用户一致"
-
-#: ../developer/operations.md
 msgid "`AGENT_SANDBOX_MCP_URL`"
 msgstr "`AGENT_SANDBOX_MCP_URL`"
 

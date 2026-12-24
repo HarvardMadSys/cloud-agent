@@ -313,30 +313,29 @@ def _env(tmp_path, **values: str) -> dict[str, str]:
 
 
 def test_the_default_context_reads_the_default_socket(tmp_path):
-    engine = engine_from_env(_env(tmp_path), "docker")
+    engine = engine_from_env(_env(tmp_path))
     assert engine is not None and engine.socket_path == DEFAULT_SOCKET
-    engine = engine_from_env(_env(tmp_path, DOCKER_CONTEXT="default"), "docker")
+    engine = engine_from_env(_env(tmp_path, DOCKER_CONTEXT="default"))
     assert engine is not None and engine.socket_path == DEFAULT_SOCKET
 
 
 def test_docker_host_names_the_socket_and_overrides_any_context(tmp_path):
     """The CLI's precedence: ``DOCKER_HOST`` wins over a context, as it does there."""
     env = _env(tmp_path, DOCKER_HOST="unix:///run/user/docker.sock", DOCKER_CONTEXT="remote")
-    engine = engine_from_env(env, "docker")
+    engine = engine_from_env(env)
     assert engine is not None and engine.socket_path == "/run/user/docker.sock"
 
 
 @pytest.mark.parametrize(
-    ("values", "binary"),
+    "values",
     [
-        ({}, "/opt/podman/bin/docker"),
-        ({"DOCKER_HOST": "tcp://10.0.0.5:2376"}, "docker"),
-        ({"DOCKER_HOST": "unix://"}, "docker"),
-        ({"DOCKER_CONTEXT": "remote"}, "docker"),
+        {"DOCKER_HOST": "tcp://10.0.0.5:2376"},
+        {"DOCKER_HOST": "unix://"},
+        {"DOCKER_CONTEXT": "remote"},
     ],
 )
-def test_a_daemon_the_cli_may_reach_elsewhere_keeps_the_cli(tmp_path, values, binary):
-    assert engine_from_env(_env(tmp_path, **values), binary) is None
+def test_a_daemon_the_cli_may_reach_elsewhere_keeps_the_cli(tmp_path, values):
+    assert engine_from_env(_env(tmp_path, **values)) is None
 
 
 @pytest.mark.parametrize(
@@ -353,7 +352,7 @@ def test_the_cli_configuration_s_current_context_is_honoured(tmp_path, config, e
     text = config if isinstance(config, str) else json.dumps(config)
     (directory / "config.json").write_text(text, encoding="utf-8")
 
-    engine = engine_from_env(_env(tmp_path, DOCKER_CONFIG=str(directory)), "docker")
+    engine = engine_from_env(_env(tmp_path, DOCKER_CONFIG=str(directory)))
 
     assert (engine.socket_path if engine is not None else None) == expected
 
@@ -368,7 +367,4 @@ def test_a_backend_built_from_the_environment_carries_the_engine(tmp_path):
     assert isinstance(backend, ContainerBackend)
     assert isinstance(backend.engine, DockerEngine)
 
-    other = build_backend_from_env({**env, "AGENT_SANDBOX_DOCKER": "podman"}, with_network=False)
-    assert isinstance(other, ContainerBackend)
-    assert other.engine is None
     assert ContainerBackend(image="image").engine is None

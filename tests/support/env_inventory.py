@@ -331,7 +331,6 @@ FAMILIES: tuple[Family, ...] = (
         names=(
             "AGENT_DEPLOYMENT_SHA",
             "AGENT_WEB_DEPLOYED_AT",
-            "AGENT_RUNNER_VERSION",
             "AGENT_COMPUTE_SANDBOX_IMAGE_REPOSITORY",
             "SOURCE_COMMIT",
         ),
@@ -453,13 +452,7 @@ FAMILIES: tuple[Family, ...] = (
         "setting; changing the boundary is a design change.",
         names=(
             "AGENT_SANDBOX_BACKEND",
-            "AGENT_SANDBOX_RUNTIME",
             "AGENT_SANDBOX_ALLOW_UNISOLATED",
-            "AGENT_SANDBOX_EXTRA_ARGS",
-            "AGENT_SANDBOX_UID",
-            "AGENT_SANDBOX_GID",
-            "AGENT_SANDBOX_HOME",
-            "AGENT_SANDBOX_DOCKER",
             "AGENT_SANDBOX_IMAGE",
             "AGENT_SANDBOX_NAMESPACE",
             "AGENT_EGRESS_CHAT_NETWORK_POOL",

@@ -522,7 +522,6 @@ def _register(
     sandbox_manager_url: str | None,
     slots_total: int | None,
     capabilities: list[str] | None,
-    runner_version: str | None,
 ) -> HostIdentity:
     """Spend an enrollment token for this machine's lasting credential."""
     answer = _post(
@@ -533,7 +532,6 @@ def _register(
             "sandbox_manager_url": sandbox_manager_url,
             "slots_total": slots_total,
             "capabilities": capabilities or [],
-            "runner_version": runner_version,
             "labels": {"physical_host": physical_host}
             if (physical_host := os.environ.get("AGENT_PHYSICAL_HOST", "").strip())
             else {},
@@ -597,7 +595,6 @@ class BeatReport(TypedDict, total=False):
     new_sandbox_error: str
     sandbox_manager_url: str | None
     capabilities: list[str] | None
-    runner_version: str | None
     #: ``""`` is shared-kernel runc.
     sandbox_runtime: str | None
     sandbox_image_digest: str | None
@@ -695,7 +692,6 @@ def ensure_enrolled(
     sandbox_manager_url: str | None = None,
     slots_total: int | None = None,
     capabilities: list[str] | None = None,
-    runner_version: str | None = None,
 ) -> HostIdentity:
     """Return this machine's identity, enrolling if it has a token and no credential.
 
@@ -719,7 +715,6 @@ def ensure_enrolled(
             sandbox_manager_url=sandbox_manager_url,
             slots_total=slots_total,
             capabilities=capabilities,
-            runner_version=runner_version,
         )
 
 

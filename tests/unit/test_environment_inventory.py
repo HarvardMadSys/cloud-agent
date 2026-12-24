@@ -8,7 +8,7 @@ the pool's shared sandbox manager token, and it was never wired into the control
 compose file at all. The deployed stack could not turn it on. A checklist the
 author ticks for themselves is not a control over the author.
 
-Three invariants, and the first is the only cheap one:
+Five invariants, and the first is the only cheap one:
 
 * **Documented.** A variable read anywhere must appear in ENVIRONMENT.md.
   Cheap, and it is how an operator learns the variable exists.
@@ -26,10 +26,10 @@ Three invariants, and the first is the only cheap one:
   `environment:` of the `web` service. The mirror image of the rule above:
   passed as a build argument instead, it is discarded before the server starts,
   and the deployment renders the neutral default with nothing saying why.
-
-Only the control plane gets the compose check. Host variables are set by an
-operator on the machine, and a check that demanded compose keys for those would
-be demanding the wrong thing.
+* **Reachable on a host.** The host's Compose file passes its containers named
+  variables, not the whole `.env`, so a documented host variable must be named
+  there or in a deploy script. Six settings for the sandboxes' isolation were
+  documented and never arrived.
 """
 
 from __future__ import annotations
@@ -39,9 +39,11 @@ from pathlib import Path
 
 import yaml
 from scripts import render_environment_settings
+from tests.support import env_inventory
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONTROL_PLANE_COMPOSE = REPO_ROOT / "deploy" / "control-plane" / "docker-compose.yml"
+HOST_COMPOSE = REPO_ROOT / "deploy" / "host" / "docker-compose.sandbox.yml"
 WEB_DOCKERFILE = REPO_ROOT / "deploy" / "control-plane" / "Dockerfile.web"
 INVENTORY = REPO_ROOT / "ENVIRONMENT.md"
 
@@ -123,6 +125,18 @@ _COMPOSE_EXEMPT = {
 }
 
 
+#: The parts of the inventory about a host.
+_HOST_SECTIONS = ("Host agent (", "Sandbox isolation (")
+
+#: Host rows that say something other than a host's `.env` sets the value.
+_NOT_SET_ON_A_HOST = {
+    "AGENT_HOST_CREDENTIAL": "the runner keeps it in AGENT_HOST_CREDENTIAL_FILE",
+    "AGENT_REPO_CLONE_BASE_URL": "the complete local stack",
+    "AGENT_SANDBOX_ALLOW_UNISOLATED": "tests, for the process backend",
+    "AGENT_WORKER_ID": "the complete local stack",
+}
+
+
 def _sources(*globs: str) -> list[Path]:
     found: list[Path] = []
     for pattern in globs:
@@ -191,6 +205,35 @@ def test_control_plane_variables_are_wired_into_compose() -> None:
         "the control plane reads these, but they are not keys under "
         f"`environment:` in {CONTROL_PLANE_COMPOSE.relative_to(REPO_ROOT)}, so a "
         f"deployment cannot set them: {unreachable}"
+    )
+
+
+def test_documented_host_variables_reach_a_host() -> None:
+    """What a deployment sets for a host is passed on there, or read by its deploy scripts."""
+    owned = {
+        name
+        for family in env_inventory.FAMILIES
+        if family.disposition in ("deployment", "operation")
+        for name in family.names
+    }
+    sections = re.split(r"^## ", INVENTORY.read_text(), flags=re.MULTILINE)
+    host_sections = [section for section in sections if section.startswith(_HOST_SECTIONS)]
+    assert len(host_sections) == len(_HOST_SECTIONS), "a host section was renamed"
+    documented = {
+        name
+        for section in host_sections
+        for first_cell in re.findall(r"^\| (`[^|]+)\|", section, re.MULTILINE)
+        for name in re.findall(r"`([A-Z][A-Z0-9_]+)`", first_cell)
+    } & owned
+    assert {"AGENT_ENROLL_TOKEN", "AGENT_SANDBOX_IMAGE"} <= documented, "table drift?"
+
+    passed = _compose_environment_keys()
+    for path in (HOST_COMPOSE, *HOST_COMPOSE.parent.glob("*.sh")):
+        lines = [line for line in path.read_text().splitlines() if line.strip()[:1] != "#"]
+        passed |= set(re.findall(r"\b[A-Z][A-Z0-9_]+\b", "\n".join(lines)))
+    assert sorted(documented - passed) == sorted(_NOT_SET_ON_A_HOST), (
+        f"{INVENTORY.name} documents these for a host, but neither {HOST_COMPOSE.name} nor a "
+        "deploy script there names them, so setting them does nothing"
     )
 
 
@@ -280,7 +323,7 @@ def test_every_variable_read_has_an_inventory_row() -> None:
     inventory = _hand_written(INVENTORY.read_text())
     families = set(_FAMILY_ROW.findall(inventory))
     # Backticked, which is how every row writes them — and how a grouped row
-    # like ``AGENT_SANDBOX_UID`` / ``AGENT_SANDBOX_GID`` still matches both. A
+    # like ``AGENT_POSTGRES_USER`` / ``AGENT_POSTGRES_DB`` still matches both. A
     # family row covers its prefix and every name built from it.
     undocumented = sorted(
         name
