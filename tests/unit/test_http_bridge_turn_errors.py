@@ -18,6 +18,7 @@ from tests.unit.test_live_sessions import _turn_lines
 from tests.unit.test_runtime_context_events import _bridge_turn, _event
 
 from cloud_agent_host.runtimes import KiloRuntime, OpencodeRuntime
+from cloud_agent_host.runtimes.http_bridge import parts
 
 BRIDGE = runpy.run_path(
     str(Path(__file__).resolve().parents[2] / "deploy/sandbox/http-agent-live-bridge")
@@ -137,6 +138,201 @@ class Server:
     @property
     def diagnostics(self) -> list[dict[str, Any]]:
         return [line for line in self.emitted if line["bridge"] == "diagnostic"]
+
+
+class Clock:
+    """The bridge's clocks and timers, moved by hand."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+        self.timers: list[Any] = []
+
+    def Timer(self, seconds: float, call: Any, args: tuple[Any, ...] = ()) -> Any:
+        timer = SimpleNamespace(due=self.now + seconds, call=lambda: call(*args))
+        timer.start = lambda: self.timers.append(timer)
+        timer.cancel = lambda: timer in self.timers and self.timers.remove(timer)
+        return timer
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+        for timer in [timer for timer in self.timers if timer.due <= self.now]:
+            self.timers.remove(timer)
+            timer.call()
+
+
+@pytest.fixture
+def clock(monkeypatch) -> Clock:
+    clock = Clock()
+    names = BRIDGE["Bridge"].command.__globals__
+    times = {"monotonic": lambda: clock.now, "time": lambda: 1.8e9 + clock.now, "sleep": None}
+    monkeypatch.setitem(names, "time", SimpleNamespace(**times))
+    threads = {"Thread": threading.Thread, "Event": threading.Event, "Timer": clock.Timer}
+    monkeypatch.setitem(names, "threading", SimpleNamespace(**threads))
+    return clock
+
+
+def _retry(server: Server, clock: Clock, wait_s: float, attempt: int = 1, **where: Any) -> None:
+    """A request failed and is repeated in ``wait_s``, as the servers report it."""
+    next_ms = round((1.8e9 + clock.now + wait_s) * 1000)
+    server.status("retry", attempt=attempt, message="Overloaded", next=next_ms, **where)
+
+
+def _retries(server: Server) -> list[dict[str, Any]]:
+    statuses = [
+        line["event"]["properties"]["status"]
+        for line in server.emitted
+        if line["bridge"] == "event" and line["event"]["type"] == "session.status"
+    ]
+    return [status for status in statuses if status["type"] in {"retry", "offline"}]
+
+
+def _failed(server: Server) -> str:
+    """The reason of the turn the bridge gave up on, once the server has stopped trying."""
+    assert server.requested[-1] == "POST abort"
+    server.aborted()
+    assert server.outcome == "failed"
+    [diagnostic] = server.diagnostics
+    assert diagnostic["cause"] == "model"
+    return diagnostic["detail"]
+
+
+def test_a_turn_fails_at_once_when_the_next_try_is_more_than_two_minutes_away(clock):
+    server = Server()
+    _retry(server, clock, 119)
+    assert server.diagnostics == []
+    server.status("busy")
+    _retry(server, clock, 3600, attempt=2)
+
+    assert _failed(server) == "Overloaded"
+    # Nobody waits for the try that will not come.
+    assert [status["attempt"] for status in _retries(server)] == [1]
+
+
+def test_a_turn_fails_after_five_minutes_of_provider_errors(clock):
+    server = Server()
+    for attempt in range(1, 10):
+        _retry(server, clock, 30, attempt)
+        clock.advance(30)
+        server.status("busy")
+    _retry(server, clock, 31, attempt=10)
+    clock.advance(29)
+    assert server.diagnostics == []
+    clock.advance(1)
+
+    assert _failed(server) == "Overloaded"
+    assert clock.timers == [] or all(timer.due > clock.now for timer in clock.timers)
+
+
+def test_a_request_under_way_at_the_limit_may_still_succeed(clock):
+    server = Server()
+    _retry(server, clock, 2)
+    server.status("busy")
+    clock.advance(300)
+    assert server.diagnostics == []
+
+    server.answer()
+    server.status("idle")
+    assert (server.outcome, server.diagnostics) == ("completed", [])
+
+
+def test_a_request_that_fails_past_the_limit_ends_the_turn(clock):
+    server = Server()
+    _retry(server, clock, 2)
+    server.status("busy")
+    clock.advance(301)
+    _retry(server, clock, 2, attempt=2)
+
+    assert _failed(server) == "Overloaded"
+
+
+@pytest.mark.parametrize(
+    ("kind", "properties"),
+    [
+        ("message.part.delta", {"field": "text", "delta": "Look"}),
+        ("message.part.updated", {"part": {"type": "tool", "state": {"status": "pending"}}}),
+        ("message.part.updated", {"part": {"type": "step-finish", "reason": "stop"}}),
+    ],
+)
+def test_progress_of_the_model_starts_the_five_minutes_again(clock, kind, properties):
+    server = Server()
+    _retry(server, clock, 2)
+    clock.advance(290)
+    server.status("busy")
+    server.event(kind, **properties)
+    _retry(server, clock, 30)
+    clock.advance(290)
+    assert server.diagnostics == []
+    clock.advance(10)
+
+    assert _failed(server) == "Overloaded"
+
+
+@pytest.mark.parametrize(
+    "part", [{"type": "step-start"}, {"type": "text", "text": ""}, {"type": "reasoning"}]
+)
+def test_a_request_that_only_began_is_no_progress(clock, part):
+    server = Server()
+    _retry(server, clock, 2)
+    clock.advance(290)
+    server.status("busy")
+    server.event("message.part.updated", part=part)
+    _retry(server, clock, 30)
+    clock.advance(10)
+
+    assert _failed(server) == "Overloaded"
+
+
+def test_kilos_wait_for_a_connection_counts_as_a_provider_failure(clock):
+    """Kilo reports no time for it, and says attempt 0 when it finds a network."""
+    server = Server()
+    for _ in range(20):
+        server.status("offline", requestID="que_1", message="Cannot connect")
+        clock.advance(13)
+        _retry(server, clock, 0, attempt=0)
+        server.status("busy")
+    server.status("offline", requestID="que_1", message="Cannot connect")
+    clock.advance(39)
+    assert server.diagnostics == []
+    clock.advance(1)
+
+    assert _failed(server) == "Cannot connect"
+
+
+def test_a_subagents_provider_errors_are_shown_and_end_the_turn(clock):
+    server = Server()
+    task = {"type": "tool", "tool": "task", "state": {"metadata": {"sessionId": "session-b"}}}
+    server.event("message.part.updated", part=task)
+    _retry(server, clock, 2, session="session-b")
+    _retry(server, clock, 2, session="session-of-someone-else")
+    assert len(_retries(server)) == 1
+    clock.advance(300)
+
+    assert _failed(server) == "Overloaded"
+
+
+def test_the_next_turn_does_not_inherit_the_provider_errors(clock):
+    server = Server()
+    _retry(server, clock, 3600)
+    _failed(server)
+    server.start("turn-b")
+    clock.advance(301)
+    _retry(server, clock, 2)
+
+    assert len(server.diagnostics) == 1
+    server.answer()
+    server.status("idle")
+    assert server.outcome == "completed"
+    assert clock.timers == []
+
+
+def test_giving_up_on_the_provider_leaves_background_commands_running(clock):
+    server = Server()
+    stopped: list[Any] = []
+    server.bridge._turn_processes = lambda: frozenset({(1, 1)})
+    server.bridge._stop_processes = stopped.append
+    _retry(server, clock, 3600)
+
+    assert (_failed(server), stopped) == ("Overloaded", [])
 
 
 def test_a_turn_compacted_for_a_full_context_and_answered_completes():
@@ -837,3 +1033,29 @@ def test_a_turn_the_bridge_ends_for_the_model_does_not_blame_the_agents_server(t
     )
 
     assert [error["text"] for error in _of(list(turn.iter_events()), "error")] == [reason]
+
+
+@BOTH
+def test_a_repeated_model_request_is_shown_with_reason_number_and_wait(
+    runtime, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(parts, "time", SimpleNamespace(time=lambda: 1_800_000_000.0))
+    process, turn, turn_id = _bridge_turn(tmp_path, runtime)
+    statuses = [
+        {"type": "retry", "attempt": 2, "message": "Overloaded", "next": 1_800_000_004_000},
+        {"type": "retry", "attempt": 3, "message": "Overloaded", "next": 1_799_999_999_000},
+        {"type": "offline", "requestID": "que_1", "message": "Cannot connect"},
+        {"type": "retry", "attempt": 0, "message": "Reconnected", "next": 1_800_000_000_000},
+        {"type": "busy"},
+    ]
+    process.feed = _turn_lines(
+        *(_event(turn_id, "session.status", {"status": status}) for status in statuses),
+        {"bridge": "settled", "turn_id": turn_id, "status": "completed"},
+    )
+    lifecycle = _of(list(turn.iter_events()), "lifecycle")
+
+    assert [row for row in lifecycle if row["phase"] == "api_retry"] == [
+        {"phase": "api_retry", "attempt": 2, "retry_delay_ms": 4000, "message": "Overloaded"},
+        {"phase": "api_retry", "attempt": 3, "retry_delay_ms": 0, "message": "Overloaded"},
+        {"phase": "api_retry", "message": "Cannot connect"},
+    ]

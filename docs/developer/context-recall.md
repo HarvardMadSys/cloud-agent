@@ -171,6 +171,14 @@ chat that is longer than it, has no such bound.
 Kilo reports idle for every failed piece of a summary. After such a failure the
 bridge ends a turn only once the server confirms that it no longer runs.
 
+Both servers repeat a failed model request for ever. The bridge fails the turn
+with the provider's message once the provider has failed for five minutes
+without any progress of the model, or as soon as the next try is more than two
+minutes away, and aborts the native turn so that the server stops trying. The
+model requests of a Task child session count too. Each repeat is reported as
+`api_retry`, with the reason and, where the server gives them, its number and
+the wait.
+
 Claude Code 2.1.220, the CLI pinned before 2.1.337, has a reproduced defect:
 on a later resume, a delayed `system/api_error` can bypass an assistant reply that
 succeeded on retry. So when the driver sees `system/api_retry`, it settles the

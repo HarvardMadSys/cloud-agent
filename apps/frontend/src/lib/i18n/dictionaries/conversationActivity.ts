@@ -44,6 +44,7 @@ export const conversationActivityEn = english({
   'runStatus.providerUnavailable': 'The model provider is temporarily unavailable.',
   'runStatus.providerWasBusy': 'The model provider was busy.',
   'runStatus.providerWasUnavailable': 'The model provider was temporarily unavailable.',
+  'runStatus.requestFailed': 'The request to the model provider failed: {message}.',
   'runStatus.retryNumber': '{attempt}',
   'runStatus.retryOf': '{attempt} of {limit}',
   'runStatus.retryingIn': 'Retrying ({progress}), next try in {seconds}s.',

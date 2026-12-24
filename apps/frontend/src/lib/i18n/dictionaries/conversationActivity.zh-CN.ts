@@ -44,6 +44,7 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'runStatus.providerUnavailable': '模型提供方暂时不可用。',
   'runStatus.providerWasBusy': '模型提供方繁忙。',
   'runStatus.providerWasUnavailable': '模型提供方暂时不可用。',
+  'runStatus.requestFailed': '发给模型提供方的请求失败：{message}。',
   'runStatus.retryNumber': '第 {attempt} 次',
   'runStatus.retryOf': '第 {attempt}/{limit} 次',
   'runStatus.retryingIn': '正在重试（{progress}），{seconds} 秒后再试。',

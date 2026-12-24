@@ -32,6 +32,7 @@ from cloud_agent_host.runtimes.http_bridge.parts import (
     ContextRecords,
     answer_preview,
     compaction_event,
+    retry_event,
     tool_call_event,
 )
 from cloud_agent_host.runtimes.unreadable import OPTIONAL_FLAG, require, unreadable
@@ -370,12 +371,14 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         return str(part.get("id") or "") if ended else None
 
     def line_only_reports(self, value: dict[str, Any]) -> bool:
-        """The bridge's context report, or an update of a tool or reasoning part."""
+        """A context report, a status, a compaction, or an update of a tool or reasoning part."""
         if value.get("bridge") == "context":
             return True
         event = value.get("event")
         if value.get("bridge") != "event" or not isinstance(event, dict):
             return False
+        if one_of(event.get("type"), {"session.status", "session.compacted"}):
+            return True
         properties = event.get("properties")
         part = properties.get("part") if isinstance(properties, dict) else None
         return (
@@ -447,6 +450,10 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
             and turn.part_types.get(str(properties.get("partID") or "")) == "text"
         ):
             return _text_delta(properties, line, turn)
+        elif event_type == "session.status":
+            retry = retry_event(properties.get("status"), line)
+            if retry is not None:
+                return retry
         elif event_type == "session.error":
             return HarnessEvent(
                 ERROR,

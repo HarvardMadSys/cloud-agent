@@ -269,15 +269,22 @@ function liveRetryText(event: ModelRetryEvent, seconds: number, t: Translator): 
   return progress ? t('runStatus.retryingNow', { progress }) : t('runStatus.retryingNowPlain');
 }
 
+function retryReason(event: ModelRetryEvent, live: boolean, t: Translator): string {
+  if (event.message) {
+    return t('runStatus.requestFailed', { message: event.message.replace(/[\s.。]+$/, '') });
+  }
+  return live
+    ? t(event.unavailable ? 'runStatus.providerUnavailable' : 'runStatus.providerBusy')
+    : t(event.unavailable ? 'runStatus.providerWasUnavailable' : 'runStatus.providerWasBusy');
+}
+
 /** Drawn anew for each notice, so one without a recorded time counts down from when it arrived. */
 function RetryNotice({ event, live }: { event: ModelRetryEvent; live: boolean }) {
   const t = useT();
   const [observedAt] = useState(() => Date.now());
   const now = useNow(live);
   const retries = event.attempt ?? event.notices ?? 1;
-  const reason = live
-    ? t(event.unavailable ? 'runStatus.providerUnavailable' : 'runStatus.providerBusy')
-    : t(event.unavailable ? 'runStatus.providerWasUnavailable' : 'runStatus.providerWasBusy');
+  const reason = retryReason(event, live, t);
   const outcome = live
     ? liveRetryText(event, secondsToNextTry(event, now, observedAt), t)
     : t(retries === 1 ? 'runStatus.retried.one' : 'runStatus.retried.other', { count: retries });

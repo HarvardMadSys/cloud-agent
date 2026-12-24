@@ -47,6 +47,8 @@ export type AgentEvent =
       delayMs?: number;
       /** The provider answered 503: unavailable rather than busy. */
       unavailable?: boolean;
+      /** Why the request failed, in the provider's or the CLI's words. */
+      message?: string;
       /** How many notices the row stands for. */
       notices?: number;
       /** Event time of the latest notice: the countdown runs from it. */

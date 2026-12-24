@@ -33,6 +33,9 @@ function modelRetry(
       ? { delayMs: delay }
       : {}),
     ...(payload.error_status === 503 ? { unavailable: true } : {}),
+    ...(typeof payload.message === 'string' && payload.message.trim()
+      ? { message: payload.message.trim() }
+      : {}),
     ...recordedAt(event),
     sourceEventId: event.id,
   };

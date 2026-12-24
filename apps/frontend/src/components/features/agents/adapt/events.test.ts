@@ -435,6 +435,12 @@ describe('lifecycle', () => {
       }),
       { kind: 'model_retry', sourceEventId: 7 },
     );
+    expectRow(stored('lifecycle', { phase: 'api_retry', attempt: 1, message: ' Overloaded\n' }), {
+      kind: 'model_retry',
+      attempt: 1,
+      message: 'Overloaded',
+      sourceEventId: 7,
+    });
     expectRow(stored('lifecycle', { text: 'api_retry', attempt: 3, max_retries: 2 }), {
       kind: 'model_retry',
       attempt: 3,
