@@ -69,6 +69,7 @@ class PostgresHostPoolRepository(
         physical_host: str | None = None,
         slots_total: int | None = None,
         launch_error: str | None = None,
+        new_sandbox_error: str | None = None,
         runner_version: str | None = None,
         sandbox_manager_url: str | None = None,
         capabilities: list[str] | None = None,
@@ -111,6 +112,8 @@ class PostgresHostPoolRepository(
                     labels = COALESCE(labels, '{{}}'::jsonb) || $10::jsonb,
                     -- "" clears a stale reason: the host says nothing is wrong.
                     launch_error = COALESCE($11, launch_error),
+                    -- Every beat states it: a host that says nothing takes new sandboxes.
+                    new_sandbox_error = $18,
                     settings_applied = COALESCE($12::jsonb, settings_applied),
                     settings_local = COALESCE($13::jsonb, settings_local),
                     sandbox_archive_settings_applied_revision = $14,
@@ -146,6 +149,7 @@ class PostgresHostPoolRepository(
                 if runtime_downloads is None
                 else json.dumps([dict(report) for report in runtime_downloads]),
                 None if config_reports is None else json.dumps(dict(config_reports)),
+                new_sandbox_error,
             )
             if row is None:
                 return None

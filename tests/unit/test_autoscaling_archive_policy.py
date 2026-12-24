@@ -73,6 +73,8 @@ class _Connection:
             "allocation_id": None,
             "autoscaler_owned": False,
             "retained_groups": 0,
+            "repeated_restores": 0,
+            "held_sandboxes": False,
         }
 
     @asynccontextmanager

@@ -199,6 +199,7 @@ class FakeHostPoolStore(AllCapabilities):
         physical_host: str | None = None,
         slots_total: int | None = None,
         launch_error: str | None = None,
+        new_sandbox_error: str | None = None,
         runner_version: str | None = None,
         sandbox_manager_url: str | None = None,
         capabilities: list[str] | None = None,
@@ -223,15 +224,13 @@ class FakeHostPoolStore(AllCapabilities):
             row["status"] = HOST_ONLINE
             row["drain_fence_epoch"] = uuid4()
         row["last_heartbeat_at"] = datetime.now(UTC)
+        row["new_sandbox_error"] = new_sandbox_error
         for field, value in (
             ("slots_total", slots_total),
-            # "" overwrites — the host saying nothing is wrong — exactly the
-            # COALESCE the real store applies.
+            # "" and {} overwrite: only None means "not reported", as in the real store.
             ("launch_error", launch_error),
             ("runner_version", runner_version),
             ("sandbox_manager_url", sandbox_manager_url),
-            # "" and {} overwrite — only None means "not reported", exactly
-            # the COALESCE the real store applies.
             ("sandbox_runtime", sandbox_runtime),
             ("sandbox_image_digest", sandbox_image_digest),
             ("runtime_versions", runtime_versions),
@@ -1270,8 +1269,9 @@ async def test_a_host_credential_names_the_claiming_machine(claim_client):
                 "sandbox_archive_settings_applied_revision": None,
                 "host_kernel": "host",
                 "guest_kernel": "guest",
-                # Absent from the request: a runner from before the report.
+                # Both absent from the request: a runner from before the reports.
                 "sandbox_disk_limit_mib": None,
+                "storage_low": False,
             },
         }
     ]

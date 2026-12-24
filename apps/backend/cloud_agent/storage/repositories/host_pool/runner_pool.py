@@ -13,6 +13,7 @@ from cloud_agent.storage._sql.hosts import (
     HOST_COLUMNS,
     JOB_HOST_SQL,
     QUALIFIED_HOST_COLUMNS,
+    TAKES_NEW_SANDBOXES_SQL,
     UNDELETED_GROUP_SQL,
 )
 from cloud_agent.storage._sql.jobs import first_unfinished_turn
@@ -51,21 +52,66 @@ _LATELY_CAPPED_SQL = f""",
                           WHERE {last_at_running_cap("o.user_id", "$6", since=_ALERT_WINDOW_START, until="NOW()")} IS NOT NULL
                       ))) AS capped"""
 
-#: Whether no host could run a ``waiting`` turn, however many slots were free.
-_NO_HOST_SERVES_SQL = """NOT EXISTS (
+
+#: Whether the next restore of a cold group is due for every host.
+_RESTORE_DUE_SQL = restore_claim_due(
+    "g.restore_attempts", "g.last_activity_at", extra_wait_s=RESTORE_OTHER_HOSTS_FIRST_S
+)
+
+#: What decides which hosts could run a queued turn, and where it is read.
+_WAITING_COLUMNS_SQL = f"""g.host AS owner, t.execution_profile,
+       COALESCE(g.state = {GroupState.COLD.sql}, FALSE) AS cold,
+       g.container_id IS NULL AS uncontained,
+       -- Held back on purpose, until its next restore is due.
+       COALESCE(g.state = {GroupState.COLD.sql} AND NOT {_RESTORE_DUE_SQL}, FALSE)
+           AS restore_waits"""
+_WAITING_TABLES_SQL = """FROM agent_jobs j
+JOIN agent_threads t ON t.id = j.thread_id
+LEFT JOIN agent_thread_sandbox_memberships m ON m.thread_id = t.id
+LEFT JOIN agent_sandboxes g ON g.id = m.sandbox_id"""
+
+#: The hosts that claim turns now. ``$4`` is whether archives are on, ``$5`` their revision.
+_SERVING_SQL = """serving AS (
+    SELECT h.* FROM agent_runner_hosts h
+    WHERE h.status = 'online' AND h.credential_hash IS NOT NULL
+      AND h.last_heartbeat_at >= NOW() - INTERVAL '90 seconds'
+      AND h.capabilities @> '["shared-sandbox-v1"]'::jsonb
+      AND COALESCE(h.slots_total, 1) > 0
+      AND EXISTS (
+          SELECT 1 FROM jsonb_array_elements_text(h.capabilities) c
+          WHERE c LIKE 'shared-sandbox-deployment:%'
+      )
+      AND (NOT $4::boolean OR h.sandbox_archive_settings_applied_revision = $5)
+)"""
+
+
+def _no_host_serves(new_sandbox: str = "TRUE") -> str:
+    """SQL: whether no host could run a ``waiting`` turn, however many slots were free.
+
+    ``new_sandbox`` is a further condition on the host ``h`` of a turn that needs a new sandbox.
+    """
+    return f"""NOT EXISTS (
                            SELECT 1 FROM serving h
                            WHERE (waiting.execution_profile = 'trusted-v1' OR h.sandbox_runtime = $2)
                              AND (
                                  (waiting.owner IS NOT NULL AND NOT waiting.cold
                                   AND h.host = waiting.owner)
-                                 OR (waiting.cold AND $4::boolean
+                                 OR (waiting.cold AND $4::boolean AND {new_sandbox}
                                      AND (waiting.uncontained OR h.host <> waiting.owner))
-                                 OR (waiting.owner IS NULL
+                                 OR (waiting.owner IS NULL AND {new_sandbox}
                                      AND ($1 = '' OR h.capabilities ? ('shared-sandbox-deployment:' || $1))
                                      AND ((SELECT active_host FROM agent_runner_policy WHERE id) IS NULL
                                           OR h.host = (SELECT active_host FROM agent_runner_policy WHERE id)))
                              )
                        )"""
+
+
+_NO_HOST_SERVES_SQL = _no_host_serves()
+
+#: Whether a host could run a ``waiting`` turn, but none that has room for its new sandbox.
+_ONLY_FULL_HOSTS_SERVE_SQL = (
+    f"({_no_host_serves(TAKES_NEW_SANDBOXES_SQL)} AND NOT {_NO_HOST_SERVES_SQL})"
+)
 
 #: Turns whose sandbox several restores in a row have failed. Not limited to old queue entries:
 #: each try writes the turn.
@@ -80,6 +126,22 @@ _RESTORE_FAILING_SQL = f"""
                           WHERE m.sandbox_id = g.id AND j.state IN ('queued', 'running')
                             AND NOT j.cancel_requested
                       )"""
+
+
+async def _archive_requirement(conn: Any) -> tuple[bool, int]:
+    """Whether a host must have applied the archive settings to claim, and which revision."""
+    row = await conn.fetchrow(
+        """
+        SELECT sandbox_archive_settings, sandbox_archive_revision
+        FROM agent_runner_policy WHERE id
+        """
+    )
+    try:
+        policy = stored_archive_policy(row)
+    except SandboxArchivePolicyError:
+        # Claims refuse on an invalid stored policy, so no capacity is advertised.
+        return True, -1
+    return policy.enabled, policy.revision
 
 
 class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
@@ -204,6 +266,31 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
         )
 
     @override
+    async def waits_for_sandbox_storage(
+        self, *, job_id: str, user_id: str, expected_deployment_sha: str
+    ) -> bool:
+        async with self._pool.acquire() as conn:
+            required, revision = await _archive_requirement(conn)
+            return bool(
+                await conn.fetchval(
+                    f"""
+                    WITH waiting AS (
+                        SELECT {_WAITING_COLUMNS_SQL}
+                        {_WAITING_TABLES_SQL}
+                        WHERE j.id = $3 AND j.user_id = $6 AND j.state = 'queued'
+                    ), {_SERVING_SQL}
+                    SELECT NOT waiting.restore_waits AND {_ONLY_FULL_HOSTS_SERVE_SQL} FROM waiting
+                    """,
+                    expected_deployment_sha,
+                    KATA_RUNTIME,
+                    job_id,
+                    required,
+                    revision,
+                    user_id,
+                )
+            )
+
+    @override
     async def queue_health(
         self,
         *,
@@ -214,59 +301,26 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
     ) -> dict[str, int]:
         capped, held = "", "waiting.restore_waits"
         cap: tuple[int, ...] = ()
-        restore_due = restore_claim_due(
-            "g.restore_attempts", "g.last_activity_at", extra_wait_s=RESTORE_OTHER_HOSTS_FIRST_S
-        )
         if max_running_turns_per_user or running_turn_exceptions:
             capped = _LATELY_CAPPED_SQL
             held = f"({held} OR waiting.capped)"
             cap = (max_running_turns_per_user,)
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn)
-            archive_row = await conn.fetchrow(
-                """
-                SELECT sandbox_archive_settings, sandbox_archive_revision
-                FROM agent_runner_policy WHERE id
-                """
-            )
-            try:
-                archive_policy = stored_archive_policy(archive_row)
-                archive_required = archive_policy.enabled
-                archive_revision = archive_policy.revision
-            except SandboxArchivePolicyError:
-                # Claims refuse on an invalid stored policy, so no capacity is advertised.
-                archive_required = True
-                archive_revision = -1
+            archive_required, archive_revision = await _archive_requirement(conn)
             row = await conn.fetchrow(
                 f"""
                 WITH waiting AS (
-                    SELECT g.host AS owner, t.execution_profile,
-                           COALESCE(g.state = {GroupState.COLD.sql}, FALSE) AS cold,
-                           g.container_id IS NULL AS uncontained,
-                           -- Held back on purpose, until its next restore is due.
-                           COALESCE(g.state = {GroupState.COLD.sql} AND NOT {restore_due}, FALSE)
-                               AS restore_waits{capped}
-                    FROM agent_jobs j
-                    JOIN agent_threads t ON t.id = j.thread_id
-                    LEFT JOIN agent_thread_sandbox_memberships m ON m.thread_id = t.id
-                    LEFT JOIN agent_sandboxes g ON g.id = m.sandbox_id
+                    SELECT {_WAITING_COLUMNS_SQL}{capped}
+                    {_WAITING_TABLES_SQL}
                     WHERE j.state = 'queued' AND NOT j.cancel_requested
                       AND j.updated_at < NOW() - $3 * INTERVAL '1 second'
                       AND {first_unfinished_turn("j")}
-                ), serving AS (
-                    SELECT h.* FROM agent_runner_hosts h
-                    WHERE h.status = 'online' AND h.credential_hash IS NOT NULL
-                      AND h.last_heartbeat_at >= NOW() - INTERVAL '90 seconds'
-                      AND h.capabilities @> '["shared-sandbox-v1"]'::jsonb
-                      AND COALESCE(h.slots_total, 1) > 0
-                      AND EXISTS (
-                          SELECT 1 FROM jsonb_array_elements_text(h.capabilities) c
-                          WHERE c LIKE 'shared-sandbox-deployment:%'
-                      )
-                      AND (NOT $4::boolean OR h.sandbox_archive_settings_applied_revision = $5)
-                )
+                ), {_SERVING_SQL}
                 SELECT COUNT(*) FILTER (WHERE NOT {held} OR {_NO_HOST_SERVES_SQL}) AS queued,
                        COUNT(*) FILTER (WHERE {_NO_HOST_SERVES_SQL}) AS unavailable,
+                       COUNT(*) FILTER (WHERE NOT {held} AND {_ONLY_FULL_HOSTS_SERVE_SQL})
+                           AS storage_low,
                        ({_RESTORE_FAILING_SQL}) AS restore_failing,
                        (SELECT COUNT(*) FROM agent_jobs WHERE state = 'running') AS running
                 FROM waiting
@@ -280,7 +334,8 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
                 timeout=10,
             )
         return {
-            key: int(row[key]) for key in ("queued", "unavailable", "restore_failing", "running")
+            key: int(row[key])
+            for key in ("queued", "unavailable", "storage_low", "restore_failing", "running")
         }
 
     @override

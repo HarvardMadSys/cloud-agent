@@ -27,6 +27,7 @@ _STARTING = {
     "stalled": None,
     "at_running_turn_cap": False,
     "waits_for_disk_space": False,
+    "waits_for_sandbox_storage": False,
     "sandbox_restore_failed": False,
 }
 
@@ -45,7 +46,8 @@ def app(monkeypatch):
         "permissions": ["agent.use"],
     }
     host_pool = SimpleNamespace(
-        queue_health=AsyncMock(return_value={"queued": 0, "unavailable": 0, "running": 1})
+        queue_health=AsyncMock(return_value={"queued": 0, "unavailable": 0, "running": 1}),
+        waits_for_sandbox_storage=AsyncMock(return_value=True),
     )
     at_cap = AsyncMock(return_value=False)
     release_reason = AsyncMock(return_value=None)
@@ -101,6 +103,7 @@ async def test_an_empty_credential_stops_turns_even_without_the_queue(app, monke
         "stalled": "execution_unconfigured",
         "at_running_turn_cap": False,
         "waits_for_disk_space": False,
+        "waits_for_sandbox_storage": False,
         "sandbox_restore_failed": False,
     }
     admin = (await _get(app, ADMIN_PATH)).json()
@@ -114,6 +117,7 @@ async def test_an_empty_signing_key_is_named_to_the_admin_only(app, monkeypatch)
         "stalled": "execution_unconfigured",
         "at_running_turn_cap": False,
         "waits_for_disk_space": False,
+        "waits_for_sandbox_storage": False,
         "sandbox_restore_failed": False,
     }
     admin = (await _get(app, ADMIN_PATH)).json()
@@ -175,6 +179,7 @@ async def test_an_owner_at_the_cap_is_told_so_and_another_owner_is_not(app):
             "stalled": None,
             "at_running_turn_cap": owner == "owner-1",
             "waits_for_disk_space": False,
+            "waits_for_sandbox_storage": False,
             "sandbox_restore_failed": False,
         }
     assert app.state.host_pool.queue_health.await_count == 1
@@ -210,6 +215,7 @@ async def test_a_stall_of_the_deployment_is_the_reason_given_at_the_cap(app):
         "stalled": "queued_without_host",
         "at_running_turn_cap": False,
         "waits_for_disk_space": False,
+        "waits_for_sandbox_storage": False,
         "sandbox_restore_failed": False,
     }
     app.state.at_cap.assert_not_awaited()
@@ -266,6 +272,7 @@ async def test_a_turn_handed_back_long_ago_waits_for_the_cap_alone(app, age_s, w
         "stalled": None,
         "at_running_turn_cap": True,
         "waits_for_disk_space": waits,
+        "waits_for_sandbox_storage": False,
         "sandbox_restore_failed": False,
     }
 
@@ -311,3 +318,36 @@ async def test_a_turn_whose_sandbox_could_not_be_restored_says_so(app):
     assert (await _get(app, OWNER_PATH)).json() == _STARTING
     app.state.restore_failed.side_effect = RuntimeError("database down")
     assert (await _get(app, f"{OWNER_PATH}?job_id=ajob_1")).json() == _STARTING
+
+
+_LOW_STORAGE = {"queued": 1, "unavailable": 0, "storage_low": 1, "running": 1}
+
+
+async def test_a_turn_no_server_has_storage_for_says_so(app):
+    app.state.host_pool.queue_health.return_value = _LOW_STORAGE
+    asked = (await _get(app, f"{OWNER_PATH}?job_id=ajob_1")).json()
+    assert asked == {**_STARTING, "waits_for_sandbox_storage": True}
+    app.state.host_pool.waits_for_sandbox_storage.assert_awaited_once_with(
+        job_id="ajob_1", user_id="owner-1", expected_deployment_sha=""
+    )
+    assert (await _get(app, ADMIN_PATH)).json()["alarm"] == "queued_without_storage"
+    # A turn whose sandbox is on a server waits for that server's slots.
+    app.state.host_pool.waits_for_sandbox_storage.return_value = False
+    assert (await _get(app, f"{OWNER_PATH}?job_id=ajob_1")).json() == _STARTING
+    # Nor when the read fails, or without a turn to ask about.
+    app.state.host_pool.waits_for_sandbox_storage.side_effect = RuntimeError("database down")
+    assert (await _get(app, f"{OWNER_PATH}?job_id=ajob_1")).json() == _STARTING
+    assert (await _get(app, OWNER_PATH)).json() == _STARTING
+
+
+async def test_an_owner_at_the_cap_waits_for_their_own_turns_and_not_for_storage(app):
+    app.state.host_pool.queue_health.return_value = _LOW_STORAGE
+    app.state.saved["turns.max_running_per_user"] = 2
+    app.state.at_cap.return_value = True
+    asked = (await _get(app, f"{OWNER_PATH}?job_id=ajob_1")).json()
+    assert asked == {**_STARTING, "at_running_turn_cap": True}
+
+
+async def test_storage_is_not_asked_about_while_a_server_has_room(app):
+    assert (await _get(app, f"{OWNER_PATH}?job_id=ajob_1")).json() == _STARTING
+    app.state.host_pool.waits_for_sandbox_storage.assert_not_awaited()

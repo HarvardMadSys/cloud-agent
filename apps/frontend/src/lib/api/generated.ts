@@ -327,10 +327,10 @@ export interface ApiSchemas {
   };
   /** The queue monitor's decision, with the counts it was made from. */
   AdminQueueStatus: {
-    /** Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queue_not_starting`, `sandbox_restore_failing` or `queue_health_unavailable` (the queue could not be read). */
+    /** Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queued_without_storage`, `queue_not_starting`, `sandbox_restore_failing` or `queue_health_unavailable` (the queue could not be read). */
     alarm: string;
     checked_at: string;
-    /** `queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `running`, and when the sandbox manager credential is empty `sandbox_manager_credential_missing` and `sandbox_manager_credential_in_environment`; when the host and worker signing key is, `control_signing_key_missing` and `control_signing_key_in_environment`. */
+    /** `queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage could take), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `running`, and when the sandbox manager credential is empty `sandbox_manager_credential_missing` and `sandbox_manager_credential_in_environment`; when the host and worker signing key is, `control_signing_key_missing` and `control_signing_key_in_environment`. */
     queue: Record<string, number>;
   };
   /** One user turn, without its prompt, result, raw error or caller metadata. */
@@ -1312,6 +1312,8 @@ export interface ApiSchemas {
     last_seen_at: string;
     /** Why this host claims nothing despite having room; null means not reported. */
     launch_error?: string | null;
+    /** Why this host takes only turns of sandboxes it holds; null when it takes new ones too. */
+    new_sandbox_error?: string | null;
     /** Whether the administrator agreed to leave them. Without it they hold the removal. */
     removal_leaves_unmoved?: boolean;
     /** Whether that Remove also moves the host's sandboxes to other hosts. */
@@ -3272,6 +3274,8 @@ export interface ApiSchemas {
     config_reports?: Record<string, string> | null;
     /** Why this host claims nothing despite having room; an empty string clears it. */
     launch_error?: string | null;
+    /** Why this host takes only turns of sandboxes it holds, such as low storage. Left out or empty, it takes new sandboxes too. */
+    new_sandbox_error?: string | null;
     /** Physical server name for admin grouping only, never an identity. */
     physical_host?: string | null;
     /** Observed retained containers. An omitted row is never a deletion; an unusable one is dropped. */
@@ -3953,6 +3957,8 @@ export interface ApiSchemas {
     stalled: 'execution_unconfigured' | 'queued_without_host' | 'queue_not_starting' | null;
     /** Whether the turn named by `job_id` waits because its server has no room to save the chat's files from its last run, which happens before the chat runs again. It says what the server found in the last 150 seconds, also while it tries the turn again. Always false while `stalled` is set. */
     waits_for_disk_space: boolean;
+    /** Whether the turn named by `job_id` needs a new sandbox and waits because every server that could run it is short of storage. Always false while `stalled` or `at_running_turn_cap` is set. */
+    waits_for_sandbox_storage: boolean;
   };
   /** One UTC day of the window; the last one ends now. */
   OwnerResourceDay: {
@@ -5406,6 +5412,7 @@ export interface ApiSchemas {
     sandbox_disk_limit_mib?: number | null;
     sandbox_image_digest?: string | null;
     sandbox_runtime?: string | null;
+    storage_low?: boolean;
   };
   /** Worker request to claim the next queued job. */
   WorkerClaimRequest: {

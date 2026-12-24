@@ -1844,7 +1844,7 @@
         "description": "The queue monitor's decision, with the counts it was made from.",
         "properties": {
           "alarm": {
-            "description": "Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queue_not_starting`, `sandbox_restore_failing` or `queue_health_unavailable` (the queue could not be read).",
+            "description": "Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queued_without_storage`, `queue_not_starting`, `sandbox_restore_failing` or `queue_health_unavailable` (the queue could not be read).",
             "title": "Alarm",
             "type": "string"
           },
@@ -1857,7 +1857,7 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "`queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `running`, and when the sandbox manager credential is empty `sandbox_manager_credential_missing` and `sandbox_manager_credential_in_environment`; when the host and worker signing key is, `control_signing_key_missing` and `control_signing_key_in_environment`.",
+            "description": "`queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage could take), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `running`, and when the sandbox manager credential is empty `sandbox_manager_credential_missing` and `sandbox_manager_credential_in_environment`; when the host and worker signing key is, `control_signing_key_missing` and `control_signing_key_in_environment`.",
             "title": "Queue",
             "type": "object"
           }
@@ -7997,6 +7997,18 @@
             ],
             "description": "Why this host claims nothing despite having room; null means not reported.",
             "title": "Launch Error"
+          },
+          "new_sandbox_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why this host takes only turns of sandboxes it holds; null when it takes new ones too.",
+            "title": "New Sandbox Error"
           },
           "removal_leaves_unmoved": {
             "default": false,
@@ -19372,6 +19384,19 @@
             "description": "Why this host claims nothing despite having room; an empty string clears it.",
             "title": "Launch Error"
           },
+          "new_sandbox_error": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why this host takes only turns of sandboxes it holds, such as low storage. Left out or empty, it takes new sandboxes too.",
+            "title": "New Sandbox Error"
+          },
           "physical_host": {
             "anyOf": [
               {
@@ -22890,12 +22915,18 @@
             "description": "Whether the turn named by `job_id` waits because its server has no room to save the chat's files from its last run, which happens before the chat runs again. It says what the server found in the last 150 seconds, also while it tries the turn again. Always false while `stalled` is set.",
             "title": "Waits For Disk Space",
             "type": "boolean"
+          },
+          "waits_for_sandbox_storage": {
+            "description": "Whether the turn named by `job_id` needs a new sandbox and waits because every server that could run it is short of storage. Always false while `stalled` or `at_running_turn_cap` is set.",
+            "title": "Waits For Sandbox Storage",
+            "type": "boolean"
           }
         },
         "required": [
           "stalled",
           "at_running_turn_cap",
           "waits_for_disk_space",
+          "waits_for_sandbox_storage",
           "sandbox_restore_failed"
         ],
         "title": "OwnerQueueStatus",
@@ -30942,6 +30973,11 @@
               }
             ],
             "title": "Sandbox Runtime"
+          },
+          "storage_low": {
+            "default": false,
+            "title": "Storage Low",
+            "type": "boolean"
           }
         },
         "title": "WorkerClaimAttestation",

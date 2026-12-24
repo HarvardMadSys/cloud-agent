@@ -364,7 +364,7 @@ async def test_a_chat_whose_restores_keep_failing_is_shown_and_reported(
     await job_pool.execute(
         "UPDATE agent_jobs SET updated_at = NOW() - INTERVAL '1 hour' WHERE id = $1", message["id"]
     )
-    waiting = {"queued": 0, "unavailable": 0, "restore_failing": 1, "running": 0}
+    waiting = {"queued": 0, "unavailable": 0, "storage_low": 0, "restore_failing": 1, "running": 0}
     assert await _health(job_store) == waiting
     assert queue_alarm(waiting) == "sandbox_restore_failing"
 

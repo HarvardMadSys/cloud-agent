@@ -24,6 +24,7 @@ export function runnerHost(overrides: Partial<AgentRunnerHost> = {}): AgentRunne
     slots_used: 0,
     slots_desired: null,
     launch_error: null,
+    new_sandbox_error: null,
     runner_version: null,
     last_heartbeat_at: null,
     sandbox_runtime: null,

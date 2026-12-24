@@ -70,7 +70,9 @@ async def enrol_host(store: Storage, host: str, capabilities: list[str]) -> None
     )
 
 
-async def claim_on_host(store: Storage, host: str, capabilities: list[str]) -> dict | None:
+async def claim_on_host(
+    store: Storage, host: str, capabilities: list[str], **attested: Any
+) -> dict | None:
     return await store.attempt_commands.claim_job(
         worker_id=f"{host}-worker",
         lease_ttl_seconds=60,
@@ -81,6 +83,7 @@ async def claim_on_host(store: Storage, host: str, capabilities: list[str]) -> d
             "sandbox_image_digest": BASE,
             "runner_capabilities": capabilities,
             "sandbox_archive_settings_applied_revision": 1,
+            **attested,
         },
     )
 

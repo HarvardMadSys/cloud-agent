@@ -96,7 +96,12 @@ describe('number formatting', () => {
 
 describe('cells', () => {
   it('states the concurrency quota without inventing a ceiling', () => {
-    const plain = { status: 'online' as const, slots_desired: null, launch_error: null };
+    const plain = {
+      status: 'online' as const,
+      slots_desired: null,
+      launch_error: null,
+      new_sandbox_error: null,
+    };
     expect(executionSlotsCell({ ...plain, slots_used: 2, slots_total: 3 })).toMatchObject({
       text: '2 / 3 in use',
       note: '1 free',
@@ -116,7 +121,7 @@ describe('cells', () => {
   });
 
   it('counts against what is enforced, never against what was merely saved', () => {
-    const host = { status: 'online' as const, launch_error: null };
+    const host = { status: 'online' as const, launch_error: null, new_sandbox_error: null };
     // Saved below what the host reports: the lower number is the denominator
     // at once, before the host has even heard about it.
     expect(
@@ -147,6 +152,7 @@ describe('cells', () => {
       slots_total: 3,
       slots_desired: 6,
       launch_error: null,
+      new_sandbox_error: null,
     });
     expect(offline.note).toBe('3 free · 6 not applied');
     expect(offline.title).toContain('offline');
@@ -159,6 +165,7 @@ describe('cells', () => {
       slots_total: 5,
       slots_desired: 2,
       launch_error: '',
+      new_sandbox_error: '',
     });
 
     expect(facts).toMatchObject({
@@ -170,6 +177,7 @@ describe('cells', () => {
       free: 0,
       finishing: 3,
       launchError: null,
+      newSandboxError: null,
     });
   });
 

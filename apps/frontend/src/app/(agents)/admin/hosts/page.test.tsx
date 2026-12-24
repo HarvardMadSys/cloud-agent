@@ -770,21 +770,17 @@ describe('capacity columns', () => {
     expect(screen.queryByRole('button', { name: 'Host default' })).not.toBeInTheDocument();
   });
 
-  it('shows why a host with room is claiming nothing', async () => {
-    mocked.list.mockResolvedValue(
-      pool([
-        host({
-          slots_total: 3,
-          slots_used: 0,
-          launch_error: '3 turns in a row could not be started (image is broken)',
-        }),
-      ]),
-    );
+  it.each([
+    ['not claiming', { launch_error: '3 turns in a row could not be started (image is broken)' }],
+    ['no new chats', { new_sandbox_error: 'sandbox storage has 900 MiB available' }],
+  ])('shows why a host with room is %s', async (note, reported) => {
+    mocked.list.mockResolvedValue(pool([host({ slots_total: 3, slots_used: 0, ...reported })]));
     renderPage();
 
     const row = (await screen.findByRole('rowheader', { name: 'runner-a' })).closest('tr')!;
-    expect(within(row).getByText('3 free · not claiming')).toBeInTheDocument();
-    expect(await within(row).findByRole('alert')).toHaveTextContent('image is broken');
+    expect(within(row).getByText(`3 free · ${note}`)).toBeInTheDocument();
+    const [reason] = Object.values(reported);
+    expect(await within(row).findByRole('alert')).toHaveTextContent(reason);
   });
 
   it('warns about a server running untrusted sandboxes without a disk quota', async () => {

@@ -114,12 +114,15 @@ def source_import_max_bytes() -> int:
     return int(host_setting("source_import_max_mib", None)) * _MIB
 
 
-def _new_sandbox_storage_error(job: ClaimedJob, settings: Mapping[str, float] | None) -> str | None:
-    if job.thread_sandbox:
-        return None
+def low_storage_error(settings: Mapping[str, float] | None) -> str | None:
+    """Why this host's storage has no room for a new sandbox now, or ``None``."""
     return new_sandbox_storage_error(
         minimum_mib=host_setting("storage_min_available_mib", settings)
     )
+
+
+def _new_sandbox_storage_error(job: ClaimedJob, settings: Mapping[str, float] | None) -> str | None:
+    return None if job.thread_sandbox else low_storage_error(settings)
 
 
 def _runner_local_settings(

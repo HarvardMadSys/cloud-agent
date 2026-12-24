@@ -50,6 +50,7 @@ def host_item(row: dict[str, Any], *, now: datetime | None = None) -> AgentRunne
         slots_used=row.get("slots_used") or 0,
         slots_desired=row.get("slots_desired"),
         launch_error=row.get("launch_error"),
+        new_sandbox_error=row.get("new_sandbox_error") or None,
         runner_version=row.get("runner_version"),
         sandbox_manager_url=row.get("sandbox_manager_url"),
         last_heartbeat_at=row.get("last_heartbeat_at"),

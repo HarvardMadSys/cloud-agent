@@ -805,11 +805,30 @@ gives the reason.
 - **A server without a confirmed slot limit** that still reports delays growth for
   the same 15 minutes, then no longer does while another server has one. It keeps
   counting toward the minimum.
+- **A server short of storage.** Below its
+  [storage reserve](operations.md#how-full-is-the-sandbox-storage) a server runs
+  its own chats and takes no new sandbox. The pool sizes it like the others and
+  keeps it while chats are on it. Its free slots do not count for new chats and
+  restores, so these make the pool grow.
+- **A new server short of storage.** While a server that has not run a chat yet is
+  below the reserve, the pool adds no other, because that one could be the same.
+  **Last decision** is then `server_short_of_storage`. This happens when the reserve
+  is larger than what a new server has free. Lower the reserve, free storage on the
+  server, or choose a server type with a larger disk and remove this server. The
+  pool goes on as soon as the server reports enough room or is gone.
+- **A server that filled up.** One that ran chats before does not keep the pool from
+  adding another. When the pool is at its maximum and turns wait, it releases such a
+  server once no chat is left on it, if releasing idle servers is on and enough
+  others remain for the minimum. Otherwise **Last decision** names the server: free
+  storage on it, or remove it.
+- **A restore that keeps failing.** After three failures in a row a sandbox that
+  waits for its next restore no longer keeps idle servers from being released. The
+  pool keeps one server for it, also with a minimum of zero.
 
 When every server is idle, the pool releases one without a confirmed slot limit
-first, then the newest. It releases a server that takes chats only while enough
-others do to keep the minimum. What a server that stopped reporting still holds
-does not count as work.
+first, then one short of storage, then the newest. It releases a server with a
+confirmed slot limit only while enough others take new chats to keep the minimum.
+What a server that stopped reporting still holds does not count as work.
 
 Turning auto-scaling off adds, replaces and releases no server. The servers the
 pool already has keep serving. One that is still being set up, or is held for its

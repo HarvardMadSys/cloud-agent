@@ -73,6 +73,11 @@ describe('admin queue outage notice', () => {
       '3 turns waiting past the alert age; 2 turns of them have no online server',
     ],
     ['queue_not_starting', { queued: 1, unavailable: 0, running: 0 }, '1 turn waiting'],
+    [
+      'queued_without_storage',
+      { queued: 3, unavailable: 0, storage_low: 2, running: 1 },
+      '2 turns waiting for a new sandbox',
+    ],
     ['queue_health_unavailable', {}, 'could not be read'],
   ])('says what %s means and links Servers', (alarm, queue, text) => {
     const notice = queueNoticeText({ alarm, queue });

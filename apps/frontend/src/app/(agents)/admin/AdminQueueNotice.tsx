@@ -15,6 +15,18 @@ function turns(count: number): string {
 
 const SERVERS = { href: '/admin/hosts', action: 'Open Servers' };
 
+/** What an alarm that the Servers page explains says of the turns that wait. */
+function waitingTurnsText({ alarm, queue }: AdminQueueStatus): string {
+  const queued = turns(queue.queued ?? 0);
+  if (alarm === 'queued_without_host')
+    return `${queued} waiting past the alert age; ${turns(queue.unavailable ?? 0)} of them have no online server that may run them.`;
+  if (alarm === 'queued_without_storage')
+    return `${turns(queue.storage_low ?? 0)} waiting for a new sandbox, and every server that could run them is below its storage reserve. Chats whose sandbox is on a server go on.`;
+  if (alarm === 'queue_not_starting')
+    return `${queued} waiting past the alert age and none is running.`;
+  return 'The queue could not be read, so whether turns are starting is unknown.';
+}
+
 export function queueNoticeText(
   status: AdminQueueStatus,
 ): { text: string; href: string; action: string } | null {
@@ -40,17 +52,6 @@ export function queueNoticeText(
       action: 'Open Settings',
     };
   }
-  const queued = turns(queue.queued ?? 0);
-  if (status.alarm === 'queued_without_host') {
-    const unavailable = turns(queue.unavailable ?? 0);
-    return {
-      text: `${queued} waiting past the alert age; ${unavailable} of them have no online server that may run them.`,
-      ...SERVERS,
-    };
-  }
-  if (status.alarm === 'queue_not_starting') {
-    return { text: `${queued} waiting past the alert age and none is running.`, ...SERVERS };
-  }
   if (status.alarm === 'sandbox_restore_failing') {
     const failing = queue.restore_failing ?? 0;
     const sandboxes = failing === 1 ? '1 sandbox' : `${failing} sandboxes`;
@@ -60,10 +61,7 @@ export function queueNoticeText(
       action: 'Open Sandboxes',
     };
   }
-  return {
-    text: 'The queue could not be read, so whether turns are starting is unknown.',
-    ...SERVERS,
-  };
+  return { text: waitingTurnsText(status), ...SERVERS };
 }
 
 /**

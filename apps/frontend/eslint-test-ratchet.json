@@ -27,7 +27,7 @@
     },
     {
       "files": ["src/app/(agents)/admin/hosts/page.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1475 }] }
+      "rules": { "max-lines": ["error", { "max": 1471 }] }
     },
     {
       "files": ["src/components/features/agents/adapt/adapt.test.ts"],

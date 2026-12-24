@@ -113,6 +113,8 @@ def host(
     sampled_at: datetime | None = NOW,
     heartbeat_at: datetime | None = NOW,
     launch_error: str | None = None,
+    new_sandbox_error: str | None = None,
+    held_sandboxes: bool = False,
     drain_fence_active: bool = False,
     snapshot: object | None = None,
 ) -> dict[str, Any]:
@@ -123,6 +125,8 @@ def host(
         "enrolled": True,
         "last_heartbeat_at": heartbeat_at,
         "launch_error": launch_error,
+        "new_sandbox_error": new_sandbox_error,
+        "held_sandboxes": held_sandboxes,
         "drain_fence_active": drain_fence_active,
         "slots_used": slots_used,
         "slots_total": slots_total,
@@ -239,6 +243,7 @@ class HostPool:
         unmatched: int | None = None,
         templates: list[str] | None = None,
         active_host: str | None = None,
+        repeated: int = 0,
     ) -> None:
         self.hosts = hosts or []
         self.runnable = runnable
@@ -249,6 +254,7 @@ class HostPool:
             [str(item["host"]) for item in self.hosts] if templates is None else templates
         )
         self.active_host = active_host
+        self.repeated = repeated
         self.now = NOW
         self.slot_writes: list[tuple[str, int | None]] = []
 
@@ -266,6 +272,7 @@ class HostPool:
             "active_host": self.active_host,
             "runnable_new_group_jobs": self.runnable,
             "backoff_new_group_jobs": self.backoff,
+            "repeated_restores": self.repeated,
             "fresh_effective_free_slots": self.free,
             "unmatched_new_group_jobs": (
                 max(0, self.runnable - self.free) if self.unmatched is None else self.unmatched
@@ -1500,3 +1507,225 @@ async def test_scale_down_keeps_a_server_that_may_soon_take_chats(
 
     assert slot(repository, "healthy")["readiness"] == "settling"
     assert [queued["allocation_id"] for queued in repository.scale_downs] == released
+
+
+@pytest.mark.parametrize(
+    ("minimum", "retained", "released"),
+    [
+        # The low one goes first: it takes no new chat.
+        (1, 0, ["low"]),
+        # It does not stand in for the one that does.
+        (2, 0, []),
+        # Its own chats keep it, and the pool is not idle then.
+        (1, 1, []),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_server_short_of_storage_is_sized_and_goes_first_when_idle(
+    minimum: int, retained: int, released: list[str]
+) -> None:
+    repository = Repository(
+        configured_policy=policy(min_hosts=minimum, max_hosts=4, scale_down_enabled=True),
+        configured_runtime=runtime(idle_since=NOW - timedelta(hours=1)),
+        members=[
+            member("low", created_at=NOW - timedelta(days=2)),
+            member("roomy", created_at=NOW - timedelta(days=1)),
+            member("full", created_at=NOW - timedelta(days=3)),
+        ][: 3 if minimum == 2 else 2],
+    )
+    hosts = [
+        host("low", new_sandbox_error="low storage", retained_groups=retained),
+        host("roomy"),
+    ]
+    if minimum == 2:
+        hosts.append(host("full", new_sandbox_error="low storage", slots_used=0))
+
+    await autoscaler(repository, HostPool(hosts=hosts)).reconcile()
+
+    assert slot(repository, "low")["readiness"] == "ready"
+    assert slot(repository, "low")["blocker_code"] is None
+    assert [queued["allocation_id"] for queued in repository.scale_downs] == released
+
+
+@pytest.mark.parametrize("maximum", [1, 4])
+@pytest.mark.parametrize("used_beside_it", [False, True])
+@pytest.mark.asyncio
+async def test_the_pool_adds_nothing_beside_an_unused_server_short_of_storage(
+    maximum: int, used_beside_it: bool
+) -> None:
+    """It came without room for a chat, so another one would be no better."""
+    repository = Repository(
+        configured_policy=policy(max_hosts=maximum, scale_down_enabled=True),
+        configured_runtime=runtime(pressure_since=NOW - timedelta(hours=1)),
+        members=[member("a")],
+    )
+    pool = HostPool(hosts=[host("a", new_sandbox_error="low storage")], runnable=1, unmatched=1)
+    if used_beside_it:
+        repository.state["members"].append(member("b"))
+        pool.hosts.append(host("b", new_sandbox_error="low storage", held_sandboxes=True))
+
+    await autoscaler(repository, pool).reconcile()
+
+    decision = repository.state["runtime"]["last_decision"]
+    assert (decision["action"], decision["code"]) == ("hold", "server_short_of_storage")
+    assert "host-a" in decision["message"] and "reserve" in decision["message"]
+    assert repository.scale_ups == repository.scale_downs == []
+
+    # It has room again, and its slots are taken.
+    pool.hosts[0].update(slots_used=6, new_sandbox_error=None)
+    await autoscaler(repository, pool).reconcile()
+    assert len(repository.scale_ups) == (1 if maximum > 1 else 0)
+
+
+class PoolSimulation:
+    """Passes five minutes apart. New servers are ``short`` of storage from the start, or serve
+    the chats that wait; a server that is released is gone at the next pass."""
+
+    def __init__(self, repository: Repository, pool: HostPool, *, short: bool) -> None:
+        self.repository, self.pool, self.short = repository, pool, short
+        self.done = {"up": 0, "down": 0}
+
+    async def hours(self, count: int) -> tuple[int, int]:
+        repository, pool = self.repository, self.pool
+        for _ in range(count * 12):
+            pool.now = repository.now = pool.now + timedelta(minutes=5)
+            for item in pool.hosts:
+                item.update(last_heartbeat_at=pool.now, capacity_sampled_at=pool.now)
+            pool.templates = [str(item["host"]) for item in pool.hosts]
+            await autoscaler(repository, pool).reconcile()
+            for _new in repository.scale_ups[self.done["up"] :]:
+                name = f"new-{self.done['up']}"
+                self.done["up"] += 1
+                repository.state["members"].append(member(name, created_at=pool.now))
+                if self.short:
+                    pool.hosts.append(host(name, new_sandbox_error="low storage"))
+                else:
+                    pool.hosts.append(host(name, slots_used=1, retained_groups=1))
+                    pool.runnable = pool.unmatched = 0
+            for gone in repository.scale_downs[self.done["down"] :]:
+                self.done["down"] += 1
+                repository.state["members"] = [
+                    item
+                    for item in repository.state["members"]
+                    if item["allocation_id"] != gone["allocation_id"]
+                ]
+                pool.hosts = [
+                    item for item in pool.hosts if item["allocation_id"] != gone["allocation_id"]
+                ]
+        return self.done["up"], self.done["down"]
+
+
+@pytest.mark.parametrize("used_beside_it", [False, True])
+@pytest.mark.asyncio
+async def test_a_pool_whose_new_servers_lack_storage_does_not_rent_one_after_another(
+    used_beside_it: bool,
+) -> None:
+    """Hours of passes with one chat waiting: one server is added, and none released for it."""
+    old = host("old", new_sandbox_error="low storage", held_sandboxes=True)
+    repository = Repository(
+        configured_policy=policy(max_hosts=4, scale_down_enabled=True),
+        configured_runtime=runtime(),
+        members=[member("old", created_at=NOW)] if used_beside_it else [],
+    )
+    pool = HostPool(hosts=[old] if used_beside_it else [], runnable=1, unmatched=1)
+    simulation = PoolSimulation(repository, pool, short=True)
+
+    assert await simulation.hours(6) == (1, 0)
+    # Nothing waits any more: every server is released, and none added.
+    pool.runnable = pool.unmatched = 0
+    assert await simulation.hours(6) == (1, 2 if used_beside_it else 1)
+
+
+@pytest.mark.parametrize("short", [False, True])
+@pytest.mark.parametrize("maximum", [2, 3])
+@pytest.mark.asyncio
+async def test_a_used_server_that_filled_up_does_not_stop_the_pool(
+    maximum: int, short: bool
+) -> None:
+    """Its last chat is gone and turns wait for the other one, whose slots are taken.
+
+    Below the maximum the pool grows. At the maximum it first releases the server that takes
+    no chat, once, whether or not the next one is any better.
+    """
+    repository = Repository(
+        configured_policy=policy(max_hosts=maximum, scale_down_enabled=True),
+        configured_runtime=runtime(),
+        members=[member("busy", created_at=NOW), member("filled", created_at=NOW)],
+    )
+    pool = HostPool(
+        hosts=[
+            host("busy", slots_used=6, retained_groups=6, held_sandboxes=True),
+            host("filled", new_sandbox_error="low storage", held_sandboxes=True),
+        ],
+        runnable=1,
+        unmatched=1,
+    )
+
+    assert await PoolSimulation(repository, pool, short=short).hours(8) == (1, 3 - maximum)
+
+    released = [(item["allocation_id"], item["decision"]) for item in repository.scale_downs]
+    expected = {"action": "release_short_of_storage", "allocation_id": "filled"}
+    assert released == [("filled", expected)][: 3 - maximum]
+
+
+@pytest.mark.parametrize(
+    ("changes", "cooldown"),
+    [
+        ({"scale_down_enabled": False}, None),
+        # The other server alone would be below the minimum.
+        ({"scale_down_enabled": True, "min_hosts": 2}, None),
+        ({"scale_down_enabled": True, "scale_up_sustain_seconds": 7200}, None),
+        ({"scale_down_enabled": True}, NOW + timedelta(minutes=1)),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_pool_at_its_maximum_names_the_server_it_does_not_release(
+    changes: dict[str, Any], cooldown: datetime | None
+) -> None:
+    repository = Repository(
+        configured_policy=policy(max_hosts=2, **changes),
+        configured_runtime=runtime(
+            pressure_since=NOW - timedelta(hours=1), cooldown_until=cooldown
+        ),
+        members=[member("busy"), member("filled")],
+    )
+    pool = HostPool(
+        hosts=[
+            host("busy", slots_used=6),
+            host("filled", new_sandbox_error="low storage", held_sandboxes=True),
+        ],
+        runnable=1,
+        unmatched=1,
+    )
+
+    await autoscaler(repository, pool).reconcile()
+
+    assert repository.scale_ups == repository.scale_downs == []
+    decision = repository.state["runtime"]["last_decision"]
+    assert decision["code"] == "at_maximum"
+    assert "host-filled runs nothing" in decision["message"]
+    assert "remove it" in decision["message"]
+
+
+@pytest.mark.parametrize("retrying", [False, True])
+@pytest.mark.asyncio
+async def test_a_restore_that_fails_again_and_again_keeps_one_server(retrying: bool) -> None:
+    repository = Repository(
+        configured_policy=policy(max_hosts=4, scale_down_enabled=True),
+        configured_runtime=runtime(idle_since=NOW - timedelta(hours=1)),
+        members=[
+            member("older", created_at=NOW - timedelta(days=2)),
+            member("newer", created_at=NOW - timedelta(days=1)),
+        ],
+    )
+    pool = HostPool(hosts=[host("older"), host("newer")], repeated=0 if retrying else 1)
+    if retrying:
+        # The turn runs now, on the older one.
+        pool.hosts[0].update(slots_used=1, retained_groups=1, repeated_restores=1)
+
+    await autoscaler(repository, pool).reconcile()
+
+    assert [queued["allocation_id"] for queued in repository.scale_downs] == ["newer"]
+    del repository.state["members"][1], pool.hosts[1]
+    await autoscaler(repository, pool).reconcile()
+    assert len(repository.scale_downs) == 1

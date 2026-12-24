@@ -22,13 +22,14 @@ from cloud_agent.storage._sql.hosts import (
     UNDELETED_GROUP_SQL,
 )
 from cloud_agent.storage._sql.jobs import runnable_queued_turn
-from cloud_agent.storage._sql.sandbox import restore_claim_due
+from cloud_agent.storage._sql.sandbox import restore_claim_due, restore_failures
 from cloud_agent.storage._sql.turn_caps import running_places
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
+from cloud_agent_shared.sandbox_restore import RESTORE_ALERT_FAILURES
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Mapping, Sequence
     from typing import Any
 
 
@@ -54,46 +55,83 @@ def _maximum_compatible_jobs(jobs: Sequence[str], hosts: Sequence[_HostCapacity]
     return kata + min(sum(job == "trusted-v1" for job in jobs), slots - kata)
 
 
-#: The runnable queued turns, of these owners, of chats that already have a
-#: sandbox a claim may continue, with the Host each needs: the group's own, or
-#: for a ``cold`` group any but the one that still names its container
-#: (``left_host``). Parameter: the owners.
+def _placeable(turns: Sequence[tuple[str, str | None]], hosts: Mapping[str, _HostCapacity]) -> int:
+    """How many ``turns`` the free slots of ``hosts`` hold at once, none on the Host it left.
+
+    Each turn is its execution profile and the Host that may not run it, if any. Hall's theorem
+    gives the exact number: the fewest that hold when, for each such Host, those of the turns it
+    cannot run have only the slots of the others.
+    """
+
+    def most(some: Sequence[tuple[str, str | None]], without: str | None = None) -> int:
+        slots = [capacity for host, capacity in hosts.items() if host != without]
+        return _maximum_compatible_jobs([profile for profile, _left in some], slots)
+
+    fewest = most(turns)
+    for host in {left for _profile, left in turns if left is not None} & hosts.keys():
+        barred = [
+            (profile, left)
+            for profile, left in turns
+            if left == host or not _job_matches_host(profile, hosts[host][0])
+        ]
+        fewest = min(fewest, len(turns) - len(barred) + most(barred, without=host))
+    return fewest
+
+
+#: Whether chat ``m`` of group ``g`` can go on once a claim takes its turn.
+_CONTINUABLE_CHAT_SQL = f"""m.fork_operation_id IS NULL
+      AND m.context_status <> 'lost' AND m.native_state <> 'lost'
+      AND g.stop_requested_at IS NULL AND {UNDELETED_GROUP_SQL}"""
+
+#: The runnable queued turns, of these owners, of chats whose sandbox a Host holds, with that
+#: Host. Parameter: the owners.
 _RETAINED_TURNS_SQL = f"""
-    SELECT j.user_id, j.created_at, j.id, t.execution_profile, g.host,
-           g.state = {GroupState.COLD.sql} AS cold,
-           CASE WHEN g.container_id IS NOT NULL THEN g.host END AS left_host
+    SELECT j.user_id, j.created_at, j.id, t.execution_profile, g.host
     FROM agent_jobs j
     JOIN agent_threads t ON t.id = j.thread_id
     JOIN agent_thread_sandbox_memberships m ON m.thread_id = j.thread_id
     JOIN agent_sandboxes g ON g.id = m.sandbox_id
     WHERE {runnable_queued_turn("j")}
       AND j.user_id = ANY($1::text[])
-      AND m.fork_operation_id IS NULL
-      AND m.context_status <> 'lost' AND m.native_state <> 'lost'
-      AND g.stop_requested_at IS NULL AND {UNDELETED_GROUP_SQL}
-      AND (
-            g.state IN (
-                {GroupState.PROVISIONING.sql}, {GroupState.STARTING.sql},
-                {GroupState.RUNNING.sql}, {GroupState.STOPPED.sql}
-            )
-            OR (
-                g.state = {GroupState.COLD.sql} AND g.restore_checkpoint_id IS NOT NULL
-                AND {restore_claim_due("g.restore_attempts", "g.last_activity_at")}
-            )
+      AND {_CONTINUABLE_CHAT_SQL}
+      AND g.state IN (
+          {GroupState.PROVISIONING.sql}, {GroupState.STARTING.sql},
+          {GroupState.RUNNING.sql}, {GroupState.STOPPED.sql}
       )
 """
 
+#: The queued turns of chats whose sandbox waits in its checkpoint. Like a new chat, each needs
+#: a Host that takes a new sandbox. ``claimable`` once its next restore is due. ``left_host``
+#: still names the sandbox's container, so it does not restore it.
+_RESTORABLE_TURNS_SQL = f"""
+    SELECT j.user_id, j.created_at, j.id, t.execution_profile,
+           {runnable_queued_turn("j")}
+           AND {restore_claim_due("g.restore_attempts", "g.last_activity_at")} AS claimable,
+           g.id AS sandbox_id, CASE WHEN g.container_id IS NOT NULL THEN g.host END AS left_host,
+           {restore_failures("g")} >= {RESTORE_ALERT_FAILURES} AS failing
+    FROM agent_sandboxes g
+    JOIN agent_thread_sandbox_memberships m ON m.sandbox_id = g.id
+    JOIN agent_threads t ON t.id = m.thread_id
+    JOIN agent_jobs j ON j.thread_id = t.id
+    WHERE g.state = {GroupState.COLD.sql} AND g.restore_checkpoint_id IS NOT NULL
+      AND {runnable_queued_turn("j", including_backoff=True)}
+      AND {_CONTINUABLE_CHAT_SQL}
+"""
 
-def _take_ready_slot(turn: Any, ready: dict[str, _HostCapacity], *, restores: bool) -> bool:
-    """Give a retained turn a free slot of a ``ready`` Host that may take it, if there is one."""
-    if turn["cold"]:
-        hosts = [host for host in ready if restores and host != turn["left_host"]]
-    else:
-        hosts = [turn["host"]]
+
+def _free_slots(host: Mapping[str, Any], tests: int) -> int:
+    """The slots ``host`` has free beside its turns and ``tests``; none before it reports them."""
+    ceilings = [host.get("slots_total"), host.get("slots_desired")]
+    limits = [value for value in ceilings if isinstance(value, int)]
+    return max(0, min(limits) - int(host.get("slots_used") or 0) - tests) if limits else 0
+
+
+def _take_slot(turn: Any, free: dict[str, _HostCapacity], hosts: Iterable[str]) -> bool:
+    """Give ``turn`` a free slot of the first of ``hosts`` that has one and may run it."""
     for host in hosts:
-        shape, free = ready.get(host, (None, 0))
-        if free > 0 and _job_matches_host(turn["execution_profile"], shape):
-            ready[host] = (shape, free - 1)
+        shape, slots = free.get(host, (None, 0))
+        if slots > 0 and _job_matches_host(turn["execution_profile"], shape):
+            free[host] = (shape, slots - 1)
             return True
     return False
 
@@ -104,19 +142,18 @@ async def _within_running_turns_cap(
     *,
     default: int,
     exceptions: bool,
-    ready_hosts: dict[str, _HostCapacity],
-    restores: bool,
+    free_hosts: dict[str, _HostCapacity],
 ) -> list[Any]:
     """Those of the waiting ``turns`` that their owner's cap on running turns lets start.
 
     An owner's free places go to their waiting turns oldest first, as a claim hands them out,
-    turns in claim backoff last. A turn whose chat already has a sandbox takes its place too,
-    but only when one of ``ready_hosts`` has a free slot for it. ``default`` is the
-    deployment's cap, which an account's own replaces; with neither, every turn is kept.
+    turns in claim backoff last. A turn whose sandbox a Host holds takes its place too, but
+    only when ``free_hosts`` has a free slot of that Host for it. ``default`` is the deployment's
+    cap, which an account's own replaces; with neither, every turn is kept.
 
-    ``ready_hosts`` passed every condition of a claim of a new group, more than a retained
-    turn needs, so this errs toward adding a server nobody needs, never toward leaving a new
-    chat waiting for one nobody adds.
+    ``free_hosts`` passed every condition of a claim of a new group but the room for its
+    sandbox, more than a retained turn needs, so this errs toward adding a server nobody
+    needs, never toward leaving a new chat waiting for one nobody adds.
     """
     if not (default or exceptions) or not turns:
         return list(turns)
@@ -125,19 +162,61 @@ async def _within_running_turns_cap(
     retained = await conn.fetch(_RETAINED_TURNS_SQL, owners)
     waiting = [(False, row["created_at"], row["id"], True, row) for row in retained]
     waiting += [(not row["claimable"], row["created_at"], row["id"], False, row) for row in turns]
-    ready = dict(ready_hosts)
+    free = dict(free_hosts)
     kept: list[Any] = []
     for _backoff, _created_at, _id, has_sandbox, turn in sorted(waiting, key=lambda w: w[:3]):
         left = places[turn["user_id"]]
         if left == 0:
             continue
-        if has_sandbox and not _take_ready_slot(turn, ready, restores=restores):
+        if has_sandbox and not _take_slot(turn, free, [turn["host"]]):
             continue
         if left is not None:
             places[turn["user_id"]] = left - 1
         if not has_sandbox:
             kept.append(turn)
     return kept
+
+
+def _one_per_sandbox(turns: Sequence[Any]) -> list[Any]:
+    """``turns`` with one for each sandbox to restore, however many of its chats wait."""
+    seen: set[str] = set()
+    kept: list[Any] = []
+    for turn in sorted(turns, key=lambda turn: not turn["claimable"]):
+        sandbox = turn.get("sandbox_id")
+        if sandbox is None or sandbox not in seen:
+            kept.append(turn)
+        if sandbox is not None:
+            seen.add(sandbox)
+    return kept
+
+
+def _demand(
+    turns: Sequence[Any],
+    tests: Sequence[Any],
+    templates: Sequence[tuple[str, str | None]],
+    *,
+    ready: dict[str, _HostCapacity],
+    full: dict[str, _HostCapacity],
+) -> dict[str, int]:
+    """The counts of ``autoscaling_observation`` for the ``turns`` and environment ``tests``."""
+    on_full_hosts = sum(_take_slot(test, full, list(full)) for test in tests)
+    turns = _one_per_sandbox(turns)
+    due = [turn for turn in turns if turn["claimable"]]
+    repeated = [turn for turn in turns if turn.get("failing")]
+    repeated_due = sum(bool(turn["claimable"]) for turn in repeated)
+    matchable = [
+        (str(turn["execution_profile"]), turn.get("left_host"))
+        for turn in [*due, *tests]
+        if not templates
+        or any(_job_matches_host(turn["execution_profile"], shape) for _host, shape in templates)
+    ]
+    matched = on_full_hosts + _placeable(matchable, ready)
+    return {
+        "runnable_new_group_jobs": len(due) - repeated_due + len(tests),
+        "backoff_new_group_jobs": len(turns) - len(due) - (len(repeated) - repeated_due),
+        "repeated_restores": len(repeated),
+        "unmatched_new_group_jobs": max(0, len(matchable) - matched),
+    }
 
 
 class AutoscalingMixin(HostPoolBase, HostPoolRepository):
@@ -190,7 +269,15 @@ class AutoscalingMixin(HostPoolBase, HostPoolRepository):
                        (am.allocation_id IS NOT NULL) AS autoscaler_owned,
                        (SELECT COUNT(*) FROM agent_sandboxes g
                         WHERE g.host=h.host AND {RETAINED_GROUP_SQL})
-                           AS retained_groups
+                           AS retained_groups,
+                       (SELECT COUNT(*) FROM agent_sandboxes g
+                        WHERE g.host=h.host AND g.state = {GroupState.RESTORING.sql}
+                          AND {restore_failures("g")} >= {RESTORE_ALERT_FAILURES})
+                           AS repeated_restores,
+                       EXISTS (SELECT 1 FROM agent_attempts a
+                               WHERE a.host_id=h.host AND a.started_at >= am.created_at
+                                 AND a.context_status IN ('new', 'live', 'restored'))
+                           AS held_sandboxes
                 FROM agent_runner_hosts h
                 LEFT JOIN agent_compute_nodes n ON n.id=h.compute_node_id
                 LEFT JOIN agent_cloudlab_autoscaling_members am
@@ -202,6 +289,9 @@ class AutoscalingMixin(HostPoolBase, HostPoolRepository):
             hosts: list[dict[str, Any]] = []
             #: The Hosts a claim could put a new group on now, with their free slots.
             ready_hosts: dict[str, _HostCapacity] = {}
+            #: Those without room for a new sandbox. They run their own chats, and environment
+            #: tests, which do not look at the storage reserve.
+            full_hosts: dict[str, _HostCapacity] = {}
             templates: list[tuple[str, str | None]] = []
             free_slots = 0
             active_tests = {
@@ -221,6 +311,8 @@ class AutoscalingMixin(HostPoolBase, HostPoolRepository):
                 host = self._host_row_to_dict(raw)
                 host["allocation_id"] = raw["allocation_id"]
                 host["retained_groups"] = int(raw["retained_groups"])
+                host["repeated_restores"] = int(raw["repeated_restores"])
+                host["held_sandboxes"] = bool(raw["held_sandboxes"])
                 hosts.append(host)
 
                 capabilities = host.get("capabilities") or []
@@ -265,51 +357,31 @@ class AutoscalingMixin(HostPoolBase, HostPoolRepository):
                 shape = host["sandbox_runtime"]
                 if raw["autoscaler_owned"]:
                     templates.append((str(host["host"]), shape))
-                total = host.get("slots_total")
-                desired = host.get("slots_desired")
-                ceilings = [value for value in (total, desired) if isinstance(value, int)]
-                if not ceilings:
-                    continue
-                free = max(
-                    0,
-                    min(ceilings)
-                    - int(host.get("slots_used") or 0)
-                    - active_tests.get(host["host"], 0),
-                )
-                free_slots += free
-                if free:
+                free = _free_slots(host, active_tests.get(host["host"], 0))
+                if free and host.get("new_sandbox_error"):
+                    full_hosts[str(host["host"])] = (shape, free)
+                elif free:
+                    free_slots += free
                     ready_hosts[str(host["host"])] = (shape, free)
 
+            if archive_policy is not None and archive_policy.enabled:
+                job_rows = [*job_rows, *await conn.fetch(_RESTORABLE_TURNS_SQL)]
             job_rows = await _within_running_turns_cap(
                 conn,
                 job_rows,
                 default=max_running_turns_per_user,
                 exceptions=running_turn_exceptions,
-                ready_hosts=ready_hosts,
-                restores=archive_policy is not None and archive_policy.enabled,
+                free_hosts={**ready_hosts, **full_hosts},
             )
-            job_rows.extend(
-                await conn.fetch(
-                    "SELECT execution_profile, TRUE AS claimable FROM agent_environment_runs WHERE state='queued'",
-                )
+            test_rows = await conn.fetch(
+                "SELECT execution_profile, TRUE AS claimable FROM agent_environment_runs WHERE state='queued'",
             )
-            jobs = [str(row["execution_profile"]) for row in job_rows if row["claimable"]]
-            matchable_jobs = jobs
-            if templates:
-                matchable_jobs = [
-                    job
-                    for job in jobs
-                    if any(_job_matches_host(job, shape) for _host, shape in templates)
-                ]
-            matched = _maximum_compatible_jobs(matchable_jobs, list(ready_hosts.values()))
 
         return {
             "observed_at": observed_at,
             "active_host": None if policy is None else policy["active_host"],
-            "runnable_new_group_jobs": len(jobs),
-            "backoff_new_group_jobs": len(job_rows) - len(jobs),
             "fresh_effective_free_slots": free_slots,
-            "unmatched_new_group_jobs": len(matchable_jobs) - matched,
+            **_demand(job_rows, test_rows, templates, ready=ready_hosts, full=full_hosts),
             "autoscaling_template_hosts": [host for host, _shape in templates],
             "hosts": hosts,
         }

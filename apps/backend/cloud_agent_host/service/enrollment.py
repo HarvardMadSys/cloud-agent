@@ -593,6 +593,8 @@ class BeatReport(TypedDict, total=False):
     slots_total: int | None
     #: Why this host is not claiming; ``""`` is a positive "nothing wrong".
     launch_error: str | None
+    #: Why it takes only turns of sandboxes it holds; every beat states it.
+    new_sandbox_error: str
     sandbox_manager_url: str | None
     capabilities: list[str] | None
     runner_version: str | None
@@ -631,6 +633,7 @@ def heartbeat(
         "launch_error": (
             None if launch_error is None else launch_error[:HOST_LAUNCH_ERROR_MAX_CHARS]
         ),
+        "new_sandbox_error": report.get("new_sandbox_error", "")[:HOST_LAUNCH_ERROR_MAX_CHARS],
         "physical_host": os.environ.get("AGENT_PHYSICAL_HOST", "").strip() or None,
     }
     full = identity.partial_beats_left <= 0

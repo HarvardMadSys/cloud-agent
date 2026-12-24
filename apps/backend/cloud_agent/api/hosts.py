@@ -215,6 +215,7 @@ async def heartbeat_host(
         physical_host=body.physical_host,
         slots_total=body.slots_total,
         launch_error=body.launch_error,
+        new_sandbox_error=body.new_sandbox_error,
         runner_version=body.runner_version,
         sandbox_manager_url=_checked_sandbox_manager_url(body.sandbox_manager_url),
         capabilities=body.capabilities,
