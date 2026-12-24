@@ -339,6 +339,10 @@ for each service in the Compose override
 (`AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE`): other sizes merge with these
 options, and a different driver replaces them.
 
+The services on a host (`deploy/host/docker-compose.sandbox.yml`) keep the same
+five files of 100 MB each, whatever the host's Docker daemon has as its default.
+The containers of sandboxes are not among them.
+
 ## Sandbox archive storage
 
 **Archive to S3 and delete** writes to the bucket and region of the

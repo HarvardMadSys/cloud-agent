@@ -43,6 +43,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 EDGE = REPO_ROOT / "deploy/control-plane/edge.nginx.conf"
 LOCAL_EDGE = REPO_ROOT / "deploy/local/nginx.conf"
 COMPOSE = REPO_ROOT / "deploy/control-plane/docker-compose.yml"
+HOST_COMPOSE = REPO_ROOT / "deploy/host/docker-compose.sandbox.yml"
 API_DOCKERFILE = REPO_ROOT / "deploy/control-plane/Dockerfile"
 WEB_DOCKERFILE = REPO_ROOT / "deploy/control-plane/Dockerfile.web"
 
@@ -606,12 +607,13 @@ def _bytes(size: str) -> int:
     return int(number) * {"": 1, "k": 1024, "m": 1024**2, "g": 1024**3}[unit]
 
 
-def test_every_control_plane_service_rotates_its_docker_log() -> None:
+@pytest.mark.parametrize("compose", [COMPOSE, HOST_COMPOSE], ids=["control plane", "host"])
+def test_every_service_rotates_its_docker_log(compose: Path) -> None:
     """Docker's default json-file log grows for as long as its container lives.
 
     The API's access log alone writes a line per request.
     """
-    services = yaml.safe_load(COMPOSE.read_text())["services"]
+    services = yaml.safe_load(compose.read_text())["services"]
     for name, service in services.items():
         logging = service.get("logging")
         assert logging is not None, f"{name} logs without rotation"
