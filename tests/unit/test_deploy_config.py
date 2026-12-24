@@ -1166,6 +1166,59 @@ def test_pi_wrapper_reads_the_repositorys_own_resources_on_every_release(
     assert argv == (["--approve"] if approved else []) + ["--mode", "rpc"]
 
 
+def _pi_session_argv(tmp_path, *args: str) -> list[str]:
+    """What the wrapper hands pi for ``args``, less the arguments themselves."""
+    install = _pi_install(tmp_path, "@mariozechner/pi-coding-agent", "0.73.1")
+    result = subprocess.run(
+        [sys.executable, str(_PI_WRAPPER), *args],
+        env={
+            "PATH": f"{install / 'bin'}:{os.environ['PATH']}",
+            "HOME": str(tmp_path),
+            "OPENAI_BASE_URL": "http://backend:8080/v1",
+            "OPENAI_API_KEY": "ajt.attempt.key",
+            "PI_GATEWAY_MODEL": "glm-5.1",
+            "PI_CODING_AGENT_DIR": str(tmp_path / "activation"),
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    argv = json.loads((install / "argv.json").read_text())
+    assert argv[: len(args)] == list(args)
+    return argv[len(args) :]
+
+
+def test_a_new_pi_chat_has_its_session_file_before_pi_starts(tmp_path):
+    """pi writes none for a chat of plugin commands alone, which then could not be resumed.
+
+    Both reviewed releases write their header into an empty file, and find it by the id in it.
+    """
+    state = tmp_path / "agent-state"
+    state.mkdir()
+    (state / "another-chat.jsonl").write_text("{}\n")
+
+    flag, path = _pi_session_argv(tmp_path, "--mode", "rpc", "--session-dir", str(state))
+
+    assert flag == "--session"
+    assert Path(path).parent == state and path.endswith(".jsonl")
+    assert Path(path).read_bytes() == b""
+    assert (state / "another-chat.jsonl").read_text() == "{}\n"
+
+
+def test_a_pi_chat_whose_session_file_is_missing_gets_no_new_one(tmp_path):
+    """pi then refuses the id it cannot find: the owner learns that the conversation is lost."""
+    state = tmp_path / "agent-state"
+    state.mkdir()
+
+    added = _pi_session_argv(
+        tmp_path, "--mode", "rpc", "--session-dir", str(state), "--session", "gone"
+    )
+
+    assert added == []
+    assert list(state.iterdir()) == []
+
+
 _OPENCODE_WRAPPER = Path(__file__).resolve().parents[2] / "deploy/sandbox/opencode-freeinference"
 
 
