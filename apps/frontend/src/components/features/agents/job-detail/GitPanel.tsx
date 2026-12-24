@@ -266,7 +266,7 @@ export function GitPanel({
     if (!refresh && job.workspaceGitAvailable === false) {
       setLive({
         available: false,
-        revision: job.workspaceGitRevision,
+        revision: job.workspaceGitRevision ?? null,
         branch: job.branch,
         changes: job.workspaceGitChanges ?? [],
         change_count: job.workspaceGitChanges?.length ?? 0,

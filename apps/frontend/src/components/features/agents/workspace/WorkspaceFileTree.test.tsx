@@ -8,6 +8,7 @@ import type { AgentJobFileEntryApi } from '@/lib/api/agents';
 
 import type { WorkspaceDirectory } from './useWorkspaceFiles';
 import { TreeLevel } from './WorkspaceFileTree';
+import { workspaceEntry } from '@/test/workspace';
 
 afterEach(cleanup);
 
@@ -16,15 +17,8 @@ const folder = (
   overrides: Partial<WorkspaceDirectory> = {},
 ): WorkspaceDirectory => ({ entries, loading: false, error: null, ...overrides });
 
-const file = (
-  path: string,
-  overrides: Partial<AgentJobFileEntryApi> = {},
-): AgentJobFileEntryApi => ({
-  name: path.split('/').pop() ?? path,
-  path,
-  kind: 'file',
-  ...overrides,
-});
+const file = (path: string, overrides: Partial<AgentJobFileEntryApi> = {}): AgentJobFileEntryApi =>
+  workspaceEntry({ path, ...overrides });
 
 const directory = (path: string): AgentJobFileEntryApi => file(path, { kind: 'directory' });
 

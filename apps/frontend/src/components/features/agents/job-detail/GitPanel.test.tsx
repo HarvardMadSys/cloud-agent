@@ -323,6 +323,7 @@ describe('Git panel in Chinese', () => {
       revision: 'r1',
       branch: 'agent/task',
       changes: [],
+      change_count: 0,
       patch: '',
       commits: [],
     });

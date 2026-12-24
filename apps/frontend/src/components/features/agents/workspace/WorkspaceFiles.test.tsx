@@ -19,6 +19,12 @@ import { toDiffFileDetails } from '../adapt/diff';
 import type { AgentJob } from '../types';
 import { WorkspaceFiles } from './WorkspaceFiles';
 import { held, press } from '@/test/heldRequest';
+import {
+  workspaceDirectory,
+  workspaceEntry,
+  workspaceFile,
+  workspaceSymlink,
+} from '@/test/workspace';
 
 vi.mock('@/lib/api/agents', () => ({
   FILE_DOWNLOAD_MAX_BYTES: 10 * 1024 * 1024,
@@ -55,31 +61,28 @@ const JOB: AgentJob = {
   diffFiles: [],
 };
 
-const binaryFile = (overrides: Partial<AgentJobFileApi> = {}): AgentJobFileApi => ({
-  path: 'artifact.png',
-  kind: 'file',
-  content: null,
-  content_base64: 'iVBORw0KGgoAaW1hZ2U=',
-  media_type: 'image/png',
-  size: 14,
-  binary: true,
-  truncated: false,
-  ...overrides,
-});
+const binaryFile = (overrides: Partial<AgentJobFileApi> = {}): AgentJobFileApi =>
+  workspaceFile({
+    path: 'artifact.png',
+    content: null,
+    content_base64: 'iVBORw0KGgoAaW1hZ2U=',
+    media_type: 'image/png',
+    size: 14,
+    binary: true,
+    ...overrides,
+  });
 
 const createObjectURL = vi.fn<(blob: Blob) => string>();
 const revokeObjectURL = vi.fn<(url: string) => void>();
 const writeClipboard = vi.fn<(value: string) => Promise<void>>();
 
-const textFile = (content: string, overrides: Partial<AgentJobFileApi> = {}): AgentJobFileApi => ({
-  path: 'notes.txt',
-  kind: 'file',
-  content,
-  size: content.length,
-  binary: false,
-  truncated: false,
-  ...overrides,
-});
+const textFile = (content: string, overrides: Partial<AgentJobFileApi> = {}): AgentJobFileApi =>
+  workspaceFile({
+    path: 'notes.txt',
+    content,
+    size: content.length,
+    ...overrides,
+  });
 
 function openPath(path: string) {
   const input = screen.getByRole('textbox', { name: 'Repository-relative file or folder path' });
@@ -90,7 +93,7 @@ function openPath(path: string) {
 
 function respondWith(file: AgentJobFilesApi) {
   vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') =>
-    path ? { ...file, path } : { path: '', kind: 'directory', entries: [] },
+    path ? { ...file, path } : workspaceDirectory(),
   );
 }
 
@@ -142,16 +145,17 @@ describe('workspace navigation and copying', () => {
   });
 
   it('reveals a directly opened nested folder even when its tree was hidden', async () => {
-    vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => ({
-      path,
-      kind: 'directory',
-      entries:
-        path === ''
-          ? [{ path: 'src', name: 'src', kind: 'directory' }]
-          : path === 'src'
-            ? [{ path: 'src/nested', name: 'nested', kind: 'directory' }]
-            : [{ path: 'src/nested/notes.txt', name: 'notes.txt', kind: 'file' }],
-    }));
+    vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') =>
+      workspaceDirectory({
+        path,
+        entries:
+          path === ''
+            ? [workspaceEntry({ path: 'src', kind: 'directory' })]
+            : path === 'src'
+              ? [workspaceEntry({ path: 'src/nested', kind: 'directory' })]
+              : [workspaceEntry({ path: 'src/nested/notes.txt' })],
+      }),
+    );
     render(<WorkspaceFiles job={JOB} active />);
     fireEvent.click(screen.getByRole('button', { name: 'Hide file tree' }));
     openPath('src/nested');
@@ -169,19 +173,19 @@ describe('workspace navigation and copying', () => {
   it.each(['empty root', 'omitted root entry', 'omitted ancestor entry'] as const)(
     'shows directly opened folder contents despite an %s',
     async (listing) => {
-      vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => ({
-        path,
-        kind: 'directory',
-        source: 'workspace',
-        entries:
-          path === 'new/child'
-            ? [{ path: 'new/child/created.txt', name: 'created.txt', kind: 'file' }]
-            : path === '' && listing === 'omitted ancestor entry'
-              ? [{ path: 'new', name: 'new', kind: 'directory' }]
-              : listing === 'empty root'
-                ? []
-                : [{ path: `${path ? `${path}/` : ''}other`, name: 'other', kind: 'directory' }],
-      }));
+      vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') =>
+        workspaceDirectory({
+          path,
+          entries:
+            path === 'new/child'
+              ? [workspaceEntry({ path: 'new/child/created.txt' })]
+              : path === '' && listing === 'omitted ancestor entry'
+                ? [workspaceEntry({ path: 'new', kind: 'directory' })]
+                : listing === 'empty root'
+                  ? []
+                  : [workspaceEntry({ path: `${path ? `${path}/` : ''}other`, kind: 'directory' })],
+        }),
+      );
       render(<WorkspaceFiles job={JOB} active />);
       await waitFor(() => expect(getAgentJobFiles).toHaveBeenCalledWith(JOB.id, ''));
       openPath('new/child');
@@ -198,14 +202,13 @@ describe('workspace navigation and copying', () => {
       const pending = held<AgentJobFilesApi>();
       vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => {
         if (path === 'next') return pending.promise;
-        return {
+        return workspaceDirectory({
           path,
-          kind: 'directory',
           entries:
             path === ''
-              ? [{ path: 'first', name: 'first', kind: 'directory' }]
-              : [{ path: 'first/notes.txt', name: 'notes.txt', kind: 'file' }],
-        };
+              ? [workspaceEntry({ path: 'first', kind: 'directory' })]
+              : [workspaceEntry({ path: 'first/notes.txt' })],
+        });
       });
       render(<WorkspaceFiles job={JOB} active />);
       openPath('first');
@@ -222,11 +225,12 @@ describe('workspace navigation and copying', () => {
         if (outcome === 'error') pending.reject(new Error('Cancelled read failed'));
         else if (outcome === 'file') pending.resolve(textFile('Cancelled file', { path: 'next' }));
         else
-          pending.resolve({
-            path: 'next',
-            kind: 'directory',
-            entries: [{ path: 'next/late.txt', name: 'late.txt', kind: 'file' }],
-          });
+          pending.resolve(
+            workspaceDirectory({
+              path: 'next',
+              entries: [workspaceEntry({ path: 'next/late.txt' })],
+            }),
+          );
       });
 
       expect(screen.getByRole('button', { name: 'first' })).toBeVisible();
@@ -244,14 +248,13 @@ describe('workspace navigation and copying', () => {
   it('preserves a loaded file preview when returning from its folder to the root tree', async () => {
     vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => {
       if (path === 'src/notes.txt') return textFile('Keep this preview', { path });
-      return {
+      return workspaceDirectory({
         path,
-        kind: 'directory',
         entries:
           path === ''
-            ? [{ path: 'src', name: 'src', kind: 'directory' }]
-            : [{ path: 'src/notes.txt', name: 'notes.txt', kind: 'file' }],
-      };
+            ? [workspaceEntry({ path: 'src', kind: 'directory' })]
+            : [workspaceEntry({ path: 'src/notes.txt' })],
+      });
     });
     render(<WorkspaceFiles job={JOB} active />);
     openPath('src');
@@ -266,13 +269,14 @@ describe('workspace navigation and copying', () => {
   });
 
   it('keeps focused-folder navigation associated with the All files tab', async () => {
-    vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => ({
-      path,
-      kind: 'directory',
-      entries: path
-        ? [{ path: 'src/notes.txt', name: 'notes.txt', kind: 'file' }]
-        : [{ path: 'src', name: 'src', kind: 'directory' }],
-    }));
+    vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') =>
+      workspaceDirectory({
+        path,
+        entries: path
+          ? [workspaceEntry({ path: 'src/notes.txt' })]
+          : [workspaceEntry({ path: 'src', kind: 'directory' })],
+      }),
+    );
     render(<WorkspaceFiles job={{ ...JOB, diffFiles: ['changed.txt'] }} active />);
     openPath('src');
     await screen.findByRole('button', { name: 'src/notes.txt' });
@@ -294,13 +298,12 @@ describe('workspace navigation and copying', () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(420);
     vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => {
       if (path === 'src/notes.txt') return textFile('Narrow preview', { path });
-      return {
+      return workspaceDirectory({
         path,
-        kind: 'directory',
         entries: path
-          ? [{ path: 'src/notes.txt', name: 'notes.txt', kind: 'file' }]
-          : [{ path: 'src', name: 'src', kind: 'directory' }],
-      };
+          ? [workspaceEntry({ path: 'src/notes.txt' })]
+          : [workspaceEntry({ path: 'src', kind: 'directory' })],
+      });
     });
     render(<WorkspaceFiles job={JOB} active />);
     const input = screen.getByRole('textbox', { name: 'Repository-relative file or folder path' });
@@ -331,7 +334,7 @@ describe('workspace navigation and copying', () => {
   it('keeps a refused path editable and retries just that file', async () => {
     let fileReads = 0;
     vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => {
-      if (!path) return { path: '', kind: 'directory', entries: [] };
+      if (!path) return workspaceDirectory();
       if (++fileReads === 1) throw new Error('File not found');
       return textFile('Recovered', { path });
     });
@@ -349,7 +352,7 @@ describe('workspace navigation and copying', () => {
 
   it('says a changed file the run deleted was deleted, rather than failing to read it', async () => {
     vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => {
-      if (!path) return { path: '', kind: 'directory', entries: [] };
+      if (!path) return workspaceDirectory();
       throw new APIError('NOT_FOUND', 'workspace path does not exist', 404);
     });
     const patch = [
@@ -389,7 +392,7 @@ describe('workspace navigation and copying', () => {
 
   it('does not call a file that became a symlink deleted', async () => {
     vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => {
-      if (!path) return { path: '', kind: 'directory', entries: [] };
+      if (!path) return workspaceDirectory();
       throw new APIError('NOT_FOUND', 'workspace path does not exist', 404);
     });
     // A change of file type deletes the path and creates it again.
@@ -430,17 +433,14 @@ describe('workspace navigation and copying', () => {
     let folderReads = 0;
     vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => {
       if (!path)
-        return {
-          path: '',
-          kind: 'directory',
-          entries: [{ path: 'src', name: 'src', kind: 'directory' }],
-        };
+        return workspaceDirectory({
+          entries: [workspaceEntry({ path: 'src', kind: 'directory' })],
+        });
       if (++folderReads === 1) throw new Error('Folder unavailable');
-      return {
+      return workspaceDirectory({
         path: 'src',
-        kind: 'directory',
-        entries: [{ path: 'src/notes.txt', name: 'notes.txt', kind: 'file' }],
-      };
+        entries: [workspaceEntry({ path: 'src/notes.txt' })],
+      });
     });
     render(<WorkspaceFiles job={JOB} active />);
     fireEvent.click(await screen.findByRole('button', { name: 'src' }));
@@ -455,23 +455,19 @@ describe('workspace navigation and copying', () => {
   it('says which folders list only some of their entries', async () => {
     vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => {
       if (!path)
-        return {
-          path: '',
-          kind: 'directory',
+        return workspaceDirectory({
           entries: [
-            { path: 'src', name: 'src', kind: 'directory' },
-            { path: 'docs', name: 'docs', kind: 'directory' },
+            workspaceEntry({ path: 'src', kind: 'directory' }),
+            workspaceEntry({ path: 'docs', kind: 'directory' }),
           ],
-          truncated: false,
-        };
-      return {
+        });
+      return workspaceDirectory({
         path,
-        kind: 'directory',
-        entries: [{ path: `${path}/kept.txt`, name: 'kept.txt', kind: 'file' }],
+        entries: [workspaceEntry({ path: `${path}/kept.txt` })],
         // The host leaves out names past its entry limit, and names that are
         // not UTF-8, and says so.
         truncated: path === 'src',
-      };
+      });
     });
     render(<WorkspaceFiles job={JOB} active />);
     fireEvent.click(await screen.findByRole('button', { name: 'docs' }));
@@ -494,14 +490,14 @@ describe('workspace navigation and copying', () => {
   // to find Object.prototype members: such a file crashed its row's glyph,
   // and such a folder rendered open with no listing, or crashed the tree.
   it('shows a file whose extension names an Object.prototype member', async () => {
-    vi.mocked(getAgentJobFiles).mockResolvedValue({
-      path: '',
-      kind: 'directory',
-      entries: [
-        { path: 'x.constructor', name: 'x.constructor', kind: 'file' },
-        { path: 'y.__proto__', name: 'y.__proto__', kind: 'file' },
-      ],
-    });
+    vi.mocked(getAgentJobFiles).mockResolvedValue(
+      workspaceDirectory({
+        entries: [
+          workspaceEntry({ path: 'x.constructor' }),
+          workspaceEntry({ path: 'y.__proto__' }),
+        ],
+      }),
+    );
     render(<WorkspaceFiles job={JOB} active />);
 
     expect(await screen.findByRole('button', { name: 'x.constructor' })).toBeVisible();
@@ -511,13 +507,14 @@ describe('workspace navigation and copying', () => {
   it.each(['constructor', '__proto__'])(
     'keeps a folder named %s closed until it is opened, then lists it',
     async (name) => {
-      vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => ({
-        path,
-        kind: 'directory',
-        entries: path
-          ? [{ path: `${path}/inside.txt`, name: 'inside.txt', kind: 'file' }]
-          : [{ path: name, name, kind: 'directory' }],
-      }));
+      vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') =>
+        workspaceDirectory({
+          path,
+          entries: path
+            ? [workspaceEntry({ path: `${path}/inside.txt` })]
+            : [workspaceEntry({ path: name, kind: 'directory' })],
+        }),
+      );
       render(<WorkspaceFiles job={JOB} active />);
       const folder = await screen.findByRole('button', { name });
       expect(folder).toHaveAttribute('aria-expanded', 'false');
@@ -529,12 +526,12 @@ describe('workspace navigation and copying', () => {
   );
 
   it('does not call a folder empty when every entry was left out of its listing', async () => {
-    vi.mocked(getAgentJobFiles).mockResolvedValue({
-      path: '',
-      kind: 'directory',
-      entries: [],
-      truncated: true,
-    });
+    vi.mocked(getAgentJobFiles).mockResolvedValue(
+      workspaceDirectory({
+        entries: [],
+        truncated: true,
+      }),
+    );
     render(<WorkspaceFiles job={JOB} active />);
 
     expect(await screen.findByText('Some entries in this folder are not listed.')).toBeVisible();
@@ -637,15 +634,9 @@ describe('workspace file navigation', () => {
           media_type: null,
         });
       }
-      return {
-        path: '',
-        kind: 'directory',
-        entries: paths.map((filePath) => ({
-          path: filePath,
-          name: filePath.split('/').pop() ?? filePath,
-          kind: 'file' as const,
-        })),
-      };
+      return workspaceDirectory({
+        entries: paths.map((filePath) => workspaceEntry({ path: filePath })),
+      });
     });
   }
 
@@ -762,11 +753,9 @@ describe('connected workspace previews', () => {
   it('preserves the file chosen from the tree when returning to the Files tab', async () => {
     vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => {
       if (path) return binaryFile({ path });
-      return {
-        path: '',
-        kind: 'directory',
-        entries: [{ path: 'other.png', name: 'other.png', kind: 'file' }],
-      };
+      return workspaceDirectory({
+        entries: [workspaceEntry({ path: 'other.png' })],
+      });
     });
     const { rerender } = render(
       <WorkspaceFiles job={JOB} active requestedPath="artifact.png" requestToken={1} />,
@@ -895,7 +884,7 @@ describe('connected workspace previews', () => {
     vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') =>
       path
         ? textFile(path === 'good.ipynb' ? notebook : notebook.slice(0, -1), { path })
-        : { path: '', kind: 'directory', entries: [] },
+        : workspaceDirectory(),
     );
     render(<WorkspaceFiles job={JOB} active requestedPath="good.ipynb" />);
     expect(await screen.findByRole('heading', { name: 'Findings' })).toBeInTheDocument();
@@ -957,7 +946,7 @@ describe('connected workspace previews', () => {
   });
 
   it('never previews or offers downloads for symlinks', async () => {
-    respondWith({ path: 'linked.png', kind: 'symlink', omitted_reason: 'symlink' });
+    respondWith(workspaceSymlink({ path: 'linked.png', omitted_reason: 'symlink' }));
     render(<WorkspaceFiles job={JOB} active requestedPath="linked.png" />);
 
     expect(await screen.findByText('Symlinks are not previewed.')).toBeVisible();
@@ -982,7 +971,7 @@ describe('connected workspace previews', () => {
 describe('Markdown files', () => {
   function respondWithText(content: (path: string) => string) {
     vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') =>
-      path ? textFile(content(path), { path }) : { path: '', kind: 'directory', entries: [] },
+      path ? textFile(content(path), { path }) : workspaceDirectory(),
     );
   }
 

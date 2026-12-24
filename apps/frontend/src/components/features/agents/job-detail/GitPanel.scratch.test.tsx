@@ -13,6 +13,7 @@ import { APIError } from '@/lib/utils/errors';
 import { expectReady } from '@/test/heldRequest';
 import { loadWorkspaceGit } from '../workspace/workspaceGitCache';
 import { GitPanel } from './GitPanel';
+import { gitView, workspaceFile } from '@/test/workspace';
 
 vi.mock('../workspace/workspaceGitCache', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../workspace/workspaceGitCache')>()),
@@ -52,14 +53,7 @@ const SECOND = [
   '+# Later',
 ].join('\n');
 
-const LIVE = {
-  available: true,
-  revision: 'r1',
-  branch: 'main',
-  changes: [],
-  patch: PATCH,
-  commits: [],
-};
+const LIVE = gitView({ revision: 'r1', branch: 'main', patch: PATCH });
 
 function job(repo: string) {
   return {
@@ -73,16 +67,9 @@ function job(repo: string) {
 
 beforeEach(() => {
   vi.mocked(loadWorkspaceGit).mockResolvedValue(LIVE);
-  vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => ({
-    source: 'workspace',
-    path,
-    kind: 'file',
-    content: '# Notes\n\nA new paragraph.\n',
-    size: 27,
-    binary: false,
-    truncated: false,
-    status: 'modified',
-  }));
+  vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') =>
+    workspaceFile({ path, content: '# Notes\n\nA new paragraph.\n', size: 27, status: 'modified' }),
+  );
 });
 
 afterEach(() => {

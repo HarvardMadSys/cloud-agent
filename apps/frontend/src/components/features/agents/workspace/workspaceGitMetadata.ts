@@ -101,6 +101,8 @@ export function fullViewStatus(view: AgentGitWorkspaceApi): AgentGitWorkspaceMet
       from: renamedFrom(file),
     })),
     change_count: files.length,
+    changes_omitted: false,
+    too_large: false,
   };
 }
 

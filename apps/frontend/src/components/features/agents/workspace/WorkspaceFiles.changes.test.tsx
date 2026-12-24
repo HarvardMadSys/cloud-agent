@@ -12,6 +12,7 @@ import { APIError } from '@/lib/utils/errors';
 import { held } from '@/test/heldRequest';
 import { clearWorkspaceGitCache } from './workspaceGitCache';
 import { WorkspaceFiles } from './WorkspaceFiles';
+import { gitStatus, workspaceDirectory, workspaceEntry } from '@/test/workspace';
 
 // Files > Changes when the status read counted the changes and left their list out.
 
@@ -33,7 +34,7 @@ function job(thread = 'thread-a', revision = 'a'.repeat(64)) {
 }
 
 function list(...paths: string[]): AgentGitWorkspaceMetadataApi {
-  return { available: true, branch: 'main', changes: paths.map((path) => ({ code: ' D', path })) };
+  return gitStatus({ branch: 'main', changes: paths.map((path) => ({ code: ' D', path })) });
 }
 
 const tab = () => screen.getByRole('tab', { name: /^Changes\s*250$/ });
@@ -44,11 +45,9 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => {
     if (path) throw new APIError('NOT_FOUND', 'workspace path does not exist', 404);
-    return {
-      path: '',
-      kind: 'directory',
-      entries: [{ path: 'src', name: 'src', kind: 'directory' }],
-    };
+    return workspaceDirectory({
+      entries: [workspaceEntry({ path: 'src', kind: 'directory' })],
+    });
   });
 });
 afterEach(cleanup);

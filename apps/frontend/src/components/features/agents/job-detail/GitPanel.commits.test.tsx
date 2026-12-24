@@ -53,6 +53,7 @@ async function openCommits(...commits: Commit[]) {
     revision: 'r1',
     branch: 'main',
     changes: [],
+    change_count: 0,
     patch: '',
     commits,
   });

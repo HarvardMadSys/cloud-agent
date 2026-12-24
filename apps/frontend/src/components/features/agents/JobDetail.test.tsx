@@ -78,6 +78,7 @@ import { listSkills } from '@/lib/api/skills';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
 import { stubMedia } from '@/lib/mediaTestSupport';
+import { gitView, workspaceDirectory, workspaceEntry, workspaceFile } from '@/test/workspace';
 
 /** Keeps Standard, which draws each step of a finished run; Compact folds them. */
 const READER = 'reader';
@@ -233,13 +234,7 @@ beforeEach(() => {
   );
   vi.mocked(getThreadQueue).mockImplementation(async (threadId) => emptyQueue(threadId, 'ajob_1'));
   vi.mocked(getAgentConfig).mockResolvedValue(AGENT_CONFIG);
-  vi.mocked(getAgentJobGit).mockResolvedValue({
-    available: false,
-    branch: '',
-    changes: [],
-    patch: '',
-    commits: [],
-  });
+  vi.mocked(getAgentJobGit).mockResolvedValue(gitView({ available: false }));
   sessionStorage.clear();
   localStorage.clear();
   window.history.replaceState(null, '', '/ajob_1');
@@ -1794,13 +1789,7 @@ describe('JobDetail', () => {
 
   it('shows artifacts as shared workspace changes and reuses the Git action', async () => {
     const prUrl = 'https://github.com/owner/repository/pull/7';
-    vi.mocked(getAgentJobGit).mockResolvedValue({
-      available: true,
-      branch: 'agent/ajob_1',
-      changes: [],
-      patch: '',
-      commits: [],
-    });
+    vi.mocked(getAgentJobGit).mockResolvedValue(gitView({ branch: 'agent/ajob_1' }));
     render(
       <JobDetail
         job={makeJob({
@@ -2616,20 +2605,15 @@ describe('JobDetail', () => {
   it('initializes terminal and file panels only when selected and preserves them across closing', async () => {
     vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => {
       if (path === '') {
-        return {
-          path: '',
-          kind: 'directory',
-          entries: [{ name: 'preview.txt', path: 'preview.txt', kind: 'file' }],
-        };
+        return workspaceDirectory({
+          entries: [workspaceEntry({ path: 'preview.txt' })],
+        });
       }
-      return {
+      return workspaceFile({
         path,
-        kind: 'file',
         content: 'retained preview',
         size: 16,
-        binary: false,
-        truncated: false,
-      };
+      });
     });
     render(<JobDetail job={makeJob({ state: 'done', threadId: 'retained-thread' })} />);
 
@@ -2938,29 +2922,28 @@ describe('JobDetail', () => {
     // Git writes a change of file type as a deletion and a creation under one
     // name. Read as two files they shared one key, and selecting by name
     // could never show the second: what the path holds now.
-    vi.mocked(getAgentJobGit).mockResolvedValue({
-      available: true,
-      branch: 'agent/ajob_1',
-      changes: [],
-      patch: [
-        'diff --git a/config.yml b/config.yml',
-        'deleted file mode 100644',
-        'index a52e282..0000000',
-        '--- a/config.yml',
-        '+++ /dev/null',
-        '@@ -1 +0,0 @@',
-        '-plain text',
-        'diff --git a/config.yml b/config.yml',
-        'new file mode 120000',
-        'index 0000000..0190743',
-        '--- /dev/null',
-        '+++ b/config.yml',
-        '@@ -0,0 +1 @@',
-        '+shared/config.yml',
-        '\\ No newline at end of file',
-      ].join('\n'),
-      commits: [],
-    });
+    vi.mocked(getAgentJobGit).mockResolvedValue(
+      gitView({
+        branch: 'agent/ajob_1',
+        patch: [
+          'diff --git a/config.yml b/config.yml',
+          'deleted file mode 100644',
+          'index a52e282..0000000',
+          '--- a/config.yml',
+          '+++ /dev/null',
+          '@@ -1 +0,0 @@',
+          '-plain text',
+          'diff --git a/config.yml b/config.yml',
+          'new file mode 120000',
+          'index 0000000..0190743',
+          '--- /dev/null',
+          '+++ b/config.yml',
+          '@@ -0,0 +1 @@',
+          '+shared/config.yml',
+          '\\ No newline at end of file',
+        ].join('\n'),
+      }),
+    );
     render(<JobDetail job={makeJob({ state: 'done' })} />);
     openWorkspace();
 
@@ -3054,13 +3037,7 @@ describe('JobDetail', () => {
     expect(git).not.toHaveTextContent('Unavailable');
 
     await act(async () => {
-      held.resolve({
-        available: true,
-        branch: 'agent/ajob_1',
-        changes: [],
-        patch: '',
-        commits: [],
-      });
+      held.resolve(gitView({ branch: 'agent/ajob_1' }));
     });
 
     expectReady(within(git).getByRole('button', { name: 'Refresh' }));
@@ -3164,28 +3141,19 @@ describe('JobDetail', () => {
 
   it('opens a changed text file and handles nullable file metadata', async () => {
     vi.mocked(getAgentJobFiles)
-      .mockResolvedValueOnce({
-        path: '',
-        kind: 'directory',
-        entries: [
-          {
-            name: 'notes.txt',
-            path: 'notes.txt',
-            kind: 'file',
-            size: null,
-            status: 'modified',
-          },
-        ],
-      })
-      .mockResolvedValueOnce({
-        path: 'notes.txt',
-        kind: 'file',
-        content: '# Updated',
-        size: null,
-        binary: false,
-        truncated: false,
-        status: 'modified',
-      });
+      .mockResolvedValueOnce(
+        workspaceDirectory({
+          entries: [workspaceEntry({ path: 'notes.txt', size: null, status: 'modified' })],
+        }),
+      )
+      .mockResolvedValueOnce(
+        workspaceFile({
+          path: 'notes.txt',
+          content: '# Updated',
+          size: null,
+          status: 'modified',
+        }),
+      );
     render(<JobDetail job={makeJob()} />);
     openWorkspace();
     fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
@@ -3198,23 +3166,20 @@ describe('JobDetail', () => {
 
   it('reads a live workspace file without offering to edit it', async () => {
     vi.mocked(getAgentJobFiles)
-      .mockResolvedValueOnce({
-        path: '',
-        kind: 'directory',
-        entries: [{ name: 'notes.txt', path: 'notes.txt', kind: 'file' }],
-        writable: true,
-        source: 'workspace',
-      })
-      .mockResolvedValue({
-        path: 'notes.txt',
-        kind: 'file',
-        content: '# Before',
-        size: 8,
-        binary: false,
-        truncated: false,
-        writable: true,
-        source: 'workspace',
-      });
+      .mockResolvedValueOnce(
+        workspaceDirectory({
+          entries: [workspaceEntry({ path: 'notes.txt' })],
+          writable: true,
+        }),
+      )
+      .mockResolvedValue(
+        workspaceFile({
+          path: 'notes.txt',
+          content: '# Before',
+          size: 8,
+          writable: true,
+        }),
+      );
     render(<JobDetail job={makeJob()} />);
     openWorkspace();
     fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
@@ -3229,7 +3194,7 @@ describe('JobDetail', () => {
   });
 
   it('refreshes an open Files workspace once a running job finishes', async () => {
-    vi.mocked(getAgentJobFiles).mockResolvedValue({ path: '', kind: 'directory', entries: [] });
+    vi.mocked(getAgentJobFiles).mockResolvedValue(workspaceDirectory());
     const { rerender } = render(<JobDetail job={makeJob({ state: 'running' })} />);
     openWorkspace();
     fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
@@ -3245,19 +3210,14 @@ describe('JobDetail', () => {
     async (scope) => {
       vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => {
         if (path)
-          return {
+          return workspaceFile({
             path,
-            kind: 'file',
             content: 'Previous workspace contents',
             size: 27,
-            binary: false,
-            truncated: false,
-          };
-        return {
-          path: '',
-          kind: 'directory',
-          entries: [{ name: 'private.txt', path: 'private.txt', kind: 'file' }],
-        };
+          });
+        return workspaceDirectory({
+          entries: [workspaceEntry({ path: 'private.txt' })],
+        });
       });
       const job = makeJob({ threadId: 'thread-1' });
       const { rerender } = render(<JobDetail job={job} userId="owner-1" />);
@@ -3279,26 +3239,21 @@ describe('JobDetail', () => {
       openWorkspace();
       fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
       expect(getAgentJobFiles).toHaveBeenCalledExactlyOnceWith(nextJob.id, '');
-      await act(async () => held.resolve({ path: '', kind: 'directory', entries: [] }));
+      await act(async () => held.resolve(workspaceDirectory()));
     },
   );
 
   it('keeps the selected workspace file when a new turn opens in the same conversation', async () => {
     vi.mocked(getAgentJobFiles).mockImplementation(async (jobId, path = '') => {
       if (path)
-        return {
+        return workspaceFile({
           path,
-          kind: 'file',
           content: jobId,
           size: jobId.length,
-          binary: false,
-          truncated: false,
-        };
-      return {
-        path: '',
-        kind: 'directory',
-        entries: [{ name: 'notes.txt', path: 'notes.txt', kind: 'file' }],
-      };
+        });
+      return workspaceDirectory({
+        entries: [workspaceEntry({ path: 'notes.txt' })],
+      });
     });
     const job = makeJob({ threadId: 'thread-1' });
     const { rerender } = render(<JobDetail job={job} userId="owner-1" />);

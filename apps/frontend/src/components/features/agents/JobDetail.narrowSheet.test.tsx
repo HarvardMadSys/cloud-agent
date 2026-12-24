@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cancelAgentJob, getAgentJobFiles } from '@/lib/api/agents';
 import { JobDetail } from './JobDetail';
+import { workspaceDirectory } from '@/test/workspace';
 
 answerQueue('ajob_sheet', 'running');
 
@@ -56,9 +57,7 @@ const madeInert = () =>
 
 beforeEach(() => {
   vi.mocked(cancelAgentJob).mockReset().mockResolvedValue({ id: 'ajob_sheet' });
-  vi.mocked(getAgentJobFiles)
-    .mockReset()
-    .mockResolvedValue({ path: '', kind: 'directory', entries: [] });
+  vi.mocked(getAgentJobFiles).mockReset().mockResolvedValue(workspaceDirectory());
 });
 
 afterEach(() => {
