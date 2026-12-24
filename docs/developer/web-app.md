@@ -1797,6 +1797,11 @@ between turns, Claude Code starts a turn of its own to answer it. No run would
 show that turn, so the host stops it at once, and the agent reads that the
 command ended with the next message.
 
+A run in which Claude Code started a background agent or a workflow goes on
+until that has ended. Claude Code cannot set a prompt for later: the host
+launches it without its scheduler, so a schedule that the repository brings
+(`.claude/scheduled_tasks.json`) does not run either.
+
 Only Claude Code records enough to tell. A `Bash` call that runs in the
 background, because the agent asked (`run_in_background`) or because its
 timeout or a message moved it there, answers with `backgroundTaskId` in its
