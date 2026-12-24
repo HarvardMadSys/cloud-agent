@@ -31,7 +31,7 @@ from cloud_agent.mcp.transports import (
     connect_streamable,
     reading_at_most,
 )
-from cloud_agent_shared.storable_text import encodable_json, finite_json, storable_text
+from cloud_agent_shared.storable_text import encodable_json, storable_text
 
 logger = get_logger(__name__)
 
@@ -726,7 +726,13 @@ def _ran_without_result(reason: str, *, is_error: bool = False) -> ToolResult:
 
 def _writable(result: Any) -> Any:
     """A server's result as JSON in UTF-8 can carry it: half a surrogate pair or a NaN cannot be."""
-    return finite_json(encodable_json(result))
+    try:
+        json.dumps(result, ensure_ascii=False, allow_nan=False).encode()
+    except ValueError:
+        # Repaired as one text: a walk over every value would hold up the event loop.
+        text = encodable_json(json.dumps(result, ensure_ascii=False))
+        return json.loads(text, parse_constant=lambda _number: None)
+    return result
 
 
 def _only(item: Mapping[str, Any], *keys: str) -> dict[str, Any]:

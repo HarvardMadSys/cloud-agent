@@ -128,15 +128,54 @@ async def test_the_bodies_held_are_bounded_until_their_requests_are_answered(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     body = json.dumps(_CALL).encode()
-    limits, tool = _limits(monkeypatch, residency_body_bytes=len(body) + 10), _HeldTool(host)
+    # The call holds eight values, which take memory of their own once decoded.
+    counted = len(body) + 8 * 200
+    limits, tool = _limits(monkeypatch, residency_body_bytes=counted + 10), _HeldTool(host)
     async with asyncio.timeout(10):
         first = asyncio.ensure_future(client.post(_HOST_URL, content=body, headers=_auth()))
         await tool.running.acquire()
-        assert limits.held == len(body)
+        assert limits.held == counted
         refused = await client.post(_HOST_URL, content=body, headers=_auth())
         assert refused.status_code == 429 and refused.headers["retry-after"] == "5"
         tool.end.set()
         assert (await first).status_code == 200
+    assert (limits.in_flight, limits.held) == (0, 0)
+
+
+@pytest.mark.parametrize("escaped", [True, False])
+async def test_text_that_takes_four_bytes_a_character_is_counted_so(
+    client: AsyncClient,  # noqa: F811
+    host: StubHost,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    escaped: bool,
+) -> None:
+    call = _rpc("tools/call", name="docs__search", arguments={"q": "x" * 1_000 + "\U0001f600"})
+    body = json.dumps(call, ensure_ascii=escaped)
+    limits, tool = _limits(monkeypatch), _HeldTool(host)
+    async with asyncio.timeout(10):
+        answer = asyncio.ensure_future(
+            client.post(_HOST_URL, content=body.encode(), headers=_auth())
+        )
+        await tool.running.acquire()
+        assert limits.held == 4 * len(body) + 8 * 200
+        tool.end.set()
+        assert (await answer).status_code == 200
+
+
+async def test_a_body_of_too_many_values_is_refused_before_it_is_decoded(
+    client: AsyncClient,  # noqa: F811
+    host: StubHost,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    limits = _limits(monkeypatch)
+    monkeypatch.setattr(mcp_relay, "MAX_RELAY_BODY_VALUES", 20)
+    most = _rpc("tools/call", name="docs__search", arguments={"q": [0] * 12})
+    assert (await client.post(_HOST_URL, json=most, headers=_auth())).status_code == 200
+    # Not even JSON, which only decoding would tell.
+    refused = await client.post(_HOST_URL, content=b"[" + b"," * 20, headers=_auth())
+    assert refused.status_code == 413
+    assert "limited to 20 JSON values" in refused.json()["error"]["message"]
+    assert len(host.called) == 1
     assert (limits.in_flight, limits.held) == (0, 0)
 
 
