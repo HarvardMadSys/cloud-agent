@@ -39,6 +39,7 @@ from cloud_agent.storage._sql.goals import goal_after_terminal
 from cloud_agent.storage._sql.hosts import (
     DELETED_GROUP_STATES_SQL,
     SILENT_HOST_GROUP_SQL,
+    host_claim_ceiling,
     host_slots_exhausted,
     release_host_slot,
     take_silent_host_group,
@@ -393,6 +394,28 @@ class _Gate(NamedTuple):
     selected_versions: dict[str, Any]
 
 
+async def _restore_fits(conn: Any, host: str, host_row: Any) -> bool:
+    """Whether the host may start another restore beside those it is running.
+
+    A restore holds its turn's slot for minutes before the turn starts. After a host is lost
+    many are due at once, and they are the oldest turns, so without this limit they would hold
+    every slot of the hosts that are left. Half of the slots may, and always one.
+    """
+    ceiling = host_claim_ceiling(host_row["slots_total"], host_row["slots_desired"])
+    if ceiling is None:
+        return True
+    restoring = await conn.fetchval(
+        f"""
+        SELECT COUNT(*) FROM agent_sandboxes g
+        JOIN agent_attempts a ON a.id = g.restore_attempt_id
+        WHERE g.host = $1 AND g.state = {GroupState.RESTORING.sql}
+          AND a.status = 'running'
+        """,
+        host,
+    )
+    return bool(restoring < max(1, ceiling // 2))
+
+
 async def _claim_gate(
     conn: Any, *, host: str, credential_hash: str, attestation: _ClaimAttestation
 ) -> _Gate | None:
@@ -445,7 +468,7 @@ async def _claim_gate(
     # describes whichever replica beat last.
     restore_capable = bool(
         resource_new and archive_required and SHARED_SANDBOX_CAPABILITY in capabilities
-    )
+    ) and await _restore_fits(conn, host, host_row)
     credential_matches = bool(host_row["credential_matches"])
     secure_attestation = bool(
         credential_matches
@@ -604,8 +627,14 @@ async def _take_host_slot(
     # After the group, as finishing or reaping a member takes them. In a statement of its own:
     # claiming an environment run locks this row without writing it, and a count that began
     # while waiting for the row would miss that run.
-    await conn.execute("SELECT host FROM agent_runner_hosts WHERE host = $1 FOR UPDATE", host)
-    took_slot = await conn.fetchval(
+    host_row = await conn.fetchrow(
+        "SELECT slots_total, slots_desired FROM agent_runner_hosts WHERE host = $1 FOR UPDATE",
+        host,
+    )
+    # Counted again under the lock: other claims of this host may have started restores since
+    # the gate. This turn stays queued, and the host's next claim passes over it.
+    fits = host_row is not None and (not pick.rehomes or await _restore_fits(conn, host, host_row))
+    took_slot = fits and await conn.fetchval(
         f"""
         UPDATE agent_runner_hosts
         SET slots_used = slots_used + 1
@@ -624,7 +653,7 @@ async def _take_host_slot(
         not gate.archive_required,
         gate.archive_revision,
     )
-    if took_slot is None:
+    if not took_slot:
         if handover is not None:
             await handover.rollback()
         return False

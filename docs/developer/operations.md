@@ -2630,6 +2630,11 @@ Sandbox Manager:
 4. loads it, creates the container with the group's limits and network, and
    resumes each native session.
 
+At most half of a host's slots restore at the same time, but at least one may. A
+restore holds its slot for minutes before its turn starts, so without this limit
+the restores after a lost host could take every slot of the hosts that are left.
+A turn over the limit stays queued, and the host claims the next turn it can run.
+
 Restores need no permission beyond the archive grant: the control plane signs
 the restoring host's downloads. Downloads are
 unnamed files in `AGENT_SANDBOX_ARCHIVE_STATE_DIR/checkpoint-spool`. The loaded

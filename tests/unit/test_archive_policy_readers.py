@@ -128,6 +128,11 @@ class _ClaimConnection:
         """Take the policy lock, which nothing else contends for here."""
         assert "pg_advisory_xact_lock_shared" in sql
 
+    async def fetchval(self, sql: str, *_args: Any) -> int:
+        """The restores this host is running."""
+        assert "COUNT(*)" in sql.upper()
+        return 0
+
     async def fetchrow(self, sql: str, *_args: Any) -> dict[str, Any] | None:
         # First: the queue's query names the other two tables in its fragments.
         if "FROM agent_jobs j" in sql:
