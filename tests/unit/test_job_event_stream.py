@@ -36,6 +36,7 @@ from cloud_agent.domain.execution import JobStreamState
 from cloud_agent.workers.change_wakes import NotifyOutbox, ProcessWakes
 from cloud_agent.workers.job_event_signal import JobEventSignal
 from cloud_agent.workers.stop_notice import STOP_NOTICE
+from cloud_agent_shared.event_payloads import MAX_EVENT_BATCH_EVENTS
 
 JOB = "ajob_1"
 OWNER = {"user_id": "u1"}
@@ -55,6 +56,8 @@ class Queries:
             "published_pr_url": None,
         }
         self.events: list[dict[str, Any]] = []
+        #: How many events the last read found.
+        self.found = 0
         self.reads = 0
         self.full_job_reads = 0
         self.state_reads = 0
@@ -92,6 +95,7 @@ class Queries:
     async def list_events_after(self, *, job_id: str, after_id: int, limit: int) -> list[Any]:
         self.reads += 1
         found = [event for event in self.events if event["id"] > after_id][:limit]
+        self.found = len(found)
         if self.during_read is not None:
             hook, self.during_read = self.during_read, None
             hook()
@@ -286,7 +290,7 @@ async def test_a_backlog_longer_than_a_page_is_caught_up_without_waiting(
     idle_read_never, monkeypatch
 ):
     """A reconnect behind by more than a page reads on; it does not wait per page."""
-    monkeypatch.setattr(threads, "_EVENT_PAGE_SIZE", 3)
+    monkeypatch.setattr(threads, "_STREAM_PAGE_SIZE", 3)
     queries = Queries()
     for index in range(7):
         queries.store(f"event {index}")
@@ -295,6 +299,19 @@ async def test_a_backlog_longer_than_a_page_is_caught_up_without_waiting(
     frames = [await asyncio.wait_for(anext(stream), AT_ONCE_S) for _ in range(7)]
 
     assert [frame.split("\n")[0] for frame in frames] == [f"id: {n}" for n in range(1, 8)]
+    await stream.aclose()
+
+
+async def test_a_stream_holds_no_more_events_than_one_upload_brings(idle_read_never):
+    """A page waits in memory until the client has taken its last event."""
+    queries = Queries()
+    for index in range(MAX_EVENT_BATCH_EVENTS + 1):
+        queries.store(f"event {index}")
+    stream = await _open(queries, _listening())
+
+    assert (await anext(stream)).startswith("id: 1\n")
+
+    assert queries.found == MAX_EVENT_BATCH_EVENTS
     await stream.aclose()
 
 

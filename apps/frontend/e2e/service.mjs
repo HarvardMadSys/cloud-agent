@@ -551,7 +551,7 @@ export function createFixture() {
       const events = (state.threadEvents[api.split('/')[4]] ?? []).filter(
         (event) => event.id > after,
       );
-      json(res, { events, next_cursor: events.at(-1)?.id ?? after });
+      json(res, { events, next_cursor: events.at(-1)?.id ?? after, has_more: false });
     } else if (/\/thread\/environment$/.test(api))
       json(res, {
         binding_id: 'binding-source',

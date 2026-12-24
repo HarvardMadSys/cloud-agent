@@ -1386,12 +1386,12 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         job = self.jobs.get(job_id)
         if job is None or job["user_id"] != user_id:
             return None
-        events = await self.list_events_after(job_id=job_id, after_id=after_id, limit=limit)
-        return stream_events(events), JobStreamState(job["state"], job.get("published_pr_url"))
+        events, _ = await self.list_events_after(job_id=job_id, after_id=after_id, limit=limit)
+        return events, JobStreamState(job["state"], job.get("published_pr_url"))
 
     async def list_thread_events_after(
         self, *, job_id: str, user_id: str, after_id: int = 0, limit: int = 500
-    ) -> list[dict[str, Any]] | None:
+    ) -> tuple[list[dict[str, Any]], bool] | None:
         """Every event of the containing thread, labelled by turn."""
         job = self.jobs.get(job_id)
         # The real read joins the thread and refuses a deleted conversation.
@@ -1408,7 +1408,8 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             for event in self.events
             if event["job_id"] in turns and event["id"] > after_id
         ]
-        return sorted(rows, key=lambda row: row["id"])[:limit]
+        page = sorted(rows, key=lambda row: row["id"])[:limit]
+        return stream_events(page), len(page) == limit
 
     async def job_turn_telemetry(
         self, *, job_id: str, attempt_id: int | None = None
@@ -1689,10 +1690,11 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
 
     async def list_events_after(
         self, *, job_id: str, after_id: int = 0, limit: int = 500
-    ) -> list[dict[str, Any]]:
-        return [
+    ) -> tuple[list[dict[str, Any]], bool]:
+        page = [
             event for event in self.events if event["job_id"] == job_id and event["id"] > after_id
         ][:limit]
+        return stream_events(page), len(page) == limit
 
     async def thread_workspace_ready(self, *, thread_id: str) -> bool:
         return self.thread_workspace_readiness.get(thread_id, True)

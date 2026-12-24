@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -49,22 +50,24 @@ async def test_thread_events_span_every_turn_and_page(job_pool, job_store: Stora
     )
     assert second is not None
 
-    events = await job_store.execution_queries.list_thread_events_after(
+    whole = await job_store.execution_queries.list_thread_events_after(
         job_id=second["id"], user_id="user-1"
     )
-    assert events is not None
+    assert whole is not None
+    events, more = whole
     assert [event["event_type"] for event in events] == ["tool_use", "tool_result", "message"]
     assert all(event["turn_no"] == 1 for event in events)
-    assert events[0]["payload"] == {"marker": "tool_use"}
+    assert json.loads(events[0]["payload_json"]) == {"marker": "tool_use"}
+    assert more is False
 
     page = await job_store.execution_queries.list_thread_events_after(
         job_id=second["id"], user_id="user-1", limit=2
     )
-    assert page is not None and len(page) == 2
+    assert page == (events[:2], True)
     rest = await job_store.execution_queries.list_thread_events_after(
-        job_id=second["id"], user_id="user-1", after_id=page[-1]["id"]
+        job_id=second["id"], user_id="user-1", after_id=events[1]["id"]
     )
-    assert rest is not None and [event["event_type"] for event in rest] == ["message"]
+    assert rest == (events[2:], False)
 
 
 async def test_session_pages_count_threads_and_keep_long_conversation_titles(

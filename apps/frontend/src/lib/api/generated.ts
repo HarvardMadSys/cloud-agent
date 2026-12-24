@@ -1017,6 +1017,8 @@ export interface ApiSchemas {
   /** A page of events plus the cursor to resume from. */
   AgentJobEventsResponse: {
     events: ApiSchemas['AgentJobEvent'][];
+    /** Whether more events may follow. Large events make a page shorter than its limit. */
+    has_more: boolean;
     next_cursor: number;
   };
   /** A page of agent jobs. */
@@ -1451,6 +1453,8 @@ export interface ApiSchemas {
   /** A page of a whole thread's events, plus the cursor to resume from. */
   AgentThreadEventsResponse: {
     events: ApiSchemas['AgentThreadEvent'][];
+    /** Whether more events may follow. Large events make a page shorter than its limit. */
+    has_more: boolean;
     next_cursor: number;
   };
   /** The conversation a Fork, an Edit & rewind or a side chat was copied from. */

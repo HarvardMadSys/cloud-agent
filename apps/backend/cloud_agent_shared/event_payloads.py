@@ -23,9 +23,8 @@ SESSION_TITLE = "session_title"
 MAX_SESSION_TITLE_CHARS = 200
 TRUNCATION_NOTICE = "\n\n[Content truncated: event payload exceeded 256 KiB.]"
 #: How deep a stored payload nests; a deeper value is kept as its JSON text.
-#: pydantic serializes at most 255 levels and parses 200, so one stored deeper
-#: would fail every later page of its thread's events. Real tool inputs nest a
-#: handful.
+#: pydantic serializes at most 255 levels and parses 200, so a deeper value
+#: fails every answer whose model holds it. Real tool inputs nest a handful.
 MAX_EVENT_PAYLOAD_DEPTH = 64
 FLATTENING_NOTICE = f"\n\n[Content flattened: nested deeper than {MAX_EVENT_PAYLOAD_DEPTH} levels.]"
 #: How deep a CLI line may nest to be read whole. ``json.loads`` and

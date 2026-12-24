@@ -121,26 +121,30 @@ async def test_the_thread_read_answers_nothing_for_a_stranger(
     assert await queries.list_thread_events_after(job_id="ajob_missing", user_id=_OWNER) is None
 
 
-async def test_the_thread_read_returns_decoded_payloads_in_order(
+async def test_the_thread_read_returns_the_stored_payload_texts_in_order(
     store: Storage, queries: PostgresExecutionQueries
 ) -> None:
-    """A payload is JSONB, and reconstructing a turn needs it decoded."""
+    """A payload is JSONB, and its text goes into the answer as it is."""
     job, _ = await _running_job(store)
 
-    events = await queries.list_thread_events_after(job_id=job["id"], user_id=_OWNER)
+    page = await queries.list_thread_events_after(job_id=job["id"], user_id=_OWNER)
 
-    assert events is not None
-    assert [event["payload"]["text"] for event in events] == ["first", "second"]
+    assert page is not None
+    events, more = page
+    assert [event["payload_json"] for event in events] == [
+        '{"seq": 1, "text": "first"}',
+        '{"seq": 2, "text": "second"}',
+    ]
     assert [event["seq"] for event in events] == [1, 2]
+    assert more is False
 
-    after_first = await queries.list_thread_events_after(
+    assert await queries.list_thread_events_after(
         job_id=job["id"], user_id=_OWNER, after_id=events[0]["id"]
-    )
-
-    assert after_first is not None
-    assert [event["payload"]["text"] for event in after_first] == ["second"]
-    per_job = await queries.list_events_after(job_id=job["id"])
-    assert [event["payload"]["text"] for event in per_job] == ["first", "second"]
+    ) == (events[1:], False)
+    # The turn's own events are the thread's, without its number.
+    per_job = [{key: value for key, value in event.items() if key != "turn_no"} for event in events]
+    assert await queries.list_events_after(job_id=job["id"]) == (per_job, False)
+    assert await queries.list_events_after(job_id=job["id"], limit=1) == (per_job[:1], True)
 
 
 async def test_the_thread_read_pages_identically_when_other_threads_interleave(
@@ -203,16 +207,18 @@ async def test_the_thread_read_pages_identically_when_other_threads_interleave(
         page = await queries.list_thread_events_after(
             job_id=parent["id"], user_id=_OWNER, after_id=after, limit=4
         )
-        if page is None or not page:
+        assert page is not None
+        pages.extend(page[0])
+        if not page[1]:
             break
-        pages.extend(page)
-        after = page[-1]["id"]
-    everything = await queries.list_thread_events_after(job_id=parent["id"], user_id=_OWNER)
-    assert everything is not None
+        after = page[0][-1]["id"]
+    whole = await queries.list_thread_events_after(job_id=parent["id"], user_id=_OWNER)
+    assert whole is not None
+    everything = whole[0]
     # Paged reads reconstruct exactly the unpaged read: no missing, no
     # duplicate, no stranger row, same order.
     assert [event["id"] for event in pages] == [event["id"] for event in everything]
-    assert [event["payload"]["text"] for event in everything] == [
+    assert [json.loads(event["payload_json"])["text"] for event in everything] == [
         "first",
         "second",
         "t2-1",
@@ -270,10 +276,10 @@ async def test_any_cursor_pages_the_thread_like_one_ordered_read(
             rows,
         )
         everything = [
-            {**dict(row), "payload": json.loads(row["payload"])}
+            dict(row)
             for row in await conn.fetch(
                 "SELECT e.id, e.job_id, j.turn_no, e.attempt_id, e.seq, e.event_type, "
-                "e.payload, e.created_at FROM agent_job_events e "
+                "e.payload AS payload_json, e.created_at FROM agent_job_events e "
                 "JOIN agent_jobs j ON j.id = e.job_id WHERE j.thread_id = $1 ORDER BY e.id",
                 root["thread_id"],
             )
@@ -297,15 +303,20 @@ async def test_any_cursor_pages_the_thread_like_one_ordered_read(
             job_id=root["id"], user_id=_OWNER, after_id=cursor, limit=limit
         )
         expected = [event for event in everything if event["id"] > cursor][:limit]
-        assert page == expected, (cursor, limit)
+        assert page == (expected, len(expected) == limit), (cursor, limit)
 
     walked: list[dict] = []
-    cursor = 0
-    while page := await queries.list_thread_events_after(
-        job_id="paged_5", user_id=_OWNER, after_id=cursor, limit=rng.randint(1, 12)
-    ):
-        walked.extend(page)
-        cursor = page[-1]["id"]
+    more = True
+    while more:
+        page = await queries.list_thread_events_after(
+            job_id="paged_5",
+            user_id=_OWNER,
+            after_id=walked[-1]["id"] if walked else 0,
+            limit=rng.randint(1, 12),
+        )
+        assert page is not None
+        walked.extend(page[0])
+        more = page[1]
     assert walked == everything
 
 

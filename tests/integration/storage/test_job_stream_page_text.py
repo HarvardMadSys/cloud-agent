@@ -38,12 +38,11 @@ async def _claimed(store: Storage) -> tuple[dict[str, Any], dict[str, Any]]:
     return job, claim
 
 
-async def _read(db: Any, queries: PostgresExecutionQueries, job_id: str) -> list[Any]:
-    """Each event as the stream's page reads it, beside the event list's decoded read."""
+async def _read(db: Any, queries: PostgresExecutionQueries, job_id: str) -> list[dict[str, Any]]:
+    """Each event as the stream's page and the event list read it."""
     page = await queries.job_stream_page(job_id=job_id, user_id=_OWNER, after_id=0, limit=500)
     assert page is not None
-    listed = await queries.list_events_after(job_id=job_id)
-    assert [event["id"] for event in page[0]] == [event["id"] for event in listed]
+    assert await queries.list_events_after(job_id=job_id) == (page[0], False)
     async with db.acquire() as conn:
         printed = await conn.fetch(
             "SELECT id, payload::text FROM agent_job_events WHERE job_id = $1 ORDER BY id",
@@ -52,12 +51,10 @@ async def _read(db: Any, queries: PostgresExecutionQueries, job_id: str) -> list
     assert [(event["id"], event["payload_json"]) for event in page[0]] == [
         tuple(row) for row in printed
     ]
-    return list(zip(page[0], listed, strict=True))
+    return page[0]
 
 
-def _assert_one_line_and_framed_as_before(
-    event: dict[str, Any], listed: dict[str, Any], written: Any
-) -> None:
+def _assert_one_line_and_framed_as_before(event: dict[str, Any], written: Any) -> None:
     text = event["payload_json"]
     if written is None:
         assert text is None
@@ -66,7 +63,7 @@ def _assert_one_line_and_framed_as_before(
         assert "\r" not in text
         assert json.loads(text) == written
     frame = threads._sse_frame(event)
-    assert_one_event_as_before(frame, event, listed["payload"], name="tool_result")
+    assert_one_event_as_before(frame, event, text and json.loads(text), name="tool_result")
 
 
 async def test_written_payloads_come_back_on_one_line_and_framed_as_before(
@@ -83,8 +80,8 @@ async def test_written_payloads_come_back_on_one_line_and_framed_as_before(
 
     read = await _read(db, queries, job["id"])
 
-    for (event, listed), written in zip(read, PAYLOADS.values(), strict=True):
-        _assert_one_line_and_framed_as_before(event, listed, written)
+    for event, written in zip(read, PAYLOADS.values(), strict=True):
+        _assert_one_line_and_framed_as_before(event, written)
 
 
 async def test_line_breaks_between_tokens_come_back_as_jsonb_prints_them(
@@ -102,10 +99,10 @@ async def test_line_breaks_between_tokens_come_back_as_jsonb_prints_them(
             given,
         )
 
-    ((event, listed),) = await _read(db, queries, job["id"])
+    (event,) = await _read(db, queries, job["id"])
 
     assert event["payload_json"] == '{"list": [1, 2], "text": "a\\nb"}'
-    _assert_one_line_and_framed_as_before(event, listed, json.loads(given))
+    _assert_one_line_and_framed_as_before(event, json.loads(given))
 
 
 async def test_every_character_comes_back_as_itself_or_escaped(
@@ -122,6 +119,6 @@ async def test_every_character_comes_back_as_itself_or_escaped(
         payload=payload,
     )
 
-    ((event, listed),) = await _read(db, queries, job["id"])
+    (event,) = await _read(db, queries, job["id"])
 
-    _assert_one_line_and_framed_as_before(event, listed, payload)
+    _assert_one_line_and_framed_as_before(event, payload)

@@ -7,11 +7,12 @@ fence :func:`shared_claim_attestation` returns, from a host advertising
 :func:`reserve_retained_chat` go on to reserve a shared-live chat or a
 single-member retained group under a real database fence. :func:`settled`
 stands in for the runner's settlement, and :func:`expire_attempt` moves an
-attempt's lease into the past.
+attempt's lease into the past. :func:`job_events` reads what a job has stored.
 """
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 from cloud_agent_shared.shared_protocol import (
@@ -46,6 +47,15 @@ async def create_job(store: Storage, **overrides) -> dict:
     if params["environment_selection"] is None:
         params["environment_selection"] = {}
     return await store.conversation_commands.create_job(**params)
+
+
+async def job_events(store: Storage, job_id: str, *, after_id: int = 0) -> list[dict]:
+    """The job's events after ``after_id``, each with its ``payload`` parsed."""
+    events, _ = await store.execution_queries.list_events_after(job_id=job_id, after_id=after_id)
+    return [
+        {**event, "payload": event["payload_json"] and json.loads(event["payload_json"])}
+        for event in events
+    ]
 
 
 async def settled(pool, store: Storage, job_id: str) -> None:

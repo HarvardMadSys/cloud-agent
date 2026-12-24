@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from itertools import pairwise
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -33,11 +33,20 @@ class AgentThreadEvent(AgentJobEvent):
     turn_no: int = 1
 
 
+_HasMore = Annotated[
+    bool,
+    Field(
+        description="Whether more events may follow. Large events make a page shorter than its limit."
+    ),
+]
+
+
 class AgentThreadEventsResponse(BaseModel):
     """A page of a whole thread's events, plus the cursor to resume from."""
 
     events: list[AgentThreadEvent]
     next_cursor: int
+    has_more: _HasMore
 
 
 class AgentJobEventsResponse(BaseModel):
@@ -45,6 +54,7 @@ class AgentJobEventsResponse(BaseModel):
 
     events: list[AgentJobEvent]
     next_cursor: int
+    has_more: _HasMore
 
 
 class WorkerEventRequest(BaseModel):
