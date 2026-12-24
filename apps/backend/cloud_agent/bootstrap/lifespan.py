@@ -186,6 +186,12 @@ def _surface_cleanup_errors(primary: BaseException | None, errors: list[BaseExce
     raise errors[0]
 
 
+def _drop_mail_retries(app: FastAPI) -> None:
+    retries = getattr(app.state, "mail_retries", None)
+    if retries is not None:
+        retries.close()
+
+
 async def _shutdown_writer(writer: Any, reset_writer: Any, errors: list[BaseException]) -> None:
     """Flush the measurement writer, log its summary, and uninstall it."""
     try:
@@ -236,6 +242,7 @@ async def _shutdown_lifespan(
         # The join finishes its children, then restores the owner's cancellation:
         # recorded, so that every later resource still closes.
         errors.append(exc)
+    await _invoke(partial(_drop_mail_retries, app), errors)
     if writer is not None:
         await _shutdown_writer(writer, reset_writer, errors)
     tasks = [
