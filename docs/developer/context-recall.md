@@ -102,11 +102,22 @@ one reach the host, the CLI gets it behind a space and reads it as text.
 | --- | --- |
 | Claude Code | `result`, including its `is_error` value |
 | Codex | `turn/completed` for the active native turn ID |
-| Pi | `agent_end`; the last assistant's `stopReason` determines failure |
+| Pi | An idle state in answer to `get_state`, asked after `agent_end`; the last assistant's `stopReason` determines failure |
 | OpenCode / Kilo | Bridge `settled` for the active turn at native idle |
 | Grok Build / Muse Code / Antigravity | The result that answers the turn's `session/prompt`; its `stopReason` determines failure. An error answer is not evidence |
 
 Pi reports terminal API errors as failures, not as empty successful turns.
+After `agent_end`, Pi can wait and run a failed request again, or compact and
+go on, so its turn stays open until Pi says it is idle. Pi can also announce a
+run and never begin it, so the host asks again when Pi has been silent for longer
+than its last announcement explains. A stopped Pi turn that is not over within ten
+seconds, such as one that is compacting on 0.73.1, ends with its process, and so
+does a turn whose question Pi leaves unanswered. The next message then resumes the
+session file, which holds every finished message. Only a chat whose first message
+never got an answer has no such file, and that chat loses its context. The turn
+fails with the provider's message once the provider has failed for five minutes
+without an answer, or when Pi would wait more than two minutes for its next try.
+
 OpenCode and Kilo collect only assistant-owned text, by message role, so user
 text never appears in the assistant's output.
 

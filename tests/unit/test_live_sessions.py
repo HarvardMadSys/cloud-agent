@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from tests.support.bridge_clock import pass_bridge_close_at_once
 from tests.support.model_urls import connection_url
+from tests.support.pi_process import PiProcess, pi_answer
 
 from cloud_agent_host.drivers import (
     TURN_COMPLETED,
@@ -587,6 +588,10 @@ def _protocol_context(process: _LiveProcess, tmp_path):
     return _live(process, tmp_path, "codex")
 
 
+def _process_of(runtime_id: str) -> _LiveProcess | PiProcess:
+    return PiProcess("session-a") if runtime_id == "pi" else _LiveProcess()
+
+
 def _json_runtime_turn(runtime_id: str, process: _LiveProcess, tmp_path):
     context, _ = _protocol_context(process, tmp_path)
     if runtime_id == "grok":
@@ -615,16 +620,9 @@ def _json_runtime_turn(runtime_id: str, process: _LiveProcess, tmp_path):
         )
     elif runtime_id == "opencode":
         process.feed = _turn_lines({"bridge": "ready", "session_id": "session-a"})
-    else:
-        process.feed = _turn_lines(
-            {
-                "type": "response",
-                "id": "state-1",
-                "success": True,
-                "data": {"sessionId": "session-a"},
-            }
-        )
     turn = session.start_turn(TurnInput(prompt="first", model="m"))
+    if isinstance(process, PiProcess):
+        process.say(pi_answer("prompt", turn.protocol_turn_id))
     return session, turn
 
 
@@ -646,12 +644,14 @@ def test_json_runtime_cancel_between_settlement_and_wait_is_idempotent(
     tmp_path, monkeypatch, runtime_id
 ):
     pass_bridge_close_at_once(monkeypatch)
-    process = _LiveProcess()
+    process = _process_of(runtime_id)
     session, turn = _json_runtime_turn(runtime_id, process, tmp_path)
     process.feed = _turn_lines(_json_settlement(runtime_id))
     stream = iter(turn.iter_events())
     next(stream)  # turn_started
-    next(stream)  # the native settling record, before finish_event calls wait()
+    event = next(stream)  # the native settling record, before finish_event calls wait()
+    while runtime_id == "pi" and event.payload.get("phase") != "result":
+        event = next(stream)  # pi takes the prompt, ends its run and is asked whether it is idle.
 
     turn.interrupt()
     turn.interrupt()
@@ -671,7 +671,7 @@ def test_json_runtime_cancel_between_settlement_and_wait_is_idempotent(
 @pytest.mark.parametrize("runtime_id", ["codex", "grok", "opencode", "pi"])
 def test_json_runtime_late_cancel_cannot_interrupt_a_successor(tmp_path, monkeypatch, runtime_id):
     pass_bridge_close_at_once(monkeypatch)
-    process = _LiveProcess()
+    process = _process_of(runtime_id)
     session, first = _json_runtime_turn(runtime_id, process, tmp_path)
     process.feed = _turn_lines(_json_settlement(runtime_id))
     list(first.iter_events())
@@ -712,12 +712,13 @@ def test_a_refused_late_interrupt_is_no_error_of_the_next_turn(tmp_path, monkeyp
     assert event.raw_line == json.dumps(refusal)
 
 
-@pytest.mark.parametrize("runtime_id", ["codex", "opencode", "pi"])
+# pi's turn cannot end while the interrupt is written: see ``test_pi_turn_end``.
+@pytest.mark.parametrize("runtime_id", ["codex", "opencode"])
 def test_json_runtime_settlement_racing_an_admitted_interrupt_retires_safely(
     tmp_path, monkeypatch, runtime_id
 ):
     pass_bridge_close_at_once(monkeypatch)
-    process = _LiveProcess()
+    process = _process_of(runtime_id)
     interrupt_entered = threading.Event()
     release_interrupt = threading.Event()
     original_write = process.write_line
@@ -986,22 +987,13 @@ def test_codex_subagent_thread_events_belong_to_the_call_that_spawned_it(tmp_pat
 
 
 def test_pi_rpc_two_turns_and_native_abort(tmp_path):
-    process = _LiveProcess()
+    process = PiProcess()
     context, spawned = _protocol_context(process, tmp_path)
-    process.feed = _turn_lines(
-        {
-            "id": "state-1",
-            "type": "response",
-            "command": "get_state",
-            "success": True,
-            "data": {"sessionId": "pi-a", "sessionFile": "/agent-state/pi-a.jsonl"},
-        }
-    )
     session = driver_for(PiRuntime()).launch_live(context)
     session.ensure_started(model="m", reasoning_effort=None)
 
     turn = session.start_turn(TurnInput(prompt="hello", model="m"))
-    prompt_id = json.loads(process.sent[-1])["id"]
+    prompt_id = process.sent_of("prompt")[-1]["id"]
     process.feed = _turn_lines(
         {"id": prompt_id, "type": "response", "command": "prompt", "success": True},
         {
@@ -1014,8 +1006,13 @@ def test_pi_rpc_two_turns_and_native_abort(tmp_path):
 
     process.feed = _turn_lines()
     interrupted = session.start_turn(TurnInput(prompt="long", model="m"))
+    prompt_id = process.sent_of("prompt")[-1]["id"]
+    process.feed = _turn_lines(
+        {"id": prompt_id, "type": "response", "command": "prompt", "success": True},
+        {"type": "agent_start"},
+    )
     interrupted.interrupt()
-    assert json.loads(process.sent[-1])["type"] == "abort"
+    assert len(process.sent_of("abort")) == 1
     process.feed = _turn_lines({"type": "agent_end", "messages": []})
     assert interrupted.wait().status == "cancelled"
     assert not process.killed
@@ -1029,20 +1026,11 @@ def test_pi_rpc_turn_starts_with_an_init_naming_its_session(tmp_path):
 
     It names the native session and reports no harness, since pi sends none.
     """
-    process = _LiveProcess()
+    process = PiProcess()
     context, _spawned = _protocol_context(process, tmp_path)
-    process.feed = _turn_lines(
-        {
-            "id": "state-1",
-            "type": "response",
-            "command": "get_state",
-            "success": True,
-            "data": {"sessionId": "pi-a", "sessionFile": "/agent-state/pi-a.jsonl"},
-        }
-    )
     session = driver_for(PiRuntime()).launch_live(context)
     turn = session.start_turn(TurnInput(prompt="hello", model="m"))
-    prompt_id = json.loads(process.sent[-1])["id"]
+    prompt_id = process.sent_of("prompt")[-1]["id"]
     process.feed = _turn_lines(
         {"id": prompt_id, "type": "response", "command": "prompt", "success": True},
         {"type": "agent_end", "messages": []},
@@ -1169,21 +1157,12 @@ def test_a_codex_json_rpc_error_reads_as_its_message(tmp_path):
 
 
 def test_pi_reports_a_prompt_it_refused_before_running(tmp_path):
-    process = _LiveProcess()
+    process = PiProcess()
     context, _spawned = _protocol_context(process, tmp_path)
-    process.feed = _turn_lines(
-        {
-            "id": "state-1",
-            "type": "response",
-            "command": "get_state",
-            "success": True,
-            "data": {"sessionId": "pi-a", "sessionFile": "/agent-state/pi-a.jsonl"},
-        }
-    )
     session = driver_for(PiRuntime()).launch_live(context)
     session.ensure_started(model="m", reasoning_effort=None)
     turn = session.start_turn(TurnInput(prompt="hello", model="m"))
-    prompt_id = json.loads(process.sent[-1])["id"]
+    prompt_id = process.sent_of("prompt")[-1]["id"]
     # pi 0.73.1 answers a prompt this way only when it fails before preflight.
     process.feed = _turn_lines(
         {
@@ -1203,21 +1182,12 @@ def test_pi_reports_a_prompt_it_refused_before_running(tmp_path):
 
 
 def _pi_turn(tmp_path):
-    process = _LiveProcess()
+    process = PiProcess()
     context, _spawned = _protocol_context(process, tmp_path)
-    process.feed = _turn_lines(
-        {
-            "id": "state-1",
-            "type": "response",
-            "command": "get_state",
-            "success": True,
-            "data": {"sessionId": "pi-a", "sessionFile": "/agent-state/pi-a.jsonl"},
-        }
-    )
     session = driver_for(PiRuntime()).launch_live(context)
     session.ensure_started(model="m", reasoning_effort=None)
     turn = session.start_turn(TurnInput(prompt="hello", model="m"))
-    prompt_id = json.loads(process.sent[-1])["id"]
+    prompt_id = process.sent_of("prompt")[-1]["id"]
     return process, turn, prompt_id
 
 
@@ -1362,19 +1332,11 @@ def test_http_runtimes_record_the_server_an_mcp_call_went_to(tmp_path, runtime):
 
 
 def test_pi_rpc_forks_before_the_next_native_prompt(tmp_path):
-    process = _LiveProcess()
+    process = PiProcess()
     context, _spawned = _protocol_context(process, tmp_path)
-    process.feed = _turn_lines(
-        {
-            "id": "state-1",
-            "type": "response",
-            "command": "get_state",
-            "success": True,
-            "data": {"sessionId": "pi-a"},
-        }
-    )
     session = driver_for(PiRuntime()).launch_live(context)
     session.ensure_started(model="m", reasoning_effort=None)
+    process.state["sessionId"] = "pi-child"
     process.feed = _turn_lines(
         {
             "id": "fork-list-op-2",
@@ -1394,13 +1356,6 @@ def test_pi_rpc_forks_before_the_next_native_prompt(tmp_path):
             "command": "fork",
             "success": True,
             "data": {"text": "two", "cancelled": False},
-        },
-        {
-            "id": "fork-state-op-4",
-            "type": "response",
-            "command": "get_state",
-            "success": True,
-            "data": {"sessionId": "pi-child"},
         },
     )
 
