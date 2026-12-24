@@ -25,13 +25,17 @@ from tests.unit.test_shared_session_supervisor import (
     _TransportFactory,
 )
 
+from cloud_agent_host.archive import sandbox_archives
 from cloud_agent_host.archive.sandbox_archive_s3 import (
     SandboxArchiveDownloadCut,
     SandboxArchiveDownloadError,
     SandboxArchiveS3Uploader,
     archive_destination,
 )
-from cloud_agent_host.archive.sandbox_archives import SandboxArchiveService
+from cloud_agent_host.archive.sandbox_archives import (
+    SCRATCH_DISK_RESERVE_BYTES,
+    SandboxArchiveService,
+)
 from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate, CaptureWaiter
 from cloud_agent_host.archive.sandbox_checkpoints import (
     CheckpointArchiveInvalid,
@@ -777,6 +781,39 @@ def test_a_moved_group_is_created_only_from_its_checkpoint():
         supervisor.register_manifest(_moved_spec(), _members())
 
     assert manager.created == []
+
+
+def test_a_restore_without_room_downloads_nothing_and_blames_no_checkpoint(tmp_path, monkeypatch):
+    """The copies go to the host's state, which can be on another disk than Docker's data."""
+    spool, restore = tmp_path / "spool", _restore()
+    room = 2 * restore.size_bytes
+    monkeypatch.setattr(
+        sandbox_archives.shutil,
+        "disk_usage",
+        lambda path: SimpleNamespace(
+            free=SCRATCH_DISK_RESERVE_BYTES + room if path == spool else 1 << 40
+        ),
+    )
+    downloads: list[int] = []
+
+    def download(*, size: int, output: Any, **_kwargs: Any) -> None:
+        downloads.append(size)
+        output.write(_checkpoint_archive())
+
+    capture = _capture(tmp_path, _Docker(present={_BASE_IMAGE}))
+    supervisor = hooked_supervisor(
+        _RestoringManager(),
+        restore_checkpoint=lambda sandbox_id, checkpoint: capture.restore(
+            sandbox_id, checkpoint, download=download, max_bytes=10**6, deadline=1e3
+        ),
+    )
+    room -= 1
+    with pytest.raises(SandboxRestoreFailed, match="too little free space") as failed:
+        supervisor.register_manifest(_moved_spec(), _members(), restore=restore)
+    assert (failed.value.checkpoint_valid, downloads) == (None, [])
+    room += 1
+    supervisor.register_manifest(_moved_spec(), _members(), restore=restore)
+    assert downloads == [restore.size_bytes]
 
 
 def test_a_moved_group_is_recreated_from_the_image_its_checkpoint_loads():

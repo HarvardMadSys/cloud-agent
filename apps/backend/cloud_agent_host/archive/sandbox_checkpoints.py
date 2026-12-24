@@ -502,6 +502,7 @@ class SandboxCheckpointCapture:
                 output=output,
                 deadline=deadline,
             ),
+            size_bytes=restore.size_bytes,
             max_bytes=max_bytes,
             deadline=deadline,
         )
@@ -532,6 +533,7 @@ class SandboxCheckpointCapture:
                 output=output,
                 deadline=deadline,
             ),
+            size_bytes=snapshot.size_bytes,
             max_bytes=max_bytes,
             deadline=deadline,
         )
@@ -570,6 +572,7 @@ class SandboxCheckpointCapture:
         base_image: str,
         download_into: Callable[[IO[bytes]], None],
         *,
+        size_bytes: int,
         max_bytes: int,
         deadline: float,
     ) -> str:
@@ -590,6 +593,8 @@ class SandboxCheckpointCapture:
             # Read from this host's Docker, so it says nothing of the archive.
             raise SandboxCheckpointError("restore needs the sandbox image's layers")
         self._spool_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # For the object as downloaded and as checked. A refusal says nothing of the archive.
+        _require_room(2 * size_bytes, directory=self._spool_dir)
         # Unnamed: the spool directory is durable, and a process killed mid-restore runs no cleanup.
         with (
             tempfile.TemporaryFile(dir=self._spool_dir, prefix="restore-") as downloaded,
