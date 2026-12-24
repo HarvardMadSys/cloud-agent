@@ -59,7 +59,10 @@ PRIVATE_MEMBER_HOME_COLLECTIONS = tuple(
 #: such a descriptor, hence ``/proc/self/fd``.
 #:
 #: ``argv``: the member's UID, and a JSON list of walks. Each has a ``root``; ``skip``, the names
-#: directly under it to leave alone; and ``history``, for Claude's shared ``projects/``. A
+#: directly under it to leave alone; ``history``, for Claude's shared ``projects/``; and
+#: ``databases``, to leave this user's PostgreSQL data directories as they are, with all they hold.
+#: PostgreSQL starts only from one of mode 0700 or 0750, so an opened one would not start again. One
+#: is known by its ``PG_VERSION`` and by such a mode, since tools make other directories 0700 too. A
 #: directory of another UID's that this user cannot search is skipped: an installation snapshot
 #: holds the installer's files, and ``mkdir -m 700`` in one member's turn must not fail every other
 #: member's. Not in ``history``, whose directories a later resume reads and would miss without a
@@ -84,13 +87,26 @@ def missing_bits(info):
         return 0o2070 & ~info.st_mode
     return 0o060 & ~info.st_mode if stat.S_ISREG(info.st_mode) else 0
 
-def open_to_group(name, parent):
+def is_database(info, pinned):
+    if not stat.S_ISDIR(info.st_mode) or info.st_mode & 0o027:
+        return False
+    try:
+        version = os.stat('PG_VERSION', dir_fd=pinned, follow_symlinks=False)
+    except OSError:
+        return False
+    return stat.S_ISREG(version.st_mode)
+
+def open_to_group(name, parent, databases):
+    # Whether the entry is a database, which is left alone.
     pinned = os.open(name, PINNED, dir_fd=parent)
     try:
         info = os.fstat(pinned)
         missing = missing_bits(info)
+        if missing and databases and is_database(info, pinned):
+            return True
         if missing:
             os.chmod('/proc/self/fd/%d' % pinned, stat.S_IMODE(info.st_mode) | missing)
+        return False
     finally:
         os.close(pinned)
 
@@ -112,7 +128,7 @@ def enter(name, parent, history):
     os.close(directory)
     return None
 
-def open_entries(directory, device, skip):
+def open_entries(directory, device, skip, databases):
     # The subdirectories to enter next, and whether every entry was dealt with.
     below, complete = [], True
     with os.scandir(directory) as entries:
@@ -121,17 +137,17 @@ def open_entries(directory, device, skip):
                 continue
             try:
                 info = entry.stat(follow_symlinks=False)
+                if missing_bits(info) and open_to_group(entry.name, directory, databases):
+                    continue
                 if stat.S_ISDIR(info.st_mode) and info.st_dev == device:
                     below.append(entry.name)
-                if missing_bits(info):
-                    open_to_group(entry.name, directory)
             except FileNotFoundError:
                 pass
             except OSError:
                 complete = False
     return below, complete
 
-def walk(root, skip, history):
+def walk(root, skip, history, databases):
     above, name = os.path.split(root)
     try:
         parent = os.open(above, PINNED | os.O_DIRECTORY)
@@ -142,7 +158,7 @@ def walk(root, skip, history):
         return True
     complete = True
     try:
-        open_to_group(name, parent)
+        open_to_group(name, parent, False)
     except OSError:
         complete = False
     levels = [(parent, [name])]
@@ -158,7 +174,7 @@ def walk(root, skip, history):
                 continue
             levels.append((directory, []))
             skipped = skip if len(levels) == 2 else ()
-            below, dealt_with = open_entries(directory, info.st_dev, skipped)
+            below, dealt_with = open_entries(directory, info.st_dev, skipped, databases)
             levels[-1][1].extend(below)
             complete = complete and dealt_with
         except FileNotFoundError:
@@ -171,16 +187,20 @@ def walk(root, skip, history):
 hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
 resource.setrlimit(resource.RLIMIT_NOFILE, (hard, hard))
 for tree in json.loads(sys.argv[2]):
-    if not walk(tree['root'], tree['skip'], tree['history']):
+    if not walk(**tree):
         sys.exit('files under %s could not be opened to the group' % tree['root'])
 """
 
 
-def _group_walk(root: str, *, skip: tuple[str, ...] = (), history: bool = False) -> dict[str, Any]:
+def _group_walk(
+    root: str, *, skip: tuple[str, ...] = (), history: bool = False, databases: bool = False
+) -> dict[str, Any]:
     """One walk of :data:`_OPEN_TO_GROUP_PROGRAM`."""
-    return {"root": root, "skip": skip, "history": history}
+    return {"root": root, "skip": skip, "history": history, "databases": databases}
 
 
+#: Opens the imported tree. A data directory in it is opened as well: it belongs to the sandbox user,
+#: which no agent runs as, so no agent could start or read it.
 SHARED_WORKSPACE_PERMISSIONS_SCRIPT = (
     f'set -eu; python3 -I -c {shlex.quote(_OPEN_TO_GROUP_PROGRAM)} "$(id -u)" '
     f"{shlex.quote(json.dumps([_group_walk(CHAT_WORKDIR), _group_walk(CHAT_STATE_DIR)]))}; "
@@ -361,8 +381,8 @@ class WorkspaceFilesMixin(MemberExecMixin):
         # projects/ is shared, so only it is opened.
         private = tuple(posixpath.basename(path) for path in PRIVATE_MEMBER_HOME_COLLECTIONS)
         walks = [
-            _group_walk(CHAT_WORKDIR),
-            _group_walk(CHAT_STATE_DIR, skip=(".platform", "claude", *private)),
+            _group_walk(CHAT_WORKDIR, databases=True),
+            _group_walk(CHAT_STATE_DIR, skip=(".platform", "claude", *private), databases=True),
             _group_walk(CLAUDE_SHARED_PROJECTS_DIR, history=True),
         ]
         result = self.exec_capture(
