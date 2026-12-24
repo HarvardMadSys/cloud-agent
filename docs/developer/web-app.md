@@ -357,6 +357,16 @@ where it was, and keeps the text and the caret. Enter runs nothing until the
 choices have loaded. What a first visit adds around the box comes with them,
 at once, and leaves the box where it is (`NewTaskHeading.tsx`).
 
+Nimbo, the mascot, sits on the top right edge of the box (`composer/nimbo/`). It
+is out of the flow, so nothing makes way for it, and its seat is empty while a
+notice stands right over the box. Its eyes follow the pointer, and the box while
+the reader types. A poke makes it hop, several fast ones bring rain and then a
+rainbow, a stroke makes it glad, and it can be picked up and drifts back when let
+go. It cheers while a task starts and sleeps after 45 seconds alone. Its button
+comes before the prompt, so Tab goes from the prompt to the task's controls. With
+reduced motion only its face changes. The avatar over the heading stays the
+account's own picture.
+
 The keys that run the task describe the box to a screen reader and are not
 drawn: **Run**'s mark and title show them. Each suggestion is a chip with its
 title. Its reason and advice describe the chip, and show in a line under the

@@ -3,6 +3,7 @@ import type { avatarEn } from './avatar';
 export const avatarZhCN: Record<keyof typeof avatarEn, string> = {
   'composer.avatarAlt': '你的宝可梦伙伴头像',
   'composer.avatarDescription': '宝可梦伙伴保持不变，栖息地与环绕徽章会随近期工作变化。',
+  'composer.nimbo': '和 Nimbo 玩一会儿',
   'avatarGuide.title': '头像是如何生成的',
   'avatarGuide.choice': '上传的个人图片优先作为头像；没有上传图片时，使用你的宝可梦伙伴。',
   'avatarGuide.generation':
