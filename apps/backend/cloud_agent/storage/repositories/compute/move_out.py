@@ -81,28 +81,51 @@ _FINISHED_DELETIONS_SQL = f"""
     ORDER BY request_id
 """
 
+#: The deletion requests for Host ``$1``'s sandboxes that ended without success. A sandbox's row
+#: names only its latest request. A request recorded without its conversation takes it from there.
+_ABORTED_DELETIONS_SQL = """
+    SELECT DISTINCT ON (l.details->>'request_id')
+           l.details->>'request_id' AS request_id,
+           COALESCE(l.details->>'thread_id', g.origin_thread_id) AS thread_id,
+           l.details->>'sandbox_id' AS sandbox_id, (l.details->>'generation')::bigint AS generation,
+           l.details->>'container_id' AS container_id
+    FROM agent_admin_audit_log l
+    JOIN agent_admin_audit_outcomes r
+      ON r.event_id = l.id AND r.outcome IN ('failed', 'cancelled')
+    LEFT JOIN agent_sandboxes g ON g.id = l.details->>'sandbox_id'
+    WHERE l.target_type = 'sandbox' AND l.details->>'host' = $1
+      AND l.action IN ('agent.sandbox.delete.requested', 'agent.sandbox.delete.retry_resumed')
+      AND COALESCE(l.details->>'thread_id', g.origin_thread_id) IS NOT NULL
+      AND l.details->>'container_id' IS NOT NULL
+    ORDER BY l.details->>'request_id', l.id DESC
+"""
+
 _RECLAIMED_DETAIL = (
     "not run because the server holding this conversation's sandbox was reclaimed by its provider"
 )
 
 
-def _finished_deletion(row: Any) -> dict[str, Any]:
-    """One finished deletion, as its Host's receipts name it."""
-    # A discard that began as a request for an archive had this key, and may have left receipts.
-    key = (
-        urlsplit(row["archive_uri"]).path.lstrip("/")
-        if row["archive_uri"]
-        else deletion_archive_key(
-            row["sandbox_id"], row["request_id"], prefix=DELETION_ARCHIVE_PREFIX
-        )
-    )
+def _deletion_request(row: Any) -> dict[str, Any]:
+    """One deletion request, as its Host's receipts name it if it asked for an archive."""
     return {
         "thread_id": str(row["thread_id"]),
         "sandbox_id": str(row["sandbox_id"]),
         "generation": int(row["generation"]),
         "container_id": str(row["container_id"]),
-        "archive_key": key,
-        "archived": bool(row["archive_uri"]),
+        "archive_key": deletion_archive_key(
+            row["sandbox_id"], row["request_id"], prefix=DELETION_ARCHIVE_PREFIX
+        ),
+    }
+
+
+def _finished_deletion(row: Any) -> dict[str, Any]:
+    """One finished deletion, as its Host's receipts name it."""
+    # A discard that began as a request for an archive had its key, and may have left receipts.
+    uri = row["archive_uri"]
+    return {
+        **_deletion_request(row),
+        **({"archive_key": urlsplit(uri).path.lstrip("/")} if uri else {}),
+        "archived": bool(uri),
         "sha256": row["sha256"],
         "size_bytes": row["size_bytes"],
     }
@@ -171,6 +194,8 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 host,
             )
             deletions = await conn.fetch(_FINISHED_DELETIONS_SQL, host)
+            aborted = await conn.fetch(_ABORTED_DELETIONS_SQL, host)
+        finished = {str(row["request_id"]): _finished_deletion(row) for row in deletions}
         return {
             "checkpoints": {str(row["sandbox_id"]): dict(row) for row in checkpoints},
             "removals": {
@@ -182,7 +207,13 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 }
                 for row in removals
             },
-            "deletions": {str(row["request_id"]): _finished_deletion(row) for row in deletions},
+            "deletions": finished,
+            "aborted": {
+                str(row["request_id"]): _deletion_request(row)
+                for row in aborted
+                # A request that was resumed, or given up for a discard, may have finished since.
+                if str(row["request_id"]) not in finished
+            },
         }
 
     @override

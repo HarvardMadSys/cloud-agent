@@ -104,6 +104,7 @@ class Docker:
             return "\n".join(
                 json.dumps(
                     {
+                        "id": c["id"],
                         "sandbox": c["labels"].get("org.freeinference.chat-sandbox", ""),
                         "project": c["labels"].get("com.docker.compose.project", ""),
                     }

@@ -933,6 +933,9 @@ confirmed removal receipts and the receipts of a finished sandbox deletion block
 it. A receipt counts only when it matches what the control plane recorded; the
 audit log keeps a deletion's record after its account is erased. A deletion that
 is not finished, or left a part of its archive on the disk, blocks the release.
+The receipts of an aborted deletion block it too, until the sandbox is deleted
+or removed. [Earlier releases](upgrade-notes.md#archives-deleted-by-earlier-releases-keep-their-server-from-being-released)
+left receipts that always block it.
 Only a CloudLab node whose host-key registration never completed needs no
 inventory.
 

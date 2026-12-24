@@ -673,8 +673,9 @@ class ComputeResourceRepository(Protocol):
         """The receipts ``host`` keeps on disk that the control plane recorded.
 
         Each sandbox's latest checkpoint captured there, each confirmed
-        removal of a container left behind there, and each finished deletion of
-        a sandbox there. See ``RecordedHostState``.
+        removal of a container left behind there, each finished deletion of a
+        sandbox there, and each request for one that ended without success. See
+        ``RecordedHostState``.
         """
         ...
 

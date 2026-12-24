@@ -74,25 +74,30 @@ async def _delete(db, store, archives, how) -> str:
         assert await _deletions(store) == {}
         assert await store.sandbox.complete_admin_sandbox_deletion(**fence)
         return origin["user_id"]
-    if how == "given_up":
+    if how in ("given_up", "aborted"):
+        # Aborted, the request ends; otherwise it stays open and is given up for a discard.
+        if how == "aborted":
+            service.abort(identity)
         decision = await store.sandbox.fail_admin_sandbox_deletion(
-            **fence, error="no answer", retain_pending=True, retry_class="transient"
+            **fence, error="no answer", retain_pending=how == "given_up", retry_class="transient"
         )
         assert decision.recorded
         assert await request_delete(store, SANDBOX, discard=True) == "accepted"
         claim = await store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600)
+        assert (claim["deletion_request_id"] == fence["request_id"]) is (how == "given_up")
         fence = worker_fence(claim)
+        request = (request[0], fence["request_id"], *request[2:])
     service.discard(ArchiveIdentity(*request, ""), sandbox_id=SANDBOX)
     assert await _deletions(store) == {}
     assert await store.sandbox.complete_admin_sandbox_discard(**fence)
     return origin["user_id"]
 
 
-async def _deletions(store) -> dict:
-    return (await store.compute_resources.recorded_host_state(host=HOST))["deletions"]
+async def _deletions(store, kind="deletions") -> dict:
+    return (await store.compute_resources.recorded_host_state(host=HOST))[kind]
 
 
-@pytest.mark.parametrize("how", ["archived", "discarded", "given_up"])
+@pytest.mark.parametrize("how", ["archived", "discarded", "given_up", "aborted"])
 async def test_a_finished_deletion_is_still_known_once_its_account_is_erased(
     ledger_db, ledger_store, tmp_path, monkeypatch, capsys, how
 ):
@@ -105,7 +110,23 @@ async def test_a_finished_deletion_is_still_known_once_its_account_is_erased(
 
     known = await _deletions(ledger_store)
     assert len(known) == 1
+    # The request that ended without success, and none that went on and finished.
+    aborted = await _deletions(ledger_store, "aborted")
+    assert len(aborted) == (how == "aborted") and not aborted.keys() & known.keys()
     assert await orphaned() is False
+
+    if how == "aborted":
+        # A request recorded before the audit trail named the conversation: its sandbox still does.
+        async with ledger_db.acquire() as conn, conn.transaction():
+            before = await conn.fetch("SELECT id, details FROM agent_admin_audit_log")
+            await conn.execute("UPDATE agent_admin_audit_log SET details = details - 'thread_id'")
+        assert await _deletions(ledger_store, "aborted") == aborted
+        assert await orphaned() is False
+        async with ledger_db.acquire() as conn:
+            for row in before:
+                await conn.execute(
+                    "UPDATE agent_admin_audit_log SET details = $2 WHERE id = $1", *row.values()
+                )
 
     async with ledger_db.acquire() as conn, conn.transaction():
         await erase_owner_rows(conn, owner)
@@ -113,6 +134,7 @@ async def test_a_finished_deletion_is_still_known_once_its_account_is_erased(
         assert await conn.fetchval("SELECT count(*) FROM agent_sandboxes") == 0
     # From the audit trail, which outlives the account.
     assert await _deletions(ledger_store) == known
+    assert await _deletions(ledger_store, "aborted") == aborted
     assert await orphaned() is False
     assert (await ledger_store.compute_resources.recorded_host_state(host="other"))[
         "deletions"
