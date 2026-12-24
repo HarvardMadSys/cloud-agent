@@ -2,6 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { downloadAgentWorkspace } from './agents/workspace';
 import {
   ADMIN_REQUEST_EVENT,
   AUTH_EXPIRED_EVENT,
@@ -182,6 +183,49 @@ describe('fetchWithAuth on a 429', () => {
     expect(resp.status).toBe(429);
     expect(fetchMock).toHaveBeenCalledTimes(RATE_LIMIT_RETRIES + 1);
     await expect(jsonOrThrow(resp)).rejects.toMatchObject({ code: 'RATE_LIMIT_EXCEEDED' });
+  });
+
+  // How the API refuses a workspace download, for either reason below.
+  const refused = (type: string, message: string, headers: Record<string, string> = {}) =>
+    new Response(JSON.stringify({ detail: { error: { type, message } } }), {
+      status: 429,
+      headers: { 'Content-Type': 'application/json', ...headers },
+    });
+
+  it('shows at once that an account has too many downloads open, and holds no read', async () => {
+    const message = 'This account already has 2 workspace downloads open.';
+    fetchMock.mockImplementation(async (url: string) =>
+      url.endsWith('/workspace/archive')
+        ? refused('too_many_downloads', message, { 'Retry-After': '5' })
+        : new Response('{}', { status: 200 }),
+    );
+
+    const shown = expect(downloadAgentWorkspace('j1')).rejects.toMatchObject({
+      code: 'too_many_downloads',
+      message,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    const other = fetchWithAuth('/v1/agent/jobs/j2');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await shown;
+    expect((await other).status).toBe(200);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits out a host that is too busy to start a download', async () => {
+    fetchMock
+      .mockResolvedValueOnce(refused('workspace_unavailable', 'too many workspace commands'))
+      .mockResolvedValue(new Response('archive', { status: 200 }));
+
+    const download = downloadAgentWorkspace('j1');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect((await download).blob.size).toBe('archive'.length);
   });
 
   it('never repeats a write', async () => {
