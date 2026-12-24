@@ -388,6 +388,30 @@ def test_stop_in_the_first_message_of_a_command_that_goes_on_claims_no_saved_ses
     assert not pi.session.retire_after_turn
 
 
+@pytest.mark.parametrize(("messages", "kept"), [(0, False), (2, True)])
+def test_a_resumed_session_is_kept_after_a_kill_only_if_it_holds_messages(
+    tmp_path, monkeypatch, messages, kept
+):
+    """A chat of plugin commands alone is resumed too, and its session holds nothing yet."""
+    monkeypatch.setattr(pi_session, "_POLL_S", 0.02)
+    monkeypatch.setattr(pi_turn, "PI_STOP_S", 0.2)
+    process = PiProcess()
+    process.state["messageCount"] = messages
+    context, _spawned = _protocol_context(process, tmp_path)
+    session = get_driver("pi").launch_resident_live(context, session_id="pi-a")
+    turn = session.start_turn(TurnInput(prompt="go", model="m"))
+    process.mute = True
+    turn.interrupt()
+
+    notices = [event.payload.get("text") for event in turn.iter_events()]
+
+    result = turn.wait()
+    session.close()
+    assert (result.status, result.native_turn_settled) == ("cancelled", kept)
+    said = "the next message continues the session pi saved"
+    assert any(said in str(text) for text in notices) == kept
+
+
 def test_a_command_that_ends_soon_after_stop_keeps_the_process(pi):
     pi.turn.interrupt()
     pi.asked(1)

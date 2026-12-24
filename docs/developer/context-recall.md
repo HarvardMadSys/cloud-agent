@@ -125,7 +125,9 @@ than its last announcement explains. A stopped Pi turn that is not over within t
 seconds, such as one that is compacting on 0.73.1, ends with its process, and so
 does a turn whose question Pi leaves unanswered. The next message then resumes the
 session file, which holds every finished message. Only a chat whose first message
-never got an answer has no such file, and that chat loses its context. The turn
+never got an answer has nothing in it, and that chat loses its context. The file
+exists from Pi's first start on, so a chat that has only run plugin commands can
+be resumed too, and a chat whose file is missing is refused as lost. The turn
 fails with the provider's message once the provider has failed for five minutes
 without an answer, or when Pi would wait more than two minutes for its next try.
 

@@ -47,7 +47,8 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
     _stdout_ended = False
     #: How many of the lines that pi wrote before a deadline are still to be read.
     _late: int | None = None
-    #: Whether pi has saved the session to its file, which it does from the first answer on.
+    #: Whether the session's file holds an answered message. Until the first answer 0.73.1
+    #: writes no message to it, and 1.2.0 the prompt alone.
     saved = False
 
     def _initialize_protocol(self) -> None:
@@ -63,7 +64,7 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         if self._resume_session_id and session_id != self._resume_session_id:
             raise DriverError("pi resumed a different native session")
         self.runtime.session_id = str(session_id)
-        self.saved = self._resume_session_id is not None
+        self.saved = self._resume_session_id is not None and state.get("messageCount") != 0
 
     def _pumped_lines(self, stdout: OutputPump[str]) -> Iterator[str]:
         while not self._stdout_ended:
