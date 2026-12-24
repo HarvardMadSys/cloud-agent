@@ -1887,6 +1887,16 @@ msgid ""
 "reporting still holds does not count as work."
 msgstr "所有服务器都空闲时，池先释放没有确认槽位上限的服务器，然后释放最新的服务器。对于能接新对话的服务器，只有当其余这样的服务器仍能满足下限时，池才会释放它。不再上报的服务器上仍保留的内容不算作工作。"
 
+#: ../developer/operations-compute.md:789
+msgid ""
+"Turning auto-scaling off adds, replaces and releases no server. The "
+"servers the pool already has keep serving. One that is still being set "
+"up, or is held for its slot limit at that moment, takes turns once the "
+"limit is confirmed, as it would with the pool on. A server held for "
+"another reason, such as a drain, a move or a release, stays held."
+msgstr ""
+"关闭自动扩缩容后，池不再添加、替换或释放服务器，已有的服务器继续服务。当时仍在配置，或因槽位上限尚未确认而被暂停的服务器，会在上限确认后开始接收轮次，与池开启时一样。因其他原因（例如排空、迁移或释放）被暂停的服务器仍保持暂停。"
+
 #: ../developer/operations-compute.md:784
 msgid "Day-to-day workflow"
 msgstr "日常操作流程"

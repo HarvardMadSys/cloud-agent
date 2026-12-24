@@ -786,6 +786,12 @@ first, then the newest. It releases a server that takes chats only while enough
 others do to keep the minimum. What a server that stopped reporting still holds
 does not count as work.
 
+Turning auto-scaling off adds, replaces and releases no server. The servers the
+pool already has keep serving. One that is still being set up, or is held for its
+slot limit at that moment, takes turns once the limit is confirmed, as it would
+with the pool on. A server held for another reason, such as a drain, a move or a
+release, stays held.
+
 ## Day-to-day workflow
 
 Under **CloudLab defaults** in **Admin → Settings → Compute**, set the project,

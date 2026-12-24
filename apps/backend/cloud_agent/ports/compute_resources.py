@@ -578,7 +578,8 @@ class ComputeResourceRepository(Protocol):
         """Fence an owned Host's slot target and its all-claims admission hold.
 
         Recheck exact policy/runtime, binding, readiness and capacity sample.
-        Refusals keep the sizing hold closed.
+        Refusals keep the sizing hold closed. While the pool is off the hold is
+        only ever removed, never taken.
         """
         ...
 

@@ -51,10 +51,14 @@ def _in_move_out_window(member: dict[str, Any]) -> bool:
     return window > 0 and remaining <= window
 
 
-async def _slot_fence_refusal(
+async def _slot_fence(
     conn: Any, *, expected_revision: int, expected_generation: int
-) -> str | None:
-    """Lock the policy and its runtime, and say why the observed decision no longer holds."""
+) -> tuple[str | None, bool]:
+    """Lock the policy and its runtime; return why the decision is refused and if the pool is on.
+
+    A pool that is off adds and releases nothing, but its servers still serve, so their slot
+    limits go on being confirmed.
+    """
     policy = await conn.fetchrow(
         """SELECT revision,enabled
            FROM agent_cloudlab_autoscaling_policy WHERE id FOR SHARE"""
@@ -65,14 +69,13 @@ async def _slot_fence_refusal(
     )
     active_host = await conn.fetchval("SELECT active_host FROM agent_runner_policy WHERE id")
     if policy is None or policy["revision"] != expected_revision:
-        return "autoscaling_revision_conflict"
+        return "autoscaling_revision_conflict", False
+    enabled = bool(policy["enabled"])
     if runtime_generation != expected_generation:
-        return "autoscaling_runtime_conflict"
-    if not policy["enabled"]:
-        return "autoscaling_disabled"
+        return "autoscaling_runtime_conflict", enabled
     if active_host is not None:
-        return "autoscaling_placement_pinned"
-    return None
+        return "autoscaling_placement_pinned", enabled
+    return None, enabled
 
 
 async def _lock_holdable_member(conn: Any, allocation_id: str) -> Any | None:
@@ -964,7 +967,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
             # order. A decision observed before either change therefore waits,
             # rechecks the committed state, and cannot clear this safety hold.
             await lock_compute_entry(conn, exclusive=True)
-            refusal = await _slot_fence_refusal(
+            refusal, enabled = await _slot_fence(
                 conn,
                 expected_revision=expected_revision,
                 expected_generation=expected_generation,
@@ -972,9 +975,11 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
             if refusal is not None:
                 return _slot_result(None, "refused", refusal)
             member = await _lock_holdable_member(conn, allocation_id)
-            if member is not None:
+            if member is not None and enabled:
                 # Once the policy fence passes, reassert before validating
                 # mutable member, binding, readiness, and capacity facts.
+                # A pool that is off closes no server that takes work: it only
+                # opens the ones still held, once their limit is confirmed.
                 await _reassert_slot_hold(conn, allocation_id)
 
             host_row = None
