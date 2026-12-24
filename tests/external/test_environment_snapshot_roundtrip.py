@@ -148,6 +148,7 @@ def test_a_snapshot_is_saved_loaded_and_extended_with_new_source(docker_ready, c
         reference,
         BASE,
         lambda output: output.write(stored.read_bytes()),
+        size_bytes=stored.stat().st_size,
         max_bytes=2 * 1024**3,
         deadline=time.monotonic() + 600,
     )
@@ -221,6 +222,7 @@ def test_a_tampered_object_never_reaches_docker_load(docker_ready, cleanup, tmp_
             reference,
             BASE,
             lambda output: output.write(bytes(tampered)),
+            size_bytes=stored.stat().st_size,
             max_bytes=2 * 1024**3,
             deadline=time.monotonic() + 600,
         )
