@@ -4077,6 +4077,71 @@ msgstr ""
 "无法推送或创建拉取请求：任务照常运行，改动留在保留工作区中，可以在 Git "
 "面板查看或下载。没有静态令牌作为后备，没有中继的主机也不会给沙箱提供占位符。工作区是固定提交及其父提交的浅克隆，基础分支是指向该提交的本地分支，所以审查时无需抓取就能比较差异。"
 
+#: ../developer/operations.md:1778
+msgid "Replacing the GitHub relay's certificate"
+msgstr "更换 GitHub 中继的证书"
+
+#: ../developer/operations.md:1780
+msgid ""
+"`relay.pem` lasts 397 days and its CA 1,825, and nothing renews either. "
+"Once `relay.pem` has ended, every `git` and `gh` request in every sandbox"
+" fails. The script prints the date. `openssl x509 -in <dir>/relay.pem "
+"-noout -enddate` shows it again."
+msgstr ""
+"`relay.pem` 的有效期是 397 天，它的 CA 是 1,825 天，两者都不会自动续期。`relay.pem` "
+"过期后，所有沙箱里的每个 `git` 和 `gh` 请求都会失败。脚本会输出过期日期，也可以用 `openssl x509 -in "
+"<dir>/relay.pem -noout -enddate` 再次查看。"
+
+#: ../developer/operations.md:1785
+msgid ""
+"In the last 30 days the relay logs "
+"`agent_github_relay_certificate_ending` at start and once a day, and "
+"`agent_github_relay_certificate_ended` after the end. The sample alert "
+"`CloudAgentGitHubRelayCertificateEnding` ([sample alerts](deployment-"
+"reliability.md#sample-dashboard-and-alerts)) fires at the same time if "
+"Prometheus scrapes the relay."
+msgstr ""
+"在最后 30 天里，中继会在启动时和之后每天记录一次 `agent_github_relay_certificate_ending`，过期后记录 "
+"`agent_github_relay_certificate_ended`。如果 Prometheus 抓取该中继，示例告警 "
+"`CloudAgentGitHubRelayCertificateEnding`（[示例告警](deployment-reliability.md"
+"#sample-dashboard-and-alerts)）会同时触发。"
+
+#: ../developer/operations.md:1791
+msgid ""
+"A new certificate has a new CA, so the hosts must trust both before the "
+"relay changes:"
+msgstr "新证书使用新的 CA，所以在更换中继的证书之前，主机必须同时信任新旧两个 CA："
+
+#: ../developer/operations.md:1794
+msgid "Run `deploy/control-plane/github-relay-certs.sh <new-dir>`."
+msgstr "运行 `deploy/control-plane/github-relay-certs.sh <new-dir>`。"
+
+#: ../developer/operations.md:1795
+msgid ""
+"On every host, replace the file that `AGENT_SANDBOX_GITHUB_RELAY_CA_FILE`"
+" names with the old and the new `ca.pem` one after the other (`cat "
+"old/ca.pem new/ca.pem`), and run `deploy/host/sandbox_host.sh activate`."
+msgstr ""
+"在每台主机上，把 `AGENT_SANDBOX_GITHUB_RELAY_CA_FILE` 指定的文件替换为旧的和新的 `ca.pem` "
+"依次拼接的内容（`cat old/ca.pem new/ca.pem`），然后运行 `deploy/host/sandbox_host.sh "
+"activate`。"
+
+#: ../developer/operations.md:1798
+msgid ""
+"On the control-plane machine, replace `relay.pem` and `relay.key` in "
+"`AGENT_GITHUB_RELAY_TLS_DIR` with the new ones, with the owner and mode "
+"that step 2 of turning the relay on describes. Then run `docker restart "
+"<project>-github-relay-1`, since the relay reads them only at start. This"
+" cuts a clone or a push that takes longer than ten seconds."
+msgstr ""
+"在控制平面机器上，用新文件替换 `AGENT_GITHUB_RELAY_TLS_DIR` 里的 `relay.pem` 和 "
+"`relay.key`，所有者和权限按启用中继的第 2 步设置。然后运行 `docker restart <project>-github-"
+"relay-1`，因为中继只在启动时读取它们。这会中断耗时超过十秒的克隆或推送。"
+
+#: ../developer/operations.md:1803
+msgid "At the next change to a host, leave only the new `ca.pem` in its file."
+msgstr "下次更改主机时，让它的文件只保留新的 `ca.pem`。"
+
 #: ../developer/operations.md:1789
 msgid "Running self-hosted"
 msgstr "自行部署运行"
