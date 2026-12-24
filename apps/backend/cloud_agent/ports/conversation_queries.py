@@ -103,6 +103,10 @@ class ConversationQueries(Protocol):
         """
         ...
 
+    async def sandbox_restore_failed(self, *, job_id: str, user_id: str) -> bool:
+        """Whether the sandbox this owner's unfinished turn waits for failed its last restore."""
+        ...
+
     async def owner_changes(
         self, *, user_id: str, job_ids: list[str], thread_ids: list[str]
     ) -> dict[str, list[dict[str, Any]]]:

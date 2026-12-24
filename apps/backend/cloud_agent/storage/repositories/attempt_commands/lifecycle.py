@@ -139,15 +139,9 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
                 # nothing: hand the group back to its checkpoint first, so the backstop below
                 # does not read the missing container as lost context.
                 thread_id = updated["thread_id"]
-                restored = await release_restore(
+                await release_restore(
                     conn, attempt_id, detail or "turn ended during sandbox restore"
                 )
-                if restored == "lost":
-                    await fail_unrunnable_follow_ups(
-                        conn,
-                        thread_id=thread_id,
-                        detail="not run because the sandbox could not be restored",
-                    )
                 # Close the retained-sandbox turn boundary in the job outcome's transaction.
                 # Finishing before settlement is either an admitted, ambiguous turn (LOST) or
                 # a pre-admission failure, which leaves the chat its context. Also the crash

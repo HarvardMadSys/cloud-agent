@@ -565,6 +565,21 @@ deletion may not have finished.
 
 Once every directory of the first two kinds is removed, retry the release.
 
+### Sandboxes keep which hosts found their checkpoint invalid
+
+`0175_checkpoint_invalid_reports` adds a column to `agent_sandboxes` that keeps
+which hosts found the sandbox's checkpoint invalid, since when and how often. It
+starts empty.
+The control plane being replaced serves on the revision, but still marks a
+sandbox lost after its fourth failed restore, whatever the cause. The revision
+waits at most five seconds for its lock and fails without a change when it
+cannot get it; apply it again. The downgrade drops the column.
+
+If the control plane's AWS policy limits `s3:ListBucket` with an `s3:prefix`
+condition, as the operations guide said before, remove the condition. S3 may
+otherwise answer a read of a missing checkpoint with 403, and its sandbox then
+waits instead of being marked lost.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier

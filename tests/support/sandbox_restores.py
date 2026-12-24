@@ -234,11 +234,19 @@ async def state(pool, sandbox_id: str = "asbx_restore") -> dict:
 
 
 async def age_restore_failure(pool, seconds: float, sandbox_id: str = "asbx_restore") -> None:
-    """Move the group's last failed restore ``seconds`` further into the past."""
+    """Move the group's failed restores ``seconds`` further into the past."""
     async with pool.acquire() as conn:
         await conn.execute(
-            "UPDATE agent_sandboxes "
-            "SET last_activity_at = last_activity_at - make_interval(secs => $2) WHERE id = $1",
+            """
+            UPDATE agent_sandboxes
+            SET last_activity_at = last_activity_at - make_interval(secs => $2),
+                checkpoint_invalid_reports = (
+                    SELECT COALESCE(jsonb_object_agg(key, jsonb_set(
+                        value, '{first}', to_jsonb((value ->> 'first')::double precision - $2)
+                    )), '{}') FROM jsonb_each(checkpoint_invalid_reports)
+                )
+            WHERE id = $1
+            """,
             sandbox_id,
             seconds,
         )
