@@ -41,6 +41,7 @@ from cloud_agent_host.runtimes import ClaudeCodeRuntime, ExactBaseUrl, PiRuntime
 from cloud_agent_host.runtimes.base import AgentRuntime, RuntimeMCPConfig
 from cloud_agent_host.runtimes.codex.adapter import CodexRuntime
 from cloud_agent_shared.sandbox_mcp import (
+    MAX_SECRET_BYTES,
     SANDBOX_MCP_URL,
     SANDBOX_TOOLS_LIMIT_S,
     SandboxMcpServer,
@@ -508,3 +509,24 @@ def test_a_claim_carries_a_programs_keys_opened_and_only_its_own(monkeypatch):
         )
         is None
     )
+
+
+def test_a_refused_programs_log_line_gives_the_reason_and_no_key(monkeypatch, caplog):
+    from cloud_agent.mcp.registry import mcp_cipher
+
+    monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "sandbox-mcp-test-key")
+    keys = {"LONG_KEY": "x" * (MAX_SECRET_BYTES + 1), "OTHER_KEY": "made-up-value"}
+    launch = LaunchSpec(
+        command="npx",
+        args=("-y", "search-mcp@1.0.0"),
+        env={name: f"secret://{name}" for name in keys},
+        sealed_env={name: mcp_cipher().encrypt(value) for name, value in keys.items()},
+    )
+    connection = _resolved(ExecutionLocation.SANDBOX, launch=launch).connection
+    with caplog.at_level(logging.WARNING):
+        assert sandbox_servers.sandbox_mcp_server(connection, "search") is None
+
+    [refused] = caplog.records
+    assert refused.connection_id == "7"
+    assert "the value of LONG_KEY is too long" in refused.detail
+    assert "made-up-value" not in refused.detail
