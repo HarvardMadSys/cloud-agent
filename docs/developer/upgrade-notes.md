@@ -536,6 +536,36 @@ setups were all prepared by earlier builds has no table until a setup is
 prepared there again. After upgrading, prepare one, then check that
 `sudo nft list table ip cloud_agent_tunnels` shows the table.
 
+### Tunnel accounts end a lost host's session
+
+The sshd policy of every tunnel account on the control-plane machine now has
+these two lines:
+
+```text
+    ClientAliveInterval 15
+    ClientAliveCountMax 3
+```
+
+Without them, sshd keeps the session of a host that lost its network, and with
+it the host's reverse port, until TCP gives up. That can take more than two
+hours, and until then every new tunnel from the host is refused and the host is
+offline.
+
+Preparing a server setup writes the policy of that setup's accounts only. For
+each account of an earlier setup, and each one authorized by hand:
+
+1. Add the two lines to its `Match User` block, above any `Match all`. Automatic
+   setup keeps one file per account,
+   `/etc/ssh/sshd_config.d/00-cloud-agent-tunnels-<account>.conf`; the block of
+   an account made by hand is where you put it.
+2. Run `sudo sshd -t`. Go on only if it prints nothing.
+3. Check that
+   `sudo sshd -T -C user=<account>,host=localhost,addr=127.0.0.1 | grep clientalive`
+   shows `15` and `3`.
+4. Reload sshd with `sudo systemctl reload ssh` (`sshd` on some systems). Open
+   sessions stay open, and keep the old policy until they reconnect. Deploying
+   the host reconnects its tunnels.
+
 ### Archive reads name an exact object version
 
 The control plane now signs a checkpoint restore or an environment snapshot

@@ -425,6 +425,28 @@ def test_completed_policy_retry_validates_and_reloads_without_rewriting_files(tm
     assert validations == [["/usr/sbin/sshd", "-t"], ["/usr/sbin/sshd", "-t"]]
 
 
+@pytest.mark.parametrize("probes", ["0", "300"])
+def test_a_policy_without_our_probe_interval_is_rewritten_and_never_refused(tmp_path, probes):
+    """An earlier policy has none (``0``); an operator's own that sshd reads first stays."""
+    namespace = remote()
+    config = tmp_path / "sshd_config"
+    config.write_text("Match Address 192.0.2.0/24\nClientAliveInterval 300\n")
+    paths = {"/etc/ssh/sshd_config": config, "/etc/ssh/sshd_config.d": tmp_path}
+    namespace["Path"] = lambda path: paths.get(path) or Path(path)
+    desired, content = namespace["desired_policy"]("ca-m-test", 8101)
+    namespace["ssh_policy"] = lambda _: {**desired, "clientaliveinterval": probes}
+    namespace["user_groups"] = lambda _: {"tunnel"}
+    namespace["atomic_write"] = lambda path, content, *args: path.write_text(content)
+    namespace["command"] = lambda args: ""
+    reloads = []
+    namespace["subprocess"] = SimpleNamespace(
+        run=lambda args, **_: reloads.append(args) or SimpleNamespace(returncode=0), DEVNULL=-3
+    )
+    namespace["ensure_policy"]("ca-m-test", 8101)
+    assert (tmp_path / "00-cloud-agent-tunnels-ca-m-test.conf").read_text() == content
+    assert reloads == [["systemctl", "reload", "ssh"]]
+
+
 def test_interrupted_policy_write_requires_successful_reload_before_authorizing_key(tmp_path):
     namespace = remote()
     directory = tmp_path / "sshd_config.d"

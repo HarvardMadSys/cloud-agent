@@ -990,6 +990,64 @@ msgstr ""
 "setup)）。如果一台机器上的设置全都是早期构建准备的，那么在这台机器上重新准备设置之前，它都没有这张表。升级之后，请准备一次设置，再确认 "
 "`sudo nft list table ip cloud_agent_tunnels` 能显示这张表。"
 
+#: ../developer/upgrade-notes.md:539
+msgid "Tunnel accounts end a lost host's session"
+msgstr "隧道账号会结束已失联主机的会话"
+
+#: ../developer/upgrade-notes.md:541
+msgid ""
+"The sshd policy of every tunnel account on the control-plane machine now "
+"has these two lines:"
+msgstr "控制平面机器上，每个隧道账号的 sshd 策略现在都有这两行："
+
+#: ../developer/upgrade-notes.md:549
+msgid ""
+"Without them, sshd keeps the session of a host that lost its network, and"
+" with it the host's reverse port, until TCP gives up. That can take more "
+"than two hours, and until then every new tunnel from the host is refused "
+"and the host is offline."
+msgstr ""
+"没有这两行时，主机断网后，sshd 会一直保留它的会话和反向端口，直到 TCP "
+"放弃为止，这可能要两个多小时。在那之前，这台主机新建的隧道都会被拒绝，主机一直离线。"
+
+#: ../developer/upgrade-notes.md:554
+msgid ""
+"Preparing a server setup writes the policy of that setup's accounts only."
+" For each account of an earlier setup, and each one authorized by hand:"
+msgstr "准备一次服务器设置，只会写入该设置自己的账号的策略。对于更早的设置留下的每个账号，以及每个手动授权的账号："
+
+#: ../developer/upgrade-notes.md:557
+msgid ""
+"Add the two lines to its `Match User` block, above any `Match all`. "
+"Automatic setup keeps one file per account, `/etc/ssh/sshd_config.d/00"
+"-cloud-agent-tunnels-<account>.conf`; the block of an account made by "
+"hand is where you put it."
+msgstr ""
+"把这两行加到该账号的 `Match User` 块里，放在 `Match all` "
+"之前。自动设置为每个账号保留一个文件：`/etc/ssh/sshd_config.d/00-cloud-agent-"
+"tunnels-<account>.conf`；手动创建的账号，块在你当初放的位置。"
+
+#: ../developer/upgrade-notes.md:561
+msgid "Run `sudo sshd -t`. Go on only if it prints nothing."
+msgstr "运行 `sudo sshd -t`。没有任何输出时才继续。"
+
+#: ../developer/upgrade-notes.md:562
+msgid ""
+"Check that `sudo sshd -T -C user=<account>,host=localhost,addr=127.0.0.1 "
+"| grep clientalive` shows `15` and `3`."
+msgstr ""
+"确认 `sudo sshd -T -C user=<account>,host=localhost,addr=127.0.0.1 | grep "
+"clientalive` 显示 `15` 和 `3`。"
+
+#: ../developer/upgrade-notes.md:565
+msgid ""
+"Reload sshd with `sudo systemctl reload ssh` (`sshd` on some systems). "
+"Open sessions stay open, and keep the old policy until they reconnect. "
+"Deploying the host reconnects its tunnels."
+msgstr ""
+"用 `sudo systemctl reload ssh` 重新加载 sshd（有些系统上是 "
+"`sshd`）。已打开的会话不会断开，重新连接之前仍使用旧策略。部署主机会让它的隧道重新连接。"
+
 #: ../developer/upgrade-notes.md:501
 msgid "Archive reads name an exact object version"
 msgstr "读取归档时指明确切的对象版本"

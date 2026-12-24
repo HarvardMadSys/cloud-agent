@@ -496,6 +496,11 @@ def check_conditional_policy(username, groups, desired):
 
     inspect(Path('/etc/ssh/sshd_config'))
 
+# sshd's own probes of the client. Without them a client the network lost, or one
+# that died with its machine, keeps its reverse port until TCP gives up, which
+# can take hours, and every new tunnel from that Host is refused the port.
+LIVENESS = {'clientaliveinterval': '15', 'clientalivecountmax': '3'}
+
 def desired_policy(username, port, reverse=None):
     values = {
         'allowtcpforwarding': 'yes' if reverse else 'local',
@@ -515,6 +520,7 @@ def desired_policy(username, port, reverse=None):
         'permittty': 'no',
         'permituserrc': 'no',
         'permittunnel': 'no',
+        **LIVENESS,
     }
     content = '# Managed by Cloud Agent server setup\nMatch User ' + username + '\n'
     content += ''.join('    ' + key + ' ' + value + '\n' for key, value in values.items())
@@ -537,12 +543,14 @@ def validate_reload_policy(username, groups, desired):
 
 def ensure_policy(username, port, reverse=None):
     desired, content = desired_policy(username, port, reverse)
+    # An operator's own probe interval that sshd reads first stays: it widens nothing.
+    required = {key: value for key, value in desired.items() if key not in LIVENESS}
     policy = ssh_policy(username)
     groups = user_groups(username)
     check_admission(username, groups, policy)
-    check_conditional_policy(username, groups, desired)
+    check_conditional_policy(username, groups, required)
     if all(policy.get(key) == value for key, value in desired.items()):
-        validate_reload_policy(username, groups, desired)
+        validate_reload_policy(username, groups, required)
         return
     directory = Path('/etc/ssh/sshd_config.d')
     if not directory.is_dir() or directory.is_symlink():
@@ -553,7 +561,7 @@ def ensure_policy(username, port, reverse=None):
     previous = path.read_bytes() if path.exists() else None
     try:
         atomic_write(path, content, 0, 0, 0o600)
-        validate_reload_policy(username, groups, desired)
+        validate_reload_policy(username, groups, required)
     except BaseException:
         if previous is None:
             path.unlink(missing_ok=True)
