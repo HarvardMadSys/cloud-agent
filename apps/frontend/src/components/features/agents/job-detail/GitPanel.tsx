@@ -4,12 +4,14 @@ import { useLocale, useT } from '@/components/providers';
 import { About } from '@/components/ui/About';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { ShowMore } from '@/components/ui/ShowMore';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import type { AgentGitWorkspaceApi } from '@/lib/api/agents';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
+import { onDemand, useLoadWhen, type Waiting } from '@/lib/onDemand';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { AgentDiffFile, AgentJob } from '../types';
-import { ChangedFilePreview } from '../workspace/ChangedFilePreview';
 import { DiffFileFacts } from '../workspace/DiffFileFacts';
 import { useChangeCount, type ShownChangeCount } from '../workspace/changeCount';
 import { diffDisplay } from '../workspace/diffDisplay';
@@ -45,6 +47,25 @@ const diffHeight = (file: AgentDiffFile, pictures: boolean) => {
   return `${(lines + (pictures && changedPicture(file) ? 19.5 : 0)).toFixed(2)}rem`;
 };
 const PREVIEW_HEIGHT = 'min(28rem, 60vh)';
+
+function PreviewWaiting({ failed, retry }: Waiting) {
+  const t = useT();
+  return (
+    <div style={{ height: PREVIEW_HEIGHT }}>
+      {failed ? (
+        <RetryNotice message={t('common.partFailed')} onRetry={retry} className="p-4 text-sm" />
+      ) : (
+        <LoadingLine className="p-4 text-sm">{t('workspaceFiles.loadingFile')}</LoadingLine>
+      )}
+    </div>
+  );
+}
+
+// Brings all that Files can draw, and only a task without a repository opens it here.
+const ChangedFilePreview = onDemand(
+  () => import('../workspace/ChangedFilePreview').then((module) => module.ChangedFilePreview),
+  (_, waiting) => <PreviewWaiting {...waiting} />,
+);
 
 /** What to read the pictures of a diff from. A diff kept without its workspace has no task. */
 function pictureSource(
@@ -230,6 +251,7 @@ export function GitPanel({
 }) {
   const t = useT();
   const views = isTemporaryWorkspace(job.repo) ? SCRATCH_VIEWS : REPOSITORY_VIEWS;
+  useLoadWhen(views === SCRATCH_VIEWS, ChangedFilePreview);
   const [view, setView] = useState<GitView>(views[0]);
   const gitId = useId();
   const [live, setLive] = useState<AgentGitWorkspaceApi | null>(null);

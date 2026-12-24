@@ -14,38 +14,55 @@ const MARGIN = 12;
 const FULL_WIDTH = 900;
 /** Phones refuse a larger canvas. */
 const MAX_CANVAS_PIXELS = 16_000_000;
+/** Pages given a place at once. A file can claim millions, so the rest come as the reader nears. */
+const PAGE_STEP = 100;
 
 interface PageSize {
   width: number;
   height: number;
 }
 
-type Opened = { pdf: PDFDocumentProxy; first: PageSize };
+interface Opened {
+  /** Another for each document opened. */
+  id: number;
+  pdf: PDFDocumentProxy;
+  first: PageSize;
+  close: () => void;
+}
 
-/** The document while it is open, null while it opens, or that it could not be. */
+/**
+ * The document while it is open, null while the first one opens, or that it could not be. The last
+ * one stays until the next is there, so a file that is read again does not lose the reader's place.
+ */
 function usePdf(read: () => Promise<Uint8Array>): Opened | 'failed' | null {
   const [state, setState] = useState<Opened | 'failed' | null>(null);
+  const opened = useRef(0);
   useEffect(() => {
-    let closed = false;
-    let close: (() => Promise<void>) | undefined;
-    setState(null);
+    let left = false;
+    let close = () => {};
     const open = async () => {
       const [{ openPdf }, data] = await Promise.all([import('./pdfLibrary'), read()]);
-      if (closed) return;
+      if (left) return;
       const task = openPdf(data);
-      close = () => task.destroy();
+      close = () => void task.destroy().catch(() => {});
       const pdf = await task.promise;
       const { width, height } = (await pdf.getPage(1)).getViewport({ scale: 1 });
-      if (!closed) setState({ pdf, first: { width, height } });
+      if (left) return;
+      opened.current += 1;
+      setState({ id: opened.current, pdf, first: { width, height }, close });
+      // The effect below closes it from here on.
+      close = () => {};
     };
     open().catch(() => {
-      if (!closed) setState('failed');
+      close();
+      if (!left) setState('failed');
     });
     return () => {
-      closed = true;
-      void close?.().catch(() => {});
+      left = true;
+      close();
     };
   }, [read]);
+  useEffect(() => (state && state !== 'failed' ? state.close : undefined), [state]);
   return state;
 }
 
@@ -150,13 +167,14 @@ function Page({
   );
 }
 
-/** The pane's inner width, or 0 until it is measured. */
+/** The pane's inner width when it was last seen, or 0 before that. */
 function useWidth(element: RefObject<HTMLElement>): number {
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const node = element.current;
     if (!node) return undefined;
-    const measure = () => setWidth(node.clientWidth);
+    // A hidden pane has no width; its pages keep theirs, and the reader's place.
+    const measure = () => node.clientWidth && setWidth(node.clientWidth);
     measure();
     if (typeof ResizeObserver === 'undefined') return undefined;
     const observer = new ResizeObserver(measure);
@@ -166,12 +184,13 @@ function useWidth(element: RefObject<HTMLElement>): number {
   return width;
 }
 
-function Pages({ name, opened: { pdf, first } }: { name: string; opened: Opened }) {
+function Pages({ name, opened: { id, pdf, first } }: { name: string; opened: Opened }) {
   const t = useT();
   const scroller = useRef<HTMLDivElement>(null);
   const available = useWidth(scroller);
   const [zoom, setZoom] = useState(1);
   const [current, setCurrent] = useState(1);
+  const [placed, setPlaced] = useState(PAGE_STEP);
   const width = Math.floor(Math.min(Math.max(available - 2 * MARGIN, 120), FULL_WIDTH) * zoom);
 
   // The part being read stays in view as the pages change size.
@@ -198,6 +217,7 @@ function Pages({ name, opened: { pdf, first } }: { name: string; opened: Opened 
       else high = middle;
     }
     setCurrent(low + 1);
+    if (low + PAGE_STEP / 4 > placed) setPlaced(placed + PAGE_STEP);
   }
 
   const at = ZOOMS.indexOf(zoom);
@@ -216,7 +236,7 @@ function Pages({ name, opened: { pdf, first } }: { name: string; opened: Opened 
     <>
       <div className="flex shrink-0 items-center gap-1 border-b border-border px-4 py-1 text-[12px] text-secondary">
         <span className="tabular-nums">
-          {t('filePdf.position', { number: current, count: pdf.numPages })}
+          {t('filePdf.position', { number: Math.min(current, pdf.numPages), count: pdf.numPages })}
         </span>
         <span role="group" aria-label={t('filePdf.zoom')} className="ml-auto flex items-center">
           {step(-1, t('filePdf.zoomOut'), '−')}
@@ -228,17 +248,19 @@ function Pages({ name, opened: { pdf, first } }: { name: string; opened: Opened 
       </div>
       <div
         ref={scroller}
+        // The gutter keeps the width when a scrollbar comes or goes: the pages would change size
+        // with it, and could bring it back and send it away without end.
         role="region"
         aria-label={t('filePdf.pages', { name })}
         tabIndex={0}
         onScroll={follow}
-        className={`min-h-0 flex-1 bg-surface-muted ${SCROLL_AREA_BOTH} ${SCROLL_FOCUS}`}
+        className={`min-h-0 flex-1 bg-surface-muted [scrollbar-gutter:stable] ${SCROLL_AREA_BOTH} ${SCROLL_FOCUS}`}
       >
         {available ? (
           <div className="w-fit min-w-full space-y-3" style={{ padding: MARGIN }}>
-            {Array.from({ length: pdf.numPages }, (_, index) => (
+            {Array.from({ length: Math.min(pdf.numPages, placed) }, (_, index) => (
               <Page
-                key={index}
+                key={`${id}:${index}`}
                 pdf={pdf}
                 number={index + 1}
                 first={first}
@@ -253,7 +275,7 @@ function Pages({ name, opened: { pdf, first } }: { name: string; opened: Opened 
   );
 }
 
-/** A PDF's pages, one under another. `read` gives its bytes; a new `read` is a new file. */
+/** A PDF's pages, one under another. `read` gives its bytes; a new `read` is another version. */
 export function WorkspacePdf({ name, read }: { name: string; read: () => Promise<Uint8Array> }) {
   const t = useT();
   const opened = usePdf(read);

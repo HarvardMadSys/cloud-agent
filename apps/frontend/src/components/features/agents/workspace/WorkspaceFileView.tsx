@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useRef, useEffect, useMemo, useState } from 'react';
 
 import { useT } from '@/components/providers';
 import { CopyButton } from '@/components/ui/CopyButton';
@@ -286,7 +286,12 @@ function PreviewBody({
 }
 
 function PdfPreview({ jobId, file }: { jobId: string; file: AgentJobFileApi }) {
-  const read = useCallback(() => readPdf(jobId, file), [jobId, file]);
+  const latest = useRef(file);
+  latest.current = file;
+  // A file read again with the same bytes is not opened again. Without them there is no telling.
+  const version = file.content_base64 ?? file.content ?? file;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `version` stands for the file
+  const read = useCallback(() => readPdf(jobId, latest.current), [jobId, version]);
   return <WorkspacePdf name={basename(file.path)} read={read} />;
 }
 
@@ -305,7 +310,7 @@ function FileBody({
   onOpenFile: (path: string) => void;
 }) {
   const t = useT();
-  if (isPdf(file)) return <PdfPreview jobId={jobId} file={file} />;
+  if (isPdf(file)) return <PdfPreview key={`${jobId}\n${file.path}`} jobId={jobId} file={file} />;
   if (file.truncated && file.content == null) {
     return (
       <LargeFilePreview
