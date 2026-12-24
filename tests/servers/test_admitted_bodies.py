@@ -2,24 +2,36 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import tracemalloc
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi import Depends
 from tests.support.jobs import _build_app, store as store
 
-from cloud_agent.api import _body_limits, admin_compute, session
-from cloud_agent.api._body_limits import MAX_STRUCTURE_BYTES, mostly_text
+from cloud_agent.api import _admitted_bodies, admin_compute, session
+from cloud_agent.api._admitted_bodies import (
+    LARGE_BODIES_AT_A_TIME,
+    MAX_STRUCTURE_BYTES,
+    least_characters,
+    mostly_text,
+)
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api._parameters import refuse_unstorable_parameters
-from cloud_agent.api.deps import verify_admin_access
+from cloud_agent.api.deps import get_storage, verify_admin_access
 from cloud_agent.app import install_admin_no_store
 from cloud_agent.schemas.compute import MAX_DEPLOYMENT_PROFILE_REQUEST_BYTES
-from cloud_agent.schemas.workspace import MAX_WORKSPACE_WRITE_REQUEST_BYTES
+from cloud_agent.schemas.workspace import (
+    MAX_WORKSPACE_WRITE_CHARACTERS,
+    MAX_WORKSPACE_WRITE_REQUEST_BYTES,
+)
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from fastapi import FastAPI
 
 pytestmark = pytest.mark.asyncio
@@ -42,7 +54,13 @@ def app(store) -> FastAPI:
 
 
 async def _call(
-    app: FastAPI, method: str, path: str, chunks: list[bytes]
+    app: FastAPI,
+    method: str,
+    path: str,
+    chunks: list[bytes],
+    *,
+    length: int | None = None,
+    slow: bool = False,
 ) -> tuple[int, bytes, int]:
     """The answer's status and body, and how many bytes of the request the app took."""
     taken = 0
@@ -50,6 +68,8 @@ async def _call(
 
     async def receive() -> dict[str, Any]:
         nonlocal taken
+        if slow:
+            await asyncio.Event().wait()
         if not chunks:
             return {"type": "http.disconnect"}
         chunk = chunks.pop(0)
@@ -69,7 +89,11 @@ async def _call(
         "raw_path": path.encode(),
         "query_string": b"path=a.txt",
         "root_path": "",
-        "headers": [(b"host", b"test"), (b"content-type", b"application/json")],
+        "headers": [
+            (b"host", b"test"),
+            (b"content-type", b"application/json"),
+            *([] if length is None else [(b"content-length", str(length).encode())]),
+        ],
         "client": ("127.0.0.1", 1),
         "server": ("test", 80),
     }
@@ -132,6 +156,90 @@ async def test_the_largest_text_takes_a_bounded_amount_of_memory(app, method, pa
     assert peak < 12 * limit
 
 
+@pytest.fixture
+def saving(app) -> dict[str, Any]:
+    """File saves that wait in the route until ``finish`` is set."""
+    state: dict[str, Any] = {"inside": 0, "most": 0, "finish": asyncio.Event()}
+
+    class Store:
+        async def get_job(self, _job_id: str) -> None:
+            state["inside"] += 1
+            state["most"] = max(state["most"], state["inside"])
+            await state["finish"].wait()
+            state["inside"] -= 1
+
+    app.dependency_overrides[get_storage] = lambda: SimpleNamespace(conversation_queries=Store())
+    return state
+
+
+def _save(text: str) -> bytes:
+    return json.dumps({"content": text}, ensure_ascii=False).encode()
+
+
+async def test_two_large_bodies_are_held_at_a_time(app, saving, monkeypatch) -> None:
+    """A third waits without its body, and is answered 503 when neither of them ends soon."""
+    monkeypatch.setattr(_admitted_bodies, "LARGE_BODY_WAIT_S", 0.2)
+    method, path, _limit = SAVE
+    text = "😀" + "x" * (MAX_WORKSPACE_WRITE_CHARACTERS - 1)
+    calls = [asyncio.create_task(_call(app, method, path, [_save(text)])) for _ in range(8)]
+    await _until(lambda: sum(call.done() for call in calls) == 6)
+    assert saving["inside"] == saving["most"] == LARGE_BODIES_AT_A_TIME
+    refused = [call.result() for call in calls if call.done()]
+    assert [(status, taken) for status, _body, taken in refused] == [(503, 0)] * 6
+    saving["finish"].set()
+    assert sorted([(await call)[0] for call in calls]) == [404] * 2 + [503] * 6
+    # Both places are free again.
+    assert (await _call(app, method, path, [_save(text)]))[0] == 404
+
+
+async def test_a_small_body_needs_no_place(app, saving, monkeypatch) -> None:
+    monkeypatch.setattr(_admitted_bodies, "LARGE_BODY_WAIT_S", 0.05)
+    method, path, _limit = SAVE
+    large, small = _save("x" * 1_500_000), _save("x")
+    held = [
+        asyncio.create_task(_call(app, method, path, [large], length=len(large)))
+        for _ in range(LARGE_BODIES_AT_A_TIME)
+    ]
+    await _until(lambda: saving["inside"] == LARGE_BODIES_AT_A_TIME)
+    saves = asyncio.create_task(_call(app, method, path, [small], length=len(small)))
+    await _until(lambda: saving["inside"] == LARGE_BODIES_AT_A_TIME + 1)
+    saving["finish"].set()
+    assert [status for status, _body, _taken in await asyncio.gather(*held, saves)] == [404] * 3
+
+
+async def _until(reached: Callable[[], bool]) -> None:
+    async with asyncio.timeout(5):
+        while not reached():
+            await asyncio.sleep(0.01)
+
+
+async def test_a_slow_sender_gives_its_place_back(app, saving, monkeypatch) -> None:
+    monkeypatch.setattr(_admitted_bodies, "LARGE_BODY_READ_S", 0.05)
+    method, path, _limit = SAVE
+    slow = [_call(app, method, path, [b"x"], slow=True) for _ in range(LARGE_BODIES_AT_A_TIME)]
+    assert [status for status, _body, _taken in await asyncio.gather(*slow)] == [408] * len(slow)
+    saving["finish"].set()
+    assert (await _call(app, method, path, [_save("x" * 1_500_000)]))[0] == 404
+
+
+async def test_a_text_the_route_would_refuse_is_not_parsed(app, monkeypatch) -> None:
+    parsed: list[Any] = []
+    monkeypatch.setattr(json, "loads", lambda *args, **_kwargs: parsed.append(args))
+    method, path, limit = SAVE
+    body = '{"content":"😀'.encode() + b"x" * (limit - 20) + b'"}'
+    status, peak = await _peak(app, method, path, body)
+    assert (status, parsed) == (422, [])
+    # The body, the copy that joins its chunks and the one that counts its characters.
+    assert peak < 4 * limit
+
+
+@pytest.mark.parametrize("text", ["", "xй😀" * 1000, '"\\\n\0' * 1000, "\\u0041" * 1000])
+@pytest.mark.parametrize("ascii_only", [True, False])
+async def test_the_count_of_characters_never_exceeds_the_real_one(text, ascii_only) -> None:
+    body = json.dumps(text, ensure_ascii=ascii_only).encode()
+    assert least_characters(body) <= len(text) + 2
+
+
 @pytest.mark.parametrize(
     ("path", "admitted"),
     [
@@ -176,4 +284,4 @@ async def test_a_string_that_nothing_closes_is_read_once(tail) -> None:
         assert tracemalloc.get_traced_memory()[1] < 2 * len(body)
     finally:
         tracemalloc.stop()
-    assert len(list(_body_limits._STRING.finditer(body))) == 1
+    assert len(list(_admitted_bodies._STRING.finditer(body))) == 1

@@ -10,7 +10,7 @@ from typing import Any, ClassVar
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from cloud_agent.api._body_limits import AdmittedBodyRoute
+from cloud_agent.api._admitted_bodies import AdmittedBodyRoute
 from cloud_agent.api._compute_route_policy import (
     ComputeSensitiveRoute,
     compute_storage_error_message,

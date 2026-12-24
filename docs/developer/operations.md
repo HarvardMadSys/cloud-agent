@@ -303,9 +303,18 @@ The sign-in is checked before the body is read. The edge asks the API with
 and answers `401`, `403` or `409` when the API refuses. If the API cannot be
 asked, the answer is `503`. The API checks again, and holds the body to the same
 limit. One address may have four of these bodies in progress, and more are
-answered with `429`; a refused request does not count. A proxy that takes the
-edge's place should raise its own limit for these two paths only, and only behind
-the same check.
+answered with `429`; a refused request does not count.
+
+Each control-plane process reads and holds two bodies over 1 MiB at a time, from
+any address. Another waits up to five seconds for one of the two to end, and is
+then answered with `503` and `Retry-After`. A body that takes more than 30 seconds
+to arrive from the edge is answered with `408`.
+
+A proxy that takes the edge's place should raise its own limit for these two paths
+only, and only behind the same check. It must answer `404` to requests from outside
+for the two addresses the check uses, as the edge does:
+`/v1/session/file-save-access` and
+`/admin/agent/compute-deployment-profiles/access` under `/api`.
 
 There are two request logs:
 

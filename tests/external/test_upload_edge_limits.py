@@ -269,6 +269,20 @@ def test_shipped_edges_answer_a_refused_caller_before_the_body(
     assert ('"type":"account_switched"' in answer) is (status == 409)
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/v1/session/file-save-access",
+        "/admin/agent/compute-deployment-profiles/access",
+        "/admin/agent/com%70ute-deployment-profiles//access",
+    ],
+)
+def test_shipped_edges_keep_their_own_questions_to_themselves(edge, path):
+    client, base = edge
+    for cookie in ("", "session=owner"):
+        assert client.post(base + path, headers={"Cookie": cookie}).status_code == 404
+
+
 @LARGE_BODIES
 def test_shipped_edges_keep_nothing_of_a_refused_body(edge, nginx_network, method, path, largest):
     """However many wait with an unfinished body, and none takes a place of a signed-in caller."""

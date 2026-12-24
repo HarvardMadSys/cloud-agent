@@ -1221,18 +1221,19 @@ msgstr ""
 msgid "With the shipped edge there is nothing to do."
 msgstr "使用自带的 edge 时无需操作。"
 
-#: ../developer/upgrade-notes.md:576
+#: ../developer/upgrade-notes.md:689
 msgid ""
 "A file named by `AGENT_EDGE_CONFIG_FILE` and a proxy of your own keep "
 "their limits, and refuse what they refused before. To accept the larger "
 "bodies, copy both locations from `deploy/control-plane/edge.nginx.conf` "
 "together with the locations and the `map` and `limit_conn_zone` lines "
-"they name. Do not raise a limit without the check."
+"they name. Do not raise a limit without the check. Answer `404` to "
+"requests from outside for the two addresses the check uses."
 msgstr ""
 "由 `AGENT_EDGE_CONFIG_FILE` "
 "指定的文件，以及你自己的代理，会保留原有的上限，并继续拒绝以前拒绝的请求。要接受更大的正文，请从 `deploy/control-"
 "plane/edge.nginx.conf` 复制这两个位置，以及它们引用的位置和 `map`、`limit_conn_zone` "
-"行。没有该检查时，不要提高上限。"
+"行。没有该检查时，不要提高上限。对外部发往检查所用的两个地址的请求，返回 `404`。"
 
 #: ../developer/upgrade-notes.md:581
 msgid ""

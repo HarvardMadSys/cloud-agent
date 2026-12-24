@@ -18,7 +18,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from cloud_agent.api._body_limits import AdmittedBodyRoute
+from cloud_agent.api._admitted_bodies import AdmittedBodyRoute
 from cloud_agent.api._local_auth import terminal_open_fence
 from cloud_agent.api._operation_measurements import (
     FILE_READ_STAGE,
@@ -74,6 +74,7 @@ from cloud_agent.measurement.operation_measurement import (
 )
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.schemas.workspace import (
+    MAX_WORKSPACE_WRITE_CHARACTERS,
     MAX_WORKSPACE_WRITE_REQUEST_BYTES,
     AgentGitWorkspaceMetadataResponse,
     AgentGitWorkspaceResponse,
@@ -121,6 +122,7 @@ class _WriteFileRoute(AdmittedBodyRoute):
     admit = staticmethod(require_agent_owner)
     body_limit: ClassVar[int] = MAX_WORKSPACE_WRITE_REQUEST_BYTES
     body_name: ClassVar[str] = "A file save"
+    text_limit: ClassVar[int | None] = MAX_WORKSPACE_WRITE_CHARACTERS
 
 
 class _WorkspaceStorage(Protocol):

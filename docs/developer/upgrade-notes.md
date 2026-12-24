@@ -690,7 +690,8 @@ these two paths with `503` until the control plane is replaced.
   limits, and refuse what they refused before. To accept the larger bodies, copy
   both locations from `deploy/control-plane/edge.nginx.conf` together with the
   locations and the `map` and `limit_conn_zone` lines they name. Do not raise a
-  limit without the check.
+  limit without the check. Answer `404` to requests from outside for the two
+  addresses the check uses.
 - The API takes at most 16 MiB for a server setup, so a release bundle of up to
   about 11 MiB.
 
