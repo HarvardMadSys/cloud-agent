@@ -49780,7 +49780,7 @@
     },
     "/v1/agent/jobs/{job_id}/workspace/archive": {
       "get": {
-        "description": "Download the chat's whole workspace as one gzipped tar.\n\nThe host builds the archive before answering, so one over its limit is a 413 instead of\ntruncated.",
+        "description": "Download the chat's whole workspace as one gzipped tar.\n\nThe host builds the archive before answering, so one over its limit is a 413 instead of\ntruncated. 429 when the account already has two downloads open.",
         "operationId": "download_agent_job_workspace_v1_agent_jobs__job_id__workspace_archive_get",
         "parameters": [
           {

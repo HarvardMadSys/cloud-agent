@@ -668,7 +668,9 @@ one answers `503`, like any job.
 `/workspace` as a gzipped tar. The host compresses it to disk first, so a
 workspace over `workspace_download_max_mib` (default 1024 MiB, before
 compression) is refused with `413` instead of arriving truncated. Its Git data
-counts toward the limit, though the download leaves it out.
+counts toward the limit, though the download leaves it out. The file stays on
+the host's disk until it is sent, so an account has at most two downloads open
+at a time, and one more is answered `429`.
 
 ### Conversation titles
 

@@ -60,6 +60,21 @@ def test_the_stream_past_the_ceiling_is_refused_and_others_are_not():
     assert slots.acquire("owner")
 
 
+def test_another_kind_of_stream_has_its_own_ceiling_and_its_own_refusal():
+    slots = StreamSlots(limit=1, error_type="too_many_exports", message="{limit} export at a time.")
+    held = slots.acquire("owner")
+    with pytest.raises(HTTPException) as refused:
+        slots.acquire("owner")
+    assert refused.value.status_code == 429
+    assert refused.value.headers == {"Retry-After": "5"}
+    assert refused.value.detail["error"] == {
+        "type": "too_many_exports",
+        "message": "1 export at a time.",
+    }
+    held.release()
+    assert slots.acquire("owner")
+
+
 async def test_a_slot_comes_back_when_its_stream_runs_out_is_closed_or_fails():
     slots = StreamSlots()
     assert [item async for item in slots.acquire("owner").hold(_items(1, 2))] == [1, 2]

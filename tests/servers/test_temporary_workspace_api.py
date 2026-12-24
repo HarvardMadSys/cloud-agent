@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import gc
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import pytest
+from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 from tests.support.jobs import (
     _api_key_secret as _api_key_secret,
@@ -17,13 +19,19 @@ from tests.support.jobs import (
     client as client,
     store as store,
 )
+from tests.support.observers import open_streams
 from tests.support.owners import on_connection
 
+from cloud_agent.api import workspace
+from cloud_agent.api._stream_slots import DOWNLOAD_SLOTS
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent_shared.git.temporary_workspace import TEMPORARY_WORKSPACE_BASE_SHA
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+    from fastapi.responses import StreamingResponse
     from tests.support.fake_storage import (
         FakeStorage,
     )
@@ -284,6 +292,68 @@ async def test_a_workspace_over_the_hosts_download_limit_is_refused_whole(
 
     assert refused.status_code == 413
     assert "1024 MiB download limit" in refused.json()["detail"]["error"]["message"]
+
+
+async def _downloads(
+    store: FakeStorage, monkeypatch: pytest.MonkeyPatch, manager: _SandboxManager
+) -> Callable[[], Awaitable[StreamingResponse]]:
+    """Ask the route for one chat's download as often as it is called, its body left to the test."""
+    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: manager)
+    app = _build_app(store)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        job = await _create_temporary(client)
+    _attach_shared_workspace(store, job["id"])
+    user = {"user_id": store.jobs[job["id"]]["user_id"]}
+    return lambda: workspace.download_agent_job_workspace(
+        job_id=job["id"], user=user, store=store, app_credentials=None
+    )
+
+
+async def test_an_account_has_two_downloads_open_at_a_time(
+    store: FakeStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A finished archive waits on its host's disk, so a download counts until it is sent."""
+    manager = _SandboxManager(_ArchiveStream([b"archive"]))
+    download = await _downloads(store, monkeypatch, manager)
+
+    first, second = await download(), await download()
+    with pytest.raises(HTTPException) as refused:
+        await download()
+    assert refused.value.status_code == 429
+    assert refused.value.detail["error"]["type"] == "too_many_downloads"
+    assert len(manager.calls) == 2, "the refused download was not built"
+
+    assert [chunk async for chunk in first.body_iterator] == [b"archive"]
+    third = await download()
+    for response in (second, third):
+        await response.body_iterator.aclose()
+
+
+async def test_a_download_gives_its_place_back_however_it_ends(
+    store: FakeStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    archive = _ArchiveStream([b"arch", b"ive"])
+    manager = _SandboxManager(archive)
+    download = await _downloads(store, monkeypatch, manager)
+    owner = next(iter(store.jobs.values()))["user_id"]
+
+    left = await download()
+    assert await anext(left.body_iterator) == b"arch"
+    assert open_streams(DOWNLOAD_SLOTS, owner) == 1
+    await left.body_iterator.aclose()
+    assert archive.closed
+    assert open_streams(DOWNLOAD_SLOTS, owner) == 0
+
+    unread = await download()
+    assert open_streams(DOWNLOAD_SLOTS, owner) == 1
+    del unread
+    gc.collect()
+    assert open_streams(DOWNLOAD_SLOTS, owner) == 0
+
+    manager.archive = SandboxManagerError(413, "The workspace is too large.")
+    with pytest.raises(HTTPException):
+        await download()
+    assert open_streams(DOWNLOAD_SLOTS, owner) == 0
 
 
 async def test_a_download_needs_an_owned_retained_workspace(

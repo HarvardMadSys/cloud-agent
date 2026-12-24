@@ -37,6 +37,7 @@ from cloud_agent.api._owner_auth import (
     owner_stream_guard,
     require_agent_owner,
 )
+from cloud_agent.api._stream_slots import DOWNLOAD_SLOTS
 from cloud_agent.api._workspace_access import (
     _TERMINAL_ID_PATTERN,
     _fenced_sandbox_manager,
@@ -481,7 +482,7 @@ async def download_agent_job_workspace(
     """Download the chat's whole workspace as one gzipped tar.
 
     The host builds the archive before answering, so one over its limit is a 413 instead of
-    truncated.
+    truncated. 429 when the account already has two downloads open.
     """
     job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
@@ -494,9 +495,12 @@ async def download_agent_job_workspace(
     sandbox_manager = await _sandbox_manager_for_job(job_store, job)
     if sandbox_manager is None:
         raise typed_error(409, "workspace_unavailable", "This chat has no owning sandbox manager.")
+    # Held until the archive is sent: until then it is a file on the disk the host's chats share.
+    slot = DOWNLOAD_SLOTS.acquire(str(user["user_id"]))
     try:
         stream = await sandbox_manager.workspace_archive(_workspace_id(job))
     except SandboxManagerError as exc:
+        slot.release()
         raise _sandbox_manager_http_error(exc) from exc
     fallback, filename = _archive_filename(job)
     headers = {
@@ -506,15 +510,7 @@ async def download_agent_job_workspace(
     }
     if stream.content_length is not None:
         headers["Content-Length"] = str(stream.content_length)
-
-    async def body() -> AsyncIterator[bytes]:
-        try:
-            async for chunk in stream:
-                yield chunk
-        finally:
-            await stream.aclose()
-
-    return StreamingResponse(body(), media_type="application/gzip", headers=headers)
+    return StreamingResponse(slot.hold(stream), media_type="application/gzip", headers=headers)
 
 
 _IMAGE_MEDIA_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
