@@ -78,8 +78,26 @@ def test_a_document_that_is_not_utf_8_text_is_refused():
         parse_skill_document(DOCUMENT + "\udcff")
 
 
+@pytest.mark.parametrize(
+    ("note", "message"),
+    [
+        pytest.param("x" * 8_192, "no longer than 8,192 characters", id="long"),
+        pytest.param("[" * 9 + "]" * 9, "more than 8 levels deep", id="nested"),
+    ],
+)
+def test_front_matter_past_a_bound_is_refused(note, message):
+    with pytest.raises(SkillError, match=message):
+        parse_skill_document(f"---\nname: review\ndescription: d\nnote: {note}\n---\nRead it.")
+
+
+def test_front_matter_up_to_its_bounds_is_read():
+    front_matter = "name: review\ndescription: d\nnote: [[[[[[[{of: eight}]]]]]]]\n#"
+    front_matter += "x" * (8_192 - len(front_matter))
+    assert parse_skill_document(f"---\n{front_matter}\n---\nRead it.").name == "review"
+
+
 def test_a_document_of_blank_lines_is_refused_in_linear_time():
-    """It is parsed on the API's event loop, where a quadratic match took 20 seconds."""
+    """A quadratic match took 20 seconds."""
     started = time.perf_counter()
     with pytest.raises(SkillError):
         parse_skill_document("---" + "\n" * 65_000 + "x")

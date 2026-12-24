@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import hashlib
@@ -18,6 +19,24 @@ from pydantic import ValidationError
 from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.skills.models import SkillContent, SkillError, skill_max_bytes, skill_size_label
 from cloud_agent.source_control.github_app import GitHubAppError, read_repository_contents
+
+#: The YAML reader is slow, the more so the deeper lists are nested. A name and a description, all
+#: that is used, need a fraction of either bound.
+MAX_FRONT_MATTER_CHARS = 8 * 1024
+MAX_FRONT_MATTER_NESTING = 8
+
+
+class _FrontMatterLoader(yaml.BaseLoader):
+    """Reads every value as text, and refuses lists and mappings nested too deeply."""
+
+    def fetch_flow_collection_start(self, token_class: type[yaml.Token]) -> None:
+        """Open one more ``[`` or ``{``, unless as many as allowed are open."""
+        if self.flow_level >= MAX_FRONT_MATTER_NESTING:
+            raise SkillError(
+                "SKILL.md has lists or mappings nested more than "
+                f"{MAX_FRONT_MATTER_NESTING} levels deep in its YAML frontmatter."
+            )
+        super().fetch_flow_collection_start(token_class)
 
 
 class SkillImportNotFound(SkillError):
@@ -83,10 +102,17 @@ def parse_skill_document(content: str) -> SkillContent:
     match = re.match(r"\A---[^\S\n]*\n(.*?)\n---[ \t]*(?:\n|$)(.*)\Z", normalized, re.DOTALL)
     if not match:
         raise SkillError("SKILL.md needs YAML frontmatter with name and description.")
+    if len(match[1]) > MAX_FRONT_MATTER_CHARS:
+        raise SkillError(
+            "The YAML frontmatter of SKILL.md must be no longer than "
+            f"{MAX_FRONT_MATTER_CHARS:,} characters."
+        )
     try:
         # Text only, which is all a name and a description are: the safe loader would also
         # expand merged aliases, where a few hundred bytes can fill the process's memory.
-        metadata = yaml.load(match[1], Loader=yaml.BaseLoader)
+        metadata = yaml.load(match[1], Loader=_FrontMatterLoader)
+    except SkillError:
+        raise
     except (yaml.YAMLError, RecursionError, ValueError, OverflowError) as exc:
         # The last two: a quoted escape past the last Unicode character.
         raise SkillError("SKILL.md has invalid YAML frontmatter.") from exc
@@ -169,7 +195,7 @@ async def fetch_github_skill(
         raise SkillError(
             "Could not read SKILL.md from GitHub. Check the file and try again."
         ) from exc
-    skill = parse_skill_document(content)
+    skill = await asyncio.to_thread(parse_skill_document, content)
     return {
         **skill.model_dump(),
         "source": "github",

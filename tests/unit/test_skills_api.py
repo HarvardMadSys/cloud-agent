@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import base64
+import threading
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -13,7 +16,7 @@ from fastapi.testclient import TestClient
 from cloud_agent.api import skills
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
-from cloud_agent.skills import models
+from cloud_agent.skills import imports, models
 from cloud_agent.skills.imports import SkillImportNotFound
 from cloud_agent.skills.models import SkillConflict
 
@@ -158,6 +161,32 @@ def test_uploaded_preview_writes_nothing(api):
         ).status_code
         == 400
     )
+
+
+async def test_an_uploaded_or_fetched_document_is_read_in_a_thread(monkeypatch):
+    """The event loop answers every other request meanwhile."""
+    document = "---\nname: Review\ndescription: Review changes\n---\nRead the diff."
+    file = {"type": "file", "encoding": "base64", "sha": "a" * 40}
+    file["content"] = base64.b64encode(document.encode()).decode()
+    parse, threads = imports.parse_skill_document, []
+
+    def parsed(content):
+        threads.append(threading.get_ident())
+        return parse(content)
+
+    monkeypatch.setattr(skills, "parse_skill_document", parsed)
+    monkeypatch.setattr(imports, "parse_skill_document", parsed)
+    await skills.preview_import(
+        skills.SkillImportPreviewRequest(content=document),
+        user={"user_id": "owner"},
+        store=None,
+        credentials=None,
+    )
+    await imports.fetch_github_skill(
+        "https://github.com/example/skills",
+        transport=httpx.MockTransport(lambda _request: httpx.Response(200, json=file)),
+    )
+    assert len(threads) == 2 and threading.get_ident() not in threads
 
 
 def test_github_confirm_refuses_content_changed_since_preview(api, monkeypatch):
