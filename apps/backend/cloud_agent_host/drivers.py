@@ -189,6 +189,11 @@ def _valid_answers(questions: list[dict[str, Any]], answers: dict[str, list[str]
     return True
 
 
+#: How many requests a turn may leave unanswered. A CLI waits for each answer, so a turn has
+#: one open, or a few when agents or tool calls that run side by side ask at once.
+MAX_OPEN_QUESTIONS = 32
+
+
 def question_choices(value: Any, *, dialect: str) -> list[dict[str, Any]]:
     """Read native questions without giving their identifiers transport authority."""
     if not isinstance(value, list) or not value or len(value) > 10:
@@ -359,6 +364,9 @@ class HarnessTurn(Generic[_RuntimeT]):
         self._questions: dict[str, _PendingQuestion] = {}
         self._question_records: dict[str, _PendingQuestion] = {}
         self._question_keys: set[str] = set()
+        # All that the turn asked: an answered question keeps its key, and its record until
+        # the CLI acknowledges the answer, which Claude never does.
+        self._questions_held = HeldOutput("questions")
         self._questions_closed = False
         self._questions_changed = False
 
@@ -367,11 +375,22 @@ class HarnessTurn(Generic[_RuntimeT]):
         native_key: str,
         questions: list[dict[str, Any]],
         respond: Callable[[dict[str, list[str]], bool, Callable[[], bool]], None],
+        *,
+        kept: str = "",
     ) -> None:
-        """Register a request while the stream keeps reading the active turn."""
+        """Register a request while the stream keeps reading the active turn.
+
+        ``kept`` is the text ``respond`` keeps of the request besides ``questions``.
+        """
         with self._questions_lock:
             if self._questions_closed or self._cancelled or native_key in self._question_keys:
                 return
+            if len(self._questions) >= MAX_OPEN_QUESTIONS:
+                raise DriverError(
+                    f"the agent left more than {MAX_OPEN_QUESTIONS} questions unanswered"
+                )
+            for text in (native_key, json.dumps(questions), kept):
+                self._questions_held.hold(text)
             self._question_keys.add(native_key)
             self._offer_question_locked(
                 _PendingQuestion(native_key, {"questions": questions}, respond)
@@ -398,6 +417,7 @@ class HarnessTurn(Generic[_RuntimeT]):
             self._questions.clear()
             self._question_records.clear()
             self._question_keys.clear()
+            self._questions_held.clear()
             self._answer_claims.clear()
         if invalidate_activation:
             self._session.end_activation(self)

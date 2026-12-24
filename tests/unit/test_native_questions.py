@@ -13,7 +13,7 @@ import pytest
 from tests.support.native_answers import answer_question
 from tests.unit.test_live_sessions import _live, _LiveProcess, _turn_lines
 
-from cloud_agent_host.drivers import TurnInput
+from cloud_agent_host.drivers import MAX_OPEN_QUESTIONS, DriverError, TurnInput
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, CodexRuntime, OpencodeRuntime
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_shared.shared_protocol import INPUT_REFUSED, INPUT_TURN_ENDED
@@ -125,6 +125,34 @@ def test_reject_sends_native_skip_and_cancel_closes_requests(tmp_path, runtime):
     turn.interrupt()
     assert turn.pending_questions() == []
     assert answer_question(turn, pending["request_id"], {}, reject=True).reason == INPUT_TURN_ENDED
+
+
+def _asked_again(request, number):
+    """``request`` under another id, as the same agent's next question has one."""
+    name = "request_id" if "request_id" in request else "id"
+    return json.dumps({**request, name: f"question-{number}"})
+
+
+@pytest.mark.parametrize("runtime", ["claude", "codex"])
+def test_a_turn_fails_past_the_most_questions_it_may_leave_unanswered(tmp_path, runtime):
+    _process, _session, turn, request, _response, _spawned = _turn(tmp_path, runtime)
+    for number in range(1, MAX_OPEN_QUESTIONS):
+        turn.events_for_line(_asked_again(request, number))
+    assert len(turn.pending_questions()) == MAX_OPEN_QUESTIONS == 32
+    with pytest.raises(DriverError, match="left more than 32 questions unanswered"):
+        turn.events_for_line(_asked_again(request, MAX_OPEN_QUESTIONS))
+
+
+@pytest.mark.parametrize("runtime", ["claude", "codex"])
+def test_a_turn_may_ask_any_number_of_questions_in_turn(tmp_path, runtime):
+    """Claude does not say that it has read an answer, so an answered one stays on record."""
+    _process, _session, turn, request, _response, _spawned = _turn(tmp_path, runtime)
+    for number in range(MAX_OPEN_QUESTIONS + 1):
+        (pending,) = turn.pending_questions()
+        answers = {pending["questions"][0]["id"]: ["B"]}
+        assert answer_question(turn, pending["request_id"], answers).accepted
+        turn.events_for_line(_asked_again(request, number))
+    assert len(turn.pending_questions()) == 1
 
 
 @pytest.mark.parametrize("runtime", ["claude", "codex"])

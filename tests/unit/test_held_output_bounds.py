@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import tracemalloc
 from typing import Any
 
 import pytest
@@ -120,6 +121,48 @@ def test_a_claude_turns_messages_are_bounded(tmp_path):
     turn = session.start_turn(TurnInput(prompt="p", model="m"))
     with pytest.raises(DriverError, match=f"answer {_PASSED}"):
         list(turn.iter_events())
+
+
+def _claude_request(number: int, tool_name: str, **tool_input: Any) -> str:
+    request = {"subtype": "can_use_tool", "tool_name": tool_name, "input": tool_input}
+    return json.dumps({"type": "control_request", "request_id": f"r{number}", "request": request})
+
+
+_CHOICE = {"question": "Which?", "header": "", "options": [{"label": "A"}]}
+
+
+@pytest.mark.usefixtures("one_mib")
+@pytest.mark.parametrize(
+    ("tool_name", "tool_input"),
+    [
+        ("AskUserQuestion", {"questions": [_CHOICE], "note": "x" * 100_000}),
+        ("ExitPlanMode", {"plan": "x" * 100_000}),
+    ],
+)
+def test_a_claude_turns_questions_are_bounded_with_what_the_answer_returns(
+    tmp_path, tool_name, tool_input
+):
+    _process, turn = opened_turn("claude-code", str(tmp_path))
+    with pytest.raises(DriverError, match=f"questions {_PASSED}"):
+        for number in range(20):
+            turn.events_for_line(_claude_request(number, tool_name, **tool_input))
+    assert len(turn.pending_questions()) in (9, 10)
+
+
+def test_what_a_claude_question_keeps_takes_no_more_memory_than_is_counted(tmp_path):
+    """Kept as decoded objects, such an input takes many times its text."""
+    _process, turn = opened_turn("claude-code", str(tmp_path))
+    line = _claude_request(0, "AskUserQuestion", questions=[_CHOICE], note=[{"a": []}] * 20_000)
+    tracemalloc.start()
+    try:
+        turn.events_for_line(line)
+        # The turn remembers the last line it read.
+        turn.events_for_line(json.dumps({"type": "noise"}))
+        kept, _peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert len(turn.pending_questions()) == 1
+    assert kept < 2 * len(line)
 
 
 @pytest.mark.usefixtures("one_mib")
