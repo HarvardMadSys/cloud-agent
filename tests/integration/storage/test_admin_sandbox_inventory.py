@@ -7,10 +7,9 @@ from contextlib import asynccontextmanager
 import pytest
 from tests.support.db import assert_pool_idle
 
-from cloud_agent.domain.cursors import decode_cursor, encode_cursor
+from cloud_agent.domain.cursors import LONGEST_SNAPSHOT_CURSOR, decode_cursor, encode_cursor
 from cloud_agent.schemas.admin_sandbox_inventory import (
     SandboxInventoryCursor,
-    decode_inventory_cursor,
     inventory_scope,
 )
 from cloud_agent.schemas.admin_sandboxes import SandboxCursor, sandbox_cursor_scope
@@ -79,7 +78,12 @@ async def seed(pool, count):
 
 async def read(pool, cursor=None, *, limit=200, state="running", include_archived=False):
     return await PostgresAdminSandboxInventory(pool).read(
-        cursor=decode_inventory_cursor(cursor, inventory_scope(state, include_archived, limit)),
+        cursor=decode_cursor(
+            cursor,
+            SandboxInventoryCursor,
+            inventory_scope(state, include_archived, limit),
+            longest=LONGEST_SNAPSHOT_CURSOR,
+        ),
         state=state,
         include_archived=include_archived,
         limit=limit,

@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import base64
-import binascii
-import hashlib
-import json
-from datetime import UTC, datetime
+from typing import Literal
 
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+
+from cloud_agent.domain.cursors import cursor_scope
 from cloud_agent.storage._sql.jobs import (
     MCP_BINDING_COLUMNS,
     MCP_BINDING_JOIN,
@@ -70,69 +69,26 @@ def session_cursor_scope(
     temporary: bool = False,
 ) -> str:
     """Bind pagination to the same owner's filter selection."""
-    selection: list[object] = [user_id, archived, search, repo, state, temporary]
-    return hashlib.sha256(json.dumps(selection).encode()).hexdigest()
+    return cursor_scope([user_id, archived, search, repo, state, temporary])
 
 
-def decode_session_cursor(cursor: str | None, scope: str) -> tuple[datetime | None, str | None]:
-    """Validate a bounded keyset cursor before sending its values to SQL."""
-    if cursor is None:
-        return None, None
-    try:
-        if len(cursor) > 1024:
-            raise ValueError
-        payload = json.loads(base64.b64decode(cursor, altchars=b"-_", validate=True))
-        if not isinstance(payload, dict) or payload.get("scope") != scope:
-            raise ValueError
-        sort_at = datetime.fromisoformat(payload["at"])
-        thread_id = payload["id"]
-        if (
-            sort_at.tzinfo is None
-            or not isinstance(thread_id, str)
-            or not thread_id
-            or len(thread_id) > 128
-            or "\x00" in thread_id
-        ):
-            raise ValueError
-        return sort_at.astimezone(UTC), thread_id
-    except (ValueError, TypeError, KeyError, binascii.Error, OverflowError) as exc:
-        raise ValueError("Invalid session cursor for these filters") from exc
+class SessionCursor(BaseModel):
+    """Continue a session list after one conversation, not an offset into a moving list."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    scope: str
+    at: AwareDatetime
+    id: str = Field(min_length=1, max_length=128)
 
 
-def encode_session_cursor(sort_at: datetime, thread_id: str, scope: str) -> str:
-    """Encode the last conversation key, not an offset into a moving list."""
-    return base64.urlsafe_b64encode(
-        json.dumps({"at": sort_at.isoformat(), "id": thread_id, "scope": scope}).encode()
-    ).decode()
+class ConversationListCursor(BaseModel):
+    """Continue the conversation list after one conversation, pinned ones first."""
 
+    model_config = ConfigDict(extra="forbid", strict=True)
 
-def decode_conversation_cursor(
-    cursor: str, scope: str
-) -> tuple[bool, datetime | None, datetime, str]:
-    """Validate a pagination boundary, including its owner and search scope."""
-    try:
-        if not cursor or len(cursor) > 2048:
-            raise ValueError
-        data = json.loads(base64.b64decode(cursor, altchars=b"-_", validate=True))
-        if (
-            not isinstance(data, dict)
-            or type(data.get("v")) is not int
-            or data["v"] != 1
-            or data.get("scope") != scope
-        ):
-            raise ValueError
-        pin = data["pin"]
-        activity = datetime.fromisoformat(data["activity"])
-        thread = data["thread"]
-        if pin is not None:
-            pin = datetime.fromisoformat(pin)
-            if pin.tzinfo is None:
-                raise ValueError
-            pin = pin.astimezone(UTC)
-        if activity.tzinfo is None or not isinstance(thread, str) or not 1 <= len(thread) <= 128:
-            raise ValueError
-        if "\x00" in thread:
-            raise ValueError
-        return pin is not None, pin, activity.astimezone(UTC), thread
-    except (ValueError, TypeError, KeyError, binascii.Error, OverflowError, RecursionError) as exc:
-        raise ValueError("Invalid conversation cursor for this search") from exc
+    v: Literal[1] = 1
+    scope: str
+    pin: AwareDatetime | None
+    activity: AwareDatetime
+    thread: str = Field(min_length=1, max_length=128)

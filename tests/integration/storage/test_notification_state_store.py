@@ -13,10 +13,8 @@ from tests.support.heavy_owner import (
 )
 from tests.support.plans import PLANNED_EVERY_RUN, read_on_one_connection
 
-from cloud_agent.schemas.notification_state import (
-    NotificationStateCursor,
-    decode_notification_cursor,
-)
+from cloud_agent.domain.cursors import LONGEST_SNAPSHOT_CURSOR, decode_cursor
+from cloud_agent.schemas.notification_state import NotificationStateCursor, notification_scope
 from cloud_agent.storage import notification_state as notification_state_storage
 from cloud_agent.storage.repositories import (
     notification_maintenance as notification_maintenance_storage,
@@ -194,8 +192,11 @@ async def test_notification_bootstrap_pages_recent_terminals_with_bounded_index_
     )
     assert len(first["jobs"]) == 200
     assert first["next_cursor"] and first["change_cursor"] is None
-    cursor = decode_notification_cursor(
-        first["next_cursor"], user_id="notification-scale", limit=200
+    cursor = decode_cursor(
+        first["next_cursor"],
+        NotificationStateCursor,
+        notification_scope("notification-scale", 200),
+        longest=LONGEST_SNAPSHOT_CURSOR,
     )
     assert cursor is not None
     assert cursor.bootstrap_phase == "recent"

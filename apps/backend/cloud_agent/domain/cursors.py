@@ -7,13 +7,35 @@ import binascii
 import hashlib
 import json
 from datetime import UTC, datetime
-from typing import Any, TypeVar
+from typing import Annotated, Any, TypeVar
 
-from pydantic import BaseModel, ValidationError
+from pydantic import AfterValidator, BaseModel, Field, ValidationError
 
 from cloud_agent_shared.storable_fields import BIGINT_MAX, BIGINT_MIN
 
 _Cursor = TypeVar("_Cursor", bound=BaseModel)
+
+#: The longest cursor that holds a :data:`DatabaseSnapshot`, which lists transactions.
+LONGEST_SNAPSHOT_CURSOR = 32768
+
+
+def _valid_snapshot(value: str) -> str:
+    lower, upper, active = value.split(":")
+    xmin, xmax = int(lower), int(upper)
+    xip = [int(item) for item in active.split(",")] if active else []
+    if not 0 < xmin <= xmax < 2**64:
+        raise ValueError("Invalid transaction range.")
+    if xip != sorted(set(xip)) or any(not xmin <= xid < xmax for xid in xip):
+        raise ValueError("Invalid in-progress transactions.")
+    return value
+
+
+#: A PostgreSQL snapshot in a cursor, refused here when PostgreSQL could not parse it.
+DatabaseSnapshot = Annotated[
+    str,
+    Field(max_length=8192, pattern=r"^[0-9]+:[0-9]+:([0-9]+(,[0-9]+)*)?$"),
+    AfterValidator(_valid_snapshot),
+]
 
 
 def cursor_scope(values: Any) -> str:
@@ -43,12 +65,14 @@ def refuse_unstorable_values(cursor: BaseModel) -> None:
                 raise ValueError("Invalid cursor time.") from None
 
 
-def decode_cursor(cursor: str | None, schema: type[_Cursor], scope: str) -> _Cursor | None:
+def decode_cursor(
+    cursor: str | None, schema: type[_Cursor], scope: str, *, longest: int = 2048
+) -> _Cursor | None:
     """Reject malformed, oversized or filter-mismatched cursors before SQL."""
     if cursor is None:
         return None
     try:
-        if not cursor or len(cursor) > 2048:
+        if not cursor or len(cursor) > longest:
             raise ValueError
         raw = base64.b64decode(cursor + "=" * (-len(cursor) % 4), altchars=b"-_", validate=True)
         parsed = schema.model_validate_json(raw)

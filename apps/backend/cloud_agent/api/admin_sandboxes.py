@@ -13,7 +13,7 @@ from cloud_agent.api.deps import (
     require_store,
     verify_admin_access,
 )
-from cloud_agent.domain.cursors import decode_cursor
+from cloud_agent.domain.cursors import LONGEST_SNAPSHOT_CURSOR, decode_cursor
 from cloud_agent.domain.host_pool import SILENT_HOST_HANDOVER_SECONDS
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_archive.sandbox_archive import (
@@ -30,7 +30,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
 )
 from cloud_agent.schemas.admin_sandbox_inventory import (
     AdminSandboxInventoryPage,
-    decode_inventory_cursor,
+    SandboxInventoryCursor,
     inventory_scope,
 )
 from cloud_agent.schemas.admin_sandboxes import (
@@ -280,8 +280,11 @@ async def list_admin_sandboxes(
     """List lifecycle metadata, defaulting to retained running containers."""
     try:
         if sync:
-            inventory_cursor = decode_inventory_cursor(
-                cursor, inventory_scope(state, include_archived, limit)
+            inventory_cursor = decode_cursor(
+                cursor,
+                SandboxInventoryCursor,
+                inventory_scope(state, include_archived, limit),
+                longest=LONGEST_SNAPSHOT_CURSOR,
             )
             return await queries.inventory.read(
                 cursor=inventory_cursor, limit=limit, state=state, include_archived=include_archived

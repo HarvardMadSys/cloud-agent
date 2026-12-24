@@ -1556,18 +1556,18 @@ async def test_conversations_cursor_rejects_malformed_and_changed_search_scope(
         {"repo": "different/repo"},
         {"include_archived": True},
     ] + [{"pinned": value} for value in [None, True, False] if value is not pinned]:
-        with pytest.raises(ValueError, match="Invalid conversation cursor"):
+        with pytest.raises(ValueError, match="Invalid pagination cursor"):
             await job_store.conversation_queries.list_conversations(
                 **{"user_id": "user-1", "cursor": cursor, "pinned": pinned, **changed}
             )
-    data = json.loads(base64.urlsafe_b64decode(cursor))
+    data = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
     malformed = ["", "not-base64", "x" * 2049, base64.urlsafe_b64encode(b"[]").decode()]
     for field, value in [("v", 2), ("activity", "2026-01-01"), ("pin", 17), ("thread", "\x00")]:
         malformed.append(
             base64.urlsafe_b64encode(json.dumps({**data, field: value}).encode()).decode()
         )
     for invalid in malformed:
-        with pytest.raises(ValueError, match="Invalid conversation cursor"):
+        with pytest.raises(ValueError, match="Invalid pagination cursor"):
             await job_store.conversation_queries.list_conversations(
                 user_id="user-1", cursor=invalid, pinned=pinned
             )
