@@ -305,6 +305,31 @@ def capture_bounded(
     )
 
 
+def stderr_tails(
+    processes: Sequence[subprocess.Popen[bytes]], *, deadline: float, timeout: float
+) -> list[bytes]:
+    """Read each process's stderr until it closes; the last ``OVERFLOW_TAIL_BYTES`` of each.
+
+    All are read side by side: processes that a pipe joins wait for one another.
+    """
+    tails = [bytearray() for _process in processes]
+    with selectors.PollSelector() as selector:
+        for process, tail in zip(processes, tails, strict=True):
+            assert process.stderr is not None
+            selector.register(process.stderr, selectors.EVENT_READ, tail)
+        while selector.get_map():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(processes[0].args, timeout)
+            for key, _events in selector.select(remaining):
+                data = os.read(key.fd, OUTPUT_CHUNK_BYTES)
+                if not data:
+                    selector.unregister(key.fileobj)
+                key.data.extend(data)
+                del key.data[:-OVERFLOW_TAIL_BYTES]
+    return [bytes(tail) for tail in tails]
+
+
 def put_until_stopped(into: queue.Queue[_T], value: _T, stop: threading.Event) -> bool:
     """Bound queues without leaving abandoned producer threads blocked on put."""
     while not stop.is_set():
