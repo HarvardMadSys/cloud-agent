@@ -40,7 +40,6 @@ export function RunRawTab({
   attemptNumbers: Map<number, number>;
 }) {
   const t = useT();
-  const log = runEvents.map((event) => JSON.stringify(event)).join('\n');
   return (
     <>
       <div className="flex items-center justify-between gap-2">
@@ -50,7 +49,10 @@ export function RunRawTab({
             number: turnNo,
           })}
         </p>
-        <DownloadButton text={log} filename={`run-turn-${turnNo}-events.ndjson`} />
+        <DownloadButton
+          text={() => runEvents.map((event) => JSON.stringify(event)).join('\n')}
+          filename={`run-turn-${turnNo}-events.ndjson`}
+        />
       </div>
       {attempts.length === 0 ? (
         <EmptyNote>{t('runDetails.noEvents')}</EmptyNote>
