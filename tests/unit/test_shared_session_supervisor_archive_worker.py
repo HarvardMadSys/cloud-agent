@@ -377,9 +377,10 @@ def test_a_final_cut_off_by_a_restart_is_stored_once_by_the_next_sandbox_manager
         assert manager.items[spec.container_name].networks == ("agent-net",)
 
         restarted = hooked_supervisor(manager, prepare_final=prepare, stopped=upload)
-        # Startup reconciliation finishes the final before any request is admitted.
+        # The start finishes the final on a thread of its own, before any request is admitted.
         restarted.start()
         try:
+            assert _wait_until(lambda: not restarted.list()[0].lifecycle_pending)
             assert stored == [spec.sandbox_id]
             assert manager.items[spec.container_name].networks == ()
             [row] = restarted.list()
