@@ -6,7 +6,7 @@ import type {
   UsageBucket,
   UsageRange,
 } from '@/lib/api/ownerUsage';
-import { compactCount, formatFileSize } from '@/lib/metricFormat';
+import { compactCount, finiteMetric, formatFileSize } from '@/lib/metricFormat';
 
 export const CHART_METRICS = ['tokens', 'running', 'cpu', 'memory'] as const;
 export type ChartMetric = (typeof CHART_METRICS)[number];
@@ -25,10 +25,6 @@ export const STATE_ORDER: ContainerState[] = [
 const HOUR = 3600;
 const GIB = 1024 ** 3;
 
-function finite(value: number | null | undefined): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
-}
-
 /** A number with as many decimals as its size needs: 0.05, 1.3, 14. */
 export function decimal(value: number): string {
   const digits = value === 0 || value >= 10 ? 0 : value >= 1 ? 1 : 2;
@@ -37,7 +33,7 @@ export function decimal(value: number): string {
 
 /** Docker's binary units, named as people say them: 4 GB is 4 GiB. */
 export function formatMemory(bytes: number | null | undefined): string {
-  const value = finite(bytes);
+  const value = finiteMetric(bytes);
   return value === null ? '—' : formatFileSize(value);
 }
 
@@ -66,8 +62,8 @@ export function partlyMeasured(totals: OwnerResourceTotals): boolean {
 
 /** Input and output tokens together; null when either is unknown. */
 export function tokenTotal(usage: AdminUsageAggregate): number | null {
-  const tokensIn = finite(usage.totals?.tokens_in);
-  const tokensOut = finite(usage.totals?.tokens_out);
+  const tokensIn = finiteMetric(usage.totals?.tokens_in);
+  const tokensOut = finiteMetric(usage.totals?.tokens_out);
   return tokensIn === null || tokensOut === null ? null : tokensIn + tokensOut;
 }
 

@@ -6,9 +6,9 @@ import { Fact, Facts } from '@/components/ui/Facts';
 import { EMPTY_VALUE, FINE_PRINT, Meter } from '../console';
 import { DATA_TD, NUMERIC } from '@/components/ui/dataTable';
 import { useLiveClock } from '@/lib/liveClock';
+import { finiteMetric } from '@/lib/metricFormat';
 import { ago, Time, timeTitle, countOf } from '../shared';
 import {
-  finiteMetric,
   formatBytes,
   formatCpu,
   formatDiskLimit,

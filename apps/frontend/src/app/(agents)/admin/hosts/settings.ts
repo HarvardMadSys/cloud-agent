@@ -9,6 +9,8 @@
 
 import type { AgentRunnerHost, HostSettingDefinition, HostSettingValues } from '@/lib/api/admin';
 
+import { countOf } from '../shared';
+
 /** Where the value a server should use comes from. */
 type SettingSource = 'server' | 'global' | 'default';
 
@@ -75,10 +77,6 @@ export function globalRollout(
     else rollout.waiting += 1;
   }
   return rollout;
-}
-
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
 }
 
 /** A value in its setting's unit, in the largest whole unit that fits. */
@@ -222,13 +220,13 @@ export function rolloutText(
     const following = rollout.applied + rollout.waiting;
     parts.push(
       rollout.waiting === 0
-        ? `In use on ${plural(following, 'server', 'servers')}`
-        : `Applied on ${rollout.applied} of ${plural(following, 'server', 'servers')}`,
+        ? `In use on ${countOf(following, 'server', 'servers')}`
+        : `Applied on ${rollout.applied} of ${countOf(following, 'server', 'servers')}`,
     );
   }
   const own = hosts.filter((host) => valueOf(host.settings_desired, definition.key) !== null);
   if (own.length > NAMED_SERVERS) {
-    parts.push(plural(own.length, 'server sets its own', 'servers set their own'));
+    parts.push(countOf(own.length, 'server sets its own', 'servers set their own'));
   } else {
     for (const host of own) {
       const value = valueOf(host.settings_desired, definition.key) as number;
