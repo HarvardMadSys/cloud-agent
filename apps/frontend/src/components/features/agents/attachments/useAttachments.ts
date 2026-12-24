@@ -163,7 +163,7 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
         const previewUrl = previewUrlFor(file, path);
         reservations.current.set(key, { path, size: file.size, previewUrl });
         queued.push({ ...entry, previewUrl });
-        void uploadAttachment(file, path)
+        void uploadAttachment(file, path, () => reservations.current.has(key))
           .then((saved) => {
             const reservation = reservations.current.get(key);
             if (!reservation) {

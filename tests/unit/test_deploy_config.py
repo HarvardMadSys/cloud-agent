@@ -389,7 +389,7 @@ def test_edge_allows_the_largest_supported_attachment_json(file, prefix, upstrea
     """A valid base64 upload must fit the proxy limit and retain its API path."""
     config = (REPO_ROOT / file).read_text()
     route = f"{prefix}/v1/agent/uploads"
-    match = re.search(r"location " + re.escape(route) + r"\s*\{([^}]+)\}", config)
+    match = re.search(r"location = " + re.escape(route) + r"\s*\{([^}]+)\}", config)
     assert match is not None, "uploads need a distinct bounded proxy body limit"
     block = match.group(1)
     limit = re.search(r"client_max_body_size\s+(\d+)([km]?)\s*;", block)
