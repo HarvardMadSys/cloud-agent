@@ -639,6 +639,16 @@ class _SharedLiveAttempt:
         self.stage = _stage(self.measurement, "workspace_reset")
         if prepared_workspace.take_for(self):
             return
+        if (
+            job.environment is not None
+            and job.environment.setup_script
+            and not self.from_snapshot
+            and (self.startup_container_action != "create" or self.restore is not None)
+        ):
+            # What an earlier turn installed goes with the workspace. The record of it goes first:
+            # a turn lost in between then repeats the script and never skips it.
+            supervisor, token = self._acquired()
+            supervisor.forget_installation(job.thread_id, token=token)
         self.manager.reset_unsettled_state(spec, keep_workspace=self.from_snapshot)
         self.stage = _stage(self.measurement, "checkout")
         if self.source is None:

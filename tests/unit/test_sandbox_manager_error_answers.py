@@ -188,6 +188,7 @@ ROUTES = (
         _SANDBOX_VALUE,
         hidden_as=WORKSPACE_UNAVAILABLE,
     ),
+    Route("POST", f"{_MEMBER}/forget-installation", _LEASE, "forget_installation", _ONLY_SANDBOX),
     Route(
         "POST",
         f"{_MEMBER}/resident",

@@ -78,6 +78,7 @@ def _run_turn(
     heart: Any = None,
     container_action: str | None = None,
     job_changes: dict[str, Any] | None = None,
+    reservation: dict[str, Any] | None = None,
     configure: Callable[[Mock, Mock], None] | None = None,
 ) -> SimpleNamespace:
     """Drive one shared turn with the clone scripted and everything else mocked."""
@@ -116,6 +117,7 @@ def _run_turn(
             if has_context
             else {}
         ),
+        **(reservation or {}),
     }
     supervisor = Mock()
     lease = {

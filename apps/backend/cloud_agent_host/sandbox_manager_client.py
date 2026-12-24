@@ -595,6 +595,14 @@ class SandboxManagerClient:
             timeout=900.0,
         )
 
+    def forget_installation(self, thread_id: str, *, token: str) -> None:
+        """Let the install script run again in the workspace that this member empties next."""
+        self._shared_request(
+            thread_id,
+            "forget-installation",
+            _body(SharedLeaseRequest.model_construct(token=token)),
+        )
+
     def start_shared_turn(
         self,
         thread_id: str,

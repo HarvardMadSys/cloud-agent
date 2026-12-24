@@ -85,6 +85,15 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "SharedInitialArchiveRequest",
         (),
     ),
+    # Added after this list was frozen: a turn that empties the workspace installs into it again.
+    (
+        "POST",
+        "/shared-sandboxes/{thread_id}/forget-installation",
+        "forget_shared_installation",
+        _ANY,
+        "SharedLeaseRequest",
+        (),
+    ),
     (
         "POST",
         "/shared-sandboxes/{thread_id}/resident",

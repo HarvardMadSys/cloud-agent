@@ -14,6 +14,7 @@ from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.turn import shared_live_attempt
 from cloud_agent_host.turn.prepared_workspace import prepared_workspace_payload
+from cloud_agent_shared.environment import BoundEnvironment
 
 _SIGN_IN = SandboxManagerError(
     503,
@@ -21,6 +22,7 @@ _SIGN_IN = SandboxManagerError(
     owner_readable=True,
 )
 _PINNED = {"base_sha": _BASE}
+_INSTALLS = {"environment": BoundEnvironment(binding_id="bound", setup_script="npm ci")}
 
 
 def _payload(**changes: Any) -> bytes:
@@ -37,7 +39,7 @@ def _payload(**changes: Any) -> bytes:
 
 
 def test_an_update_of_the_host_leaves_the_markers_there_valid():
-    """The install script does not run again: a new checkout would lack what it installed."""
+    """A tree that is still there is not prepared, or installed into, a second time."""
     assert _payload() == (
         b'{"base_ref":null,"base_sha":"%b","container_id":"same-container",'
         b'"environment_snapshot_id":null,"format":1,"repo":"o/n","setup_sha256":null,'
@@ -158,6 +160,102 @@ def test_no_marker_is_looked_for_where_none_can_serve(monkeypatch, container_act
     assert turn.result == 0
     assert not turn.manager.read_prepared_workspace_marker.called
     assert len(turn.imported) == 1
+
+
+def _record_steps(manager: Any, supervisor: Any) -> list[str]:
+    """What the turn does about the installation and the workspace, in order."""
+    steps: list[str] = []
+
+    def step(name: str, answer: Any = None) -> Any:
+        return lambda *_args, **_kwargs: steps.append(name) or answer
+
+    supervisor.forget_installation.side_effect = step("forget")
+    supervisor.prepare_environment.side_effect = step("install", {"steps": []})
+    manager.reset_unsettled_state.side_effect = lambda _spec, *, keep_workspace: steps.append(
+        "keep" if keep_workspace else "empty"
+    )
+    return steps
+
+
+@pytest.mark.parametrize(
+    ("container_action", "job_changes", "reservation"),
+    [
+        ("start", {"base_sha": None}, {}),
+        ("reuse", _PINNED, {}),
+        ("create", _PINNED, {"state": "restoring", "restore": {"checkpoint_id": "c" * 32}}),
+    ],
+    ids=["unpinned", "no-tree-of-this-chat", "restored"],
+)
+def test_an_installation_is_forgotten_before_the_workspace_is_emptied(
+    monkeypatch, container_action, job_changes, reservation
+):
+    """In this order a turn lost between the two repeats the script. It never skips it."""
+    steps: list[list[str]] = []
+
+    turn = _run_turn(
+        monkeypatch,
+        Source(),
+        container_action=container_action,
+        job_changes={**job_changes, **_INSTALLS},
+        reservation=reservation,
+        configure=lambda *mocks: steps.append(_record_steps(*mocks)),
+    )
+
+    assert turn.result == 0
+    assert steps == [["forget", "empty", "install"]]
+    turn.supervisor.forget_installation.assert_called_once_with("athr_1", token="lease")
+
+
+def test_a_workspace_whose_installation_is_still_recorded_is_not_emptied(monkeypatch):
+    def refuse(_manager: Any, supervisor: Any) -> None:
+        supervisor.forget_installation.side_effect = SandboxManagerError(409, "stale lease")
+
+    turn = _run_turn(
+        monkeypatch,
+        Source(),
+        container_action="start",
+        job_changes={"base_sha": None, **_INSTALLS},
+        configure=refuse,
+    )
+
+    assert turn.result == 2
+    assert not turn.manager.reset_unsettled_state.called
+    assert turn.imported == []
+
+
+@pytest.mark.parametrize(
+    ("container_action", "job_changes", "lease", "kept"),
+    [
+        ("create", _INSTALLS, {}, False),
+        ("start", _INSTALLS, {}, True),
+        ("start", _INSTALLS, {"environment_snapshot_id": "5" * 32}, False),
+        ("start", {"environment": BoundEnvironment(binding_id="bound")}, {}, False),
+        ("start", {}, {}, False),
+    ],
+    ids=["created-here", "kept-tree", "from-a-snapshot", "no-script", "no-environment"],
+)
+def test_no_installation_is_forgotten_where_none_is_lost(
+    monkeypatch, container_action, job_changes, lease, kept
+):
+    def configure(manager: Any, supervisor: Any) -> None:
+        _record_steps(manager, supervisor)
+        acquire = supervisor.acquire_shared.side_effect
+        supervisor.acquire_shared.side_effect = lambda *args, **options: {
+            **acquire(*args, **options),
+            **lease,
+        }
+        manager.read_prepared_workspace_marker.return_value = _payload() if kept else None
+
+    turn = _run_turn(
+        monkeypatch,
+        Source(),
+        container_action=container_action,
+        job_changes={**_PINNED, **job_changes},
+        configure=configure,
+    )
+
+    assert turn.result == 0
+    assert not turn.supervisor.forget_installation.called
 
 
 def test_a_turn_whose_prompt_was_admitted_leaves_no_tree(monkeypatch):

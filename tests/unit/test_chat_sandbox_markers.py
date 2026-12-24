@@ -179,6 +179,7 @@ INVOCATIONS = {
     "delete_initial_archive_marker": (markers._DELETE_PROGRAM, INITIAL, (), True),
     "read_environment_setup_marker": (markers._READ_PROGRAM, SETUP, (), False),
     "write_environment_setup_marker": (markers._WRITE_PROGRAM, SETUP, ("1",), True),
+    "clear_environment_setup_marker": (markers._CLEAR_PROGRAM, SETUP, (), False),
     "read_running_final_archive_marker": (markers._READ_PROGRAM, FINAL, (), False),
     "write_final_archive_marker": (markers._WRITE_PROGRAM, FINAL, ("1",), True),
     "clear_final_archive_marker": (markers._CLEAR_PROGRAM, FINAL, (), False),

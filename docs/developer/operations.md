@@ -3664,8 +3664,10 @@ nftables tables decide what it reaches.
 
 A chat's install script, its environment's or the `setup_script` sent when the
 chat was created, runs inside the retained container before the first Agent CLI
-turn, on the same network the agent gets afterwards. Its files persist in the
-container's writable layer, and a new task has them only when it starts from an
+turn, on the same network the agent gets afterwards. It runs again when a
+repeated first turn checks out the repository anew, because that empties
+`/workspace`. Its files persist in the container's writable layer, and a new
+task has them only when it starts from an
 [installation snapshot](#environment-installation-snapshots). Package managers
 reach public registries directly over HTTPS, with no proxy to configure.
 Anything that needs another port, such as Git over SSH, is refused, except an

@@ -427,6 +427,14 @@ class ArchiveMarkersMixin(WorkspaceFilesMixin):
         """Record which installation this container's layer holds."""
         self._write_marker(spec, _SETUP, payload, expected_container_id, replace_existing=True)
 
+    def clear_environment_setup_marker(
+        self, spec: ChatSandboxSpec, *, expected_container_id: str
+    ) -> None:
+        """Remove the "installation done" marker, if there is one."""
+        result = self._run_marker_program(spec, _CLEAR_PROGRAM, _SETUP, expected_container_id)
+        if result.returncode != 0:
+            raise SandboxError(f"{_SETUP.what} could not be removed: " + _stderr_tail(result))
+
     def read_prepared_workspace_marker(
         self, spec: ChatSandboxSpec, *, expected_container_id: str
     ) -> bytes | None:
