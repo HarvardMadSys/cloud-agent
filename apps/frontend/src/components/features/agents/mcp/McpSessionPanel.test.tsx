@@ -16,36 +16,22 @@ vi.mock('@/lib/api/mcp', async (importOriginal) => {
 
 import { getMcpThreadBindings, updateMcpThreadBinding } from '@/lib/api/mcp';
 import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
+import { mcpBinding, mcpCapability } from '@/test/mcp';
 
 const mockedBindings = getMcpThreadBindings as unknown as ReturnType<typeof vi.fn>;
 const mockedUpdate = updateMcpThreadBinding as unknown as ReturnType<typeof vi.fn>;
 
-const binding: McpBindingApi = {
+const binding: McpBindingApi = mcpBinding({
   connection_id: 3,
   connection_label: 'Team wiki',
   alias: 'wiki',
-  enabled: true,
   selection_pending: true,
-  available: true,
-  error: null,
   capabilities: [
-    {
-      kind: 'tool',
-      name: 'search',
-      description: 'Search pages',
-    },
-    { kind: 'prompt', name: 'summarize', description: '' },
-    {
-      kind: 'resource_template',
-      name: 'page://{slug}',
-      description: '',
-    },
+    mcpCapability('tool', 'search', 'Search pages'),
+    mcpCapability('prompt', 'summarize'),
+    mcpCapability('resource_template', 'page://{slug}'),
   ],
-  tools: {},
-  resources: {},
-  prompts: {},
-  location: 'remote',
-};
+});
 
 const unavailable: McpBindingApi = {
   ...binding,
@@ -310,7 +296,7 @@ describe('McpSessionPanel', () => {
       ...binding,
       connection_id: 5,
       connection_label: 'Issue tracker',
-      capabilities: [...binding.capabilities, { kind: 'tool', name: 'open', description: '' }],
+      capabilities: [...binding.capabilities, mcpCapability('tool', 'open')],
     };
     mockedBindings.mockResolvedValue({ bindings: [binding, twoTools] });
     render(<McpSessionPanel threadId="thread-1" />);

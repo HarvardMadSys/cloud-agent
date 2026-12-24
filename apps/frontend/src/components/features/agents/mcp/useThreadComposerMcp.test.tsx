@@ -14,6 +14,7 @@ import { getMcpThreadBindings, updateMcpThreadBinding, type McpBindingApi } from
 import { useThreadComposerMcp } from './useThreadComposerMcp';
 import { McpSubmenu } from './McpSubmenu';
 import { held } from '@/test/heldRequest';
+import { mcpBinding } from '@/test/mcp';
 
 vi.mock('@/lib/api/mcp', () => ({
   getMcpThreadBindings: vi.fn(),
@@ -21,21 +22,7 @@ vi.mock('@/lib/api/mcp', () => ({
 }));
 
 function binding(overrides: Partial<McpBindingApi> = {}): McpBindingApi {
-  return {
-    connection_id: 7,
-    connection_label: 'Notes',
-    alias: 'notes',
-    enabled: false,
-    selection_pending: false,
-    available: true,
-    error: null,
-    capabilities: [],
-    tools: { search: 'deny' },
-    resources: {},
-    prompts: {},
-    location: 'remote',
-    ...overrides,
-  };
+  return mcpBinding({ enabled: false, tools: { search: 'deny' }, ...overrides });
 }
 
 beforeEach(() => vi.resetAllMocks());

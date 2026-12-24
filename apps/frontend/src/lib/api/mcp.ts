@@ -1,48 +1,28 @@
 // No type here has a field that can carry a credential back. Editing a connection and deciding a
 // call are fenced by the revision that was read: a 409 means that another tab moved first.
 
+import type { ApiSchemas } from './generated';
 import { jsonRequest, requestJson, requestOk, withQuery } from './request';
+import type { Sent } from './sent';
 
-type McpTransport = 'streamable-http' | 'stdio';
+type McpTransport = ApiSchemas['Transport'];
 
 /** `sandbox`: a command that runs inside each chat's own sandbox. */
-export type McpLocation = 'remote' | 'sandbox';
+export type McpLocation = ApiSchemas['ExecutionLocation'];
 
-export type McpAuthKind = 'none' | 'static' | 'oauth';
+export type McpAuthKind = ApiSchemas['AuthKind'];
 
-type McpConnectionStatus = 'draft' | 'active' | 'error' | 'disabled';
+export type McpCapabilityKind = ApiSchemas['CapabilityKind'];
 
-/** `none` is the healthy value. */
-type McpConnectionErrorKind =
-  | 'none'
-  | 'unreachable'
-  | 'blocked_target'
-  | 'needs_authorization'
-  | 'client_registration_required'
-  | 'launch_failed'
-  | 'protocol_incompatible'
-  | 'partial_capabilities';
+export type McpPolicy = ApiSchemas['ToolPolicy'];
 
-export type McpCapabilityKind = 'tool' | 'resource' | 'resource_template' | 'prompt';
+/** Fills in a well-known server; never a gate on adding one. A field it does not set is absent. */
+export type McpTemplateApi = ApiSchemas['TemplateView'];
 
-export type McpPolicy = 'deny' | 'confirm' | 'allow';
-
-/** Fills in a well-known server; never a gate on adding one. */
-export interface McpTemplateApi {
-  name: string;
-  label: string;
-  description: string;
-  url: string;
-  transport: McpTransport;
-  auth_kind: McpAuthKind;
-  notes: string[];
-  documentation_url?: string;
-  browser_sign_in_available?: boolean;
-  location?: McpLocation;
-  launch?: { command: string; args: string[] };
-}
-
-/** Public metadata from the official MCP Registry. */
+/**
+ * Public metadata from the official MCP Registry. The server passes each entry through as its last
+ * sync stored it, so the schema leaves it free-form.
+ */
 export interface McpCatalogEntryApi {
   name: string;
   label: string;
@@ -53,107 +33,32 @@ export interface McpCatalogEntryApi {
   configurations: { label: string; json: string }[];
 }
 
-export interface McpCatalogApi {
+export type McpCatalogApi = Omit<ApiSchemas['CatalogResponse'], 'entries'> & {
   entries: McpCatalogEntryApi[];
-  total: number;
-  next_offset: number | null;
-  synced_at: string | null;
-  stale: boolean;
-}
+};
 
-export interface McpConnectionApi {
-  id: number;
-  label: string;
-  template: string | null;
-  transport: McpTransport;
-  location: McpLocation;
-  url: string | null;
-  /** Empty for a remote connection. */
-  argv: string[];
-  auth_kind: McpAuthKind;
-  status: McpConnectionStatus;
-  enabled: boolean;
-  error_kind: McpConnectionErrorKind;
-  error_detail: string | null;
-  account_label: string | null;
-  has_credential: boolean;
-  secret_hint: string | null;
-  config_revision: number;
-  server_name: string | null;
-  server_version: string | null;
-  protocol_version: string | null;
-  tool_count: number;
-  resource_count: number;
-  prompt_count: number;
-}
+/** `argv` is empty for a remote connection; `error_kind` is `none` when healthy. */
+export type McpConnectionApi = Sent<ApiSchemas['ConnectionView']>;
 
-export interface McpConnectionsApi {
-  connections: McpConnectionApi[];
+export type McpConnectionsApi = Omit<Sent<ApiSchemas['ConnectionsResponse']>, 'templates'> & {
   templates: McpTemplateApi[];
-}
+};
 
-export interface McpCapabilityApi {
-  kind: McpCapabilityKind;
-  name: string;
-  description: string;
-}
+export type McpCapabilityApi = ApiSchemas['CapabilityView'];
 
-interface McpTestResultApi {
-  ok: boolean;
-  error_kind: McpConnectionErrorKind;
-  message: string;
-  tool_count: number;
-  resource_count: number;
-  prompt_count: number;
-}
-
-/** Already masked by the server. */
-interface McpImportSecretApi {
-  name: string;
-  /** A header name or an environment variable. */
-  target: string;
-  value: string;
-}
+type McpTestResultApi = Sent<ApiSchemas['TestResult']>;
 
 /**
  * The command is an argument vector and every secret is masked, so that the user approves what
- * would run.
+ * would run. A secret's `target` says whether it is a header or an environment variable.
  */
-export interface McpImportDraftApi {
-  label: string;
-  location: McpLocation;
-  url: string | null;
-  argv: string[];
-  env_names: string[];
-  headers: string[];
-  secrets: McpImportSecretApi[];
-  paths: string[];
-  package: { runner: string; ecosystem: string } | null;
-  warnings: string[];
-}
+export type McpImportDraftApi = ApiSchemas['ImportDraftView'];
 
-interface McpImportRejectedApi {
-  name: string;
-  reason: string;
-}
+/** `saved` is empty unless the paste was saved. */
+export type McpImportPreviewApi = Sent<ApiSchemas['ImportPreview']>;
 
-export interface McpImportPreviewApi {
-  drafts: McpImportDraftApi[];
-  rejected: McpImportRejectedApi[];
-}
-
-interface McpImportSavedApi {
-  saved: McpConnectionApi[];
-  rejected: McpImportRejectedApi[];
-}
-
-interface McpAuthorizeApi {
-  authorization_url: string | null;
-  needs_client_id: boolean;
-  message: string;
-  /** The callback to register with a provider that requires an OAuth app. */
-  redirect_uri: string | null;
-}
+/** `redirect_uri` is the callback to register with a provider that requires an OAuth app. */
+type McpAuthorizeApi = Sent<ApiSchemas['AuthorizeResponse']>;
 
 /** Check an untrusted sign-in destination immediately before browser navigation. */
 export function validateMcpAuthorizationUrl(value: string): string {
@@ -186,26 +91,14 @@ export function validateMcpAuthorizationUrl(value: string): string {
   return value;
 }
 
-export interface McpBindingApi {
-  connection_id: number;
-  /** `sandbox`: its calls do not pass the relay, so no policy applies. */
-  location: McpLocation;
-  connection_label: string;
-  alias: string;
-  enabled: boolean;
-  /** The platform mapped this binding without its owner choosing; every capability is allowed. */
-  selection_pending: boolean;
-  available: boolean;
-  error: string | null;
-  capabilities: McpCapabilityApi[];
-  tools: Record<string, McpPolicy>;
-  resources: Record<string, McpPolicy>;
-  prompts: Record<string, McpPolicy>;
-}
+/**
+ * `location` `sandbox`: its calls do not pass the relay, so no policy applies.
+ * `selection_pending`: the platform mapped this binding without its owner choosing; every
+ * capability is allowed.
+ */
+export type McpBindingApi = Sent<ApiSchemas['BindingResponse']>;
 
-interface McpBindingsApi {
-  bindings: McpBindingApi[];
-}
+type McpBindingsApi = Sent<ApiSchemas['BindingsResponse']>;
 
 export interface McpBindingRequest {
   connection_id: number;
@@ -269,7 +162,7 @@ export async function saveMcpImport(
   text: string,
   locations: Record<string, McpLocation> = {},
   serverSecrets?: Record<string, Record<string, string>>,
-): Promise<McpImportSavedApi> {
+): Promise<McpImportPreviewApi> {
   return requestJson(
     '/v1/agent/mcp/connections/import',
     jsonRequest('POST', { text, save: true, locations, server_secrets: serverSecrets }),

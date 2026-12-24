@@ -99,6 +99,7 @@ vi.mock('@/lib/api/agents', () => ({
 // Leaving for GitHub is a real navigation; the test stands in for the browser.
 import { githubAccessUrl, leaveFor } from '../githubAccess';
 import { chooseIn, chosen } from '@/test/runSettings';
+import { mcpCapability, mcpConnection } from '@/test/mcp';
 import { skillSummary } from '@/test/skills';
 import { environmentList, globalEnvironment, savedEnvironment } from '@/test/environments';
 vi.mock('../githubAccess', () => ({ githubAccessUrl: vi.fn(), leaveFor: vi.fn() }));
@@ -134,40 +135,6 @@ function userProfile(overrides: Partial<WorkInsights> = {}): WorkInsights {
 
 // Skills no longer sits in the control row: it is reached through the plus
 // menu, which is where everything a task *carries* now lives.
-function mcpConnection(overrides: Record<string, unknown> = {}) {
-  return {
-    id: 1,
-    label: 'Notion',
-    template: null,
-    transport: 'streamable-http',
-    location: 'remote',
-    url: null,
-    argv: [],
-    auth_kind: 'oauth',
-    status: 'active',
-    enabled: true,
-    error_kind: 'none',
-    error_detail: null,
-    account_label: null,
-    has_credential: true,
-    secret_hint: null,
-    expires_at: null,
-    config_revision: 1,
-    authorization_epoch: 1,
-    capability_revision: 1,
-    server_name: 'notion',
-    server_version: '1.0.0',
-    protocol_version: '2025-06-18',
-    tool_count: 2,
-    resource_count: 0,
-    prompt_count: 0,
-    support: {},
-    created_at: null,
-    updated_at: null,
-    ...overrides,
-  } as never;
-}
-
 async function openMcpSubmenu() {
   await openAttachMenu();
   fireEvent.click(await screen.findByRole('menuitem', { name: /MCP/ }));
@@ -1375,9 +1342,9 @@ describe('TaskComposer source-control onboarding', () => {
       templates: [],
     });
     vi.mocked(getMcpConnectionCapabilities).mockResolvedValue([
-      { kind: 'tool', name: 'search_pages', description: '' },
-      { kind: 'tool', name: 'create_page', description: '' },
-      { kind: 'resource', name: 'page', description: '' },
+      mcpCapability('tool', 'search_pages'),
+      mcpCapability('tool', 'create_page'),
+      mcpCapability('resource', 'page'),
     ]);
     render(<TaskComposer />);
     await chooseRepository();

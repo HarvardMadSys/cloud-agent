@@ -79,6 +79,7 @@ import { listSkills } from '@/lib/api/skills';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
 import { stubMedia } from '@/lib/mediaTestSupport';
+import { mcpBinding, mcpCapability } from '@/test/mcp';
 import { gitView, workspaceDirectory, workspaceEntry, workspaceFile } from '@/test/workspace';
 import { skillSummary } from '@/test/skills';
 
@@ -1159,20 +1160,11 @@ describe('JobDetail', () => {
   });
 
   it('uses current thread MCP bindings and preserves permissions when switching a server off', async () => {
-    const binding: McpBindingApi = {
-      connection_id: 7,
+    const binding = mcpBinding({
       connection_label: 'Notion',
-      alias: 'notes',
-      enabled: true,
-      selection_pending: false,
-      available: true,
-      error: null,
-      capabilities: [{ kind: 'tool', name: 'search', description: '' }],
+      capabilities: [mcpCapability('tool', 'search')],
       tools: { search: 'allow' },
-      resources: {},
-      prompts: {},
-      location: 'remote',
-    };
+    });
     vi.mocked(getMcpThreadBindings).mockResolvedValue({ bindings: [binding] });
     const held = deferred<{ bindings: McpBindingApi[] }>();
     vi.mocked(updateMcpThreadBinding).mockReturnValue(held.promise);

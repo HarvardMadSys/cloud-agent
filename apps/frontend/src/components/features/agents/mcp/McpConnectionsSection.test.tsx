@@ -33,6 +33,7 @@ import {
   saveMcpImport,
 } from '@/lib/api/mcp';
 import { expectWaiting, held, press } from '@/test/heldRequest';
+import { mcpConnection, mcpImportDraft } from '@/test/mcp';
 import { answerConfirmations, sayNo } from '@/test/dialogs';
 
 const mockedList = listMcpConnections as unknown as ReturnType<typeof vi.fn>;
@@ -40,30 +41,21 @@ const mockedTest = testMcpConnection as unknown as ReturnType<typeof vi.fn>;
 const mockedDisconnect = disconnectMcpConnection as unknown as ReturnType<typeof vi.fn>;
 const mockedAuthorize = authorizeMcpConnection as unknown as ReturnType<typeof vi.fn>;
 
-const connection: McpConnectionApi = {
+const connection = mcpConnection({
   id: 3,
   label: 'Team wiki',
-  template: null,
-  transport: 'streamable-http',
-  location: 'remote',
   url: 'https://wiki.example.com/mcp',
-  argv: [],
-  auth_kind: 'oauth',
   status: 'error',
   error_kind: 'needs_authorization',
   error_detail: 'the server rejected the credential',
   account_label: 'wiki-bot',
   has_credential: false,
-  secret_hint: null,
-  config_revision: 1,
   server_name: 'wiki',
   server_version: '2.1.0',
-  protocol_version: '2025-06-18',
   tool_count: 4,
   resource_count: 1,
   prompt_count: 2,
-  enabled: true,
-};
+});
 
 const api: McpConnectionsApi = { connections: [connection], templates: [] };
 
@@ -91,23 +83,14 @@ describe('McpConnectionsSection', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.mocked(previewMcpImport).mockResolvedValue({
       rejected: [],
-      drafts: [
-        {
-          label: connection.label,
-          location: 'remote',
-          url: connection.url,
-          argv: [],
-          env_names: [],
-          headers: [],
-          secrets: [],
-          paths: [],
-          package: null,
-          warnings: [],
-        },
-      ],
+      saved: [],
+      dialect: 'json',
+      drafts: [mcpImportDraft({ label: connection.label, url: connection.url })],
     });
     vi.mocked(saveMcpImport).mockResolvedValue({
       rejected: [],
+      drafts: [],
+      dialect: 'json',
       saved: [connection],
     });
     const finish = held<{ needs_client_id: boolean; message: string }>();
@@ -395,23 +378,14 @@ describe('McpConnectionsSection', () => {
       });
       vi.mocked(previewMcpImport).mockResolvedValue({
         rejected: [],
-        drafts: [
-          {
-            label: 'Team wiki',
-            location: 'remote',
-            url: connection.url,
-            argv: [],
-            env_names: [],
-            headers: [],
-            secrets: [],
-            paths: [],
-            package: null,
-            warnings: [],
-          },
-        ],
+        saved: [],
+        dialect: 'json',
+        drafts: [mcpImportDraft({ label: 'Team wiki', url: connection.url })],
       });
       vi.mocked(saveMcpImport).mockResolvedValue({
         rejected: [],
+        drafts: [],
+        dialect: 'json',
         saved: [saved],
       });
       mockedTest.mockResolvedValue(

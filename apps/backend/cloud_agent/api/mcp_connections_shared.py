@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
 
+from pydantic import BaseModel
+
 from cloud_agent.api.errors import typed_error
 from cloud_agent.mcp import github_oauth
 from cloud_agent.mcp.models import CapabilityKind
@@ -71,19 +73,29 @@ def _bad_request(message: str) -> HTTPException:
     return typed_error(400, "invalid_request_error", message)
 
 
-def _capability_view(entry: Mapping[str, Any], kind: CapabilityKind) -> dict[str, Any]:
-    """Render one discovered capability for the selection dialog.
+class CapabilityView(BaseModel):
+    """One discovered capability, as the selection dialog shows it.
 
     Its server chose how deep the schema and the annotations nest.
     """
+
+    kind: CapabilityKind
+    name: str
+    description: str
+    input_schema: dict[str, Any] | None
+    annotations: dict[str, Any]
+
+
+def _capability_view(entry: Mapping[str, Any], kind: CapabilityKind) -> CapabilityView:
+    """Render one stored capability for the selection dialog."""
     schema = entry.get("input_schema")
-    return {
-        "kind": kind.value,
-        "name": str(entry.get("name") or ""),
-        "description": str(entry.get("description") or ""),
-        "input_schema": flattened_event_payload(schema) if schema else schema,
-        "annotations": flattened_event_payload(entry.get("annotations") or {}),
-    }
+    return CapabilityView(
+        kind=kind,
+        name=str(entry.get("name") or ""),
+        description=str(entry.get("description") or ""),
+        input_schema=flattened_event_payload(schema) if schema else schema,
+        annotations=flattened_event_payload(entry.get("annotations") or {}),
+    )
 
 
 def _capability_payload(capability: Any) -> dict[str, Any]:

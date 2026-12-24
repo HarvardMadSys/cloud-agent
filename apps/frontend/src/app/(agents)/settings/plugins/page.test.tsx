@@ -3,7 +3,6 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PluginsPage from './page';
-import type { McpConnectionApi } from '@/lib/api/mcp';
 import { getMemories, getMemoryProjects } from '@/lib/api/agentMemory';
 import { getInsights } from '@/lib/api/insights';
 
@@ -60,31 +59,18 @@ import { getAgentConfig, getAgentIntegrations } from '@/lib/api/agents';
 import { listMcpConnections, testMcpConnection } from '@/lib/api/mcp';
 import { agentConfig } from '@/test/connectionConfig';
 import { expectReady } from '@/test/heldRequest';
+import { mcpConnection } from '@/test/mcp';
 
-const connection: McpConnectionApi = {
+const connection = mcpConnection({
   id: 3,
   label: 'Team wiki',
-  template: null,
-  transport: 'streamable-http',
-  location: 'remote',
   url: 'https://wiki.example.com/mcp',
-  argv: [],
-  auth_kind: 'oauth',
   status: 'draft',
-  error_kind: 'none',
-  error_detail: null,
-  account_label: null,
-  has_credential: true,
-  secret_hint: null,
-  config_revision: 1,
   server_name: null,
   server_version: null,
   protocol_version: null,
   tool_count: 0,
-  resource_count: 0,
-  prompt_count: 0,
-  enabled: true,
-};
+});
 
 beforeEach(() => {
   vi.mocked(getMemoryProjects).mockResolvedValue([]);
@@ -123,9 +109,14 @@ describe('MCP authorization return', () => {
       ok: true,
       error_kind: 'none',
       message: '',
+      protocol_version: null,
+      server_name: null,
+      server_version: null,
       tool_count: 2,
       resource_count: 0,
       prompt_count: 0,
+      support: {},
+      capabilities: [],
     });
     render(<PluginsPage />);
     expect(await screen.findByText('Team wiki connected. 2 tools.')).toBeInTheDocument();
