@@ -24,7 +24,8 @@ from cloud_agent.api import mcp_relay
 from cloud_agent.mcp import host as host_module, runtime as mcp_runtime
 from cloud_agent.mcp.host import HostLimits, McpHost
 from cloud_agent.mcp.net_policy import EgressPolicy
-from cloud_agent.mcp.transports import connect_streamable
+from cloud_agent.mcp.sse import MAX_EVENT_BYTES
+from cloud_agent.mcp.transports import MAX_RESPONSE_BYTES, connect_streamable
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -38,6 +39,7 @@ class Upstream:
     def __init__(self) -> None:
         self.ran = 0
         self.result = "{}"
+        self.streams = False
 
     def answer(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
@@ -47,6 +49,9 @@ class Upstream:
             self.ran += 1
             result = self.result
         text = f'{{"jsonrpc":"2.0","id":"{body["id"]}","result":{result}}}'
+        if self.streams:
+            sse = {"content-type": "text/event-stream"}
+            return httpx.Response(200, text=f"data: {text}\n\n", headers=sse)
         return httpx.Response(200, text=text, headers={"content-type": "application/json"})
 
 
@@ -158,6 +163,30 @@ async def test_an_answer_of_too_many_values_still_says_the_tool_ran(client, stor
     (block,) = reply["result"]["content"]
     reason = "this message holds more than 250,000 JSON values"
     assert block["text"] == f"The tool ran, but its result is left out: {reason}."
+
+
+@pytest.mark.parametrize(
+    ("streams", "size", "reason"),
+    [
+        pytest.param(
+            False,
+            MAX_RESPONSE_BYTES,
+            "this server sent more data than the platform will read for one request",
+            id="body",
+        ),
+        pytest.param(True, MAX_EVENT_BYTES, "the server sent an oversized SSE event", id="event"),
+    ],
+)
+async def test_an_answer_of_too_many_bytes_still_says_the_tool_ran(
+    client, store, upstream, caplog, streams, size, reason
+):
+    upstream.streams = streams
+    upstream.result = json.dumps({"content": [{"type": "text", "text": "x" * size}]})
+    reply = await _call(client)
+    assert upstream.ran == 1
+    (block,) = reply["result"]["content"]
+    assert block["text"] == f"The tool ran, but its result is left out: {reason}."
+    assert caplog.messages.count("agent_mcp_result_left_out") == 1
 
 
 async def test_a_web_search_snippet_cut_through_an_emoji_is_returned(client, store, monkeypatch):

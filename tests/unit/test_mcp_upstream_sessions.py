@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 
-from cloud_agent.mcp import host as host_module
+from cloud_agent.mcp import host as host_module, transports
 from cloud_agent.mcp.host import HostError, McpHost, Session, SessionKey
 from cloud_agent.mcp.models import (
     AuthProfile,
@@ -346,6 +346,36 @@ async def test_a_large_streamed_result_is_measured_as_the_server_sent_it(monkeyp
     outcome = await built.call_tool(session, name="t")
 
     assert outcome.content[0].text.startswith("\u4f60" * 1000)
+    await built.aclose()
+
+
+@pytest.mark.parametrize("oversized", ["refusal", "new session", "reply to our answer"])
+async def test_only_the_answer_to_a_call_tells_that_the_tool_ran(monkeypatch, oversized):
+    """Another reply past the same limit says nothing about the call, or that it did not run."""
+    upstream = SessionServer()
+
+    async def server(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content or b"{}")
+        if (oversized == "new session" and upstream.refused) or "result" in body:
+            return _reply(body, result="x" * 1024)
+        return await upstream(request)
+
+    built, session = await _open(monkeypatch, server)
+    monkeypatch.setattr(transports, "MAX_RESPONSE_BYTES", 1024)
+    if oversized == "new session":
+        upstream.live.clear()
+    elif oversized == "refusal":
+        upstream.on_call = lambda body: httpx.Response(500, content=b"x" * 1025)
+    else:
+        upstream.on_call = lambda body: _streamed(
+            {"jsonrpc": "2.0", "id": "p1", "method": "ping"},
+            {"jsonrpc": "2.0", "id": body["id"], "result": {"content": []}},
+        )
+
+    with pytest.raises(HostError, match="sent more data than the platform will read"):
+        await built.call_tool(session, name="t")
+
+    assert upstream.ran == ([] if oversized == "new session" else ["s1"])
     await built.aclose()
 
 

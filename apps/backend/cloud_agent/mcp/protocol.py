@@ -345,21 +345,11 @@ def _encoded_size(text: str) -> int:
 
 @dataclass
 class _Budget:
-    """What is left for one discovery to read and keep, across every surface."""
+    """What is left for one discovery to keep, across every surface."""
 
     items: int = MAX_CATALOGUE_ITEMS
     kept_bytes: int = MAX_CATALOGUE_BYTES
     kept_values: int = MAX_CATALOGUE_VALUES
-    read_bytes: int = MAX_DISCOVERY_READ_BYTES
-
-    def read(self, result: Any, method: str) -> None:
-        """Charge one decoded page, and refuse to go on past the read bound."""
-        self.read_bytes -= _encoded_size(_compact(result))
-        if self.read_bytes < 0:
-            raise ProtocolError(
-                f"the server sent more than {MAX_DISCOVERY_READ_BYTES // (1024 * 1024)} MiB "
-                f"in answer to {method}; refusing a catalogue this large"
-            )
 
     def keep(self, capability: Capability) -> None:
         """Charge one kept entry, and refuse a catalogue past its bounds."""
@@ -404,7 +394,6 @@ async def _collect(
     seen_cursors: set[str] = set()
     for _ in range(MAX_PAGES):
         result = await transport.request(method, {"cursor": cursor} if cursor else None)
-        budget.read(result, method)
         items, cursor = _page_items(result, key)
         for item in items:
             capability = build(item)

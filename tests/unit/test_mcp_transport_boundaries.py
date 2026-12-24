@@ -73,7 +73,7 @@ def test_sse_bounds_one_event_across_many_short_complete_lines(monkeypatch):
     decoder = sse.SseDecoder()
     for _ in range(3):
         assert decoder.feed(b"data: " + b"x" * 32 + b"\n") == []
-    with pytest.raises(sse.SseError, match="event is larger"):
+    with pytest.raises(sse.SseTooLarge, match="event is larger"):
         decoder.feed(b"data: " + b"x" * 32 + b"\n")
     assert sum(len(value) for value in decoder._data) == 96
 
@@ -82,7 +82,7 @@ def test_sse_counts_fields_and_resets_the_event_bound(monkeypatch):
     monkeypatch.setattr(sse, "MAX_EVENT_BYTES", 32)
     decoder = sse.SseDecoder()
     decoder.feed(b"id: 1234\nevent: response\n")
-    with pytest.raises(sse.SseError, match="event is larger"):
+    with pytest.raises(sse.SseTooLarge, match="event is larger"):
         decoder.feed(b"data: " + b"x" * 24 + b"\n")
     decoder = sse.SseDecoder()
     for _ in range(20):
@@ -92,17 +92,17 @@ def test_sse_counts_fields_and_resets_the_event_bound(monkeypatch):
 
 def test_sse_bounds_complete_lines_as_well_as_unfinished_tails(monkeypatch):
     monkeypatch.setattr(sse, "_MAX_LINE_BYTES", 16)
-    with pytest.raises(sse.SseError, match="line longer"):
+    with pytest.raises(sse.SseTooLarge, match="line longer"):
         sse.SseDecoder().feed(b"data: " + b"x" * 17 + b"\n\n")
     decoder = sse.SseDecoder()
     assert decoder.feed(b"data: " + b"x" * 10) == []
-    with pytest.raises(sse.SseError, match="line longer"):
+    with pytest.raises(sse.SseTooLarge, match="line longer"):
         decoder.feed(b"x" * 10)
 
 
 def test_sse_refuses_a_chunk_larger_than_one_event_even_of_short_events(monkeypatch):
     monkeypatch.setattr(sse, "MAX_EVENT_BYTES", 32)
-    with pytest.raises(sse.SseError, match="chunk is larger"):
+    with pytest.raises(sse.SseTooLarge, match="chunk is larger"):
         sse.SseDecoder().feed(b"data: a\n\n" * 4)
 
 
@@ -208,13 +208,16 @@ async def test_static_secret_with_line_break_is_rejected_before_storage():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("limit", ["event", "complete_line", "eof_event", "retry"])
-async def test_sse_limits_are_typed_failures_with_session_cleanup(monkeypatch, limit):
+@pytest.mark.parametrize("limit", ["event", "complete_line", "eof_event", "stream", "retry"])
+async def test_an_sse_limit_ends_a_call_that_is_not_sent_again(monkeypatch, limit):
     if limit == "retry":
         body = b"retry: " + b"9" * 5000 + b"\n"
     elif limit == "complete_line":
         monkeypatch.setattr(sse, "_MAX_LINE_BYTES", 32)
         body = b":" + b"x" * 33 + b"\n"
+    elif limit == "stream":
+        monkeypatch.setattr(transports, "MAX_RESPONSE_BYTES", 32)
+        body = b": keep-alive\n" * 3
     else:
         monkeypatch.setattr(sse, "MAX_EVENT_BYTES", 32)
         body = b"data: " + b"x" * 32
@@ -234,12 +237,19 @@ async def test_sse_limits_are_typed_failures_with_session_cleanup(monkeypatch, l
             transport=transport,
             handshake=protocol.Handshake(protocol_version="2025-11-25"),
         )
-        with pytest.raises(host.HostError) as raised:
-            await host.McpHost().call_tool(session, name="search")
-        assert raised.value.kind == "protocol_incompatible"
-        assert not session.reusable and http.is_closed
-        assert "x" * 16 not in str(raised.value)
-        assert "9" * 16 not in str(raised.value)
+        call = host.McpHost().call_tool(session, name="search")
+        if limit == "retry":
+            with pytest.raises(host.HostError) as raised:
+                await call
+            told = str(raised.value)
+            assert raised.value.kind == "protocol_incompatible"
+            assert not session.reusable and http.is_closed
+        else:
+            told = (await call).content[0].text
+            assert told.startswith("The tool ran, but its result is left out")
+            assert session.reusable
+        assert "x" * 16 not in told
+        assert "9" * 16 not in told
         assert len(replies) == 1, "an oversized reply must not replay a possible external write"
         assert replies[0].is_closed
 
@@ -251,15 +261,12 @@ async def test_sse_limits_are_typed_failures_with_session_cleanup(monkeypatch, l
         ("application/json", b'{"jsonrpc":"2.0","id":"c1","error":"boom"}'),
         ("application/json", b'{"jsonrpc":"2.0","id":"c1","error":{"code":"nope"}}'),
         ("application/json", b'{"jsonrpc":"2.0","id":"c1","result":{"text":"\xff"}}'),
-        ("text/event-stream", b"data: " + b"x" * 32 + b"\n\n"),
+        ("text/event-stream", b"retry: " + b"9" * 11 + b"\n\n"),
     ],
-    ids=["error-string", "error-code-text", "not-utf8", "sse-limit"],
+    ids=["error-string", "error-code-text", "not-utf8", "sse-retry"],
 )
 async def test_a_malformed_reply_to_a_call_is_a_protocol_error(monkeypatch, content_type, body):
-    """A reply the protocol layer cannot read (or bound) still ends the dispatch it answered."""
-    sse_limit = content_type == "text/event-stream"
-    if sse_limit:
-        monkeypatch.setattr(sse, "MAX_EVENT_BYTES", 32)
+    """A reply the protocol layer cannot read still ends the dispatch it answered."""
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(
             lambda _: httpx.Response(200, headers={"content-type": content_type}, content=body)
@@ -303,8 +310,8 @@ async def test_a_malformed_reply_to_a_call_is_a_protocol_error(monkeypatch, cont
     store.credential_queries.resolve_model_credential.assert_awaited_once_with(
         job_id="job", attempt_id=1, lease_generation=1
     )
-    if sse_limit:
-        assert "oversized SSE event" in reply["error"]["message"]
+    if content_type == "text/event-stream":
+        assert "invalid SSE event" in reply["error"]["message"]
         assert not session.reusable and http.is_closed
 
 
