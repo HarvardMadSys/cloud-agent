@@ -848,12 +848,27 @@
 
   /*
    * A soft light at the top of a page that opens on a heading: New task and the signed-out page. It
-   * ends within 300px, and pages of text, code and status colours go without it.
+   * ends within 480px, and pages of text, code and status colours go without it. Its two lights
+   * follow the mouse (`lib/pageGlow.ts`).
    */
   .ui-page-glow {
+    /* Their resting places once more, for a browser without `@property`. */
+    --ui-glow-x: 16%;
+    --ui-glow-y: -12%;
+    --ui-glow-reach: 78%;
+    --ui-glow-far-x: 88%;
+    --ui-glow-far-y: -22%;
     background-image:
-      radial-gradient(58% 78% at 16% -12%, rgb(var(--ui-glow)), transparent 72%),
-      radial-gradient(46% 64% at 88% -22%, rgb(var(--ui-glow-far)), transparent 72%);
+      radial-gradient(
+        58% var(--ui-glow-reach) at var(--ui-glow-x) var(--ui-glow-y),
+        rgb(var(--ui-glow)),
+        transparent 72%
+      ),
+      radial-gradient(
+        46% 64% at var(--ui-glow-far-x) var(--ui-glow-far-y),
+        rgb(var(--ui-glow-far)),
+        transparent 72%
+      );
     background-repeat: no-repeat;
     background-size: 100% 640px;
   }
@@ -1401,6 +1416,40 @@
       font-size: 16px;
     }
   }
+}
+
+/*
+ * Where the lights of `ui-page-glow` rest. Not inherited, so that moving them restyles the page's own
+ * box and nothing in it.
+ */
+@property --ui-glow-x {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 16%;
+}
+
+@property --ui-glow-y {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: -12%;
+}
+
+@property --ui-glow-reach {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 78%;
+}
+
+@property --ui-glow-far-x {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 88%;
+}
+
+@property --ui-glow-far-y {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: -22%;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -367,6 +367,13 @@ comes before the prompt, so Tab goes from the prompt to the task's controls. Wit
 reduced motion only its face changes. The avatar over the heading stays the
 account's own picture.
 
+The soft light behind the heading, which the signed-out page has too, follows the
+mouse (`lib/pageGlow.ts`). The near light trails the pointer and reaches further
+down as the pointer does. The far one keeps to the other side, and the two pass
+each other above the page's edge, so that muted text keeps its contrast wherever
+the pointer is. The light rests when the mouse leaves the window, for a touch and
+with reduced motion.
+
 The keys that run the task describe the box to a screen reader and are not
 drawn: **Run**'s mark and title show them. Each suggestion is a chip with its
 title. Its reason and advice describe the chip, and show in a line under the

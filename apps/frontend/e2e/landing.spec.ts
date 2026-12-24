@@ -167,3 +167,18 @@ for (const width of [320, 375, 390]) {
     });
   }
 }
+
+test('the light over the page follows the mouse', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  const light = () =>
+    page
+      .locator('.ui-page-glow')
+      .evaluate((glow) =>
+        Number.parseFloat(getComputedStyle(glow).getPropertyValue('--ui-glow-x')),
+      );
+  expect(await light()).toBe(16);
+  const { width } = page.viewportSize()!;
+  await page.mouse.move(width * 0.9, 300);
+  await expect.poll(light).toBeGreaterThan(80);
+});
