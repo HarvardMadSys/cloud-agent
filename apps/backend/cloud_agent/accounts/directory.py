@@ -6,14 +6,16 @@ next request, claim and round.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from cloud_agent.accounts.agent_access import AgentAccess
-from cloud_agent.domain.accounts import account_standing, permissions_for
+from cloud_agent.domain.accounts import permissions_for
 from cloud_agent.logging_utils import get_logger
 
 if TYPE_CHECKING:
-    from cloud_agent.domain.accounts import AccountStanding
+    from collections.abc import Awaitable, Iterable
+
+    from cloud_agent.domain.accounts import AccountRecord
     from cloud_agent.ports.accounts import LocalAccountRepository
 
 logger = get_logger(__name__)
@@ -29,9 +31,10 @@ class LocalOwnerDirectory:
     def __init__(self, accounts: LocalAccountRepository) -> None:
         self._accounts = accounts
 
-    async def _account(self, user_id: str) -> Any:
+    @staticmethod
+    async def _read[T](reading: Awaitable[T]) -> T:
         try:
-            return await self._accounts.get_account(user_id)
+            return await reading
         except Exception as exc:
             logger.warning(
                 "agent_local_directory_unavailable",
@@ -42,7 +45,7 @@ class LocalOwnerDirectory:
 
     async def agent_access(self, user_id: str) -> AgentAccess:
         """The account's current permissions; an unknown account holds none."""
-        record = await self._account(user_id)
+        record = await self._read(self._accounts.get_account(user_id))
         permissions = permissions_for(record) if record is not None else []
         return AgentAccess.model_validate(
             {"allowed": bool(permissions), "permissions": permissions}
@@ -50,27 +53,15 @@ class LocalOwnerDirectory:
 
     async def user_email(self, user_id: str) -> str:
         """The account's email, for Profile and team rosters."""
-        record = await self._account(user_id)
+        record = await self._read(self._accounts.get_account(user_id))
         if record is None:
             raise OwnerDirectoryError("account not found")
         return str(record.email or "")
 
-    async def user_name(self, user_id: str) -> str:
-        """The name the account chose or signs in with.
-
-        Never its phone number: a roster shows this to teammates.
-        """
-        record = await self._account(user_id)
-        if record is None:
-            raise OwnerDirectoryError("account not found")
-        return str(record.user_name or record.login_name or "")
-
-    async def account_standing(self, user_id: str) -> AccountStanding:
-        """Whether the account may use Agent and, if not, why, for the admin team pages.
+    async def accounts(self, user_ids: Iterable[str]) -> dict[str, AccountRecord]:
+        """The accounts of the people on one page, read together; a missing one is left out.
 
         Never an admission check: those ask :meth:`agent_access`.
         """
-        record = await self._account(user_id)
-        if record is None:
-            raise OwnerDirectoryError("account not found")
-        return account_standing(record)
+        records = await self._read(self._accounts.get_accounts(list(user_ids)))
+        return {record.id: record for record in records}

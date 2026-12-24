@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.owners import account_record
 
-from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.api import admin_teams
 from cloud_agent.api.deps import get_owner_directory
 from cloud_agent.domain.teams import (
@@ -22,6 +23,11 @@ from cloud_agent.domain.teams import (
     TeamNotFound,
 )
 from cloud_agent.profile.user_avatar import generate_user_avatar
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from cloud_agent.domain.accounts import AccountRecord
 
 ADMIN = {"Authorization": "Bearer test-teams-admin"}
 NOW = datetime(2026, 10, 15, 12, 0, tzinfo=UTC)
@@ -96,29 +102,20 @@ class FakeTeams:
 class FakeOwners:
     def __init__(self) -> None:
         self.unreadable: set[str] = set()
-        #: Accounts that sign in with a username and have no email.
-        self.login_names: dict[str, str] = {}
-        #: Accounts that may not use Agent, and why; every other one may.
-        self.standings: dict[str, str] = {}
-        self.asked: list[str] = []
-        self.asked_standing: list[str] = []
+        #: What an account has other than an approved one with an email.
+        self.records: dict[str, dict[str, Any]] = {}
+        self.asked: list[list[str]] = []
 
-    async def user_email(self, user_id: str) -> str:
-        self.asked.append(user_id)
-        if user_id in self.unreadable:
-            raise OwnerDirectoryError("unavailable")
-        if user_id in self.login_names:
-            return ""
-        return f"{user_id}@example.com"
-
-    async def user_name(self, user_id: str) -> str:
-        return self.login_names[user_id]
-
-    async def account_standing(self, user_id: str) -> str:
-        self.asked_standing.append(user_id)
-        if user_id in self.unreadable:
-            raise OwnerDirectoryError("unavailable")
-        return self.standings.get(user_id, "active")
+    async def accounts(self, user_ids: Iterable[str]) -> dict[str, AccountRecord]:
+        self.asked.append(list(user_ids))
+        return {
+            user_id: replace(
+                account_record(user_id, email=f"{user_id}@example.com"),
+                **self.records.get(user_id, {}),
+            )
+            for user_id in self.asked[-1]
+            if user_id not in self.unreadable
+        }
 
 
 @pytest.fixture
@@ -181,7 +178,7 @@ async def test_the_list_says_when_an_owner_may_not_use_agent(api) -> None:
         team(id="ateam_1", owner_user_id="carol"),
         team(id="ateam_0", owner_user_id="alice"),
     ]
-    gateway.standings = {"alice": "suspended", "bob": "access_withdrawn"}
+    gateway.records = {"alice": {"status": "suspended"}, "bob": {"admission_status": "revoked"}}
     gateway.unreadable = {"carol"}
 
     response = await client.get("/admin/agent/teams", headers=ADMIN)
@@ -194,8 +191,8 @@ async def test_the_list_says_when_an_owner_may_not_use_agent(api) -> None:
         ("ateam_1", None),
         ("ateam_0", "suspended"),
     ]
-    # Each owner is asked once, however many teams it owns.
-    assert sorted(gateway.asked_standing) == ["alice", "bob", "carol"]
+    # All owners are read together, each once, however many teams it owns.
+    assert gateway.asked == [["alice", "bob", "carol"]]
 
 
 async def test_a_blank_search_lists_everything_and_a_bad_state_is_refused(api) -> None:
@@ -212,7 +209,7 @@ async def test_a_blank_search_lists_everything_and_a_bad_state_is_refused(api) -
 async def test_a_team_lists_everyone_and_survives_an_unreadable_email(api) -> None:
     client, teams, gateway = api
     gateway.unreadable = {"carol"}
-    gateway.login_names = {"erin": "erin-login"}
+    gateway.records = {"erin": {"email": None, "login_name": "erin-login"}}
     teams.detail = AdminTeamDetail(
         team=team(),
         members=[
@@ -241,9 +238,8 @@ async def test_a_team_lists_everyone_and_survives_an_unreadable_email(api) -> No
         ("erin", "erin-login", "", "member", "active"),
     ]
     assert body["members"][2]["departed_at"] is not None
-    # Standing is read for the people who can still act in the team.
+    # Standing is shown for the people who can still act in the team.
     assert [m["standing"] for m in body["members"]] == ["active", "active", None, "active"]
-    assert sorted(gateway.asked_standing) == ["alice", "bob", "erin"]
     assert body["team"]["owner_standing"] == "active"
     assert [(r["id"], r["display_name"]) for r in body["join_requests"]] == [("atjr_1", "Dave")]
     assert body["invitations"] == {"open": 1, "expired": 2, "claimed": 3, "revoked": 0}
@@ -252,7 +248,11 @@ async def test_a_team_lists_everyone_and_survives_an_unreadable_email(api) -> No
 
 async def test_a_team_says_which_members_may_not_use_agent(api) -> None:
     client, teams, gateway = api
-    gateway.standings = {"alice": "deleted", "bob": "no_access", "carol": "suspended"}
+    gateway.records = {
+        "alice": {"status": "deleted"},
+        "bob": {"admission_status": "pending"},
+        "carol": {"status": "suspended"},
+    }
     teams.detail = AdminTeamDetail(
         team=team(),
         members=[
@@ -273,7 +273,7 @@ async def test_a_team_says_which_members_may_not_use_agent(api) -> None:
     assert [(m["user_id"], m["standing"]) for m in body["members"]] == [
         ("alice", "deleted"),
         ("bob", "no_access"),
-        # Someone who left is not asked: the team no longer depends on them.
+        # Not for someone who left: the team no longer depends on them.
         ("carol", None),
     ]
 

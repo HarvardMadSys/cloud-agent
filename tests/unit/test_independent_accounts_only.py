@@ -171,52 +171,7 @@ async def test_owner_directory_without_a_store_refuses():
     with pytest.raises(OwnerDirectoryError):
         await owners.user_email("anyone")
     with pytest.raises(OwnerDirectoryError):
-        await owners.user_name("anyone")
-    with pytest.raises(OwnerDirectoryError):
-        await owners.account_standing("anyone")
-
-
-async def test_owner_directory_says_whether_an_account_may_use_agent_for_the_team_pages():
-    records = {
-        "member": account_record("member"),
-        "suspended": account_record("suspended", status="suspended"),
-        "waiting": account_record("waiting", approved=False),
-    }
-
-    class _Accounts:
-        async def get_account(self, user_id):
-            return records.get(user_id)
-
-    owners = LocalOwnerDirectory(_Accounts())
-    assert await owners.account_standing("member") == "active"
-    assert await owners.account_standing("suspended") == "suspended"
-    assert await owners.account_standing("waiting") == "no_access"
-    with pytest.raises(OwnerDirectoryError):
-        await owners.account_standing("missing")
-
-
-async def test_owner_directory_names_an_account_by_its_chosen_or_login_name_never_its_phone():
-    def account(**fields):
-        return SimpleNamespace(
-            **{"user_name": None, "login_name": None, "phone": "+15550100", **fields}
-        )
-
-    records = {
-        "chosen": account(user_name="Ops Lead", login_name="ops"),
-        "login": account(login_name="ops"),
-        "phone-only": account(),
-    }
-
-    class _Accounts:
-        async def get_account(self, user_id):
-            return records.get(user_id)
-
-    owners = LocalOwnerDirectory(_Accounts())
-    assert await owners.user_name("chosen") == "Ops Lead"
-    assert await owners.user_name("login") == "ops"
-    assert await owners.user_name("phone-only") == ""
-    with pytest.raises(OwnerDirectoryError):
-        await owners.user_name("missing")
+        await owners.accounts(["anyone"])
 
 
 _REPO = Path(__file__).resolve().parents[2]

@@ -7,13 +7,13 @@ admission. A directory that does not answer fails closed.
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import secrets
 from typing import TYPE_CHECKING, NamedTuple
 
 from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.application.owner_access import owner_may_use_agent
+from cloud_agent.domain.accounts import account_standing
 from cloud_agent.domain.teams import INVITATION_TTL, TeamConflict, TeamForbidden, TeamNotFound
 from cloud_agent.profile.user_avatar import generate_user_avatar
 from cloud_agent.schemas.teams import (
@@ -31,10 +31,10 @@ from cloud_agent.schemas.teams import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Iterable
+    from collections.abc import Iterable
     from typing import Any
 
-    from cloud_agent.domain.accounts import AccountStanding
+    from cloud_agent.domain.accounts import AccountRecord, AccountStanding
     from cloud_agent.domain.teams import (
         AdminAuditRecord,
         AdminTeamDetail,
@@ -46,9 +46,6 @@ if TYPE_CHECKING:
         TeamRecord,
     )
     from cloud_agent.ports.teams import TeamRepository
-
-#: Account lookups one roster read runs at once.
-_LOOKUP_CONCURRENCY = 8
 
 
 def new_invitation_token() -> tuple[str, bytes]:
@@ -62,54 +59,44 @@ def hash_invitation_token(token: str) -> bytes:
     return hashlib.sha256(token.encode("ascii")).digest()
 
 
-async def _read_each[T, M](
-    lookup: Callable[[str], Awaitable[T]], user_ids: Iterable[str], *, missing: M
-) -> dict[str, T | M]:
-    """Ask the directory about each account; one it cannot read is ``missing``."""
-    limit = asyncio.Semaphore(_LOOKUP_CONCURRENCY)
+class _People(NamedTuple):
+    """The accounts of the people on one page, read per request and never stored."""
 
-    async def one(user_id: str) -> T | M:
-        async with limit:
-            try:
-                return await lookup(user_id)
-            except OwnerDirectoryError:
-                return missing
-
-    unique = list(dict.fromkeys(user_ids))
-    return dict(zip(unique, await asyncio.gather(*map(one, unique)), strict=True))
-
-
-async def _standings(owners: Any, user_ids: Iterable[str]) -> dict[str, AccountStanding | None]:
-    return await _read_each(owners.account_standing, user_ids, missing=None)
-
-
-class _Identities(NamedTuple):
-    """How the people of one page are shown, read per request and never stored."""
-
-    #: ``None`` for an email that could not be read.
-    emails: dict[str, str | None]
-    #: The account's own name, for people without an email.
-    names: dict[str, str]
+    #: Without an account that could not be read.
+    accounts: dict[str, AccountRecord]
 
     def display_name(self, user_id: str, first_name: str, last_name: str) -> str:
-        """The name of their profile, else their email, else their account's name."""
+        """The name of their profile, else their email, else their account's name.
+
+        Never a phone number: a roster shows this to teammates.
+        """
         name = " ".join(part for part in (first_name, last_name) if part)
-        return name or self.emails.get(user_id) or self.names.get(user_id, "")
+        account = self.accounts.get(user_id)
+        if name or account is None:
+            return name
+        return account.email or account.user_name or account.login_name or ""
 
     def person(self, user_id: str, first_name: str, last_name: str) -> dict[str, Any]:
         """The fields every row about a person shares."""
+        account = self.accounts.get(user_id)
         return {
             "user_id": user_id,
             "display_name": self.display_name(user_id, first_name, last_name),
-            "email": self.emails.get(user_id),
+            "email": account and (account.email or ""),
             "avatar_data_url": generate_user_avatar(user_id).data_url,
         }
 
+    def standing(self, user_id: str) -> AccountStanding | None:
+        """Whether the account may use Agent and, if not, why, for the admin team pages."""
+        account = self.accounts.get(user_id)
+        return account_standing(account) if account else None
 
-async def _identities(owners: Any, user_ids: Iterable[str]) -> _Identities:
-    emails = await _read_each(owners.user_email, user_ids, missing=None)
-    without_email = [user_id for user_id, email in emails.items() if email == ""]
-    return _Identities(emails, await _read_each(owners.user_name, without_email, missing=""))
+
+async def _people(owners: Any, user_ids: Iterable[str]) -> _People:
+    try:
+        return _People(await owners.accounts(dict.fromkeys(user_ids)))
+    except OwnerDirectoryError:
+        return _People({})
 
 
 async def _require_admitted(owners: Any, user_id: str, *, message: str, code: str) -> None:
@@ -121,7 +108,7 @@ async def member_responses(
     owners: Any, actor: str, members: list[MemberRecord]
 ) -> list[TeamMemberResponse]:
     """Attach display names, emails and companions to the roster."""
-    people = await _identities(owners, (member.user_id for member in members))
+    people = await _people(owners, (member.user_id for member in members))
     return [
         TeamMemberResponse(
             **people.person(member.user_id, member.first_name, member.last_name),
@@ -137,7 +124,7 @@ async def applicant_responses(
     owners: Any, applicants: list[ApplicantRecord]
 ) -> list[JoinRequestResponse]:
     """Show each applicant the way the owner needs to recognize them."""
-    people = await _identities(owners, (applicant.user_id for applicant in applicants))
+    people = await _people(owners, (applicant.user_id for applicant in applicants))
     return [
         JoinRequestResponse(
             **people.person(applicant.user_id, applicant.first_name, applicant.last_name),
@@ -159,7 +146,7 @@ async def own_request_responses(
         for request in requests
         if not (request.inviter_first_name or request.inviter_last_name)
     )
-    people = await _identities(owners, unnamed)
+    people = await _people(owners, unnamed)
     return [
         OwnJoinRequestResponse(
             id=request.id,
@@ -255,9 +242,7 @@ async def transfer_ownership(
     )
 
 
-def _summary(
-    team: AdminTeamRecord, people: _Identities, standings: dict[str, AccountStanding | None]
-) -> AdminTeamSummary:
+def _summary(team: AdminTeamRecord, people: _People) -> AdminTeamSummary:
     return AdminTeamSummary(
         id=team.id,
         name=team.name,
@@ -265,7 +250,7 @@ def _summary(
         owner=TeamPerson(
             **people.person(team.owner_user_id, team.owner_first_name, team.owner_last_name)
         ),
-        owner_standing=standings.get(team.owner_user_id),
+        owner_standing=people.standing(team.owner_user_id),
         member_count=team.member_count,
         admin_count=team.admin_count,
         pending_request_count=team.pending_request_count,
@@ -276,15 +261,13 @@ def _summary(
 
 async def admin_team_summaries(owners: Any, teams: list[AdminTeamRecord]) -> list[AdminTeamSummary]:
     """Name each team's owner and say whether it may use Agent; what cannot be read is left out."""
-    owner_ids = [team.owner_user_id for team in teams]
-    people = await _identities(owners, owner_ids)
-    standings = await _standings(owners, owner_ids)
-    return [_summary(team, people, standings) for team in teams]
+    people = await _people(owners, (team.owner_user_id for team in teams))
+    return [_summary(team, people) for team in teams]
 
 
 async def admin_team_detail(owners: Any, detail: AdminTeamDetail) -> AdminTeamDetailResponse:
     """The roster in every membership state, open requests and link counts."""
-    people = await _identities(
+    people = await _people(
         owners,
         [
             detail.team.owner_user_id,
@@ -292,21 +275,14 @@ async def admin_team_detail(owners: Any, detail: AdminTeamDetail) -> AdminTeamDe
             *(request.user_id for request in detail.join_requests),
         ],
     )
-    standings = await _standings(
-        owners,
-        [
-            detail.team.owner_user_id,
-            *(member.user_id for member in detail.members if member.state == "active"),
-        ],
-    )
     return AdminTeamDetailResponse(
-        team=_summary(detail.team, people, standings),
+        team=_summary(detail.team, people),
         members=[
             AdminTeamMember(
                 **people.person(member.user_id, member.first_name, member.last_name),
                 role=member.role,
                 state=member.state,
-                standing=standings.get(member.user_id) if member.state == "active" else None,
+                standing=people.standing(member.user_id) if member.state == "active" else None,
                 joined_at=member.joined_at,
                 departed_at=member.departed_at,
             )
@@ -331,7 +307,7 @@ async def admin_audit_events(
     owners: Any, events: list[AdminAuditRecord]
 ) -> list[AdminTeamAuditEvent]:
     """Name each event's actor and target the way the roster names them."""
-    people = await _identities(
+    people = await _people(
         owners,
         [
             *(event.actor_user_id for event in events),

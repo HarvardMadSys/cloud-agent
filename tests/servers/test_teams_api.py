@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -10,10 +11,10 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from fastapi import FastAPI
-from tests.support.owners import SESSIONS, use_session_secret
+from tests.support.owners import SESSIONS, account_record, use_session_secret
 
 from cloud_agent.accounts.agent_access import AgentAccess
-from cloud_agent.accounts.directory import OwnerDirectoryError
+from cloud_agent.accounts.directory import LocalOwnerDirectory, OwnerDirectoryError
 from cloud_agent.api import teams
 from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.domain.teams import (
@@ -82,7 +83,9 @@ def app(monkeypatch):
     gateway.agent_access.side_effect = lambda user_id: AgentAccess(
         allowed=user_id in admitted, permissions=["agent.use"] if user_id in admitted else []
     )
-    gateway.user_email.side_effect = lambda user_id: f"{user_id}@example.com"
+    gateway.accounts.side_effect = lambda user_ids: {
+        user_id: account_record(user_id, email=f"{user_id}@example.com") for user_id in user_ids
+    }
     application.dependency_overrides[get_owner_directory] = lambda: gateway
     application.dependency_overrides[get_storage] = lambda: SimpleNamespace(
         local_accounts=SESSIONS, teams=repository
@@ -242,7 +245,7 @@ async def test_claiming_sends_the_hash_and_shows_only_team_name_and_inviter(app)
     assert body["inviter_display_name"] == "Alice Liddell"
     assert "owner_user_id" not in body and "email" not in body
     # The inviter had a name, so the Gateway was not asked for an email.
-    app.state.owners.user_email.assert_not_called()
+    app.state.owners.accounts.assert_awaited_once_with({})
 
 
 async def test_approval_requires_the_applicants_current_admission(app):
@@ -318,55 +321,68 @@ async def test_transfer_asks_the_gateway_only_about_an_actual_member(app):
     )
 
 
-async def test_roster_shows_names_and_survives_an_email_lookup_failure(app):
+def _directory(app, *records):
+    """Read the people of a page from ``records``, as the store would."""
+    known = {record.id: record for record in records}
+    accounts = AsyncMock()
+    accounts.get_account.side_effect = known.get
+    accounts.get_accounts.side_effect = lambda ids: [known[i] for i in ids if i in known]
+    app.dependency_overrides[get_owner_directory] = lambda: LocalOwnerDirectory(accounts)
+    return accounts
+
+
+async def test_roster_shows_names_and_survives_an_account_that_cannot_be_read(app):
     app.state.repository.list_members.return_value = [
         MemberRecord(
             user_id="alice", first_name="Alice", last_name="", joined_at=NOW, role="owner"
         ),
         MemberRecord(user_id="bob", first_name="", last_name="", joined_at=NOW, role="member"),
     ]
-
-    async def email(user_id):
-        if user_id == "bob":
-            raise OwnerDirectoryError("unavailable")
-        return f"{user_id}@example.com"
-
-    app.state.owners.user_email.side_effect = email
+    accounts = _directory(app, account_record("alice"))
     response = await call(app, "GET", "/v1/agent/teams/ateam_1/members")
     assert response.status_code == 200
     alice, bob = response.json()["members"]
     assert (alice["display_name"], alice["email"], alice["you"]) == (
         "Alice",
-        "alice@example.com",
+        "alice@example.org",
         True,
     )
     assert (bob["display_name"], bob["email"], bob["you"]) == ("", None, False)
     assert bob["avatar_data_url"] == generate_user_avatar("bob").data_url
 
-
-async def test_roster_names_an_account_without_an_email_by_its_own_name(app):
-    # An account that signs in with a username has no email; without its own
-    # name the roster showed its id.
-    app.state.repository.list_members.return_value = [
-        MemberRecord(user_id="ops", first_name="", last_name="", joined_at=NOW, role="owner"),
-        MemberRecord(user_id="bob", first_name="", last_name="", joined_at=NOW, role="member"),
-    ]
-
-    async def email(user_id):
-        return "" if user_id == "ops" else f"{user_id}@example.com"
-
-    async def name(user_id):
-        return {"ops": "ops-login"}[user_id]
-
-    app.state.owners.user_email.side_effect = email
-    app.state.owners.user_name.side_effect = name
+    accounts.get_accounts.side_effect = ConnectionError
     response = await call(app, "GET", "/v1/agent/teams/ateam_1/members")
     assert response.status_code == 200
-    ops, bob = response.json()["members"]
-    assert (ops["display_name"], ops["email"]) == ("ops-login", "")
-    # Someone with an email is named by it, and is not asked about.
-    assert (bob["display_name"], bob["email"]) == ("bob@example.com", "bob@example.com")
-    app.state.owners.user_name.assert_awaited_once_with("ops")
+    assert [member["email"] for member in response.json()["members"]] == [None, None]
+
+
+async def test_roster_reads_its_accounts_at_once_and_names_those_without_an_email(app):
+    # Named by the name it chose or signs in with, never by its phone number:
+    # teammates see the roster.
+    people = ["chosen", "login", "phone-only", "alice"]
+    app.state.repository.list_members.return_value = [
+        MemberRecord(user_id=user_id, first_name="", last_name="", joined_at=NOW, role="member")
+        for user_id in people
+    ]
+    without_email = {"email": None, "phone": "+15550100"}
+    accounts = _directory(
+        app,
+        replace(account_record("chosen"), user_name="Ops", login_name="ops", **without_email),
+        replace(account_record("login"), login_name="ops-login", **without_email),
+        replace(account_record("phone-only"), **without_email),
+        account_record("alice"),
+    )
+    response = await call(app, "GET", "/v1/agent/teams/ateam_1/members")
+    assert response.status_code == 200
+    assert [(m["display_name"], m["email"]) for m in response.json()["members"]] == [
+        ("Ops", ""),
+        ("ops-login", ""),
+        ("", ""),
+        ("alice@example.org", "alice@example.org"),
+    ]
+    accounts.get_accounts.assert_awaited_once_with(people)
+    # Only the caller's own admission is a read of one account.
+    accounts.get_account.assert_awaited_once_with("alice")
 
 
 @pytest.mark.parametrize("action", ["team_renamed"])
