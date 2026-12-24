@@ -1,3 +1,4 @@
+import type { ApiSchemas } from './generated';
 import { getJson, jsonRequest, requestJson, withQuery } from './request';
 
 const RUNS = '/admin/agent/profiling-runs';
@@ -5,36 +6,12 @@ const MEASUREMENTS = '/admin/agent/measurements';
 const WRITER = '/admin/agent/measurement-writer';
 const CONTROL = '/admin/agent/profiling-control';
 
-export interface ProfilingRun {
-  run_id: string;
-  target: Record<string, string>;
-  created_at: string;
-}
+export type ProfilingRun = ApiSchemas['ProfilingRun'];
 
-export interface ProfilingRunCatalogue {
-  runs: ProfilingRun[];
-}
+export type ProfilingRunCatalogue = ApiSchemas['ProfilingRunCatalogue'];
 
-export interface MeasurementSummary {
-  measurement_id: string;
-  interaction_id: string;
-  job_id: string | null;
-  thread_id: string | null;
-  host_id: string | null;
-  operation: string;
-  request_kind: string;
-  /** `server_request` or `host_startup` today; a new producer may add another. */
-  coverage_scope: string;
-  startup_path: string | null;
-  duration_us: number;
-  outcome: string;
-  collection_complete: boolean;
-  runtime_id: string | null;
-  runtime_version: string | null;
-  execution_profile: string | null;
-  observed_at: string;
-  received_at: string;
-}
+/** `coverage_scope` is `server_request` or `host_startup` today; a new producer may add another. */
+export type MeasurementSummary = ApiSchemas['MeasurementSummary'];
 
 /**
  * A duration measured on another process's clock: it can overlap or outlast its parent, and is
@@ -84,49 +61,23 @@ export interface MeasurementRecord {
   stages?: MeasurementStage[];
 }
 
-export interface MeasurementDetail extends MeasurementSummary {
-  payload_hash: string;
+/** The schema leaves the producer's record free-form; this is the part the page reads. */
+export type MeasurementDetail = Omit<ApiSchemas['MeasurementDetail'], 'record'> & {
   record: MeasurementRecord;
-}
+};
 
-export interface MeasurementSummaryGroup {
-  group: Record<string, string | number | null>;
-  sample_count: number;
-  eligible_count: number;
-  /** Excluded from the distribution because collection did not close. */
-  incomplete_count: number;
-  /** Excluded because their outcome was not a success. */
-  failed_count: number;
-  /** Null when no sample was eligible. */
-  p50_us: number | null;
-  p95_us: number | null;
-  min_us: number | null;
-  max_us: number | null;
-}
+/**
+ * `incomplete_count` samples did not close collection and `failed_count` did not succeed; neither
+ * is in the distribution, whose percentiles and bounds are null when no sample was eligible.
+ */
+export type MeasurementSummaryGroup = ApiSchemas['MeasurementSummaryGroup'];
 
-export interface MeasurementSummaryResponse {
-  groups: MeasurementSummaryGroup[];
-}
+export type MeasurementSummaryResponse = ApiSchemas['MeasurementRunSummary'];
 
-export interface MeasurementWriterStatus {
-  counts: {
-    rejected: number;
-    conflict: number;
-    dropped_full: number;
-    dropped_timeout: number;
-    dropped_shutdown: number;
-    failed: number;
-  };
-}
+export type MeasurementWriterStatus = ApiSchemas['MeasurementWriterStatus'];
 
-export interface MeasurementPage {
-  measurements: MeasurementSummary[];
-  /** Rows on this page, not the experiment's samples. */
-  count: number;
-  limit: number;
-  next_cursor: string | null;
-  empty_reason?: string;
-}
+/** `count` counts the rows on this page, not the experiment's samples. */
+export type MeasurementPage = ApiSchemas['MeasurementPage'];
 
 export interface MeasurementFilters {
   run_id?: string;
@@ -187,38 +138,18 @@ export async function getMeasurementWriterStatus(
  * `unavailable`: profiling is disabled or has no control row. `unmanaged`: the deployment's
  * configuration decides. Neither is off, and neither can be switched here.
  */
-export type ProfilingControlStatus = 'off' | 'on' | 'unavailable' | 'unmanaged';
+export type ProfilingControlStatus = ApiSchemas['ProfilingControlSnapshot']['status'];
 
-export type MeasurementOperationGroup = 'sandbox_startup' | 'terminal_open' | 'file_access';
+export type MeasurementOperationGroup = keyof ApiSchemas['SelectableOperations'];
 
-export interface ProfilingControlRun {
-  run_id: string;
-  operations: string[];
-  target: { host?: string };
-  expires_at: string | null;
-  started_at: string | null;
-  stopped_at: string | null;
-  stop_reason: string | null;
-  /** By the server's clock; a countdown uses this, never `expires_at`. */
-  seconds_remaining: number;
-}
+/** `seconds_remaining` is by the server's clock; a countdown uses it, never `expires_at`. */
+export type ProfilingControlRun = ApiSchemas['ProfilingControlRun'];
 
-export interface ProfilingControlSnapshot {
-  revision: number;
-  /** False when this deployment has no control state to command. */
-  configured: boolean;
-  status: ProfilingControlStatus;
-  /** The experiment in force; a stopped one is `last_stopped_run`. */
-  run: ProfilingControlRun | null;
-  run_active: boolean;
-  last_stopped_run: ProfilingControlRun | null;
-  stored_samples: number;
-  /** How long a change takes to reach every process, in the server's words. */
-  sync_note: string;
-  operations: {
-    selectable: Record<MeasurementOperationGroup, string[]>;
-  };
-}
+/**
+ * `configured` is false when this deployment has no control state to command. `run` is the
+ * experiment in force; a stopped one is `last_stopped_run`.
+ */
+export type ProfilingControlSnapshot = ApiSchemas['ProfilingControlSnapshot'];
 
 interface StartMeasurementRequest {
   request_id: string;
@@ -230,13 +161,7 @@ interface StartMeasurementRequest {
   duration_seconds: number | null;
 }
 
-interface StartMeasurementResponse {
-  control: ProfilingControlSnapshot;
-}
-
-interface StopMeasurementResponse {
-  control: ProfilingControlSnapshot;
-}
+type ProfilingCommandResponse = ApiSchemas['ProfilingCommandResponse'];
 
 export async function getProfilingControl(signal?: AbortSignal): Promise<ProfilingControlSnapshot> {
   return getJson(CONTROL, signal);
@@ -245,7 +170,7 @@ export async function getProfilingControl(signal?: AbortSignal): Promise<Profili
 export async function startProfilingRun(
   body: StartMeasurementRequest,
   signal?: AbortSignal,
-): Promise<StartMeasurementResponse> {
+): Promise<ProfilingCommandResponse> {
   return requestJson(RUNS, jsonRequest('POST', body, signal));
 }
 
@@ -253,7 +178,7 @@ export async function stopProfilingRun(
   runId: string,
   body: { request_id: string },
   signal?: AbortSignal,
-): Promise<StopMeasurementResponse> {
+): Promise<ProfilingCommandResponse> {
   return requestJson(
     `${RUNS}/${encodeURIComponent(runId)}/stop`,
     jsonRequest('POST', body, signal),

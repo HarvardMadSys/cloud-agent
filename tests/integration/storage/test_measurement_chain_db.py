@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 import pytest
 import pytest_asyncio
+from tests.servers.test_compute_response_models import described
 from tests.support.db import db_config
 from tests.support.process_state import (
     flush_profiling_sink,
@@ -20,6 +21,7 @@ from tests.support.process_state import (
 
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.app import create_app
+from cloud_agent.schemas import measurement_views as views
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.tokens import mint_worker_token
 from cloud_agent_host.claimed_job import ClaimedJob
@@ -326,6 +328,11 @@ async def test_a_real_record_travels_from_the_collector_to_the_admin_page(chain,
     assert summary.json()["groups"][0]["eligible_count"] == 1
     assert summary.json()["groups"][0]["group"]["runtime_id"] == "claude-code"
     assert [item["run_id"] for item in catalogue.json()["runs"]] == [RUN_ID]
+    # Each real answer is what the OpenAPI document publishes for it, every key included.
+    described(views.MeasurementPage, listed.json())
+    described(views.MeasurementDetail, detail_body)
+    described(views.MeasurementRunSummary, summary.json())
+    described(views.ProfilingRunCatalogue, catalogue.json())
 
 
 async def test_live_delivery_reaches_postgres_without_a_jsonl_sink(chain, monkeypatch):

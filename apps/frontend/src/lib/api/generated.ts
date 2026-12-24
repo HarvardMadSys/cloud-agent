@@ -770,6 +770,11 @@ export interface ApiSchemas {
     provided_cost?: ApiSchemas['AdminUsageProvidedCost'] | null;
     summary: ApiSchemas['AdminUsageAggregate'];
   };
+  /** One producer process's budget of root operations in a run. */
+  AdmissionInstance: {
+    instance: string;
+    max_operations: number;
+  };
   /** Public admission and permissions returned with an authenticated profile. */
   AgentAccess: {
     allowed: boolean;
@@ -3691,6 +3696,128 @@ export interface ApiSchemas {
     tools: ApiSchemas['PrefixTool'][];
     tools_omitted: number;
   };
+  /** One stored measurement with the producer's frozen record. */
+  MeasurementDetail: {
+    attempt_id: number | null;
+    boundary_version: number;
+    collection_complete: boolean;
+    coverage_scope: string;
+    duration_us: number;
+    end_to_end_complete: boolean;
+    execution_profile: string | null;
+    host_id: string | null;
+    interaction_id: string;
+    job_id: string | null;
+    lease_generation: number | null;
+    measurement_id: string;
+    observed_at: string;
+    operation: string;
+    outcome: string;
+    owner_id: string | null;
+    payload_hash: string;
+    producer: string;
+    producer_instance_id: string;
+    profiling_run_id: string;
+    received_at: string;
+    record: Record<string, unknown>;
+    request_kind: string;
+    runtime_id: string | null;
+    runtime_version: string | null;
+    sandbox_id: string | null;
+    schema_version: number;
+    startup_path: string | null;
+    thread_id: string | null;
+  };
+  /** One page of measurement summaries, newest first; ``count`` counts this page's rows. */
+  MeasurementPage: {
+    count: number;
+    empty_reason?: string;
+    limit: number;
+    measurements: ApiSchemas['MeasurementSummary'][];
+    next_cursor: string | null;
+  };
+  /** One experiment's samples, grouped. */
+  MeasurementRunSummary: {
+    groups: ApiSchemas['MeasurementSummaryGroup'][];
+    run_id: string;
+  };
+  /** One stored measurement, without the record it was frozen from. */
+  MeasurementSummary: {
+    attempt_id: number | null;
+    boundary_version: number;
+    collection_complete: boolean;
+    coverage_scope: string;
+    duration_us: number;
+    end_to_end_complete: boolean;
+    execution_profile: string | null;
+    host_id: string | null;
+    interaction_id: string;
+    job_id: string | null;
+    lease_generation: number | null;
+    measurement_id: string;
+    observed_at: string;
+    operation: string;
+    outcome: string;
+    owner_id: string | null;
+    producer: string;
+    producer_instance_id: string;
+    profiling_run_id: string;
+    received_at: string;
+    request_kind: string;
+    runtime_id: string | null;
+    runtime_version: string | null;
+    sandbox_id: string | null;
+    schema_version: number;
+    startup_path: string | null;
+    thread_id: string | null;
+  };
+  /**
+   * Counts and percentiles over one group of a run's samples.
+   *
+   * The grouping columns are sent both at the top level and under ``group``. Percentiles and
+   * bounds are null when no sample was eligible.
+   */
+  MeasurementSummaryGroup: {
+    boundary_version: number;
+    coverage_scope: string;
+    eligible_count: number;
+    execution_profile: string | null;
+    failed_count: number;
+    group: Record<string, string | number | null>;
+    incomplete_count: number;
+    interaction_count: number;
+    max_us: number | null;
+    min_us: number | null;
+    operation: string;
+    p50_us: number | null;
+    p95_us: number | null;
+    request_kind: string;
+    runtime_id: string | null;
+    runtime_version: string | null;
+    sample_count: number;
+    startup_path: string | null;
+  };
+  /** What this process's writer did with the records it was handed. */
+  MeasurementWriteCounts: {
+    conflict: number;
+    dropped_full: number;
+    dropped_shutdown: number;
+    dropped_timeout: number;
+    duplicate: number;
+    failed: number;
+    reasons: Record<string, number>;
+    rejected: number;
+    stored: number;
+  };
+  /** This control-plane process's measurement writer, and nothing about other replicas. */
+  MeasurementWriterStatus: {
+    counts: ApiSchemas['MeasurementWriteCounts'];
+    in_flight: number;
+    pending: number;
+    queued_bytes: number;
+    running: boolean;
+    scope: 'this_control_plane_process';
+  };
   /** Repositories that can have project memory. */
   MemoryProjects: {
     projects: string[];
@@ -4146,6 +4273,73 @@ export interface ApiSchemas {
     image_data_url?: string | null;
     last_name?: string;
     revision?: number;
+  };
+  /** A timed run's allowed length; empty when the Admin API does not control. */
+  ProfilingBounds: {
+    max_duration_seconds?: number;
+    min_duration_seconds?: number;
+  };
+  /** An accepted Start or Stop, with the control state it left. */
+  ProfilingCommandResponse: {
+    control: ApiSchemas['ProfilingControlSnapshot'];
+    revision: number;
+    run_id: string | null;
+  };
+  /** An experiment as the control card reads it. */
+  ProfilingControlRun: {
+    continuous: boolean;
+    control_revision: number | null;
+    created_by: string | null;
+    expires_at: string | null;
+    lifecycle: 'pending' | 'active' | 'stopped' | 'expired' | 'failed' | null;
+    operations: string[];
+    run_id: string;
+    seconds_remaining: number;
+    source: string | null;
+    started_at: string;
+    stop_reason: string | null;
+    stopped_at: string | null;
+    target: Record<string, string>;
+  };
+  /** Everything the Admin control card needs in one answer. */
+  ProfilingControlSnapshot: {
+    bounds: ApiSchemas['ProfilingBounds'];
+    budget_note: string;
+    budget_scope: 'unlimited' | 'producer_instance';
+    configured: boolean;
+    deployment: string;
+    last_stopped_run: ApiSchemas['ProfilingControlRun'] | null;
+    mode: 'disabled' | 'environment' | 'admin';
+    operations: ApiSchemas['ProfilingOperations'];
+    revision: number;
+    run: ApiSchemas['ProfilingControlRun'] | null;
+    run_active: boolean;
+    server_time: string;
+    status: 'off' | 'on' | 'unavailable' | 'unmanaged';
+    stored_samples: number;
+    sync_note: string;
+  };
+  /** What an experiment can select. */
+  ProfilingOperations: {
+    all: string[];
+    selectable: ApiSchemas['SelectableOperations'];
+  };
+  /** One experiment in the catalogue, as its manifest was stored. */
+  ProfilingRun: {
+    admission_instances: ApiSchemas['AdmissionInstance'][];
+    config_version: number;
+    created_at: string;
+    expires_at: string | null;
+    operations: string[];
+    received_at: string;
+    run_id: string;
+    target: Record<string, string>;
+  };
+  /** The experiments that stored samples, most recent first. */
+  ProfilingRunCatalogue: {
+    count: number;
+    limit: number;
+    runs: ApiSchemas['ProfilingRun'][];
   };
   /** One clarification question and the owner's answer to it. */
   PromptRewriteAnswer: {
@@ -4672,6 +4866,12 @@ export interface ApiSchemas {
     header_scheme?: string | null;
     replaces_identity?: boolean;
     secret: string;
+  };
+  /** The operations each checkbox selects; none is sent when the Admin API does not control. */
+  SelectableOperations: {
+    file_access?: string[];
+    sandbox_startup?: string[];
+    terminal_open?: string[];
   };
   /** The identity and revision selected for one immutable turn. */
   SelectedSkill: {

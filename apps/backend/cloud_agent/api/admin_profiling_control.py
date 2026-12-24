@@ -37,6 +37,11 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.profiling.profiling_control_config import (
     profiling_control_deployment,
 )
+from cloud_agent.schemas.measurement_views import (
+    ProfilingCommandResponse,
+    ProfilingControlSnapshot,
+    published,
+)
 from cloud_agent_shared.operation_profiling import (
     ENV_PROFILING_MODE,
     MODE_ADMIN,
@@ -72,7 +77,7 @@ def _service(store: _ControlStorage) -> ProfilingControlService:
     )
 
 
-@router.get("/profiling-control")
+@router.get("/profiling-control", **published(ProfilingControlSnapshot))
 async def get_profiling_control(
     store: _ControlStorage | None = Depends(get_storage),
 ) -> dict[str, Any]:
@@ -101,7 +106,7 @@ async def get_profiling_control(
     return {**await _service(require_store(store)).control_snapshot(now=now), "mode": mode}
 
 
-@router.post("/profiling-runs", status_code=201)
+@router.post("/profiling-runs", **published(ProfilingCommandResponse, 201))
 async def start_profiling_run(
     request: Request,
     payload: dict[str, Any],
@@ -142,7 +147,7 @@ async def start_profiling_run(
     )
 
 
-@router.post("/profiling-runs/{run_id}/stop")
+@router.post("/profiling-runs/{run_id}/stop", **published(ProfilingCommandResponse))
 async def stop_profiling_run(
     run_id: str,
     request: Request,

@@ -13,6 +13,14 @@ from cloud_agent.measurement import measurement_writer
 from cloud_agent.schemas._datetimes import (
     UtcDatetime,  # noqa: TC001 — FastAPI resolves this at runtime.
 )
+from cloud_agent.schemas.measurement_views import (
+    MeasurementDetail,
+    MeasurementPage,
+    MeasurementRunSummary,
+    MeasurementWriterStatus,
+    ProfilingRunCatalogue,
+    published,
+)
 from cloud_agent_shared.storable_fields import DbBigint
 
 logger = get_logger(__name__)
@@ -67,7 +75,7 @@ router = APIRouter(
 )
 
 
-@router.get("/profiling-runs")
+@router.get("/profiling-runs", **published(ProfilingRunCatalogue))
 async def list_profiling_runs(
     store: _MeasurementStorage | None = Depends(get_storage),
     since: UtcDatetime | None = None,
@@ -80,7 +88,7 @@ async def list_profiling_runs(
     return {"runs": runs, "count": len(runs), "limit": limit}
 
 
-@router.get("/profiling-runs/{run_id}/summary")
+@router.get("/profiling-runs/{run_id}/summary", **published(MeasurementRunSummary))
 async def summarize_profiling_run(
     run_id: str,
     store: _MeasurementStorage | None = Depends(get_storage),
@@ -96,7 +104,7 @@ async def summarize_profiling_run(
     return {"run_id": run_id, "groups": groups}
 
 
-@router.get("/measurements")
+@router.get("/measurements", **published(MeasurementPage))
 async def list_measurements(
     request: Request,
     store: _MeasurementStorage | None = Depends(get_storage),
@@ -161,7 +169,7 @@ async def list_measurements(
     return body
 
 
-@router.get("/measurement-writer")
+@router.get("/measurement-writer", **published(MeasurementWriterStatus))
 async def measurement_writer_status() -> dict[str, Any]:
     """Return this replica's bounded diagnostic-writer state and loss counts."""
     local = measurement_writer.writer()
@@ -175,7 +183,7 @@ async def measurement_writer_status() -> dict[str, Any]:
     }
 
 
-@router.get("/measurements/{measurement_id}")
+@router.get("/measurements/{measurement_id}", **published(MeasurementDetail))
 async def get_measurement(
     measurement_id: str,
     store: _MeasurementStorage | None = Depends(get_storage),
