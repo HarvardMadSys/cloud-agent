@@ -179,13 +179,12 @@ async def test_a_round_ends_whatever_its_goal_report_spells(
     await api.finish(turn)
 
     row = await api.pool.fetchrow(
-        "SELECT state, goal_report_reason, goal_report_evidence FROM agent_jobs WHERE id = $1",
+        "SELECT state, goal_report_reason FROM agent_jobs WHERE id = $1",
         turn["job_id"],
     )
     assert row["state"] == "succeeded"
     if goal[0] == "complete":
         assert row["goal_report_reason"] == "ran\ufffdit"
-        assert json.loads(row["goal_report_evidence"]) == ["ok\ufffd"]
     after = await api.store.goals.get_goal(thread_id=job["thread_id"])
     assert after is not None and (after["state"], after["pause_reason"]) == goal
 

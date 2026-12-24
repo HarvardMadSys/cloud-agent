@@ -247,16 +247,6 @@ export interface CloudLabAutoscalingConfiguration {
   host_key_source?: 'registration';
 }
 
-interface CloudLabSlotPolicy {
-  cpu_reservation_fraction: number;
-  cpu_per_slot: number;
-  memory_reserve_gib: number;
-  memory_per_slot_gib: number;
-  min_slots: number;
-  max_slots: number;
-  formula_version: 1;
-}
-
 export interface CloudLabAutoscalingPolicy {
   revision: number;
   enabled: boolean;
@@ -269,7 +259,6 @@ export interface CloudLabAutoscalingPolicy {
   deployment_profiles: string[];
   sandbox_storage_path: string | null;
   renewal_policy: RenewalPolicy;
-  slot_policy: CloudLabSlotPolicy;
   scale_up_sustain_seconds: number;
   scale_down_idle_seconds: number;
   cooldown_seconds: number;

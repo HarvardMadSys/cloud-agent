@@ -40,7 +40,6 @@ def _policy(**changes) -> dict:
         "deployment_profiles": ["route-a"],
         "sandbox_storage_path": None,
         "renewal_policy": {},
-        "slot_policy": {},
         "scale_up_sustain_seconds": 120,
         "scale_down_idle_seconds": 3600,
         "cooldown_seconds": 600,

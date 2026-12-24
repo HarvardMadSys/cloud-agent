@@ -324,7 +324,6 @@ async def test_autoscaling_cannot_reserve_a_setup_removed_after_it_was_chosen(
             "deployment_profiles": ["chosen"],
             "sandbox_storage_path": None,
             "renewal_policy": {},
-            "slot_policy": {},
             "scale_up_sustain_seconds": 120,
             "scale_down_idle_seconds": 3600,
             "cooldown_seconds": 600,

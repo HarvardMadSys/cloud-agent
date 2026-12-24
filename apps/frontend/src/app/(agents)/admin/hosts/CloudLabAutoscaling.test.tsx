@@ -191,15 +191,6 @@ function autoscaling(over: Partial<CloudLabAutoscalingSnapshot> = {}): CloudLabA
         reason: 'Keep the staging pool available',
         node_types: ['m510'],
       }),
-      slot_policy: {
-        formula_version: 1,
-        cpu_reservation_fraction: 0.75,
-        cpu_per_slot: 2,
-        memory_reserve_gib: 8,
-        memory_per_slot_gib: 4,
-        min_slots: 2,
-        max_slots: 128,
-      },
       scale_up_sustain_seconds: 120,
       scale_down_idle_seconds: 3600,
       cooldown_seconds: 600,
@@ -306,7 +297,9 @@ describe('CloudLab auto-scaling panel', () => {
     expect(screen.getByText(/hold · cooldown/)).toBeInTheDocument();
     expect(screen.getByText(/6 applied \/ 6 desired/)).toBeInTheDocument();
     expect(screen.getByText(/Registered by each node at first boot/)).toBeInTheDocument();
-    expect(openAbout('Current status')).toHaveTextContent(/Formula v1: .*0\.75 × logical cores/);
+    expect(openAbout('Current status')).toHaveTextContent(
+      /latest capacity report: .*0\.75 × logical cores/,
+    );
     expect(openAbout('Request renewal automatically')).toHaveTextContent(
       'is not moved to a new node when its renewal is refused',
     );

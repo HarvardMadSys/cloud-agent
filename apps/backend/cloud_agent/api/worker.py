@@ -50,7 +50,7 @@ from cloud_agent.domain.execution import QUEUED, RUNNING, TERMINAL_STATES
 from cloud_agent.domain.goals import GoalReportEnvelope
 from cloud_agent.domain.reservation_refusals import ReservationDeferred
 from cloud_agent.goals.controller import continue_after_finish
-from cloud_agent.goals.report import parse_goal_report, source_digest, unavailable
+from cloud_agent.goals.report import parse_goal_report, unavailable
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.measurement.measurement_ingest import Owner
 from cloud_agent.measurement.measurement_persistence import persist_measurement
@@ -1070,12 +1070,10 @@ async def _goal_envelope_for_turn(
     message = await queries.latest_assistant_message_state(job_id=str(job["id"]))
     if message is not None and message["truncated"]:
         return GoalReportEnvelope.from_parsed(
-            unavailable("the runtime truncated this turn's final message"),
-            source_digest=None,
+            unavailable("the runtime truncated this turn's final message")
         )
     text = None if message is None else str(message["content"])
-    parsed = parse_goal_report(text)
-    return GoalReportEnvelope.from_parsed(parsed, source_digest=source_digest(text))
+    return GoalReportEnvelope.from_parsed(parse_goal_report(text))
 
 
 @router.post("/worker/jobs/{job_id}/finish", response_model=WorkerAckResponse)

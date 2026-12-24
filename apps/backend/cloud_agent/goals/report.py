@@ -7,7 +7,6 @@ report says is a declaration; the platform never runs a command it names.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from typing import Any
@@ -23,13 +22,6 @@ REPORT_VERSION = 1
 MAX_EVIDENCE_ITEMS = 8
 MAX_EVIDENCE_CHARS = 1000
 MAX_REPORT_BYTES = 8 * 1024
-
-
-def source_digest(text: str | None) -> str | None:
-    """A short, stable name for the message a report was read out of."""
-    if text is None:
-        return None
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]
 
 
 def unavailable(detail: str | None = None) -> ParsedGoalReport:
@@ -167,6 +159,5 @@ __all__ = [
     "REPORT_VERSION",
     "invalid",
     "parse_goal_report",
-    "source_digest",
     "unavailable",
 ]

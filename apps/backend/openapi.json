@@ -11704,63 +11704,9 @@
             "minimum": 0.0,
             "title": "Scale Up Sustain Seconds",
             "type": "integer"
-          },
-          "slot_policy": {
-            "$ref": "#/components/schemas/CloudLabAutoscalingSlotPolicy"
           }
         },
         "title": "CloudLabAutoscalingPolicy",
-        "type": "object"
-      },
-      "CloudLabAutoscalingSlotPolicy": {
-        "additionalProperties": false,
-        "description": "Versioned slot-sizing formula applied to fresh Host capacity telemetry.",
-        "properties": {
-          "cpu_per_slot": {
-            "const": 2,
-            "default": 2,
-            "title": "Cpu Per Slot",
-            "type": "integer"
-          },
-          "cpu_reservation_fraction": {
-            "default": 0.75,
-            "maximum": 0.75,
-            "minimum": 0.75,
-            "title": "Cpu Reservation Fraction",
-            "type": "number"
-          },
-          "formula_version": {
-            "const": 1,
-            "default": 1,
-            "title": "Formula Version",
-            "type": "integer"
-          },
-          "max_slots": {
-            "const": 128,
-            "default": 128,
-            "title": "Max Slots",
-            "type": "integer"
-          },
-          "memory_per_slot_gib": {
-            "const": 4,
-            "default": 4,
-            "title": "Memory Per Slot Gib",
-            "type": "integer"
-          },
-          "memory_reserve_gib": {
-            "const": 8,
-            "default": 8,
-            "title": "Memory Reserve Gib",
-            "type": "integer"
-          },
-          "min_slots": {
-            "const": 2,
-            "default": 2,
-            "title": "Min Slots",
-            "type": "integer"
-          }
-        },
-        "title": "CloudLabAutoscalingSlotPolicy",
         "type": "object"
       },
       "CloudLabDefaults": {
