@@ -33,6 +33,8 @@ const team: Team = {
   role: 'owner',
   revision: 4,
   member_count: 2,
+  owner_user_id: 'alice',
+  created_at: '2026-10-15T00:00:00Z',
 };
 
 function lastCall() {

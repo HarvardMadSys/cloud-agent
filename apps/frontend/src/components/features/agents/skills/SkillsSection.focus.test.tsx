@@ -30,7 +30,10 @@ const skill: api.SkillApi = {
   source_revision: null,
   revision: 1,
   default_enabled: false,
+  content_revision: 1,
+  instruction_bytes: 0,
   created_at: '2026-09-17T00:00:00Z',
+  updated_at: '2026-09-17T00:00:00Z',
 };
 
 const refusal = () => new APIError('conflict', 'This skill changed. Reload and try again.', 409);

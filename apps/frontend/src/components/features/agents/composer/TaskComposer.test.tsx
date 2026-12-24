@@ -115,6 +115,7 @@ vi.mock('@/lib/api/agents', () => ({
 // Leaving for GitHub is a real navigation; the test stands in for the browser.
 import { githubAccessUrl, leaveFor } from '../githubAccess';
 import { chooseIn, chosen } from '@/test/runSettings';
+import { skillSummary } from '@/test/skills';
 vi.mock('../githubAccess', () => ({ githubAccessUrl: vi.fn(), leaveFor: vi.fn() }));
 
 function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
@@ -1057,17 +1058,13 @@ describe('TaskComposer source-control onboarding', () => {
   it('submits default skills and lets the conversation explicitly clear them', async () => {
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
     vi.mocked(listSkills).mockResolvedValue([
-      {
+      skillSummary({
         id: 9,
         name: 'Review',
         description: 'Review changes',
         revision: 2,
-        source: 'created',
-        source_url: null,
-        source_revision: null,
         default_enabled: true,
-        created_at: '',
-      },
+      }),
     ]);
     render(<TaskComposer />);
     await chooseRepository();
@@ -1090,17 +1087,13 @@ describe('TaskComposer source-control onboarding', () => {
   it('lets the server resolve unchanged account defaults for a new task', async () => {
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
     vi.mocked(listSkills).mockResolvedValue([
-      {
+      skillSummary({
         id: 9,
         name: 'Review',
         description: 'Review changes',
         revision: 2,
-        source: 'created',
-        source_url: null,
-        source_revision: null,
         default_enabled: true,
-        created_at: '',
-      },
+      }),
     ]);
     render(<TaskComposer />);
     await chooseRepository();
