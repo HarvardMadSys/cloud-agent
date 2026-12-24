@@ -110,6 +110,11 @@ class _Container:
             process_pidfile=f"{ACTIVATION_TMPFS}/{name}",
         )
 
+    def spawn_environment_script(
+        self, *, phase: str, script: str, env: dict[str, str]
+    ) -> SandboxProcess:
+        return self.spawn(SandboxSpec(argv=["/bin/sh", "-c", script], workdir="/", env=env))
+
     def script(self, name: str) -> str:
         """A command that records its pid and runs on, with a child of its own."""
         return f"echo started; sleep 60 & echo $$ $! > {self.root / name}; wait"
@@ -190,7 +195,7 @@ def _refuse_thread(
 
 
 def _setup(container: _Container, script: str, **kwargs: Any) -> Any:
-    return run_setup(script=script, workdir="/workspace", backend=container, **kwargs)
+    return run_setup(script=script, backend=container, phase="setup", **kwargs)
 
 
 def _read(container: _Container, script: str) -> str:
@@ -291,6 +296,7 @@ def test_a_failed_kill_does_not_hide_why_the_command_was_abandoned(caller: str) 
     process = _Refusing(error)
     backend: Any = SimpleNamespace(
         spawn=lambda *_args, **_kwargs: process,
+        spawn_environment_script=lambda **_kwargs: process,
         base_env=dict,
         backend=SimpleNamespace(gid=1),
         manager=None,

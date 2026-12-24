@@ -396,7 +396,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
             # The child exists from here on: a thread with no turns, invisible to every
             # owner-facing list until finalization copies the history in.
             source_thread = await conn.fetchrow(
-                "SELECT repo, title, setup_script, execution_profile, plugins, environment_binding_id, "
+                "SELECT repo, title, execution_profile, plugins, environment_binding_id, "
                 "goal_objective, goal_max_rounds, side_chat_of "
                 "FROM agent_threads WHERE id = $1",
                 source["thread_id"],
@@ -407,27 +407,26 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 """
                 INSERT INTO agent_threads
                     (id, user_id, repo, title, title_source,
-                     setup_script, execution_profile,
+                     execution_profile,
                      goal_id, goal_objective, goal_state, goal_pause_reason,
                      goal_pause_detail, goal_max_rounds, goal_revision,
                      goal_created_at, goal_updated_at, plugins, environment_binding_id,
                      side_chat_of)
-                VALUES ($1, $2, $3, $4, 'inherited', $5, $6,
-                        CASE WHEN $7::text IS NULL THEN NULL ELSE $9 END,
-                        $7, CASE WHEN $7::text IS NULL THEN NULL ELSE 'paused' END,
-                        CASE WHEN $7::text IS NULL THEN NULL ELSE 'fork' END,
-                        CASE WHEN $7::text IS NULL THEN NULL
+                VALUES ($1, $2, $3, $4, 'inherited', $5,
+                        CASE WHEN $6::text IS NULL THEN NULL ELSE $8 END,
+                        $6, CASE WHEN $6::text IS NULL THEN NULL ELSE 'paused' END,
+                        CASE WHEN $6::text IS NULL THEN NULL ELSE 'fork' END,
+                        CASE WHEN $6::text IS NULL THEN NULL
                              ELSE 'copied from another conversation; resume it to start working' END,
-                        $8, CASE WHEN $7::text IS NULL THEN 0 ELSE 1 END,
-                        CASE WHEN $7::text IS NULL THEN NULL ELSE NOW() END,
-                        CASE WHEN $7::text IS NULL THEN NULL ELSE NOW() END, $10::jsonb, $11,
-                        $12)
+                        $7, CASE WHEN $6::text IS NULL THEN 0 ELSE 1 END,
+                        CASE WHEN $6::text IS NULL THEN NULL ELSE NOW() END,
+                        CASE WHEN $6::text IS NULL THEN NULL ELSE NOW() END, $9::jsonb, $10,
+                        $11)
                 """,
                 target_thread_id,
                 user_id,
                 source_thread["repo"],
                 fork_title(source_thread["title"], turn_no=source["turn_no"], rewind=rewind),
-                source_thread["setup_script"],
                 source_thread["execution_profile"],
                 source_thread["goal_objective"],
                 source_thread["goal_max_rounds"],
@@ -821,8 +820,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 if target_first:
                     await conn.execute(target_lock, operation["target_thread_id"])
                 thread = await conn.fetchrow(
-                    "SELECT repo, title, setup_script, execution_profile "
-                    "FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE",
+                    "SELECT 1 FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE",
                     operation["source_thread_id"],
                 )
                 if thread is None:

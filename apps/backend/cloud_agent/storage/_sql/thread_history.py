@@ -57,7 +57,6 @@ def _job_projection() -> str:
         name = field.split(".")[1]
         query = query.replace(field, f"left({field}, {THREAD_PREVIEW_CHARS}) AS {name}")
         truncated.append(f"length({field}) > {THREAD_PREVIEW_CHARS}")
-    query = query.replace("t.setup_script", "''::text AS setup_script")
     for field, empty in (("j.metadata", "{}"), ("j.attachments", "[]"), ("t.plugins", "[]")):
         name = field.split(".")[1]
         query = query.replace(

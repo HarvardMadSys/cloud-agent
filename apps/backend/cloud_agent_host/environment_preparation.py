@@ -122,7 +122,6 @@ def run_step(
     timeout_s: float,
     on_output: Callable[[dict[str, Any]], None],
     cancel: threading.Event | None,
-    cleanup_background: bool = False,
 ) -> SetupResult:
     """Run one environment script in ``/workspace`` as ``step``.
 
@@ -136,14 +135,12 @@ def run_step(
     started = time.monotonic()
     result = run_setup(
         script=script,
-        workdir="/workspace",
         backend=backend,
         timeout_s=timeout_s,
         env=environment.values(values),
         secrets=environment.secrets(),
         on_output=output,
         cancel=cancel,
-        cleanup_background=cleanup_background,
         phase=step["phase"],
     )
     step.update(
@@ -321,7 +318,6 @@ class EnvironmentPreparation:
                 timeout_s=timeout,
                 on_output=output,
                 cancel=cancel,
-                cleanup_background=phase != "start",
             )
         except BaseException as exc:
             step.update(

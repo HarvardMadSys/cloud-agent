@@ -243,6 +243,8 @@ class WorkerClaimResponse(BaseModel):
     task_prompt: str
     #: What the platform wrapped ``task_prompt`` in, by size and never by text.
     context_injections: list[dict[str, Any]] = Field(default_factory=list)
+    #: Always null: the script is in ``environment``. A host still on an earlier commit gives
+    #: back a turn whose claim lacks this key; remove it with the column of the same name.
     setup_script: str | None = None
     plugins: list[SandboxPlugin] = Field(default_factory=list)
     runtime: str

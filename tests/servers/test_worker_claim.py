@@ -77,7 +77,6 @@ class _ClaimStore(EmptyAttachments, AllCapabilities):
             "repo": "owner/name",
             "base_sha": "a" * 40,
             "task_prompt": "fix it",
-            "setup_script": None,
             "runtime": "claude-code",
             "model": "glm-5.1",
             "model_connection_id": self.connection_id,

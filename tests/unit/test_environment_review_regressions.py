@@ -528,7 +528,7 @@ def test_a_stopped_verification_is_recorded_as_cancelled_and_a_failed_one_as_fai
         lambda callback, cancel: None,
         200,
         environment=BoundEnvironment(binding_id="b", verify_script="make check"),
-        retained=SimpleNamespace(spawn=lambda spec: verification),
+        retained=SimpleNamespace(spawn_environment_script=lambda **_: verification),
     )
     worker.poll("credential", settings={})
     assert verification.started.wait(5)
@@ -575,7 +575,7 @@ def _run_a_chatty_step(monkeypatch, tmp_path, phase, *, answer):
             exec_capture=lambda *_args, **_kwargs: SimpleNamespace(returncode=0),
             backend=SimpleNamespace(gid=10001),
         ),
-        spawn=lambda spec: script,
+        spawn_environment_script=lambda **_: script,
     )
     if phase == "setup":
         environment = BoundEnvironment(binding_id="b", setup_script="make")

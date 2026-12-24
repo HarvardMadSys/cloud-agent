@@ -176,6 +176,9 @@ class _Backend:
             backend=SimpleNamespace(gid=10001),
         )
 
+    def spawn_environment_script(self, *, phase, script, env):
+        return self.spawn(SimpleNamespace(phase=phase, argv=["/bin/sh", "-c", script], env=env))
+
     def spawn(self, spec):
         self.calls.append(spec)
         return _Process("demo-secret-123456", 1 if self.fail else 0)

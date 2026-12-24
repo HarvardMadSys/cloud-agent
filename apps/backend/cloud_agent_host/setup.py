@@ -1,6 +1,6 @@
-"""Run a repository setup script inside its retained chat container.
+"""Run one environment script inside its retained chat container.
 
-Setup runs on the group's own network, and its filesystem changes land directly in the
+It runs on the group's own network, and its filesystem changes land directly in the
 container layer the live Agent CLI will use.
 """
 
@@ -14,11 +14,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.bounded_output import OutputPump, TextTail, pump_process
-from cloud_agent_host.container.sandbox import SandboxSpec
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from cloud_agent_host.container.retained_backend import RetainedChatBackend
 
 #: How often the loop looks for a stop, its deadline and a script's receipt.
 CHECK_INTERVAL_S = 0.05
@@ -29,46 +30,18 @@ SCRIPT_OUTPUT_WAIT_S = 1.0
 REST_OUTPUT_S = 5.0
 
 
-#: What the Docker CLI writes when an exec fails, rather than the script in it. It shares the
-#: script's stderr.
-_EXEC_FAILURES = (
-    "Error response from daemon: ",
-    "OCI runtime exec failed: ",
-    "Cannot connect to the Docker daemon",
-    "error during connect: ",
-)
-
-
 @dataclass(frozen=True)
 class SetupResult:
-    """What the retained-container setup phase did."""
+    """What one environment script did."""
 
     ran: bool
     exit_code: int = 0
     detail: str = ""
     timed_out: bool = False
-    #: The masked end of what an environment script wrote, once its own receipt said that it
-    #: failed or its time ran out. None when only its exec failed: what Docker or the helper
+    #: The masked end of what the script wrote, once its own receipt said that it failed or
+    #: its time ran out. None when only its exec failed: what Docker or the helper
     #: said of that is in ``detail`` and names the host's own parts.
     script_output: str | None = None
-
-    def quotes_docker(self) -> bool:
-        """Whether a failed script's ``detail`` ends with Docker's own words.
-
-        Docker writes them last; earlier in the output they are the script's own.
-        """
-        last = self.detail.rstrip().rpartition("\n")[2]
-        return self.exit_code != 0 and any(said in last for said in _EXEC_FAILURES)
-
-
-def _spawn(
-    backend: Any, script: str, workdir: str, env: dict[str, str], phase: str | None
-) -> tuple[Any, bool]:
-    """Start ``script``, an environment phase as its own identity; say which it is."""
-    if phase and hasattr(backend, "spawn_environment_script"):
-        return backend.spawn_environment_script(phase=phase, script=script, env=env), True
-    spec = SandboxSpec(argv=["/bin/sh", "-c", script], workdir=workdir, env=env)
-    return backend.spawn(spec), False
 
 
 def _drain_service(output: OutputPump[bytes]) -> None:
@@ -188,7 +161,7 @@ def _hand_over(
     stopped: Callable[[], bool],
     deadline: float,
 ) -> None:
-    """Split a finished environment script's output from what follows it.
+    """Split a finished script's output from what follows it.
 
     Any phase but a successful start is reaped at once. A started service keeps the stream once
     the host has read the bytes the receipt counts.
@@ -210,26 +183,22 @@ def _hand_over(
 def run_setup(
     *,
     script: str,
-    workdir: str,
-    backend: Any,
+    backend: RetainedChatBackend,
+    phase: str,
     timeout_s: float = 900.0,
-    stop: Callable[[], bool] | None = None,
     env: dict[str, str] | None = None,
     secrets: dict[str, str] | None = None,
     on_output: Callable[[str], None] | None = None,
     cancel: threading.Event | None = None,
-    cleanup_background: bool = False,
-    phase: str | None = None,
 ) -> SetupResult:
-    """Run one bounded setup command in the retained container.
+    """Run one bounded environment script in the retained container, as its phase's identity.
 
-    ``stop`` is polled while the script runs; it or ``cancel`` kills the script, which reads as
-    stopped rather than as out of time.
+    ``cancel`` kills the script, which reads as stopped rather than as out of time.
     """
     if not script.strip():
         return SetupResult(ran=False)
 
-    process, environment = _spawn(backend, script, workdir, env or {}, phase)
+    process: Any = backend.spawn_environment_script(phase=phase, script=script, env=env or {})
     deadline = time.monotonic() + timeout_s
     tail = TextTail()
     redactor = SecretRedactor(secrets or {})
@@ -237,7 +206,7 @@ def run_setup(
     output = _Output(pump, redactor, tail, on_output)
 
     def stopped() -> bool:
-        return (cancel is not None and cancel.is_set()) or (stop is not None and stop())
+        return cancel is not None and cancel.is_set()
 
     try:
         while True:
@@ -251,14 +220,14 @@ def run_setup(
                     exit_code=124,
                     detail=f"setup exceeded {timeout_s:.0f}s",
                     timed_out=True,
-                    script_output=tail.text() if environment else None,
+                    script_output=tail.text(),
                 )
             if stopped():
                 output.pump.close(drain=True)
                 process.kill()
                 process.wait()
                 return SetupResult(ran=True, exit_code=130, detail="setup was stopped")
-            if environment and (code := process.poll()) is not None:
+            if (code := process.poll()) is not None:
                 _hand_over(
                     process,
                     output,
@@ -284,11 +253,10 @@ def run_setup(
 
     output.finish()
     exit_code = process.wait()
-    # A successful start's services keep running; a plain setup's leftovers go only when asked.
-    reap = (phase != "start" or exit_code != 0) if environment else cleanup_background
-    if reap and not output.reaped:
+    # Only a successful start's services keep running.
+    if (phase != "start" or exit_code != 0) and not output.reaped:
         process.kill()
-    reported = environment and getattr(process, "script_bytes", None) is not None
+    reported = getattr(process, "script_bytes", None) is not None
     script_output = tail.text() if reported and exit_code != 0 else None
     output.show(redactor.text(process.stderr_text()))
     if exit_code != 0:

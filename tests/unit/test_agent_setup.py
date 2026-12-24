@@ -1,4 +1,4 @@
-"""Retained-container setup execution."""
+"""Environment scripts run in a retained container."""
 
 from __future__ import annotations
 
@@ -25,6 +25,9 @@ class _Process(SandboxProcess):
             return
         yield from self._lines
 
+    def poll(self) -> int | None:
+        return None if self._silent and not self.killed else self._exit_code
+
     def stderr_text(self) -> str:
         return ""
 
@@ -40,28 +43,27 @@ class _Process(SandboxProcess):
 class _Backend:
     def __init__(self, process: _Process) -> None:
         self.process = process
-        self.specs = []
+        self.scripts = []
 
-    def spawn(self, spec):
-        self.specs.append(spec)
+    def spawn_environment_script(self, *, phase, script, env):
+        self.scripts.append((phase, script, env))
         return self.process
 
 
-def test_setup_runs_in_the_retained_workspace():
+def test_a_script_runs_as_its_phase():
     backend = _Backend(_Process(lines=["installing\n"]))
 
-    result = run_setup(script="pip install -e .", workdir="/workspace", backend=backend)
+    result = run_setup(script="pip install -e .", backend=backend, phase="setup")
 
     assert result.ran is True
     assert result.exit_code == 0
-    assert backend.specs[0].workdir == "/workspace"
-    assert backend.specs[0].argv == ["/bin/sh", "-c", "pip install -e ."]
+    assert backend.scripts == [("setup", "pip install -e .", {})]
 
 
 def test_failed_setup_returns_a_bounded_diagnostic_tail():
     backend = _Backend(_Process(lines=["x" * 600], exit_code=7))
 
-    result = run_setup(script="exit 7", workdir="/workspace", backend=backend)
+    result = run_setup(script="exit 7", backend=backend, phase="setup")
 
     assert result.exit_code == 7
     assert len(result.detail) == 500
@@ -73,39 +75,14 @@ def test_silent_setup_is_killed_and_reaped_at_its_resource_deadline():
 
     result = run_setup(
         script="sleep forever",
-        workdir="/workspace",
         backend=backend,
+        phase="setup",
         timeout_s=0.01,
     )
 
     assert result.exit_code == 124
     assert process.waited is True
     assert process.killed is True
-
-
-def test_a_stop_kills_a_running_setup_instead_of_waiting_out_its_deadline():
-    """A turn the owner stopped, or whose lease is gone, will never use the setup."""
-    process = _Process(lines=[], silent=True)
-    backend = _Backend(process)
-    asked: list[bool] = []
-
-    def stop() -> bool:
-        asked.append(True)
-        return len(asked) >= 3
-
-    result = run_setup(
-        script="npm ci",
-        workdir="/workspace",
-        backend=backend,
-        timeout_s=60,
-        stop=stop,
-    )
-
-    assert result.ran is True
-    assert result.exit_code == 130
-    assert process.killed is True
-    assert process.waited is True
-    assert len(asked) == 3
 
 
 def test_a_cancelled_setup_says_it_was_stopped_rather_than_out_of_time():
@@ -117,8 +94,8 @@ def test_a_cancelled_setup_says_it_was_stopped_rather_than_out_of_time():
 
     result = run_setup(
         script="npm ci",
-        workdir="/workspace",
         backend=backend,
+        phase="setup",
         timeout_s=900,
         cancel=cancel,
     )
@@ -132,7 +109,7 @@ def test_a_cancelled_setup_says_it_was_stopped_rather_than_out_of_time():
 def test_blank_script_does_not_spawn_a_process(script: str):
     backend = _Backend(_Process(lines=[]))
 
-    result = run_setup(script=script, workdir="/workspace", backend=backend)
+    result = run_setup(script=script, backend=backend, phase="setup")
 
     assert result.ran is False
-    assert backend.specs == []
+    assert backend.scripts == []

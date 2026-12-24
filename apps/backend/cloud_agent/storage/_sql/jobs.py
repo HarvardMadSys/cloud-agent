@@ -35,7 +35,7 @@ JOB_OWN_COLUMNS = (
 # ``agent_jobs`` has its own, and a row carrying two columns of one name keeps
 # only the later.
 THREAD_CONFIG_COLUMNS = (
-    "t.repo, t.setup_script, t.execution_profile, t.plugins, t.environment_binding_id, "
+    "t.repo, t.execution_profile, t.plugins, t.environment_binding_id, "
     "t.goal_id AS thread_goal_id, t.goal_objective, t.goal_state, t.goal_pause_reason, "
     "t.goal_pause_detail, t.goal_revision AS thread_goal_revision, "
     "t.goal_max_rounds, t.goal_completion_basis, t.goal_completed_by_job_id, "
