@@ -1,0 +1,224 @@
+"""A Fork of a pi chat holds the turns up to the chosen one, with the real CLI and its bridge.
+
+The oldest pi the platform runs and a 1.x release are installed from npm, and answer from a
+local model. A plugin adds two commands that end a turn without a message: ``/quiet`` does
+nothing, and ``/leave`` moves pi to a session of its own.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from cloud_agent_host.container.sandbox import ProcessBackend, SandboxSpec
+from cloud_agent_host.drivers import DriverError, LaunchContext, TurnInput
+from cloud_agent_host.runtimes import ExactBaseUrl, PiRuntime
+from cloud_agent_host.runtimes.live import get_driver
+from cloud_agent_host.runtimes.pi import adapter
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+pytestmark = pytest.mark.external
+
+_SANDBOX = Path(__file__).resolve().parents[2] / "deploy" / "sandbox"
+_RELEASES = ("@mariozechner/pi-coding-agent@0.73.1", "@earendil-works/pi-coding-agent@1.2.0")
+_PLUGIN = """
+export default function (pi) {
+  pi.registerCommand("quiet", { description: "", handler: async () => {} });
+  pi.registerCommand("leave", {
+    description: "",
+    handler: async (_args, ctx) => void (await ctx.newSession()),
+  });
+}
+"""
+
+
+class _Model(ThreadingHTTPServer):
+    """A Chat Completions endpoint that answers every request with one word."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+        model = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args: Any) -> None:
+                del args
+
+            def do_POST(self) -> None:
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                model.asked.append(json.dumps(body["messages"]))
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                for delta, finish in (({"content": "Done."}, None), ({}, "stop")):
+                    choice = {"index": 0, "delta": delta, "finish_reason": finish}
+                    chunk = {"id": "c", "object": "chat.completion.chunk", "choices": [choice]}
+                    self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+                self.wfile.write(b"data: [DONE]\n\n")
+
+        super().__init__(("127.0.0.1", 0), Handler)
+
+
+@pytest.fixture
+def model() -> Iterator[_Model]:
+    server = _Model()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.fixture(scope="module", params=_RELEASES)
+def pi_bin(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The directory of an installed pi."""
+    if shutil.which("npm") is None:
+        pytest.skip("npm is not on PATH, so pi cannot be installed")
+    root = tmp_path_factory.mktemp("pi")
+    result = subprocess.run(
+        ["npm", "install", "--no-audit", "--no-fund", "--prefix", str(root), request.param],
+        capture_output=True,
+        text=True,
+        timeout=900,
+    )
+    if result.returncode != 0:
+        pytest.skip(f"could not install {request.param}: {result.stderr[-400:]}")
+    return root / "node_modules" / ".bin"
+
+
+class _Chat:
+    """One chat's directories, and the pi process that serves it now."""
+
+    def __init__(self, root: Path, pi_bin: Path, port: int) -> None:
+        self._root = root
+        tools = root / "bin"
+        tools.mkdir()
+        wrapper = PiRuntime().binary
+        (tools / wrapper).symlink_to(_SANDBOX / wrapper)
+        plugin = root / "plugin.ts"
+        plugin.write_text(_PLUGIN)
+        self._env = {
+            "PATH": f"{tools}:{pi_bin}:{os.environ['PATH']}",
+            "HOME": str(root),
+            "AGENT_PLUGIN_PATHS": json.dumps([str(plugin)]),
+        }
+        self._url = ExactBaseUrl(f"http://127.0.0.1:{port}/v1")
+        self.session: Any = None
+
+    def open(self, session_id: str | None = None) -> None:
+        """Start pi, on a new session or on ``session_id``."""
+        self.close()
+        context = LaunchContext(
+            workdir=str(self._root),
+            model_base_url=self._url,
+            credential="test-key",
+            base_env=self._env,
+            state_dir=str(self._root / "sessions"),
+            session_state_dir=str(self._root / "sessions"),
+            activation_dir=str(self._root / "activation"),
+            spawn_live=self._spawn,
+        )
+        driver = get_driver("pi")
+        self.session = (
+            driver.launch_live(context)
+            if session_id is None
+            else driver.launch_resident_live(context, session_id=session_id)
+        )
+        self.session.ensure_started(model="m", reasoning_effort=None)
+
+    def _spawn(self, argv: list[str], env: dict[str, str]) -> Any:
+        spec = SandboxSpec(argv=argv, workdir=str(self._root), env=env, live_input=True)
+        return ProcessBackend(acknowledged_unsafe=True).spawn(spec)
+
+    def close(self) -> None:
+        if self.session is not None:
+            self.session.close()
+
+    def turn(self, prompt: str) -> None:
+        turn = self.session.start_turn(TurnInput(prompt=prompt, model="m"))
+        for _event in turn.iter_events():
+            pass
+        assert turn.wait().native_turn_settled
+
+    def fork(self, turn_no: int) -> str:
+        source = self.session.runtime.session_id
+        child = self.session.fork_native(
+            source_session_id=source, operation_id="op", source_native_turn_no=turn_no
+        )
+        assert child != source
+        return str(child)
+
+
+@pytest.fixture
+def chat(
+    tmp_path: Path, pi_bin: Path, model: _Model, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[_Chat]:
+    """A chat of a message, a plugin's command and two more messages."""
+    monkeypatch.setattr(adapter, "PI_MCP_BRIDGE", str(_SANDBOX / "pi-mcp-bridge.ts"))
+    chat = _Chat(tmp_path, pi_bin, model.server_address[1])
+    try:
+        chat.open()
+        for prompt in ("ALPHA", "/quiet", "BRAVO", "CHARLIE"):
+            chat.turn(prompt)
+        yield chat
+    finally:
+        chat.close()
+
+
+@pytest.mark.parametrize(
+    ("turn_no", "held"),
+    [(1, {"ALPHA"}), (2, {"ALPHA"}), (3, {"ALPHA", "BRAVO"}), (4, {"ALPHA", "BRAVO", "CHARLIE"})],
+)
+def test_a_fork_holds_its_turn_and_nothing_later(chat, model, turn_no, held):
+    chat.open(chat.fork(turn_no))
+
+    chat.turn("DELTA")
+
+    messages = {name for name in ("ALPHA", "BRAVO", "CHARLIE") if name in model.asked[-1]}
+    assert messages == held
+
+
+def test_a_fork_can_be_forked_at_the_same_command(chat, model):
+    chat.open(chat.fork(2))
+    chat.turn("DELTA")
+
+    chat.open(chat.fork(2))
+    chat.turn("ECHO")
+
+    assert "ALPHA" in model.asked[-1]
+    assert "DELTA" not in model.asked[-1]
+
+
+def test_a_turn_the_chat_does_not_have_is_refused(chat):
+    with pytest.raises(DriverError, match="does not contain the requested fork turn"):
+        chat.fork(5)
+
+    chat.turn("DELTA")
+
+
+@pytest.mark.parametrize("back", [False, True])
+def test_turns_after_a_plugin_left_the_session_are_refused(chat, model, back):
+    session_id = chat.session.runtime.session_id
+    chat.turn("/leave")
+    chat.turn("DELTA")
+    if back:
+        chat.open(session_id)
+        chat.turn("ECHO")
+
+    for turn_no in (5, 6, 7):
+        with pytest.raises(DriverError, match="does not contain the requested fork turn"):
+            chat.fork(turn_no)
+
+    chat.open(session_id)
+    chat.open(chat.fork(3))
+    chat.turn("FOXTROT")
+    assert "BRAVO" in model.asked[-1]
+    assert "CHARLIE" not in model.asked[-1]

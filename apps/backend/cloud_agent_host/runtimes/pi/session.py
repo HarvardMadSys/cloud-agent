@@ -16,7 +16,9 @@ from cloud_agent_host.drivers import (
     TurnInput,
 )
 from cloud_agent_host.harness_event import LINE, HarnessEvent
+from cloud_agent_host.member_setup.other_plugins import PLUGIN_PATHS_ENV
 from cloud_agent_host.runtimes import ERROR, LIFECYCLE, PiRuntime, cut_by_runner, one_of
+from cloud_agent_host.runtimes.pi.fork_point import TURNS_COMMAND, end_of_turn, read_entries
 from cloud_agent_host.runtimes.pi.turn import PiTurn
 from cloud_agent_host.runtimes.unreadable import require, unreadable
 
@@ -50,6 +52,12 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
     #: Whether the session's file holds an answered message. Until the first answer 0.73.1
     #: writes no message to it, and 1.2.0 the prompt alone.
     saved = False
+    #: Whether plugins are loaded, whose commands pi's session may hold no trace of; and
+    #: whether pi can number the turns of such a chat.
+    _plugins = False
+    _numbers_turns = False
+    #: Whether the next turn is the first of a new session.
+    _first_turn = False
 
     def _initialize_protocol(self) -> None:
         assert self._process is not None and self._lines is not None
@@ -63,8 +71,20 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
             raise DriverError("pi get_state returned no session id")
         if self._resume_session_id and session_id != self._resume_session_id:
             raise DriverError("pi resumed a different native session")
+        if self._context.base_env.get(PLUGIN_PATHS_ENV):
+            self._look_for_numbers()
         self.runtime.session_id = str(session_id)
         self.saved = self._resume_session_id is not None and state.get("messageCount") != 0
+
+    def _look_for_numbers(self) -> None:
+        """Note that plugins are loaded, and whether the bridge can number the turns."""
+        self._plugins = True
+        self._first_turn = self._resume_session_id is None
+        _response, data = self._command("commands", {"type": "get_commands"})
+        self._numbers_turns = any(
+            isinstance(command, dict) and command.get("name") == TURNS_COMMAND
+            for command in data.get("commands") or ()
+        )
 
     def _pumped_lines(self, stdout: OutputPump[str]) -> Iterator[str]:
         while not self._stdout_ended:
@@ -133,10 +153,21 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
     def _start_protocol_turn(
         self, turn_input: TurnInput, turn: JsonResidentTurn[PiRuntime]
     ) -> None:
+        prompt = turn_input.prompt
+        if self._numbers_turns:
+            # pi runs a command before it reads its next line, so the number comes before all
+            # that the turn adds. A turn that gets this far settles, or the chat ends with it.
+            number = f"/{TURNS_COMMAND} {'new' if self._first_turn else 'next'}"
+            self._first_turn = False
+            self._write_json(
+                {"id": self._request_id("number"), "type": "prompt", "message": number}
+            )
+            if prompt.startswith(f"/{TURNS_COMMAND}"):
+                prompt = f" {prompt}"  # Only the host runs it: for pi this is text.
         request_id = self._request_id("prompt")
         turn.protocol_turn_id = request_id
         self._write_json(
-            {"id": request_id, "type": "prompt", "message": turn_input.prompt},
+            {"id": request_id, "type": "prompt", "message": prompt},
             activation=turn,
             activate=True,
         )
@@ -230,6 +261,8 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
             return [turn.ending_event(line) if turn.over else HarnessEvent(LINE, raw_line=line)]
         if value is not None and one_of(value.get("command"), {"abort", "get_state"}):
             return [HarnessEvent(LINE, raw_line=line)]  # Maybe an earlier turn's.
+        if value is not None and str(value.get("id")).startswith("number-"):
+            return [HarnessEvent(LINE, raw_line=line)]  # The answer to the turn's number.
         events = [
             HarnessEvent(event.event_type, event.payload, raw_line=line)
             for event in self.runtime.parse_events(line)
@@ -270,23 +303,37 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         if source_native_turn_no < 1:
             raise DriverError("pi fork turn must be positive")
 
+        if self._plugins:
+            self._fork_at_number(operation_id, source_native_turn_no)
+        else:
+            self._fork_at_message(operation_id, source_native_turn_no)
+
+        _state, data = self._command(f"fork-state-{operation_id}", {"type": "get_state"})
+        child_id = data.get("sessionId")
+        if not isinstance(child_id, str) or not child_id or child_id == source_session_id:
+            raise DriverError("pi native fork returned an invalid child session id")
+        self.runtime.session_id = child_id
+        return child_id
+
+    def _fork_at_message(self, operation_id: str, turn_no: int) -> None:
+        """Move pi to a copy up to turn ``turn_no``: without plugins, each has one user message."""
         listed, data = self._command(f"fork-list-{operation_id}", {"type": "get_fork_messages"})
         messages = data.get("messages")
-        if not isinstance(messages, list) or source_native_turn_no > len(messages):
+        if not isinstance(messages, list) or turn_no > len(messages):
             detail = listed.get("error") if listed.get("success") is not True else None
             raise DriverError(
                 str(detail)
                 if detail
                 else "pi native history does not contain the requested fork turn "
-                f"({source_native_turn_no} of "
+                f"({turn_no} of "
                 f"{len(messages) if isinstance(messages, list) else 0})"
             )
 
         command = {"type": "clone"}
-        if source_native_turn_no < len(messages):
+        if turn_no < len(messages):
             # `fork` branches immediately *before* the selected user entry: turn N+1's
             # includes the whole Nth exchange, not the prompt the user is about to edit.
-            next_message = messages[source_native_turn_no]
+            next_message = messages[turn_no]
             entry_id = next_message.get("entryId") if isinstance(next_message, dict) else None
             if not isinstance(entry_id, str) or not entry_id:
                 raise DriverError("pi next fork message has no native entry id")
@@ -295,9 +342,30 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         if forked.get("command") != command["type"] or data.get("cancelled") is not False:
             raise DriverError(f"pi native fork failed: {forked.get('error') or data}")
 
-        _state, data = self._command(f"fork-state-{operation_id}", {"type": "get_state"})
-        child_id = data.get("sessionId")
-        if not isinstance(child_id, str) or not child_id or child_id == source_session_id:
-            raise DriverError("pi native fork returned an invalid child session id")
-        self.runtime.session_id = child_id
-        return child_id
+    def _fork_at_number(self, operation_id: str, turn_no: int) -> None:
+        """Move pi to a copy that ends where turn ``turn_no`` did, by the turns' own numbers."""
+        entry_id = None
+        if self._numbers_turns:
+            request_id = self._ask_turns(f"fork-list-{operation_id}", "list")
+            said = self._read_until(
+                lambda value: value.get("id") == request_id or read_entries(value) is not None
+            )
+            session = read_entries(said)
+            if session is not None:
+                self._read_until(lambda value: value.get("id") == request_id)
+                # A plugin can have moved pi to a session of its own.
+                if session.get("id") == self.runtime.session_id:
+                    entry_id = end_of_turn(session, turn_no)
+        if entry_id is None:
+            raise DriverError(
+                f"pi native history does not contain the requested fork turn ({turn_no})"
+            )
+        request_id = self._ask_turns(f"fork-{operation_id}", f"fork {entry_id}")
+        self._read_until(lambda value: value.get("id") == request_id)
+
+    def _ask_turns(self, label: str, action: str) -> str:
+        """Run the bridge's command; returns the id that pi's answer to it has."""
+        request_id = self._request_id(label)
+        message = f"/{TURNS_COMMAND} {action}"
+        self._write_json({"id": request_id, "type": "prompt", "message": message})
+        return request_id
