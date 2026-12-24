@@ -280,5 +280,7 @@ async def _take_message_sent_into_turn(
         event_id,
     )
     if waiting is not None:
-        await remove_pending_message(conn, thread_id=thread_id, message_id=str(message_id))
+        await remove_pending_message(
+            conn, thread_id=thread_id, message_id=str(message_id), taken_by=job_id
+        )
     await conn.execute("UPDATE agent_threads SET updated_at = NOW() WHERE id = $1", thread_id)
