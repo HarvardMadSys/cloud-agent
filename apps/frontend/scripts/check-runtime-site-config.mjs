@@ -17,11 +17,18 @@ import {
   startStandalone,
   waitForResponse,
 } from './standalone-harness.mjs';
-import { fail, runRuntimeGuard, withRuntimeResources } from './runtime-site-config-lifecycle.mjs';
 
 const SENTINEL = 'sentinel-runtime-config-must-not-leak';
 const STARTUP_TIMEOUT_MS = 60_000;
 const POLL_INTERVAL_MS = 400;
+
+/** A check that did not hold: its message says all. Any other error is printed with its stack. */
+class FailedCheck extends Error {}
+
+function fail(message) {
+  console.error(`::error title=Runtime site config::${message}`);
+  throw new FailedCheck(message);
+}
 
 const CATALOG = JSON.parse(
   readFileSync(new URL('../../../deploy/release/artifact_catalog.json', import.meta.url), 'utf8'),
@@ -308,9 +315,11 @@ async function assertSavedConfigRequestScope() {
     response.on('close', () => clearTimeout(timer));
   });
   await new Promise((done) => controlPlane.listen(0, '127.0.0.1', done));
-
-  let server;
-  let url;
+  const server = await startServer({
+    ...DEPLOYMENTS[0].env,
+    AGENT_CONTROL_PLANE_URL: `http://127.0.0.1:${controlPlane.address().port}`,
+  });
+  const url = `http://127.0.0.1:${server.port}/login`;
 
   async function assertSnapshot(expected, label, bounded = false) {
     const before = reads;
@@ -340,64 +349,55 @@ async function assertSavedConfigRequestScope() {
     }
   }
 
-  await withRuntimeResources(
-    {
-      controlPlane,
-      startServer: () =>
-        startServer({
-          ...DEPLOYMENTS[0].env,
-          AGENT_CONTROL_PLANE_URL: `http://127.0.0.1:${controlPlane.address().port}`,
-        }),
-    },
-    async (startedServer) => {
-      server = startedServer;
-      url = `http://127.0.0.1:${server.port}/login`;
-      // An asset request, so that startup neither hides the read budget nor primes the fallback.
-      const chunk = readdirSync(join(STATIC_DIR, 'chunks')).find((file) =>
-        /^main-app-.*\.js$/.test(file),
-      );
-      if (!chunk) throw new Error('No main-app chunk to check production server readiness');
-      const asset = await waitForResponse(
-        `http://127.0.0.1:${server.port}/_next/static/chunks/${chunk}`,
-        { server },
-      );
-      await asset.arrayBuffer();
-      if (asset.status !== 200 || reads !== 0) {
-        throw new Error('static readiness request unexpectedly read settings');
-      }
+  try {
+    // An asset request, so that startup neither hides the read budget nor primes the fallback.
+    const chunk = readdirSync(join(STATIC_DIR, 'chunks')).find((file) =>
+      /^main-app-.*\.js$/.test(file),
+    );
+    if (!chunk) throw new Error('No main-app chunk to check production server readiness');
+    const asset = await waitForResponse(
+      `http://127.0.0.1:${server.port}/_next/static/chunks/${chunk}`,
+      { server },
+    );
+    await asset.arrayBuffer();
+    if (asset.status !== 200 || reads !== 0) {
+      throw new Error('static readiness request unexpectedly read settings');
+    }
 
-      for (const stalled of ['slow headers', 'slow body']) {
-        mode = stalled;
-        await assertSnapshot(NEUTRAL, `cold ${mode}`, true);
-      }
+    for (const stalled of ['slow headers', 'slow body']) {
+      mode = stalled;
+      await assertSnapshot(NEUTRAL, `cold ${mode}`, true);
+    }
 
-      mode = 'success';
-      for (const deployment of DEPLOYMENTS) {
-        target = deployment;
-        await assertSnapshot(expectedIdentity(target), `saved ${target.name}`);
-      }
+    mode = 'success';
+    for (const deployment of DEPLOYMENTS) {
+      target = deployment;
+      await assertSnapshot(expectedIdentity(target), `saved ${target.name}`);
+    }
 
-      for (const failure of ['slow headers', 'slow body', 'http', 'invalid']) {
-        mode = failure;
-        await assertSnapshot(expectedIdentity(target), `retained appearance after ${mode}`, true);
-      }
+    for (const failure of ['slow headers', 'slow body', 'http', 'invalid']) {
+      mode = failure;
+      await assertSnapshot(expectedIdentity(target), `retained appearance after ${mode}`, true);
+    }
 
-      mode = 'success';
-      target = DEPLOYMENTS[0];
-      await assertSnapshot(expectedIdentity(target), 'saved edits after backend recovery');
+    mode = 'success';
+    target = DEPLOYMENTS[0];
+    await assertSnapshot(expectedIdentity(target), 'saved edits after backend recovery');
 
-      const before = reads;
-      const responses = await Promise.all([fetch(url), fetch(url)]);
-      await Promise.all(responses.map((response) => response.text()));
-      if (responses.some((response) => response.status !== 200) || reads - before !== 2) {
-        throw new Error('concurrent pages did not each read one settings snapshot');
-      }
-      console.log(
-        'cold and retained appearance fallbacks rendered within ' +
-          `${Math.max(...fallbackTimings).toFixed(0)}ms.`,
-      );
-    },
-  );
+    const before = reads;
+    const responses = await Promise.all([fetch(url), fetch(url)]);
+    await Promise.all(responses.map((response) => response.text()));
+    if (responses.some((response) => response.status !== 200) || reads - before !== 2) {
+      throw new Error('concurrent pages did not each read one settings snapshot');
+    }
+    console.log(
+      'cold and retained appearance fallbacks rendered within ' +
+        `${Math.max(...fallbackTimings).toFixed(0)}ms.`,
+    );
+  } finally {
+    await server.stop();
+    controlPlane.close();
+  }
 }
 
 const STATIC_SECURITY_HEADERS = [
@@ -552,4 +552,8 @@ async function run() {
   );
 }
 
-await runRuntimeGuard(run);
+// Ending the process also closes whatever a failed check left open.
+await run().catch((error) => {
+  if (!(error instanceof FailedCheck)) console.error(error);
+  process.exit(1);
+});
