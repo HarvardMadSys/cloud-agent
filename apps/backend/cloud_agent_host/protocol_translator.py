@@ -249,9 +249,10 @@ class _ClientGone(Exception):
     """The CLI closed its connection: a cancelled request."""
 
 
-def _sse_payloads(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]]:
+def _sse_payloads(response: http.client.HTTPResponse) -> Iterator[dict[str, Any] | None]:
     """Each JSON ``data:`` payload of the upstream stream, up to ``[DONE]`` and no further.
 
+    ``None`` for a comment, which a provider sends to show that it is still at work.
     ``ValueError`` for an unreadable line: the answer is then unreadable, never shorter.
     """
     while True:
@@ -261,6 +262,8 @@ def _sse_payloads(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]
         if len(line) > MAX_LINE_BYTES:
             raise ValueError("upstream line too long")
         text = line.decode("utf-8").strip()
+        if text.startswith(":"):
+            yield None
         if not text.startswith("data:"):
             continue
         data = text[5:].strip()
@@ -433,7 +436,9 @@ class _Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         try:
             for payload in _sse_payloads(response):
-                self._write(stream.feed(payload))
+                # Without an event for five minutes Codex takes the answer for lost and asks
+                # again, so whatever the provider sends must reach it as one.
+                self._write((payload and stream.feed(payload)) or stream.keepalive())
         except (OSError, http.client.HTTPException, ValueError, UnicodeDecodeError):
             stream.fail()
             _log("the provider's stream broke off or could not be read")

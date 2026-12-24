@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, override
 
 from cloud_agent.domain.execution_profiles import KATA_RUNTIME
-from cloud_agent.domain.sandbox_group import GroupState
+from cloud_agent.domain.sandbox_group import GroupState, sql_list
 from cloud_agent.ports.host_pool import HostPoolRepository
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import stored_archive_policy
 from cloud_agent.storage._sql.hosts import (
@@ -13,15 +13,21 @@ from cloud_agent.storage._sql.hosts import (
     HOST_COLUMNS,
     JOB_HOST_SQL,
     QUALIFIED_HOST_COLUMNS,
+    UNDELETED_GROUP_SQL,
 )
 from cloud_agent.storage._sql.jobs import first_unfinished_turn
 from cloud_agent.storage._sql.move_out import MOVABLE_GROUP_SQL, UNMOVABLE_GROUP_SQL
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
-from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
+from cloud_agent.storage._sql.sandbox import (
+    THREAD_SANDBOX_SOURCE,
+    restore_claim_due,
+    restore_failures,
+)
 from cloud_agent.storage._sql.turn_caps import last_at_running_cap, owners_at_running_cap
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
+from cloud_agent_shared.sandbox_restore import RESTORE_ALERT_FAILURES, RESTORE_OTHER_HOSTS_FIRST_S
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -60,6 +66,20 @@ _NO_HOST_SERVES_SQL = """NOT EXISTS (
                                           OR h.host = (SELECT active_host FROM agent_runner_policy WHERE id)))
                              )
                        )"""
+
+#: Turns whose sandbox several restores in a row have failed. Not limited to old queue entries:
+#: each try writes the turn.
+_RESTORE_FAILING_SQL = f"""
+                    SELECT COUNT(*) FROM agent_sandboxes g
+                    WHERE g.state IN {sql_list(GroupState.COLD, GroupState.RESTORING)}
+                      AND {UNDELETED_GROUP_SQL}
+                      AND {restore_failures("g")} >= {RESTORE_ALERT_FAILURES}
+                      AND EXISTS (
+                          SELECT 1 FROM agent_thread_sandbox_memberships m
+                          JOIN agent_jobs j ON j.thread_id = m.thread_id
+                          WHERE m.sandbox_id = g.id AND j.state IN ('queued', 'running')
+                            AND NOT j.cancel_requested
+                      )"""
 
 
 class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
@@ -192,11 +212,14 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
         max_running_turns_per_user: int = 0,
         running_turn_exceptions: bool = False,
     ) -> dict[str, int]:
-        capped = queued = ""
+        capped, held = "", "waiting.restore_waits"
         cap: tuple[int, ...] = ()
+        restore_due = restore_claim_due(
+            "g.restore_attempts", "g.last_activity_at", extra_wait_s=RESTORE_OTHER_HOSTS_FIRST_S
+        )
         if max_running_turns_per_user or running_turn_exceptions:
             capped = _LATELY_CAPPED_SQL
-            queued = f" FILTER (WHERE NOT waiting.capped OR {_NO_HOST_SERVES_SQL})"
+            held = f"({held} OR waiting.capped)"
             cap = (max_running_turns_per_user,)
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn)
@@ -219,7 +242,10 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
                 WITH waiting AS (
                     SELECT g.host AS owner, t.execution_profile,
                            COALESCE(g.state = {GroupState.COLD.sql}, FALSE) AS cold,
-                           g.container_id IS NULL AS uncontained{capped}
+                           g.container_id IS NULL AS uncontained,
+                           -- Held back on purpose, until its next restore is due.
+                           COALESCE(g.state = {GroupState.COLD.sql} AND NOT {restore_due}, FALSE)
+                               AS restore_waits{capped}
                     FROM agent_jobs j
                     JOIN agent_threads t ON t.id = j.thread_id
                     LEFT JOIN agent_thread_sandbox_memberships m ON m.thread_id = t.id
@@ -239,8 +265,9 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
                       )
                       AND (NOT $4::boolean OR h.sandbox_archive_settings_applied_revision = $5)
                 )
-                SELECT COUNT(*){queued} AS queued,
+                SELECT COUNT(*) FILTER (WHERE NOT {held} OR {_NO_HOST_SERVES_SQL}) AS queued,
                        COUNT(*) FILTER (WHERE {_NO_HOST_SERVES_SQL}) AS unavailable,
+                       ({_RESTORE_FAILING_SQL}) AS restore_failing,
                        (SELECT COUNT(*) FROM agent_jobs WHERE state = 'running') AS running
                 FROM waiting
                 """,
@@ -252,7 +279,9 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
                 *cap,
                 timeout=10,
             )
-        return {key: int(row[key]) for key in ("queued", "unavailable", "running")}
+        return {
+            key: int(row[key]) for key in ("queued", "unavailable", "restore_failing", "running")
+        }
 
     @override
     async def list_runner_hosts(self) -> list[dict[str, Any]]:

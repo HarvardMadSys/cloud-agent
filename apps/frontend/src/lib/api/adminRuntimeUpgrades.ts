@@ -1,49 +1,16 @@
 // Rolling back is `setAgentRuntimeVersion` in `./admin`, which also replaces an update.
 
+import type { ApiSchemas } from './generated';
 import { jsonRequest, requestJson } from './request';
+import type { Sent } from './sent';
 
 const RUNTIME_UPGRADES = '/admin/agent/runtime-upgrades';
 
-interface RuntimeUpgradeProgress {
-  version: string;
-  state: 'downloading' | 'updated' | 'failed';
-  /** The mean of the online servers' progress, 0–100. */
-  progress: number;
-  error: string | null;
-  /** Null is each server's default. */
-  previous_version: string | null;
-  activated_at: string | null;
-  /** `selection`: a version an admin chose that a server could not download. */
-  kind: 'update' | 'selection';
-}
+export type RuntimeUpgradeItem = Sent<ApiSchemas['RuntimeUpgradeItem']>;
 
-export interface RuntimeUpgradeItem {
-  runtime: string;
-  /** Null when servers disagree. */
-  current_version: string | null;
-  latest_version: string | null;
-  latest_error: string | null;
-  update_available: boolean;
-  upgrade: RuntimeUpgradeProgress | null;
-  /** `release`: its vendor's own releases, which no image carries. */
-  source?: 'npm' | 'release';
-  publisher?: string | null;
-}
+export type RuntimeUpgrades = Sent<ApiSchemas['RuntimeUpgradesResponse']>;
 
-export interface RuntimeUpgrades {
-  runtimes: RuntimeUpgradeItem[];
-  /** Online servers not yet reporting the saved registry; no update starts until it is empty. */
-  registry_waiting_on: string[];
-}
-
-export interface RuntimeVersions {
-  runtime: string;
-  /** Stable releases, newest first. */
-  versions: string[];
-  /** npm's message when the whole package is deprecated. */
-  deprecated: string | null;
-  error: string | null;
-}
+export type RuntimeVersions = Sent<ApiSchemas['RuntimeVersionsResponse']>;
 
 export async function getRuntimeVersions(
   runtime: string,

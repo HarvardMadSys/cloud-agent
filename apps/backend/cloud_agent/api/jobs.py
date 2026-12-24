@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any, Protocol
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query
@@ -88,6 +89,10 @@ from cloud_agent.api.errors import no_such_thread_error, typed_error
 router = APIRouter(prefix="/v1/agent")
 
 logger = get_logger("cloud_agent.api.routes")
+
+#: How long a Stop that ended its turn waits for the chat's host to resume the terminals, as
+#: long as one of a running turn waits for the interrupt.
+CANCEL_RESUME_TIMEOUT_S = 5.0
 
 
 class _JobsStorage(Protocol):
@@ -301,19 +306,21 @@ async def _settle_after_cancel(
 
 
 async def _resume_terminals_after_cancel(job_store: _JobsStorage, job: JobRow) -> None:
-    """Resume the terminals of a turn the cancel ended; the reaper retries a failure.
+    """Resume the terminals of a turn the cancel ended; the terminal replay retries a failure.
 
-    The cancel has committed, and Stop must report it.
+    The cancel has committed, and Stop must report it: a host that does not answer in time is
+    left to the replay too.
     """
     job_id = str(job["id"])
     try:
         resumed = True
         if job.get("thread_sandbox") is not None:
-            resumed = await resume_settled_terminal(
-                _workspace_id(job),
-                job_id=job_id,
-                sandbox_manager=await _registered_sandbox_manager(job_store, job),
-            )
+            async with asyncio.timeout(CANCEL_RESUME_TIMEOUT_S):
+                resumed = await resume_settled_terminal(
+                    _workspace_id(job),
+                    job_id=job_id,
+                    sandbox_manager=await _registered_sandbox_manager(job_store, job),
+                )
         if resumed:
             await job_store.sandbox.mark_terminal_resume_complete(job_id=job_id)
     except Exception:

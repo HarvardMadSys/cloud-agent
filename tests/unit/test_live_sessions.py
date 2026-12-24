@@ -1069,6 +1069,22 @@ def _codex_turn(tmp_path):
     return process, session.start_turn(TurnInput(prompt="read", model="gpt"))
 
 
+def test_codex_asks_for_no_history_when_it_resumes(tmp_path):
+    """The answer holds the chat's messages on one line, which has a limit."""
+    process = _LiveProcess()
+    context, _spawned = _protocol_context(process, tmp_path)
+    process.feed = _turn_lines(
+        {"id": "initialize-1", "result": {"userAgent": "codex"}},
+        {"id": "thread-2", "result": {"thread": {"id": "thread-a", "turns": []}}},
+    )
+    session = driver_for(CodexRuntime()).launch_resident_live(context, session_id="thread-a")
+    session.ensure_started(model="gpt", reasoning_effort=None)
+    [resume] = [
+        sent for line in process.sent if (sent := json.loads(line)).get("method") == "thread/resume"
+    ]
+    assert resume["params"]["excludeTurns"] is True
+
+
 def test_codex_reports_the_error_that_fails_its_turn(tmp_path):
     """Staging's 2026-09-27 turn: five retried 403s, then the final one."""
     process, turn = _codex_turn(tmp_path)

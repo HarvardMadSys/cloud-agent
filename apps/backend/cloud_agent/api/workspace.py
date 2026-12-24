@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import contextlib
 import json
 import re
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol
@@ -89,6 +90,7 @@ from cloud_agent.schemas.workspace import (
     AgentWorkspaceWriteRequest,
 )
 from cloud_agent.source_control.entitlement import RepoNotAllowed, require_entitled_repo
+from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
 from cloud_agent_shared.subscriptions import subscription_runtime
 from cloud_agent_shared.workspace_browser import WorkspacePathError, normalize_workspace_path
 
@@ -912,8 +914,10 @@ async def _relay_terminal_stream(
 ) -> AsyncIterator[bytes]:
     """Relay the sandbox manager's PTY stream until the client leaves or the cap passes.
 
-    The cap ends the relay only between two frames: the client resumes after the last sequence
-    it applied. The manager writes a keepalive every 15 seconds, so a boundary is never far off.
+    It ends too when this process is told to stop. Both end it only between two frames: the
+    client resumes after the last sequence it applied. The manager writes a keepalive every 15
+    seconds, so a boundary is never far off.
+
     ``first`` is one whole frame sent ahead of the PTY's own.
     """
     clock = asyncio.get_running_loop().time
@@ -922,8 +926,12 @@ async def _relay_terminal_stream(
     try:
         if first:
             yield first
-        async for chunk in upstream:
-            if await request.is_disconnected():
+        chunks = aiter(upstream)
+        while True:
+            between_frames = tail in {b"", _SSE_FRAME_END}
+            async with STOP_NOTICE.ends_wait() if between_frames else contextlib.nullcontext():
+                chunk = await anext(chunks, None)
+            if chunk is None or await request.is_disconnected():
                 break
             yield chunk
             # Chunks are cut where the network cut them, not at frames.
@@ -932,6 +940,8 @@ async def _relay_terminal_stream(
                 break
             if tail == _SSE_FRAME_END and still_admitted is not None and not await still_admitted():
                 break
+    except ProcessStopping:
+        return
     finally:
         await upstream.aclose()
 

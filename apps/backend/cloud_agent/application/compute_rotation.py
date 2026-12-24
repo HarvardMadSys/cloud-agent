@@ -487,28 +487,17 @@ class ComputeRotation:
         if current:
             current = await self._with_queued_release(operation, current)
         if current and current.get("discard_id"):
-            discard = await self.repository.get_operation(current["discard_id"])
-            if discard is None or discard["state"] in {"blocked", "failed", "cancelled", "unknown"}:
-                await self._block(
-                    operation,
-                    slot,
-                    "candidate_release_failed",
-                    "A failed replacement node could not be released. Check its operation.",
-                )
+            if not await self._released_candidate(operation, slot, current):
                 return None
-            if discard["state"] != "succeeded":
-                await self.steps.wait(
-                    operation,
-                    "releasing_candidate",
-                    "Releasing a replacement node that could not be used.",
-                )
-                return None
-            await self.steps.checkpoint(operation, "selecting_candidate", {"candidate": None})
             current = None
         if not current:
             current = await self._open_candidate(operation, allocation, slot)
             if current is None:
                 return None
+        failing = operation["result"].get("failing") or {}
+        if failing.get("candidate") == current["id"]:
+            await self._fail_candidate(operation, slot, current, *failing["failure"])
+            return None
         candidate = await self.steps.allocation(current["id"])
         acquire = await self.repository.get_operation(current["operation_id"])
         state = acquire["state"] if acquire else "missing"
@@ -535,6 +524,29 @@ class ComputeRotation:
             failure = unfinished
         await self._fail_candidate(operation, slot, current, *failure)
         return None
+
+    async def _released_candidate(
+        self, operation: dict[str, Any], slot: dict[str, Any], current: dict[str, Any]
+    ) -> bool:
+        """Forget a given-up replacement once it is released; else wait, or block."""
+        discard = await self.repository.get_operation(current["discard_id"])
+        if discard is None or discard["state"] in {"blocked", "failed", "cancelled", "unknown"}:
+            await self._block(
+                operation,
+                slot,
+                "candidate_release_failed",
+                "A failed replacement node could not be released. Check its operation.",
+            )
+            return False
+        if discard["state"] != "succeeded":
+            await self.steps.wait(
+                operation,
+                "releasing_candidate",
+                "Releasing a replacement node that could not be used.",
+            )
+            return False
+        await self.steps.checkpoint(operation, "selecting_candidate", {"candidate": None})
+        return True
 
     async def _block_unknown_candidate(
         self, operation: dict[str, Any], slot: dict[str, Any] | None
@@ -699,9 +711,13 @@ class ComputeRotation:
         current: dict[str, Any],
         failure_class: str,
         code: str,
+        *,
+        restarted: bool = False,
     ) -> None:
         """Record one failed node type and queue the release of its node."""
-        if await self.ended_source.keeps_last_copy(operation, slot, current):
+        if await self.ended_source.keeps_last_copy(
+            operation, slot, current, (failure_class, code), restarted=restarted
+        ):
             return
         result = operation["result"]
         attempts = list(result.get("attempts") or [])
@@ -1289,7 +1305,12 @@ class ComputeRotation:
         await self._revoke_after_rollback(operation, source, candidate)
         await self.steps.checkpoint(operation, "releasing_candidate", {"rollback": None})
         await self._fail_candidate(
-            operation, slot, result["candidate"], rollback["class"], rollback["code"]
+            operation,
+            slot,
+            result["candidate"],
+            rollback["class"],
+            rollback["code"],
+            restarted=bool(stopped),
         )
 
     async def _revoke_after_rollback(

@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import time
 from datetime import timedelta
@@ -21,6 +20,7 @@ from fastapi import HTTPException, Request
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api.client_address import forwarded_address, is_local
 from cloud_agent.api.errors import AgentConfigurationError, typed_error
+from cloud_agent.application.detached_work import start_detached
 from cloud_agent.domain.admin_tokens import (
     READS,
     SHARED_USE_WINDOW_S,
@@ -45,9 +45,6 @@ _USER_AGENT_HASH_CHARS = 16
 #: What the edge asks before it takes the body of a server setup. It leaves a line in the log
 #: and no more: the setup itself is recorded when it arrives.
 SETUP_QUESTION = "/compute-deployment-profiles/access"
-
-#: Held so that no delivery is collected before it finishes.
-_DELIVERIES: set[asyncio.Task[None]] = set()
 
 
 def matched_route(request: Request) -> str:
@@ -237,9 +234,7 @@ def _alert(address: str, details: dict[str, Any]) -> None:
     logger.warning("admin_token_shared_use", extra={"event": "admin_token_shared_use", **event})
     if not (setting_env(ENV_ALERT_WEBHOOK) or "").strip():
         return
-    task = asyncio.get_running_loop().create_task(_deliver(event))
-    _DELIVERIES.add(task)
-    task.add_done_callback(_DELIVERIES.discard)
+    start_detached(_deliver(event))
 
 
 async def _deliver(event: dict[str, str]) -> None:

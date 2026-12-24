@@ -67,6 +67,9 @@ describe('a version change', () => {
       latest_version: '0.150.0',
       latest_error: null,
       update_available: false,
+      default_version: null,
+      source: 'npm',
+      publisher: null,
       upgrade: {
         version: '0.150.0',
         state: 'updated',
@@ -74,6 +77,7 @@ describe('a version change', () => {
         error: null,
         previous_version: '0.145.0',
         activated_at: '2026-12-01T00:05:00Z',
+        requested_at: null,
         kind: 'update',
       },
     };

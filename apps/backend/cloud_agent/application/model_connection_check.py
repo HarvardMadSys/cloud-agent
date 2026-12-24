@@ -45,7 +45,10 @@ from cloud_agent.application.model_connection_stream import (
     CheckStop,
     StreamedCall,
     StreamedTurn,
+    answer_bytes,
     event_items,
+    read_out,
+    require_event_stream,
     sse_events,
 )
 from cloud_agent.application.model_sign_in_secret import add_secret
@@ -110,7 +113,6 @@ _SAVE_RATE_LIMIT_WAIT_S = 30.0
 #: How early the event loop may wake from a wait; a hold this close to over is over.
 _CLOCK_SLACK_S = 0.01
 _MAX_MODELS_BYTES = 1024 * 1024
-_MAX_DISCOVERED = 200
 _TOOL_NAME = "cloud_agent_check"
 _TOOL_DESCRIPTION = "Report the check value back to the platform."
 _TOOL_PARAMETERS = {
@@ -523,6 +525,15 @@ _DIALECTS: dict[str, _Dialect] = {
 }
 
 
+def _encoded(body: dict[str, Any]) -> bytes:
+    """``body`` as JSON. A second request holds items of the first answer, whatever they hold."""
+    try:
+        # Escaped, so that half of a surrogate pair goes back as it came.
+        return json.dumps(body, allow_nan=False).encode("ascii")
+    except (ValueError, RecursionError):
+        raise CheckStop("invalid_response", http_status=200) from None
+
+
 async def _stream(
     client: httpx.AsyncClient,
     url: str,
@@ -538,9 +549,14 @@ async def _stream(
     ``accepted`` is told once the provider begins one, before any of it is read.
     """
     turn = dialect.new_turn()
-    headers = {**dialect.headers(api_key), "accept": "text/event-stream"}
+    headers = {
+        **dialect.headers(api_key),
+        "accept": "text/event-stream",
+        "content-type": "application/json",
+    }
+    content = _encoded(body)
     try:
-        async with client.stream("POST", url, json=body, headers=headers) as response:
+        async with client.stream("POST", url, content=content, headers=headers) as response:
             category = _status_category(response.status_code)
             if category is not None:
                 raise CheckStop(
@@ -550,10 +566,18 @@ async def _stream(
                 )
             if accepted is not None:
                 await accepted()
-            async for payload in sse_events(response, observe=observe):
-                turn.events += 1
-                if payload is not None:
-                    dialect.event(turn, payload)
+            require_event_stream(response)
+            chunks = answer_bytes(response, observe=observe)
+            try:
+                async for payload in sse_events(response, chunks):
+                    turn.events += 1
+                    if payload is not None:
+                        dialect.event(turn, payload)
+            except (CheckStop, UnicodeDecodeError):
+                if observe is not None:
+                    # What the answer used may be named after what it is refused for.
+                    await read_out(chunks)
+                raise
     except httpx.ConnectError as exc:
         tls = "CERTIFICATE" in str(exc).upper() or "SSL" in str(exc).upper()
         raise CheckStop("tls" if tls else "unreachable") from None
@@ -944,7 +968,11 @@ async def bounded_get(
             async with client.stream("GET", url, headers=headers) as response:
                 category = _status_category(response.status_code)
                 if category is not None:
-                    raise CheckStop(category, http_status=response.status_code)
+                    raise CheckStop(
+                        category,
+                        http_status=response.status_code,
+                        retry_after=_retry_after(response),
+                    )
                 async for chunk in iter_response_bytes(response):
                     total += len(chunk)
                     if total > _MAX_MODELS_BYTES:
@@ -955,6 +983,24 @@ async def bounded_get(
         except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError, OSError):
             raise CheckStop("unreachable") from None
     return b"".join(chunks)
+
+
+async def patient_get(
+    *, client_transport: httpx.AsyncBaseTransport | None, url: str, headers: dict[str, str]
+) -> bytes:
+    """``bounded_get``, asked again after a rate limit as a check's requests are."""
+    budget = _WaitBudget()
+    attempt = 0
+    while True:
+        try:
+            return await bounded_get(client_transport=client_transport, url=url, headers=headers)
+        except CheckStop as stop:
+            wait = _rate_limit_wait(stop, attempt)
+            if wait is None or wait > budget.seconds:
+                raise
+            budget.seconds -= wait
+            await _pause(wait)
+        attempt += 1
 
 
 def listing_requests(base_url: str, api_key: str) -> list[tuple[str, dict[str, str]]]:
@@ -1036,7 +1082,7 @@ def _listed_entries(body: bytes) -> list[ListedModel]:
                 pricing if isinstance(pricing, dict) else None,
                 entry.get("context_length"),
             )
-    return list(entries.values())[:_MAX_DISCOVERED]
+    return list(entries.values())
 
 
 __all__ = [
@@ -1052,6 +1098,7 @@ __all__ = [
     "discover_models",
     "guard_base_url",
     "listing_requests",
+    "patient_get",
     "streamed_answer",
     "verify_model",
     "verify_models",

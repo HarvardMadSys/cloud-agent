@@ -22,6 +22,7 @@ export function SandboxStateNotes({
   sandbox: AdminSandbox;
   observedAt: string;
 }) {
+  const failures = sandbox.restore_failures;
   return (
     <>
       <Facts label="Reviewed state" look="columns">
@@ -38,7 +39,14 @@ export function SandboxStateNotes({
           host to confirm that the container has stopped.
         </Notice>
       )}
-      {sandbox.state === 'cold' && (
+      {sandbox.state === 'cold' && failures > 0 && (
+        <Notice warning>
+          {failures === 1 ? '1 restore' : `${failures} restores`} from its checkpoint failed, the
+          last on {sandbox.host}, whose log says why. A waiting message is tried again when a host
+          can take it, on other hosts first.
+        </Notice>
+      )}
+      {sandbox.state === 'cold' && failures === 0 && (
         <Notice>
           Its host was removed. The next message to any of its chats restores it from its latest
           checkpoint on another host.

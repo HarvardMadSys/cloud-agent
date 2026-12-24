@@ -92,6 +92,12 @@ owner stopped is settled the same way: when the CLI ends the interrupted turn
 with the evidence below, the job ends cancelled and the next message continues
 the native session. A stopped turn without that evidence loses its context.
 
+Claude Code runs `/clear`, `/new` or `/reset` at the start of a message by
+dropping its session and starting another, which no later turn could continue.
+The control plane refuses such a message to a Claude Code task, sent or saved
+as a waiting one, with `session_reset_refused` and points to New task. Should
+one reach the host, the CLI gets it behind a space and reads it as text.
+
 | CLI | Native settlement evidence |
 | --- | --- |
 | Claude Code | `result`, including its `is_error` value |

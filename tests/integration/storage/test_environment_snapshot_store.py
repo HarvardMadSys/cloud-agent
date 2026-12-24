@@ -25,6 +25,7 @@ from tests.support.environment_snapshots import (
 )
 from tests.support.environments import save as _save
 
+from cloud_agent.storage._sql.environment_snapshots import lock_environment_snapshots
 from cloud_agent.storage.repositories import (
     environment_snapshots as snapshots_module,
     environments as environments_module,
@@ -245,6 +246,10 @@ async def test_only_the_runs_own_receipt_makes_a_snapshot_ready(job_store, job_p
         is None
     )
     assert await record()
+    # The host sends the same receipt again when the answer to the first was lost.
+    assert await record()
+    assert not await record(version_id="another-version")
+    assert not await record(host="another-host")
     found = await snapshots.snapshot_for_claim(
         user_id="alice", binding_id=binding, base_image=IMAGE
     )
@@ -459,6 +464,15 @@ async def test_a_passing_test_queues_the_build_that_supersedes(job_store, job_po
             run["lease_generation"],
             {"state": "succeeded", "cleanup_complete": True, "steps": [], "detail": ""},
         )
+        # The outcome sent again, when its first answer was lost, is accepted: the build may not
+        # have been queued. Another outcome is not.
+        for state, accepted in (("succeeded", True), ("failed", False)):
+            assert accepted is await job_store.environments.update_environment_run(
+                run["id"],
+                "environment-host",
+                run["lease_generation"],
+                {"state": state, "cleanup_complete": True, "steps": [{"phase": "setup"}]},
+            )
         return await snapshots.queue_after_test(run["id"])
 
     # The tested commit already has a ready snapshot of this installation.
@@ -586,6 +600,34 @@ async def _building(store, pool, monkeypatch):
     run = await _claim(store)
     assert await store.environment_snapshots.capture_target(run, "environment-host")
     return snapshot_id, run, env, binding
+
+
+async def test_a_receipt_sent_again_while_the_first_waits_is_accepted(
+    job_store, job_pool, monkeypatch
+):
+    snapshot_id, run, _env, _binding_id = await _building(job_store, job_pool, monkeypatch)
+
+    def record():
+        return job_store.environment_snapshots.record_capture(
+            run_id=run["id"],
+            host="environment-host",
+            generation=run["lease_generation"],
+            receipt=_receipt(snapshot_id),
+        )
+
+    async with job_pool.acquire() as conn, conn.transaction():
+        await lock_environment_snapshots(conn, "alice")
+        both = asyncio.gather(record(), record())
+        async with asyncio.timeout(10), job_pool.acquire() as observer:
+            while (
+                await observer.fetchval(
+                    "SELECT COUNT(*) FROM pg_stat_activity WHERE datname=current_database() "
+                    "AND wait_event_type='Lock'"
+                )
+                < 2
+            ):
+                await asyncio.sleep(0.02)
+    assert await both == [True, True]
 
 
 @pytest.mark.parametrize(

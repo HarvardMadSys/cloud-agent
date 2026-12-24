@@ -16,7 +16,12 @@ describe('queue status reads', () => {
       'owner',
       () => getQueueStatus('ajob_1'),
       '/v1/agent/queue-status?job_id=ajob_1',
-      { stalled: null, at_running_turn_cap: false, waits_for_disk_space: false },
+      {
+        stalled: null,
+        at_running_turn_cap: false,
+        waits_for_disk_space: false,
+        sandbox_restore_failed: false,
+      },
     ],
     [
       'admin',

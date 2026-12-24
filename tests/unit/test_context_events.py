@@ -5,10 +5,11 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from tests.support.context_cuts import profile_at_every_cut
+
 from cloud_agent.application.prompt_injections import claim_prompt
 from cloud_agent.context.context_events import assemble_context_events, event_capabilities
 from cloud_agent.context.context_insights import RECORDED_CATEGORIES, compose
-from cloud_agent.context.context_profile import ContextProfileAccumulator
 from cloud_agent_shared.text_tokens import estimate_from_counts, split_counts
 
 T0 = datetime(2026, 10, 1, tzinfo=UTC)
@@ -28,9 +29,7 @@ def _events(*rows: tuple[str, dict[str, Any]], start: int = 1) -> list[dict[str,
 
 
 def _profile(rows: list[dict[str, Any]], attempt_id: int = 1) -> dict[str, Any]:
-    accumulator = ContextProfileAccumulator(attempt_id=attempt_id, job_id="job")
-    accumulator.extend(rows)
-    return accumulator.finish()
+    return profile_at_every_cut(rows, attempt_id=attempt_id)
 
 
 def _usage(usage_id: str, cached: int, *, out: int | None = 5, **extra: Any) -> dict[str, Any]:

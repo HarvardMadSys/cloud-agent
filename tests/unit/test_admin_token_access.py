@@ -28,6 +28,7 @@ from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.accounts.tokens import admin_token_hash, new_admin_token
 from cloud_agent.api import admin_compute, admin_token_access, deps
 from cloud_agent.api.deps import verify_admin_access
+from cloud_agent.application import detached_work
 
 pytestmark = pytest.mark.asyncio
 
@@ -501,7 +502,7 @@ async def test_a_recorded_use_is_sent_to_the_alert_webhook(door, monkeypatch) ->
     monkeypatch.setattr("cloud_agent.deployment.operational_health.deliver_event", deliver)
 
     await door.client.get("/admin/agent/runner-hosts", headers=_bearer(SHARED))
-    await asyncio.gather(*admin_token_access._DELIVERIES)
+    await asyncio.gather(*detached_work.under_way)
 
     assert sent == [
         (
@@ -521,7 +522,7 @@ async def test_a_webhook_that_fails_does_not_log_its_message(door, monkeypatch, 
     monkeypatch.setattr("cloud_agent.deployment.operational_health.deliver_event", deliver)
 
     response = await door.client.get("/admin/agent/runner-hosts", headers=_bearer(SHARED))
-    await asyncio.gather(*admin_token_access._DELIVERIES)
+    await asyncio.gather(*detached_work.under_way)
 
     assert response.status_code == 200
     failed = [r for r in caplog.records if r.getMessage() == "admin_token_alert_delivery_failed"]

@@ -23,8 +23,8 @@ import pytest
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 from cloud_agent_host.container.chat_sandbox_inspect import (
     containers_by_ref,
+    inspect_containers,
     inspect_each,
-    inspect_many,
 )
 from cloud_agent_host.container.docker_engine import (
     API_VERSION,
@@ -167,14 +167,15 @@ def test_a_missing_network_reads_as_the_cli_prints_it(daemon, monkeypatch):
 
 def test_the_batch_readers_parse_an_engine_answer(daemon, monkeypatch):
     """The readers that tolerate a vanished object do so for an API answer too."""
-    daemon.state.containers["one"] = _container("id-one", "one")
+    for ref in ("one", "id-one"):
+        daemon.state.containers[ref] = _container("id-one", "one")
     daemon.state.networks["net-a"] = {"Name": "net-a", "Id": "nid"}
     _forbid_cli(monkeypatch)
 
     def run(argv, *, timeout):
         return run_docker(argv, timeout=timeout, engine=daemon.engine)
 
-    assert [raw["Id"] for raw in inspect_many(run, "docker", ["one", "two"])] == ["id-one"]
+    assert list(inspect_containers(run, "docker", ["id-one", "two"], timeout=5)) == ["id-one"]
     found, failed = inspect_each(run, "docker", ["net-a", "net-b"])
     assert ([raw["Id"] for raw in found], failed) == (["nid"], {})
     assert list(containers_by_ref(run, "docker", ["one", "two"])) == ["one"]

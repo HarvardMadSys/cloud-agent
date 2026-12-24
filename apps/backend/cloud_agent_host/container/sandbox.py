@@ -234,6 +234,10 @@ class TerminalProcess(ABC):
     def write(self, data: bytes) -> None:
         """Write bytes to the terminal's stdin."""
 
+    def hurry_input(self, by: float | None) -> None:
+        """Have input that is being written end by ``by`` (monotonic); ``None`` lifts that."""
+        return
+
     @abstractmethod
     def resize(self, rows: int, cols: int) -> None:
         """Resize the terminal window."""

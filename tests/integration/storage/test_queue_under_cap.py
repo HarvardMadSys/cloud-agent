@@ -225,7 +225,12 @@ async def test_a_turn_no_host_serves_is_reported_while_its_owner_is_at_the_cap(
     # This one waits only for the place.
     stranded = await _queued(job_pool, job_store, "busy", minutes=60)
     await _ran(job_pool, job_store, "busy", start=90, end=None)
-    assert await _health(job_store, 1) == {"queued": 0, "unavailable": 0, "running": 1}
+    assert await _health(job_store, 1) == {
+        "queued": 0,
+        "unavailable": 0,
+        "restore_failing": 0,
+        "running": 1,
+    }
 
     if why == "pinned to a dead host":
         stranded = pinned
@@ -245,7 +250,7 @@ async def test_a_turn_no_host_serves_is_reported_while_its_owner_is_at_the_cap(
         await job_pool.execute("DELETE FROM agent_runner_hosts")
 
     health = await _health(job_store, 1)
-    assert health == {"queued": 1, "unavailable": 1, "running": 1}
+    assert health == {"queued": 1, "unavailable": 1, "restore_failing": 0, "running": 1}
     assert queue_alarm(health) == "queued_without_host"
     # As promptly as without a cap: from the alert's age on, not from a place.
     assert (await _health(job_store, 0))["unavailable"] == 1

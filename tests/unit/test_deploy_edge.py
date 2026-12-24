@@ -32,6 +32,7 @@ from __future__ import annotations
 import inspect
 import json
 import re
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -43,6 +44,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 EDGE = REPO_ROOT / "deploy/control-plane/edge.nginx.conf"
 LOCAL_EDGE = REPO_ROOT / "deploy/local/nginx.conf"
 COMPOSE = REPO_ROOT / "deploy/control-plane/docker-compose.yml"
+HOST_COMPOSE = REPO_ROOT / "deploy/host/docker-compose.sandbox.yml"
 API_DOCKERFILE = REPO_ROOT / "deploy/control-plane/Dockerfile"
 WEB_DOCKERFILE = REPO_ROOT / "deploy/control-plane/Dockerfile.web"
 
@@ -122,6 +124,67 @@ def _block(items: list, *heading: str) -> list:
     found = _blocks(items, *heading)
     assert len(found) == 1, f"expected one {' '.join(heading)} block, found {len(found)}"
     return found[0]
+
+
+#: The part of the pinned image's /etc/nginx/nginx.conf that the edge changes.
+_IMAGE_NGINX_CONF = """
+user  nginx;
+worker_processes  auto;
+
+events {
+    worker_connections  1024;
+}
+
+http {
+    include /etc/nginx/conf.d/*.conf;
+}
+"""
+
+
+def _start_edge(tmp_path: Path) -> subprocess.CompletedProcess[str]:
+    """Run the service's command with stand-ins for the image's files and its entrypoint."""
+    shell, flag, script = yaml.safe_load(COMPOSE.read_text())["services"]["edge"]["command"]
+    assert (shell, flag) == ("sh", "-c")
+    (tmp_path / "image.conf").write_text(_IMAGE_NGINX_CONF)
+    (tmp_path / "entrypoint").write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    (tmp_path / "entrypoint").chmod(0o755)
+    script = script.replace("/etc/nginx/nginx.conf", str(tmp_path / "image.conf"))
+    # In the same directory, which a relative `include` starts from.
+    script = script.replace("/etc/nginx/edge-main.conf", str(tmp_path / "edge.conf"))
+    # The image's entrypoint, which runs /docker-entrypoint.d only for the command `nginx`.
+    script = script.replace("/docker-entrypoint.sh", str(tmp_path / "entrypoint"))
+    return subprocess.run(
+        ["sh", "-c", script.replace("$$", "$")], capture_output=True, text=True, check=True
+    )
+
+
+def test_the_edge_holds_the_streams_of_several_thousand_pages(tmp_path):
+    """The image's 1,024 connections per worker are used up by about 500 open pages."""
+    started = _start_edge(tmp_path)
+    assert started.stdout.splitlines() == [
+        *("nginx", "-c", str(tmp_path / "edge.conf"), "-g", "daemon off;")
+    ]
+    assert not started.stderr
+    written = _parse((tmp_path / "edge.conf").read_text())
+    connections = _directive(_block(written, "events"), "worker_connections")
+    assert connections is not None
+    # Nothing else of the image's file changes.
+    assert (
+        _IMAGE_NGINX_CONF.replace(" 1024;", f"{connections[0]};")
+        == (tmp_path / "edge.conf").read_text()
+    )
+    # Two for each stream, on the smallest machine's two workers.
+    assert int(connections[0]) * 2 / 2 >= 5000
+    service = yaml.safe_load(COMPOSE.read_text())["services"]["edge"]
+    assert service["ulimits"]["nofile"]["soft"] > int(connections[0])
+
+
+def test_an_edge_that_cannot_write_its_configuration_starts_with_the_image_s(tmp_path):
+    """As with an override that makes the container read-only."""
+    (tmp_path / "edge.conf").mkdir()
+    started = _start_edge(tmp_path)
+    assert started.stdout.splitlines() == ["nginx", "-g", "daemon off;"]
+    assert "worker_connections stays as in the image" in started.stderr
 
 
 @pytest.fixture(scope="module")
@@ -635,12 +698,13 @@ def _bytes(size: str) -> int:
     return int(number) * {"": 1, "k": 1024, "m": 1024**2, "g": 1024**3}[unit]
 
 
-def test_every_control_plane_service_rotates_its_docker_log() -> None:
+@pytest.mark.parametrize("compose", [COMPOSE, HOST_COMPOSE], ids=["control plane", "host"])
+def test_every_service_rotates_its_docker_log(compose: Path) -> None:
     """Docker's default json-file log grows for as long as its container lives.
 
     The API's access log alone writes a line per request.
     """
-    services = yaml.safe_load(COMPOSE.read_text())["services"]
+    services = yaml.safe_load(compose.read_text())["services"]
     for name, service in services.items():
         logging = service.get("logging")
         assert logging is not None, f"{name} logs without rotation"

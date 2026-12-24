@@ -185,6 +185,16 @@ class AgentGitCommit(BaseModel):
     authored_at: str
 
 
+class AgentGitLeftOut(BaseModel):
+    """A path whose changes the patch cannot hold."""
+
+    path: str = Field(description="A directory's ends with a slash.")
+    reason: Literal["unreadable", "no_commit"] = Field(
+        description="unreadable: only the user that owns it may read it. no_commit: it is a "
+        "repository of its own without a commit."
+    )
+
+
 class _AgentGitWorkspaceState(BaseModel):
     """What both Git reads say about the live workspace."""
 
@@ -214,4 +224,5 @@ class AgentGitWorkspaceResponse(_AgentGitWorkspaceState):
     """Live diff, status, and commit data from the retained workspace."""
 
     patch: str = ""
+    left_out: list[AgentGitLeftOut] = Field(default_factory=list)
     commits: list[AgentGitCommit] = Field(default_factory=list)

@@ -586,8 +586,13 @@ def test_a_tracked_directory_swapped_for_a_link_reaches_nothing_beyond_the_insta
 # -- which environment runs save a snapshot ---------------------------------------
 
 
-def _execute(monkeypatch, tmp_path, **run_fields: Any) -> tuple[list[str], dict[str, Any]]:
-    """Run one environment run against stand-ins; return its steps and final report."""
+def _execute(
+    monkeypatch, tmp_path, *, lost: str | None = None, **run_fields: Any
+) -> tuple[list[str], dict[str, Any]]:
+    """Run one environment run against stand-ins; return its steps and final report.
+
+    The first report that carries a truthy ``lost`` gets a 503.
+    """
     from cloud_agent_host import environment_tests
 
     events: list[str] = []
@@ -638,6 +643,9 @@ def _execute(monkeypatch, tmp_path, **run_fields: Any) -> tuple[list[str], dict[
     reports: list[dict[str, Any]] = []
 
     def post(path, json):
+        if lost and json.get(lost) and lost not in events:
+            events.append(lost)
+            return httpx.Response(503, request=httpx.Request("POST", f"http://t{path}"))
         reports.append(json)
         return httpx.Response(200, request=httpx.Request("POST", f"http://t{path}"))
 
@@ -661,6 +669,8 @@ def _execute(monkeypatch, tmp_path, **run_fields: Any) -> tuple[list[str], dict[
         ),
         stop=threading.Event(),
     )
+    if run_fields.get("purpose") == "prebuild" and "save" in events:
+        assert sum("snapshot" in report for report in reports) == 1
     return events, reports[-1]
 
 
@@ -678,6 +688,20 @@ def test_only_a_prebuild_saves_its_container(monkeypatch, tmp_path, purpose, ste
         monkeypatch, tmp_path, purpose=purpose, snapshot={"snapshot_id": SNAPSHOT, "owner": OWNER}
     )
     assert events == steps
+    assert final["state"] == "succeeded" and final["cleanup_complete"] is True
+
+
+@pytest.mark.parametrize("lost", ["snapshot", "cleanup_complete"])
+def test_a_receipt_and_an_outcome_that_got_no_answer_are_sent_again(monkeypatch, tmp_path, lost):
+    monkeypatch.setattr("cloud_agent_host.environment_tests._RETRY_S", 0.01)
+    events, final = _execute(
+        monkeypatch,
+        tmp_path,
+        lost=lost,
+        purpose="prebuild",
+        snapshot={"snapshot_id": SNAPSHOT, "owner": OWNER},
+    )
+    assert lost in events
     assert final["state"] == "succeeded" and final["cleanup_complete"] is True
 
 

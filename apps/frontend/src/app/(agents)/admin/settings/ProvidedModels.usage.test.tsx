@@ -18,6 +18,7 @@ import {
   providedList,
   refusal,
 } from './providedModelsTestFixtures';
+import { defaultRunningTurns } from '@/test/accounts';
 
 vi.mock('@/lib/api/adminOperatorModels', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/adminOperatorModels')>()),
@@ -88,6 +89,7 @@ function account(id: string, email: string | null): AccountEntry {
       reviewed_at: null,
     },
     created_at: '2026-11-01T00:00:00Z',
+    running_turns: defaultRunningTurns,
   };
 }
 

@@ -28,7 +28,6 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     RELEASE_RESIDENCY_MEMBERS_SQL,
 )
 from cloud_agent.storage.repositories.attempt_commands._common import AttemptCommandsBase, logger
-from cloud_agent_shared.sandbox_restore import MAX_RESTORE_ATTEMPTS
 
 #: The action of an attempt whose turn had already moved on.
 _CLOSED_STALE = "closed_stale"
@@ -44,8 +43,6 @@ class _LapsedTurn:
     indeterminate: bool
     #: The turn settled; only its job's final transition is missing.
     settled: bool
-    #: The attempt was the last restore its group may try.
-    restore_lost: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,14 +99,9 @@ def _lapsed_turn(row: Any) -> _LapsedTurn:
 async def _end_lapsed_restore(conn: Any, row: Any, lapsed: _LapsedTurn) -> _LapsedTurn:
     """Give back the group the attempt was restoring, if it was restoring one."""
     # It admitted nothing: admission waits for the recreated container. The group goes back to
-    # its checkpoint and the turn to the queue, until the restore attempts run out.
+    # its checkpoint and the turn to the queue: an expired lease says nothing of the checkpoint.
     restored_state = await release_restore(conn, row["attempt_id"], "sandbox restore lease expired")
-    if restored_state is None:
-        return lapsed
-    restore_lost = restored_state == "lost"
-    if restore_lost:
-        await fail_unrunnable_follow_ups(conn, thread_id=row["sandbox_thread_id"])
-    return replace(lapsed, indeterminate=False, restore_lost=restore_lost)
+    return lapsed if restored_state is None else replace(lapsed, indeterminate=False)
 
 
 async def _end_member_turn(
@@ -195,10 +187,6 @@ def _reap_outcome(row: Any, lapsed: _LapsedTurn) -> _Outcome | None:
         )
     if cancelled:
         return _Outcome(CANCELLED)
-    if lapsed.restore_lost:
-        return _Outcome(
-            FAILED, f"the sandbox could not be restored after {MAX_RESTORE_ATTEMPTS} attempts"
-        )
     return None
 
 

@@ -138,7 +138,9 @@ describe('mail to one account', () => {
 describe('refreshing the messages', () => {
   const detail = (status: MailRecipient['status']) => ({
     broadcast: entry(),
-    recipients: [{ account_id: 'account-1', email: 'ada@example.edu', status, error: null }],
+    recipients: [
+      { account_id: 'account-1', email: 'ada@example.edu', status, error: null, sent_at: null },
+    ],
     total_recipients: 1,
   });
   const refresh = () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));

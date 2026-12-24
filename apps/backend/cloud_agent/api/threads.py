@@ -49,6 +49,7 @@ from cloud_agent.schemas.messages import AgentThreadMessageResponse
 from cloud_agent.workers.job_event_signal import (  # noqa: TC001 — FastAPI resolves it.
     JobEventSignal,
 )
+from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
 from cloud_agent_shared.event_payloads import flattened_event_payload
 from cloud_agent_shared.storable_fields import BIGINT_MAX, DbBigint
 
@@ -383,7 +384,7 @@ async def stream_agent_job_events(
         subscription = signal.subscribe(job_id) if signal is not None else contextlib.nullcontext()
         with subscription as woken:
             while True:
-                if await request.is_disconnected() or clock() >= closes_at:
+                if STOP_NOTICE.given or await request.is_disconnected() or clock() >= closes_at:
                     return
                 if not await still_admitted():
                     return
@@ -418,7 +419,11 @@ async def stream_agent_job_events(
                         yield frame
                     return
 
-                await _await_next_read(signal, woken, closes_at - clock())
+                try:
+                    async with STOP_NOTICE.ends_wait():
+                        await _await_next_read(signal, woken, closes_at - clock())
+                except ProcessStopping:
+                    return
 
     return StreamingResponse(
         slot.hold(event_source()),

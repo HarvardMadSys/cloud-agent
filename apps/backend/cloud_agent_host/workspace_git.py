@@ -40,13 +40,20 @@ _REVISION = re.compile(r"[0-9a-f]{64}")
 # Git reads the member-writable repository configuration. These overrides disable every
 # configured command the read-only views do not need.
 GIT_VIEW_ENV = {
-    "GIT_CONFIG_COUNT": "3",
+    "GIT_CONFIG_COUNT": "5",
     "GIT_CONFIG_KEY_0": "core.fsmonitor",
     "GIT_CONFIG_VALUE_0": "",
     "GIT_CONFIG_KEY_1": "core.hooksPath",
     "GIT_CONFIG_VALUE_1": "/dev/null",
     "GIT_CONFIG_KEY_2": "log.showSignature",
     "GIT_CONFIG_VALUE_2": "false",
+    # A repository the agent made belongs to its own user, which Git otherwise refuses to read.
+    "GIT_CONFIG_KEY_3": "safe.directory",
+    "GIT_CONFIG_VALUE_3": "*",
+    # A new mode or owner alone moves a file's ctime. Git would then read the file to compare it, and
+    # call one it may not read modified. The patch reads every file it may, whatever its times.
+    "GIT_CONFIG_KEY_4": "core.trustctime",
+    "GIT_CONFIG_VALUE_4": "false",
     "GIT_ALLOW_PROTOCOL": "",
 }
 
@@ -75,7 +82,7 @@ def _status_view(status_text: str) -> tuple[str, list[dict[str, str]]]:
     records = status_text.split("\0")
     branch = ""
     if records and records[0].startswith("## "):
-        branch = records.pop(0)[3:].split("...", 1)[0]
+        branch = records.pop(0)[3:].removeprefix("No commits yet on ").split("...", 1)[0]
     changes: list[dict[str, str]] = []
     index = 0
     while index < len(records):
@@ -177,6 +184,23 @@ def _ignore_commands(target: str) -> str:
     )
 
 
+def _tree_commands(target: str) -> str:
+    """Set ``$head`` and ``$base``, what the changes are read between, and ``$unborn``.
+
+    A branch without a commit has the empty tree for its HEAD. In a repository made anew the base is
+    gone. The empty tree stands for it too while there is no commit to compare it with, and always
+    for a temporary workspace's base, which is an empty commit.
+    """
+    anew = '[ -n "$unborn" ]' if target != TEMPORARY_WORKSPACE_BASE_SHA else "true"
+    return (
+        "empty=$(git hash-object -t tree /dev/null); head=HEAD; unborn=; "
+        "branch=$(git symbolic-ref --quiet HEAD) && "
+        '! git show-ref --verify --quiet "$branch" && head=$empty unborn=1; '
+        f"base={target}; "
+        f'{anew} && ! git rev-parse --verify --quiet "$base^{{commit}}" >/dev/null && base=$empty; '
+    )
+
+
 def _state_commands(target: str) -> str:
     """Read the status and the base-relative changes, and fingerprint them.
 
@@ -186,13 +210,15 @@ def _state_commands(target: str) -> str:
     the agent can mark a file it edited as unchanged.
     """
     return (
-        "git --no-pager status --porcelain=v1 --branch -z --untracked-files=all "
-        '--ignore-submodules=dirty > "$views/status"; overall_status=$?; '
-        'git rev-parse --verify HEAD > "$views/head" || overall_status=$?; '
+        _tree_commands(target)
+        + "LC_ALL=C git --no-pager status --porcelain=v1 --branch -z --untracked-files=all "
+        '--ignore-submodules=dirty > "$views/status" 2> "$views/warnings"; overall_status=$?; '
+        'cat "$views/warnings" >&2; '
+        'git rev-parse --verify "$head" > "$views/head" || overall_status=$?; '
         "git --no-pager diff --raw -z --no-ext-diff --no-textconv --ignore-submodules=dirty "
-        f'--submodule=short {target} HEAD > "$views/raw" || overall_status=$?; '
+        '--submodule=short "$base" "$head" > "$views/raw" || overall_status=$?; '
         f'{_STATUS_PATHS} "$views/status" > "$views/paths"; '
-        f'{{ cat "$views/paths"; for tree in HEAD {target}; do '
+        '{ cat "$views/paths"; for tree in "$head" "$base"; do '
         'git ls-tree -r -z --name-only "$tree" || echo failed > "$views/failed"; done; } | '
         "LC_ALL=C sort -z -u | "
         "xargs -0 -r stat --printf='%n\\0%s\\0%y\\0%z\\0%i\\0%f\\0' -- "
@@ -216,23 +242,66 @@ def _summary_commands(separator: str, changes_limit: int | None, max_output_byte
     )
 
 
-def _patch_commands(target: str, separator: str) -> str:
-    """Write the status, the base-relative patch, and the recent commits.
+#: Mark which paths the patch leaves out, each as ``./path``. ``git add`` and ``git diff`` stop at the
+#: first file they may not read, at a folder they may not search, and at a repository inside this one
+#: that has no commit. The status only warns of a folder it may not open.
+#:
+#: ``$views/closed`` and ``$views/unborn`` are what Git must not touch. ``$views/unread`` is the part
+#: of the closed ones to name: a file is left out of it when the status finds it as the base has it
+#: and the workspace's index does not mark it as one to pass over (``$views/passed``).
+_LEFT_OUT = (
+    f'{{ cat "$views/paths" "$views/passed"; {_RAW_PATHS} "$views/raw"; }} | '
+    "sed -z 's#^#./#' | LC_ALL=C sort -z -u > \"$views/differing\"; "
+    "{ cat \"$views/differing\"; git ls-files -z | sed -z 's#^#./#'; } | "
+    'LC_ALL=C sort -z -u > "$views/named"; '
+    'find -files0-from "$views/named" -maxdepth 0 -type f ! -readable -print0 '
+    '2>/dev/null | LC_ALL=C sort -z > "$views/files_closed"; '
+    "{ LC_ALL=C sed -n \"s#^warning: could not open directory '\\(.*\\)/': .*#./\\1#p\" "
+    "\"$views/warnings\" | tr '\\n' '\\0' | "
+    "find -files0-from - -maxdepth 0 -type d ! -readable -printf '%p/\\0'; "
+    # Every folder above a named path, for nothing under an unsearchable one can be looked at.
+    "sed -z 's#/[^/]*$##' \"$views/named\" | LC_ALL=C sort -z -u | "
+    "sed -z -n ':up; p; s#/[^/]*$##; t up' | LC_ALL=C sort -z -u | "
+    "find -files0-from - -maxdepth 0 -type d ! -executable -printf '%p/\\0'; "
+    '} 2>/dev/null | LC_ALL=C sort -z -u > "$views/folders_closed"; '
+    'cat "$views/files_closed" "$views/folders_closed" > "$views/closed"; '
+    '{ LC_ALL=C comm -z -12 "$views/files_closed" "$views/differing"; '
+    'cat "$views/folders_closed"; } > "$views/unread"; '
+    'find -files0-from "$views/named" -maxdepth 0 -type d -print0 2>/dev/null | '
+    'xargs -0 -r -n 1 sh -c \'[ ! -e "$1/.git" ] || '
+    'git -C "$1" rev-parse --verify --quiet HEAD >/dev/null 2>&1 || '
+    'printf "%s\\0" "$1"\' sh > "$views/unborn"; '
+)
+
+
+def _patch_commands(_target: str, separator: str) -> str:
+    """Write the status, the base-relative patch, what the patch leaves out, and the recent commits.
 
     The patch comes from an index of its own, so Git reads every tracked file. The workspace's index
     would spare it that, but the agent can write there that a file it edited is unchanged.
     """
     return (
         f'cat "$views/status"; {separator}'
-        f'export GIT_INDEX_FILE="$views/index"; git read-tree {target} && '
+        "git ls-files -z -v | LC_ALL=C sed -z -n 's/^[a-zS] //p' > \"$views/passed\"; "
+        'export GIT_INDEX_FILE="$views/index"; git read-tree "$base" && '
+        f"{{ {_LEFT_OUT}"
+        # One in the base stays in the index, and unread is taken to be as it was there.
+        "sed -z 's#^[.]/#:(literal)#; s#/$##' \"$views/closed\" | "
+        "xargs -0 -r git ls-files -z -- | "
+        "git update-index -z --assume-unchanged --stdin && "
         "{ printf '.\\0'; git ls-files -z --stage | "
-        "sed -z -n 's/^160000 [0-9a-f]* [0-3]\\t/:(exclude,literal)/p'; } | "
-        "git add -A -N --pathspec-from-file=- --pathspec-file-nul >/dev/null 2>&1 && "
+        "sed -z -n 's/^160000 [0-9a-f]* [0-3]\\t/:(exclude,literal)/p'; "
+        'sed -z \'s#^[.]/#:(exclude,literal)#; s#/$##\' "$views/closed" "$views/unborn"; } | '
+        "git add -A -N --pathspec-from-file=- --pathspec-file-nul >/dev/null && "
         "git --no-pager diff --no-ext-diff --no-textconv "
         "--no-color --src-prefix=a/ --dst-prefix=b/ --unified=3 "
-        f"--ignore-submodules=dirty --submodule=short --binary {target} || overall_status=$?; "
+        '--ignore-submodules=dirty --submodule=short --binary "$base"; } || overall_status=$?; '
         "unset GIT_INDEX_FILE; "
         f"{separator}"
+        'sed -z "s#^[.]/#unreadable #" "$views/unread"; '
+        'sed -z "s#^[.]/#no_commit #" "$views/unborn"; '
+        f"{separator}"
+        '[ -n "$unborn" ] || '
         "git --no-pager log -20 -z --pretty=format:'%H%x00%h%x00%s%x00%an%x00%aI' || "
         "overall_status=$?; "
     )
@@ -378,13 +447,16 @@ def run_git(
     timeout_s: float = DEFAULT_COMMAND_TIMEOUT_S,
     max_output_bytes: int = MAX_COMMAND_OUTPUT_BYTES,
 ) -> dict[str, Any]:
-    """Read status, a revision, the base-relative patch, and recent commits."""
-    revision, (status_text, patch, log) = _inspect(
+    """Read status, a revision, the base-relative patch, and recent commits.
+
+    ``left_out`` names each path whose changes the patch cannot hold, and why.
+    """
+    revision, (status_text, patch, left_out, log) = _inspect(
         backend,
         workdir,
         base_sha,
         _patch_commands,
-        sections=3,
+        sections=4,
         timeout_s=timeout_s,
         max_output_bytes=max_output_bytes,
     )
@@ -403,5 +475,10 @@ def run_git(
         "changes": changes,
         "change_count": len(changes),
         "patch": patch,
+        "left_out": [
+            {"reason": reason, "path": path}
+            for reason, _, path in (entry.partition(" ") for entry in left_out.split("\0"))
+            if path
+        ],
         "commits": commits,
     }

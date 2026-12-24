@@ -55,6 +55,7 @@ _FACETS: tuple[tuple[type[Protocol], set[str]], ...] = (
             "get_environment_run",
             "list_environment_orphans",
             "maintain_environments",
+            "requeue_environment_run",
             "update_environment_run",
         },
     ),
