@@ -274,10 +274,12 @@ class AutoscalingMixin(HostPoolBase, HostPoolRepository):
                         WHERE g.host=h.host AND g.state = {GroupState.RESTORING.sql}
                           AND {restore_failures("g")} >= {RESTORE_ALERT_FAILURES})
                            AS repeated_restores,
-                       EXISTS (SELECT 1 FROM agent_attempts a
-                               WHERE a.host_id=h.host AND a.started_at >= am.created_at
-                                 AND a.context_status IN ('new', 'live', 'restored'))
-                           AS held_sandboxes
+                       -- Asked for members only: it would read every attempt of another host.
+                       CASE WHEN am.allocation_id IS NOT NULL THEN EXISTS (
+                           SELECT 1 FROM agent_attempts a
+                           WHERE a.host_id=h.host AND a.started_at >= am.created_at
+                             AND (a.status = 'finished' OR a.context_status IS NOT NULL))
+                       ELSE FALSE END AS held_sandboxes
                 FROM agent_runner_hosts h
                 LEFT JOIN agent_compute_nodes n ON n.id=h.compute_node_id
                 LEFT JOIN agent_cloudlab_autoscaling_members am

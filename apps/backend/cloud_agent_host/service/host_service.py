@@ -154,6 +154,8 @@ class _WorkWaiter:
 _HOST_BEAT_SANDBOX_MANAGER_TIMEOUT_S = 10.0
 #: How long one reading of the sandbox storage may take before the beats report that it hangs.
 STORAGE_ANSWER_S = 60.0
+#: How long the first beat waits for the first reading.
+FIRST_STORAGE_ANSWER_S = 5.0
 
 
 class _HostBeatSandboxManager:
@@ -449,11 +451,14 @@ class _HostStatus:
     new_sandbox_error: str = ""
     #: When the reading of the storage began that has not ended yet, by the monotonic clock.
     reading_storage_since: float | None = None
+    #: Whether a reading has ended. The first beat waits for one, so any beat before that tells
+    #: of a hang.
+    storage_read: bool = False
 
     def storage_hang(self) -> str:
         """Why this host claims nothing while its storage does not answer, or ``""``."""
         since = self.reading_storage_since
-        if since is None or time.monotonic() - since < STORAGE_ANSWER_S:
+        if since is None or (self.storage_read and time.monotonic() - since < STORAGE_ANSWER_S):
             return ""
         return "the file system of the sandbox storage does not answer, so this host claims no turn"
 
@@ -584,12 +589,15 @@ def _measure_storage(
     in the queue, and its launch failures would pause the claims of this host's own chats.
     """
     status.reading_storage_since = time.monotonic()
+    error = ""
     try:
         error = low_storage_error(settings.turn_settings()) or ""
     finally:
+        changed = bool(error) != bool(status.new_sandbox_error)
+        # Before the reading counts as ended: a beat in between would report no reason at all.
+        status.new_sandbox_error = error
+        status.storage_read = True
         status.reading_storage_since = None
-    changed = bool(error) != bool(status.new_sandbox_error)
-    status.new_sandbox_error = error
     if changed:
         event = "agent_host_storage_low" if error else "agent_host_storage_recovered"
         logger.warning(event, extra={"event": event, "host": identity.host, "detail": error})
@@ -715,8 +723,16 @@ def _start_services(
         policy_sync.start()
     if downloads is not None:
         downloads.start()
-    # The first beat replaces what the control plane last read of this host.
-    _measure_storage(status, identity, runtime_settings)
+    # The first beat replaces what the control plane last read of this host. On a thread, since
+    # a file system that hangs must not keep the host from saying so.
+    first_reading = threading.Thread(
+        target=_measure_storage,
+        args=(status, identity, runtime_settings),
+        daemon=True,
+        name="agent-first-storage-reading",
+    )
+    first_reading.start()
+    first_reading.join(FIRST_STORAGE_ANSWER_S)
     pool.start()
     settings_deadline = time.monotonic() + FIRST_SETTINGS_WAIT_S
     _drain_on_sigterm()

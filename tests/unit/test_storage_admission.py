@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+import threading
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -233,9 +234,13 @@ def test_a_reading_that_does_not_end_is_reported_as_why_the_host_claims_nothing(
         host_service, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=lambda _s: None)
     )
 
+    readings: list[None] = []
+
     def measure(**_kw) -> None:
         heartbeat = FakeHeartbeat.last
-        if heartbeat is None:
+        assert heartbeat is not None
+        readings.append(None)
+        if len(readings) == 1:
             return
         for waited in (0.0, 59.0, 61.0):
             clock[0] = 1000.0 + waited
@@ -248,3 +253,51 @@ def test_a_reading_that_does_not_end_is_reported_as_why_the_host_claims_nothing(
     assert "does not answer" in reported[2]
     assert FakeHeartbeat.last is not None
     assert FakeHeartbeat.last.kwargs["report"]()["launch_error"] == ""
+
+
+def test_a_first_reading_that_hangs_does_not_keep_the_host_from_reporting(service, monkeypatch):
+    answers = threading.Event()
+    first_beat: list[dict] = []
+    started = FakeHeartbeat.start
+
+    def start(self) -> None:
+        first_beat.append(self.kwargs["report"]())
+        answers.set()
+        started(self)
+
+    def measure(**_kw) -> str:
+        assert answers.wait(30)
+        return "low"
+
+    def claim(**_kw) -> None:
+        runner_stop.STOPPING.set()
+
+    monkeypatch.setattr(FakeHeartbeat, "start", start)
+    monkeypatch.setattr(host_service, "FIRST_STORAGE_ANSWER_S", 0.05)
+    monkeypatch.setattr(local_settings, "new_sandbox_storage_error", measure)
+    _serve(monkeypatch, claim)
+
+    # The hang takes the place of the reason the control plane last read.
+    assert "does not answer" in first_beat[0]["launch_error"]
+    assert first_beat[0]["new_sandbox_error"] == ""
+    assert _reported() == "low"
+
+
+def test_the_first_beat_carries_the_first_reading(service, monkeypatch):
+    first_beat: list[dict] = []
+    started = FakeHeartbeat.start
+
+    def start(self) -> None:
+        first_beat.append(self.kwargs["report"]())
+        started(self)
+
+    monkeypatch.setattr(FakeHeartbeat, "start", start)
+
+    def measure(**_kw) -> str:
+        threading.Event().wait(0.2)
+        return "low"
+
+    monkeypatch.setattr(local_settings, "new_sandbox_storage_error", measure)
+    _serve(monkeypatch, lambda **_kw: runner_stop.STOPPING.set())
+
+    assert (first_beat[0]["launch_error"], first_beat[0]["new_sandbox_error"]) == ("", "low")

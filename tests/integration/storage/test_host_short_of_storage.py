@@ -359,27 +359,42 @@ async def test_a_server_that_filled_up_after_its_chats_does_not_stop_the_pool(
         return [operation["kind"] for operation in operations if operation["state"] == "pending"]
 
     # A turn that was handed back before it had a sandbox shows nothing.
+    await db.execute("UPDATE agent_attempts SET status = 'aborted'")
     await _reconcile(db, controller)
     assert await pending() == []
 
-    await db.execute("UPDATE agent_attempts SET context_status = 'new'")
+    await db.execute("UPDATE agent_attempts SET status = 'finished'")
     await _reconcile(db, controller)
     assert await pending() == [queued]
 
 
-async def test_a_turn_from_before_the_server_joined_the_pool_does_not_count(
-    host_pool_db, host_pool_store, hosts
+@pytest.mark.parametrize(
+    ("status", "context", "held"),
+    [
+        ("finished", None, True),  # The report is best effort.
+        ("finished", "lost", True),
+        ("superseded", "lost", True),
+        ("superseded", "new", True),
+        ("aborted", None, False),
+    ],
+)
+async def test_which_turns_show_that_a_server_had_room(
+    host_pool_db, host_pool_store, hosts, status: str, context: str | None, held: bool
 ):
     db, store = host_pool_db, host_pool_store
     await _pool_member(db, store, hosts)
     await settled_stopped_group(db, store)
-    await db.execute("UPDATE agent_attempts SET context_status = 'new'")
+    await db.execute("UPDATE agent_attempts SET status = $1, context_status = $2", status, context)
 
-    async def held() -> bool:
-        seen = await store.host_pool.autoscaling_observation(expected_deployment_sha="")
-        (host,) = seen["hosts"]
+    async def seen() -> bool:
+        observed = await store.host_pool.autoscaling_observation(expected_deployment_sha="")
+        (host,) = observed["hosts"]
         return host["held_sandboxes"]
 
-    assert await held()
+    assert await seen() is held
+    # Not one from before the server joined the pool, nor on a server that is no member.
     await db.execute("UPDATE agent_attempts SET started_at = NOW() - INTERVAL '1 day'")
-    assert not await held()
+    assert not await seen()
+    await db.execute("UPDATE agent_attempts SET started_at = NOW()")
+    await db.execute("UPDATE agent_cloudlab_autoscaling_members SET state = 'released'")
+    assert not await seen()
