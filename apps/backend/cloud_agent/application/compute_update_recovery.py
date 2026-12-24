@@ -96,14 +96,19 @@ class ComputeUpdateRecovery:
         restored = await self.reconciler.bootstrap.deploy(
             node, profile, intent, None, prerequisites=False, reenroll=False, **again
         )
-        await self.steps.checkpoint(operation, "restoring", drop=(RESTORE_UNANSWERED,))
+        # The mark ends with the same write as the update: a run that stops in between would leave
+        # an update that deploys the failed release over the restored Host.
         if not restored.ready:
-            await self.reconciler.bootstrap_blocked(operation, restored.blocked_reasons or reasons)
+            await self.reconciler.bootstrap_blocked(
+                operation,
+                restored.blocked_reasons or reasons,
+                settled={RESTORE_UNANSWERED: None},
+            )
             return
         await self.steps.finish(
             operation,
             "blocked",
             "restored",
             "The new release failed and the host is serving its previous release again.",
-            result={"restored": True, ROLLOUT_UNANSWERED: None},
+            result={"restored": True, ROLLOUT_UNANSWERED: None, RESTORE_UNANSWERED: None},
         )

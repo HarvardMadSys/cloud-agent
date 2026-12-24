@@ -624,8 +624,12 @@ class ComputeReconciler:
         reasons: tuple[str, ...],
         *,
         diagnostics: dict[str, str | int | bool] | None = None,
+        settled: dict[str, Any] | None = None,
     ) -> None:
-        """Block the operation because its Host did not deploy, with the provider's facts."""
+        """Block the operation because its Host did not deploy, with the provider's facts.
+
+        ``settled`` is merged into the result with the same write.
+        """
         blocked = bootstrap_reasons(reasons)
         if not blocked:
             blocked = [
@@ -634,7 +638,7 @@ class ComputeReconciler:
                     "message": "Host deployment or readiness checks did not pass.",
                 }
             ]
-        result: dict[str, Any] = {"blocked_reasons": blocked}
+        result: dict[str, Any] = {**(settled or {}), "blocked_reasons": blocked}
         if diagnostics:
             error = ProviderError(
                 "host_initialization_failed",

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import httpx
 import pytest
 from tests.unit import test_compute_chameleon as chameleon
@@ -546,6 +548,35 @@ async def test_a_restore_that_failed_is_not_repeated_by_itself(monkeypatch, aler
     assert (h.operation["state"], h.operation["step"]) == ("blocked", "restoring")
     assert not h.operation["result"].get("restore_unanswered")
     assert h.bootstrap.deploy.await_count == 2
+
+
+@pytest.mark.parametrize("worked", [True, False])
+@pytest.mark.asyncio
+async def test_a_control_plane_stopped_after_a_restore_does_not_deploy_the_new_release(
+    monkeypatch, alerts, worked
+):
+    """It stops between the restore's answer and the write that ends the update."""
+    h, release = _update(
+        monkeypatch, [_answer(False, False), _answer(worked, None if worked else False)]
+    )
+    finish = h.repository.finish_operation.side_effect
+
+    async def stop(**_kwargs):
+        raise asyncio.CancelledError
+
+    h.repository.finish_operation.side_effect = stop
+    with pytest.raises(asyncio.CancelledError):
+        await _run(h)
+    h.repository.finish_operation.side_effect = finish
+    await _run(h)
+    old = h.allocation["deployment_profile"]["deployment_sha"]
+    sent = [call.args[1].deployment_sha for call in h.bootstrap.deploy.await_args_list]
+    assert sent == [release.sha, old, old]
+    assert (h.operation["state"], h.operation["step"]) == (
+        "blocked",
+        "restored" if worked else "restoring",
+    )
+    assert h.operation["result"].get("restore_unanswered") is None
 
 
 @pytest.mark.asyncio
