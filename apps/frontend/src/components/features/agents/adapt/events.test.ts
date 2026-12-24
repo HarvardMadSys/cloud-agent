@@ -116,7 +116,6 @@ describe('tool_use', () => {
         'tool_use',
         {
           name: 'search',
-          tool: 'ignored',
           mcp_server: 'docs',
           kind: 'execute',
           id: 'call-1',
@@ -125,9 +124,7 @@ describe('tool_use', () => {
           agent_thread_id: 'thread-2',
           native_tool_status: 'completed',
           output: 'a\nb',
-          aggregated_output: 'ignored',
-          structured_output: { ok: true },
-          exit_code: 2,
+          is_error: true,
           truncated: true,
         },
         AT,
@@ -144,7 +141,6 @@ describe('tool_use', () => {
         at: AT,
         detail: 'ls -la',
         output: ['a', 'b'],
-        structuredOutput: { ok: true },
         outputIsError: true,
         outputTruncated: true,
         sourceEventId: 7,
@@ -152,8 +148,8 @@ describe('tool_use', () => {
     );
   });
 
-  it('reads the tool name from `tool`, and the owner from the agent thread', () => {
-    expectRow(stored('tool_use', { tool: 'Read', agent_thread_id: 'thread-2', input: null }), {
+  it('reads the owner from the agent thread', () => {
+    expectRow(stored('tool_use', { name: 'Read', agent_thread_id: 'thread-2', input: null }), {
       kind: 'tool_use',
       tool: 'Read',
       id: undefined,
@@ -192,8 +188,6 @@ describe('tool_use', () => {
   });
 
   it.each([
-    [{ detail: 'Reading a file', text: 'ignored', input: 'ls' }, 'Reading a file'],
-    [{ text: 'Searching', input: 'ls' }, 'Searching'],
     [{ input: 'git status' }, 'git status'],
     [{ input: { command: 'npm test' } }, 'npm test'],
     [{ input: { cmd: 'make check' } }, 'make check'],
@@ -207,11 +201,9 @@ describe('tool_use', () => {
   });
 
   it.each([
-    [{ output: 'out', aggregated_output: 'agg', stdout: 'std' }, ['out']],
-    [{ aggregated_output: 'agg\nmore', stdout: 'std' }, ['agg', 'more']],
-    [{ stdout: 'std' }, ['std']],
+    [{ output: 'out\nmore' }, ['out', 'more']],
     [{ output: { lines: 2 } }, ['{', '  "lines": 2', '}']],
-    [{ output: '', stdout: '' }, undefined],
+    [{ output: '' }, undefined],
   ])('reads the output of %j', (payload, output) => {
     const row = toDisplayEvent(stored('tool_use', payload));
     if (output) expect(row).toMatchObject({ output });
@@ -226,14 +218,8 @@ describe('tool_use', () => {
   });
 
   it.each([
-    [{ exit_code: 1 }, true],
-    [{ exit_code: 0 }, false],
-    [{ exit_code: '1' }, false],
-    [{ status: 'failed' }, true],
-    [{ status: 'completed' }, false],
     [{ is_error: true }, true],
     [{ is_error: 'true' }, false],
-    [{ native_tool_status: 'failed' }, true],
   ])('reads %j as failed: %j', (payload, failed) => {
     const row = toDisplayEvent(stored('tool_use', payload));
     if (failed) expect(row).toMatchObject({ outputIsError: true });
@@ -272,7 +258,6 @@ describe('tool_result', () => {
         'tool_result',
         {
           content: 'result text',
-          output: 'ignored',
           tool_use_id: 'call-1',
           structured_output: null,
           exit_code: 1,
@@ -299,18 +284,11 @@ describe('tool_result', () => {
     );
   });
 
-  it.each([
-    [
-      { content: [{ type: 'text', text: 'hi' }] },
-      '[\n  {\n    "type": "text",\n    "text": "hi"\n  }\n]',
-    ],
-    [{ output: 'out', aggregated_output: 'agg', text: 'text' }, 'out'],
-    [{ aggregated_output: 'agg', text: 'text' }, 'agg'],
-    [{ text: 'text', detail: 'detail' }, 'text'],
-    [{ detail: 'detail' }, 'detail'],
-    [{ content: '', output: null, text: 'text' }, 'text'],
-  ])('reads the text of %j as %j', (payload, text) => {
-    expect(toDisplayEvent(stored('tool_result', payload))).toMatchObject({ text });
+  it('spells out content that is not text', () => {
+    const payload = { content: [{ type: 'text', text: 'hi' }] };
+    expect(toDisplayEvent(stored('tool_result', payload))).toMatchObject({
+      text: '[\n  {\n    "type": "text",\n    "text": "hi"\n  }\n]',
+    });
   });
 
   it('keeps only a true is_error and a cancelled native status', () => {
@@ -451,7 +429,6 @@ describe('lifecycle', () => {
   it.each([
     'started',
     'init',
-    'system',
     'checked_out',
     'workspace_reused',
     'workspace_created',

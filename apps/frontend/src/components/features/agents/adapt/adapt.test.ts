@@ -199,10 +199,10 @@ describe('toDisplayEvent', () => {
   });
 
   it('keeps an unfamiliar tool visible by its actual name', () => {
-    expect(toDisplayEvent(event(1, 'tool_use', { name: 'WebFetch', detail: 'x' }))).toEqual({
+    expect(toDisplayEvent(event(1, 'tool_use', { name: 'WebFetch' }))).toEqual({
       kind: 'tool_use',
       tool: 'WebFetch',
-      detail: 'x',
+      detail: 'Running tool',
       id: undefined,
       sourceEventId: 1,
     });
@@ -1176,7 +1176,7 @@ describe('lifecycle noise', () => {
   it('still collapses the same milestone reported twice in a row', () => {
     const events = [
       event(1, 'lifecycle', { phase: 'init' }),
-      event(2, 'lifecycle', { phase: 'system' }),
+      event(2, 'lifecycle', { phase: 'init' }),
       event(3, 'lifecycle', { phase: 'checked_out' }),
     ];
 

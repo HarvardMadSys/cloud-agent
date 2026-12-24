@@ -18,7 +18,8 @@ const REASONING_KEYS = ['reasoning_tokens', 'reasoning_output_tokens', 'reasonin
 /** Only used when a runtime states the text share directly; never subtracted. */
 const CONTENT_KEYS = ['content_tokens', 'text_tokens'];
 
-const RESULT_TEXT_KEYS = ['content', 'output', 'aggregated_output', 'text'] as const;
+/** A result's text, or that of a call projected with its own result (`collabCompletion`). */
+const RESULT_TEXT_KEYS = ['content', 'output'] as const;
 
 /** First recorded finite, non-negative count among a runtime's spellings. */
 function firstCount(record: Record<string, unknown>, keys: string[]): number | null {

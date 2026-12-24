@@ -124,7 +124,7 @@ export function toolStep(
 ): TrajectoryStep {
   const payload = asRecord(event.payload);
   const callId = asText(payload.id);
-  const toolName = asText(payload.name || payload.tool);
+  const toolName = asText(payload.name);
   const key = toolStepKey(event, callId);
   const hasInput = Object.prototype.hasOwnProperty.call(payload, 'input');
   const resultEvents = calls.resultsByCall.get(`${scopeOf(event)}:${callId}`) ?? [];
@@ -148,7 +148,7 @@ export function toolStep(
     lane: 'tools',
     actor: 'tool',
     ...toolLabel(payload, toolName),
-    detail: preview(hasInput ? payload.input : (payload.detail ?? payload.text)),
+    detail: preview(payload.input),
     at: event.created_at ?? null,
     isError:
       payload.is_error === true ||
@@ -209,9 +209,6 @@ function toolCallFields(
       ? { mcpServer: payload.mcp_server }
       : {}),
     ...(hasInput ? { payloadValue: payload.input } : {}),
-    ...(!hasInput && payload.detail !== undefined
-      ? { payloadPreview: preview(payload.detail, 200) }
-      : {}),
   };
 }
 

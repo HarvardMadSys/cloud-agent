@@ -249,28 +249,17 @@ describe('toolStep', () => {
       labelKey: 'shell',
       toolName: 'commandExecution',
     });
-    expect(named({ tool: 'grep' })).toMatchObject({ label: 'grep', toolName: 'grep' });
-    expect(named({ tool: 'grep' }).labelKey).toBeUndefined();
+    expect(named({ name: 'grep' })).toMatchObject({ label: 'grep', toolName: 'grep' });
+    expect(named({ name: 'grep' }).labelKey).toBeUndefined();
     const unnamed = named({});
     expect(unnamed).toMatchObject({ label: 'tool', labelKey: 'unnamedTool', callId: '' });
     expect(unnamed.toolName).toBeUndefined();
     expect(unnamed.key).toBe('tool:job-1:1:event:5');
   });
 
-  it('shows the arguments, else a recorded preview of them, else the text', () => {
-    const shown = (payload: Record<string, unknown>) =>
-      toolStep(stored(5, 'tool_use', { name: 'Bash', ...payload }), index(), idle);
-    const falsy = shown({ input: 0, detail: 'not this' });
+  it('shows the arguments, a falsy one too', () => {
+    const falsy = toolStep(stored(5, 'tool_use', { name: 'Bash', input: 0 }), index(), idle);
     expect(falsy).toMatchObject({ detail: '0', payloadValue: 0 });
-    expect(falsy.payloadPreview).toBeUndefined();
-    const long = 'x'.repeat(300);
-    const previewed = shown({ detail: long, text: 'not this' });
-    expect(previewed.detail).toBe(preview(long));
-    expect(previewed.payloadPreview).toBe(preview(long, 200));
-    expect(previewed).not.toHaveProperty('payloadValue');
-    const text = shown({ text: 'ran ls' });
-    expect(text.detail).toBe('ran ls');
-    expect(text).not.toHaveProperty('payloadPreview');
   });
 
   it('keeps the MCP server a call names, but not an empty one', () => {

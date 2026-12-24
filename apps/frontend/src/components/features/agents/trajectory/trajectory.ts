@@ -11,7 +11,7 @@ export type TrajectoryLane = 'input' | 'model' | 'tools' | 'other';
 
 export interface TrajectoryRow {
   /** Who or what this row is, in the vocabulary the reader sees. */
-  actor: 'user' | 'assistant' | 'tool' | 'context' | 'system' | 'runtime' | 'workspace';
+  actor: 'user' | 'assistant' | 'tool' | 'system' | 'runtime' | 'workspace';
   lane: TrajectoryLane;
   /** One-line label: the tool's name, the lifecycle phase, the event type. */
   label: string;
@@ -24,10 +24,6 @@ const LANE_BY_TYPE: Record<string, TrajectoryLane> = {
   message: 'model',
   thinking: 'model',
   usage: 'other',
-  // The input lane is the user's prompts and steers; a recorded system prompt or context is
-  // neither.
-  context: 'other',
-  system: 'other',
   tool_use: 'tools',
   tool_result: 'tools',
   diff: 'tools',
@@ -43,8 +39,6 @@ const ACTOR_BY_TYPE: Record<string, TrajectoryRow['actor']> = {
   tool_result: 'tool',
   diff: 'tool',
   usage: 'runtime',
-  context: 'context',
-  system: 'system',
   lifecycle: 'runtime',
   error: 'runtime',
   raw: 'runtime',
@@ -57,8 +51,6 @@ const WORKSPACE_PHASES: ReadonlySet<string> = new Set([
   'started',
   'initial_archive',
   'workspace_preparing',
-  'workspace_reused',
-  'workspace_created',
   'checked_out',
   'base_imported',
   'uploads_imported',
@@ -113,7 +105,7 @@ export function boundedLine(value: unknown, limit = 160): { text: string; full: 
 }
 
 function labelOf(eventType: string, payload: Record<string, unknown>): string {
-  if (eventType === 'tool_use') return asText(payload.name || payload.tool) || 'tool';
+  if (eventType === 'tool_use') return asText(payload.name) || 'tool';
   if (eventType === 'lifecycle') return asText(payload.phase) || 'lifecycle';
   return eventType;
 }
@@ -135,12 +127,8 @@ function lifecycleDetail(payload: Record<string, unknown>): string {
 }
 
 function detailOf(eventType: string, payload: Record<string, unknown>): string {
-  if (eventType === 'tool_use') {
-    return preview(payload.detail ?? payload.input ?? payload.text);
-  }
-  if (eventType === 'tool_result') {
-    return preview(payload.content ?? payload.output ?? payload.aggregated_output ?? payload.text);
-  }
+  if (eventType === 'tool_use') return preview(payload.input);
+  if (eventType === 'tool_result') return preview(payload.content);
   if (eventType === 'lifecycle') return lifecycleDetail(payload);
   if (eventType === 'raw') {
     return preview(payload.text ?? payload);

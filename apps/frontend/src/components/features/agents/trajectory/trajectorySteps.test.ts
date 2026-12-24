@@ -536,24 +536,6 @@ describe('buildTrajectorySteps', () => {
     expect(steps[3].payloadValue).toBeUndefined();
   });
 
-  it('treats a bare detail as a preview, not as the recorded arguments', () => {
-    const [step] = buildTrajectorySteps(
-      [
-        event({
-          id: 1,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: 't1', name: 'Bash', detail: 'cargo build' },
-        }),
-      ],
-      idle,
-    );
-
-    expect(step.payloadValue).toBeUndefined();
-    expect(step.payloadPreview).toBe('cargo build');
-  });
-
   it('distinguishes a real zero duration from an unreadable interval', () => {
     const steps = buildTrajectorySteps(
       [

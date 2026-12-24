@@ -82,14 +82,6 @@ function commandText(value: unknown): string {
 /** Stands in for a paired result that carried no text; it is not the tool's output. */
 export const EMPTY_TOOL_OUTPUT = 'Command completed with no output.';
 
-function toolOutput(payload: Record<string, unknown>): string[] | undefined {
-  const output =
-    readableValue(payload.output) ||
-    readableValue(payload.aggregated_output) ||
-    readableValue(payload.stdout);
-  return output ? linesOf(payload, output) : undefined;
-}
-
 /**
  * Kept with the stored object, so an unchanged row keeps its array across projections of a running
  * turn.
@@ -163,7 +155,7 @@ function userMessageRow({ payload, sourceEventId }: RowSource): AgentEvent {
 const RECORDED_TOOL_NAMES: Record<string, string> = { commandExecution: 'Shell' };
 
 function toolUseRow({ event, payload, owner, sourceEventId }: RowSource): AgentEvent {
-  const recorded = firstText(payload, 'name', 'tool');
+  const recorded = firstText(payload, 'name');
   const name = Object.hasOwn(RECORDED_TOOL_NAMES, recorded)
     ? RECORDED_TOOL_NAMES[recorded]
     : recorded || 'Bash';
@@ -180,28 +172,20 @@ function toolUseRow({ event, payload, owner, sourceEventId }: RowSource): AgentE
     ...(payload.native_tool_status === 'completed' ? { resultState: 'received' as const } : {}),
     ...(payload.native_tool_status === 'cancelled' ? { resultState: 'cancelled' as const } : {}),
     ...recordedAt(event),
-    detail: firstText(payload, 'detail', 'text') || commandText(payload.input) || 'Running tool',
+    detail: commandText(payload.input) || 'Running tool',
     ...toolOutputFields(payload),
     sourceEventId,
   };
 }
 
+/** A call's own result, which only a projected collaboration call has (`collabCompletion`). */
 function toolOutputFields(
   payload: Record<string, unknown>,
-): Pick<ToolUseEvent, 'output' | 'structuredOutput' | 'outputIsError' | 'outputTruncated'> {
-  const exitCode = payload.exit_code;
-  const output = toolOutput(payload);
-  const outputIsError =
-    (typeof exitCode === 'number' && exitCode !== 0) ||
-    payload.status === 'failed' ||
-    payload.is_error === true ||
-    payload.native_tool_status === 'failed';
+): Pick<ToolUseEvent, 'output' | 'outputIsError' | 'outputTruncated'> {
+  const output = readableValue(payload.output);
   return {
-    ...(output ? { output } : {}),
-    ...(Object.hasOwn(payload, 'structured_output')
-      ? { structuredOutput: payload.structured_output }
-      : {}),
-    ...(outputIsError ? { outputIsError: true } : {}),
+    ...(output ? { output: linesOf(payload, output) } : {}),
+    ...(payload.is_error === true ? { outputIsError: true } : {}),
     ...(output && isTruncatedPayload(payload) ? { outputTruncated: true } : {}),
   };
 }
@@ -209,11 +193,7 @@ function toolOutputFields(
 function toolResultRow({ event, payload, owner, sourceEventId }: RowSource): AgentEvent {
   return {
     kind: 'tool_result',
-    text:
-      readableValue(payload.content) ||
-      readableValue(payload.output) ||
-      readableValue(payload.aggregated_output) ||
-      firstText(payload, 'text', 'detail'),
+    text: readableValue(payload.content),
     toolUseId: firstText(payload, 'tool_use_id') || undefined,
     ...(Object.hasOwn(payload, 'structured_output')
       ? { structuredOutput: payload.structured_output }
@@ -301,7 +281,6 @@ function rawRow({ event, sourceEventId }: RowSource): AgentEvent | null {
 const LIFECYCLE_LABELS: Record<string, string> = {
   started: 'Run started',
   init: 'Agent ready',
-  system: 'Agent ready',
   checked_out: 'Repository ready',
   workspace_reused: 'Reusing this task\u2019s workspace',
   workspace_created: 'Empty workspace ready',

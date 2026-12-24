@@ -138,13 +138,9 @@ describe('blockOf', () => {
 });
 
 describe('resultTextOf', () => {
-  it('reads the first recorded text among content, output, aggregated output and text', () => {
-    expect(resultTextOf({ text: 'd', aggregated_output: 'c', output: 'b', content: 'a' })).toBe(
-      'a',
-    );
-    expect(resultTextOf({ text: 'd', aggregated_output: 'c', output: 'b' })).toBe('b');
-    expect(resultTextOf({ text: 'd', aggregated_output: 'c', content: null })).toBe('c');
-    expect(resultTextOf({ text: 'd', output: undefined })).toBe('d');
+  it('reads the content, or the output of a call projected with its result', () => {
+    expect(resultTextOf({ output: 'b', content: 'a' })).toBe('a');
+    expect(resultTextOf({ output: 'b', content: null })).toBe('b');
   });
 
   it('keeps an empty result, spells out other values and reads none as empty', () => {

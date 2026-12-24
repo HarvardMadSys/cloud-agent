@@ -104,8 +104,6 @@ function TabPreviews({
         <DetailSection title={t('stepDetails.payload')} onOpen={() => onSelectTab('payload')}>
           {step.payloadValue !== undefined ? (
             <ValueBlock value={step.payloadValue} what={t('stepDetails.arguments')} height="sm" />
-          ) : step.payloadPreview ? (
-            <TextBlock text={step.payloadPreview} what={t('stepDetails.preview')} height="sm" />
           ) : (
             <EmptyNote>{t('stepDetails.noPayload')}</EmptyNote>
           )}

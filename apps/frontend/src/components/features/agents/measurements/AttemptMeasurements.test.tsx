@@ -115,7 +115,7 @@ describe('the per-tool table on real data', () => {
       attempt_id: 7,
       seq: 1,
       event_type: 'tool_use',
-      payload: { id: 't1', name: 'Bash', detail: 'cargo build' },
+      payload: { id: 't1', name: 'Bash', input: 'cargo build' },
       created_at: '2026-08-19T10:00:00.000Z',
     },
     {
@@ -167,7 +167,7 @@ describe('per-call resources, through both real adapters', () => {
       attempt_id: 7,
       seq: 1,
       event_type: 'tool_use',
-      payload: { id: 'long', name: 'Bash', detail: 'cargo build' },
+      payload: { id: 'long', name: 'Bash', input: 'cargo build' },
       created_at: '2026-08-19T10:00:00.000Z',
     },
     {
@@ -183,7 +183,7 @@ describe('per-call resources, through both real adapters', () => {
       attempt_id: 7,
       seq: 3,
       event_type: 'tool_use',
-      payload: { id: 'short', name: 'Read', detail: 'src/main.rs' },
+      payload: { id: 'short', name: 'Read', input: 'src/main.rs' },
       created_at: '2026-08-19T10:00:10.000Z',
     },
     {

@@ -3491,7 +3491,7 @@ describe('the trajectory tab', () => {
         attempt_id: 1,
         seq: 1,
         event_type: 'tool_use',
-        payload: { id: 't1', name: 'Bash', detail: 'cargo build' },
+        payload: { id: 't1', name: 'Bash', input: 'cargo build' },
         created_at: '2026-08-19T10:00:00.000Z',
       },
     ] as never;
