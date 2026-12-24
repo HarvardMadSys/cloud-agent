@@ -118,7 +118,10 @@ elif a[:1] == ["compose"]:
     if "run" in a and "cloud_agent.deployment.deploy_readiness" in a:
         raise SystemExit(int(os.getenv("TEST_READINESS_EXIT", "0")))
     if "ps" in a:
-        if a[-1] == "runner": print("runner-1\nrunner-2\nrunner-3")
+        if a[-1] == "runner":
+            # The drain stops what earlier releases ran; `up` starts the one runner of a host.
+            up = any("up" in json.loads(line)["args"] for line in log.read_text().splitlines())
+            print("runner-new" if up else "runner-1\nrunner-2\nrunner-3")
         elif "--status" in a:
             if os.getenv("TEST_RUNNING", "1") == "1": print("existing-" + a[-1])
         else: print("test-" + a[-1])

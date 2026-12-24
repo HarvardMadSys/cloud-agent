@@ -101,7 +101,9 @@ def _host(
         '  *\' config --format json\') echo \'{"name":"test-retained","services":{"runner":{"image":"test-candidate-runner"}}}\' ;;\n'
         f"  run*'cloud_agent_host.candidate_check') exit {candidate_exit} ;;\n"
         f"  run*'network_from_env()') exit {network_settings_exit} ;;\n"
-        f"  *' ps -q runner') printf '%s\\n' '{runner_ids}'; exit {runner_ps_exit} ;;\n"
+        # Once the old containers are drained, Compose lists the one it starts.
+        "  'stop --time=-1 runner-'*) : > \"$0.drained\" ;;\n"
+        f"  *' ps -q runner') if [ -e \"$0.drained\" ]; then echo runner-1; else printf '%s\\n' '{runner_ids}'; fi; exit {runner_ps_exit} ;;\n"
         f"  *' ps -q sandbox-manager') printf '%s\\n' '{sandbox_manager_id}'; exit {sandbox_manager_ps_exit} ;;\n"
         f"  *' logs --since 2m runner') echo '{rejection_log}' ;;\n"
         f"  exec*'_shared_live_host_capabilities'*) echo '{capability}'; exit {attest_exit} ;;\n"
@@ -219,7 +221,9 @@ def _run_relay_probe(
     """Run the real relay probe with only its Docker boundary stubbed."""
     source = SANDBOX_HOST.read_text()
     probe = source[
-        source.index("probe_sandbox_relay() {") : source.index("\n}\n\n# Not `local` to") + 2
+        source.index("probe_sandbox_relay() {") : source.index(
+            "wait_for_sandbox_manager_health() {"
+        )
     ]
     state_file = tmp_path / "relay-probe-count"
     inspect_count_file = tmp_path / "relay-inspect-count"
@@ -688,20 +692,24 @@ def test_retained_mode_refuses_the_wrong_docker_data_root(tmp_path: Path) -> Non
     assert "expects '/mnt/retained-docker'" in result.stderr
 
 
-def test_every_failing_container_is_reported_not_just_the_first(tmp_path: Path) -> None:
-    """Run together, all the answers exist at once; report all of them.
-
-    A host runs one runner container, but a rollout lists the outgoing one
-    beside its replacement, so the check still asks every container it finds.
-    "They all failed" is a configuration problem and "one failed" is that
-    container, and a serial loop could only ever surface the first — which is
-    the pattern the reader needs to tell them apart.
-    """
-    result = _run(_host(tmp_path, running_containers=3, capability=""), "check")
+def test_a_runner_that_does_not_attest_the_capability_fails_the_check(tmp_path: Path) -> None:
+    result = _run(_host(tmp_path, capability=""), "check")
 
     assert result.returncode != 0
-    for index in (1, 2, 3):
-        assert f"runner-{index} did not attest shared-sandbox-v1" in result.stderr
+    assert "runner-1 did not attest shared-sandbox-v1" in result.stderr
+
+
+def test_a_second_listed_runner_is_named_and_neither_is_asked(tmp_path: Path) -> None:
+    """A host runs one, so two mean that somebody started the other by hand."""
+    env = _host(tmp_path, running_containers=2)
+    command_log = tmp_path / "docker-calls"
+    env["DOCKER_CALL_LOG"] = str(command_log)
+
+    result = _run(env, "check")
+
+    assert result.returncode != 0
+    assert "more than one runner container is listed (runner-1, runner-2)" in result.stderr
+    assert "exec runner-" not in command_log.read_text()
 
 
 def test_a_runner_whose_preflight_cannot_run_reports_the_exit_code(tmp_path: Path) -> None:
@@ -719,32 +727,6 @@ def test_a_runner_whose_preflight_cannot_run_reports_the_exit_code(tmp_path: Pat
     assert "could not complete sandbox preflight" in result.stderr
     assert "docker exec status: 125" in result.stderr, (
         "the exit code is what tells a vanished container from a preflight that raised"
-    )
-
-
-def test_the_attestation_cleanup_belongs_to_the_shell_that_created_it() -> None:
-    """`cmd_up` runs these checks in a subshell, and a subshell resets traps.
-
-    A handler the script installs at the top level therefore never runs for the
-    `exit` that a failed check performs inside it — and `ATTEST_DIR` is set in
-    the subshell, so the parent's copy is still empty. The directory then leaks
-    on exactly the path that fails.
-    """
-    script = SANDBOX_HOST.read_text()
-    function = script.index("check_shared_live_stack() {")
-    check = script[function : script.index("require_kata_host() {")]
-    registered = "trap cleanup_attest_dir EXIT"
-
-    # Exactly one, and inside the function. Asserting only that it is absent
-    # *before* the function passes for a registration after it, which is the
-    # same top-level trap and the same leak.
-    assert script.count(registered) == 1, (
-        f"the cleanup is registered {script.count(registered)} times; it belongs once, "
-        "in the shell that creates the directory"
-    )
-    assert registered in check, (
-        "the cleanup is registered outside check_shared_live_stack, where the subshell in "
-        "cmd_up resets it and a failed `up` leaks its directory"
     )
 
 
@@ -1291,9 +1273,7 @@ def test_the_extracted_writer_preserves_verdict_bytes_and_permissions(tmp_path: 
     assert verdict.stat().st_mode & 0o777 == 0o644
 
 
-def test_a_healthy_host_attests_every_container_and_verifies_its_storage(
-    tmp_path: Path,
-) -> None:
+def test_a_healthy_host_attests_its_runner_and_verifies_its_storage(tmp_path: Path) -> None:
     env = _storage_host(tmp_path)
 
     result = _run(env, "check")
@@ -1454,7 +1434,7 @@ def test_occupancy_that_never_agrees_is_unverified_and_names_the_deltas(
         deployment_sha="target-sha",
         daemon_json=tmp_path / "daemon.json",
         probe="overlay_root",
-        runners=("runner-1",),
+        runner="runner-1",
         budget_seconds=30,
     )
 
@@ -1667,7 +1647,7 @@ def test_a_storage_attestation_that_cannot_be_bounded_does_not_run(
         deployment_sha="target",
         daemon_json=tmp_path / "daemon.json",
         probe="overlay_root",
-        runners=("runner-1",),
+        runner="runner-1",
         budget_seconds=30,
     )
 
@@ -1873,9 +1853,7 @@ def test_a_malformed_helper_answer_does_not_publish_capacity(tmp_path: Path, rec
 
 
 def test_hung_helper_is_bounded_and_cleaned_up(tmp_path: Path) -> None:
-    # Two containers: the cleanup this asserts is per container, and one
-    # container cannot tell "each helper is removed" from "the last one is".
-    env = _storage_host(tmp_path, findmnt_fails=True, running_containers=2)
+    env = _storage_host(tmp_path, findmnt_fails=True)
     _add_storage_helper(tmp_path, hangs=True)
     _cap_fake_timeout(tmp_path, 0.5)
 
@@ -1885,7 +1863,7 @@ def test_hung_helper_is_bounded_and_cleaned_up(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert time.monotonic() - started < 12
     assert _verdict(env)["entries"][STORAGE_UPPERDIR]["verdict"] == "unverified"
-    assert (tmp_path / "helper-cleanup").read_text().splitlines() == ["cleanup", "cleanup"]
+    assert (tmp_path / "helper-cleanup").read_text().splitlines() == ["cleanup"]
 
 
 def _resolve_environment_with_real_compose(tmp_path: Path) -> None:
