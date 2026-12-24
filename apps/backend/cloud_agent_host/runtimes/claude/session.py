@@ -384,9 +384,11 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             if not isinstance(block, dict):
                 continue
             if block.get("type") == "tool_use" and agent:
+                call_id = str(block.get("id"))
                 self.ids_held.hold_new(str(agent), self._agent_calls)
-                self.ids_held.hold(str(block.get("id")))
-                self._agent_calls.setdefault(str(agent), set()).add(str(block.get("id")))
+                calls = self._agent_calls.setdefault(str(agent), set())
+                self.ids_held.hold_new(call_id, calls)
+                calls.add(call_id)
             elif block.get("type") == "tool_result":
                 ended = [str(block.get("tool_use_id"))]
                 self._agent_calls.get(str(agent), set()).discard(ended[0])

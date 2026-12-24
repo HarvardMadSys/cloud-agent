@@ -20,6 +20,7 @@ from cloud_agent_host import bounded_output
 from cloud_agent_host.bounded_output import MAX_HELD_OUTPUT_BYTES, HeldOutput
 from cloud_agent_host.drivers import DriverError, TurnInput
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, ReplyPreview
+from cloud_agent_host.runtimes.codex.app_server import CodexTurnUsage
 from cloud_agent_host.runtimes.codex.open_reasoning import OpenReasoning
 from cloud_agent_host.runtimes.live import driver_for, get_driver
 
@@ -331,6 +332,14 @@ def test_each_text_kept_of_a_cli_is_counted(tmp_path, kept):
     assert taken <= _MIB // (copies * 10_000) + 1
 
 
+@pytest.mark.usefixtures("one_mib")
+def test_the_turn_id_kept_of_a_codex_subagent_is_counted():
+    usage = CodexTurnUsage(HeldOutput("subagents"))
+    with pytest.raises(DriverError, match=f"subagents {_PASSED}"):
+        for number in range(120):
+            usage.spawned(f"thread-{number}", "x" * 10_000)
+
+
 def test_the_ids_of_refused_questions_are_counted(tmp_path, monkeypatch):
     monkeypatch.setattr(bounded_output, "MAX_HELD_OUTPUT_BYTES", 100_000)
     process, turn = opened_turn("opencode", str(tmp_path))
@@ -365,6 +374,11 @@ _ID = "i" * 10_000
             lambda number: [_claude_system("background_tasks_changed", tasks=[{"task_id": _ID}])],
         ),
         (
+            "claude-code",
+            lambda number: [_claude_system("task_started", task_id=_ID, tool_use_id=_ID)],
+        ),
+        ("claude-code", lambda number: [_claude_call(_ID, agent=_ID)]),
+        (
             "pi",
             lambda number: [
                 _pi_update("thinking_end", contentIndex=0, content=_ID),
@@ -372,7 +386,16 @@ _ID = "i" * 10_000
             ],
         ),
     ],
-    ids=["stream", "subagent", "usage", "http-stream", "tasks", "messages"],
+    ids=[
+        "stream",
+        "subagent",
+        "usage",
+        "http-stream",
+        "tasks",
+        "started-task",
+        "subagent-call",
+        "messages",
+    ],
 )
 def test_what_a_cli_repeats_is_counted_once(tmp_path, runtime, lines):
     process, turn = opened_turn(runtime, str(tmp_path))
