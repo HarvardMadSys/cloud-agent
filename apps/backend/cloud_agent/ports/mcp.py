@@ -369,8 +369,13 @@ class McpConnectionRepository(Protocol):
         """
         ...
 
-    async def list_mcp_bindings(self, *, thread_id: str) -> list[dict[str, Any]]:
-        """Ensure default bindings for the owner's servers and return all overrides."""
+    async def list_mcp_bindings(
+        self, *, thread_id: str, add_defaults: bool = True
+    ) -> list[dict[str, Any]]:
+        """Ensure default bindings for the owner's servers and return all overrides.
+
+        With add_defaults=False nothing is written, and a server without a binding is left out.
+        """
         ...
 
     async def replace_mcp_bindings(

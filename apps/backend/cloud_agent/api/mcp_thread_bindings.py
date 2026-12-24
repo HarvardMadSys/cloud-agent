@@ -21,7 +21,7 @@ from cloud_agent.api.mcp_connections_shared import (
 from cloud_agent.application.mcp_binding_selection import prepare_bindings
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.models import ConnectionStatus
-from cloud_agent.mcp.registry import resolve_connection
+from cloud_agent.mcp.registry import binding_from_row, resolve_connection
 from cloud_agent.schemas.mcp import McpBindingInput  # noqa: TC001 — FastAPI resolves it.
 
 logger = get_logger(__name__)
@@ -126,7 +126,8 @@ async def _save_thread_bindings(
     """Replace a session's selection."""
     job_store = _require_store(store)
     await _require_thread(job_store, thread_id=thread_id, user_id=user["user_id"])
-    rows = await job_store.mcp.list_mcp_bindings(thread_id=thread_id)
+    # Without the defaults: a server left out of a whole selection would be turned off by it.
+    rows = await job_store.mcp.list_mcp_bindings(thread_id=thread_id, add_defaults=merge)
     reserved: list[tuple[int, str]] = []
     if merge:
         changed = {item.connection_id for item in body.bindings}
@@ -141,7 +142,10 @@ async def _save_thread_bindings(
         user_id=user["user_id"],
         require_usable=False,
         reserved=reserved,
-        held={int(row["connection_id"]): _held_tools(row) for row in rows},
+        held={
+            int(row["connection_id"]): binding_from_row({**row, "thread_id": thread_id})
+            for row in rows
+        },
     )
     await job_store.mcp.replace_mcp_bindings(thread_id=thread_id, bindings=prepared, merge=merge)
     logger.info(
@@ -151,14 +155,6 @@ async def _save_thread_bindings(
     return BindingsResponse(
         bindings=await _binding_views(job_store, thread_id=thread_id, user_id=user["user_id"])
     )
-
-
-def _held_tools(row: Mapping[str, Any]) -> dict[str, str]:
-    """A stored binding's tool rules, as a request names them."""
-    return {
-        str(name): str(rule.get("policy") if isinstance(rule, Mapping) else rule)
-        for name, rule in (row.get("rules") or {}).items()
-    }
 
 
 async def _binding_views(
@@ -195,7 +191,10 @@ async def _binding_views(
                 and resolved.connection.status is not ConnectionStatus.ERROR,
                 error=resolved.error or resolved.connection.error_detail,
                 capabilities=capabilities,
-                tools=_held_tools(row),
+                tools={
+                    str(name): str(rule.get("policy") if isinstance(rule, Mapping) else rule)
+                    for name, rule in (row.get("rules") or {}).items()
+                },
                 resources={str(k): str(v) for k, v in (row.get("resource_rules") or {}).items()},
                 prompts={str(k): str(v) for k, v in (row.get("prompt_rules") or {}).items()},
                 config_revision=int(row["config_revision"]),
