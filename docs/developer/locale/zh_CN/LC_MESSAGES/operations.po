@@ -6020,6 +6020,21 @@ msgstr "检查点从不会让停止失败：它在最终归档之后、同一时
 
 #: ../developer/operations.md:2681
 msgid ""
+"A sandbox gets no checkpoint when what it holds besides its image, every "
+"file at its full length, is more than four times the maximum archive size"
+" (8 GiB by default), or when storing it would leave less than 1 GiB of "
+"the disk free. The `error_type` of `sandbox_checkpoint_failed` is then "
+"`ArchiveExportTooLarge` or `ArchiveNoSpace`. The chat continues, but it "
+"cannot move to another server until a later stop stores a checkpoint. An "
+"environment snapshot has the same limits, and a build over them fails."
+msgstr ""
+"沙箱在镜像之外的内容（每个文件都按完整长度计算）超过归档大小上限的 4 倍（默认为 8 GiB），或者保存这些内容会使磁盘可用空间低于 1 GiB"
+" 时，不会保存检查点。这时 `sandbox_checkpoint_failed` 的 `error_type` 是 "
+"`ArchiveExportTooLarge` 或 "
+"`ArchiveNoSpace`。对话照常继续，但在之后某次停止保存检查点之前，不能移到其他服务器。环境快照也有这些限制，超出限制的构建会失败。"
+
+#: ../developer/operations.md:2681
+msgid ""
 "A Sandbox Manager that ends or is killed before it has taken the "
 "checkpoint of a clean stop leaves a record of it. The next one takes it "
 "(`sandbox_checkpoint_resumed`), unless the container has started again, "

@@ -17,7 +17,9 @@ from typing import Any
 
 import pytest
 
+from cloud_agent_host.archive import sandbox_archives
 from cloud_agent_host.archive.sandbox_archive_s3 import SandboxArchiveReceipt
+from cloud_agent_host.archive.sandbox_archives import SCRATCH_DISK_RESERVE_BYTES, ArchiveNoSpace
 from cloud_agent_host.archive.sandbox_checkpoint_oci import (
     CheckpointContentUnavailable,
     _image_names,
@@ -34,7 +36,10 @@ from cloud_agent_host.archive.sandbox_checkpoints import (
     SandboxCheckpointReceipt,
     SandboxCheckpointStore,
 )
-from cloud_agent_host.container.chat_sandbox_models import CHAT_NAMESPACE_LABEL
+from cloud_agent_host.container.chat_sandbox_models import (
+    CHAT_NAMESPACE_LABEL,
+    ArchiveExportTooLarge,
+)
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 
 _MANIFEST = "application/vnd.oci.image.manifest.v1+json"
@@ -361,8 +366,13 @@ class _FakeDocker:
         self.base = base
         self.committed = committed
         self.commands: list[list[str]] = []
-        self.commit_returncode = 0
+        #: ``None`` is a commit that goes on until its client is killed.
+        self.commit_returncode: int | None = 0
+        self.commit_killed = False
         self.list_returncode = 0
+        #: What the container's own files take, and the layer that a commit makes of them.
+        self.own_bytes = self.layer_bytes = str(len(NEW))
+        self.now = 100.0
         self.namespace = namespace
         #: The namespace label of each checkpoint image, by its name.
         self.images: dict[str, str] = {}
@@ -373,10 +383,10 @@ class _FakeDocker:
         self.commands.append(argv)
         returncode, lines = 0, []
         match argv[1:3]:
-            case ["container", "commit"]:
-                returncode = self.commit_returncode
-                if returncode == 0:
-                    self.images[argv[-1]] = self.namespace
+            case ["container", "inspect"]:
+                lines = [self.own_bytes]
+            case ["image", "history"]:
+                lines = [self.layer_bytes, *(str(len(layer)) for layer in reversed(BASE))]
             case ["image", "rm"]:
                 self.images.pop(argv[-1], None)
             case ["image", "ls"]:
@@ -392,12 +402,31 @@ class _FakeDocker:
 
     def popen(self, argv: list[str], **_kwargs: Any) -> Any:
         self.commands.append(argv)
+        if argv[1:3] == ["container", "commit"]:
+            return self._commit(argv)
         stream = self.base.stream() if argv[-1] == "sha256:base" else self.committed.stream()
         return SimpleNamespace(
             stdout=stream,
             wait=lambda timeout=None: 0,
             poll=lambda: 0,
             kill=lambda: None,
+        )
+
+    def _commit(self, argv: list[str]) -> Any:
+        if self.commit_returncode == 0:
+            self.images[argv[-1]] = self.namespace
+
+        def wait(timeout: float) -> int:
+            if self.commit_returncode is None:
+                self.now += 60
+                raise subprocess.TimeoutExpired(argv, timeout)
+            return self.commit_returncode
+
+        def kill() -> None:
+            self.commit_killed, self.commit_returncode = True, -9
+
+        return SimpleNamespace(
+            stdout=None, wait=wait, poll=lambda: self.commit_returncode, kill=kill
         )
 
 
@@ -429,13 +458,15 @@ def _capture(tmp_path, docker: _FakeDocker) -> SandboxCheckpointCapture:
         store=SandboxCheckpointStore(tmp_path / "checkpoints"),
         run=docker.run,
         popen=docker.popen,
-        clock=lambda: 100.0,
+        clock=lambda: docker.now,
         now=lambda: datetime(2026, 10, 13, 12, tzinfo=UTC),
     )
 
 
 def test_capture_commits_exports_uploads_and_records_the_receipt(tmp_path) -> None:
     docker = _FakeDocker(_Image(list(BASE)), _Image([*BASE, NEW]))
+    # The most that an archive of 1 MB may hold.
+    docker.own_bytes = docker.layer_bytes = "4000000"
     capture = _capture(tmp_path, docker)
     uploads: list[dict[str, Any]] = []
 
@@ -466,7 +497,7 @@ def test_capture_commits_exports_uploads_and_records_the_receipt(tmp_path) -> No
         deadline=1_000.0,
     )
 
-    commit = docker.commands[0]
+    commit = docker.commands[1]
     assert commit[:5] == ["docker", "container", "commit", "--pause=false", "container-1234567890"]
     reference = commit[5]
     assert reference.startswith(f"{CHECKPOINT_IMAGE_REPOSITORY}/")
@@ -549,21 +580,16 @@ def test_capture_refuses_a_running_container_and_a_failed_commit(tmp_path) -> No
             max_bytes=10**6,
             deadline=1e3,
         )
-    assert [command[1:3] for command in docker.commands] == [["container", "commit"]]
+    assert [command[1:3] for command in docker.commands] == [
+        ["container", "inspect"],
+        ["container", "commit"],
+    ]
 
 
 def test_capture_removes_an_image_a_timed_out_commit_may_still_create(tmp_path) -> None:
     """Killing the Docker client does not stop the daemon finishing the commit."""
     docker = _FakeDocker(_Image(list(BASE)), _Image([*BASE, NEW]))
-    run = docker.run
-
-    def slow_commit(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        if argv[1:3] == ["container", "commit"]:
-            docker.commands.append(argv)
-            raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
-        return run(argv, **kwargs)
-
-    docker.run = slow_commit  # type: ignore[method-assign]
+    docker.commit_returncode = None
     capture = _capture(tmp_path, docker)
 
     with pytest.raises(subprocess.TimeoutExpired):
@@ -576,8 +602,69 @@ def test_capture_removes_an_image_a_timed_out_commit_may_still_create(tmp_path) 
             deadline=1e3,
         )
 
-    reference = docker.commands[0][-1]
+    assert docker.commit_killed
+    reference = docker.commands[1][-1]
     assert docker.commands[-1] == ["docker", "image", "rm", reference]
+
+
+def _refuses(tmp_path, docker: _FakeDocker, error: type[Exception]) -> list[list[str]]:
+    """The Docker commands of a capture that ends with ``error`` and leaves nothing."""
+    with pytest.raises(error):
+        _capture(tmp_path, docker).capture(
+            _spec(),
+            SimpleNamespace(container_id="c" * 12, running=False, image="i"),
+            [],
+            upload=lambda **_: pytest.fail("nothing to upload"),  # type: ignore[arg-type,return-value]
+            max_bytes=10**6,
+            deadline=1e3,
+        )
+    assert docker.images == {}
+    return [command[1:3] for command in docker.commands]
+
+
+_COMMITTED = [["container", "inspect"], ["container", "commit"], ["image", "history"]]
+
+
+@pytest.mark.parametrize(
+    ("own", "layer", "error", "commands"),
+    [
+        ("4000001", "10", ArchiveExportTooLarge, _COMMITTED[:1]),
+        ("10", "4000001", ArchiveExportTooLarge, [*_COMMITTED, ["image", "rm"]]),
+        ("-1", "10", SandboxCheckpointError, _COMMITTED[:1]),
+        ("10", "", SandboxCheckpointError, [*_COMMITTED, ["image", "rm"]]),
+    ],
+    ids=["container", "image", "container-unknown", "image-unknown"],
+)
+def test_a_sandbox_that_no_archive_could_hold_gets_no_checkpoint(
+    tmp_path, own, layer, error, commands
+) -> None:
+    docker = _FakeDocker(_Image(list(BASE)), _Image([*BASE, NEW]))
+    docker.own_bytes, docker.layer_bytes = own, layer
+    assert _refuses(tmp_path, docker, error) == commands
+
+
+@pytest.mark.parametrize(
+    ("free", "commit", "commands"),
+    [
+        ([len(NEW) - 1], 0, _COMMITTED[:1]),
+        ([len(NEW), 1, 0], None, [*_COMMITTED[:2], ["image", "rm"]]),
+        ([len(NEW), 1, 0], 0, [*_COMMITTED, ["image", "save"], ["image", "save"], ["image", "rm"]]),
+    ],
+    ids=["before", "commit", "export"],
+)
+def test_a_checkpoint_leaves_free_what_every_archive_leaves(
+    tmp_path, monkeypatch, free, commit, commands
+) -> None:
+    docker = _FakeDocker(_Image(list(BASE)), _Image([*BASE, NEW]))
+    docker.commit_returncode = commit
+    room = iter(free)
+    monkeypatch.setattr(
+        sandbox_archives.shutil,
+        "disk_usage",
+        lambda _path: SimpleNamespace(free=SCRATCH_DISK_RESERVE_BYTES + next(room, 0)),
+    )
+    assert _refuses(tmp_path, docker, ArchiveNoSpace) == commands
+    assert docker.commit_killed is (commit is None)
 
 
 def _docker_with_images(images: dict[str, str], *, used: list[str]) -> _FakeDocker:
@@ -673,14 +760,9 @@ def test_a_stalled_export_is_killed_at_the_deadline_and_cleaned_up(tmp_path) -> 
     kills: list[str] = []
 
     def popen(argv: list[str], **_kwargs: Any) -> Any:
+        if argv[2] == "commit" or argv[-1] == "sha256:base":
+            return docker.popen(argv)
         docker.commands.append(argv)
-        if argv[-1] == "sha256:base":
-            return SimpleNamespace(
-                stdout=docker.base.stream(),
-                wait=lambda timeout=None: 0,
-                poll=lambda: 0,
-                kill=lambda: None,
-            )
 
         def kill() -> None:
             kills.append(argv[-1])

@@ -2678,6 +2678,13 @@ permissions, and each object is written once.
 
 - A checkpoint never fails a stop: it runs after the final archive, within the
   same deadline, and a failure logs `sandbox_checkpoint_failed`.
+- A sandbox gets no checkpoint when what it holds besides its image, every file
+  at its full length, is more than four times the maximum archive size (8 GiB by
+  default), or when storing it would leave less than 1 GiB of the disk free. The
+  `error_type` of `sandbox_checkpoint_failed` is then `ArchiveExportTooLarge` or
+  `ArchiveNoSpace`. The chat continues, but it cannot move to another server until
+  a later stop stores a checkpoint. An environment snapshot has the same limits,
+  and a build over them fails.
 - A Sandbox Manager that ends or is killed before it has taken the checkpoint of a
   clean stop leaves a record of it. The next one takes it
   (`sandbox_checkpoint_resumed`), unless the container has started again, and
