@@ -85,6 +85,8 @@ def test_a_line_the_parser_fails_on_is_kept_raw_only_if_it_only_reports(
     tmp_path, caplog, runtime_id, at
 ):
     lines = [json.dumps(x) for x in [*well_formed_lines(runtime_id), *closing_lines(runtime_id)]]
+    # The first reading in a process makes more calls: it fills the type-check caches.
+    _run(runtime_id, str(tmp_path), lines, _Fault(lines[at], None))
     whole = _Fault(lines[at], None)
     expected_events, expected = _run(runtime_id, str(tmp_path), lines, whole)
     if not whole.calls:

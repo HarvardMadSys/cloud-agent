@@ -299,6 +299,20 @@ describe('a model provider being retried', () => {
     );
   });
 
+  it('gives the reason the CLI reported', () => {
+    vi.setSystemTime(at(5));
+    const notice = retries(1, 2, 5, { message: 'Internal server error.' });
+    const { rerender } = render(list(notice, { live: true }));
+
+    expect(anchor(1)).toHaveTextContent(
+      'The request to the model provider failed: Internal server error. Retrying (2 of 15), next try in 18s.',
+    );
+    rerender(list(notice));
+    expect(anchor(1)).toHaveTextContent(
+      'The request to the model provider failed: Internal server error. Retried 2 times.',
+    );
+  });
+
   it.each([
     [{ retry_delay_ms: 0, attempt: 1 }, 'The model provider is busy. Retrying (1)…'],
     [{ retry_delay_ms: 4500 }, 'The model provider is busy. Retrying, next try in 5s.'],

@@ -1016,7 +1016,8 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   visible.
 - The model provider's retries of one request (`api_retry` lifecycle events)
   fold into one row that updates in place, such as "The model provider is
-  busy. Retrying (6 of 15), next try in 18s." The countdown runs from the
+  busy. Retrying (6 of 15), next try in 18s." OpenCode and Kilo say why the
+  request failed, and the row gives their words. The countdown runs from the
   latest notice's recorded time and delay. Once anything follows the row, it
   reads in the past tense: "The model provider was busy. Retried 6 times." A
   503 reads as temporarily unavailable. The row has no Stop button; the

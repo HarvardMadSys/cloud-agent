@@ -258,6 +258,11 @@ _BRIDGE_LINES = [
     {"bridge": "context", "turn_id": "turn-1", "status": "failed", "detail": "no"},
     {"bridge": "question_answered", "id": "question-2"},
     {"bridge": "command_error", "id": "question-2", "detail": "no"},
+    _bridge_event(
+        "session.status",
+        status={"type": "retry", "attempt": 1, "message": "Overloaded", "next": 1},
+    ),
+    _bridge_event("session.compacted"),
 ]
 _BRIDGE_END = {"bridge": "settled", "turn_id": "turn-1", "status": "completed"}
 
@@ -592,9 +597,10 @@ REPORTS: dict[str, set[int]] = {
     # Not: the question, its resolution, the answers and errors, the thread's
     # start, and the whole message. Deltas are merged before the guard.
     "codex": {0, 3, 4, 5, 8, 9, 11, 13, 14},
-    # The updates of the reasoning and tool parts, and the context reports.
-    "opencode": {3, 6, 7, 8, 9, 10, 11, 18, 19},
-    "kilo": {3, 6, 7, 8, 9, 10, 11, 18, 19},
+    # The updates of the reasoning and tool parts, the context reports, a repeated
+    # model request and a compaction.
+    "opencode": {3, 6, 7, 8, 9, 10, 11, 18, 19, 22, 23},
+    "kilo": {3, 6, 7, 8, 9, 10, 11, 18, 19, 22, 23},
     # Not: the session, the answer to the prompt, and the answer's own blocks.
     "pi": {3, 4, 5, 7, 10, 11, 13, 14, 15},
     # The tool call and its update, the plan and the session's name.

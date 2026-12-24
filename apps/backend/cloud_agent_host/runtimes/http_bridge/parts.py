@@ -8,6 +8,7 @@ re-sent with ``state.time.compacted`` is the server pruning that output from con
 
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.harness_event import LINE, HarnessEvent
@@ -58,6 +59,28 @@ def compaction_event(summary: str, trigger: str | None, line: str) -> HarnessEve
     return HarnessEvent(
         LIFECYCLE, cut_by_runner(payload, summary_text=CONTEXT_TEXT_CHARS), raw_line=line
     )
+
+
+def retry_event(status: Any, line: str) -> HarnessEvent | None:
+    """The notice that a failed model request is sent again, as Claude Code's adapter reports it.
+
+    ``next`` is a time in Unix milliseconds. Kilo's ``offline`` has neither a time nor a
+    number, and the attempt 0 after it only says that Kilo found a network again.
+    """
+    status = status if isinstance(status, dict) else {}
+    attempt, next_try = status.get("attempt"), status.get("next")
+    payload: dict[str, Any] = {"phase": "api_retry"}
+    if status.get("type") == "retry" and isinstance(attempt, int) and attempt > 0:
+        payload["attempt"] = attempt
+        # NaN, infinity and a number no clock reaches are no time.
+        if isinstance(next_try, (int, float)) and 0 < next_try < 1e15:
+            payload["retry_delay_ms"] = max(0, round(next_try - time.time() * 1000))
+    elif status.get("type") != "offline":
+        return None
+    message = status.get("message")
+    if isinstance(message, str) and message:
+        payload["message"] = message
+    return HarnessEvent(LIFECYCLE, cut_by_runner(payload, message=500), raw_line=line)
 
 
 def answer_preview(

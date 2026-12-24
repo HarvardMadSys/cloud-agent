@@ -29,7 +29,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 _RUNTIMES = {
@@ -901,6 +901,28 @@ MAX_CONTEXT_OVERFLOWS = 3
 #: How long a new prompt waits for what an ended turn left running in the server.
 REST_TIMEOUT_S = 10.0
 
+#: How long the model provider may fail without any progress of the model before
+#: the turn fails with its message. Both servers would try again for ever.
+PROVIDER_FAILURE_LIMIT_S = 300.0
+#: The longest wait for the next try that the turn sits out.
+PROVIDER_WAIT_LIMIT_S = 120.0
+#: The events that show a failed model request, or progress after one.
+_PROVIDER_EVENTS = frozenset({"session.status", "message.part.updated", "message.part.delta"})
+
+
+def _is_model_progress(event_type: str, properties: dict[str, Any]) -> bool:
+    """Whether an event shows the model writing: text, reasoning, a call or a step's end."""
+    if event_type == "message.part.delta":
+        return bool(properties.get("delta"))
+    part = properties.get("part")
+    if event_type != "message.part.updated" or not isinstance(part, dict):
+        return False
+    state = part.get("state")
+    # A call is pending while the model still writes it. Its later states are the tool's.
+    return part.get("type") == "step-finish" or (
+        part.get("type") == "tool" and isinstance(state, dict) and state.get("status") == "pending"
+    )
+
 
 def _window_too_small(error: dict[str, Any]) -> str:
     """Why a turn that keeps exceeding the context window ends, with the provider's words."""
@@ -930,6 +952,21 @@ class TurnErrors:
     compaction_error: Any = None
     #: Whether the bridge itself aborted the turn.
     aborted: bool = False
+    #: When the provider began to fail without progress since, on the monotonic
+    #: clock, and what it said last.
+    failing_since: float | None = None
+    failure: str = ""
+    #: The sessions, the turn's or a subagent's, that wait for their next try.
+    waiting: set[str] = field(default_factory=set)
+    #: Ends the turn at the limit if it is reached during a wait.
+    timer: threading.Timer | None = None
+
+    def provider_works(self) -> None:
+        """Forget the provider's failures so far."""
+        self.failing_since = None
+        if self.timer is not None:
+            self.timer.cancel()
+            self.timer = None
 
 
 class Bridge:
@@ -1106,13 +1143,13 @@ class Bridge:
                 else:
                     alive = running(alive, self.uid)
 
-    def _abort_session(self, *, timeout: float) -> None:
+    def _abort_session(self, *, timeout: float, stop_rest: bool = True) -> None:
         """POST the session-wide abort, and end what the turn left running.
 
         If the abort has not returned within ``ABORT_GRACE_S``, the turn's
         processes are stopped so the server can finish cancelling; any it leaves
-        are stopped once it returns. Raises the abort's own ``BridgeError``, and
-        returns within ``timeout + 3`` seconds.
+        are stopped once it returns, unless ``stop_rest`` is false. Raises the
+        abort's own ``BridgeError``, and returns within ``timeout + 3`` seconds.
         """
         at_stop = self._turn_processes()
         path = f"/session/{urllib.parse.quote(str(self.session_id), safe='')}/abort"
@@ -1133,7 +1170,8 @@ class Bridge:
             self._stop_processes(at_stop)
             # The request's own timeout bounds it; this wait only backs that up.
             done.wait(max(0.0, deadline - time.monotonic()))
-        self._stop_processes(at_stop)
+        if stop_rest:
+            self._stop_processes(at_stop)
         if failures:
             raise failures[0]
         if not done.is_set():
@@ -1369,8 +1407,10 @@ class Bridge:
 
             try:
                 # Keep ownership throughout, so this session-wide abort cannot
-                # hit a replacement turn.
-                self._abort_session(timeout=5)
+                # hit a replacement turn. When only the model failed, background
+                # commands go on, as after an error for which the server ends
+                # the turn itself.
+                self._abort_session(timeout=5, stop_rest=cause is None)
             except BridgeError as abort_error:
                 self._events_connected.clear()
                 self._turn_id = None
@@ -1511,10 +1551,25 @@ class Bridge:
             if request_id and not self._reply_permission(str(session_id), str(request_id), active):
                 return event_type
 
+        retrying, failure = False, None
+        if event_type in _PROVIDER_EVENTS:
+            with self._turn_lock:
+                # A subagent's requests go to the same provider.
+                if self._turn_id == active and (
+                    session_id == self.session_id or session_id in self._permission_sessions
+                ):
+                    retrying, failure = self._follow_provider(
+                        active, str(session_id), event_type, properties
+                    )
+            if failure is not None:
+                self._fail_active_turn(active, failure, settle_without_idle=False, cause="model")
+                return event_type
         if session_id != self.session_id:
+            if retrying:
+                self.emit({"bridge": "event", "turn_id": active, "event": event})
             return event_type
 
-        forward, failure = True, None
+        forward = True
         with self._turn_lock:
             if self._turn_id != active:
                 return event_type
@@ -1548,6 +1603,60 @@ class Bridge:
         if forward:
             self.emit({"bridge": "event", "turn_id": active, "event": event})
         return event_type
+
+    def _follow_provider(
+        self, turn_id: str, session_id: str, event_type: str, properties: dict[str, Any]
+    ) -> tuple[bool, str | None]:
+        """Whether a session waits to repeat a model request, and why the turn must end, if so.
+
+        The caller holds the turn lock. ``next`` is the time of the next try in Unix
+        milliseconds. Kilo also reports ``offline`` when it cannot reach the
+        provider: it gives no time, tries again once it finds a network, and
+        announces that as attempt 0.
+        """
+        errors = self._errors
+        if _is_model_progress(event_type, properties):
+            errors.waiting.discard(session_id)
+            errors.provider_works()
+            return False, None
+        status = properties.get("status")
+        if event_type != "session.status" or not isinstance(status, dict):
+            return False, None
+        if status.get("type") not in {"retry", "offline"} or status.get("attempt") == 0:
+            errors.waiting.discard(session_id)
+            return False, None
+        if errors.aborted:
+            return False, None
+        errors.waiting.add(session_id)
+        errors.failure = str(status.get("message") or "the model provider does not answer")
+        now = time.monotonic()
+        if errors.failing_since is None:
+            errors.failing_since = now
+            errors.timer = threading.Timer(
+                PROVIDER_FAILURE_LIMIT_S, self._provider_timeout, args=(turn_id, errors, now)
+            )
+            errors.timer.daemon = True
+            errors.timer.start()
+        next_try = status.get("next")
+        wait_s = next_try / 1000 - time.time() if isinstance(next_try, (int, float)) else 0.0
+        if wait_s > PROVIDER_WAIT_LIMIT_S or now - errors.failing_since >= PROVIDER_FAILURE_LIMIT_S:
+            return True, errors.failure
+        return True, None
+
+    def _provider_timeout(self, turn_id: str, errors: TurnErrors, since: float) -> None:
+        """Fail a turn that waits for its next try when the limit is reached.
+
+        A request under way may still succeed; if it fails, that ends the turn.
+        """
+        with self._turn_lock:
+            if (
+                self._turn_id != turn_id
+                or self._errors is not errors
+                or errors.failing_since != since
+                or not errors.waiting
+            ):
+                return
+        self._fail_active_turn(turn_id, errors.failure, settle_without_idle=False, cause="model")
 
     def _take_error(
         self, turn_id: str, event: dict[str, Any], error: Any
@@ -1842,6 +1951,7 @@ class Bridge:
         self._turn_saw_busy = False
         self._turn_failed = False
         self._questions.clear()
+        self._errors.provider_works()
 
     def command(self, command: dict[str, Any]) -> None:
         command_id = str(command.get("id") or "")
