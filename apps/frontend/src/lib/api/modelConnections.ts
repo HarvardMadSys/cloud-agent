@@ -32,7 +32,10 @@ export type ModelConnection = Sent<Omit<ApiSchemas['ModelConnectionView'], 'mode
   model_status: ModelStatus[];
 };
 
-/** `kept_previous_efforts`: a model listing could not be read this time, so what it said earlier was kept. */
+/**
+ * `kept_previous_efforts`: a model listing could not be read this time, so what it said earlier
+ * was kept.
+ */
 export type RefreshedConnection = ModelConnection &
   Sent<Pick<ApiSchemas['RefreshedConnectionView'], 'kept_previous_efforts'>>;
 
