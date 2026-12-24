@@ -17,6 +17,7 @@ from dataclasses import asdict, dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, NoReturn
 
+from cloud_agent_host.action_receipts import ActionReceipts
 from cloud_agent_host.archive.archive_failure_diagnostics import (
     _archive_failure_diagnostic,
     logged_stopped_archive_failure,
@@ -1153,6 +1154,7 @@ class GroupLifecycleController:
                 if original is not None or replacement is not None:
                     raise RetainedChatLost("archived sandbox identity changed during deletion")
             forget_deleted_container_uploads(spec.container_name)
+            ActionReceipts().forget(spec.thread_id)
             self._archive.forget(spec.sandbox_id)
             with self._state.lock:
                 if check is not None:

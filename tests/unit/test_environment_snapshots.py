@@ -267,11 +267,58 @@ def test_without_a_matching_marker_the_installation_runs_and_is_marked(tmp_path,
     ]
 
 
-def test_a_binding_without_a_fingerprint_never_reads_or_writes_a_marker(tmp_path):
-    backend = _MarkedBackend({"v": 1, "setup_fingerprint": FINGERPRINT, "binding_id": "prebuild"})
+@pytest.mark.parametrize("fingerprint", [FINGERPRINT, ""], ids=["saved", "direct"])
+@pytest.mark.parametrize("container", ["exact-container", "restored-container"])
+def test_an_installation_outlives_the_hosts_receipt(tmp_path, fingerprint, container):
+    """An update loses the receipts; a restored or moved sandbox is another container."""
+    bound = _bound(setup_fingerprint=fingerprint)
+    installed = _MarkedBackend(None)
+    EnvironmentPreparation(tmp_path / "before").prepare(installed, bound)
+    [marker] = installed.written
+    kept = _MarkedBackend(marker)
+    kept.manager.inspect = lambda _name: SimpleNamespace(
+        container_id=container, running=True, started_at="boot-two"
+    )
+
+    result = EnvironmentPreparation(tmp_path / "after").prepare(kept, bound)
+
+    assert [call.argv[-1] for call in kept.calls] == ["start"]
+    setup = next(step for step in result["steps"] if step["phase"] == "setup")
+    assert (setup["state"], setup["ran"]) == ("succeeded", False)
+
+
+@pytest.mark.parametrize("fingerprint", [FINGERPRINT, ""])
+def test_a_binding_without_a_fingerprint_trusts_only_its_own_marker(tmp_path, fingerprint):
+    """Nothing says that another workspace ran the same script."""
+    backend = _MarkedBackend(
+        {
+            "v": 1,
+            "setup_fingerprint": fingerprint,
+            "binding_id": "prebuild",
+            "snapshot_id": SNAPSHOT,
+        }
+    )
     EnvironmentPreparation(tmp_path).prepare(backend, _bound(setup_fingerprint=""))
     assert [call.argv[-1] for call in backend.calls] == ["install", "start"]
-    assert backend.written == []
+    assert backend.written == [{"v": 1, "setup_fingerprint": "", "binding_id": "task-binding"}]
+
+
+def test_a_marker_that_cannot_be_used_costs_no_turn(tmp_path, caplog):
+    """The script succeeded: a failed turn would run it again in the next one."""
+
+    def refuse(*_args: Any, **_kwargs: Any) -> None:
+        raise SandboxError("marker directory cannot be trusted")
+
+    backend = _MarkedBackend(None)
+    backend.manager.read_environment_setup_marker = refuse
+    backend.manager.write_environment_setup_marker = refuse
+    prepare = EnvironmentPreparation(tmp_path)
+
+    prepare.prepare(backend, _bound())
+    prepare.prepare(backend, _bound())
+
+    assert [call.argv[-1] for call in backend.calls] == ["install", "start"]
+    assert "environment_setup_marker_not_written" in caplog.text
 
 
 # -- the runner's choice for a new workspace --------------------------------------

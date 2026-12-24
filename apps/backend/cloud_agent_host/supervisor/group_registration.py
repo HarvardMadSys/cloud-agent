@@ -12,6 +12,7 @@ import logging
 import time
 from typing import TYPE_CHECKING
 
+from cloud_agent_host.action_receipts import ActionReceipts
 from cloud_agent_host.archive.sandbox_checkpoints import (
     CheckpointArchiveInvalid,
     CheckpointNotLoaded,
@@ -450,6 +451,7 @@ class GroupRegistration:
         def forget(container_name: str) -> None:
             assert on_absent is not None
             on_absent(container_name)
+            ActionReceipts().forget(thread_id)
             self._archive.forget(sandbox_id)
 
         return prove_admin_deletion_target_absent(

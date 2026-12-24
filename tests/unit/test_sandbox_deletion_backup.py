@@ -20,6 +20,7 @@ import httpx
 import pytest
 from tests.support.archive_policy import hooked_supervisor
 
+from cloud_agent_host.action_receipts import ActionReceipts
 from cloud_agent_host.archive import sandbox_deletion_backup as deletion_backup
 from cloud_agent_host.archive.sandbox_archive_presigned import SignedArchiveRequest
 from cloud_agent_host.archive.sandbox_archives import SCRATCH_DISK_RESERVE_BYTES, ArchiveNoSpace
@@ -384,6 +385,28 @@ def test_absent_discard_retries_when_upload_receipt_cleanup_fails(archive_setup,
     assert not (directory / "discarded.json").exists()
     assert restarted.discard(discard, sandbox_id=spec.sandbox_id)["deleted"] is True
     assert forgotten == [spec.container_name, spec.container_name]
+
+
+@pytest.mark.parametrize("container", ["stopped", "absent"])
+def test_a_deletion_drops_the_receipts_of_the_sandboxs_actions(
+    archive_setup, tmp_path, monkeypatch, container
+):
+    """A leftover one would keep a managed server from being released."""
+    manager, _supervisor, service, identity, spec, _members = archive_setup
+    monkeypatch.setenv("AGENT_HOST_CREDENTIAL_FILE", str(tmp_path / "host" / "credential"))
+    receipts = ActionReceipts()
+    receipts.reserve(spec.thread_id, "term_run", "bound", "deploy")
+    if container == "absent":
+        manager.current = None
+        service = SandboxDeletionBackupService(
+            hooked_supervisor(manager), state_dir=service._state_dir
+        )
+
+    service.discard(
+        replace(identity, request_id="discard-1", archive_key=""), sandbox_id=spec.sandbox_id
+    )
+
+    assert list(receipts.root.iterdir()) == []
 
 
 @pytest.mark.parametrize("replacement", [False, True])

@@ -90,6 +90,12 @@ def test_environment_services_and_stage_boundaries_in_real_container(
         timeout_s=10,
     )
     assert read.returncode == 0, read.stderr
+    # An update of the host loses its receipts; the container itself says that setup ran.
+    updated = EnvironmentPreparation(tmp_path / "updated").prepare(backend, env)
+    assert {step["phase"]: step["ran"] for step in updated["steps"]} == {
+        "setup": False,
+        "start": True,
+    }
 
 
 def test_real_action_executes_command_in_subdirectory_and_stops_only_its_identity(
