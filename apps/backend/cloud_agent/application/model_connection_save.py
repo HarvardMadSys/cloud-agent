@@ -22,6 +22,7 @@ from cloud_agent.application.model_connection_efforts import (
     read_effort_facts,
     refreshed_efforts,
     with_efforts,
+    with_kept_efforts,
 )
 from cloud_agent.application.model_connection_status import verification_status
 from cloud_agent.domain.model_connections import current_check
@@ -54,18 +55,16 @@ class VerificationRefused(Exception):
 
 @dataclass(frozen=True)
 class EditPlan:
-    """What an edit actually changes, and which models it must verify first."""
+    """What an edit actually changes, and which models it must verify first.
+
+    A new Base URL or key re-verifies every model.
+    """
 
     #: Stored columns that differ, except the key.
     changes: dict[str, Any] = field(default_factory=dict)
     #: In plaintext; ``None`` keeps the stored one.
     new_key: str | None = None
     verify: list[str] = field(default_factory=list)
-
-    @property
-    def endpoint_changed(self) -> bool:
-        """Whether the Base URL or the key changes, which re-verifies every model."""
-        return "base_url" in self.changes or self.new_key is not None
 
 
 def plan_edit(
@@ -99,6 +98,18 @@ def kept_checks(row: dict[str, Any], models: list[str]) -> dict[str, dict[str, A
         if entry is not None:
             kept[model] = {key: value for key, value in entry.items() if key != "revision"}
     return kept
+
+
+def edited_checks(
+    row: dict[str, Any], plan: EditPlan, fresh: dict[str, dict[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """The facts to commit with ``plan``, whose ``verify`` models were found ``fresh``."""
+    if "base_url" in plan.changes:
+        return fresh
+    kept = kept_checks(row, list(plan.changes.get("models", row["models"])))
+    if plan.new_key is not None:
+        return with_kept_efforts(fresh, kept)
+    return {**kept, **fresh}
 
 
 async def verify_for_save(

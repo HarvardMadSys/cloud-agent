@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 
-from cloud_agent.application.model_connection_check import check_connection
+from cloud_agent.application.model_connection_check import check_connection, discover_models
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -94,3 +94,79 @@ async def test_invalid_protected_network_setting_refuses_the_check(
     )
     assert result.status == "failed"
     assert result.category == "blocked_address"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("item", "category"),
+    [
+        ('{"type":"reasoning","score":NaN}', "invalid_response"),
+        ('{"type":"reasoning","x":' + "[" * 60_000 + "]" * 60_000 + "}", "not_streaming"),
+    ],
+    ids=["not-json", "deep"],
+)
+async def test_an_answer_that_cannot_be_sent_back_is_a_failed_check(
+    item: str, category: str
+) -> None:
+    result = await check_connection(
+        base_url="https://provider.example/custom",
+        api_key="fake-test-key-not-a-credential",
+        protocol="responses",
+        model="test-model",
+        resolve=_public_address,
+        transport=httpx.MockTransport(lambda request: _tool_call_with(request, item)),
+    )
+    assert (result.status, result.category) == ("unsupported", category)
+
+
+@pytest.mark.asyncio
+async def test_half_a_surrogate_pair_goes_back_as_it_came() -> None:
+    sent: list[bytes] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        sent.append(request.content)
+        return _tool_call_with(request, '{"type":"reasoning","summary":[{"text":"cut \\ud83d"}]}')
+
+    await check_connection(
+        base_url="https://provider.example/custom",
+        api_key="fake-test-key-not-a-credential",
+        protocol="responses",
+        model="test-model",
+        resolve=_public_address,
+        transport=httpx.MockTransport(respond),
+    )
+    assert len(sent) == 2 and b"cut \\ud83d" in sent[1]
+
+
+def _tool_call_with(request: httpx.Request, item: str) -> httpx.Response:
+    """The tool call a first request asks for, after ``item`` in the same answer."""
+    body = json.loads(request.content)
+    call = {
+        "type": "function_call",
+        "call_id": "call_1",
+        "name": body["tools"][0]["name"],
+        "arguments": json.dumps({"value": body["input"][0]["content"].split('"')[1]}),
+    }
+    events = [
+        f'{{"type":"response.output_item.done","item":{one}}}' for one in (item, json.dumps(call))
+    ]
+    events.append('{"type":"response.completed","response":{"status":"completed"}}')
+    return httpx.Response(
+        200,
+        headers={"content-type": "text/event-stream"},
+        text="".join(f"data: {event}\n\n" for event in events),
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_long_listing_is_not_cut() -> None:
+    ids = [f"vendor/model-{number}" for number in range(700)]
+    listed = await discover_models(
+        base_url="https://provider.example/v1",
+        api_key="fake-test-key-not-a-credential",
+        resolve=_public_address,
+        transport=httpx.MockTransport(
+            lambda _request: httpx.Response(200, json={"data": [{"id": name} for name in ids]})
+        ),
+    )
+    assert listed == ids

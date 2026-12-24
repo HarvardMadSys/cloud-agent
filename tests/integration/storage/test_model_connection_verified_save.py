@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -172,3 +173,38 @@ async def test_a_disable_made_while_a_new_key_is_verified_wins(job_pool, job_sto
     assert row["enabled"] is False
     # The create stored the key encrypted, and the late rotation did not replace it.
     assert model_connection_cipher().decrypt(row["api_key_ciphertext"]) == _KEY
+
+
+@pytest.mark.parametrize("second", ["create", "edit"])
+async def test_saves_that_overlap_list_a_model_once(job_pool, job_store, monkeypatch, second):
+    both_verifying = asyncio.Barrier(2)
+
+    async def verify(**kwargs: Any) -> dict[str, Any]:
+        if kwargs["model"] == "shared":
+            # Both saves have passed their first look at the owner's other connections.
+            await asyncio.wait_for(both_verifying.wait(), 20)
+        return _WORKS
+
+    monkeypatch.setattr(check, "verify_model", verify)
+    async with _client(job_store) as client:
+        existing = await client.post(PATH, json=_CREATE)
+        assert existing.status_code == 201, existing.text
+        other = (
+            client.post(PATH, json={**_CREATE, "name": "Two", "models": ["shared"]})
+            if second == "create"
+            else client.patch(
+                f"{PATH}/{existing.json()['id']}",
+                json={"models": [*_CREATE["models"], "shared"]},
+            )
+        )
+        answers = await asyncio.gather(
+            client.post(PATH, json={**_CREATE, "name": "One", "models": ["shared"]}), other
+        )
+
+    listed = [model for row in await _rows(job_pool) for model in row["models"]]
+    assert sorted(listed) == ["gpt-4.1", "o4-mini", "shared"]
+    [refused] = [answer for answer in answers if answer.status_code >= 400]
+    assert refused.status_code == 409, refused.text
+    error = refused.json()["detail"]["error"]
+    assert error["type"] == "model_connection_model_taken"
+    assert error["taken"]["model"] == "shared"

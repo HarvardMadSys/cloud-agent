@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.application.model_connection_anthropic import anthropic_headers, models_url
 from cloud_agent.application.model_connection_check import (
     CheckStop,
-    bounded_get,
     guard_base_url,
+    patient_get,
 )
 from cloud_agent.domain.model_efforts import (
     ANTHROPIC_LISTING_PROTOCOLS,
@@ -92,7 +92,7 @@ async def _listing(
     """One listing's outcome, read by ``deadline`` (the event loop's clock) at the latest."""
     try:
         async with asyncio.timeout_at(deadline):
-            body = await bounded_get(client_transport=transport, url=url, headers=headers)
+            body = await patient_get(client_transport=transport, url=url, headers=headers)
     except CheckStop as stop:
         return ListingRead(failure=stop.category, status=stop.http_status)
     except TimeoutError:
@@ -158,6 +158,27 @@ def with_efforts(
 ) -> dict[str, dict[str, Any]]:
     """``checks`` with each model's effort facts replaced by ``efforts``'."""
     return {model: {**entry, **efforts.get(model, {})} for model, entry in checks.items()}
+
+
+def with_kept_efforts(
+    checks: dict[str, dict[str, Any]], stored: dict[str, dict[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """``checks`` of a new key, with the ``stored`` fact for each API whose listing failed.
+
+    For the same Base URL only: the provider declares a model's levels there, not the key.
+    """
+    result: dict[str, dict[str, Any]] = {}
+    for model, entry in checks.items():
+        before = stored.get(model, {}).get("efforts")
+        kept: dict[str, Any] = before if isinstance(before, dict) else {}
+        efforts = {
+            protocol: kept[protocol]
+            if _unread(fact) and isinstance(kept.get(protocol), dict)
+            else fact
+            for protocol, fact in entry.get("efforts", {}).items()
+        }
+        result[model] = {**entry, "efforts": efforts}
+    return result
 
 
 def _unread(fact: dict[str, Any]) -> bool:

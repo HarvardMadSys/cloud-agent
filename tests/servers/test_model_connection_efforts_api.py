@@ -396,3 +396,34 @@ async def test_a_follow_up_on_a_configured_gateway_keeps_low():
     with raises_http() as refused:
         await _follow_up(connections, parent, reasoning_effort="medium")
     assert refused.value.detail["error"]["offered_efforts"] == ["low", "high", "max"]
+
+
+@pytest.mark.parametrize(
+    ("change", "kept"),
+    [
+        ({"api_key": "sk-fixture-replacement-0000"}, True),
+        ({"api_key": "sk-fixture-replacement-0000", "base_url": "https://moved.example/v1"}, False),
+    ],
+    ids=["same-address", "another-address"],
+)
+async def test_a_new_key_keeps_the_levels_of_a_listing_it_could_not_read(listings, change, kept):
+    listings.answers["gpt-4.1"] = copy.deepcopy(_DECLARED)
+    store = _Store()
+    view = await _create(store)
+    high = {**_DECLARED["chat_completions"], "levels": ["high"]}
+    listings.answers["gpt-4.1"] = {
+        "chat_completions": high,
+        "responses": high,
+        "anthropic_messages": _UNREAD,
+    }
+
+    async with await _client(_settings_app(store)) as client:
+        saved = await client.patch(f"{PATH}/{view['id']}", json=change)
+
+    assert saved.status_code == 200, saved.text
+    entry = store.model_connections.rows[view["id"]]["model_checks"]["gpt-4.1"]
+    assert entry["revision"] == 2
+    assert entry["efforts"]["chat_completions"] == high
+    # What another address declares says nothing about this one.
+    expected = _DECLARED["anthropic_messages"] if kept else _UNREAD
+    assert entry["efforts"]["anthropic_messages"] == expected
