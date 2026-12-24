@@ -8,10 +8,12 @@ vi.mock('@/lib/api/compute', () => ({ setComputeSshKey: vi.fn() }));
 
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { setComputeSshKey, type ComputeConnection } from '@/lib/api/compute';
+import { connectionFields } from '@/test/compute';
 
 import SshKeySetting from './SshKeySetting';
 
 const key = (id: string, name: string, publicKey?: string): ComputeConnection => ({
+  ...connectionFields,
   id,
   name,
   provider_id: 'existing_ssh',

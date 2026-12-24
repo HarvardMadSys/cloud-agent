@@ -28,6 +28,8 @@ if TYPE_CHECKING:
 
 
 BASE = "ghcr.io/harvardmadsys/cloud-agent-sandbox@sha256:" + "a" * 64
+#: The container name :func:`reserve` gives.
+CONTAINER_NAME = "freeinference-chat-restore"
 _ARCHIVES = {
     "enabled": True,
     "region": "us-east-1",
@@ -102,7 +104,7 @@ async def reserve(
         lease_generation=claim["lease_generation"],
         host=host,
         sandbox_id=sandbox_id,
-        container_name="freeinference-chat-restore",
+        container_name=CONTAINER_NAME,
         runtime_id="claude-code",
         runtime_version=claim.get("runtime_version"),
         sandbox_image_digest=claim.get("sandbox_image_digest"),
@@ -241,8 +243,9 @@ async def age_restore_failure(pool, seconds: float, sandbox_id: str = "asbx_rest
             UPDATE agent_sandboxes
             SET last_activity_at = last_activity_at - make_interval(secs => $2),
                 checkpoint_invalid_reports = (
-                    SELECT COALESCE(jsonb_object_agg(key, jsonb_set(
-                        value, '{first}', to_jsonb((value ->> 'first')::double precision - $2)
+                    SELECT COALESCE(jsonb_object_agg(key, value || jsonb_build_object(
+                        'first', (value ->> 'first')::double precision - $2,
+                        'last', (value ->> 'last')::double precision - $2
                     )), '{}') FROM jsonb_each(checkpoint_invalid_reports)
                 )
             WHERE id = $1

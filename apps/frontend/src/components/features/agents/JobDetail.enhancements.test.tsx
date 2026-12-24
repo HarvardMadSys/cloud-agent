@@ -3,7 +3,7 @@ import { navigation, pageConfig, threadQueue } from '@/test/jobDetailPage';
 import { deferred } from '@/test/deferred';
 import { stepRow, stepTitles, stepToggle } from '@/test/chatSteps';
 import { displayJob } from '@/test/displayJob';
-import { offering, undeclaredEfforts } from '@/test/connectionConfig';
+import { offering, undeclaredEfforts, waitingBody } from '@/test/connectionConfig';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -223,7 +223,7 @@ describe('conversation composer continuity', () => {
     fireEvent.change(box, { target: { value: 'Next message, typed while waiting' } });
     await act(async () => request.resolve({ pending: pending('First message'), job: null }));
     expect(box).toHaveValue('Next message, typed while waiting');
-    expect(submitThreadMessage).toHaveBeenCalledWith('thread-first', { prompt: 'First message' });
+    expect(submitThreadMessage).toHaveBeenCalledWith('thread-first', waitingBody('First message'));
     const waiting = screen.getByRole('region', { name: 'Queued messages' });
     expect(within(waiting).getByText('First message')).toBeInTheDocument();
     view.unmount();
@@ -249,9 +249,10 @@ describe('conversation composer continuity', () => {
     expect(box).toHaveValue('Revised message');
     fireEvent.click(screen.getByRole('button', { name: 'Queue' }));
     await waitFor(() => expect(box).toHaveValue(''));
-    expect(submitThreadMessage).toHaveBeenLastCalledWith('thread-first', {
-      prompt: 'Revised message',
-    });
+    expect(submitThreadMessage).toHaveBeenLastCalledWith(
+      'thread-first',
+      waitingBody('Revised message'),
+    );
     view.unmount();
     render(<JobDetail job={job()} userId="alice" />);
     expect(screen.getByLabelText('Add a follow-up')).toHaveValue('');
@@ -352,9 +353,10 @@ describe('visible send modes', () => {
       expect(sendPendingMessageNow).toHaveBeenCalledWith('thread-first', 'pending-new', 1),
     );
     expect(sendPendingMessageNow).toHaveBeenCalledOnce();
-    expect(submitThreadMessage).toHaveBeenCalledWith('thread-first', {
-      prompt: 'Change direction now',
-    });
+    expect(submitThreadMessage).toHaveBeenCalledWith(
+      'thread-first',
+      waitingBody('Change direction now'),
+    );
     const waiting = screen.getByRole('region', { name: 'Queued messages' });
     expect(within(waiting).getByText('Run this after the turn')).toBeInTheDocument();
   });
@@ -438,6 +440,7 @@ describe('visible send modes', () => {
         prompt: 'Use my key',
         model: 'qwen-test',
         model_connection_id: mine,
+        reasoning_effort: 'auto',
       }),
     );
     expect(sendPendingMessageNow).not.toHaveBeenCalled();
@@ -465,10 +468,10 @@ describe('visible send modes', () => {
     expect(screen.queryByRole('button', { name: 'Steer now' })).not.toBeInTheDocument();
     fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
     await waitFor(() =>
-      expect(submitThreadMessage).toHaveBeenCalledWith('thread-first', {
-        prompt: 'Use this spec',
-        attachment_ids: [42],
-      }),
+      expect(submitThreadMessage).toHaveBeenCalledWith(
+        'thread-first',
+        waitingBody('Use this spec', { attachment_ids: [42] }),
+      ),
     );
     expect(sendPendingMessageNow).not.toHaveBeenCalled();
   });

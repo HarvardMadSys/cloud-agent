@@ -13,6 +13,9 @@ DELETION_RETRY_WINDOW_SECONDS = 24 * 60 * 60
 #: The first retry's delay, doubled for every attempt after it, up to the cap.
 DELETION_RETRY_BASE_SECONDS = 60
 DELETION_RETRY_MAX_SECONDS = 60 * 60
+#: How long the sweep of deleted chats waits before it asks a host again whose disk was too full,
+#: doubled for each request that failed: an hour after the first.
+FULL_DISK_RETRY_SECONDS = 30 * 60
 
 #: How long a sandbox that never recorded a container stays unchanged before the sweep of deleted
 #: chats deletes it.

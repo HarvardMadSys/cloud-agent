@@ -73,9 +73,20 @@ class PendingMessageRepository(Protocol):
     async def replayed_message(
         self, *, user_id: str, client_request_id: str, fingerprint: str | None
     ) -> dict[str, Any] | None:
-        """The pending message an owner's key already made, or ``None``.
+        """The message an owner's key already made, or ``None``.
 
-        Raises ``ClientRequestConflict`` when the key named another submission.
+        ``{"message": row}`` while it waits, ``{"job_id": id}`` once the running turn it was sent
+        into has it. One that became a turn of its own is ``replayed_submission``'s. Raises
+        ``ClientRequestConflict`` when the key named another submission, or a message its owner
+        has deleted.
+        """
+        ...
+
+    async def key_holder(self, *, user_id: str, client_request_id: str) -> dict[str, Any] | None:
+        """What an owner's key made, whatever the request asked for.
+
+        ``{"message": row}`` while the message waits, ``{"job_id": id}`` once it is a turn, and
+        with ``inputs`` too, the messages sent into that turn, once it was sent into one.
         """
         ...
 
@@ -155,15 +166,17 @@ class PendingMessageRepository(Protocol):
 
         The lease is durable and reclaimable after ``lease_seconds``. Only one
         control-plane process can win a revision; the result names the message,
-        target job, and exact current attempt it owns.
+        target job, and exact current attempt it owns. ``None`` also while a message
+        sent into the same turn earlier still waits to be delivered.
         """
         ...
 
     async def recoverable_send_now_handoffs(
-        self, *, lease_seconds: float, limit: int = 50
+        self, *, lease_seconds: float, limit: int = 50, job_id: str | None = None
     ) -> list[dict[str, Any]]:
         """List unclaimed or expired handoffs whose target attempt is running.
 
+        Of each turn, or of ``job_id`` alone, only the message to deliver next, if any may be.
         A process may claim them without holding a lock over sandbox manager I/O.
         """
         ...
@@ -175,9 +188,19 @@ class PendingMessageRepository(Protocol):
         ...
 
     async def expired_send_now_handoffs(
-        self, *, wait_seconds: float, lease_seconds: float, limit: int = 50
+        self,
+        *,
+        wait_seconds: float,
+        longest_wait_seconds: float,
+        lease_seconds: float,
+        limit: int = 50,
     ) -> list[dict[str, Any]]:
-        """List reclaimable handoffs whose turn ended or never acquired a host."""
+        """List reclaimable handoffs whose turn ended or has no host to take them.
+
+        A turn waits for a host ``wait_seconds`` from the message or, if later, from the end of
+        its last attempt. One that hosts keep giving back holds a message no longer than
+        ``longest_wait_seconds``.
+        """
         ...
 
     async def return_to_queue(

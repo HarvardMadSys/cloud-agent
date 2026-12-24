@@ -325,7 +325,7 @@ async def _made_by_key(
     client_request_id: str | None,
     fingerprint: str | None,
 ) -> AgentThreadMessageResult | None:
-    """The message an earlier send under this key left waiting, or the turn it became."""
+    """The message an earlier send under this key left waiting, or the turn that has it."""
     if client_request_id is None:
         return None
     key = {
@@ -335,14 +335,18 @@ async def _made_by_key(
     }
     # The message first: it leaves in the commit that makes its turn, so one that is gone by
     # this read has a turn by the next.
-    waiting = await job_store.pending_messages.replayed_message(**key)
-    if waiting is not None:
-        return AgentThreadMessageResult(pending=_pending_response(waiting["message"]))
-    job = await job_store.conversation_commands.replayed_submission(**key)
-    if job is None:
-        return None
+    made = await job_store.pending_messages.replayed_message(**key)
+    if made is not None and "message" in made:
+        return AgentThreadMessageResult(pending=_pending_response(made["message"]))
+    if made is None:
+        job = await job_store.conversation_commands.replayed_submission(**key)
+        if job is None:
+            return None
+        made = {"job_id": job["id"]}
     return AgentThreadMessageResult(
-        job=_job_response(await _owned_job(job_store.conversation_queries, str(job["id"]), user))
+        job=_job_response(
+            await _owned_job(job_store.conversation_queries, str(made["job_id"]), user)
+        )
     )
 
 
@@ -364,13 +368,85 @@ async def submit_thread_message(
     """Send a message: the next turn now if nothing is running, otherwise queued.
 
     The answer is ``job`` or ``pending``. A resend with the same ``Idempotency-Key`` answers
-    with what the first send made; the same key under different content is a 409
-    ``idempotency_conflict``. ``require_idle`` binds the send to ``expected_latest_job_id`` and
+    with what the first send made, or with the running turn that took it; the same key under
+    different content, or for a message deleted since, is a 409 ``idempotency_conflict``. If only the model, level or skills differ, the error's ``made``
+    has the message the key made, in this answer's form. ``require_idle`` binds the send to ``expected_latest_job_id`` and
     refuses it with ``conversation_changed`` if any chat sharing the workspace is active. A
     message that would become a turn now is refused with 429 ``queued_turn_limit`` past the
     owner's limit.
     """
     job_store = require_store(store)
+    try:
+        return await _submit_message(
+            thread_id,
+            body,
+            idempotency_key,
+            user=user,
+            job_store=job_store,
+            app_credentials=app_credentials,
+            owners=owners,
+        )
+    except ClientRequestConflict as exc:
+        assert idempotency_key is not None
+        made = await _same_message_under_key(
+            job_store, thread_id=thread_id, body=body, key=idempotency_key, user=user
+        )
+        if made is None:
+            raise
+        raise HTTPException(
+            status_code=409,
+            detail=error_detail(exc.type, exc.message, made=made.model_dump(mode="json")),
+        ) from exc
+
+
+async def _same_message_under_key(
+    job_store: _TurnsStorage,
+    *,
+    thread_id: str,
+    body: AgentThreadMessageCreate,
+    key: str,
+    user: dict[str, Any],
+) -> AgentThreadMessageResult | None:
+    """The message a key was used for, if it has the text and files of ``body``.
+
+    Its other choices differ, so its sender has to see what it runs on. A guarded message is
+    left out: under a new key its guard lets it through only if the conversation is as its sender
+    saw it, so it is not made twice.
+    """
+    if body.require_idle:
+        return None
+    held = await job_store.pending_messages.key_holder(
+        user_id=user["user_id"], client_request_id=key
+    )
+    if held is None:
+        return None
+    files = sorted(body.attachment_ids or [])
+    if "message" in held:
+        pending = _pending_response(held["message"])
+        same = (pending.thread_id, pending.prompt) == (thread_id, body.prompt)
+        if same and sorted(pending.attachment_ids or []) == files:
+            return AgentThreadMessageResult(pending=pending)
+        return None
+    job = _job_response(await _owned_job(job_store.conversation_queries, held["job_id"], user))
+    if "inputs" in held:
+        # Only a message without files goes into a running turn.
+        same = body.prompt in held["inputs"] and not files
+    else:
+        same = job.task_prompt == body.prompt and sorted(f.id for f in job.attachments) == files
+    return AgentThreadMessageResult(job=job) if same and job.thread_id == thread_id else None
+
+
+async def _submit_message(
+    thread_id: str,
+    body: AgentThreadMessageCreate,
+    idempotency_key: str | None,
+    *,
+    user: dict[str, Any],
+    job_store: _TurnsStorage,
+    app_credentials: Any | None,
+    owners: Any,
+) -> AgentThreadMessageResult:
+    """Make the message, or answer with what an earlier send under this key made."""
     latest = await _owned_latest_turn(job_store, thread_id, user)
     fingerprint = (
         request_fingerprint(
@@ -601,31 +677,39 @@ def _mid_turn_input_unsupported() -> HTTPException:
     )
 
 
-async def _hand_over_once_claimed(
+async def _hand_over_in_order(
     job_store: _TurnsStorage,
     *,
     thread_id: str,
     job_id: str,
-    message: dict[str, Any],
+    message: dict[str, Any] | None,
     owners: Any,
     app_credentials: Any | None,
     signal: JobEventSignal | None = None,
 ) -> None:
-    """Eagerly wait for a host; the durable worker remains the crash backstop."""
+    """Deliver ``message`` once a host has the turn, and then those sent into it later.
+
+    Without one, only the later ones. The durable worker remains the crash backstop.
+    """
+    outcomes: list[send_now_delivery.HandoffOutcome] = []
     try:
-        outcome = await send_now_delivery.wait_for_handoff(
-            job_store,
-            job_id=job_id,
-            message=message,
-            signal=signal,
-        )
-        if outcome.requeued:
-            await _settle(
-                job_store,
-                thread_id=thread_id,
-                owners=owners,
-                app_credentials=app_credentials,
-            )
+        try:
+            if message is not None:
+                outcomes.append(
+                    await send_now_delivery.wait_for_handoff(
+                        job_store, job_id=job_id, message=message, signal=signal
+                    )
+                )
+            if message is None or outcomes[0].claimed:
+                await send_now_delivery.deliver_waiting(job_store, job_id=job_id, outcomes=outcomes)
+        finally:
+            if any(outcome.requeued for outcome in outcomes):
+                await _settle(
+                    job_store,
+                    thread_id=thread_id,
+                    owners=owners,
+                    app_credentials=app_credentials,
+                )
     except Exception:
         logger.warning(
             "agent_send_now_hand_over_failed",
@@ -678,7 +762,7 @@ async def send_pending_message_now(
     message = began["message"]
     if began["attempt_id"] is None:
         send_now_delivery.start_send_now_handover(
-            _hand_over_once_claimed(
+            _hand_over_in_order(
                 job_store,
                 thread_id=thread_id,
                 job_id=str(began["job_id"]),
@@ -710,6 +794,18 @@ async def send_pending_message_now(
             exc_info=True,
         )
         handoff = send_now_delivery.HandoffOutcome()
+    if handoff.claimed:
+        # One sent while this one was on its way had to wait for it.
+        send_now_delivery.start_send_now_handover(
+            _hand_over_in_order(
+                job_store,
+                thread_id=thread_id,
+                job_id=str(began["job_id"]),
+                message=None,
+                owners=owners,
+                app_credentials=app_credentials,
+            )
+        )
     if handoff.reason is None:
         return await _queue_result(
             job_store,

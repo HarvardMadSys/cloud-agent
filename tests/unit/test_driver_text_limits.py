@@ -32,7 +32,6 @@ from cloud_agent_host.runtimes import (
     TEXT_LIMITS,
     ClaudeCodeRuntime,
     OpencodeRuntime,
-    PiRuntime,
     cut_by_runner,
     cut_once_masked,
     raw_payload,
@@ -146,11 +145,6 @@ def test_a_raw_line_is_cut_only_where_masking_sees_the_cut(inside):
         line, protocol="codex-app-server", notification={}
     )
     assert _bridge_raw_row(line).payload == raw_payload(line)
-    retry = {"type": "auto_retry_start", "attempt": 1, "maxAttempts": 3, "errorMessage": line}
-    (notice,) = PiRuntime().parse_events(json.dumps(retry))
-    assert notice.payload == raw_payload(
-        f"pi retries (1 of 3, in None ms): {line}", reason="retrying"
-    )
 
 
 #: Each Codex event that leaves a field to the runner: the notification that
@@ -389,6 +383,16 @@ _PI = {
         "text",
         500,
     ),
+    "retried error": (
+        lambda value: [
+            {"type": "auto_retry_start", "attempt": 1, "maxAttempts": 3, "errorMessage": value},
+            {"type": "agent_start"},
+        ],
+        "lifecycle",
+        "api_retry",
+        "message",
+        500,
+    ),
     "injected text": (
         lambda value: [
             {
@@ -402,6 +406,9 @@ _PI = {
         4000,
     ),
 }
+
+
+_PI_ENDS = {"type": "agent_end", "messages": [{"role": "assistant", "stopReason": "stop"}]}
 
 
 @pytest.mark.parametrize("inside", _INSIDE[:1])
@@ -418,7 +425,8 @@ def test_pi_leaves_each_cut_to_the_runner(tmp_path, case, inside):
         process.feed = _turn_lines(
             {"id": prompt_id, "type": "response", "command": "prompt", "success": True},
             *lines(_across(limit, inside)),
-            {"type": "agent_end", "messages": [{"role": "assistant", "stopReason": "stop"}]},
+            # Only the last run's error is the turn's.
+            *([] if case == "agent error" else [_PI_ENDS]),
         )
 
     _stored(_one(list(turn.iter_events()), event_type, phase), field, limit)

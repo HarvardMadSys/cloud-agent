@@ -24,9 +24,12 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.support.ports import held_ports
+
+from cloud_agent.workers.stop_notice import STOP_NOTICE, StopNotice
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 # RFC 6761 reserves these top-level names: no resolver anywhere answers them.
 _RESERVED_SUFFIXES = ("test", "invalid", "example")
@@ -55,6 +58,18 @@ def _ci_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     os.umask(0o022)
 
 
+@pytest.fixture(autouse=True)
+def _an_unused_stop_notice() -> None:
+    """Start each test in a process that was never told to stop.
+
+    ``STOP_NOTICE`` is the process's own, and keeps the time it was given for the shutdown that
+    follows. One given by an earlier test would leave a later test's shutdown no time to wait. The
+    modules that use it hold the object itself, so it is made new in place.
+    """
+    vars(STOP_NOTICE).clear()
+    vars(STOP_NOTICE).update(vars(StopNotice()))
+
+
 @pytest.fixture
 def new_york() -> Iterator[None]:
     """This server's local time is New York's, not UTC.
@@ -72,6 +87,13 @@ def new_york() -> Iterator[None]:
     else:
         os.environ["TZ"] = before
     time.tzset()
+
+
+@pytest.fixture
+def free_port() -> Iterator[Callable[[], int]]:
+    """Ports kept for the servers this test starts; see `held_ports`."""
+    with held_ports() as port:
+        yield port
 
 
 def never_resolves(host: str | bytes | None) -> bool:

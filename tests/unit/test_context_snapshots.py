@@ -268,7 +268,7 @@ def test_pi_is_asked_nothing_after_its_turn(tmp_path):
                     "id": record["id"],
                     "command": "get_state",
                     "success": True,
-                    "data": {"sessionId": "s1"},
+                    "data": {"sessionId": "s1", "isStreaming": False, "isCompacting": False},
                 }
             )
         elif kind == "prompt":
@@ -287,7 +287,8 @@ def test_pi_is_asked_nothing_after_its_turn(tmp_path):
     assert turn.wait().status == "completed"
     sent = [record["type"] for record in process.sent]
     assert "get_session_stats" not in sent and "get_messages" not in sent
-    assert sent[-1] == "prompt"
+    # It is only asked whether it is idle, which ends the turn.
+    assert set(sent[sent.index("prompt") + 1 :]) == {"get_state"}
     assert not any(e.payload.get("phase") == "context_snapshot" for e in events)
 
 

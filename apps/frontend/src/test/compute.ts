@@ -1,6 +1,84 @@
 import { fireEvent, within } from '@testing-library/react';
 
-import type { RenewalPolicy, ServerCheck } from '@/lib/api/compute';
+import type {
+  ComputeAllocation,
+  ComputeConnection,
+  ComputeOperation,
+  ComputeProvider,
+  ComputeServerSnapshot,
+  RenewalPolicy,
+  ServerCheck,
+} from '@/lib/api/compute';
+
+/** What a server sends that a test leaves as a new, unmanaged server has it. */
+export const allocationFields = {
+  connection_id: null,
+  ssh_connection_id: null,
+  sandbox_storage_path: null,
+  ssh_host_key_policy: null,
+  expiration_known: false,
+  check_interval_seconds: null,
+  created_at: null,
+  predecessor_id: null,
+  rotation: { enabled: false, decide_at: null, replace_after: null, last: null },
+  management_mode: 'observe',
+  desired_state: 'present',
+} satisfies Partial<ComputeAllocation>;
+
+/** A machine's SSH address, which a test of something else leaves unknown. */
+export const nodeAddress = { address: null, port: null, username: null };
+
+/** What a Host sends that a test leaves as an idle Host has it. */
+export const hostFields = {
+  drain_fence_active: false,
+  removal_pending: false,
+  slots_used: 0,
+  slots_total: null,
+  slots_desired: null,
+  last_heartbeat_at: null,
+  physical_host: null,
+  sandbox_manager_url: null,
+  allows_new_groups: true,
+  allows_claims: true,
+} satisfies Partial<ComputeServerSnapshot['hosts'][number]>;
+
+/** A Host the inventory lists, on no server unless `over` names one. */
+export function serverHost(
+  host: string,
+  status: string,
+  over: Partial<ComputeServerSnapshot['hosts'][number]> = {},
+): ComputeServerSnapshot['hosts'][number] {
+  return {
+    ...hostFields,
+    host,
+    status,
+    retained_groups: 0,
+    allocation_id: null,
+    compute_node_id: null,
+    ...over,
+  };
+}
+
+/** What an account or SSH key sends that a test leaves unrecorded. */
+export const connectionFields = {
+  observed_at: null,
+  created_at: null,
+  updated_at: null,
+  added_by: null,
+} satisfies Partial<ComputeConnection>;
+
+/** What an operation sends that a test leaves empty. */
+export const operationFields = {
+  result: {},
+  cancel_acknowledgement: null,
+} satisfies Partial<ComputeOperation>;
+
+/** What a provider sends that a test leaves at an API-token provider's. */
+export const providerFields = {
+  secret_label: 'API token',
+  requires_ssh_connection: false,
+  provision_storage_path: null,
+} satisfies Partial<ComputeProvider>;
 
 export function renewalPolicy(overrides: Partial<RenewalPolicy> = {}): RenewalPolicy {
   return {

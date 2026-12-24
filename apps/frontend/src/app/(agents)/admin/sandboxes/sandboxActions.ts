@@ -2,6 +2,7 @@ import {
   archiveAdminSandbox,
   deleteAdminSandbox,
   restoreAdminSandbox,
+  restoreAdminSandboxCheckpoint,
   stopAdminSandbox,
   type AdminSandbox,
   type AdminSandboxDetail,
@@ -17,7 +18,7 @@ const CHECKPOINT_ONLY = 'Only its checkpoint in S3 holds this sandbox';
 const FILES_LOST =
   'The files saved in its checkpoint are lost to its chats, and the chats cannot continue.';
 
-export type SandboxAction = 'stop' | 'archive' | 'restore' | 'delete' | 'discard';
+export type SandboxAction = 'stop' | 'archive' | 'restore' | 'delete' | 'discard' | 'recover';
 
 /** The server's clock when it observed a sandbox, in milliseconds; NaN before any. */
 export function observedAt(observed: string | undefined): number {
@@ -52,12 +53,15 @@ export function withoutContainer(sandbox: AdminSandbox): boolean {
   );
 }
 
+const CLOSED_ACCOUNTS =
+  'Chats of a closed account do not count, so for a suspended owner, close the account.';
+
 /** Why a sandbox without a container may not be deleted while a chat waits for it. */
 function awaitedReason(sandbox: AdminSandbox): string | null {
   if (sandbox.awaited === 'restore')
-    return 'Its chats can still continue: their next message restores this sandbox from its checkpoint. To delete the sandbox, first have its chats deleted.';
+    return `Its chats can still continue: their next message can restore this sandbox from its checkpoint. To delete the sandbox, first have its chats deleted. ${CLOSED_ACCOUNTS}`;
   if (sandbox.awaited === 'turn')
-    return 'A message of one of its chats waits to run in this sandbox. To delete the sandbox, first have that message stopped or the chat deleted.';
+    return `A message of one of its chats waits to run in this sandbox. To delete the sandbox, first have that message stopped or the chat deleted. ${CLOSED_ACCOUNTS}`;
   return null;
 }
 
@@ -81,6 +85,8 @@ export function notStoppedReason(
   action: 'removing' | 'deleting',
   serverNow: number,
 ): string {
+  const awaited = sandbox && action === 'deleting' ? awaitedReason(sandbox) : null;
+  if (awaited) return awaited;
   if (
     sandbox &&
     action === 'deleting' &&
@@ -277,6 +283,19 @@ export function deleteBlockedReason(
   );
 }
 
+/**
+ * Whether a lost sandbox can be restored from its checkpoint again. A failed deletion left
+ * the checkpoint; one that is under way or complete rules it out.
+ */
+export function isRecoverable(sandbox: AdminSandbox | undefined): boolean {
+  return (
+    sandbox?.state === 'lost' &&
+    sandbox.restorable &&
+    sandbox.container_id === null &&
+    ['none', 'failed'].includes(sandbox.deletion_state)
+  );
+}
+
 /** Keep individual and batch controls on the same reviewed eligibility rules. */
 export function sandboxActionState(
   detail: AdminSandboxDetail | null,
@@ -337,7 +356,9 @@ export function sandboxActionBlocked(
       ? state.deleteBlocked
       : kind === 'discard'
         ? state.discardBlocked
-        : state.inventoryBlocked;
+        : kind === 'recover'
+          ? state.controlsBlocked
+          : state.inventoryBlocked;
 }
 
 /** The identity and last activity the administrator reviewed, which every action sends. */
@@ -379,5 +400,6 @@ export function applySandboxAction(
       ? archiveAdminSandbox(sandbox.id, reviewed, signal, true)
       : archiveAdminSandbox(sandbox.id, reviewed, signal);
   }
+  if (kind === 'recover') return restoreAdminSandboxCheckpoint(sandbox.id, reviewed, signal);
   return restoreAdminSandbox(sandbox.id, reviewed, signal);
 }

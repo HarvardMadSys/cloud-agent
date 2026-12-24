@@ -176,6 +176,31 @@ describe('native side chat session', () => {
     expect(forkAgentJob).toHaveBeenCalledWith(anchor.id, expect.anything());
   });
 
+  it('waits, after its fork was given up, until the task can be forked again', async () => {
+    vi.useFakeTimers();
+    const message = 'The sandbox did not answer.';
+    vi.mocked(forkAgentJob).mockRejectedValueOnce(new APIError('native_fork_failed', message, 409));
+    const { result } = renderHook(() => useSideChatSession(source, userId, true, [], sideTab));
+    await flush();
+    expect(result.current.error).toBe(message);
+    vi.mocked(getAgentJob).mockResolvedValue({
+      ...anchor,
+      native_fork_available: false,
+      native_fork_unavailable: 'forking',
+    });
+    act(() => result.current.retry());
+    await flush();
+    expect(result.current.status).toBe('waiting');
+    expect(result.current.error).toBeNull();
+    vi.mocked(getAgentJob).mockResolvedValue(anchor);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(result.current.status).toBe('ready');
+    const [first, second] = vi.mocked(forkAgentJob).mock.calls;
+    expect(second[1]?.requestId).not.toBe(first[1]?.requestId);
+  });
+
   it('does not issue a new fork if the panel closes during the source lookup', async () => {
     let resolve!: (job: AgentJobApi) => void;
     vi.mocked(getAgentJob).mockReturnValueOnce(

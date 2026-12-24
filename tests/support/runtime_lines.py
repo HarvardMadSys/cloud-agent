@@ -14,12 +14,15 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from unittest import mock
 
 from tests.support.model_urls import connection_url
+from tests.support.pi_process import pi_answer
 
 from cloud_agent_host.drivers import LaunchContext, TurnInput
 from cloud_agent_host.runtimes import SubscriptionBaseUrl
 from cloud_agent_host.runtimes.live import get_driver
+from cloud_agent_host.runtimes.pi import session as pi_session
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -62,6 +65,32 @@ class ScriptedProcess:
 
     def request_prefixes(self) -> list[dict[str, Any]]:
         return []
+
+
+class _ScriptedPi(ScriptedProcess):
+    """A pi that says it is idle, after the lines it was already fed."""
+
+    def write_line(self, text: str) -> None:
+        super().write_line(text)
+        command = json.loads(text)
+        if command["type"] == "get_state":
+            state = {"sessionId": SESSION_ID, "isStreaming": False, "isCompacting": False}
+            self.feed.append(json.dumps(pi_answer("get_state", command["id"], **state)))
+
+
+class _InlinePump:
+    """pi's output read on the caller's thread, where an empty feed is its end."""
+
+    def __init__(self, _process: Any, lines: Iterator[str], *, name: str) -> None:
+        del name
+        self._lines = lines
+
+    def get(self, timeout: float | None) -> str | None:
+        del timeout
+        return next(self._lines, None)
+
+    def close(self, *, drain: bool = False) -> None:
+        del drain
 
 
 def _fixture(name: str) -> list[dict[str, Any]]:
@@ -240,6 +269,8 @@ def _pi_update(**update: Any) -> dict[str, Any]:
     return {"type": "message_update", "assistantMessageEvent": update}
 
 
+#: pi takes the prompt, without which no turn has begun.
+_PI_ACCEPTS = pi_answer("prompt", "prompt-2")
 _PI_END = {
     "type": "agent_end",
     "willRetry": False,
@@ -247,7 +278,7 @@ _PI_END = {
 }
 _PI_LINES = [
     {"type": "session", "version": 3, "id": SESSION_ID},
-    {"type": "response", "id": "prompt-2", "command": "prompt", "success": True},
+    _PI_ACCEPTS,
     {"type": "message_start", "message": {"role": "assistant"}},
     _pi_update(type="thinking_delta", contentIndex=0, delta="Th"),
     _pi_update(type="thinking_end", contentIndex=0, content="Thinking"),
@@ -514,17 +545,11 @@ _SCRIPTS = {
     "kilo": _bridge_script("kilo"),
     "pi": _Script(
         "pi",
-        [
-            {
-                "type": "response",
-                "id": "state-1",
-                "success": True,
-                "data": {"sessionId": SESSION_ID},
-            }
-        ],
+        [],
         _PI_LINES,
         _PI_END,
         [
+            _PI_ACCEPTS,
             _pi_update(type="text_end", contentIndex=9, content=ANSWER),
             {"type": "message_end", "message": {"role": "assistant"}},
         ],
@@ -594,7 +619,7 @@ def closing_lines(runtime_id: str) -> list[dict[str, Any]]:
 def opened_session(runtime_id: str, state_dir: str) -> tuple[ScriptedProcess, Any]:
     """The runtime's real live session, its process started and ready for one turn."""
     script = _SCRIPTS[runtime_id]
-    process = ScriptedProcess()
+    process = _ScriptedPi() if runtime_id == "pi" else ScriptedProcess()
     process.feed = [json.dumps(line) for line in script.opening]
     context = LaunchContext(
         workdir="/w",
@@ -605,7 +630,8 @@ def opened_session(runtime_id: str, state_dir: str) -> tuple[ScriptedProcess, An
         member_config_dir="/home/agent/member",
     )
     session = get_driver(script.driver).launch_live(context)
-    session.ensure_started(model=script.model, reasoning_effort=None)
+    with mock.patch.object(pi_session, "pump_process", _InlinePump):
+        session.ensure_started(model=script.model, reasoning_effort=None)
     return process, session
 
 

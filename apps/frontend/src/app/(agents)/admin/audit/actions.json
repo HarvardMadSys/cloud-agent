@@ -380,6 +380,11 @@
     "kind": "change"
   },
   {
+    "action": "agent.sandbox.restore_checkpoint",
+    "category": "sandboxes",
+    "kind": "change"
+  },
+  {
     "action": "agent.sandbox.stop",
     "category": "sandboxes",
     "kind": "change"

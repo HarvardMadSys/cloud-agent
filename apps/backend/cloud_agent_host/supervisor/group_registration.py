@@ -83,9 +83,9 @@ class GroupRegistration:
         """Install the control plane's authoritative member aliases.
 
         A moved group (one the control plane rehomed under a later generation) is
-        created only from ``restore``, its checkpoint, and never empty. A sandbox
-        whose deletion found no container here gets none of that generation any more. A creation
-        or lifecycle check in progress is waited for until ``wait_until``.
+        created only from ``restore``, its checkpoint, and never empty. A sandbox whose
+        deletion found no container here gets none of that generation any more. A creation or
+        lifecycle check in progress is waited for until ``wait_until``.
         """
         slots = self._validated_slots(spec, members)
         with self._state.lock:

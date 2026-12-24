@@ -185,26 +185,32 @@ async def end_leftover_sessions(
 
 
 async def reset_agent_tables(
-    conn: Any, *, leftover_after: timedelta = LEFTOVER_SESSION_AGE
+    conn: Any, *, leftover_after: timedelta = LEFTOVER_SESSION_AGE, new_files: bool = False
 ) -> None:
     """Empty every ``agent_*`` table and re-seed the policy singletons.
+
+    With ``new_files`` every table is truncated, for a test that measures how PostgreSQL
+    stores or finds its rows.
 
     Sessions busy for longer than ``leftover_after`` are ended first. Every table is locked
     as ``TRUNCATE`` would lock it, so a writer an earlier test left behind is waited for.
     """
     await end_leftover_sessions(conn, older_than=leftover_after)
     async with conn.transaction():
-        await _empty_agent_tables(conn)
+        await _empty_agent_tables(conn, new_files=new_files)
     await _seed_policies(conn)
 
 
-async def _empty_agent_tables(conn: Any) -> None:
+async def _empty_agent_tables(conn: Any, *, new_files: bool) -> None:
     """Empty the tables that hold rows, by the cheapest way that leaves no trace.
 
     ``TRUNCATE`` gives each of some 120 tables and 650 indexes a new file, most of a second,
     for a test that wrote a few rows. Deleting them takes a millisecond, but keeps the file
-    and the planner's row count. So a table that grew or was analysed (never: -1) is truncated, and no
-    test's plans depend on the one before.
+    and the planner's row count. So a table that grew or was analysed (never: -1) is truncated.
+
+    Up to :data:`_DELETE_UP_TO_BYTES` of dead rows stay in a table's file until autovacuum
+    comes by. They add to what a scan of the table or of an index costs, and leave less room
+    on its pages, so a test that measures either asks for ``new_files``.
     """
     names = [
         row["tablename"]
@@ -216,7 +222,7 @@ async def _empty_agent_tables(conn: Any) -> None:
     if not names:
         return
     await conn.execute(f"LOCK TABLE {', '.join(names)} IN ACCESS EXCLUSIVE MODE")
-    to_truncate = await conn.fetchval(
+    to_truncate = new_files or await conn.fetchval(
         "SELECT EXISTS (SELECT 1 FROM pg_class WHERE oid = ANY($1::text[]::regclass[]) "
         "AND (reltuples >= 0 OR pg_relation_size(oid) > $2))",
         names,

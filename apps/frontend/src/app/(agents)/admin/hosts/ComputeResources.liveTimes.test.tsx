@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/compute';
 import type { ComputeAllocation } from '@/lib/api/compute';
-import { renewalPolicy } from '@/test/compute';
+import { allocationFields, connectionFields, operationFields, renewalPolicy } from '@/test/compute';
 import ComputeResources from './ComputeResources';
 import SshKeyName from './SshKeyName';
 
@@ -22,6 +22,7 @@ const pass = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
 
 function server(name: string, over: Partial<ComputeAllocation>): ComputeAllocation {
   return {
+    ...allocationFields,
     id: name,
     name,
     provider_id: 'cloudlab',
@@ -46,6 +47,7 @@ async function showThenFail() {
     server('starting', { state: 'pending', created_at: fromNow(-6) }),
   ];
   vi.mocked(api.getComputeProviders).mockResolvedValueOnce({
+    ssh_connection_id: null,
     providers: [],
     deployment_profiles: [],
     secret_store_configured: true,
@@ -60,6 +62,7 @@ async function showThenFail() {
   vi.mocked(api.getComputeOperations).mockResolvedValueOnce({
     operations: [
       {
+        ...operationFields,
         id: 'operation-1',
         request_id: 'request-1',
         kind: 'provision',
@@ -149,6 +152,7 @@ it('counts how long ago an SSH key was added', async () => {
   render(
     <SshKeyName
       sshKey={{
+        ...connectionFields,
         id: 'key',
         name: 'Key',
         provider_id: 'existing_ssh',

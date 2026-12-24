@@ -52,6 +52,7 @@ const READ_AHEAD = new Set([
   '/v1/agent/usage/containers',
   '/v1/agent/usage/resources',
   '/v1/agent/usage/tokens',
+  '/v1/agent/usage/context',
 ]);
 
 function job(id, prompt = id) {

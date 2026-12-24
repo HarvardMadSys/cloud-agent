@@ -64,7 +64,8 @@ export async function createAgentJob(
   );
 }
 
-export async function cancelAgentJob(jobId: string): Promise<{ id: string }> {
+/** A turn that ended before the request came is answered as it ended, `cancel_requested` false. */
+export async function cancelAgentJob(jobId: string): Promise<ApiSchemas['AgentJobCancelResponse']> {
   return requestJson(`/v1/agent/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
 }
 

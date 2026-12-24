@@ -776,6 +776,11 @@ class GitHubAppCredentials:
             ttl=number_setting("github_repository_cache_s"),
         )
 
+    @property
+    def serves_github_com(self) -> bool:
+        """Whether the user tokens held here are github.com's, and not another GitHub server's."""
+        return self._config.api_base.rstrip("/") == GITHUB_API
+
     def cached_moved_repository(
         self, user_id: str, installation_ids: tuple[int, ...], repo: str
     ) -> str | None:
@@ -967,6 +972,24 @@ class GitHubAppCredentials:
         if not isinstance(permissions, dict) or not isinstance(permissions.get("push"), bool):
             raise GitHubAppError(f"GitHub returned no permissions for {endpoint}")
         return body if permissions["push"] else None
+
+    async def is_public_repository(self, user_token: str, repo: str) -> bool:
+        """Whether GitHub, asked as this user, says that everyone may read the repository."""
+        async with self._http() as client:
+            response = await client.get(
+                f"{self._config.api_base}{_repository_endpoint(repo)}",
+                headers=_headers(user_token),
+            )
+        status = response.status_code
+        if status == 401:
+            raise UserAuthorizationRevoked("GitHub refused the user's token", status=status)
+        if status != 200:
+            raise GitHubAppError(f"could not read whether {repo} is public ({status})")
+        try:
+            body = response.json()
+        except ValueError as exc:
+            raise GitHubAppError(f"GitHub returned no repository for {repo}") from exc
+        return isinstance(body, dict) and body.get("private") is False
 
     async def user_profile(self, user_token: str) -> dict[str, Any]:
         """Return ``{"id", "login"}`` for the GitHub user a token speaks as."""

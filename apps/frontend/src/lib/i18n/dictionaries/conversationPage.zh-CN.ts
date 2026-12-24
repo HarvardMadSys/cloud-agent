@@ -49,6 +49,7 @@ export const conversationPageZhCN: Record<keyof typeof conversationPageEn, strin
   'fork.inheritedPartial': '无法加载这个 Fork 接续的最早那些步骤。',
   'fork.retry': '重试',
   'fork.openParent': '打开原任务',
+  'conversationPage.stopTooLate': '这次运行在此之前已经结束，没有停止任何运行。',
   'conversationPage.stopFailed': '无法停止这次运行',
   'conversationPage.loadingTerminal': '正在加载终端…',
   'conversationPage.loadingEnvironment': '正在加载环境…',

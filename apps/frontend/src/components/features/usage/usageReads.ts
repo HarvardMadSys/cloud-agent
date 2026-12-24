@@ -30,12 +30,10 @@ export const usageInsights = keptRead('usage-insights', (signal, range: UsageRan
   getContextInsights({ range, sort: 'recent', filters: NO_FILTERS, limit: INSIGHTS_PAGE, signal }),
 );
 
-/**
- * Reads what the page opens on and is not kept yet. Not the context insights: they are the heaviest
- * read, and stand below it.
- */
+/** Reads what the page opens on and is not kept yet, the heaviest read last. */
 export function preloadUsage(account: string): void {
   void usageContainers.preload(account);
   void usageTokens.preload(account, FIRST_USAGE_RANGE);
   void usageResources.preload(account, FIRST_USAGE_RANGE);
+  void usageInsights.preload(account, FIRST_USAGE_RANGE);
 }

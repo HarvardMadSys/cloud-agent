@@ -238,6 +238,27 @@ msgstr ""
 "自己的 `shared_acquire_conflict` 记录里。"
 
 #: ../developer/runner-lease-troubleshooting.md
+msgid "`shared_acquire_unanswered`"
+msgstr "`shared_acquire_unanswered`"
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid ""
+"Sandbox manager: the runner stopped waiting before its sandbox request "
+"was answered: chat and attempt. The lease the request took is released at"
+" once."
+msgstr "沙箱管理器：runner 在沙箱请求得到回答之前就停止了等待。记录包含对话和尝试。该请求取得的租约会立即释放。"
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid "`shared_member_superseded_lease_released`"
+msgstr "`shared_member_superseded_lease_released`"
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid ""
+"Sandbox manager: a chat's next turn ended a lease that an older one had "
+"left behind: chat, and the activation generations of both."
+msgstr "沙箱管理器：对话的下一个轮次结束了较早的激活遗留的租约。记录包含对话，以及两者的激活代次。"
+
+#: ../developer/runner-lease-troubleshooting.md
 msgid "`shared_turn_interrupt_failed`"
 msgstr ""
 

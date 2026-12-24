@@ -569,6 +569,7 @@ FAMILIES: tuple[Family, ...] = (
             "OPENCODE_GATEWAY_MODEL",
             "OPENCODE_GATEWAY_REASONING_EFFORT",
             "PI_CODING_AGENT_DIR",
+            "PI_GATEWAY_CONTEXT_WINDOW",
             "PI_GATEWAY_MODEL",
             "PI_GATEWAY_REASONING",
             "OPENAI_API_KEY",

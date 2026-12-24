@@ -29,7 +29,8 @@ from cloud_agent.application.model_connection_status import verification_status
 from cloud_agent.domain.model_connections import current_check
 
 if TYPE_CHECKING:
-    from cloud_agent.application.model_connection_check import ReportProgress
+    from cloud_agent.application.model_connection_check import FoundModel, ReportProgress
+    from cloud_agent.application.model_connection_efforts import EffortRead
     from cloud_agent.ports import ModelConnectionRepository
 
 
@@ -144,14 +145,16 @@ async def verify_endpoint(
     models: list[str],
     every: bool = True,
     report: ReportProgress | None = None,
+    found: FoundModel | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Verify ``models`` at this endpoint, with nothing reserved against anybody.
 
     With ``every`` false, for a connection the deployment provides, it refuses only
-    when no model has an agent that can use it.
+    when no model has an agent that can use it. ``found`` is given each model's facts as its
+    checks end, with its reasoning levels only if the listings were read by then.
     """
     results, efforts = await _verify_and_read(
-        base_url=base_url, api_key=api_key, models=models, report=report
+        base_url=base_url, api_key=api_key, models=models, report=report, found=found
     )
     results = with_efforts(results, efforts)
     statuses = [verification_status(model, results[model]) for model in models]
@@ -162,15 +165,33 @@ async def verify_endpoint(
 
 
 async def _verify_and_read(
-    *, base_url: str, api_key: str, models: list[str], report: ReportProgress | None = None
+    *,
+    base_url: str,
+    api_key: str,
+    models: list[str],
+    report: ReportProgress | None = None,
+    found: FoundModel | None = None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
     """Each model's native facts and what both listings say of it, within ``SAVE_TIMEOUT_S``."""
     deadline = asyncio.get_running_loop().time() + SAVE_TIMEOUT_S
+    listed: dict[str, dict[str, Any]] = {}
+
+    async def listings() -> EffortRead:
+        read = await read_effort_facts(base_url=base_url, api_key=api_key, models=models)
+        listed.update(read.facts)
+        return read
+
+    def tell(model: str, entry: dict[str, Any]) -> None:
+        if found is not None:
+            found(model, {**entry, **listed.get(model, {})})
+
     try:
         async with asyncio.timeout_at(deadline):
             results, read = await asyncio.gather(
-                verify_models(base_url=base_url, api_key=api_key, models=models, report=report),
-                read_effort_facts(base_url=base_url, api_key=api_key, models=models),
+                verify_models(
+                    base_url=base_url, api_key=api_key, models=models, report=report, found=tell
+                ),
+                listings(),
             )
     except TimeoutError:
         raise VerificationTimedOut from None

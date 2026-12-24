@@ -4,10 +4,12 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import type { ComputeConnection } from '@/lib/api/compute';
+import { connectionFields } from '@/test/compute';
 
 import SshKeyFacts from './SshKeyFacts';
 
 const key = (name: string): ComputeConnection => ({
+  ...connectionFields,
   id: name,
   name,
   provider_id: 'existing_ssh',

@@ -180,6 +180,8 @@ class ResidentLaunch:
     # ``"1"`` on its owner's own vendor sign-in: the URL is the vendor's own origin, which
     # the CLI is not given, and ``credential`` is empty.
     inference_subscription: str = ""
+    # The model's context size in tokens, for a CLI that has to be told it.
+    inference_context_length: int | None = None
     # What the deployment keeps of the owner's sign-in, taken into the member's login dir
     # before a new process starts; a live one serves a turn whatever is kept now.
     kept_login: KeptLogin | None = field(default=None, repr=False)
@@ -859,6 +861,8 @@ class ResidentTransportFactory:
                 return child_id
             baseline, child_id = self._recover_preparing_fork(spec, source, existing, source_id)
         else:
+            # A failure here made no child, so nothing of it is journaled.
+            member_launch(runtime_id).prepare_fork(self._manager, spec)
             baseline = self._begin_fork_journal(spec, source, operation_id, expected, source_id)
             child_id = ""
 

@@ -458,6 +458,17 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
             return await read_operator_connection(conn, connection_id)
 
     @override
+    async def operator_context_length(self, *, connection_id: str, model: str) -> int | None:
+        async with self._pool.acquire() as conn:
+            length = await conn.fetchval(
+                "SELECT context_length FROM agent_operator_model_limits "
+                "WHERE operator_connection_id = $1 AND model = $2",
+                connection_id,
+                model,
+            )
+        return None if length is None else int(length)
+
+    @override
     async def bind_operator_residency(
         self,
         *,

@@ -3,7 +3,8 @@
 
 pi does not honour ``OPENAI_BASE_URL``; a custom gateway is a provider entry in
 ``models.json``. This writes it from the environment on every start and
-``exec``s the real CLI with argv untouched, never through a shell. The config
+``exec``s the real CLI with the argv it was given, never through a shell; a new
+chat's gets the session file made for it (``session_args``). The config
 holds a credential, so it goes to the member's activation tmpfs, never the
 workspace.
 """
@@ -12,6 +13,7 @@ import json
 import os
 import shutil
 import sys
+import uuid
 
 #: It moved to the second name in May 2026; the image's default is from the
 #: first.
@@ -19,6 +21,10 @@ PI_PACKAGES = ("@mariozechner/pi-coding-agent", "@earendil-works/pi-coding-agent
 #: The first release that gates a repository's own resources behind project
 #: trust, and the first that accepts ``--approve``.
 PROJECT_TRUST_SINCE = (0, 79, 0)
+#: pi compacts once 16,384 tokens of the window are left, and keeps the last
+#: 20,000. With a window not far above both it would compact after every run, so
+#: a smaller one is left to pi's own default and its recovery from a full context.
+MIN_CONTEXT_WINDOW = 40_000
 
 
 def plugin_args() -> list[str]:
@@ -74,6 +80,22 @@ def trust_args() -> list[str]:
     return ["--approve"] if release is not None and release >= PROJECT_TRUST_SINCE else []
 
 
+def session_args(args: list[str]) -> list[str]:
+    """Create the session file of a new chat, and have pi use it.
+
+    pi itself writes the file only with the first message, so a chat of nothing
+    but plugin commands had none to resume. pi writes its header into an empty
+    one as it starts: from then on a missing file is a lost conversation.
+    """
+    if "--session" in args or "--session-dir" not in args[:-1]:
+        return []
+    directory = args[args.index("--session-dir") + 1]
+    os.makedirs(directory, exist_ok=True)
+    path = os.path.join(directory, f"{uuid.uuid4()}.jsonl")
+    with open(path, "x", encoding="utf-8"):
+        return ["--session", path]
+
+
 def main() -> None:
     """Write pi's provider config from the environment and exec pi."""
     try:
@@ -96,6 +118,10 @@ def main() -> None:
         # Without this pi 0.73.1 ignores `--thinking`. Only for a turn that
         # asked for a depth: always set, pi would send `medium` on every turn.
         entry["reasoning"] = True
+    window = os.environ.get("PI_GATEWAY_CONTEXT_WINDOW", "")
+    if window.isdecimal() and int(window) >= MIN_CONTEXT_WINDOW:
+        # pi takes 128,000 tokens for a model that does not say.
+        entry["contextWindow"] = int(window)
     config = {
         "providers": {
             "freeinference": {
@@ -115,7 +141,8 @@ def main() -> None:
     os.environ["NODE_DISABLE_COMPILE_CACHE"] = "1"
     # pi accepts explicit package directories under --no-extensions (0.73.1,
     # 1.2.0).
-    os.execvp("pi", ["pi", *plugin_args(), *trust_args(), *sys.argv[1:]])
+    given = sys.argv[1:]
+    os.execvp("pi", ["pi", *plugin_args(), *trust_args(), *given, *session_args(given)])
 
 
 if __name__ == "__main__":

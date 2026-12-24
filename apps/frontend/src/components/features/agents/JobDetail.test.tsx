@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
+import { stopAnswer } from '@/test/stopAnswer';
 import { laterTurn, navigation, pageConfig, threadQueue } from '@/test/jobDetailPage';
 import { stepRow, stepToggle, trajectoryLink } from '@/test/chatSteps';
 import { displayJob } from '@/test/displayJob';
 import { storedOnClock } from '@/test/storedEvents';
-import { offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { offering, TEST_CONNECTION, waitingBody } from '@/test/connectionConfig';
 import '@testing-library/jest-dom/vitest';
 
 import {
@@ -248,6 +249,10 @@ beforeEach(() => {
 
 afterEach(() => cleanup());
 
+function expectSent(threadId: string, ...message: Parameters<typeof waitingBody>) {
+  expect(submitThreadMessage).toHaveBeenCalledWith(threadId, waitingBody(...message));
+}
+
 describe('JobDetail', () => {
   it('opens the latest live question while an older completed turn is being viewed', async () => {
     const job = makeJob({ state: 'done', threadId: 'thread-questions', currentAttemptId: 1 });
@@ -349,18 +354,14 @@ describe('JobDetail', () => {
       expect(screen.getByRole('button', { name: 'Send side chat message' })).toBeEnabled(),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
-    await waitFor(() =>
-      expect(submitThreadMessage).toHaveBeenCalledWith('tabs-thread-2', { prompt: 'Second draft' }),
-    );
+    await waitFor(() => expectSent('tabs-thread-2', 'Second draft'));
     fireEvent.click(screen.getByRole('tab', { name: 'Side chat' }));
     expect(screen.getByRole('textbox', { name: 'Message side chat' })).toHaveValue('First draft');
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Send side chat message' })).toBeEnabled(),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
-    await waitFor(() =>
-      expect(submitThreadMessage).toHaveBeenCalledWith('tabs-thread-1', { prompt: 'First draft' }),
-    );
+    await waitFor(() => expectSent('tabs-thread-1', 'First draft'));
     expect(new Set(vi.mocked(forkAgentJob).mock.calls.map((call) => call[1]?.requestId)).size).toBe(
       2,
     );
@@ -490,7 +491,7 @@ describe('JobDetail', () => {
       />,
     );
     openWorkspace();
-    const git = screen.getByLabelText('Git workspace');
+    const git = await screen.findByLabelText('Git workspace');
     fireEvent.click(within(git).getByRole('tab', { name: 'review' }));
     const review = within(git).getByRole('button', { name: 'Review' });
     expect(review).toBeEnabled();
@@ -547,7 +548,7 @@ describe('JobDetail', () => {
         />,
       );
       openWorkspace();
-      const git = screen.getByLabelText('Git workspace');
+      const git = await screen.findByLabelText('Git workspace');
       fireEvent.click(within(git).getByRole('tab', { name: 'review' }));
       const watch = within(git).getByRole('button', { name: 'Watch PR and merge' });
       await act(async () => undefined);
@@ -900,20 +901,18 @@ describe('JobDetail', () => {
     fireEvent.click(screen.getByRole('button', { name: /^(Send|Queue)$/ }));
     await waitFor(() =>
       expect(submitThreadMessage).toHaveBeenLastCalledWith('original-thread', {
-        prompt: 'Use this spec next',
-        model: 'glm-test',
-        model_connection_id: TEST_CONNECTION,
+        ...waitingBody('Use this spec next', { model: 'glm-test' }),
         skill_ids: [],
         attachment_ids: [42],
       }),
     );
   });
 
-  it('omits PR watching in both outcome and Git actions when there is no published PR', () => {
+  it('omits PR watching in both outcome and Git actions when there is no published PR', async () => {
     render(<JobDetail job={makeJob({ state: 'done' })} userId="alice" />);
     expect(screen.queryByRole('button', { name: 'Watch PR and merge' })).not.toBeInTheDocument();
     openWorkspace();
-    const git = screen.getByLabelText('Git workspace');
+    const git = await screen.findByLabelText('Git workspace');
     fireEvent.click(within(git).getByRole('tab', { name: 'review' }));
     expect(screen.queryByRole('button', { name: 'Watch PR and merge' })).not.toBeInTheDocument();
   });
@@ -1017,9 +1016,7 @@ describe('JobDetail', () => {
     expect(screen.getByLabelText('Model for this run')).toHaveValue('glm-test');
     fireEvent.change(screen.getByLabelText('Add a follow-up'), { target: { value: 'Carry on' } });
     fireEvent.click(screen.getByRole('button', { name: /^(Send|Queue)$/ }));
-    await waitFor(() =>
-      expect(submitThreadMessage).toHaveBeenCalledWith('thread-models', { prompt: 'Carry on' }),
-    );
+    await waitFor(() => expectSent('thread-models', 'Carry on', { model: 'glm-test' }));
   });
 
   it('manages the goal through its conversation, not through the turn on screen', async () => {
@@ -1061,7 +1058,7 @@ describe('JobDetail', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Upload files' }));
     expect(pick).toHaveBeenCalledOnce();
     fireEvent.change(input, { target: { files: [file] } });
-    expect(uploadAttachment).toHaveBeenCalledWith(file, 'spec.txt');
+    expect(uploadAttachment).toHaveBeenCalledWith(file, 'spec.txt', expect.any(Function));
     expect(screen.getByText('spec.txt')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^(Send|Queue)$/ })).toBeDisabled();
     fireEvent.keyDown(box, { key: 'Enter' });
@@ -1073,16 +1070,16 @@ describe('JobDetail', () => {
     expect(box).toHaveValue('Use this spec');
     fireEvent.click(screen.getByRole('button', { name: /^(Send|Queue)$/ }));
     await waitFor(() => expect(box).toHaveValue(''));
-    expect(submitThreadMessage).toHaveBeenLastCalledWith('ajob_1', {
-      prompt: 'Use this spec',
-      attachment_ids: [42],
-    });
+    expect(submitThreadMessage).toHaveBeenLastCalledWith(
+      'ajob_1',
+      waitingBody('Use this spec', { attachment_ids: [42] }),
+    );
     expect(screen.getByText('spec.txt').closest('[data-outgoing-message]')).not.toBeNull();
     expect(deleteAttachment).not.toHaveBeenCalled();
     fireEvent.change(box, { target: { value: 'Next message' } });
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() =>
-      expect(submitThreadMessage).toHaveBeenLastCalledWith('ajob_1', { prompt: 'Next message' }),
+      expect(submitThreadMessage).toHaveBeenLastCalledWith('ajob_1', waitingBody('Next message')),
     );
   });
 
@@ -1122,12 +1119,7 @@ describe('JobDetail', () => {
       held.resolve({ id: 43 });
     });
     fireEvent.click(screen.getByRole('button', { name: 'Queue' }));
-    await waitFor(() =>
-      expect(submitThreadMessage).toHaveBeenCalledWith('ajob_1', {
-        prompt: 'Use this screenshot',
-        attachment_ids: [43],
-      }),
-    );
+    await waitFor(() => expectSent('ajob_1', 'Use this screenshot', { attachment_ids: [43] }));
     await waitFor(() => expect(box).toHaveValue(''));
     expect(screen.getByText(path!).closest('[data-outgoing-message]')).not.toBeNull();
     expect(deleteAttachment).not.toHaveBeenCalled();
@@ -1160,17 +1152,15 @@ describe('JobDetail', () => {
     render(<JobDetail job={makeJob()} />);
     const box = screen.getByLabelText('Add a follow-up');
     const file = new File(['data'], 'notes.txt');
-    fireEvent.drop(box.closest('form')!, {
-      dataTransfer: { files: [file], items: [], types: ['Files'] },
-    });
-    await waitFor(() => expect(uploadAttachment).toHaveBeenCalledWith(file, 'notes.txt'));
+    const dataTransfer = { files: [file], items: [], types: ['Files'] };
+    fireEvent.drop(box.closest('form')!, { dataTransfer });
+    await waitFor(() => expect(uploadAttachment).toHaveBeenCalledOnce());
+    expect(uploadAttachment).toHaveBeenCalledWith(file, 'notes.txt', expect.any(Function));
     fireEvent.click(await screen.findByRole('button', { name: 'Remove notes.txt' }));
     await waitFor(() => expect(deleteAttachment).toHaveBeenCalledWith(12));
     fireEvent.change(box, { target: { value: 'Without the file' } });
     fireEvent.keyDown(box, { key: 'Enter' });
-    await waitFor(() =>
-      expect(submitThreadMessage).toHaveBeenCalledWith('ajob_1', { prompt: 'Without the file' }),
-    );
+    await waitFor(() => expectSent('ajob_1', 'Without the file'));
   });
 
   it('uses current thread MCP bindings and preserves permissions when switching a server off', async () => {
@@ -1574,9 +1564,7 @@ describe('JobDetail', () => {
 
   it('uses the real cancel endpoint and refreshes the job', async () => {
     const reload = vi.fn();
-    vi.mocked(cancelAgentJob).mockResolvedValue({
-      id: 'ajob_1',
-    });
+    vi.mocked(cancelAgentJob).mockResolvedValue(stopAnswer('ajob_1'));
     render(<JobDetail job={makeJob()} onReload={reload} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
@@ -1586,9 +1574,7 @@ describe('JobDetail', () => {
   });
 
   it('stops an active run with Escape without intercepting a draft or repeating', async () => {
-    vi.mocked(cancelAgentJob).mockResolvedValue({
-      id: 'ajob_1',
-    });
+    vi.mocked(cancelAgentJob).mockResolvedValue(stopAnswer('ajob_1'));
     render(<JobDetail job={makeJob()} />);
 
     const composer = screen.getByLabelText('Add a follow-up');
@@ -1606,9 +1592,7 @@ describe('JobDetail', () => {
   });
 
   it('resets the Escape stop guard when navigation supplies a different active job', async () => {
-    vi.mocked(cancelAgentJob).mockResolvedValue({
-      id: 'ajob_1',
-    });
+    vi.mocked(cancelAgentJob).mockResolvedValue(stopAnswer('ajob_1'));
     const view = render(<JobDetail job={makeJob()} />);
     fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => expect(cancelAgentJob).toHaveBeenCalledWith('ajob_1'));
@@ -1637,11 +1621,7 @@ describe('JobDetail', () => {
     fireEvent.change(box, { target: { value: 'Now add a regression test' } });
     fireEvent.click(screen.getByRole('button', { name: /^(Send|Queue)$/ }));
 
-    await waitFor(() =>
-      expect(submitThreadMessage).toHaveBeenCalledWith('ajob_1', {
-        prompt: 'Now add a regression test',
-      }),
-    );
+    await waitFor(() => expectSent('ajob_1', 'Now add a regression test'));
     const queue = await screen.findByRole('region', { name: 'Queued messages' });
     expect(within(queue).getByText('Now add a regression test')).toBeInTheDocument();
     expect(within(queue).getByText('1 pending')).toBeInTheDocument();
@@ -1689,7 +1669,7 @@ describe('JobDetail', () => {
     fireEvent.keyDown(box, { key: 'Enter', metaKey: true });
 
     await waitFor(() => expect(sendPendingMessageNow).toHaveBeenCalledTimes(1));
-    expect(submitThreadMessage).toHaveBeenCalledWith('ajob_1', { prompt: 'then run the linter' });
+    expectSent('ajob_1', 'then run the linter');
     expect(sendPendingMessageNow).toHaveBeenCalledWith('ajob_1', 'apmsg_new', 1);
     expect(window.location.pathname).not.toMatch(/apmsg/);
   });
@@ -1715,11 +1695,7 @@ describe('JobDetail', () => {
 
     fireEvent.keyDown(composer, { key: 'Enter' });
 
-    await waitFor(() =>
-      expect(submitThreadMessage).toHaveBeenCalledWith('ajob_1', {
-        prompt: 'Now add a regression test',
-      }),
-    );
+    await waitFor(() => expectSent('ajob_1', 'Now add a regression test'));
     expect(window.location.pathname).toBe('/ajob_child');
     expect(navigation.push).not.toHaveBeenCalled();
   });
@@ -1760,9 +1736,7 @@ describe('JobDetail', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /^(Send|Queue)$/ }));
 
-    await waitFor(() =>
-      expect(submitThreadMessage).toHaveBeenCalledWith('ajob_1', { prompt: 'Carry on' }),
-    );
+    await waitFor(() => expectSent('ajob_1', 'Carry on'));
   });
 
   it('keeps the current turn actionable while the conversation is running', () => {
@@ -1813,7 +1787,7 @@ describe('JobDetail', () => {
     expect(screen.queryByRole('dialog', { name: 'Run details' })).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Task workspace' })).toBeInTheDocument();
     await waitFor(() => expect(getAgentJobGit).toHaveBeenCalledWith('ajob_1'));
-    const git = screen.getByLabelText('Git workspace');
+    const git = await screen.findByLabelText('Git workspace');
     await waitFor(() => expectReady(within(git).getByRole('button', { name: 'Refresh' })));
     expect(git).toHaveTextContent('agent/ajob_1');
     expect(git).not.toHaveTextContent('Live workspace');
@@ -2961,7 +2935,7 @@ describe('JobDetail', () => {
     render(<JobDetail job={makeJob({ state: 'done' })} />);
     openWorkspace();
 
-    const git = screen.getByLabelText('Git workspace');
+    const git = await screen.findByLabelText('Git workspace');
     await waitFor(() => expect(within(git).getByText('-plain text')).toBeInTheDocument());
     expect(optionNames(within(git).getByRole('combobox', { name: 'Jump to a file' }))).toEqual([
       'config.yml (+1 −1)',
@@ -3045,7 +3019,7 @@ describe('JobDetail', () => {
     render(<JobDetail job={makeJob({ state: 'done' })} />);
     openWorkspace();
 
-    const git = screen.getByLabelText('Git workspace');
+    const git = await screen.findByLabelText('Git workspace');
     expect(within(git).getByText('Refreshing…')).toHaveAttribute('aria-disabled', 'true');
     expect(git).not.toHaveTextContent('Loading');
     expect(git).not.toHaveTextContent('Unavailable');

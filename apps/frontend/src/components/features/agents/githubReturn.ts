@@ -73,6 +73,12 @@ export function takeReturnPath(): string | null {
   return isAppPath(path) ? path : null;
 }
 
+/** Forget the draft an account left for the trip, as it signs out. */
+export function clearReturnDraft(userId?: string): void {
+  remove(draftKey(userId));
+  remove(DRAFT_KEY);
+}
+
 /**
  * The draft to restore, without consuming it: a component may be rendered twice before it commits.
  */

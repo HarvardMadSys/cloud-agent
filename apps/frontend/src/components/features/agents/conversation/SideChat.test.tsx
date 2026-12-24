@@ -1,5 +1,12 @@
 // @vitest-environment jsdom
-import { agentConfig, offering, TEST_CONNECTION, undeclaredEfforts } from '@/test/connectionConfig';
+import { stopAnswer } from '@/test/stopAnswer';
+import {
+  agentConfig,
+  offering,
+  TEST_CONNECTION,
+  undeclaredEfforts,
+  waitingBody,
+} from '@/test/connectionConfig';
 import receiptContract from '../../../../../../../tests/fixtures/side_chat_job_receipt.json';
 import { installSideChatLocks } from './sideChatTestSupport';
 import '@testing-library/jest-dom/vitest';
@@ -200,7 +207,7 @@ beforeEach(() => {
         ? { ...job, state: 'cancelled', conversation_state: 'failed', native_state: 'lost' }
         : job,
     );
-    return { id };
+    return stopAnswer(id);
   });
 });
 afterEach(() => {
@@ -277,10 +284,10 @@ describe('Side Chat', () => {
     expect(screen.getByRole('button', { name: 'Send side chat message' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
     await waitFor(() =>
-      expect(submitThreadMessage).toHaveBeenCalledExactlyOnceWith('side', {
-        prompt: 'Why keep the files?',
-        attachment_ids: [42],
-      }),
+      expect(submitThreadMessage).toHaveBeenCalledExactlyOnceWith(
+        'side',
+        waitingBody('Why keep the files?', { model: 'model-a', attachment_ids: [42] }),
+      ),
     );
     await waitFor(() =>
       expect(screen.queryByRole('img', { name: file.name })).not.toBeInTheDocument(),
@@ -305,10 +312,10 @@ describe('Side Chat', () => {
     await waitFor(() => expect(sendButton).toBeEnabled());
     fireEvent.click(sendButton);
     await waitFor(() =>
-      expect(submitThreadMessage).toHaveBeenCalledExactlyOnceWith('side', {
-        prompt: 'Why keep the files?',
-        attachment_ids: [42],
-      }),
+      expect(submitThreadMessage).toHaveBeenCalledExactlyOnceWith(
+        'side',
+        waitingBody('Why keep the files?', { model: 'model-a', attachment_ids: [42] }),
+      ),
     );
   });
 
@@ -329,10 +336,10 @@ describe('Side Chat', () => {
     expect(screen.getByRole('img', { name: file.name })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
     await waitFor(() => expect(submitThreadMessage).toHaveBeenCalledTimes(2));
-    expect(submitThreadMessage).toHaveBeenLastCalledWith('side', {
-      prompt: 'Why keep the files?',
-      attachment_ids: [42],
-    });
+    expect(submitThreadMessage).toHaveBeenLastCalledWith(
+      'side',
+      waitingBody('Why keep the files?', { model: 'model-a', attachment_ids: [42] }),
+    );
     expect(uploadAttachment).toHaveBeenCalledTimes(1);
     await waitFor(() =>
       expect(screen.queryByRole('img', { name: file.name })).not.toBeInTheDocument(),
@@ -363,9 +370,10 @@ describe('Side Chat', () => {
     await waitFor(() => expect(deleteAttachment).toHaveBeenCalledExactlyOnceWith(42));
     fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
     await waitFor(() =>
-      expect(submitThreadMessage).toHaveBeenCalledExactlyOnceWith('side', {
-        prompt: 'Why keep the files?',
-      }),
+      expect(submitThreadMessage).toHaveBeenCalledExactlyOnceWith(
+        'side',
+        waitingBody('Why keep the files?', { model: 'model-a' }),
+      ),
     );
   });
 
@@ -419,9 +427,10 @@ describe('Side Chat', () => {
     });
     await act(async () => releaseSubmission());
     await screen.findByRole('button', { name: 'Stop side chat' });
-    expect(submitThreadMessage).toHaveBeenCalledExactlyOnceWith('side', {
-      prompt: 'Why keep the files?',
-    });
+    expect(submitThreadMessage).toHaveBeenCalledExactlyOnceWith(
+      'side',
+      waitingBody('Why keep the files?', { model: 'model-a' }),
+    );
     expect(screen.getByRole('textbox', { name: 'Message side chat' })).toHaveValue(
       'And what about the logs?',
     );
@@ -639,11 +648,10 @@ describe('Side Chat', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
     await screen.findByRole('button', { name: 'Stop side chat' });
     // Addressed to the side chat's own conversation, never to the main one.
-    expect(submitThreadMessage).toHaveBeenCalledExactlyOnceWith('side', {
-      prompt: 'Why keep the files?',
-      model: 'model-b',
-      model_connection_id: TEST_CONNECTION,
-    });
+    expect(submitThreadMessage).toHaveBeenCalledExactlyOnceWith(
+      'side',
+      waitingBody('Why keep the files?', { model: 'model-b' }),
+    );
     expect(push).not.toHaveBeenCalled();
     await waitFor(() => expect(streamAgentJob).toHaveBeenCalledWith('side-3', expect.anything()));
     const handler = vi.mocked(streamAgentJob).mock.calls.at(-1)![1];
@@ -816,11 +824,10 @@ describe('Side Chat review regressions', () => {
     await ready();
     fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
     await waitFor(() =>
-      expect(submitThreadMessage).toHaveBeenCalledWith(copied.thread_id, {
-        prompt: 'Why keep the files?',
-        model: 'model-b',
-        model_connection_id: TEST_CONNECTION,
-      }),
+      expect(submitThreadMessage).toHaveBeenCalledWith(
+        copied.thread_id,
+        waitingBody('Why keep the files?', { model: 'model-b' }),
+      ),
     );
   });
   it('queues an Enter submission behind the active side turn', async () => {
@@ -833,9 +840,10 @@ describe('Side Chat review regressions', () => {
       key: 'Enter',
     });
     await waitFor(() =>
-      expect(submitThreadMessage).toHaveBeenLastCalledWith('side', {
-        prompt: 'Next side question',
-      }),
+      expect(submitThreadMessage).toHaveBeenLastCalledWith(
+        'side',
+        waitingBody('Next side question', { model: 'model-a' }),
+      ),
     );
     expect(screen.getByText('Queued after this run')).toBeVisible();
     // It waits above the side chat's composer, editable, while the turn runs.

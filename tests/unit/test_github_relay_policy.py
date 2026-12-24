@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from cloud_agent.source_control.github_relay_policy import (
     API_HOST,
     WEB_HOST,
+    AnswerWithheld,
     Outcome,
     PushRefused,
     RefUpdate,
+    check_lfs_request,
     check_pull_request_head,
     check_push_commands,
     check_ref_creation,
     decide,
+    is_lfs_request,
+    lfs_download_answer,
     split_push_commands,
 )
 from cloud_agent.tokens import (
@@ -520,3 +526,190 @@ def test_a_pull_request_from_the_session_s_repository_is_allowed(document):
 def test_a_pull_request_from_another_repository_is_refused(document):
     with pytest.raises(PushRefused, match="another repository"):
         check_pull_request_head(document, "owner/repo")
+
+
+# -- Git LFS --------------------------------------------------------------------
+
+_LFS = "/info/lfs/objects/batch"
+
+
+def test_a_git_lfs_request_of_the_conversation_s_repository_speaks_as_the_owner():
+    for path in ("/owner/repo.git" + _LFS, "/OWNER/REPO.git" + _LFS):
+        decision = _web("POST", path)
+        assert decision.outcome is Outcome.CREDENTIAL
+        assert decision.inspect_lfs and decision.inspect_json
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "repo"),
+    [
+        ("POST", "/owner/other.git" + _LFS, _REPO),
+        ("POST", "/other/repo.git" + _LFS, _REPO),
+        ("POST", "/owner/repo.git" + _LFS, None),
+        ("POST", "/owner/other.git/info/lfs/locks/verify", _REPO),
+        # The credential goes to the one spelling that ``git lfs`` uses.
+        ("POST", "/owner/repo" + _LFS, _REPO),
+        ("POST", "/owner/repo.GIT" + _LFS, _REPO),
+        ("POST", "/owner/repo.git/INFO/lfs/objects/batch", _REPO),
+        ("POST", "/owner/repo.git/x" + _LFS, _REPO),
+    ],
+)
+def test_git_lfs_elsewhere_goes_to_github_as_nobody(method, path, repo):
+    assert _web(method, path, repo=repo).outcome is Outcome.ANONYMOUS
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "query"),
+    [
+        ("GET", _LFS, ""),
+        ("POST", _LFS + "/x", ""),
+        ("POST", _LFS, "operation=upload"),
+        # Taking or breaking a lock writes to the repository.
+        ("POST", "/info/lfs/locks", ""),
+        ("POST", "/info/lfs/locks/1/unlock", ""),
+        ("POST", "/info/lfs/locks/verify/", ""),
+        ("GET", "/info/lfs/locks", ""),
+        ("GET", "/info/lfs", ""),
+    ],
+)
+def test_the_rest_of_git_lfs_in_the_conversation_s_repository_is_refused(method, path, query):
+    """Sent as nobody, ``git lfs`` met a 401 and presented the same placeholder without end."""
+    decision = _web(method, "/owner/repo.git" + path, query)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.lfs
+
+
+def test_the_locks_read_before_a_push_are_listed_as_the_owner():
+    decision = _web("POST", "/owner/repo.git/info/lfs/locks/verify")
+    assert decision.outcome is Outcome.CREDENTIAL
+    assert not decision.inspect_json
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        {"operation": "upload", "objects": []},
+        {"operation": ["download"]},
+        {"Operation": "download"},
+        {},
+        [],
+        "download",
+    ],
+)
+def test_only_a_git_lfs_download_is_asked_for(document):
+    with pytest.raises(PushRefused):
+        check_lfs_request(document)
+    check_lfs_request({"operation": "download", "objects": []})
+
+
+_ADDRESS = "https://objects.example/1?X-Amz-Signature=abc"
+
+
+def _lfs_entry(**fields) -> dict:
+    return {"objects": [{"oid": "1" * 64, "size": 3, **fields}]}
+
+
+def _lfs_answer(**action) -> dict:
+    return _lfs_entry(actions={"download": {"href": _ADDRESS, "expires_in": 3600, **action}})
+
+
+def _relayed(answer: object) -> object:
+    return json.loads(lfs_download_answer(json.dumps(answer).encode(), token="ghu_owner"))
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _lfs_answer(),
+        _lfs_answer(expires_at="2026-12-24T00:00:00Z"),
+        _lfs_entry(error={"code": 404, "message": "gone"}),
+        _lfs_entry(authenticated=True),
+        {"transfer": "basic", "hash_algo": "sha256", "objects": []},
+    ],
+)
+def test_the_signed_addresses_of_git_lfs_objects_are_passed_on(answer):
+    assert _relayed(answer) == answer
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _lfs_answer(note="x", header={}),
+        _lfs_answer() | {"note": "x"},
+        {"objects": [_lfs_answer()["objects"][0] | {"_links": {"download": {"href": "x"}}}]},
+        {"objects": [_lfs_answer()["objects"][0] | {"Actions": {"download": {"href": "x"}}}]},
+        _lfs_entry(actions={**_lfs_answer()["objects"][0]["actions"], "verify": {"href": "x"}}),
+    ],
+)
+def test_only_known_fields_of_a_git_lfs_answer_are_passed_on(answer):
+    """``git lfs`` also reads other names, and names in any letter case."""
+    assert _relayed(answer) == _lfs_answer()
+
+
+_HEADER = {"Authorization": "Basic eDp5"}
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _lfs_answer(header=_HEADER),
+        _lfs_answer(header={"X-Anything": "x"}),
+        _lfs_answer(Header=_HEADER),
+        _lfs_answer(HEADER=_HEADER),
+        _lfs_answer() | {"header": _HEADER},
+        _lfs_entry(_links={"download": {"href": _ADDRESS, "header": _HEADER}}),
+        _lfs_entry(Actions={"Download": {"href": _ADDRESS, "header": _HEADER}}),
+        _lfs_entry(actions={"verify": {"href": _ADDRESS, "header": _HEADER}}),
+        _lfs_answer(href="https://x:y@objects.example/1"),
+        _lfs_answer(href="http://objects.example/1"),
+        _lfs_answer(href="https://objects.example/1?token=ghu_owner"),
+    ],
+)
+def test_a_git_lfs_answer_that_could_hold_a_credential_is_withheld(answer):
+    with pytest.raises(AnswerWithheld, match="could hold a credential"):
+        _relayed(answer)
+
+
+@pytest.mark.parametrize(
+    "host", ["github.com", "GitHub.com", "github.com:443", "github.com.", "api.github.com"]
+)
+def test_a_git_lfs_address_at_the_relay_s_own_hosts_is_withheld(host):
+    """``git lfs`` asked the relay for one as nobody, and repeated the 401 without end."""
+    with pytest.raises(AnswerWithheld, match="needs a credential"):
+        _relayed(_lfs_answer(href=f"https://{host}/owner/repo/object"))
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _lfs_answer(expires_in="soon"),
+        _lfs_answer(href="https://[broken"),
+        _lfs_entry(actions={"download": "x"}),
+        _lfs_entry(size=True),
+        _lfs_entry(error="gone"),
+        {"objects": None},
+        {"objects": ["x"]},
+        {},
+        [],
+    ],
+)
+def test_an_unreadable_git_lfs_answer_is_withheld(answer):
+    with pytest.raises(AnswerWithheld, match="unreadable"):
+        _relayed(answer)
+    with pytest.raises(AnswerWithheld, match="unreadable"):
+        lfs_download_answer(b"", token="ghu_owner")
+
+
+@pytest.mark.parametrize(
+    ("path", "accept", "expected"),
+    [
+        ("/owner/repo.git/info/lfs/objects/batch", "", True),
+        ("/owner/repo/info/lfs/objects/batch", "", True),
+        ("/owner/repo.GIT/INFO/LFS", "", True),
+        ("/owner/repo.git/objects/batch", "application/vnd.git-lfs+json; charset=utf-8", True),
+        ("/owner/repo.git/info/refs", "*/*", False),
+        ("/owner/repo.git/info/lfsx", "", False),
+    ],
+)
+def test_a_git_lfs_request_is_known_in_any_spelling(path, accept, expected):
+    assert is_lfs_request(path=path, accept=accept) is expected

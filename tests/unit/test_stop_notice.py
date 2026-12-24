@@ -22,7 +22,7 @@ from cloud_agent.api import changes, workspace
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_owner_change_signal, get_storage
 from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
-from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
+from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping, StopNotice
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterator
@@ -144,11 +144,7 @@ async def test_the_servers_handlers_are_back_once_the_block_ends() -> None:
     assert {number: signal.getsignal(number) for number in before} == before
 
 
-async def test_a_wait_ends_for_the_notice_and_keeps_its_own_timeout(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(STOP_NOTICE, "given", False)
-
+async def test_a_wait_ends_for_the_notice_and_keeps_its_own_timeout() -> None:
     async def waiting(limit: float | None) -> None:
         async with STOP_NOTICE.ends_wait(), asyncio.timeout(limit):
             await asyncio.Event().wait()
@@ -163,6 +159,12 @@ async def test_a_wait_ends_for_the_notice_and_keeps_its_own_timeout(
     with pytest.raises(ProcessStopping):
         async with STOP_NOTICE.ends_wait():
             pytest.fail("a wait began after the notice")
+
+
+@pytest.mark.parametrize("_time", ["first", "again"])
+async def test_a_notice_given_in_one_test_is_not_there_in_the_next(_time: str) -> None:
+    assert vars(STOP_NOTICE) == vars(StopNotice())
+    STOP_NOTICE.give()
 
 
 class _Shell:
@@ -187,10 +189,7 @@ class _Connected:
         return False
 
 
-async def test_a_terminals_stream_ends_after_the_frame_it_is_in(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(STOP_NOTICE, "given", False)
+async def test_a_terminals_stream_ends_after_the_frame_it_is_in() -> None:
     shell = _Shell()
     relay = workspace._relay_terminal_stream(shell, _Connected())  # type: ignore[arg-type]
     assert await anext(relay) == b"event: output\ndata: "

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/compute';
 import type { ComputeAllocation } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
-import { renewalPolicy } from '@/test/compute';
+import { allocationFields, nodeAddress, renewalPolicy } from '@/test/compute';
 import { expectReady } from '@/test/heldRequest';
 
 import RemoveComputeServer from './RemoveComputeServer';
@@ -23,6 +23,7 @@ const RELEASE_FIRST = new APIError(
 
 function server(over: Partial<ComputeAllocation> = {}): ComputeAllocation {
   return {
+    ...allocationFields,
     id: 'resource-a',
     name: 'experiment',
     provider_id: 'cloudlab',
@@ -183,7 +184,10 @@ describe('force removal', () => {
   );
 
   it.each([
-    ['its Host ran', { nodes: [{ id: 'node-a', name: 'node-a', hosts: ['host-a'] }] }],
+    [
+      'its Host ran',
+      { nodes: [{ ...nodeAddress, id: 'node-a', name: 'node-a', hosts: ['host-a'] }] },
+    ],
     ['it was attached', { provider_id: 'existing_ssh' }],
   ])('speaks of the machine without a provider resource when %s', async (_, over) => {
     renderRemoval(server({ state: 'unknown', external_id: null, ...over }));

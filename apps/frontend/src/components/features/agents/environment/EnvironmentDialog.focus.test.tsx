@@ -17,7 +17,7 @@ import {
 import type { EnvironmentRun, SavedEnvironment } from '@/lib/api/environments';
 import { EnvironmentDialog } from './EnvironmentDialog';
 import { expectWaiting, held, press } from '@/test/heldRequest';
-import { globalEnvironment, savedEnvironment } from '@/test/environments';
+import { environmentRun, globalEnvironment, savedEnvironment } from '@/test/environments';
 
 type ImportPreview = Awaited<ReturnType<typeof previewEnvironmentImport>>;
 
@@ -125,7 +125,7 @@ it('stays open once saved, with focus on Save and nothing left to save', async (
 });
 
 it('keeps focus on Save & test while it saves and while the test runs', async () => {
-  const running: EnvironmentRun = { id: 'run', state: 'running', steps: [], base_sha: 'abc' };
+  const running = environmentRun({ state: 'running', base_sha: 'abc' });
   const started = held<EnvironmentRun>();
   vi.mocked(saveEnvironment).mockImplementation(async (value) => ({
     ...config,
@@ -147,8 +147,8 @@ it('keeps focus on Save & test while it saves and while the test runs', async ()
 });
 
 it('gives focus to Run test once Cancel test has stopped the run', async () => {
-  const running: EnvironmentRun = { id: 'run', state: 'running', steps: [], base_sha: 'abc' };
-  const cancelled = { ...running, state: 'cancelled' };
+  const running = environmentRun({ state: 'running', base_sha: 'abc' });
+  const cancelled = { ...running, state: 'cancelled' as const };
   vi.mocked(saveEnvironment).mockImplementation(async (value) => ({
     ...config,
     ...value,
@@ -183,7 +183,13 @@ it('keeps focus on Preview and Import while they are sent, then returns it to Im
   press(preview);
   expectWaiting(preview);
   expect(previewEnvironmentImport).toHaveBeenCalledOnce();
-  const variable = { name: 'API_URL', operation: 'add', secret: false, secret_allowed: true };
+  const variable = {
+    name: 'API_URL',
+    operation: 'add' as const,
+    phase: 'both' as const,
+    secret: false,
+    secret_allowed: true,
+  };
   await previewed.answer({ revision: 1, global_revision: 0, variables: [variable] });
   expect(preview).toHaveFocus();
 
@@ -198,7 +204,7 @@ it('keeps focus on Preview and Import while they are sent, then returns it to Im
 });
 
 it('keeps focus on Suggest while it is asked', async () => {
-  const suggested = held<{ suggestions: { file: string; script: string }[] }>();
+  const suggested = held<Awaited<ReturnType<typeof suggestEnvironmentScript>>>();
   vi.mocked(suggestEnvironmentScript).mockReturnValueOnce(suggested.promise);
   render(<Page />);
   press(screen.getByRole('button', { name: 'open editor' }));
@@ -207,7 +213,7 @@ it('keeps focus on Suggest while it is asked', async () => {
   press(suggest);
   expectWaiting(suggest);
   expect(suggestEnvironmentScript).toHaveBeenCalledOnce();
-  await suggested.answer({ suggestions: [] });
+  await suggested.answer({ commit: 'abc', suggestions: [] });
   expect(suggest).toHaveFocus();
   expect(suggest).toHaveAttribute('aria-disabled', 'false');
 });
@@ -215,7 +221,10 @@ it('keeps focus on Suggest while it is asked', async () => {
 it('moves focus into the restore confirmation and back, and keeps it on Yes, restore', async () => {
   const restored = held<SavedEnvironment>();
   vi.mocked(getEnvironmentHistory).mockResolvedValue({
-    versions: [config, { ...config, revision: 0, name: 'Old' }],
+    versions: [
+      { ...config, changes: [], created_at: config.updated_at },
+      { ...config, changes: [], created_at: config.updated_at, revision: 0, name: 'Old' },
+    ],
   });
   vi.mocked(restoreEnvironment).mockReturnValueOnce(restored.promise);
   render(<Page />);

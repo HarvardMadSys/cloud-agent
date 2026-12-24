@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import time
 import uuid
@@ -43,9 +44,30 @@ MOCKS = r"""
 server {
     listen 8000;
     # The mock must not impose its own 1 MiB default behind the edge under test.
-    client_max_body_size 16m;
+    client_max_body_size 64m;
     location = /v1/agent/uploads {
         return 201 '{"path":"$uri","body_bytes":$http_content_length}';
+    }
+    location = /v1/agent/profile {
+        return 201 '{"path":"$request_uri","body_bytes":"$http_content_length"}';
+    }
+    # Two more routes whose sign-in the edge asks about first, and the questions. A
+    # question that carries a body fails, which the edge answers as 503.
+    location ~ ^/v1/agent/jobs/[^/]+/files$ {
+        return 201 '{"path":"$request_uri","body_bytes":"$http_content_length"}';
+    }
+    location = /admin/agent/compute-deployment-profiles {
+        return 201 '{"path":"$request_uri","body_bytes":"$http_content_length"}';
+    }
+    location ~ ^/(v1/session/file-save-access|admin/agent/compute-deployment-profiles/access)$ {
+        if ($http_content_length) { return 500; }
+        if ($http_transfer_encoding) { return 500; }
+        if ($request_method != POST) { return 500; }
+        if ($http_cookie = "session=broken") { return 503; }
+        if ($http_cookie = "session=switched") { return 409; }
+        if ($http_cookie = "session=owner") { return 204; }
+        if ($http_cookie) { return 403; }
+        return 401;
     }
     # Which upstream connection served this request, and how many it has served.
     location = /v1/agent/connection {
@@ -169,7 +191,7 @@ def test_shipped_edges_accept_advertised_uploads_and_enforce_bounded_limits(edge
         response = client.post(
             base + "/v1/agent/uploads",
             content=body,
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "Cookie": "session=owner"},
         )
         assert response.status_code == 201, response.text
         assert response.json() == {"path": "/v1/agent/uploads", "body_bytes": len(body)}
@@ -177,7 +199,150 @@ def test_shipped_edges_accept_advertised_uploads_and_enforce_bounded_limits(edge
     oversized = client.post(base + "/v1/agent/uploads", content=bytes(8 * 1024 * 1024 + 1))
     assert oversized.status_code == 413
     other_route = client.post(base + "/other", content=bytes(1024 * 1024 + 1))
-    assert other_route.status_code == 413, "the larger cap is confined to uploads"
+    assert other_route.status_code == 413, "the larger caps are confined to their routes"
+
+
+def _unfinished(base: str, method: str, path: str, length: int, cookie: str) -> socket.socket:
+    """A connection on which only the head of a request with a body has been sent."""
+    url = httpx.URL(base)
+    head = (
+        f"{method} {url.path}{path} HTTP/1.1\r\nHost: edge\r\n"
+        f"Content-Type: application/json\r\nContent-Length: {length}\r\n"
+    ) + (f"Cookie: {cookie}\r\n" if cookie else "")
+    connection = socket.create_connection((url.host, url.port), timeout=5)
+    connection.sendall(head.encode() + b"\r\n")
+    return connection
+
+
+#: The size of each request body that nginx holds on disk. It removes a file's name as soon as
+#: it made the file, so only the descriptors show them.
+KEPT_BODIES = """
+for file in /proc/[0-9]*/fd/*; do
+    case "$(readlink "$file" 2>/dev/null)" in
+        */client_temp/*|*/client_body/*) stat -Lc %s "$file" ;;
+    esac
+done
+"""
+
+
+def _kept_body_bytes(network: str) -> int:
+    container = docker("ps", "--quiet", "--filter", f"network={network}").stdout.strip()
+    # Privileged, to read the descriptors of the workers, which are another user's.
+    sizes = docker("exec", "--privileged", container, "sh", "-c", KEPT_BODIES).stdout
+    return sum(int(size) for size in sizes.split())
+
+
+#: The bodies of which the edge keeps four for one address.
+COUNTED = [
+    ("PUT", "/v1/agent/jobs/ajob_1/files?path=src%2Fa%20b.txt", 13 << 20),
+    ("POST", "/admin/agent/compute-deployment-profiles", 16 << 20),
+]
+#: Several people at one address may attach files at the same time.
+NOT_COUNTED = [("POST", "/v1/agent/uploads", 8 << 20), ("PATCH", "/v1/agent/profile", 3 << 20)]
+COUNTED_BODIES = pytest.mark.parametrize(("method", "path", "largest"), COUNTED)
+LARGE_BODIES = pytest.mark.parametrize(("method", "path", "largest"), COUNTED + NOT_COUNTED)
+
+
+@LARGE_BODIES
+def test_shipped_edges_pass_a_large_body_of_a_signed_in_caller(edge, method, path, largest):
+    client, base = edge
+    signed_in = {"Cookie": "session=owner"}
+    accepted = client.request(method, base + path, content=bytes(largest), headers=signed_in)
+    assert accepted.status_code == 201, accepted.text
+    answer = accepted.json()
+    assert (answer["path"], str(answer["body_bytes"])) == (path, str(largest))
+    larger = client.request(method, base + path, content=bytes(largest + 1), headers=signed_in)
+    assert larger.status_code == 413
+    # Reading the same address is not asked about; any request with a body is.
+    assert client.get(base + path).status_code == 201
+    for other in ("GET", "PATCH", "DELETE"):
+        assert client.request(other, base + path, content=b"{}").status_code == 401
+
+
+@LARGE_BODIES
+@pytest.mark.parametrize(
+    ("cookie", "status"),
+    [("", 401), ("session=other", 403), ("session=switched", 409), ("session=broken", 503)],
+)
+def test_shipped_edges_answer_a_refused_caller_before_the_body(
+    edge, method, path, largest, cookie, status
+):
+    """Only the head is sent; the answer does not wait for the rest."""
+    with _unfinished(edge[1], method, path, largest, cookie) as connection:
+        answer = connection.recv(65536).decode()
+    assert answer.startswith(f"HTTP/1.1 {status} "), answer
+    assert "application/json" in answer and '{"detail":' in answer
+    # The web app reads this type and shows that another account signed in.
+    assert ('"type":"account_switched"' in answer) is (status == 409)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/v1/session/file-save-access",
+        "/admin/agent/compute-deployment-profiles/access",
+        "/admin/agent/com%70ute-deployment-profiles//access",
+    ],
+)
+def test_shipped_edges_keep_their_own_questions_to_themselves(edge, path):
+    client, base = edge
+    for cookie in ("", "session=owner"):
+        assert client.post(base + path, headers={"Cookie": cookie}).status_code == 404
+
+
+@LARGE_BODIES
+def test_shipped_edges_keep_nothing_of_a_refused_body(edge, nginx_network, method, path, largest):
+    """However many wait with an unfinished body, and none takes a place of a signed-in caller."""
+    client, base = edge
+    waiting = [_unfinished(base, method, path, largest, "") for _ in range(10)]
+    try:
+        for connection in waiting:
+            assert connection.recv(65536).startswith(b"HTTP/1.1 401 ")
+            connection.sendall(bytes(largest // 2))
+        assert _kept_body_bytes(nginx_network) == 0
+        accepted = client.request(
+            method, base + path, content=bytes(largest), headers={"Cookie": "session=owner"}
+        )
+        assert accepted.status_code == 201
+    finally:
+        for connection in waiting:
+            connection.close()
+
+
+def test_shipped_edges_do_not_count_attachments(edge):
+    base, size = edge[1], 1 << 20
+    waiting = [
+        _unfinished(base, "POST", "/v1/agent/uploads", size, "session=owner") for _ in range(20)
+    ]
+    try:
+        for connection in waiting:
+            connection.sendall(bytes(size - 1))
+        for connection in waiting:
+            connection.sendall(b"0")
+            assert connection.recv(65536).startswith(b"HTTP/1.1 201 ")
+    finally:
+        for connection in waiting:
+            connection.close()
+
+
+@COUNTED_BODIES
+def test_shipped_edges_keep_four_bodies_of_an_address(edge, nginx_network, method, path, largest):
+    waiting = [_unfinished(edge[1], method, path, largest, "session=owner") for _ in range(10)]
+    try:
+        for connection in waiting:
+            connection.sendall(bytes(largest - 1))
+        answers = []
+        for connection in waiting:
+            connection.settimeout(1)
+            try:
+                answers.append(connection.recv(65536).split(b" ")[1])
+            except TimeoutError:
+                answers.append(b"waits for the rest")
+        assert sorted(answers) == [b"429"] * 6 + [b"waits for the rest"] * 4
+        assert 0 < _kept_body_bytes(nginx_network) <= 4 * largest
+    finally:
+        for connection in waiting:
+            connection.close()
 
 
 def test_the_edges_command_raises_the_connections_of_the_pinned_image(tmp_path):

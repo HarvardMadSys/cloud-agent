@@ -61,7 +61,8 @@ export default function ComputeResourcePanel({
   const { busy, error, run, clear } = useAction();
   const [notice, setNotice] = useState<string | null>(null);
   const requestIds = useRef<{ extend?: string; retire?: string; rotate?: string }>({});
-  const allows = (action: string) => allocation.allowed_actions.includes(action);
+  const allows = (action: ComputeAllocation['allowed_actions'][number]) =>
+    allocation.allowed_actions.includes(action);
   const needsDeployment =
     allocation.management_mode === 'observe' && !allocation.nodes.some((node) => node.hosts.length);
 

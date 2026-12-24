@@ -13,7 +13,7 @@ import type {
   ComputeConnection,
 } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
-import { renewalPolicy } from '@/test/compute';
+import { connectionFields, providerFields, renewalPolicy } from '@/test/compute';
 import { applyChanges, startEditing } from '@/test/reviewedSettings';
 
 import { STALLED_READ_MS } from '@/lib/usePoll';
@@ -35,6 +35,7 @@ const catalog: ComputeCatalog = {
   ssh_connection_id: 'ssh-key',
   providers: [
     {
+      ...providerFields,
       id: 'cloudlab',
       label: 'CloudLab',
       modes: ['provision'],
@@ -65,6 +66,7 @@ const catalog: ComputeCatalog = {
 
 const connections: ComputeConnection[] = [
   {
+    ...connectionFields,
     id: 'cloudlab-account',
     name: 'FAST CloudLab',
     provider_id: 'cloudlab',
@@ -75,6 +77,7 @@ const connections: ComputeConnection[] = [
     blocked_reasons: [],
   },
   {
+    ...connectionFields,
     id: 'ssh-key',
     name: 'CloudLab SSH key',
     provider_id: 'existing_ssh',
@@ -125,6 +128,7 @@ const chameleonCatalog: ComputeCatalog = {
   providers: [
     ...catalog.providers,
     {
+      ...providerFields,
       id: 'chameleon',
       label: 'Chameleon',
       modes: ['attach', 'provision'],
@@ -147,6 +151,7 @@ const chameleonCatalog: ComputeCatalog = {
 const chameleonConnections: ComputeConnection[] = [
   ...connections,
   {
+    ...connectionFields,
     id: 'chameleon-account',
     name: 'TACC lease account',
     provider_id: 'chameleon',

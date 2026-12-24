@@ -1794,6 +1794,15 @@ export interface ApiSchemas {
   BindingsResponse: {
     bindings?: ApiSchemas['BindingResponse'][];
   };
+  /** A variable of the version a workspace was prepared with. */
+  BoundVariableView: {
+    is_set: boolean;
+    name: string;
+    phase: 'setup' | 'runtime' | 'both';
+    secret: boolean;
+    source: 'global' | 'environment' | null;
+    value: string | null;
+  };
   /** One broadcast and a page of its recipients. */
   BroadcastDetailResponse: {
     broadcast: ApiSchemas['BroadcastEntry'];
@@ -1883,6 +1892,10 @@ export interface ApiSchemas {
     public_network?: string;
     ssh_username?: string;
   };
+  /** Every saved Chameleon default. */
+  ChameleonDefaultsResponse: {
+    defaults: ApiSchemas['ChameleonDefaults'];
+  };
   /** Change the password (``old_password``), or set a first one (``phone_code``). */
   ChangePasswordRequest: {
     new_password: string;
@@ -1940,6 +1953,36 @@ export interface ApiSchemas {
     profile_project?: string;
     project?: string;
     ssh_username?: string;
+  };
+  /** Every saved CloudLab default. */
+  CloudLabDefaultsResponse: {
+    defaults: ApiSchemas['CloudLabDefaults'];
+  };
+  /** A CloudLab node type worth asking for, and how many are free now. */
+  CloudLabPreferredNode: {
+    available: number;
+    introduced_year: number;
+    logical_threads: number;
+    memory_gib: number;
+    node_type: string;
+    physical_cores: number;
+    site: string;
+    total: number;
+  };
+  /** What a node type needs to be listed. */
+  CloudLabPreferredNodeFilters: {
+    general_purpose_only: boolean;
+    minimum_introduced_year: number;
+    minimum_memory_gib: number;
+    minimum_physical_cores: number;
+    total_greater_than: number;
+  };
+  /** CloudLab's public availability of the preferred node types, in preference order. */
+  CloudLabPreferredNodes: {
+    filters: ApiSchemas['CloudLabPreferredNodeFilters'];
+    nodes: ApiSchemas['CloudLabPreferredNode'][];
+    observed_at: string;
+    source: string;
   };
   /** The executions worth a second look, over the same narrowed set. */
   CommandAttention: {
@@ -2061,8 +2104,278 @@ export interface ApiSchemas {
     truncated?: boolean;
     turn_no: number;
   };
+  /** A server: its provider resource, lifecycle policy and what an administrator may do. */
+  ComputeAllocation: {
+    allowed_actions: ('remove' | 'policy' | 'extend' | 'retire' | 'rotate')[];
+    blocked_reasons: ApiSchemas['ComputeBlockedReason'][];
+    check_interval_seconds: number | null;
+    connection_id: string | null;
+    created_at: string | null;
+    desired_state: 'present' | 'absent';
+    expiration_known: boolean;
+    expires_at: string | null;
+    external_id: string | null;
+    id: string;
+    management_mode: 'observe' | 'manage';
+    name: string;
+    nodes: ApiSchemas['ComputeNode'][];
+    observed_at: string | null;
+    policy: ApiSchemas['RenewalPolicy'];
+    predecessor_id: string | null;
+    provider_id: string;
+    revision: number;
+    rotation: ApiSchemas['ComputeRotation'];
+    sandbox_storage_path: string | null;
+    ssh_connection_id: string | null;
+    ssh_host_key_policy: 'known_hosts' | 'registration' | null;
+    state: string;
+  };
+  /** One server, after its renewal policy was saved. */
+  ComputeAllocationResponse: {
+    allocation: ApiSchemas['ComputeAllocation'];
+  };
+  /** The control-plane machine's address, as this deployment says. */
+  ComputeAutomaticSetupMachineDefaults: {
+    control: ApiSchemas['ComputeSetupMachineAddress'];
+  };
+  /** The server setups automatic setup made, in slot order. */
+  ComputeAutomaticSetupResponse: {
+    profiles: ApiSchemas['ComputeProfileName'][];
+  };
+  /**
+   * Whether automatic server setup can run, and the inputs of one already asked for.
+   *
+   * ``machine_defaults`` is sent before any setup was asked for; ``defaults`` and
+   * ``pending_request_id`` after.
+   */
+  ComputeAutomaticSetupStatus: {
+    available: boolean;
+    blocked_reasons: ApiSchemas['ComputeBlockedReason'][];
+    defaults?: Record<string, unknown>;
+    deployment_sha: string | null;
+    machine_defaults?: ApiSchemas['ComputeAutomaticSetupMachineDefaults'];
+    pending_request_id?: string | null;
+  };
+  /** Why an action is unavailable, in words an administrator can act on. */
+  ComputeBlockedReason: {
+    code: string;
+    message: string;
+  };
+  /** The providers, ready server setups and the SSH key every server signs in with. */
+  ComputeCatalog: {
+    deployment_profiles: ApiSchemas['ComputeProfileName'][];
+    providers: ApiSchemas['ComputeProvider'][];
+    secret_store_configured: boolean;
+    ssh_connection_id: string | null;
+  };
+  /**
+   * A provider account or SSH key, without its credential.
+   *
+   * Only an SSH key sends ``public_key_fingerprint``, ``host_keys`` and ``unreadable_host_keys``.
+   */
+  ComputeConnection: {
+    added_by: ApiSchemas['ComputeConnectionActor'] | null;
+    blocked_reasons: ApiSchemas['ComputeBlockedReason'][];
+    configuration: Record<string, unknown>;
+    created_at: string | null;
+    host_keys?: ApiSchemas['ComputeHostKey'][];
+    id: string;
+    masked_summary: string;
+    name: string;
+    observed_at: string | null;
+    provider_id: string;
+    public_key_fingerprint?: string | null;
+    revision: number;
+    status: string;
+    unreadable_host_keys?: number;
+    updated_at: string | null;
+  };
+  /** The administrator who added an account or SSH key, as the audit trail names them. */
+  ComputeConnectionActor: {
+    actor_account_id: string | null;
+    actor_deleted: boolean;
+    actor_erased: boolean;
+    actor_id: string | null;
+    actor_label: string | null;
+    actor_type: 'admin' | 'named_token' | 'break_glass' | 'service' | 'system' | 'user' | 'anonymous';
+  };
+  /** Every saved account and SSH key. */
+  ComputeConnectionList: {
+    connections: ApiSchemas['ComputeConnection'][];
+  };
+  /** One account or SSH key, as saved or checked. */
+  ComputeConnectionResponse: {
+    connection: ApiSchemas['ComputeConnection'];
+  };
+  /** The server setup saved by hand. */
+  ComputeDeploymentProfileResponse: {
+    profile: ApiSchemas['ComputeProfileName'];
+  };
+  /** One input of a provider's server or account form; only the options it sets are sent. */
+  ComputeField: {
+    advanced?: boolean;
+    default?: unknown;
+    deployment_only?: boolean;
+    description?: string;
+    key: string;
+    label: string;
+    max?: number;
+    max_length?: number;
+    min?: number;
+    modes?: ('attach' | 'provision')[];
+    options?: ApiSchemas['ComputeFieldOption'][];
+    required?: boolean;
+    section?: 'template' | 'access';
+    setting?: boolean;
+    type: 'text' | 'number' | 'select' | 'json' | 'textarea' | 'string_list';
+  };
+  /** One choice of a select field. */
+  ComputeFieldOption: {
+    label: string;
+    value: string;
+  };
+  /** One readable line of an SSH key's verified host keys. */
+  ComputeHostKey: {
+    fingerprint: string;
+    hosts: string[];
+    marker: '@cert-authority' | '@revoked' | null;
+    type: string;
+  };
+  /** A machine of a server, and the Hosts running on it. */
+  ComputeNode: {
+    address: string | null;
+    hosts: string[];
+    id: string;
+    name: string;
+    port: number | null;
+    username: string | null;
+  };
+  /** The progress of one resource operation, without its private inputs. */
+  ComputeOperation: {
+    allocation_id: string | null;
+    allowed_actions: ('retry' | 'cancel' | 'resolve' | 'confirm_absent')[];
+    blocked_reasons: ApiSchemas['ComputeBlockedReason'][];
+    cancel_acknowledgement: 'source_ended_copy_kept' | 'source_silent_copy_kept' | null;
+    created_at: string;
+    id: string;
+    kind: string;
+    message: string;
+    request_id: string;
+    result: Record<string, unknown>;
+    state: 'pending' | 'running' | 'waiting' | 'blocked' | 'succeeded' | 'failed' | 'unknown' | 'cancelled';
+    step: string;
+    updated_at: string;
+  };
   /** An explicit action whose current state is checked under the operation lock. */
   ComputeOperationAction: Record<string, never>;
+  /** Recent operations, or the ones of one request. */
+  ComputeOperationList: {
+    operations: ApiSchemas['ComputeOperation'][];
+  };
+  /** One operation, as queued or changed. */
+  ComputeOperationResponse: {
+    operation: ApiSchemas['ComputeOperation'];
+  };
+  /** A server setup, by id and label only. */
+  ComputeProfileName: {
+    id: string;
+    label: string;
+  };
+  /** A provider this control plane can manage servers with, and its forms. */
+  ComputeProvider: {
+    capabilities: Record<string, boolean>;
+    connection_fields: ApiSchemas['ComputeField'][];
+    fields: ApiSchemas['ComputeField'][];
+    id: string;
+    label: string;
+    modes: ('attach' | 'provision')[];
+    provision_storage_path: string | null;
+    requires_ssh_connection: boolean;
+    secret_label: string;
+  };
+  /** The records are gone. */
+  ComputeRemoved: {
+    removed: true;
+  };
+  /** Everything releasing a server ends, and what still stops it. */
+  ComputeRetirementImpact: {
+    active_attempts: number;
+    allocation_id: string;
+    allowed_actions: 'retire'[];
+    blocked_reasons: ApiSchemas['ComputeBlockedReason'][];
+    global_active_host: string | null;
+    hosts: string[];
+    nodes: ApiSchemas['ComputeRetirementNode'][];
+    retained_groups: number;
+    revision: number;
+  };
+  /** A machine a release ends, and its Hosts. */
+  ComputeRetirementNode: {
+    hosts: string[];
+    id: string;
+    name: string;
+  };
+  /** When the server's node is next renewed or replaced, and how the last move went. */
+  ComputeRotation: {
+    decide_at: string | null;
+    enabled: boolean;
+    last: ApiSchemas['ComputeRotationLast'] | null;
+    replace_after: string | null;
+  };
+  /** The server's latest node replacement. */
+  ComputeRotationLast: {
+    completed_at: string | null;
+    id: string;
+    message: string | null;
+    state: string;
+    step: string;
+    updated_at: string;
+  };
+  /** Whether a machine passed server setup's checks; ``reachable`` is false if none ran. */
+  ComputeServerCheck: {
+    architecture: string | null;
+    blocked_reasons: ApiSchemas['ComputeBlockedReason'][];
+    operating_system: string | null;
+    reachable: boolean;
+    ready: boolean;
+  };
+  /** The result of checking a machine before it is added. */
+  ComputeServerCheckResponse: {
+    check: ApiSchemas['ComputeServerCheck'];
+  };
+  /** A runner Host, and whether it takes new work. */
+  ComputeServerHost: {
+    allocation_id: string | null;
+    allows_claims: boolean;
+    allows_new_groups: boolean;
+    compute_node_id: string | null;
+    drain_fence_active: boolean;
+    host: string;
+    last_heartbeat_at: string | null;
+    physical_host: string | null;
+    removal_pending: boolean;
+    retained_groups: number;
+    sandbox_manager_url: string | null;
+    slots_desired: number | null;
+    slots_total: number | null;
+    slots_used: number;
+    status: string;
+  };
+  /** Every server and Host, read from one database snapshot. */
+  ComputeServerSnapshot: {
+    active_host: string | null;
+    allocations: ApiSchemas['ComputeAllocation'][];
+    hosts: ApiSchemas['ComputeServerHost'][];
+    observed_at: string;
+  };
+  /** Where a machine answers SSH; empty when this deployment does not say. */
+  ComputeSetupMachineAddress: {
+    address: string;
+  };
+  /** The SSH key every server and Server setup's machine sign in with. */
+  ComputeSignInKey: {
+    ssh_connection_id: string;
+  };
   /** One thing an account connected that holds a credential; never the credential. */
   ConnectedCredential: {
     added_at?: string | null;
@@ -2485,6 +2798,157 @@ export interface ApiSchemas {
     id: string;
     name: string;
   };
+  /** A run of a saved command in a workspace. */
+  EnvironmentActionRunView: {
+    action_id: string;
+    binding_id: string;
+    created_at: string;
+    exit_code: number | null;
+    id: string;
+    idempotency_key: string;
+    job_id?: string | null;
+    output: string;
+    state: string;
+    terminal_id: string | null;
+    thread_id: string;
+    updated_at: string;
+    user_id: string;
+  };
+  /** A repository's default environment; a null ``environment_id`` is the platform base. */
+  EnvironmentDefault: {
+    environment_id: string | null;
+    repo: string;
+    revision: number;
+    user_id: string;
+  };
+  /** What an import would save, and the versions it was made against. */
+  EnvironmentImportPreview: {
+    global_revision: number;
+    revision: number;
+    variables: ApiSchemas['EnvironmentImportVariable'][];
+  };
+  /** One variable an import would save, without its value. */
+  EnvironmentImportVariable: {
+    name: string;
+    operation: 'add' | 'replace';
+    phase: 'setup' | 'runtime' | 'both';
+    secret: boolean;
+    secret_allowed: boolean;
+  };
+  /** The owner's environments and global variables. */
+  EnvironmentList: {
+    environments: ApiSchemas['EnvironmentListEntry'][];
+    globals: ApiSchemas['GlobalEnvironmentView'];
+    snapshots_enabled: boolean;
+  };
+  /** An environment in the list, with its repository default and latest test. */
+  EnvironmentListEntry: {
+    actions: ApiSchemas['EnvironmentAction'][];
+    archived: boolean;
+    can_edit: boolean;
+    default_revision: number;
+    id: string;
+    is_default: boolean;
+    latest_test: ApiSchemas['LatestEnvironmentTest'] | null;
+    name: string;
+    repo: string | null;
+    revision: number;
+    setup_script: string;
+    snapshot: ApiSchemas['EnvironmentSnapshotSummary'] | null;
+    start_script: string;
+    team: ApiSchemas['EnvironmentTeamView'] | null;
+    update_script?: string;
+    updated_at: string;
+    variables: ApiSchemas['SavedVariableView'][];
+    verify_script: string;
+  };
+  /** An environment test or snapshot build. */
+  EnvironmentRunView: {
+    base_sha: string;
+    binding_id: string;
+    cancel_requested: boolean;
+    cleanup_complete: boolean;
+    created_at: string;
+    detail: string | null;
+    execution_profile: 'trusted-v1' | 'untrusted-kata-v1';
+    finished_at: string | null;
+    host: string | null;
+    id: string;
+    image_digest: string | null;
+    lease_expires_at: string | null;
+    lease_generation: number;
+    purpose: 'test' | 'prebuild';
+    repo: string;
+    snapshot_id: string | null;
+    started_at: string | null;
+    state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+    steps: Record<string, unknown>[];
+    updated_at: string;
+    user_id: string;
+  };
+  /** The installation snapshot new tasks of an environment would start from. */
+  EnvironmentSnapshotSummary: {
+    created_at: string;
+    detail: string | null;
+    id: string;
+    last_used_at: string | null;
+    ready_at: string | null;
+    size_bytes: number | null;
+    state: 'queued' | 'building' | 'ready' | 'failed';
+  };
+  /** The team an environment belongs to. */
+  EnvironmentTeamView: {
+    id: string;
+    name: string;
+  };
+  /** One saved version, newest first. */
+  EnvironmentVersion: {
+    actions: ApiSchemas['EnvironmentAction'][];
+    archived: boolean;
+    can_edit: boolean;
+    changes: ApiSchemas['EnvironmentVersionChange'][];
+    created_at: string;
+    id: string;
+    name: string;
+    repo: string | null;
+    revision: number;
+    setup_script: string;
+    start_script: string;
+    team: ApiSchemas['EnvironmentTeamView'] | null;
+    update_script?: string;
+    updated_at: string;
+    variables: ApiSchemas['SavedVariableView'][];
+    verify_script: string;
+  };
+  /** What one version changed: a variable edit, a copy, or a restore. */
+  EnvironmentVersionChange: {
+    name?: string;
+    operation: 'keep' | 'replace' | 'remove' | 'copy' | 'restore';
+    phase?: 'setup' | 'runtime' | 'both';
+    secret?: boolean;
+    source_revision?: number;
+  };
+  /** A page of an environment's versions. */
+  EnvironmentVersions: {
+    versions: ApiSchemas['EnvironmentVersion'][];
+  };
+  /** A saved environment, or the owner's saved global variables (no ``repo``). */
+  EnvironmentView: {
+    actions: ApiSchemas['EnvironmentAction'][];
+    archived: boolean;
+    can_edit: boolean;
+    id: string;
+    name: string;
+    repo: string | null;
+    revision: number;
+    setup_script: string;
+    start_script: string;
+    team: ApiSchemas['EnvironmentTeamView'] | null;
+    update_script?: string;
+    updated_at: string;
+    variables: ApiSchemas['SavedVariableView'][];
+    verify_script: string;
+  };
   /** Permanently erase a deleted account: its id typed out again. */
   EraseAccountRequest: {
     confirm: string;
@@ -2647,6 +3111,23 @@ export interface ApiSchemas {
     connections?: Record<string, unknown>[];
     install_url?: string | null;
     repos?: string[];
+  };
+  /** The owner's global variables; ``id`` is null and the saved fields absent until saved. */
+  GlobalEnvironmentView: {
+    actions: ApiSchemas['EnvironmentAction'][];
+    archived?: boolean;
+    can_edit?: boolean;
+    id: string | null;
+    name: string;
+    repo: null;
+    revision: number;
+    setup_script: string;
+    start_script: string;
+    team?: ApiSchemas['EnvironmentTeamView'] | null;
+    update_script?: string;
+    updated_at?: string;
+    variables: ApiSchemas['SavedVariableView'][];
+    verify_script: string;
   };
   /** Modify personal variables without enabling global scripts. */
   GlobalInput: {
@@ -3048,6 +3529,16 @@ export interface ApiSchemas {
     point: ApiSchemas['ContextPoint'];
     turn_active: boolean;
   };
+  /** The latest test of an environment. */
+  LatestEnvironmentTest: {
+    base_sha: string;
+    finished_at: string | null;
+    global_revision: number;
+    id: string;
+    image_digest: string | null;
+    revision: number;
+    state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+  };
   /** Runner pool, new-chat placement, and selected CLI versions. */
   ListAgentRunnerHostsResponse: {
     /** The only host for chats without a sandbox, or null for any claimable one. */
@@ -3155,6 +3646,7 @@ export interface ApiSchemas {
     base_url: string;
     client_protocol?: string;
     connection_id: string;
+    context_length?: number | null;
     local_token?: string;
     protocol: string;
     relayed?: boolean;
@@ -3894,6 +4386,10 @@ export interface ApiSchemas {
   RuntimeRefreshInput: {
     runtime_revision: number;
   };
+  /** The runtime selection's new revision. */
+  RuntimeRefreshed: {
+    runtime_revision: number;
+  };
   /** One agent: what new chats run, and what npm has. */
   RuntimeUpgradeItem: {
     /** The version new chats use; null when servers disagree. */
@@ -3943,6 +4439,14 @@ export interface ApiSchemas {
     normalized_input_tokens?: number | null;
     output_tokens?: number | null;
     reasoning_tokens?: number | null;
+  };
+  /** A workspace's variable, and which configuration it came from. */
+  RuntimeVariableView: {
+    name: string;
+    phase: 'setup' | 'runtime' | 'both';
+    secret: boolean;
+    source: 'global' | 'environment' | null;
+    value: string | null;
   };
   /** The npm releases an admin can move one agent to. */
   RuntimeVersionsResponse: {
@@ -4070,6 +4574,25 @@ export interface ApiSchemas {
     update_script?: string;
     variables?: ApiSchemas['VariableEdit'][];
     verify_script?: string;
+  };
+  /** A saved variable; a Secret's value is never sent. */
+  SavedVariableView: {
+    is_set: boolean;
+    name: string;
+    phase: 'setup' | 'runtime' | 'both';
+    secret: boolean;
+    updated_at: string;
+    value: string | null;
+  };
+  /** An installation command for a lockfile at the repository's top level. */
+  ScriptSuggestion: {
+    file: string;
+    script: string;
+  };
+  /** The commit read and the commands its lockfiles suggest. */
+  ScriptSuggestions: {
+    commit: string;
+    suggestions: ApiSchemas['ScriptSuggestion'][];
   };
   /** Set or replace a connection's static credential. */
   SecretRequest: {
@@ -4293,6 +4816,11 @@ export interface ApiSchemas {
     source_url?: string | null;
     updated_at: string;
   };
+  /** The snapshot build queued, and the commit it installs. */
+  SnapshotQueued: {
+    base_sha: string;
+    snapshot_id: string;
+  };
   /** How the CLI's account relates to this request: read when its turn started. */
   SnapshotRelation: {
     compacted_since?: boolean;
@@ -4427,6 +4955,10 @@ export interface ApiSchemas {
     status: string;
     updated_at: string;
     username: string;
+  };
+  /** The next turn starts without the failed start script. */
+  StartSkipped: {
+    skip_start_next_turn: boolean;
   };
   /**
    * An agent this deployment lets an owner run on their own vendor subscription.
@@ -5215,5 +5747,38 @@ export interface ApiSchemas {
     /** The newest environment run no claim has taken; null when none waits. */
     environment?: string | null;
     token: string;
+  };
+  /** A saved command's latest run in a workspace, without its output. */
+  WorkspaceActionRun: {
+    action_id: string;
+    exit_code: number | null;
+    id: string;
+    output: '';
+    state: string;
+    terminal_id: string | null;
+  };
+  /** The versions a workspace was prepared with, and how its preparation went. */
+  WorkspaceEnvironmentView: {
+    action_runs: ApiSchemas['WorkspaceActionRun'][];
+    actions: ApiSchemas['EnvironmentAction'][];
+    binding_id: string;
+    environment_archived: boolean;
+    environment_id: string | null;
+    environment_name: string | null;
+    global_revision: number;
+    has_new_version: boolean;
+    required: boolean;
+    revision: number;
+    runtime_revision: number;
+    runtime_variables: ApiSchemas['RuntimeVariableView'][] | null;
+    setup_fingerprint: string;
+    setup_script: string;
+    skip_start: boolean;
+    start_script: string;
+    steps: Record<string, unknown>[];
+    team: ApiSchemas['EnvironmentTeamView'] | null;
+    update_script: string;
+    variables: ApiSchemas['BoundVariableView'][];
+    verify_script: string;
   };
 }

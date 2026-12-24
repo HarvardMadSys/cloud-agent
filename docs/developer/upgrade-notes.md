@@ -589,7 +589,34 @@ cannot get it; apply it again. The downgrade drops the column.
 If the control plane's AWS policy limits `s3:ListBucket` with an `s3:prefix`
 condition, as the operations guide said before, remove the condition. S3 may
 otherwise answer a read of a missing checkpoint with 403, and its sandbox then
-waits instead of being marked lost.
+waits instead of being marked lost. Without the condition the identity can list
+the names of all objects in the bucket. Use a bucket for this alone if it holds
+others whose names matter.
+
+An administrator can now have a lost sandbox restored from its recorded
+checkpoint, so such a checkpoint keeps the archive bucket from being changed,
+also when the sandbox was lost before this release. **Delete without archive** on
+the sandbox's page gives the checkpoint up.
+
+### A Fork that was given up is over after a fixed time
+
+`0176_fork_end_due` adds a nullable column to `agent_session_forks`: when a Fork
+whose host did not answer is failed without the host's word. It is empty for
+every Fork that exists, and those are failed 15 minutes after their last request,
+as before. The control plane being replaced serves on the revision. The revision
+waits at most five seconds for its lock and fails without a change when it cannot
+get it; apply it again. The downgrade drops the column.
+
+### Repeated sends of a message that is gone
+
+`0177_spent_message_keys` adds a table with the `Idempotency-Key` of each message
+that a running turn took or that its owner deleted. A repeated send is then
+answered with that turn, or refused with 409 for a deleted message, where it made
+a second message before. The table starts empty, so sending a message again that
+was taken or deleted before the upgrade still makes a new one. The control plane
+being replaced serves on the revision. The revision waits at most five seconds
+for its locks on `agent_threads` and `agent_jobs` and fails without a change when
+it cannot get them; apply it again. The downgrade drops the table.
 
 ### Requests that span the upgrade
 
@@ -715,6 +742,34 @@ SELECT count(*) FROM agent_environment_snapshots
 Archive storage requires bucket versioning: as before this release, the control
 plane signs no archive write to a bucket without it, and a host now also
 refuses a checkpoint upload that returns no version.
+
+### Two routes take a larger body at the edge
+
+The edge accepted at most 1 MiB for a file saved through the API and for a server
+setup entered by hand, which refused large files and every release bundle. These
+two locations now have their own limits, and the locations for attachments and
+profile pictures keep theirs:
+
+- `/api/v1/agent/jobs/<job>/files`: 13 MiB.
+- `/api/admin/agent/compute-deployment-profiles`: 16 MiB.
+
+The sign-in is checked before the body is read: `auth_request` asks
+`POST /v1/session/file-save-access` or
+`POST /admin/agent/compute-deployment-profiles/access`, which answer `204`,
+`401`, `403` or `409`. The first is also asked for an attachment and a profile
+picture. A new edge in front of the earlier control plane answers these four paths
+with `503` until the control plane is replaced.
+
+- With the shipped edge there is nothing to do.
+- A file named by `AGENT_EDGE_CONFIG_FILE` and a proxy of your own keep their
+  limits, and refuse what they refused before. To accept the larger bodies, copy
+  both locations from `deploy/control-plane/edge.nginx.conf` together with the
+  locations and the `map` and `limit_conn_zone` lines they name. Do not raise a
+  limit without the check. Answer `404` to requests from outside for the two
+  addresses the check uses. Copy the locations for attachments and profile pictures
+  too, so that the sign-in is checked before their body is read.
+- The API takes at most 16 MiB for a server setup, so a release bundle of up to
+  about 11 MiB.
 
 ### Records stored by earlier builds
 

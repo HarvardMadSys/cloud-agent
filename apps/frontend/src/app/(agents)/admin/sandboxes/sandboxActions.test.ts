@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 
 import type { AdminSandbox, AdminSandboxDetail } from '@/lib/api/adminSandboxes';
 
-import { sandboxActionBlocked, sandboxActionState, type SandboxAction } from './sandboxActions';
+import {
+  isRecoverable,
+  sandboxActionBlocked,
+  sandboxActionState,
+  type SandboxAction,
+} from './sandboxActions';
 
 const OBSERVED_AT = '2026-10-10T10:00:00.000Z';
 const OBSERVED_MS = Date.parse(OBSERVED_AT);
@@ -36,6 +41,10 @@ const STOP_BEFORE_DELETING =
 const CHECKPOINT_ONLY = 'Only its checkpoint in S3 holds this sandbox';
 const COLD_HOST_REPORTS = `${CHECKPOINT_ONLY}, and its host host-one still reports: the next message to one of its chats restores it. It can be removed from inventory once that host is offline.`;
 const COLD_HOST_GONE = `${CHECKPOINT_ONLY}, so there is no container to archive. Use Delete without archive: no host holds it, so it is deleted at once.`;
+const CAN_RESTORE =
+  'Its chats can still continue: their next message can restore this sandbox from its checkpoint. To delete the sandbox, first have its chats deleted. Chats of a closed account do not count, so for a suspended owner, close the account.';
+const MESSAGE_WAITS =
+  'A message of one of its chats waits to run in this sandbox. To delete the sandbox, first have that message stopped or the chat deleted. Chats of a closed account do not count, so for a suspended owner, close the account.';
 const NO_CONTAINER = 'This sandbox has no container to archive. Use Delete without archive.';
 const COLD_WAIT = `${CHECKPOINT_ONLY}, so there is nothing to archive, and it can be deleted only once its host host-one is removed from the pool or has been silent for 30 minutes.`;
 const COLD_WAIT_RESTORES = `${COLD_WAIT} Until then, the next message to one of its chats restores it.`;
@@ -653,19 +662,33 @@ const CASES: Case[] = [
     sandbox: { state: 'cold', container_id: null, restorable: true, awaited: 'restore' },
     stop: NOT_RUNNING,
     inventory: COLD_HOST_REPORTS,
-    delete: NO_CONTAINER,
-    discard:
-      'Its chats can still continue: their next message restores this sandbox from its checkpoint. To delete the sandbox, first have its chats deleted.',
+    delete: CAN_RESTORE,
+    discard: CAN_RESTORE,
     flags: [],
+  },
+  {
+    name: 'a failed restore that can be tried again keeps the sandbox after its host is gone',
+    sandbox: {
+      state: 'cold',
+      container_id: null,
+      restorable: true,
+      awaited: 'restore',
+      host_status: 'disabled',
+      host_last_heartbeat_at: null,
+    },
+    stop: NOT_RUNNING,
+    inventory: null,
+    delete: CAN_RESTORE,
+    discard: CAN_RESTORE,
+    flags: ['staleInventoryEntry'],
   },
   {
     name: 'a waiting message keeps a sandbox without a container',
     sandbox: { state: 'provisioning', container_id: null, awaited: 'turn' },
     stop: NOT_RUNNING,
     inventory: STOP_BEFORE_REMOVING,
-    delete: NO_CONTAINER,
-    discard:
-      'A message of one of its chats waits to run in this sandbox. To delete the sandbox, first have that message stopped or the chat deleted.',
+    delete: MESSAGE_WAITS,
+    discard: MESSAGE_WAITS,
     flags: [],
   },
   {
@@ -707,6 +730,21 @@ describe('sandboxActionState', () => {
   });
 });
 
+describe('isRecoverable', () => {
+  const lost: Partial<AdminSandbox> = { state: 'lost', container_id: null, restorable: true };
+  it.each<[string, Partial<AdminSandbox>, boolean]>([
+    ['a lost sandbox with its checkpoint', lost, true],
+    ['one whose deletion failed', { ...lost, deletion_state: 'failed' }, true],
+    ['one that is being deleted', { ...lost, deletion_state: 'pending' }, false],
+    ['a deleted one', { ...lost, deletion_state: 'deleted' }, false],
+    ['one without a checkpoint', { ...lost, restorable: false }, false],
+    ['one that records a container', { ...lost, container_id: 'container-one' }, false],
+    ['one that waits in its checkpoint', { ...lost, state: 'cold' }, false],
+  ])('%s', (_name, sandbox, recoverable) => {
+    expect(isRecoverable({ ...SANDBOX_DEFAULTS, ...sandbox } as AdminSandbox)).toBe(recoverable);
+  });
+});
+
 describe('sandboxActionBlocked', () => {
   it('reads the reason of each action, with archive and restore sharing one', () => {
     const state = {
@@ -727,6 +765,7 @@ describe('sandboxActionBlocked', () => {
       restore: 'inventory',
       delete: 'delete',
       discard: 'discard',
+      recover: null,
     };
     for (const [kind, reason] of Object.entries(reasons)) {
       expect(sandboxActionBlocked(kind as SandboxAction, state)).toBe(reason);

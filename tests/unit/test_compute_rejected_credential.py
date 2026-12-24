@@ -13,7 +13,7 @@ from tests.unit.test_compute_reconcile import NOW, harness
 
 from cloud_agent.application.compute_diagnostic_values import provider_diagnostic_result
 from cloud_agent.application.server_queries import ServerQueries
-from cloud_agent.domain.compute import public_connection
+from cloud_agent.domain.compute import public_connection, rejected_recheck_seconds
 from cloud_agent.ports.external.compute_provider import (
     ProviderCapabilities,
     ProviderError,
@@ -200,23 +200,47 @@ async def test_an_allocation_without_a_known_account_revision_marks_nothing(monk
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("status", "observed", "reads"),
+    ("status", "observed", "reads", "left"),
     [
-        ("rejected", timedelta(minutes=10), 0),
-        ("rejected", timedelta(minutes=61), 1),
-        ("verified", timedelta(minutes=10), 1),
-        (None, timedelta(minutes=10), 1),
+        ("rejected", timedelta(minutes=10), 0, None),
+        ("rejected", timedelta(minutes=61), 1, None),
+        ("verified", timedelta(minutes=10), 1, None),
+        (None, timedelta(minutes=10), 1, None),
+        # Sooner while a refusal that passes could still save the lease.
+        ("rejected", timedelta(minutes=28), 1, timedelta(minutes=55)),
+        ("rejected", timedelta(minutes=10), 0, timedelta(minutes=55)),
+        ("rejected", timedelta(minutes=5), 1, timedelta(minutes=8)),
     ],
 )
-async def test_a_rejected_accounts_servers_are_read_hourly(monkeypatch, status, observed, reads):
+async def test_a_rejected_accounts_servers_are_read_hourly(
+    monkeypatch, status, observed, reads, left
+):
     h = harness(monkeypatch, kind="inspect", identified=True)
     h.allocation.update(
-        connection_id="account-1", connection_status=status, observed_at=NOW - observed
+        connection_id="account-1",
+        connection_status=status,
+        observed_at=NOW - observed,
+        expires_at=None if left is None else NOW + left,
+        expiration_known=left is not None,
     )
 
     await h.reconciler.schedule()
 
     assert h.commands.queue_inspection.await_count == reads
+
+
+def test_a_rejected_account_is_asked_often_enough_before_the_end():
+    """Each interval is used for a while, because a request is told apart by its interval."""
+    end = NOW + timedelta(hours=4)
+    used = []
+    for minute in range(240):
+        now = NOW + timedelta(minutes=minute)
+        seconds = rejected_recheck_seconds(end, now)
+        assert 300 <= seconds <= max(300, min(3600, (end - now).total_seconds() / 2))
+        if seconds not in used:
+            used.append(seconds)
+    assert used == [3600, 1800, 900, 450, 300]
+    assert rejected_recheck_seconds(None, NOW) == rejected_recheck_seconds(NOW, NOW) == 3600
 
 
 @pytest.mark.asyncio

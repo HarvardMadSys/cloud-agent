@@ -11,7 +11,7 @@ import type {
   ComputeOperation,
   ServerCheck,
 } from '@/lib/api/compute';
-import { passingCheck } from '@/test/compute';
+import { connectionFields, operationFields, passingCheck, providerFields } from '@/test/compute';
 import { expectReady } from '@/test/heldRequest';
 
 import AddComputeServer from './AddComputeServer';
@@ -30,6 +30,7 @@ const catalog: ComputeCatalog = {
   deployment_profiles: [{ id: 'secure-kata', label: 'Kata isolation' }],
   providers: [
     {
+      ...providerFields,
       id: 'existing_ssh',
       label: 'Existing SSH server',
       modes: ['attach'],
@@ -45,6 +46,7 @@ const catalog: ComputeCatalog = {
 };
 const connections: ComputeConnection[] = [
   {
+    ...connectionFields,
     id: 'ssh-account',
     name: 'Lab key',
     provider_id: 'existing_ssh',
@@ -67,6 +69,7 @@ const storage = {
 
 function operation(): ComputeOperation {
   return {
+    ...operationFields,
     id: 'op-a',
     request_id: 'req-a',
     kind: 'acquire',
@@ -282,6 +285,7 @@ describe('adding a CloudLab server', () => {
     providers: [
       ...catalog.providers,
       {
+        ...providerFields,
         id: 'cloudlab',
         label: 'CloudLab',
         modes: ['provision', 'attach'],
@@ -449,6 +453,7 @@ it('takes a new Chameleon server’s image, networks and SSH user from Settings'
     providers: [
       ...catalog.providers,
       {
+        ...providerFields,
         id: 'chameleon',
         label: 'Chameleon',
         modes: ['provision', 'attach'],

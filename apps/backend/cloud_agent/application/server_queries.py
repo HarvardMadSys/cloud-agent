@@ -10,8 +10,8 @@ from cloud_agent.domain.compute import (
     CONNECTION_REJECTED,
     CREDENTIAL_REJECTED_REASON,
     OBSERVATION_FRESH_SECONDS,
-    REJECTED_RECHECK_SECONDS,
     observation_error_blocks,
+    rejected_recheck_seconds,
     rotation_needs_source,
     rotation_stuck,
 )
@@ -217,7 +217,14 @@ class ServerQueries:
             "expiration_known": row.get("expiration_known", False),
             "observed_at": row.get("observed_at"),
             "check_interval_seconds": (
-                (REJECTED_RECHECK_SECONDS if rejected else self.observation_seconds())
+                (
+                    rejected_recheck_seconds(
+                        row.get("expires_at") if row.get("expiration_known") else None,
+                        datetime.now(UTC),
+                    )
+                    if rejected
+                    else self.observation_seconds()
+                )
                 if not terminal and row.get("external_id") and entry and self.secrets.configured
                 else None
             ),

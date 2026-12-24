@@ -77,6 +77,9 @@
     --ui-status-error: 184 36 0;
     --ui-status-warning: 146 64 14;
     --ui-status-info: 29 78 216;
+    /* The colours of `ui-page-glow`, as faint as muted text over them needs (styles/pageGlow.test.ts). */
+    --ui-glow: 255 201 208 / 0.5;
+    --ui-glow-far: 255 212 251 / 0.4;
     /*
      * The only durations and easing used (styles/motionTokens.test.ts); lib/motion.ts repeats them
      * for script.
@@ -204,6 +207,8 @@
     --ui-status-error: 247 116 92;
     --ui-status-warning: 252 211 77;
     --ui-status-info: 147 197 253;
+    --ui-glow: 155 66 81 / 0.32;
+    --ui-glow-far: 136 71 131 / 0.26;
     --ui-shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.4);
     --ui-shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.45), 0 1px 2px -1px rgb(0 0 0 / 0.35);
     --ui-shadow-md: 0 4px 12px -2px rgb(0 0 0 / 0.5), 0 2px 4px -2px rgb(0 0 0 / 0.35);
@@ -842,6 +847,18 @@
   }
 
   /*
+   * A soft light at the top of a page that opens on a heading: New task and the signed-out page. It
+   * ends within 300px, and pages of text, code and status colours go without it.
+   */
+  .ui-page-glow {
+    background-image:
+      radial-gradient(58% 78% at 16% -12%, rgb(var(--ui-glow)), transparent 72%),
+      radial-gradient(46% 64% at 88% -22%, rgb(var(--ui-glow-far)), transparent 72%);
+    background-repeat: no-repeat;
+    background-size: 100% 640px;
+  }
+
+  /*
    * The left edge is rounded down to a whole pixel: `auto` margins put the column's hairlines half
    * a pixel off the grid in a pane an odd number of pixels wider. `useRoomUnderBox` offsets it.
    */
@@ -965,6 +982,51 @@
   @keyframes ui-fade-out {
     to {
       opacity: 0;
+    }
+  }
+
+  /*
+   * A part of the bar that says how far a setup is (`ModelSetupProgress`): it fills from the left
+   * once over, and a light passes along it meanwhile. Only transforms and opacity move.
+   */
+  .ui-setup-segment {
+    @apply relative block h-1 overflow-hidden rounded-full bg-border;
+  }
+
+  .ui-setup-segment::before,
+  .ui-setup-segment::after {
+    @apply absolute inset-0 rounded-full;
+    content: '';
+  }
+
+  .ui-setup-segment::before {
+    @apply bg-foreground;
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform var(--ui-duration-gentle) var(--ui-spring-gentle);
+  }
+
+  .ui-setup-segment[data-state='checked']::before {
+    transform: none;
+  }
+
+  .ui-setup-segment::after {
+    background: linear-gradient(90deg, transparent, rgb(var(--ui-border-strong)), transparent);
+    opacity: 0;
+    transition: opacity var(--ui-duration-enter) var(--ui-ease);
+  }
+
+  .ui-setup-segment[data-state='checking']::after {
+    opacity: 1;
+    animation: ui-setup-light 1.6s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+
+  @keyframes ui-setup-light {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(100%);
     }
   }
 

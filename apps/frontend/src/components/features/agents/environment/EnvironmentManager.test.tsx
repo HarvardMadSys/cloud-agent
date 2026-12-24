@@ -11,7 +11,7 @@ import {
   rebuildEnvironmentSnapshot,
   setEnvironmentDefault,
 } from '@/lib/api/environments';
-import type { SavedEnvironment } from '@/lib/api/environments';
+import type { EnvironmentRun, ListedEnvironment } from '@/lib/api/environments';
 import { listTeams } from '@/lib/api/teams';
 import { APIError } from '@/lib/utils/errors';
 import { EnvironmentManager } from './EnvironmentManager';
@@ -19,7 +19,13 @@ import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { agentConfig } from '@/test/connectionConfig';
 import { expectWaiting, held, press } from '@/test/heldRequest';
 import { setBrowserLocale } from '@/test/browserLocale';
-import { savedEnvironment } from '@/test/environments';
+import {
+  globalEnvironment,
+  latestTest,
+  savedEnvironment,
+  savedVariable,
+  snapshotSummary,
+} from '@/test/environments';
 import { fakePollTimers } from '@/test/pollTimers';
 import { setPageHidden } from '@/test/pageVisibility';
 /** How a copy is named: by its key, but where a test sets the words. */
@@ -64,7 +70,7 @@ vi.mock('./EnvironmentDialog', () => ({
   ),
 }));
 
-function environment(fields: Partial<SavedEnvironment>): SavedEnvironment {
+function environment(fields: Partial<ListedEnvironment>): ListedEnvironment {
   return savedEnvironment({ repo: 'org/web', revision: 3, ...fields });
 }
 
@@ -72,11 +78,12 @@ beforeEach(() => {
   vi.mocked(listTeams).mockResolvedValue([]);
   vi.mocked(getAgentConfig).mockResolvedValue(agentConfig({ repos: ['org/api', 'org/web'] }));
   vi.mocked(listEnvironments).mockResolvedValue({
-    globals: environment({ id: 'global', repo: null, name: 'Global', revision: 2 }),
+    snapshots_enabled: false,
+    globals: globalEnvironment({ id: 'global', revision: 2 }),
     environments: [
       environment({
         is_default: true,
-        latest_test: { id: 'run', state: 'succeeded', revision: 3, global_revision: 2 },
+        latest_test: latestTest({ state: 'succeeded', revision: 3, global_revision: 2 }),
       }),
       environment({ id: 'ci', name: 'Integration', revision: 1 }),
       environment({ id: 'api', repo: 'org/api', name: 'Base' }),
@@ -104,9 +111,10 @@ it('groups environments by repository with their default and test state', async 
 });
 
 it('counts a single variable in the singular, for an environment and for globals', async () => {
-  const one = [{ name: 'REGION', secret: false, phase: 'both' as const, value: 'east' }];
+  const one = [savedVariable({ name: 'REGION', value: 'east' })];
   vi.mocked(listEnvironments).mockResolvedValue({
-    globals: environment({ id: 'global', repo: null, name: 'Global', variables: one }),
+    snapshots_enabled: false,
+    globals: globalEnvironment({ id: 'global', variables: one }),
     environments: [environment({ variables: one })],
   });
   render(<EnvironmentManager />);
@@ -128,17 +136,18 @@ it('opens the shared editor for global variables, an environment, or a new one',
 });
 
 it('reads the list again when the editor closes, so a test run there shows', async () => {
-  const globals = environment({ id: 'global', repo: null, name: 'Global', revision: 2 });
+  const globals = globalEnvironment({ id: 'global', revision: 2 });
   vi.mocked(listEnvironments)
     .mockResolvedValue({
+      snapshots_enabled: false,
       globals,
       environments: [
         environment({
-          latest_test: { id: 'run', state: 'succeeded', revision: 3, global_revision: 2 },
+          latest_test: latestTest({ state: 'succeeded', revision: 3, global_revision: 2 }),
         }),
       ],
     })
-    .mockResolvedValueOnce({ globals, environments: [environment({})] });
+    .mockResolvedValueOnce({ globals, snapshots_enabled: false, environments: [environment({})] });
   render(<EnvironmentManager />);
   const web = (await screen.findByText('org/web')).closest('section')!;
   expect(within(web).getByText('environment.test.never')).toBeInTheDocument();
@@ -148,11 +157,12 @@ it('reads the list again when the editor closes, so a test run there shows', asy
 });
 
 it('follows a test the editor left running until it ends', async () => {
-  const globals = environment({ id: 'global', repo: null, name: 'Global', revision: 2 });
-  const tested = (state: string) => ({
+  const globals = globalEnvironment({ id: 'global', revision: 2 });
+  const tested = (state: EnvironmentRun['state']) => ({
+    snapshots_enabled: false,
     globals,
     environments: [
-      environment({ latest_test: { id: 'run', state, revision: 3, global_revision: 2 } }),
+      environment({ latest_test: latestTest({ state, revision: 3, global_revision: 2 }) }),
     ],
   });
   vi.mocked(listEnvironments)
@@ -173,9 +183,10 @@ it('follows a test the editor left running until it ends', async () => {
 });
 
 it('follows a running test only while the page is shown', async () => {
-  const globals = environment({ id: 'global', repo: null, name: 'Global', revision: 2 });
-  const latest_test = { id: 'run', state: 'running', revision: 3, global_revision: 2 };
+  const globals = globalEnvironment({ id: 'global', revision: 2 });
+  const latest_test = latestTest({ state: 'running', revision: 3, global_revision: 2 });
   vi.mocked(listEnvironments).mockResolvedValue({
+    snapshots_enabled: false,
     globals,
     environments: [environment({ latest_test })],
   });
@@ -216,12 +227,12 @@ it('asks before removing an environment', async () => {
 /** One environment, whose installation is saved. */
 function listPrebuilt(ready_at?: string) {
   vi.mocked(listEnvironments).mockResolvedValue({
-    globals: environment({ id: 'global', repo: null, name: 'Global', revision: 2 }),
+    globals: globalEnvironment({ id: 'global', revision: 2 }),
     snapshots_enabled: true,
     environments: [
       environment({
         setup_script: 'npm ci',
-        snapshot: { state: 'ready', ready_at },
+        snapshot: snapshotSummary({ state: 'ready', ready_at }),
       }),
     ],
   });
@@ -253,7 +264,7 @@ it('keeps focus on Remove while it is sent, then gives it to the next row, the o
   vi.mocked(deleteEnvironment).mockReturnValueOnce(removed.promise).mockResolvedValue(undefined);
   render(<EnvironmentManager />);
   await screen.findByText('org/web');
-  const remove = async (name: string, left: SavedEnvironment[]) => {
+  const remove = async (name: string, left: ListedEnvironment[]) => {
     choose(name, 'environment.remove');
     const confirm = within(rowOf(name)).getByRole('button', { name: 'environment.remove' });
     press(confirm);
@@ -278,7 +289,7 @@ it('keeps focus on Remove while it is sent, then gives it to the next row, the o
 
 it('keeps focus on Delete snapshot and Copy while they are sent', async () => {
   const deleted = held<void>();
-  const copied = held<SavedEnvironment>();
+  const copied = held<ListedEnvironment>();
   listPrebuilt();
   vi.mocked(deleteEnvironmentSnapshot).mockReturnValueOnce(deleted.promise);
   render(<EnvironmentManager />);
@@ -345,7 +356,12 @@ it('asks before deleting a saved installation', async () => {
 });
 
 it('offers Make default only for an environment that is not already the default', async () => {
-  vi.mocked(setEnvironmentDefault).mockResolvedValue({});
+  vi.mocked(setEnvironmentDefault).mockResolvedValue({
+    user_id: 'user',
+    repo: 'org/web',
+    environment_id: 'ci',
+    revision: 1,
+  });
   render(<EnvironmentManager />);
   await screen.findByText('org/web');
   fireEvent.click(screen.getAllByRole('button', { name: 'environment.manageItem' })[1]);
@@ -381,7 +397,8 @@ it.each([
 ])('suggests a name for a copy that the service accepts: %s', async (_, name, suggested) => {
   words.copyName = (original) => `${original} copy`;
   vi.mocked(listEnvironments).mockResolvedValue({
-    globals: environment({ id: 'global', repo: null, name: 'Global' }),
+    snapshots_enabled: false,
+    globals: globalEnvironment({ id: 'global' }),
     environments: [environment({ name })],
   });
   render(<EnvironmentManager />);
@@ -426,12 +443,12 @@ it("gives focus to a copy's row once its editor closes, or else back to the row 
 
 it('shows which environments skip installation and lets the owner rebuild or delete', async () => {
   vi.mocked(listEnvironments).mockResolvedValue({
-    globals: environment({ id: 'global', repo: null, name: 'Global', revision: 2 }),
+    globals: globalEnvironment({ id: 'global', revision: 2 }),
     snapshots_enabled: true,
     environments: [
       environment({
         setup_script: 'npm ci',
-        snapshot: { state: 'ready' },
+        snapshot: snapshotSummary({ state: 'ready' }),
       }),
       environment({ id: 'ci', name: 'Integration', setup_script: 'npm ci', snapshot: null }),
       environment({ id: 'plain', name: 'Plain' }),
@@ -455,10 +472,10 @@ it('shows which environments skip installation and lets the owner rebuild or del
 });
 
 it('keeps a removed environment off the list when an earlier poll answers late', async () => {
-  const globals = environment({ id: 'global', repo: null, name: 'Global', revision: 2 });
+  const globals = globalEnvironment({ id: 'global', revision: 2 });
   const building = environment({
     setup_script: 'npm ci',
-    snapshot: { state: 'building' },
+    snapshot: snapshotSummary({ state: 'building' }),
   });
   const before = {
     globals,
@@ -505,7 +522,7 @@ const team = (id: string, name: string, role: 'owner' | 'admin' | 'member') => (
 
 it("lets a member view, copy and choose a team's environment but not change it", async () => {
   vi.mocked(listEnvironments).mockResolvedValue({
-    globals: environment({ id: 'global', repo: null, name: 'Global', revision: 2 }),
+    globals: globalEnvironment({ id: 'global', revision: 2 }),
     snapshots_enabled: true,
     environments: [
       environment({
@@ -514,7 +531,7 @@ it("lets a member view, copy and choose a team's environment but not change it",
         team: { id: 'team-1', name: 'Platform' },
         can_edit: false,
         setup_script: 'npm ci',
-        snapshot: { state: 'ready' },
+        snapshot: snapshotSummary({ state: 'ready' }),
       }),
     ],
   });

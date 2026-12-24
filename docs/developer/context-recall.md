@@ -39,12 +39,23 @@ the workspace runs as whichever member executes it next
 
 A Fork that fails on the host gives the source chat back once the host has
 ended the Fork: its next message runs, and it can be forked again. The host
-refuses to end a Fork while a request of it still runs, and one with an older
-sandbox manager cannot end any. If the host's answer was lost, or a repeated
-request fails before it reaches the Fork, the host may have made the new chat or
-still be making it, so the source chat waits. The same request sent again then
-returns the chat it made; without one, the Fork is given up after 15 minutes or
-more.
+refuses to end a Fork while a request of it still runs. One with an older
+sandbox manager cannot end any: a Fork that fails there holds its source chat
+until the control plane gives up on it, 15 minutes after its last request.
+
+If the host's answer was lost, the Fork is given up, since its owner never saw
+the new chat. The host is asked at once to end the Fork, which closes the new
+chat if it was made. Until the host confirms that, the source chat waits, and
+the control plane asks again about once a minute. A host that never confirms it,
+as one with an older sandbox manager, holds the chat for about 15 minutes, or up
+to about 17 when the chat has plugins. The time counts from when the Fork was
+given up, and asking again does not extend it. The Fork then fails, and the
+control plane has the host stop its processes.
+
+If the control plane stopped while the host was forking, or a repeated request
+fails before it reaches the Fork, the source chat waits too. The same request
+sent again then returns the chat the host made. A Fork that no host ends and no
+request finishes is given up after 15 minutes or more.
 
 The container's writable layer holds the workspace and the members' native
 sessions; nothing is mounted from the host. When an idle group stops and how
@@ -102,11 +113,24 @@ one reach the host, the CLI gets it behind a space and reads it as text.
 | --- | --- |
 | Claude Code | `result`, including its `is_error` value |
 | Codex | `turn/completed` for the active native turn ID |
-| Pi | `agent_end`; the last assistant's `stopReason` determines failure |
+| Pi | An idle state in answer to `get_state`, asked after `agent_end`; the last assistant's `stopReason` determines failure |
 | OpenCode / Kilo | Bridge `settled` for the active turn at native idle |
 | Grok Build / Muse Code / Antigravity | The result that answers the turn's `session/prompt`; its `stopReason` determines failure. An error answer is not evidence |
 
 Pi reports terminal API errors as failures, not as empty successful turns.
+After `agent_end`, Pi can wait and run a failed request again, or compact and
+go on, so its turn stays open until Pi says it is idle. Pi can also announce a
+run and never begin it, so the host asks again when Pi has been silent for longer
+than its last announcement explains. A stopped Pi turn that is not over within ten
+seconds, such as one that is compacting on 0.73.1, ends with its process, and so
+does a turn whose question Pi leaves unanswered. The next message then resumes the
+session file, which holds every finished message. Only a chat whose first message
+never got an answer has nothing in it, and that chat loses its context. The file
+exists from Pi's first start on, so a chat that has only run plugin commands can
+be resumed too, and a chat whose file is missing is refused as lost. The turn
+fails with the provider's message once the provider has failed for five minutes
+without an answer, or when Pi would wait more than two minutes for its next try.
+
 OpenCode and Kilo collect only assistant-owned text, by message role, so user
 text never appears in the assistant's output.
 

@@ -17,8 +17,8 @@ export interface InheritedModel {
 }
 
 /**
- * What differs from `parent`, the turn the message inherits from when a field is omitted. `effort`
- * is `''` for Auto.
+ * What differs from `parent`, the turn a message inherits from when a field is omitted: enough for
+ * an idle-only action, which names the turn it follows. `effort` is `''` for Auto.
  */
 export function composerOverrides(parent: InheritedModel, choice: ModelChoice, effort: string) {
   return {

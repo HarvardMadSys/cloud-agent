@@ -416,6 +416,7 @@ async def test_an_idle_beat_writes_the_deadline_it_reports_where_that_moves_it(
     assert (await _versions(ledger_db, "asbx_moved"))[0] != before[0]
 
 
+@pytest.mark.usefixtures("new_table_files")
 async def test_an_idle_beat_that_keeps_its_deadline_writes_the_group_in_place(
     ledger_db, ledger_store
 ):

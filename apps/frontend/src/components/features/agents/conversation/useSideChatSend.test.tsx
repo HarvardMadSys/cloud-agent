@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { cancelAgentJob } from '@/lib/api/agents';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
+import { APIError } from '@/lib/utils/errors';
 import type { AgentJob } from '../types';
 import { useSideChatSend } from './useSideChatSend';
 
 vi.mock('@/lib/api/pendingMessages', () => ({ submitThreadMessage: vi.fn() }));
+const toast = vi.hoisted(() => vi.fn());
+vi.mock('react-hot-toast', () => ({ default: toast }));
 vi.mock('@/lib/api/agents', () => ({ cancelAgentJob: vi.fn() }));
 
 afterEach(() => vi.resetAllMocks());
@@ -75,4 +79,33 @@ describe('a message held until the side chat is ready', () => {
       prompt: 'Held message',
     });
   });
+});
+
+it('says that the turn had ended before its Stop arrived, and reads the side chat again', async () => {
+  vi.mocked(cancelAgentJob).mockResolvedValue({
+    id: 'side-copy',
+    state: 'succeeded',
+    cancel_requested: false,
+  });
+  const props = options({ running: true, sendWhenReady: false });
+  const { result } = renderHook(() => useSideChatSend(props));
+  await act(() => result.current.stop());
+  expect(toast).toHaveBeenCalledWith('This run had already ended. Nothing was stopped.');
+  expect(props.reload).toHaveBeenCalledOnce();
+});
+
+it('says that a message had already arrived on other choices, and keeps the draft', async () => {
+  const made = { pending: { model: 'large', reasoning_effort: 'auto' }, job: null };
+  vi.mocked(submitThreadMessage).mockRejectedValue(
+    new APIError('message_already_arrived', 'Arrived', 409, { made }),
+  );
+  const props = options({});
+  renderHook(() => useSideChatSend(props));
+  await waitFor(() =>
+    expect(props.setActionError).toHaveBeenLastCalledWith(
+      expect.stringContaining('had already arrived and runs on large.'),
+    ),
+  );
+  expect(props.setDraft).not.toHaveBeenCalled();
+  expect(props.reload).toHaveBeenCalled();
 });

@@ -461,28 +461,53 @@ RESTORE_POINT_SQL = """EXISTS (
       AND c.state IN ('reported', 'verified')
 )"""
 
-#: What a chat still waits for from group ``g``, which records no container, or NULL. A deleted chat
-#: waits for nothing, and neither does one of a deleted account, whose erasure needs its sandboxes gone. ``restore``: another try to restore it from its checkpoint. ``turn``: a queued message, which
-#: runs once the group is restored or its host makes the first container. An administrator may not
-#: delete the group meanwhile. A lost group is tried no more, and a removed host makes no container.
+#: Whether a claim can restore group ``g`` from its checkpoint: not while archives are off.
+_CAN_RESTORE_SQL = f"""({RESTORE_POINT_SQL} AND EXISTS (
+    SELECT 1 FROM agent_runner_policy archives
+    WHERE (archives.sandbox_archive_settings->>'enabled')::boolean
+))"""
+
+#: Whether membership ``awaiting_member`` kept the context that a restore brings back.
+_KEPT_CONTEXT_SQL = (
+    "(awaiting_member.context_status <> 'lost' AND awaiting_member.native_state <> 'lost')"
+)
+
+#: Whether chat ``awaiting`` still has an owner: neither it nor its owner's account is deleted.
+_OWNED_CHAT_SQL = """(awaiting.deleted_at IS NULL AND NOT EXISTS (
+    SELECT 1 FROM agent_local_accounts closed
+    WHERE closed.id = awaiting.user_id AND closed.status = 'deleted'
+))"""
+
+#: Whether a message could still continue a chat of group ``g`` once the group is restored.
+CONTINUABLE_GROUP_SQL = f"""EXISTS (
+    SELECT 1 FROM agent_thread_sandbox_memberships awaiting_member
+    JOIN agent_threads awaiting ON awaiting.id = awaiting_member.thread_id
+    WHERE awaiting_member.sandbox_id = g.id AND {_OWNED_CHAT_SQL} AND {_KEPT_CONTEXT_SQL}
+)"""
+
+#: What a chat still waits for from group ``g``, which records no container, or NULL. ``restore``:
+#: another try to restore it from its checkpoint. ``turn``: a queued message, which runs once the
+#: group is restored or its host makes the first container. An administrator may not delete the group
+#: meanwhile. A lost group is tried no more, and a removed host makes no container.
+#:
+#: A deleted chat waits for nothing. Neither does one of a deleted account, whose erasure needs its
+#: sandboxes gone, nor one that lost its context, which no claim takes. A lost group lost every
+#: chat's context, so there a queued message alone counts.
 AWAITED_GROUP_SQL = f"""CASE WHEN {UNCONTAINED_GROUP_SQL} THEN (
     SELECT CASE
-        WHEN g.state = {GroupState.COLD.sql} AND {RESTORE_POINT_SQL} THEN 'restore'
+        WHEN g.state = {GroupState.COLD.sql} THEN CASE WHEN {_CAN_RESTORE_SQL} THEN 'restore' END
         WHEN bool_or(EXISTS (
             SELECT 1 FROM agent_jobs waiting
             WHERE waiting.thread_id = awaiting.id AND waiting.state = 'queued'
         )) AND (
-            {RESTORE_POINT_SQL}
+            {_CAN_RESTORE_SQL}
             OR (g.state <> {GroupState.LOST.sql} AND NOT {REMOVED_HOST_SQL.format(host="g.host")})
         ) THEN 'turn'
     END
     FROM agent_thread_sandbox_memberships awaiting_member
     JOIN agent_threads awaiting ON awaiting.id = awaiting_member.thread_id
-    WHERE awaiting_member.sandbox_id = g.id AND awaiting.deleted_at IS NULL
-      AND NOT EXISTS (
-          SELECT 1 FROM agent_local_accounts closed
-          WHERE closed.id = awaiting.user_id AND closed.status = 'deleted'
-      )
+    WHERE awaiting_member.sandbox_id = g.id AND {_OWNED_CHAT_SQL}
+      AND (g.state = {GroupState.LOST.sql} OR {_KEPT_CONTEXT_SQL})
     HAVING COUNT(*) > 0
 ) END"""
 

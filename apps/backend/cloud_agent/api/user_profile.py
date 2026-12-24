@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from cloud_agent.accounts.directory import LocalOwnerDirectory, OwnerDirectoryError
-from cloud_agent.api._body_limits import payload_too_large, read_bounded_body
+from cloud_agent.api._admitted_bodies import AdmittedBodyRoute
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import SensitiveRoute
 from cloud_agent.api.deps import get_owner_directory, get_storage, require_store
@@ -26,8 +26,6 @@ from cloud_agent.profile.user_profile import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine
-
     from cloud_agent.ports.user_profile import UserProfileRepository
     from cloud_agent.schemas.user_profile import ProfileView
 
@@ -36,7 +34,7 @@ IMAGE_REFUSED = "invalid_profile_image"
 
 
 class _ProfileRoute(SensitiveRoute):
-    """Bound uploads before parsing and keep submitted personal data out of errors."""
+    """Keep submitted personal data out of errors."""
 
     def validation_response(self, exc: Exception) -> JSONResponse:
         errors = exc.errors() if isinstance(exc, RequestValidationError) else []
@@ -50,19 +48,16 @@ class _ProfileRoute(SensitiveRoute):
             content={"detail": "Check the profile fields and image size."},
         )
 
-    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
-        """Apply a streamed ceiling even when Content-Length is absent or incorrect."""
-        handler = super().get_route_handler()
 
-        async def guarded(request: Request) -> Response:
-            if request.method == "PATCH":
-                body = await read_bounded_body(request, MAX_PROFILE_REQUEST_BYTES)
-                if body is None:
-                    return payload_too_large(MAX_PROFILE_REQUEST_BYTES, "A profile request")
-                request._body = body
-            return await handler(request)
+class _SaveProfileRoute(_ProfileRoute, AdmittedBodyRoute):
+    """Saving a profile can carry a new picture."""
 
-        return guarded
+    admit = staticmethod(require_agent_owner)
+    body_limit: ClassVar[int] = MAX_PROFILE_REQUEST_BYTES
+    body_name: ClassVar[str] = "A profile request"
+    places: ClassVar[str] = "uploads"
+    place_wait_s: ClassVar[float] = 30.0
+    read_s: ClassVar[float] = 120.0
 
 
 router = APIRouter(prefix="/v1/agent/profile", tags=["profile"], route_class=_ProfileRoute)
@@ -104,16 +99,6 @@ async def read_profile(
     return _response(saved, user_id=user["user_id"], email=email)
 
 
-@router.patch(
-    "",
-    response_model=ProfileResponse,
-    responses={
-        422: {
-            "description": f"The picture was refused (`{IMAGE_REFUSED}`), or another "
-            "field is not valid. Nothing was saved."
-        }
-    },
-)
 async def save_profile(
     body: UpdateProfile,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -142,3 +127,18 @@ async def save_profile(
     except ProfileConflict:
         raise HTTPException(409, "Your profile changed. Reload it before saving again.") from None
     return _response(saved, user_id=user["user_id"], email=email)
+
+
+router.add_api_route(
+    "",
+    save_profile,
+    methods=["PATCH"],
+    response_model=ProfileResponse,
+    responses={
+        422: {
+            "description": f"The picture was refused (`{IMAGE_REFUSED}`), or another "
+            "field is not valid. Nothing was saved."
+        }
+    },
+    route_class_override=_SaveProfileRoute,
+)
