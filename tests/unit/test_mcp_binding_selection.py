@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
+from tests.unit.test_mcp_connections_api import FakeStore, _client, _seed
 
 from cloud_agent.application.mcp_binding_selection import prepare_bindings
 from cloud_agent.domain.errors import Refused
@@ -41,23 +42,28 @@ class _Store:
             **overrides,
         }
         if tools is not None:
-            self.capabilities[connection_id] = {
-                "connection_id": connection_id,
-                "capability_revision": 1,
-                "config_revision": 1,
-                "protocol_version": "2025-11-25",
-                "server_name": "docs",
-                "server_version": "1",
-                "tools": [
-                    {"name": name, "description": "", "input_schema": None} for name in tools
-                ],
-                "resources": [],
-                "resource_templates": [],
-                "prompts": [],
-                "support": {},
-                "discovered_at": datetime.now(UTC),
-            }
+            self.capabilities[connection_id] = self.capability_row(
+                connection_id,
+                tools=[{"name": name, "description": "", "input_schema": None} for name in tools],
+            )
         return connection_id
+
+    @staticmethod
+    def capability_row(connection_id: int, *, tools: list[dict[str, Any]]) -> dict[str, Any]:
+        return {
+            "connection_id": connection_id,
+            "capability_revision": 1,
+            "config_revision": 1,
+            "protocol_version": "2025-11-25",
+            "server_name": "docs",
+            "server_version": "1",
+            "tools": tools,
+            "resources": [],
+            "resource_templates": [],
+            "prompts": [],
+            "support": {},
+            "discovered_at": datetime.now(UTC),
+        }
 
     async def get_mcp_connection(
         self, *, connection_id: int, user_id: str
@@ -122,6 +128,93 @@ async def test_a_tool_the_server_did_not_list_is_refused(
         )
     assert refused.value.kind == "invalid"
     assert "does not offer: delete_all" in refused.value.message
+
+
+@pytest.mark.parametrize("connected", [True, False], ids=["connection-on", "connection-off"])
+@pytest.mark.parametrize("enabled", [True, False], ids=["switched-on", "switched-off"])
+async def test_a_switch_works_after_the_server_dropped_a_tool(
+    enabled: bool, connected: bool
+) -> None:
+    """The switch sends the rules the session holds back unchanged."""
+    store = _Store()
+    connection_id = store.add(tools=("search",), enabled=connected)
+    held = {"search": "allow", "fetch": "allow", "delete": "deny"}
+    (stored,) = await _prepare(
+        store,
+        {"connection_id": connection_id, "tools": held, "enabled": enabled},
+        require_usable=False,
+        held={connection_id: held},
+    )
+    assert stored["enabled"] is enabled
+    # A later tool named ``fetch`` is not allowed by the old rule, and one named ``delete``
+    # stays refused, also where a session allows every tool it has no rule for.
+    assert stored["rules"] == {"search": {"policy": "allow"}, "delete": {"policy": "deny"}}
+
+
+@pytest.mark.parametrize("single", [True, False], ids=["one-server", "whole-selection"])
+def test_the_routes_know_the_rules_a_conversation_holds(single: bool) -> None:
+    """What a conversation reads can be sent back, whatever the server lists by then."""
+    store = FakeStore()
+    connection_id = _seed(store)
+    store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
+    offered = [{"name": n, "description": "", "input_schema": None} for n in ("search", "fetch")]
+    store.capabilities[connection_id] = _Store().capability_row(connection_id, tools=offered)
+    path = "/v1/agent/mcp/threads/thread-1/bindings"
+    with _client(store) as client:
+        chosen = {"connection_id": connection_id, "tools": {"search": "allow", "fetch": "allow"}}
+        assert client.put(path, json={"bindings": [chosen]}).status_code == 200
+        store.capabilities[connection_id]["tools"] = offered[:1]
+        (binding,) = client.get(path).json()["bindings"]
+        assert binding["tools"] == chosen["tools"]
+
+        switched = {**chosen, "alias": binding["alias"], "enabled": False}
+        answer = (
+            client.put(f"{path}/{connection_id}", json=switched)
+            if single
+            else client.put(path, json={"bindings": [switched]})
+        )
+    assert answer.status_code == 200, answer.text
+    (binding,) = answer.json()["bindings"]
+    assert binding["enabled"] is False and binding["tools"] == {"search": "allow"}
+
+
+async def test_a_dropped_tools_rule_can_be_sent_back_but_not_changed() -> None:
+    store = _Store()
+    connection_id = store.add()
+    with pytest.raises(Refused, match="does not offer: fetch"):
+        await _prepare(
+            store,
+            {"connection_id": connection_id, "tools": {"search": "allow", "fetch": "allow"}},
+            require_usable=False,
+            held={connection_id: {"search": "allow", "fetch": "deny"}},
+        )
+
+
+async def test_switching_on_with_no_allowed_tool_left_says_what_to_do() -> None:
+    store = _Store()
+    connection_id = store.add()
+    held = {"fetch": "allow", "search": "deny"}
+    entry = {"connection_id": connection_id, "tools": held}
+    with pytest.raises(Refused, match="Choose its tools again"):
+        await _prepare(store, entry, require_usable=False, held={connection_id: held})
+    (stored,) = await _prepare(
+        store, {**entry, "enabled": False}, require_usable=False, held={connection_id: held}
+    )
+    assert stored["enabled"] is False
+
+
+async def test_a_switch_keeps_every_rule_while_the_new_address_is_unread() -> None:
+    """A new address drops the last discovery, which says nothing about any tool."""
+    store = _Store()
+    connection_id = store.add(tools=None)
+    held = {"search": "allow", "fetch": "deny"}
+    (stored,) = await _prepare(
+        store,
+        {"connection_id": connection_id, "tools": held, "enabled": False},
+        require_usable=False,
+        held={connection_id: held},
+    )
+    assert stored["rules"] == {name: {"policy": policy} for name, policy in held.items()}
 
 
 async def test_a_turned_off_connection_is_checked_against_its_last_discovery() -> None:

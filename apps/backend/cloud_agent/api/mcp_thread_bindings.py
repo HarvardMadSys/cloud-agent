@@ -126,12 +126,13 @@ async def _save_thread_bindings(
     """Replace a session's selection."""
     job_store = _require_store(store)
     await _require_thread(job_store, thread_id=thread_id, user_id=user["user_id"])
+    rows = await job_store.mcp.list_mcp_bindings(thread_id=thread_id)
     reserved: list[tuple[int, str]] = []
     if merge:
         changed = {item.connection_id for item in body.bindings}
         reserved = [
             (int(row["connection_id"]), str(row["alias"]))
-            for row in await job_store.mcp.list_mcp_bindings(thread_id=thread_id)
+            for row in rows
             if int(row["connection_id"]) not in changed
         ]
     prepared = await prepare_bindings(
@@ -140,6 +141,7 @@ async def _save_thread_bindings(
         user_id=user["user_id"],
         require_usable=False,
         reserved=reserved,
+        held={int(row["connection_id"]): _held_tools(row) for row in rows},
     )
     await job_store.mcp.replace_mcp_bindings(thread_id=thread_id, bindings=prepared, merge=merge)
     logger.info(
@@ -149,6 +151,14 @@ async def _save_thread_bindings(
     return BindingsResponse(
         bindings=await _binding_views(job_store, thread_id=thread_id, user_id=user["user_id"])
     )
+
+
+def _held_tools(row: Mapping[str, Any]) -> dict[str, str]:
+    """A stored binding's tool rules, as a request names them."""
+    return {
+        str(name): str(rule.get("policy") if isinstance(rule, Mapping) else rule)
+        for name, rule in (row.get("rules") or {}).items()
+    }
 
 
 async def _binding_views(
@@ -185,10 +195,7 @@ async def _binding_views(
                 and resolved.connection.status is not ConnectionStatus.ERROR,
                 error=resolved.error or resolved.connection.error_detail,
                 capabilities=capabilities,
-                tools={
-                    str(name): str(rule.get("policy") if isinstance(rule, Mapping) else rule)
-                    for name, rule in (row.get("rules") or {}).items()
-                },
+                tools=_held_tools(row),
                 resources={str(k): str(v) for k, v in (row.get("resource_rules") or {}).items()},
                 prompts={str(k): str(v) for k, v in (row.get("prompt_rules") or {}).items()},
                 config_revision=int(row["config_revision"]),
