@@ -8,17 +8,17 @@ const MAX_DEPTH = 50;
 const MAX_QUOTES = 500;
 
 const LINE_END = /\r\n?|\n/;
-const CONTAINER_MARKER = /[ \t]*(?:>|([-+*]|\d{1,9}[.)])(?=[ \t]|$))/y;
+const CONTAINER_MARKER = /[ \t]*(?:>|([-+*]|\d{1,9}[.)])(?=[ \t]|$)|(\[\^(?:\\\S|[^\]\s\\])+\]:))/y;
 /** `- - -` draws a line across the page. */
 const THEMATIC_BREAK = /^[ \t>]*([-*])(?:[ \t]*\1)*[ \t]*$/;
 
 /**
- * Lists and quotes. A list inside another starts on its line or, on a later line, at least as far
- * in as its text, so the lists a line is in are those whose text starts no further in than its
- * marker.
+ * Lists, footnotes and quotes. A list inside another starts on its line or, on a later line, at
+ * least as far in as its text, so the lists a line is in are those whose text starts no further in
+ * than its marker. A line that is four columns in is in every footnote still open.
  */
 function containersTooDeep(text: string): boolean {
-  // Where the text of each open list starts.
+  // Where the text of each open list or footnote starts.
   const lists: number[] = [];
   // Four columns is a tab's most.
   for (const line of text.replaceAll('\t', '    ').split(LINE_END)) {
@@ -28,12 +28,12 @@ function containersTooDeep(text: string): boolean {
       const match = CONTAINER_MARKER.exec(line);
       if (match === null) break;
       const end = CONTAINER_MARKER.lastIndex;
-      const marker = match[1];
+      const marker = match[1] ?? match[2];
       if (marker === undefined) {
         quotes += 1;
       } else {
         while (lists.length > 0 && lists[lists.length - 1] > end - marker.length) lists.pop();
-        lists.push(end + 1);
+        lists.push(match[2] ? 4 : end + 1);
       }
       if (lists.length > MAX_DEPTH || quotes > MAX_QUOTES) {
         if (!THEMATIC_BREAK.test(line)) return true;
