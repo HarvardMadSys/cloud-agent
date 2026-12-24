@@ -15,6 +15,7 @@ import type { ForkKind } from '../fork/ForkConfirmDialog';
 import { showForkProgress, showForkReady } from '../fork/forkToast';
 import { useGoToTask } from '../taskMove';
 import type { AgentJob } from '../types';
+import { sayIfTooLate } from '../conversation/stopTooLate';
 import { isPageEscape } from './escapeStopsRun';
 
 /** A Fork or an Edit & rewind waiting for the owner to confirm it. */
@@ -76,7 +77,7 @@ export function useJobRunActions({
     setStopping(true);
     onError(null);
     try {
-      await cancelAgentJob(job.id);
+      sayIfTooLate(await cancelAgentJob(job.id), t);
       onReload?.();
     } catch (cause: unknown) {
       stopRequestedRef.current = false;

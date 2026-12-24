@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { stopAnswer } from '@/test/stopAnswer';
 import { agentConfig, offering, TEST_CONNECTION, undeclaredEfforts } from '@/test/connectionConfig';
 import receiptContract from '../../../../../../../tests/fixtures/side_chat_job_receipt.json';
 import { installSideChatLocks } from './sideChatTestSupport';
@@ -200,7 +201,7 @@ beforeEach(() => {
         ? { ...job, state: 'cancelled', conversation_state: 'failed', native_state: 'lost' }
         : job,
     );
-    return { id };
+    return stopAnswer(id);
   });
 });
 afterEach(() => {

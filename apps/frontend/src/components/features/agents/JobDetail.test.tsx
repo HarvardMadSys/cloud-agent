@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { stopAnswer } from '@/test/stopAnswer';
 import { laterTurn, navigation, pageConfig, threadQueue } from '@/test/jobDetailPage';
 import { stepRow, stepToggle, trajectoryLink } from '@/test/chatSteps';
 import { displayJob } from '@/test/displayJob';
@@ -1574,9 +1575,7 @@ describe('JobDetail', () => {
 
   it('uses the real cancel endpoint and refreshes the job', async () => {
     const reload = vi.fn();
-    vi.mocked(cancelAgentJob).mockResolvedValue({
-      id: 'ajob_1',
-    });
+    vi.mocked(cancelAgentJob).mockResolvedValue(stopAnswer('ajob_1'));
     render(<JobDetail job={makeJob()} onReload={reload} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
@@ -1586,9 +1585,7 @@ describe('JobDetail', () => {
   });
 
   it('stops an active run with Escape without intercepting a draft or repeating', async () => {
-    vi.mocked(cancelAgentJob).mockResolvedValue({
-      id: 'ajob_1',
-    });
+    vi.mocked(cancelAgentJob).mockResolvedValue(stopAnswer('ajob_1'));
     render(<JobDetail job={makeJob()} />);
 
     const composer = screen.getByLabelText('Add a follow-up');
@@ -1606,9 +1603,7 @@ describe('JobDetail', () => {
   });
 
   it('resets the Escape stop guard when navigation supplies a different active job', async () => {
-    vi.mocked(cancelAgentJob).mockResolvedValue({
-      id: 'ajob_1',
-    });
+    vi.mocked(cancelAgentJob).mockResolvedValue(stopAnswer('ajob_1'));
     const view = render(<JobDetail job={makeJob()} />);
     fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => expect(cancelAgentJob).toHaveBeenCalledWith('ajob_1'));

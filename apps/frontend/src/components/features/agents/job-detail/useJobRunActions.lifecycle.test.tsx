@@ -1,20 +1,23 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { forkAgentJob } from '@/lib/api/agents';
+import { cancelAgentJob, forkAgentJob } from '@/lib/api/agents';
 import { deferred } from '@/test/deferred';
+import { stopAnswer } from '@/test/stopAnswer';
 import type { AgentJob } from '../types';
 import { useJobRunActions } from './useJobRunActions';
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation }));
 vi.mock('@/components/providers', () => ({ useT: () => (key: string) => key }));
-const toasts = vi.hoisted(() => ({
-  loading: vi.fn(() => 'progress'),
-  success: vi.fn(),
-  error: vi.fn(),
-  dismiss: vi.fn(),
-}));
+const toasts = vi.hoisted(() =>
+  Object.assign(vi.fn(), {
+    loading: vi.fn(() => 'progress'),
+    success: vi.fn(),
+    error: vi.fn(),
+    dismiss: vi.fn(),
+  }),
+);
 vi.mock('react-hot-toast', () => ({ default: toasts }));
 vi.mock('@/lib/api/agents', () => ({
   forkAgentJob: vi.fn(),
@@ -100,4 +103,23 @@ describe('fork completion and page lifetime', () => {
       expect(navigation.push).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('a Stop', () => {
+  const job = { id: 'turn', state: 'running' } as AgentJob;
+
+  it.each([
+    ['still running', stopAnswer('turn'), 0],
+    ['cancelled before a host took it', { ...stopAnswer('turn'), state: 'cancelled' }, 0],
+    ['ended already', { id: 'turn', state: 'succeeded', cancel_requested: false }, 1],
+  ])('of a turn that was %s', async (_, answer, times) => {
+    vi.mocked(cancelAgentJob).mockResolvedValue(answer);
+    const onReload = vi.fn();
+    const { result } = renderHook(() => useJobRunActions({ job, onReload, onError: vi.fn() }));
+    await act(() => result.current.stop());
+    expect(toasts).toHaveBeenCalledTimes(times);
+    if (times) expect(toasts).toHaveBeenCalledWith('conversationPage.stopTooLate');
+    expect(onReload).toHaveBeenCalledOnce();
+    expect(cancelAgentJob).toHaveBeenCalledOnce();
+  });
 });
