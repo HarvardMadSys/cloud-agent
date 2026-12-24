@@ -14,7 +14,7 @@ from cloud_agent.mcp.config_import import ImportResult, parse_import
 from cloud_agent.mcp.launch import check_launch
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import AsyncIterator, Callable
 
     from cloud_agent.mcp.config_import import ImportDraft
 
@@ -146,15 +146,22 @@ async def test_a_range_is_kept_with_what_to_write_instead(
     assert f"name one release of server, for example {example}" in draft.warnings
 
 
+async def _longer_than_is_read() -> AsyncIterator[bytes]:
+    yield b'{"version": "1.0.0", "readme": "'
+    yield b"x" * package_pins.MAX_ANSWER_BYTES
+    pytest.fail("the rest of the answer was read")
+
+
 @pytest.mark.parametrize(
     "answer",
     [
         lambda _request: httpx.Response(404, json={"error": "not found"}),
         lambda _request: httpx.Response(200, json={"version": "latest"}),
         lambda _request: httpx.Response(200, text="not json"),
+        lambda _request: httpx.Response(200, content=_longer_than_is_read()),
         lambda request: (_ for _ in ()).throw(httpx.ConnectError("down", request=request)),
     ],
-    ids=["unknown", "not-a-release", "unreadable", "unreachable"],
+    ids=["unknown", "not-a-release", "unreadable", "too-long", "unreachable"],
 )
 async def test_a_failed_lookup_keeps_the_paste_and_says_why(
     monkeypatch: pytest.MonkeyPatch, answer: Callable[[httpx.Request], Any]

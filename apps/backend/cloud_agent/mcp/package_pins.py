@@ -9,6 +9,7 @@ confirms. What it cannot pin stays as pasted, with a warning.
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import time
 from dataclasses import dataclass, replace
@@ -18,6 +19,7 @@ from urllib.parse import quote
 import httpx
 
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent.mcp.launch import (
     LaunchPlanError,
     is_exact_release,
@@ -44,6 +46,8 @@ CONCURRENT_LOOKUPS = 4
 LOOKUP_DEADLINE_S = 15.0
 #: When a lookup still running is stopped: an answer that keeps trickling in ends no read timeout.
 LOOKUP_BACKSTOP_S = 1.0
+#: The most read of one answer: PyPI's names every file of every release of the package.
+MAX_ANSWER_BYTES = 4 * 1024 * 1024
 #: The most packages one import asks a registry about, a small part of the cache.
 MAX_LOOKUPS = 64
 
@@ -144,16 +148,21 @@ class Releases:
             url = f"{NPM_REGISTRY}/{quote(name, safe='@/')}/{quote(tag, safe='')}"
         else:
             url = f"{PYPI_JSON_API}/{quote(_pypi_name(name), safe='')}/json"
-        async with httpx.AsyncClient(
+        client = httpx.AsyncClient(
             timeout=timeout,
             transport=self._transport,
             verify=shared_tls_context(),
-            headers={"accept": "application/json"},
-        ) as client:
-            response = await client.get(url)
-        if response.status_code != 200:
-            return None
-        document: Any = response.json()
+            headers={"accept": "application/json", **IDENTITY_ENCODING_HEADERS},
+        )
+        answer = bytearray()
+        async with client, client.stream("GET", url) as response:
+            if response.status_code != 200:
+                return None
+            async for chunk in iter_response_bytes(response):
+                answer.extend(chunk)
+                if len(answer) > MAX_ANSWER_BYTES:
+                    raise ValueError("the registry's answer is too long")
+        document: Any = json.loads(answer)
         if ecosystem == "pypi":
             document = document.get("info") if isinstance(document, dict) else None
         value = document.get("version") if isinstance(document, dict) else None
