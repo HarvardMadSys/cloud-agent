@@ -26,6 +26,8 @@ import asyncpg
 import pytest
 from tests.support.migrations import apply_migrations, head_revisions
 
+from cloud_agent.application.send_now import close_send_now_handovers
+
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
 
@@ -97,7 +99,8 @@ async def migrate_to_head(pool: asyncpg.Pool, config: dict[str, Any]) -> None:
 async def emptied_database(request: pytest.FixtureRequest) -> AsyncIterator[asyncpg.Pool]:
     """A pool of ten over this worker's test database at head, emptied before and after.
 
-    Without PostgreSQL the test is skipped, or failed in the dbtest tier.
+    Without PostgreSQL the test is skipped, or failed in the dbtest tier. A Send now that is
+    still being delivered ends first, as at a shutdown: its reads would deadlock with the reset.
     """
     config = db_config()
     try:
@@ -111,6 +114,7 @@ async def emptied_database(request: pytest.FixtureRequest) -> AsyncIterator[asyn
         try:
             yield pool
         finally:
+            await close_send_now_handovers()
             async with pool.acquire() as conn:
                 await reset_agent_tables(conn)
     finally:
