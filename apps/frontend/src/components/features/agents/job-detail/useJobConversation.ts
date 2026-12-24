@@ -37,6 +37,11 @@ export function useJobConversation({
     () => describeHistoryTurns({ historyTurns: historicalRows }),
     [historicalRows],
   );
+  // Cut once: a stored turn's preview does not change while the newest turn streams.
+  const historyEntries = useMemo(
+    () => historyTurns.map((turn) => toNavigationEntry(turn)),
+    [historyTurns],
+  );
   const { rewindAnchors, currentRewindAnchor } = useMemo(() => {
     let previous: string | undefined;
     const rewindAnchors = historyTurns.map((turn) => {
@@ -56,14 +61,14 @@ export function useJobConversation({
   const previousEntriesRef = useRef<ConversationTurnNavigationEntry[]>([]);
   const navigationEntries = useMemo(() => {
     const fresh = [
-      ...historyTurns.map((turn) => toNavigationEntry(turn)),
+      ...historyEntries,
       toNavigationEntry(currentTurn, { attemptNo, currentAttemptNo }),
     ];
     const previous = previousEntriesRef.current;
     if (sameNavigationEntries(previous, fresh)) return previous;
     previousEntriesRef.current = fresh;
     return fresh;
-  }, [attemptNo, currentAttemptNo, currentTurn, historyTurns]);
+  }, [attemptNo, currentAttemptNo, currentTurn, historyEntries]);
   const turnKeys = useMemo(() => navigationEntries.map((entry) => entry.key), [navigationEntries]);
   const scroll = useConversationScroll({
     turnKeys,
