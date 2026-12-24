@@ -263,7 +263,7 @@ class ComputeReconciler:
                 await self._remind_unfinished_move_out(row, policy, now, expires)
             lifecycle = snapshot.lifecycle_operations.get(row["id"], [])
             if policy.enabled and expires is not None:
-                await self.renewal.report_refused(row, lifecycle, expires)
+                await self.renewal.report_failing(row, lifecycle, now, expires)
             # A rejected account refuses every renewal.
             if rejected or not policy.enabled or expires is None or not row.get("expiration_known"):
                 continue

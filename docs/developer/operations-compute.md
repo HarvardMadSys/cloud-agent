@@ -912,14 +912,18 @@ transaction enforces the last known lease cutoff even if the resource worker
 stops.
 
 An automatic renewal that the provider refuses or does not confirm ends as
-`blocked`, and `compute_operation_failing` is sent once for that lease end. The
-control plane asks again after 5 minutes, then waits twice as long after each
-further refusal, up to an hour, until the lease is extended or ends. Each request
-reads the lease first and asks for the current policy's horizon from the time it
-is made. It asks for nothing when the lease already ends later, when renewal was
-turned off meanwhile, or when the policy now allows less. Nothing is asked for a
-server whose release is committed, nor while the provider refuses the account's
-credential.
+`blocked`. The control plane asks again after 5 minutes, then waits twice as long
+after each further refusal, up to an hour but never more than half the time left,
+until the lease is extended or ends. The last request goes out within 5 minutes of
+the end. A provider that is busy or gives no usable answer does not end the
+renewal: it stays open and is tried again at least every 10 minutes.
+`compute_operation_failing` is sent once for each lease end, at the first refusal
+or after 15 minutes without an answer; a restart of the control plane may repeat
+it. Each new request reads the lease first and asks for the current policy's
+horizon from the time it is made. It asks for nothing when the lease already ends
+later, when renewal was turned off meanwhile, or when the policy now allows less.
+Nothing is asked for a server whose release is committed, nor while the provider
+refuses the account's credential.
 
 | Action | Effect |
 | --- | --- |

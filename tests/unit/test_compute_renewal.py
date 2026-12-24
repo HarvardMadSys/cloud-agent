@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from itertools import pairwise
 
 import pytest
 from tests.unit.test_compute_reconcile import NOW, harness, observed
@@ -26,6 +27,7 @@ def _asked(request_id: str, state: str, minutes_ago: float) -> dict:
         "request_id": request_id,
         "state": state,
         "step": "pending",
+        "created_at": NOW - timedelta(minutes=minutes_ago),
         "updated_at": NOW - timedelta(minutes=minutes_ago),
         "result": {"blocked_reasons": [{"code": "request_rejected"}]},
     }
@@ -60,6 +62,23 @@ def test_the_wait_ends_at_an_hour():
     assert next_request(ROW, asked, NOW, END) == f"{FIRST}:12"
     asked[-1]["updated_at"] = NOW - timedelta(minutes=59)
     assert next_request(ROW, asked, NOW, END) is None
+
+
+@pytest.mark.parametrize("window", [130, 60, 7])
+def test_a_refused_renewal_is_asked_for_until_shortly_before_the_end(window):
+    """Counted back from the end, in minutes; the longest wait alone would leave the last hour."""
+    asked, left = [], []
+    for minute in range(window * 2):
+        now = END - timedelta(minutes=window - minute)
+        request_id = next_request(ROW, asked, now, END)
+        if request_id is not None:
+            left.append(window - minute)
+            asked.append({**_asked(request_id, "blocked", 0), "updated_at": now})
+    assert 0 < left[-1] <= 5
+    # A provider that answers again in the last half hour is asked in time.
+    assert len([minutes for minutes in left if minutes <= 30]) >= (3 if window > 30 else 2)
+    assert all(earlier - later >= 5 for earlier, later in pairwise(left))
+    assert len(left) <= 12
 
 
 def _operation(target: datetime = NOW + timedelta(hours=8), **change) -> dict:
@@ -106,35 +125,82 @@ async def test_a_renewal_the_policy_no_longer_allows_reaches_no_provider(monkeyp
     h.provider.extend.assert_not_awaited()
 
 
-@pytest.mark.parametrize("account", ["verified", "rejected"])
-@pytest.mark.asyncio
-async def test_the_first_refusal_alerts_once(monkeypatch, account):
+@pytest.fixture
+def scheduled(monkeypatch):
+    """A server due for renewal, whose stored renewals a test sets; and the alerts sent."""
     sent = []
 
     async def deliver(event, details):
-        sent.append((event, details["reason"]))
+        assert event == "compute_operation_failing"
+        sent.append(details["reason"])
 
     monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
     h = harness(monkeypatch, identified=True)
-    h.allocation.update(
-        revision=3, expires_at=END, policy=POLICY.model_dump(), connection_status=account
-    )
-    asked = [_asked(FIRST, "blocked", 1)]
+    h.allocation.update(revision=3, expires_at=END, policy=POLICY.model_dump())
 
-    async def passes(times: int) -> None:
+    async def schedule(*asked) -> None:
         h.repository.scheduling_inventory.side_effect = None
         h.repository.scheduling_inventory.return_value = ComputeSchedulingSnapshot(
-            [h.allocation], {}, {"allocation-a": asked}
+            [h.allocation], {}, {"allocation-a": list(asked)}
         )
-        for _ in range(times):
-            await h.reconciler.schedule()
+        await h.reconciler.schedule()
 
-    await passes(3)
-    assert sent == [("compute_operation_failing", "extend stopped: request_rejected")]
-    h.commands.extend.assert_not_awaited()
-    asked[0]["updated_at"] = NOW - timedelta(minutes=5)
-    await passes(1)
-    assert h.commands.extend.await_count == (1 if account == "verified" else 0)
-    asked.insert(0, _asked(f"{FIRST}:2", "blocked", 1))
-    await passes(1)
-    assert len(sent) == 1
+    h.schedule, h.sent = schedule, sent
+    return h
+
+
+@pytest.mark.parametrize("account", ["verified", "rejected"])
+@pytest.mark.asyncio
+async def test_the_first_refusal_alerts_once(scheduled, account):
+    scheduled.allocation["connection_status"] = account
+    for _ in range(3):
+        await scheduled.schedule(_asked(FIRST, "blocked", 1))
+    assert scheduled.sent == ["extend stopped: request_rejected"]
+    scheduled.commands.extend.assert_not_awaited()
+    await scheduled.schedule(_asked(FIRST, "blocked", 5))
+    assert scheduled.commands.extend.await_count == (1 if account == "verified" else 0)
+    await scheduled.schedule(_asked(f"{FIRST}:2", "blocked", 1), _asked(FIRST, "blocked", 6))
+    assert len(scheduled.sent) == 1
+
+
+@pytest.mark.parametrize("state", ["pending", "running", "waiting"])
+@pytest.mark.asyncio
+async def test_a_renewal_without_an_answer_alerts_after_a_quarter_of_an_hour(scheduled, state):
+    """A provider that is busy or down until the end never refuses it."""
+    await scheduled.schedule(_asked(FIRST, state, 14))
+    assert scheduled.sent == []
+    for minutes in (15, 16, 60):
+        await scheduled.schedule(_asked(FIRST, state, minutes))
+    # Its later refusal is the same trouble.
+    await scheduled.schedule(_asked(FIRST, "blocked", 1))
+    assert scheduled.sent == ["extend waits: request_rejected"]
+
+
+@pytest.mark.asyncio
+async def test_a_changed_revision_does_not_hide_the_refusal(scheduled):
+    """The settings were saved while the first renewal waited, so there are two at once."""
+    later = f"{FIRST.removesuffix('3')}4"
+    scheduled.allocation["revision"] = 4
+    await scheduled.schedule(_asked(FIRST, "waiting", 2))
+    scheduled.commands.extend.assert_awaited_once()
+    await scheduled.schedule(_asked(later, "pending", 1), _asked(FIRST, "waiting", 3))
+    assert scheduled.sent == []
+    await scheduled.schedule(_asked(later, "pending", 1), _asked(FIRST, "blocked", 0))
+    await scheduled.schedule(_asked(later, "blocked", 0), _asked(FIRST, "blocked", 1))
+    assert scheduled.sent == ["extend stopped: request_rejected"]
+
+
+@pytest.mark.asyncio
+async def test_two_refusals_seen_together_alert_once(scheduled):
+    later = f"{FIRST.removesuffix('3')}4"
+    for minutes in (1, 2):
+        await scheduled.schedule(
+            _asked(later, "blocked", minutes), _asked(FIRST, "blocked", minutes + 1)
+        )
+    assert scheduled.sent == ["extend stopped: request_rejected"]
+
+
+@pytest.mark.asyncio
+async def test_a_restarted_control_plane_does_not_report_old_refusals_again(scheduled):
+    await scheduled.schedule(_asked(f"{FIRST}:2", "blocked", 1), _asked(FIRST, "blocked", 40))
+    assert scheduled.sent == []

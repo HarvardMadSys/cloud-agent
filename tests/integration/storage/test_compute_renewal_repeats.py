@@ -163,3 +163,58 @@ async def test_a_server_whose_release_is_committed_is_not_extended(
         await _pass(r)
     assert await _renewals(r) == ["blocked", "pending"]
     r.provider.extend.assert_not_awaited()
+
+
+@pytest.mark.parametrize("replacement", [False, True])
+async def test_a_provider_that_is_busy_until_the_end_is_reported(
+    replacement, host_pool_db, host_pool_store, hosts, monkeypatch, alerts
+):
+    """Such a renewal stays open. A server with replacement moves meanwhile."""
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    allocation_id = await _near_its_end(r, host_pool_db)
+    grant = r.provider.extend.side_effect
+    if replacement:
+        async with host_pool_db.acquire() as conn:
+            await conn.execute(
+                """UPDATE agent_compute_allocations
+                   SET policy=policy||'{"rotation_enabled":true,"node_types":["r6615"]}'"""
+            )
+    r.provider.extend.side_effect = ProviderError("rate_limited", "Slow down", retryable=True)
+    await _pass(r)
+    assert await _renewals(r) == ["waiting"]
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_compute_operations SET created_at=created_at-INTERVAL '16 minutes'"
+        )
+    for _ in range(3):
+        await _pass(r)
+    assert alerts == [("compute_operation_failing", "extend waits: rate_limited")]
+    assert await r.repo.list_operations(kinds=["rotate"]) == []
+
+    # Half of the lead time is left: the end moves, and with it the renewal that waits for it.
+    end = (datetime.now(UTC) + timedelta(minutes=50)).replace(microsecond=0)
+    async with host_pool_db.acquire() as conn:
+        await conn.execute("UPDATE agent_compute_allocations SET expires_at=$1", end)
+        await conn.execute(
+            "UPDATE agent_compute_operations SET request_id=$1 WHERE kind='extend'",
+            f"renew:{allocation_id}:{int(end.timestamp())}:0",
+        )
+    r.provider.inspect.return_value = r.provider.inspect.return_value.model_copy(
+        update={"expires_at": end}
+    )
+    await r.worker.reconciler.schedule()
+    moves = await r.repo.list_operations(kinds=["rotate"])
+    assert len(moves) == (1 if replacement else 0)
+    if replacement:
+        assert moves[0]["parameters"]["trigger"] == "renewal_unconfirmed"
+        # The open renewal does not hold it back.
+        assert (await r.repo.claim_operation(worker_id="workflow"))["kind"] == "rotate"
+        return
+
+    # The provider answers again shortly before the end, and the open renewal goes through.
+    r.provider.extend.side_effect = grant
+    await _later(host_pool_db, 0)
+    for _ in range(3):
+        await _pass(r)
+    assert "succeeded" in await _renewals(r)
+    assert (await r.repo.get_allocation(allocation_id))["expires_at"] > end + timedelta(hours=6)

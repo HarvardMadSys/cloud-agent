@@ -2,7 +2,9 @@
 
 A renewal has one fixed target, so that a repeated request never adds time twice. One that ends
 ``blocked`` is followed by another after ``_ASK_AGAIN``, then twice as long each time up to
-``_ASK_AGAIN_CAP``, until the lease ends or its policy changes. The first refusal alerts.
+``_ASK_AGAIN_CAP``, but never longer than half the time left, until the lease ends. One whose
+provider keeps answering that it cannot say now stays the same operation, which tries on by
+itself. Either way one alert is sent for the lease end.
 """
 
 from __future__ import annotations
@@ -27,7 +29,10 @@ logger = get_logger(__name__)
 _ACTOR = "compute-renewal"
 _ASK_AGAIN = timedelta(minutes=5)
 _ASK_AGAIN_CAP = timedelta(hours=1)
+#: How long a renewal may go without an answer before it is reported.
+_UNANSWERED = timedelta(minutes=15)
 _REFUSED = frozenset({"blocked", "failed"})
+_OPEN = frozenset({"pending", "running", "waiting", "unknown"})
 
 
 def _of_lease(allocation_id: str, expires: datetime) -> str:
@@ -49,8 +54,15 @@ def next_request(
         return first
     if any(op["state"] not in _REFUSED for op in asked):
         return None
-    refused_at = max((moment(op.get("updated_at")) or now for op in asked), default=now)
-    wait = min(_ASK_AGAIN * 2 ** min(len(asked) - 1, 8), _ASK_AGAIN_CAP)
+    if now >= expires:
+        return None
+    refused_at = max(moment(op.get("updated_at")) or now for op in asked)
+    wait = min(
+        _ASK_AGAIN * 2 ** min(len(asked) - 1, 8),
+        _ASK_AGAIN_CAP,
+        # So that the last one is asked for within ``_ASK_AGAIN`` of the end.
+        max(_ASK_AGAIN, (expires - refused_at) / 2),
+    )
     return f"{first}:{len(asked) + 1}" if now - refused_at >= wait else None
 
 
@@ -80,30 +92,53 @@ def not_needed(
     return None
 
 
+def _failing(asked: Sequence[dict[str, Any]], now: datetime) -> str | None:
+    """What to report of the renewals asked for one lease end, if they need attention."""
+    refused = [op for op in asked if op["state"] in _REFUSED]
+    # Later ones follow a refusal that was reported when it was new, also by a control plane that
+    # has restarted since.
+    first = min((moment(op.get("updated_at")) or now for op in refused), default=now)
+    if refused and (len(refused) == 1 or now - first <= _UNANSWERED):
+        code = _reason(refused[-1])
+        # An internal error has already sent this alert, when it stopped the operation.
+        return None if code == "internal_error" else f"extend stopped: {code}"
+    for op in asked:
+        since = moment(op.get("created_at"))
+        if not refused and op["state"] in _OPEN and since and now - since >= _UNANSWERED:
+            return f"extend waits: {_reason(op)}"
+    return None
+
+
+def _reason(operation: dict[str, Any]) -> str:
+    reasons = (operation.get("result") or {}).get("blocked_reasons") or []
+    return str(reasons[0].get("code")) if reasons else str(operation.get("step"))
+
+
 class ComputeRenewal:
     """Submits the renewals that are due, and alerts once for each lease that is not extended."""
 
     def __init__(self, commands: ComputeCommands, steps: OperationSteps) -> None:
         self.commands = commands
         self.steps = steps
-        # In memory: the first refusal is followed by a second request within minutes, and then
-        # no longer reported. A restart in between may repeat the alert.
+        # In memory, so a restart may repeat the alert while it is new or still unanswered.
         self._reported: set[str] = set()
 
-    async def report_refused(
-        self, row: dict[str, Any], operations: Sequence[dict[str, Any]], expires: datetime
+    async def report_failing(
+        self,
+        row: dict[str, Any],
+        operations: Sequence[dict[str, Any]],
+        now: datetime,
+        expires: datetime,
     ) -> None:
-        """Alert when the first renewal of this lease end was refused."""
-        prefix = _of_lease(row["id"], expires)
-        asked = [op for op in operations if str(op["request_id"]).startswith(prefix)]
-        if len(asked) != 1 or asked[0]["state"] not in _REFUSED or prefix in self._reported:
+        """Alert when a renewal of this lease end was refused, or stays without an answer."""
+        lease = _of_lease(row["id"], expires)
+        if lease in self._reported:
             return
-        self._reported.add(prefix)
-        reasons = (asked[0].get("result") or {}).get("blocked_reasons") or []
-        code = str(reasons[0].get("code")) if reasons else str(asked[0].get("step"))
-        # An internal error has already sent this alert, when it stopped the operation.
-        if code != "internal_error":
-            await self.steps.notify("compute_operation_failing", row, f"extend stopped: {code}")
+        asked = [op for op in operations if str(op["request_id"]).startswith(lease)]
+        reason = _failing(asked, now)
+        if reason is not None:
+            self._reported.add(lease)
+            await self.steps.notify("compute_operation_failing", row, reason)
 
     async def ask(
         self,
