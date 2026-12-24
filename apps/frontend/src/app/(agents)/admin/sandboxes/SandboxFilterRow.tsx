@@ -11,7 +11,7 @@ import { FILTER_ROW } from '../console';
 import { BUTTON, TOOLBAR_SELECT } from '../shared';
 import type { SandboxFilters } from './filters';
 import { defaultSortDirection, SORT_OPTIONS, type SandboxActivityFilter } from './inventory';
-import { SortMark } from './SortMark';
+import { SortMark } from '@/components/ui/SortMark';
 
 /**
  * The list's one row of filters: the search, the host and activity it narrows

@@ -1,0 +1,162 @@
+'use client';
+
+import { memo, useMemo, useRef, useState } from 'react';
+
+import { useLocale, useT } from '@/components/providers';
+import { CodeBox } from '@/components/ui/CodeBox';
+import { ShowMore } from '@/components/ui/ShowMore';
+import { highlightFence } from '@/lib/codeHighlight';
+import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
+
+import type { Notebook, NotebookCell, NotebookOutput } from './notebook';
+import { TokenLine } from './WorkspaceCode';
+import { WorkspaceMarkdown } from './WorkspaceMarkdown';
+
+/** Cells drawn at a time. */
+const DRAWN_CELLS = 200;
+
+interface Place {
+  jobId: string;
+  path: string;
+  onOpenFile: (path: string) => void;
+}
+
+function OutputImage({ url, vector }: { url: string; vector: boolean }) {
+  const t = useT();
+  const [failed, setFailed] = useState(false);
+  if (failed) return <p className="text-[12px] text-secondary">{t('notebook.imageFailed')}</p>;
+  return (
+    // Bytes of the notebook itself, on the white a plot is drawn for.
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={url}
+      alt={t('notebook.outputImage')}
+      onError={() => setFailed(true)}
+      className={`max-w-full rounded bg-white dark:bg-white ${vector ? 'h-auto' : ''}`}
+    />
+  );
+}
+
+function Output({ output, place }: { output: NotebookOutput; place: Place }) {
+  const t = useT();
+  if (output.kind === 'image') return <OutputImage url={output.url} vector={output.vector} />;
+  if (output.kind === 'markdown')
+    return <WorkspaceMarkdown {...place} text={output.text} className="" />;
+  if (output.kind === 'hidden')
+    return (
+      <p className="text-[12px] text-secondary">
+        {t(output.what === 'html' ? 'notebook.htmlHidden' : 'notebook.otherHidden')}
+      </p>
+    );
+  return (
+    <CodeBox
+      label={t(output.error ? 'notebook.error' : 'notebook.output')}
+      // Columns printed as text line up only while their lines stay whole.
+      className={`!whitespace-pre ${output.error ? 'border-status-error/50' : ''}`}
+    >
+      {output.text}
+    </CodeBox>
+  );
+}
+
+function CodeCell({
+  cell,
+  language,
+  place,
+}: {
+  cell: Extract<NotebookCell, { kind: 'code' }>;
+  language: string;
+  place: Place;
+}) {
+  const t = useT();
+  const lines = useMemo(() => highlightFence(cell.source, language), [cell.source, language]);
+  return (
+    <div className="space-y-2">
+      {cell.source.trim() ? (
+        <div className="flex rounded-md border border-border bg-surface-muted font-mono text-[12px] leading-[1.7]">
+          {cell.count === null ? null : (
+            <span
+              title={t('notebook.ran', { number: cell.count })}
+              className="shrink-0 select-none py-2 pl-2.5 text-muted"
+            >
+              [{cell.count}]
+            </span>
+          )}
+          <pre
+            tabIndex={0}
+            role="group"
+            aria-label={t('notebook.code')}
+            className="ui-focus-ring min-w-0 flex-1 overflow-x-auto px-2.5 py-2 -outline-offset-2"
+          >
+            <code>
+              {lines.map((tokens, index) => (
+                <span key={index} className="block min-w-max">
+                  {tokens.length ? <TokenLine tokens={tokens} /> : ' '}
+                </span>
+              ))}
+            </code>
+          </pre>
+        </div>
+      ) : null}
+      {cell.outputs.map((output, index) => (
+        <Output key={index} output={output} place={place} />
+      ))}
+    </div>
+  );
+}
+
+function CellView({
+  cell,
+  language,
+  jobId,
+  path,
+  onOpenFile,
+}: Place & { cell: NotebookCell; language: string }) {
+  const place = { jobId, path, onOpenFile };
+  if (cell.kind === 'markdown')
+    return <WorkspaceMarkdown {...place} text={cell.source} className="" />;
+  if (cell.kind === 'raw')
+    return (
+      <div className="whitespace-pre-wrap break-words font-mono text-[12px] leading-[1.7] text-secondary">
+        {cell.source}
+      </div>
+    );
+  return <CodeCell cell={cell} language={language} place={place} />;
+}
+
+// Drawing more cells leaves the ones already there alone.
+const Cell = memo(CellView);
+
+/** A notebook as it was saved. Nothing in it runs. */
+export function WorkspaceNotebook({ notebook, ...place }: Place & { notebook: Notebook }) {
+  const { locale, t } = useLocale();
+  const [drawn, setDrawn] = useState(DRAWN_CELLS);
+  const cells = useRef<HTMLDivElement>(null);
+  const more = Math.min(notebook.cells.length - drawn, DRAWN_CELLS);
+  if (!notebook.cells.length)
+    return <p className="px-6 py-16 text-center text-sm text-secondary">{t('notebook.empty')}</p>;
+  return (
+    <div className="mx-auto max-w-[60rem] px-4 py-4">
+      {/* A link in one cell may lead to a heading in another. */}
+      <div ref={cells} data-document-links="" className="space-y-5">
+        {notebook.cells.slice(0, drawn).map((cell, index) => (
+          <div key={index}>
+            <Cell cell={cell} language={notebook.language} {...place} />
+          </div>
+        ))}
+      </div>
+      {more > 0 ? (
+        <ShowMore
+          look="button"
+          list={cells}
+          onClick={() => setDrawn(drawn + DRAWN_CELLS)}
+          className="mt-5"
+        >
+          {t(more === 1 ? 'notebook.showMore.one' : 'notebook.showMore.other', {
+            count: more.toLocaleString(LOCALE_HTML_LANG[locale]),
+          })}
+        </ShowMore>
+      ) : null}
+    </div>
+  );
+}

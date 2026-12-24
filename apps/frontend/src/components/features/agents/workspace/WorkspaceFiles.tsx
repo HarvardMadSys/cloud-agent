@@ -9,7 +9,7 @@ import { useSettledValue } from '@/lib/useSettledValue';
 import type { AgentJob } from '../types';
 import { useWorkspaceFiles, type WorkspaceDirectory } from './useWorkspaceFiles';
 import { PANE_RESIZE_EVENT } from '../useResizablePane';
-import { FileView, NotCopied, PaneMessage, type MarkdownView } from './WorkspaceFileView';
+import { FileView, NotCopied, PaneMessage, type FileViewMode } from './WorkspaceFileView';
 import { basename, ChangedList, dirname } from './WorkspaceChangedList';
 import { changedFileCount } from './workspaceGitMetadata';
 import { useRefreshFromEmpty, WorkspaceFilesEmpty, workspaceIsEmpty } from './WorkspaceFilesEmpty';
@@ -127,7 +127,7 @@ export function WorkspaceFiles({
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [paneWidth, setPaneWidth] = useState(0);
-  const [markdownView, setMarkdownView] = useState<MarkdownView>('preview');
+  const [view, setView] = useState<FileViewMode>('preview');
   const listId = useId();
   const [pathInput, setPathInput] = useState('');
   const [pathNotCopied, setPathNotCopied] = useState<string>();
@@ -438,8 +438,8 @@ export function WorkspaceFiles({
               <FileView
                 jobId={job.id}
                 file={file}
-                markdownView={markdownView}
-                onMarkdownView={setMarkdownView}
+                view={view}
+                onView={setView}
                 onOpenFile={openPath}
               />
             )}

@@ -803,18 +803,18 @@ describe('connected workspace previews', () => {
     ).toBeVisible();
   });
 
-  it('shows SVG and HTML as escaped code with an inert download', async () => {
+  it('shows HTML as escaped code with an inert download', async () => {
     const content = '<svg onload="alert(1)"><script>alert(1)</script></svg>';
     respondWith(
       binaryFile({
-        path: 'drawing.svg',
+        path: 'drawing.html',
         content,
         binary: false,
         media_type: null,
         content_base64: null,
       }),
     );
-    const { container } = render(<WorkspaceFiles job={JOB} active requestedPath="drawing.svg" />);
+    const { container } = render(<WorkspaceFiles job={JOB} active requestedPath="drawing.html" />);
 
     await screen.findByRole('link', { name: 'Download file' });
     expect(container.querySelector('script')).toBeNull();
@@ -822,6 +822,71 @@ describe('connected workspace previews', () => {
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
     expect(container.textContent).toContain(content);
     expect(createObjectURL.mock.calls[0][0].type).toBe('application/octet-stream');
+  });
+
+  it('draws an SVG only as a picture, and shows its text as escaped code on request', async () => {
+    const content = '<svg onload="alert(1)"><script>alert(1)</script></svg>';
+    respondWith(textFile(content));
+    const { container } = render(<WorkspaceFiles job={JOB} active requestedPath="plot.svg" />);
+
+    const picture = await screen.findByRole('img', { name: 'Preview of plot.svg' });
+    // Not an address in this app's origin, where a tab of its own would run the script.
+    expect(picture).toHaveAttribute(
+      'src',
+      `data:image/svg+xml;charset=utf-8,${encodeURIComponent(content)}`,
+    );
+    expect(createObjectURL.mock.calls.map(([blob]) => blob.type)).toEqual([
+      'application/octet-stream',
+    ]);
+    const inert = () => {
+      expect(container.querySelector('script')).toBeNull();
+      expect(container.querySelector('svg[onload]')).toBeNull();
+    };
+    inert();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Source' }));
+
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    expect(container.textContent).toContain(content);
+    inert();
+  });
+
+  it('shows a CSV file as a table and its text on request', async () => {
+    respondWith(textFile('name,score\nb,10\na,9\n'));
+    render(<WorkspaceFiles job={JOB} active requestedPath="out/scores.csv" />);
+
+    const table = await screen.findByRole('table');
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(2);
+    expect(screen.getByText('2 rows')).toBeVisible();
+
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'File view' })).getByRole('button', {
+        name: 'Source',
+      }),
+    );
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Workspace files')).toHaveTextContent('1name,score');
+  });
+
+  it('shows a notebook as its cells, and one it cannot read as its text', async () => {
+    const notebook = JSON.stringify({
+      nbformat: 4,
+      metadata: {},
+      cells: [{ cell_type: 'markdown', source: ['# Findings'] }],
+    });
+    vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') =>
+      path
+        ? textFile(path === 'good.ipynb' ? notebook : notebook.slice(0, -1), { path })
+        : { path: '', kind: 'directory', entries: [] },
+    );
+    render(<WorkspaceFiles job={JOB} active requestedPath="good.ipynb" />);
+    expect(await screen.findByRole('heading', { name: 'Findings' })).toBeInTheDocument();
+
+    openPath('cut.ipynb');
+    await waitFor(() =>
+      expect(screen.getByLabelText('Workspace files')).toHaveTextContent('1{"nbformat":4'),
+    );
+    expect(screen.queryByRole('group', { name: 'File view' })).not.toBeInTheDocument();
   });
 
   it('does not create partial downloads for files omitted by the size bound', async () => {

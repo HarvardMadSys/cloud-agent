@@ -377,11 +377,14 @@ export function WorkspaceMarkdown({
   path,
   text,
   onOpenFile,
+  className = 'mx-auto max-w-[60rem] px-6 py-5',
 }: {
   jobId: string;
   path: string;
   text: string;
   onOpenFile: (path: string) => void;
+  /** Its place on the page. */
+  className?: string;
 }): ReactNode {
   const container = useRef<HTMLDivElement | null>(null);
   const goTo = useCallback((fragment: string) => {
@@ -391,9 +394,8 @@ export function WorkspaceMarkdown({
     } catch {
       // Look for it as written.
     }
-    const targets = Array.from(
-      container.current?.querySelectorAll<HTMLElement>('[data-slug], [id]') ?? [],
-    );
+    const document = container.current?.closest('[data-document-links]') ?? container.current;
+    const targets = Array.from(document?.querySelectorAll<HTMLElement>('[data-slug], [id]') ?? []);
     const target =
       targets.find((node) => node.dataset.slug === name || node.id === name) ??
       targets.find((node) => node.dataset.slug === name.toLowerCase());
@@ -422,7 +424,7 @@ export function WorkspaceMarkdown({
           the workspace pane overflow and scroll. */}
       <article
         ref={container}
-        className="relative mx-auto max-w-[60rem] break-words px-6 py-5 text-[14px] leading-[1.7] text-foreground [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_[data-slug]]:scroll-mt-12 [&_[id]]:scroll-mt-12"
+        className={`relative break-words text-[14px] leading-[1.7] text-foreground [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_[data-slug]]:scroll-mt-12 [&_[id]]:scroll-mt-12 ${className}`.trimEnd()}
       >
         {document}
       </article>

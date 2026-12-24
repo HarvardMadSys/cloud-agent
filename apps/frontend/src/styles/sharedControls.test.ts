@@ -124,6 +124,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
       [`${TRANSCRIPT}/ToolCallReadingView.tsx`]: 'a diff',
       'components/features/agents/job-detail/GitPanel.tsx': 'a diff',
       'components/features/agents/workspace/RecordedDiffPanel.tsx': 'a diff',
+      'components/features/agents/workspace/WorkspaceNotebook.tsx': 'code beside its number',
     },
   },
   {

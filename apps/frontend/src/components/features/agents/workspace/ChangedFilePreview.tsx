@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { useT } from '@/components/providers';
 import { getAgentJobFiles, type AgentJobFileApi, type AgentJobFilesApi } from '@/lib/api/agents';
@@ -8,7 +8,7 @@ import { getAgentJobFiles, type AgentJobFileApi, type AgentJobFilesApi } from '@
 import { filesError } from '../readFailures';
 import type { AgentDiffFile } from '../types';
 import { diffDisplay } from './diffDisplay';
-import { FileView, PaneMessage, type MarkdownView } from './WorkspaceFileView';
+import { FileView, needsHeight, PaneMessage, type FileViewMode } from './WorkspaceFileView';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 
 // A changed file as the workspace holds it now, shown the way the Files tab shows it. The Changes
@@ -86,13 +86,13 @@ function PreviewMessage({
 /**
  * The Changes panel draws each preview only as its place comes near the view, so until the read
  * answers the box keeps its space: shrunk to the loading line, it would bring the next files near
- * and start their reads too. Text is then as tall as it runs, up to the limit, and a picture takes
- * its size from the box.
+ * and start their reads too. Text is then as tall as it runs, up to the limit, and a picture
+ * or a table takes its size from the box.
  */
-function boxHeight(loading: boolean, shown: AgentJobFileApi | null): string {
+function boxHeight(loading: boolean, shown: AgentJobFileApi | null, view: FileViewMode): string {
   if (loading) return 'h-[min(28rem,60vh)]';
   if (!shown) return '';
-  return !shown.binary && shown.content != null ? 'max-h-[min(28rem,60vh)]' : 'h-[min(28rem,60vh)]';
+  return needsHeight(shown, view) ? 'h-[min(28rem,60vh)]' : 'max-h-[min(28rem,60vh)]';
 }
 
 export function ChangedFilePreview({
@@ -115,10 +115,13 @@ export function ChangedFilePreview({
   // The workspace has nothing at a path the diff deletes.
   const deleted = diffDisplay(file).facts.some((fact) => fact.kind === 'deleted');
   const { read, retry } = useChangedFile(jobId, file.path, active && !deleted, version);
-  const [markdownView, setMarkdownView] = useState<MarkdownView>('preview');
+  const [view, setView] = useState<FileViewMode>('preview');
   const node = read && 'node' in read ? read.node : null;
   const shown = !deleted && node?.kind === 'file' && node.status !== 'deleted' ? node : null;
-  const height = boxHeight(!deleted && !read, shown);
+  const height = useMemo(
+    () => boxHeight(!deleted && !read, shown, view),
+    [deleted, read, shown, view],
+  );
   return (
     <div
       role="region"
@@ -127,13 +130,7 @@ export function ChangedFilePreview({
       className={`ui-focus-ring overflow-auto bg-surface -outline-offset-2 ${height}`}
     >
       {shown ? (
-        <FileView
-          jobId={jobId}
-          file={shown}
-          markdownView={markdownView}
-          onMarkdownView={setMarkdownView}
-          onOpenFile={onOpenFile}
-        />
+        <FileView jobId={jobId} file={shown} view={view} onView={setView} onOpenFile={onOpenFile} />
       ) : (
         <PreviewMessage deleted={deleted} read={read} onRetry={retry} onShowDiff={onShowDiff} />
       )}
