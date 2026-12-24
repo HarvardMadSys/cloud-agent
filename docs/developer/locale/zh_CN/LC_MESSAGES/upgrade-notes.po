@@ -1146,6 +1146,25 @@ msgid ""
 msgstr "主机和控制平面可以按任意顺序更新。旧版本的主机不会报告这一状态，因此在更新之前，它仍会领取需要新沙箱的轮次，然后再交还。"
 
 #: ../developer/upgrade-notes.md:637
+msgid "Environment tests and prebuilds get the size set for sandboxes"
+msgstr "环境测试和预构建采用为沙箱设置的大小"
+
+#: ../developer/upgrade-notes.md:639
+msgid ""
+"The container of an environment test or a prebuild now gets the CPU, "
+"memory and disk set for new sandboxes on its server ([Sandbox "
+"settings](operations.md#sandbox-settings)). Earlier releases gave it the "
+"default size. Where a server's sandboxes are smaller than that, an "
+"install script that needs more now fails in the test or the prebuild, as "
+"it already does in a chat that runs it. A chat that starts from an "
+"installation snapshot does not run it, and works until a new snapshot is "
+"needed. Raise the setting, or make the script need less. With the default"
+" settings nothing changes."
+msgstr ""
+"环境测试或预构建的容器现在采用所在服务器为新沙箱设置的 CPU、内存和磁盘（[沙箱设置](operations.md#sandbox-"
+"settings)）。早期版本给它的是默认大小。如果服务器上的沙箱设置得比默认值小，需要更多资源的安装脚本现在会在测试或预构建中失败，就像在运行该脚本的对话中那样。从安装快照开始的对话不运行该脚本，在需要新快照之前仍可正常工作。请调高设置，或者减少脚本需要的资源。使用默认设置时没有变化。"
+
+#: ../developer/upgrade-notes.md:637
 msgid "Requests that span the upgrade"
 msgstr "跨越升级的请求"
 

@@ -923,7 +923,12 @@ class _ClaimLoop:
         if payload is None:
             operation_profiling.discard(measurement)
             if self.environment_tests is not None:
-                self.environment_tests.poll(self.pool.credential, attestation, self.work.answer)
+                self.environment_tests.poll(
+                    self.pool.credential,
+                    attestation,
+                    self.work.answer,
+                    settings=self.runtime_settings.turn_settings(),
+                )
             self.work.wait(self.pool.credential)
             return
 

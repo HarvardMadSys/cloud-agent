@@ -54,6 +54,15 @@ def host_setting(key: str, settings: Mapping[str, float] | None) -> float:
     return value
 
 
+def container_limits(settings: Mapping[str, float]) -> tuple[str, str, int]:
+    """The memory, CPU and disk limits that ``settings`` give a new sandbox."""
+    return (
+        f"{int(host_setting('sandbox_memory_mib', settings))}m",
+        f"{host_setting('sandbox_cpu_millicores', settings) / 1000:g}",
+        int(host_setting("sandbox_disk_mib", settings)),
+    )
+
+
 def _environment_value(name: str) -> float:
     """This host's own value of the setting whose variable is ``name``.
 

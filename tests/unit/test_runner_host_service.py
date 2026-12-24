@@ -1074,7 +1074,7 @@ def test_an_empty_claims_proof_is_the_one_its_environment_poll_presents(service,
         def __init__(self, _base_url: str, _backend: Any, **_kwargs: Any) -> None:
             pass
 
-        def poll(self, credential: str, attestation: Any = None, _answer: Any = None) -> None:
+        def poll(self, credential: str, attestation: Any, _answer: Any, **_kwargs: Any) -> None:
             polled.append((credential, attestation))
 
         def close(self) -> None:

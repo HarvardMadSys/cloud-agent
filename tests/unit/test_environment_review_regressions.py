@@ -252,17 +252,17 @@ def test_environment_test_poll_does_not_block_and_can_be_cancelled(monkeypatch):
 
     monkeypatch.setattr(environment_tests, "claim_and_execute", execute)
     worker = environment_tests.EnvironmentTestWorker("http://control", object())
-    worker.poll("credential")
+    worker.poll("credential", settings={})
     assert entered.wait(1)
     assert worker.busy
     # This is reached before the long-running test completes; another poll does not launch twice.
     assert not exited.is_set()
-    worker.poll("credential")
+    worker.poll("credential", settings={})
     assert len(calls) == 1
     worker.close()
     assert exited.is_set()
     assert not worker.busy
-    worker.poll("credential")
+    worker.poll("credential", settings={})
     assert len(calls) == 1
 
 
@@ -280,7 +280,7 @@ def test_environment_polls_keep_one_client_per_credential(monkeypatch):
         (161.0, "rotated"),
     ):
         now[0] = instant
-        worker.poll(credential, {"proof": instant})
+        worker.poll(credential, {"proof": instant}, settings={})
         worker._thread.join(1)
     worker.close()
 
@@ -321,6 +321,7 @@ def test_a_poll_claims_with_the_loops_proof_on_the_workers_client(monkeypatch):
             cleanup_snapshots=False,
             client=client,
             attestation={"proof": 1},
+            settings={},
         )
         assert not client.is_closed, "the worker's client outlives its poll"
     assert claimed is False
@@ -397,6 +398,7 @@ def _environment_worker(monkeypatch, tmp_path, prepare, status, *, environment=N
                 },
                 backend=backend,
                 stop=kwargs["stop"],
+                settings=kwargs["settings"],
             )
         return True
 
@@ -426,12 +428,12 @@ def test_a_cancelled_environment_run_leaves_the_worker_polling(monkeypatch, tmp_
     worker, claims, reports = _environment_worker(
         monkeypatch, tmp_path, prepare, 409 if refused == "report" else 503
     )
-    worker.poll("credential")
+    worker.poll("credential", settings={})
     worker._thread.join(20)
     assert reports[-1]["state"] == "cancelled"
     assert not worker._stop.is_set()
     now[0] += 6
-    worker.poll("credential")
+    worker.poll("credential", settings={})
     worker._thread.join(1)
     worker.close()
     assert len(claims) == 2
@@ -454,7 +456,7 @@ def test_chatty_environment_progress_reports_are_coalesced(monkeypatch, tmp_path
             )
 
     worker, _, reports = _environment_worker(monkeypatch, tmp_path, prepare, 200)
-    worker.poll("credential")
+    worker.poll("credential", settings={})
     worker._thread.join(5)
     worker.close()
 
@@ -474,7 +476,7 @@ def test_closing_the_environment_worker_still_cancels_its_run(monkeypatch, tmp_p
         assert cancel.wait(5)
 
     worker, _, reports = _environment_worker(monkeypatch, tmp_path, prepare, 200)
-    worker.poll("credential")
+    worker.poll("credential", settings={})
     assert started.wait(5)
     worker.close()
     assert not worker.busy
@@ -528,7 +530,7 @@ def test_a_stopped_verification_is_recorded_as_cancelled_and_a_failed_one_as_fai
         environment=BoundEnvironment(binding_id="b", verify_script="make check"),
         retained=SimpleNamespace(spawn=lambda spec: verification),
     )
-    worker.poll("credential")
+    worker.poll("credential", settings={})
     assert verification.started.wait(5)
     if stopped:
         worker.close()
@@ -601,7 +603,7 @@ def _run_a_chatty_step(monkeypatch, tmp_path, phase, *, answer):
     worker, _, reports = _environment_worker(
         monkeypatch, tmp_path, prepare, status, environment=environment, retained=retained
     )
-    worker.poll("credential")
+    worker.poll("credential", settings={})
     worker._thread.join(20)
     worker.close()
     assert [(step["phase"], step["state"]) for step in accepted[0]["steps"]] == [(phase, "running")]

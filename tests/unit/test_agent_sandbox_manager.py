@@ -46,7 +46,6 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.chat_sandbox_members import _RetainedExecProcess
 from cloud_agent_host.container.chat_sandbox_models import (
-    ENVIRONMENT_TEST_LABEL,
     ChatSandboxInspection,
     ChatSandboxStatus,
 )
@@ -58,6 +57,7 @@ from cloud_agent_host.container.sandbox import (
     SandboxSpec,
     TerminalProcess,
 )
+from cloud_agent_host.environment_tests import environment_run_spec
 from cloud_agent_host.manager_api import archives as archives_mod, workspaces as workspaces_mod
 from cloud_agent_host.manager_api.models import SharedIdleStopRequest, SharedTurnRequest
 from cloud_agent_host.manager_api.terminal_manager import (
@@ -335,7 +335,7 @@ async def test_snapshot_capture_inspects_its_run_container_off_the_event_loop(mo
             status=ChatSandboxStatus.STOPPED,
             running=False,
             image="img",
-            labels={ENVIRONMENT_TEST_LABEL: "run1"},
+            labels=environment_run_spec("run1", 1, None).docker_labels(),
             mounts=(),
             networks=(),
         )

@@ -2387,7 +2387,8 @@ an existing sandbox keeps its size and capacity, and a shortened terminal
 lifetime closes terminals already past it at the next sweep.
 
 Container size applies to each new group (default 2 vCPU, 4 GiB, disk 0, meaning
-no quota) and stays with it through follow-ups, restarts, snapshots and Fork.
+no quota) and stays with it through follow-ups, restarts, snapshots and Fork. An
+environment test or a prebuild gets a container of the size set when it starts.
 The CPU and memory also size an agent-version download's containers and its
 check on that server, as each download starts, with no more CPUs than Docker
 counts there. A positive disk limit bounds the writable layer with

@@ -92,11 +92,11 @@ def test_an_idle_hosts_polls_claim_on_announcements_and_once_a_minute(monkeypatc
     worker = environment_tests.EnvironmentTestWorker("http://control", object())
     for instant, answer in ((100.0, SEVENTH), (106.0, SEVENTH), (130.0, EIGHTH), (136.0, EIGHTH)):
         now[0] = instant
-        worker.poll("credential", None, answer)
+        worker.poll("credential", None, answer, settings={})
         if worker._thread is not None:
             worker._thread.join(1)
     now[0] = 100.0 + BACKSTOP_INTERVAL_S
-    worker.poll("credential", None, EIGHTH)
+    worker.poll("credential", None, EIGHTH, settings={})
     worker._thread.join(1)
     worker.close()
     # Before, each of these five polls claimed.
@@ -113,6 +113,7 @@ def test_each_environment_poll_is_given_the_claim_loops_last_wait_answer(service
     answers = [WorkWait("t1", "cp:2"), WorkWait("t2", "cp:3"), WorkWait("t3", "cp:3")]
     claims = {"n": 0}
     polled: list[WorkWait | None] = []
+    memory: list[float] = []
 
     def claim(**_kwargs: Any) -> None:
         claims["n"] += 1
@@ -125,8 +126,9 @@ def test_each_environment_poll_is_given_the_claim_loops_last_wait_answer(service
         def __init__(self, _base_url: str, _backend: Any, **_kwargs: Any) -> None:
             pass
 
-        def poll(self, _credential: str, _attestation: Any = None, answer: Any = None) -> None:
+        def poll(self, _credential: str, _attestation: Any, answer: Any, *, settings: Any) -> None:
             polled.append(answer)
+            memory.append(settings["sandbox_memory_mib"])
 
         def close(self) -> None:
             pass
@@ -145,3 +147,4 @@ def test_each_environment_poll_is_given_the_claim_loops_last_wait_answer(service
     )
     assert served == 0
     assert polled == [None, WorkWait("t1", "cp:2"), WorkWait("t2", "cp:3")]
+    assert memory == [4096, 4096, 4096], "a run is handed the settings that a turn is"
