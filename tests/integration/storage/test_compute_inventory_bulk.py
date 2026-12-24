@@ -140,7 +140,7 @@ async def test_bulk_operation_windows_match_per_allocation_queries(host_pool_db)
         await conn.execute("""
             INSERT INTO agent_compute_operations(id,request_id,fingerprint,allocation_id,kind,state,created_at)
             SELECT 'op-'||a||'-'||n,'request-'||a||'-'||n,'fingerprint','allocation-'||a,
-                   CASE WHEN n<=220 THEN 'inspect' WHEN n<=440 THEN 'extend' ELSE 'rotate' END,
+                   CASE WHEN n<=220 THEN 'retire' WHEN n<=440 THEN 'extend' ELSE 'rotate' END,
                    'succeeded',NOW()-n*interval '1 minute'
             FROM generate_series(1,2) a CROSS JOIN generate_series(1,450) n
         """)
@@ -164,13 +164,30 @@ async def test_bulk_operation_windows_match_per_allocation_queries(host_pool_db)
     assert "old-renew" in {row["id"] for row in snapshot.lifecycle_operations["allocation-1"]}
 
 
-async def test_later_inspections_do_not_hide_the_newest_upgrade(host_pool_db):
+async def test_a_scheduling_pass_reads_no_ended_inspection(host_pool_db):
+    """A server has a day of them, and only its open ones hold back the next."""
+    await seed_inventory(host_pool_db, 1)
+    still_open = ["pending", "running", "waiting", "unknown"]
+    ended = ["succeeded", "failed", "blocked", "cancelled"]
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            """
+            INSERT INTO agent_compute_operations(id,request_id,fingerprint,allocation_id,kind,state)
+            SELECT state,state,'f','allocation-1','inspect',state FROM unnest($1::text[]) state
+        """,
+            still_open + ended,
+        )
+    snapshot = await PostgresComputeResourceRepository(host_pool_db).scheduling_inventory()
+    assert {row["id"] for row in snapshot.operations["allocation-1"]} == set(still_open)
+
+
+async def test_later_operations_do_not_hide_the_newest_upgrade(host_pool_db):
     await seed_inventory(host_pool_db, 1)
     async with host_pool_db.acquire() as conn:
         await conn.execute("""
             INSERT INTO agent_compute_operations(id,request_id,fingerprint,allocation_id,kind,state,created_at)
             SELECT 'op-'||n,'request-'||n,'f','allocation-1',
-                   CASE WHEN n<=220 THEN 'inspect' ELSE 'upgrade' END,
+                   CASE WHEN n<=220 THEN 'extend' ELSE 'upgrade' END,
                    'succeeded',NOW()-n*interval '1 minute'
             FROM generate_series(1,222) n
         """)

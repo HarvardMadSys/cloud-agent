@@ -102,8 +102,9 @@ async def load_scheduling_operations(
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]]]:
     """Retain both recent-200 windows and all unresolved work per allocation.
 
-    The windows are independent: an old rotation must not be lost behind recent
-    inspections. Nor must the newest upgrade, which says whether a release was rolled out.
+    An ended inspection decides nothing in a pass, and a server has a day of them, so they are left
+    out. The windows are independent: an old rotation must not be lost behind other operations.
+    Nor must the newest upgrade, which says whether a release was rolled out.
     """
     rows = await conn.fetch(
         """
@@ -121,6 +122,7 @@ async def load_scheduling_operations(
                                               WHERE observed_state NOT IN ('terminated','absent'))))
                     AS unresolved
             FROM agent_compute_operations o WHERE allocation_id=ANY($1::text[])
+              AND (kind<>'inspect' OR state IN ('pending','running','waiting','unknown'))
         )
         SELECT * FROM ranked WHERE recent<=200 OR unresolved OR newest_upgrade
             OR (kind IN ('extend','rotate') AND lifecycle_recent<=200)
