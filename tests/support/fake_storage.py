@@ -1153,6 +1153,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         operation_id: str,
         coordinator_token: str,
         lease_seconds: float,
+        ending: bool = False,
     ) -> bool:
         operation = self.session_forks.get(operation_id)
         if operation is None or operation["state"] != "preparing":

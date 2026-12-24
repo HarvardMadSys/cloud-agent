@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -71,3 +72,27 @@ async def test_stalled_environment_maintenance_does_not_delay_attempt_reaping() 
         await asyncio.gather(reaper, maintenance, return_exceptions=True)
 
     assert inner.reap_expired.await_count
+
+
+async def test_given_up_forks_are_looked_for_beside_the_reaper() -> None:
+    """At once after a start, and again after a pass that failed."""
+    asked_again = asyncio.Event()
+
+    async def given_up_session_forks() -> list[dict[str, Any]]:
+        if inner.given_up_session_forks.await_count < 2:
+            raise RuntimeError("the database went away")
+        asked_again.set()
+        return []
+
+    inner = SimpleNamespace(
+        reap_expired=AsyncMock(return_value=[]),
+        reap_stalled_session_forks=AsyncMock(return_value=[]),
+        given_up_session_forks=AsyncMock(side_effect=given_up_session_forks),
+    )
+    task = asyncio.create_task(reap_expired_attempts(OneFake(inner), interval_seconds=0.001))
+    try:
+        await asyncio.wait_for(asked_again.wait(), 10)
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
