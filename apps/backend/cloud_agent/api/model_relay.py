@@ -779,7 +779,7 @@ async def _forward(
         finally:
             admitted.release()
             try:
-                if reader is not None:
+                if reader is not None and not reader.refused:
                     used, estimated = reader.billed(admitted.estimated_tokens)
                     await admitted.charge(used, estimated=estimated)
             finally:
