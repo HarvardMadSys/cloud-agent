@@ -10322,6 +10322,16 @@
         "title": "AuthConfigResponse",
         "type": "object"
       },
+      "AuthKind": {
+        "description": "How a connection authenticates to its server.",
+        "enum": [
+          "none",
+          "static",
+          "oauth"
+        ],
+        "title": "AuthKind",
+        "type": "string"
+      },
       "AuthOptionsResponse": {
         "description": "What this deployment's account pages offer. Public; carries no secret.",
         "properties": {
@@ -10640,8 +10650,7 @@
           },
           "capabilities": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/CapabilityView"
             },
             "title": "Capabilities",
             "type": "array"
@@ -10680,9 +10689,8 @@
             "title": "Error"
           },
           "location": {
-            "default": "remote",
-            "title": "Location",
-            "type": "string"
+            "$ref": "#/components/schemas/ExecutionLocation",
+            "default": "remote"
           },
           "policy_revision": {
             "default": 1,
@@ -10691,14 +10699,14 @@
           },
           "prompts": {
             "additionalProperties": {
-              "type": "string"
+              "$ref": "#/components/schemas/ToolPolicy"
             },
             "title": "Prompts",
             "type": "object"
           },
           "resources": {
             "additionalProperties": {
-              "type": "string"
+              "$ref": "#/components/schemas/ToolPolicy"
             },
             "title": "Resources",
             "type": "object"
@@ -10709,7 +10717,7 @@
           },
           "tools": {
             "additionalProperties": {
-              "type": "string"
+              "$ref": "#/components/schemas/ToolPolicy"
             },
             "title": "Tools",
             "type": "object"
@@ -11159,6 +11167,59 @@
         "title": "CancelComputeOperation",
         "type": "object"
       },
+      "CapabilityKind": {
+        "description": "Which of the protocol's three top-level surfaces a capability is on.",
+        "enum": [
+          "tool",
+          "resource",
+          "resource_template",
+          "prompt"
+        ],
+        "title": "CapabilityKind",
+        "type": "string"
+      },
+      "CapabilityView": {
+        "description": "One discovered capability, as the selection dialog shows it.\n\nIts server chose how deep the schema and the annotations nest.",
+        "properties": {
+          "annotations": {
+            "additionalProperties": true,
+            "title": "Annotations",
+            "type": "object"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "input_schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Schema"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CapabilityKind"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "description",
+          "input_schema",
+          "annotations"
+        ],
+        "title": "CapabilityView",
+        "type": "object"
+      },
       "CaptchaSecurityCheck": {
         "description": "Whether sign-up forms are checked by a captcha while sign-up is open.",
         "properties": {
@@ -11199,6 +11260,58 @@
           "site_key_set"
         ],
         "title": "CaptchaSecurityCheck",
+        "type": "object"
+      },
+      "CatalogResponse": {
+        "description": "One page of the public MCP Registry directory.\n\nEach entry is the object the last directory sync stored, as it was stored: rows an earlier\nrelease saved are served unchanged, so their shape is not pinned here.",
+        "properties": {
+          "entries": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "synced_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synced At"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entries",
+          "total",
+          "next_offset",
+          "synced_at",
+          "stale"
+        ],
+        "title": "CatalogResponse",
         "type": "object"
       },
       "ChameleonDefaults": {
@@ -12370,6 +12483,32 @@
         "title": "ConnectedCredentialsResponse",
         "type": "object"
       },
+      "ConnectionErrorKind": {
+        "description": "Why a connection is not usable, one value per thing its owner can do about it.",
+        "enum": [
+          "none",
+          "unreachable",
+          "blocked_target",
+          "needs_authorization",
+          "client_registration_required",
+          "launch_failed",
+          "protocol_incompatible",
+          "partial_capabilities"
+        ],
+        "title": "ConnectionErrorKind",
+        "type": "string"
+      },
+      "ConnectionStatus": {
+        "description": "The lifecycle state of a connection, in the owner's terms.",
+        "enum": [
+          "draft",
+          "active",
+          "error",
+          "disabled"
+        ],
+        "title": "ConnectionStatus",
+        "type": "string"
+      },
       "ConnectionView": {
         "additionalProperties": false,
         "description": "One connection, as its owner sees it; no field here can hold a secret.",
@@ -12393,8 +12532,7 @@
             "type": "array"
           },
           "auth_kind": {
-            "title": "Auth Kind",
-            "type": "string"
+            "$ref": "#/components/schemas/AuthKind"
           },
           "authorization_epoch": {
             "default": 1,
@@ -12440,9 +12578,8 @@
             "title": "Error Detail"
           },
           "error_kind": {
-            "default": "none",
-            "title": "Error Kind",
-            "type": "string"
+            "$ref": "#/components/schemas/ConnectionErrorKind",
+            "default": "none"
           },
           "expires_at": {
             "anyOf": [
@@ -12470,8 +12607,7 @@
             "type": "string"
           },
           "location": {
-            "title": "Location",
-            "type": "string"
+            "$ref": "#/components/schemas/ExecutionLocation"
           },
           "prompt_count": {
             "default": 0,
@@ -12539,8 +12675,7 @@
             "title": "Server Version"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/ConnectionStatus"
           },
           "support": {
             "additionalProperties": true,
@@ -12564,8 +12699,7 @@
             "type": "integer"
           },
           "transport": {
-            "title": "Transport",
-            "type": "string"
+            "$ref": "#/components/schemas/Transport"
           },
           "updated_at": {
             "anyOf": [
@@ -12614,8 +12748,7 @@
           },
           "templates": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/TemplateView"
             },
             "title": "Templates",
             "type": "array"
@@ -15030,6 +15163,15 @@
         "title": "EventContent",
         "type": "object"
       },
+      "ExecutionLocation": {
+        "description": "Where a server runs, decided by what was added: a URL, or a program for the task's sandbox.",
+        "enum": [
+          "remote",
+          "sandbox"
+        ],
+        "title": "ExecutionLocation",
+        "type": "string"
+      },
       "ExecutionProfile": {
         "description": "The execution boundaries the scheduler currently understands.",
         "enum": [
@@ -17332,6 +17474,99 @@
         "title": "ImportComputeRequest",
         "type": "object"
       },
+      "ImportDraftView": {
+        "description": "One pasted server, as the user confirms it; the command is an argument vector.",
+        "properties": {
+          "argv": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Argv",
+            "type": "array"
+          },
+          "env_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Env Names",
+            "type": "array"
+          },
+          "headers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "location": {
+            "$ref": "#/components/schemas/ExecutionLocation"
+          },
+          "package": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportPackageView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Paths",
+            "type": "array"
+          },
+          "secrets": {
+            "items": {
+              "$ref": "#/components/schemas/ImportSecretView"
+            },
+            "title": "Secrets",
+            "type": "array"
+          },
+          "transport": {
+            "$ref": "#/components/schemas/Transport"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "label",
+          "transport",
+          "location",
+          "url",
+          "argv",
+          "env_names",
+          "headers",
+          "secrets",
+          "paths",
+          "package",
+          "warnings"
+        ],
+        "title": "ImportDraftView",
+        "type": "object"
+      },
       "ImportGitHubSkill": {
         "additionalProperties": false,
         "description": "Confirm the bytes reviewed; a moving branch must not replace them.",
@@ -17423,6 +17658,25 @@
         "title": "ImportInput",
         "type": "object"
       },
+      "ImportPackageView": {
+        "description": "The package a pasted command runs, and the registry it comes from.",
+        "properties": {
+          "ecosystem": {
+            "title": "Ecosystem",
+            "type": "string"
+          },
+          "runner": {
+            "title": "Runner",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runner",
+          "ecosystem"
+        ],
+        "title": "ImportPackageView",
+        "type": "object"
+      },
       "ImportPreview": {
         "description": "What a paste turned into, and the connections an explicit save created.",
         "properties": {
@@ -17433,18 +17687,14 @@
           },
           "drafts": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/ImportDraftView"
             },
             "title": "Drafts",
             "type": "array"
           },
           "rejected": {
             "items": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
+              "$ref": "#/components/schemas/ImportRejection"
             },
             "title": "Rejected",
             "type": "array"
@@ -17458,6 +17708,25 @@
           }
         },
         "title": "ImportPreview",
+        "type": "object"
+      },
+      "ImportRejection": {
+        "description": "A pasted entry that could not become a draft.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "reason"
+        ],
+        "title": "ImportRejection",
         "type": "object"
       },
       "ImportRequest": {
@@ -17514,6 +17783,34 @@
           "text"
         ],
         "title": "ImportRequest",
+        "type": "object"
+      },
+      "ImportSecretView": {
+        "description": "A value a pasted server carries or expects, masked.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "target": {
+            "enum": [
+              "env",
+              "header"
+            ],
+            "title": "Target",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "target",
+          "value"
+        ],
+        "title": "ImportSecretView",
         "type": "object"
       },
       "InvitationCreatedResponse": {
@@ -25705,6 +26002,89 @@
         "title": "TeamResponse",
         "type": "object"
       },
+      "TemplateLaunch": {
+        "description": "The program a sandbox template runs.",
+        "properties": {
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Args",
+            "type": "array"
+          },
+          "command": {
+            "title": "Command",
+            "type": "string"
+          }
+        },
+        "required": [
+          "command",
+          "args"
+        ],
+        "title": "TemplateLaunch",
+        "type": "object"
+      },
+      "TemplateView": {
+        "description": "A well-known server the add dialog can fill in; never a gate on adding one.\n\nA field a template does not set is left out, not sent as ``null``.",
+        "properties": {
+          "auth_kind": {
+            "$ref": "#/components/schemas/AuthKind"
+          },
+          "browser_sign_in_available": {
+            "title": "Browser Sign In Available",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "documentation_url": {
+            "title": "Documentation Url",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "launch": {
+            "$ref": "#/components/schemas/TemplateLaunch",
+            "title": "Launch"
+          },
+          "location": {
+            "$ref": "#/components/schemas/ExecutionLocation",
+            "title": "Location"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "transport": {
+            "$ref": "#/components/schemas/Transport"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "description",
+          "url",
+          "transport",
+          "auth_kind",
+          "notes"
+        ],
+        "title": "TemplateView",
+        "type": "object"
+      },
       "TestInput": {
         "additionalProperties": false,
         "description": "Fixed inputs to a disposable preparation test.",
@@ -25752,16 +26132,14 @@
         "properties": {
           "capabilities": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/CapabilityView"
             },
             "title": "Capabilities",
             "type": "array"
           },
           "error_kind": {
-            "default": "none",
-            "title": "Error Kind",
-            "type": "string"
+            "$ref": "#/components/schemas/ConnectionErrorKind",
+            "default": "none"
           },
           "message": {
             "default": "",
@@ -26309,6 +26687,16 @@
         "title": "ToolCallResources",
         "type": "object"
       },
+      "ToolPolicy": {
+        "description": "What happens when an agent calls one tool on one connection.",
+        "enum": [
+          "deny",
+          "confirm",
+          "allow"
+        ],
+        "title": "ToolPolicy",
+        "type": "string"
+      },
       "TransferOwnershipRequest": {
         "additionalProperties": false,
         "description": "Hand the team to an active member at the revision the owner read.",
@@ -26349,6 +26737,15 @@
         ],
         "title": "TransferTeamRequest",
         "type": "object"
+      },
+      "Transport": {
+        "description": "How the platform speaks to one MCP server.",
+        "enum": [
+          "streamable-http",
+          "stdio"
+        ],
+        "title": "Transport",
+        "type": "string"
       },
       "TurnCpuResources": {
         "description": "One member's own scheduler time in the window, summed over threads.\n\nIt may exceed wall-clock duration.",
@@ -45012,9 +45409,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Catalog V1 Agent Mcp Catalog Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/CatalogResponse"
                 }
               }
             },
@@ -45494,8 +45889,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/CapabilityView"
                   },
                   "title": "Response Get Capabilities V1 Agent Mcp Connections  Connection Id  Capabilities Get",
                   "type": "array"

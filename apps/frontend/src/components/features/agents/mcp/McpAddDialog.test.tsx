@@ -20,6 +20,7 @@ import {
 } from '@/lib/api/mcp';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import { expectReady, held } from '@/test/heldRequest';
+import { mcpImportDraft } from '@/test/mcp';
 
 const template: McpTemplateApi = {
   name: 'github',
@@ -71,20 +72,9 @@ const catalog: McpCatalogApi = {
 };
 const preview: McpImportPreviewApi = {
   rejected: [],
-  drafts: [
-    {
-      label: 'docs',
-      location: 'remote',
-      url: 'https://docs.example.com/mcp',
-      argv: [],
-      env_names: [],
-      headers: [],
-      secrets: [],
-      paths: [],
-      package: null,
-      warnings: [],
-    },
-  ],
+  saved: [],
+  dialect: 'json',
+  drafts: [mcpImportDraft()],
 };
 const text = '{"mcpServers":{"docs":{"url":"https://docs.example.com/mcp"}}}';
 
@@ -328,7 +318,7 @@ describe('McpAddDialog', () => {
       url: null,
       argv: ['npx', '-y', 'package', '/my folder'],
       env_names: ['API_KEY'],
-      secrets: [{ name: 'API_KEY', target: 'env', value: '(not provided)' }],
+      secrets: [{ name: 'API_KEY', target: 'env' as const, value: '(not provided)' }],
     };
     vi.mocked(previewMcpImport).mockResolvedValue({ ...preview, drafts: [command] });
     vi.mocked(saveMcpImport).mockResolvedValue({
@@ -428,7 +418,7 @@ describe('McpAddDialog', () => {
     const blank = {
       ...preview.drafts[0],
       label: '',
-      secrets: [{ name: 'Authorization', target: 'header', value: '(not provided)' }],
+      secrets: [{ name: 'Authorization', target: 'header' as const, value: '(not provided)' }],
     };
     vi.mocked(previewMcpImport).mockResolvedValue({
       ...preview,
@@ -457,7 +447,7 @@ describe('McpAddDialog', () => {
     const drafts = ['wiki', 'tracker'].map((label) => ({
       ...preview.drafts[0],
       label,
-      secrets: [{ name: 'Authorization', target: 'header', value: '(not provided)' }],
+      secrets: [{ name: 'Authorization', target: 'header' as const, value: '(not provided)' }],
     }));
     vi.mocked(previewMcpImport).mockResolvedValue({ ...preview, drafts });
     vi.mocked(saveMcpImport).mockResolvedValue({ ...preview, saved: [] });

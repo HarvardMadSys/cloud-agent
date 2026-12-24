@@ -1716,6 +1716,8 @@ export interface ApiSchemas {
     sign_in_provider?: ApiSchemas['SignInProviderOffer'] | null;
     signup_enabled: boolean;
   };
+  /** How a connection authenticates to its server. */
+  AuthKind: 'none' | 'static' | 'oauth';
   /** What this deployment's account pages offer. Public; carries no secret. */
   AuthOptionsResponse: {
     email_code?: boolean;
@@ -1776,19 +1778,19 @@ export interface ApiSchemas {
     alias: string;
     authorization_epoch?: number;
     available: boolean;
-    capabilities?: Record<string, unknown>[];
+    capabilities?: ApiSchemas['CapabilityView'][];
     capability_revision?: number;
     config_revision?: number;
     connection_id: number;
     connection_label: string;
     enabled: boolean;
     error?: string | null;
-    location?: string;
+    location?: ApiSchemas['ExecutionLocation'];
     policy_revision?: number;
-    prompts?: Record<string, string>;
-    resources?: Record<string, string>;
+    prompts?: Record<string, ApiSchemas['ToolPolicy']>;
+    resources?: Record<string, ApiSchemas['ToolPolicy']>;
     selection_pending: boolean;
-    tools?: Record<string, string>;
+    tools?: Record<string, ApiSchemas['ToolPolicy']>;
   };
   /** Every connection a session may use. */
   BindingsResponse: {
@@ -1863,6 +1865,20 @@ export interface ApiSchemas {
     /** The operation's cancel_acknowledgement. A cancel that may delete the last copy of a Host's files is refused without it. */
     acknowledged_reason?: 'source_ended_copy_kept' | 'source_silent_copy_kept' | null;
   };
+  /** Which of the protocol's three top-level surfaces a capability is on. */
+  CapabilityKind: 'tool' | 'resource' | 'resource_template' | 'prompt';
+  /**
+   * One discovered capability, as the selection dialog shows it.
+   *
+   * Its server chose how deep the schema and the annotations nest.
+   */
+  CapabilityView: {
+    annotations: Record<string, unknown>;
+    description: string;
+    input_schema: Record<string, unknown> | null;
+    kind: ApiSchemas['CapabilityKind'];
+    name: string;
+  };
   /** Whether sign-up forms are checked by a captcha while sign-up is open. */
   CaptchaSecurityCheck: {
     /** A Turnstile secret key is saved, so sign-up and phone codes check a captcha. */
@@ -1872,6 +1888,19 @@ export interface ApiSchemas {
     /** A Turnstile site key is saved; with ``configured``, says which key is missing. */
     site_key_set: boolean;
     status: 'passed' | 'warning' | 'failed';
+  };
+  /**
+   * One page of the public MCP Registry directory.
+   *
+   * Each entry is the object the last directory sync stored, as it was stored: rows an earlier
+   * release saved are served unchanged, so their shape is not pinned here.
+   */
+  CatalogResponse: {
+    entries: Record<string, unknown>[];
+    next_offset: number | null;
+    stale: boolean;
+    synced_at: string | null;
+    total: number;
   };
   /** Non-secret defaults for new Chameleon servers and auto-scaling policies. */
   ChameleonDefaults: {
@@ -2078,23 +2107,27 @@ export interface ApiSchemas {
   ConnectedCredentialsResponse: {
     credentials: ApiSchemas['ConnectedCredential'][];
   };
+  /** Why a connection is not usable, one value per thing its owner can do about it. */
+  ConnectionErrorKind: 'none' | 'unreachable' | 'blocked_target' | 'needs_authorization' | 'client_registration_required' | 'launch_failed' | 'protocol_incompatible' | 'partial_capabilities';
+  /** The lifecycle state of a connection, in the owner's terms. */
+  ConnectionStatus: 'draft' | 'active' | 'error' | 'disabled';
   /** One connection, as its owner sees it; no field here can hold a secret. */
   ConnectionView: {
     account_label?: string | null;
     argv?: string[];
-    auth_kind: string;
+    auth_kind: ApiSchemas['AuthKind'];
     authorization_epoch?: number;
     capability_revision?: number;
     config_revision?: number;
     created_at?: string | null;
     enabled?: boolean;
     error_detail?: string | null;
-    error_kind?: string;
+    error_kind?: ApiSchemas['ConnectionErrorKind'];
     expires_at?: string | null;
     has_credential?: boolean;
     id: number;
     label: string;
-    location: string;
+    location: ApiSchemas['ExecutionLocation'];
     prompt_count?: number;
     protocol_version?: string | null;
     request_timeout_s?: number | null;
@@ -2102,18 +2135,18 @@ export interface ApiSchemas {
     secret_hint?: string | null;
     server_name?: string | null;
     server_version?: string | null;
-    status: string;
+    status: ApiSchemas['ConnectionStatus'];
     support?: Record<string, unknown>;
     template?: string | null;
     tool_count?: number;
-    transport: string;
+    transport: ApiSchemas['Transport'];
     updated_at?: string | null;
     url?: string | null;
   };
   /** Every connection this user owns. */
   ConnectionsResponse: {
     connections?: ApiSchemas['ConnectionView'][];
-    templates?: Record<string, unknown>[];
+    templates?: ApiSchemas['TemplateView'][];
   };
   /** One UTC day's activity among the matching runs. */
   ContextActivityDay: {
@@ -2516,6 +2549,8 @@ export interface ApiSchemas {
     total_chars: number;
     truncated: boolean;
   };
+  /** Where a server runs, decided by what was added: a URL, or a program for the task's sandbox. */
+  ExecutionLocation: 'remote' | 'sandbox';
   /** The execution boundaries the scheduler currently understands. */
   ExecutionProfile: 'trusted-v1' | 'untrusted-kata-v1';
   /** A fixed absolute deadline survives retries without adding more hours. */
@@ -2930,6 +2965,20 @@ export interface ApiSchemas {
     provider_id: 'cloudlab' | 'chameleon';
     request_id: string;
   };
+  /** One pasted server, as the user confirms it; the command is an argument vector. */
+  ImportDraftView: {
+    argv: string[];
+    env_names: string[];
+    headers: string[];
+    label: string;
+    location: ApiSchemas['ExecutionLocation'];
+    package: ApiSchemas['ImportPackageView'] | null;
+    paths: string[];
+    secrets: ApiSchemas['ImportSecretView'][];
+    transport: ApiSchemas['Transport'];
+    url: string | null;
+    warnings: string[];
+  };
   /** Confirm the bytes reviewed; a moving branch must not replace them. */
   ImportGitHubSkill: {
     content_digest: string;
@@ -2945,12 +2994,22 @@ export interface ApiSchemas {
     revision: number;
     text: string;
   };
+  /** The package a pasted command runs, and the registry it comes from. */
+  ImportPackageView: {
+    ecosystem: string;
+    runner: string;
+  };
   /** What a paste turned into, and the connections an explicit save created. */
   ImportPreview: {
     dialect?: string;
-    drafts?: Record<string, unknown>[];
-    rejected?: Record<string, string>[];
+    drafts?: ApiSchemas['ImportDraftView'][];
+    rejected?: ApiSchemas['ImportRejection'][];
     saved?: ApiSchemas['ConnectionView'][];
+  };
+  /** A pasted entry that could not become a draft. */
+  ImportRejection: {
+    name: string;
+    reason: string;
   };
   /** Parse a pasted configuration, and optionally save what it produced. */
   ImportRequest: {
@@ -2960,6 +3019,12 @@ export interface ApiSchemas {
     save?: boolean;
     server_secrets?: Record<string, Record<string, string>>;
     text: string;
+  };
+  /** A value a pasted server carries or expects, masked. */
+  ImportSecretView: {
+    name: string;
+    target: 'env' | 'header';
+    value: string;
   };
   /** The new invitation; ``token`` is ``None`` when the request key was already used. */
   InvitationCreatedResponse: {
@@ -4501,6 +4566,29 @@ export interface ApiSchemas {
     revision: number;
     role: 'owner' | 'admin' | 'member';
   };
+  /** The program a sandbox template runs. */
+  TemplateLaunch: {
+    args: string[];
+    command: string;
+  };
+  /**
+   * A well-known server the add dialog can fill in; never a gate on adding one.
+   *
+   * A field a template does not set is left out, not sent as ``null``.
+   */
+  TemplateView: {
+    auth_kind: ApiSchemas['AuthKind'];
+    browser_sign_in_available?: boolean;
+    description: string;
+    documentation_url?: string;
+    label: string;
+    launch?: ApiSchemas['TemplateLaunch'];
+    location?: ApiSchemas['ExecutionLocation'];
+    name: string;
+    notes: string[];
+    transport: ApiSchemas['Transport'];
+    url: string;
+  };
   /** Fixed inputs to a disposable preparation test. */
   TestInput: {
     environment_id: string;
@@ -4510,8 +4598,8 @@ export interface ApiSchemas {
   };
   /** What a staged diagnostic found. */
   TestResult: {
-    capabilities?: Record<string, unknown>[];
-    error_kind?: string;
+    capabilities?: ApiSchemas['CapabilityView'][];
+    error_kind?: ApiSchemas['ConnectionErrorKind'];
     message?: string;
     ok: boolean;
     prompt_count?: number;
@@ -4602,6 +4690,8 @@ export interface ApiSchemas {
     tool_name: string;
     tool_use_id: string;
   };
+  /** What happens when an agent calls one tool on one connection. */
+  ToolPolicy: 'deny' | 'confirm' | 'allow';
   /** Hand the team to an active member at the revision the owner read. */
   TransferOwnershipRequest: {
     expected_revision: number;
@@ -4611,6 +4701,8 @@ export interface ApiSchemas {
   TransferTeamRequest: {
     user_id: string;
   };
+  /** How the platform speaks to one MCP server. */
+  Transport: 'streamable-http' | 'stdio';
   /**
    * One member's own scheduler time in the window, summed over threads.
    *

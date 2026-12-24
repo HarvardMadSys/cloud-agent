@@ -15,6 +15,7 @@ import { listSkills } from '@/lib/api/skills';
 import { listSshServers, type SshServerApi } from '@/lib/api/sshServers';
 import { getUserProfile } from '@/lib/api/userProfile';
 import { agentConfig } from '@/test/connectionConfig';
+import { mcpCapability, mcpConnection } from '@/test/mcp';
 import { chooseIn } from '@/test/runSettings';
 
 import { TaskComposer } from './TaskComposer';
@@ -121,39 +122,6 @@ function sshServer(): SshServerApi {
   } as SshServerApi;
 }
 
-function mcpConnection() {
-  return {
-    id: 1,
-    label: 'Notion',
-    template: null,
-    transport: 'streamable-http',
-    location: 'remote',
-    url: null,
-    argv: [],
-    auth_kind: 'oauth',
-    status: 'active',
-    enabled: true,
-    error_kind: 'none',
-    error_detail: null,
-    account_label: null,
-    has_credential: true,
-    secret_hint: null,
-    expires_at: null,
-    config_revision: 1,
-    authorization_epoch: 1,
-    capability_revision: 1,
-    server_name: 'notion',
-    server_version: '1.0.0',
-    protocol_version: '2025-06-18',
-    tool_count: 1,
-    resource_count: 0,
-    prompt_count: 0,
-    support: {},
-    created_at: null,
-    updated_at: null,
-  } as never;
-}
-
 /** What the composer holds when Run is pressed; anything left out is untouched. */
 interface Choices {
   where: 'scratch' | 'repository' | 'repositoryWithoutBranches';
@@ -184,10 +152,10 @@ beforeEach(() => {
     .mockResolvedValue([skill(9, 'Review'), skill(10, 'Tests')]);
   vi.mocked(listMcpConnections)
     .mockReset()
-    .mockResolvedValue({ connections: [mcpConnection()], templates: [] });
+    .mockResolvedValue({ connections: [mcpConnection({ tool_count: 1 })], templates: [] });
   vi.mocked(getMcpConnectionCapabilities)
     .mockReset()
-    .mockResolvedValue([{ kind: 'tool', name: 'search_pages', description: '' }]);
+    .mockResolvedValue([mcpCapability('tool', 'search_pages')]);
   vi.mocked(listSshServers)
     .mockReset()
     .mockResolvedValue({

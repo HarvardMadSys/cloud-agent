@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { McpCatalogBrowser } from './McpCatalogBrowser';
 import { listMcpCatalog, previewMcpImport, saveMcpImport, type McpCatalogApi } from '@/lib/api/mcp';
 import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
+import { mcpImportDraft } from '@/test/mcp';
 import { chooseOption } from '@/components/ui/__tests__/select';
 
 vi.mock('@/lib/api/mcp', () => ({
@@ -38,20 +39,9 @@ beforeEach(() => {
   vi.mocked(listMcpCatalog).mockResolvedValue(catalog);
   vi.mocked(previewMcpImport).mockResolvedValue({
     rejected: [],
-    drafts: [
-      {
-        label: 'Docs',
-        location: 'remote',
-        url: 'https://docs.example.com/mcp',
-        argv: [],
-        env_names: [],
-        headers: [],
-        secrets: [],
-        paths: [],
-        package: null,
-        warnings: [],
-      },
-    ],
+    saved: [],
+    dialect: 'json',
+    drafts: [mcpImportDraft({ label: 'Docs' })],
   });
 });
 afterEach(() => {

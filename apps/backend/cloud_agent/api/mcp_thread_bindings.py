@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.api.mcp_connections_shared import (
+    CapabilityView,
     _bad_request,
     _capability_payload,
     _capability_view,
@@ -20,7 +21,7 @@ from cloud_agent.api.mcp_connections_shared import (
 )
 from cloud_agent.application.mcp_binding_selection import prepare_bindings
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.models import ConnectionStatus
+from cloud_agent.mcp.models import ConnectionStatus, ExecutionLocation, ToolPolicy
 from cloud_agent.mcp.registry import binding_from_row, resolve_connection
 from cloud_agent.schemas.mcp import McpBindingInput  # noqa: TC001 — FastAPI resolves it.
 
@@ -35,16 +36,16 @@ class BindingResponse(BaseModel):
     connection_id: int
     connection_label: str
     #: Calls of a ``sandbox`` program do not pass the relay, so no per-tool policy is offered.
-    location: str = "remote"
+    location: ExecutionLocation = ExecutionLocation.REMOTE
     alias: str
     enabled: bool
     selection_pending: bool
     available: bool
     error: str | None = None
-    capabilities: list[dict[str, Any]] = Field(default_factory=list)
-    tools: dict[str, str] = Field(default_factory=dict)
-    resources: dict[str, str] = Field(default_factory=dict)
-    prompts: dict[str, str] = Field(default_factory=dict)
+    capabilities: list[CapabilityView] = Field(default_factory=list)
+    tools: dict[str, ToolPolicy] = Field(default_factory=dict)
+    resources: dict[str, ToolPolicy] = Field(default_factory=dict)
+    prompts: dict[str, ToolPolicy] = Field(default_factory=dict)
     config_revision: int = 1
     authorization_epoch: int = 1
     capability_revision: int = 1
@@ -183,7 +184,7 @@ async def _binding_views(
             BindingResponse(
                 connection_id=int(row["connection_id"]),
                 connection_label=resolved.connection.label,
-                location=resolved.connection.config.location.value,
+                location=resolved.connection.config.location,
                 alias=str(row["alias"]),
                 enabled=bool(row["enabled"]),
                 selection_pending=bool(row.get("selection_pending", False)),
@@ -192,11 +193,17 @@ async def _binding_views(
                 error=resolved.error or resolved.connection.error_detail,
                 capabilities=capabilities,
                 tools={
-                    str(name): str(rule.get("policy") if isinstance(rule, Mapping) else rule)
+                    str(name): ToolPolicy(
+                        str(rule.get("policy") if isinstance(rule, Mapping) else rule)
+                    )
                     for name, rule in (row.get("rules") or {}).items()
                 },
-                resources={str(k): str(v) for k, v in (row.get("resource_rules") or {}).items()},
-                prompts={str(k): str(v) for k, v in (row.get("prompt_rules") or {}).items()},
+                resources={
+                    str(k): ToolPolicy(str(v)) for k, v in (row.get("resource_rules") or {}).items()
+                },
+                prompts={
+                    str(k): ToolPolicy(str(v)) for k, v in (row.get("prompt_rules") or {}).items()
+                },
                 config_revision=int(row["config_revision"]),
                 authorization_epoch=int(row["authorization_epoch"]),
                 capability_revision=int(row["capability_revision"]),

@@ -10,16 +10,18 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.json_schema import SkipJsonSchema  # noqa: TC002 — Pydantic resolves it at runtime.
 
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.api.mcp_authorization import router as authorization_router
 from cloud_agent.api.mcp_connections_shared import (
     _SNAPSHOT_SURFACES,
+    CapabilityView,
     _bad_request,
     _capability_payload,
     _capability_view,
@@ -154,6 +156,52 @@ _TEMPLATES: tuple[dict[str, Any], ...] = (
 )
 
 
+class TemplateLaunch(BaseModel):
+    """The program a sandbox template runs."""
+
+    command: str
+    args: list[str]
+
+
+def _absent(value: object) -> bool:
+    """A template field that the template does not set."""
+    return value is None
+
+
+class TemplateView(BaseModel):
+    """A well-known server the add dialog can fill in; never a gate on adding one.
+
+    A field a template does not set is left out, not sent as ``null``.
+    """
+
+    name: str
+    label: str
+    description: str
+    url: str
+    transport: Transport
+    auth_kind: AuthKind
+    location: ExecutionLocation | SkipJsonSchema[None] = Field(default=None, exclude_if=_absent)
+    launch: TemplateLaunch | SkipJsonSchema[None] = Field(default=None, exclude_if=_absent)
+    documentation_url: str | SkipJsonSchema[None] = Field(default=None, exclude_if=_absent)
+    notes: list[str]
+    #: Set on the GitHub template only.
+    browser_sign_in_available: bool | SkipJsonSchema[None] = Field(default=None, exclude_if=_absent)
+
+
+class CatalogResponse(BaseModel):
+    """One page of the public MCP Registry directory.
+
+    Each entry is the object the last directory sync stored, as it was stored: rows an earlier
+    release saved are served unchanged, so their shape is not pinned here.
+    """
+
+    entries: list[dict[str, Any]]
+    total: int
+    next_offset: int | None
+    synced_at: str | None
+    stale: bool
+
+
 class ConnectionView(BaseModel):
     """One connection, as its owner sees it; no field here can hold a secret."""
 
@@ -162,14 +210,14 @@ class ConnectionView(BaseModel):
     id: int
     label: str
     template: str | None = None
-    transport: str
-    location: str
+    transport: Transport
+    location: ExecutionLocation
     url: str | None = None
     argv: list[str] = Field(default_factory=list)
-    auth_kind: str
-    status: str
+    auth_kind: AuthKind
+    status: ConnectionStatus
     enabled: bool = True
-    error_kind: str = ConnectionErrorKind.NONE.value
+    error_kind: ConnectionErrorKind = ConnectionErrorKind.NONE
     error_detail: str | None = None
     account_label: str | None = None
     has_credential: bool = False
@@ -194,7 +242,7 @@ class ConnectionsResponse(BaseModel):
     """Every connection this user owns."""
 
     connections: list[ConnectionView] = Field(default_factory=list)
-    templates: list[dict[str, Any]] = Field(default_factory=list)
+    templates: list[TemplateView] = Field(default_factory=list)
 
 
 class CreateConnectionRequest(BaseModel):
@@ -235,12 +283,50 @@ class ImportRequest(BaseModel):
     server_secrets: dict[str, dict[str, str]] = Field(default_factory=dict)
 
 
+class ImportSecretView(BaseModel):
+    """A value a pasted server carries or expects, masked."""
+
+    name: str
+    target: Literal["env", "header"]
+    value: str
+
+
+class ImportPackageView(BaseModel):
+    """The package a pasted command runs, and the registry it comes from."""
+
+    runner: str
+    ecosystem: str
+
+
+class ImportDraftView(BaseModel):
+    """One pasted server, as the user confirms it; the command is an argument vector."""
+
+    label: str
+    transport: Transport
+    location: ExecutionLocation
+    url: str | None
+    argv: list[str]
+    env_names: list[str]
+    headers: list[str]
+    secrets: list[ImportSecretView]
+    paths: list[str]
+    package: ImportPackageView | None
+    warnings: list[str]
+
+
+class ImportRejection(BaseModel):
+    """A pasted entry that could not become a draft."""
+
+    name: str
+    reason: str
+
+
 class ImportPreview(BaseModel):
     """What a paste turned into, and the connections an explicit save created."""
 
-    drafts: list[dict[str, Any]] = Field(default_factory=list)
+    drafts: list[ImportDraftView] = Field(default_factory=list)
     saved: list[ConnectionView] = Field(default_factory=list)
-    rejected: list[dict[str, str]] = Field(default_factory=list)
+    rejected: list[ImportRejection] = Field(default_factory=list)
     dialect: str = "unknown"
 
 
@@ -285,7 +371,7 @@ class TestResult(BaseModel):
     """What a staged diagnostic found."""
 
     ok: bool
-    error_kind: str = ConnectionErrorKind.NONE.value
+    error_kind: ConnectionErrorKind = ConnectionErrorKind.NONE
     message: str = ""
     protocol_version: str | None = None
     server_name: str | None = None
@@ -294,7 +380,7 @@ class TestResult(BaseModel):
     resource_count: int = 0
     prompt_count: int = 0
     support: dict[str, Any] = Field(default_factory=dict)
-    capabilities: list[dict[str, Any]] = Field(default_factory=list)
+    capabilities: list[CapabilityView] = Field(default_factory=list)
 
 
 async def _view(store: _McpConnectionsStorage, row: Mapping[str, Any]) -> ConnectionView:
@@ -307,14 +393,14 @@ async def _view(store: _McpConnectionsStorage, row: Mapping[str, Any]) -> Connec
         id=int(row["id"]),
         label=connection.label,
         template=connection.template,
-        transport=connection.config.transport.value,
-        location=connection.config.location.value,
+        transport=connection.config.transport,
+        location=connection.config.location,
         url=connection.config.url,
         argv=list(connection.config.launch.argv()) if connection.config.launch else [],
-        auth_kind=connection.auth.kind.value,
-        status=connection.status.value,
+        auth_kind=connection.auth.kind,
+        status=connection.status,
         enabled=connection.enabled,
-        error_kind=connection.error_kind.value,
+        error_kind=connection.error_kind,
         error_detail=connection.error_detail,
         account_label=row.get("account_label"),
         # A stored OAuth client secret is not one: until a sign-in completes there is nothing to
@@ -338,7 +424,7 @@ async def _view(store: _McpConnectionsStorage, row: Mapping[str, Any]) -> Connec
     )
 
 
-@router.get("/catalog")
+@router.get("/catalog", response_model=CatalogResponse)
 async def list_catalog(
     request: Request,
     search: str = Query(default="", max_length=200),
@@ -373,7 +459,10 @@ async def list_connections(
     job_store = _require_store(store)
     rows = await job_store.mcp.list_mcp_connections(user_id=user["user_id"])
     views = [await _view(job_store, row) for row in rows]
-    return ConnectionsResponse(connections=views, templates=_templates())
+    return ConnectionsResponse(
+        connections=views,
+        templates=[TemplateView.model_validate(template) for template in _templates()],
+    )
 
 
 @router.post("/connections", response_model=ConnectionView, status_code=201)
@@ -456,11 +545,12 @@ async def import_connections(
     result = await pin_import(result)  # a bare package name, at its current release
     result = inputs.without_short_keys(result, body.locations)
 
-    preview = [draft.summary() for draft in result.drafts]
+    preview = [ImportDraftView.model_validate(draft.summary()) for draft in result.drafts]
+    rejected = [ImportRejection(name=name, reason=reason) for name, reason in result.rejected]
     if not body.save:
         return ImportPreview(
             drafts=preview,
-            rejected=[{"name": name, "reason": reason} for name, reason in result.rejected],
+            rejected=rejected,
             dialect=result.dialect,
         )
 
@@ -488,7 +578,7 @@ async def import_connections(
     return ImportPreview(
         drafts=preview,
         saved=saved,
-        rejected=[{"name": name, "reason": reason} for name, reason in result.rejected],
+        rejected=rejected,
         dialect=result.dialect,
     )
 
@@ -639,7 +729,11 @@ async def test_connection(
     row = await _owned_connection(job_store, connection_id, user)
     if row.get("location") == ExecutionLocation.SANDBOX.value:
         ok, message = await sandbox.checked_in_place(job_store.mcp, row)
-        return TestResult(ok=ok, error_kind="none" if ok else "launch_failed", message=message)
+        return TestResult(
+            ok=ok,
+            error_kind=ConnectionErrorKind.NONE if ok else ConnectionErrorKind.LAUNCH_FAILED,
+            message=message,
+        )
 
     async def record_status(
         status: str,
@@ -673,7 +767,7 @@ async def test_connection(
         """
         if exc.needs_owner:
             await record_status(ConnectionStatus.ERROR.value, exc.kind, str(exc))
-        return TestResult(ok=False, error_kind=exc.kind, message=str(exc))
+        return TestResult(ok=False, error_kind=ConnectionErrorKind(exc.kind), message=str(exc))
 
     try:
         row = dict(await ensure_fresh(job_store.mcp, row=row, policy=_policy(), put_off=False))
@@ -684,7 +778,7 @@ async def test_connection(
         await record_status(ConnectionStatus.ERROR.value, resolved.error_kind.value, resolved.error)
         return TestResult(
             ok=False,
-            error_kind=resolved.error_kind.value,
+            error_kind=resolved.error_kind,
             message=resolved.error or "this connection is not usable",
         )
 
@@ -720,7 +814,7 @@ async def test_connection(
     except (HostError, McpRegistryError, CredentialCipherError) as exc:
         kind = getattr(exc, "kind", ConnectionErrorKind.UNREACHABLE.value)
         await record_status(ConnectionStatus.ERROR.value, kind, str(exc))
-        return TestResult(ok=False, error_kind=kind, message=str(exc))
+        return TestResult(ok=False, error_kind=ConnectionErrorKind(kind), message=str(exc))
     finally:
         await mcp_host.aclose()
 
@@ -760,19 +854,19 @@ async def test_connection(
     )
 
 
-@router.get("/connections/{connection_id}/capabilities", response_model=list[dict[str, Any]])
+@router.get("/connections/{connection_id}/capabilities", response_model=list[CapabilityView])
 async def get_capabilities(
     connection_id: int,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _McpConnectionsStorage | None = Depends(get_storage),
-) -> list[dict[str, Any]]:
+) -> list[CapabilityView]:
     """The stored snapshot: tools, resources, templates and prompts."""
     job_store = _require_store(store)
     await _owned_connection(job_store, connection_id, user)
     snapshot = await job_store.mcp.get_mcp_capabilities(connection_id=connection_id)
     if snapshot is None:
         return []
-    rendered: list[dict[str, Any]] = []
+    rendered: list[CapabilityView] = []
     for key, kind in _SNAPSHOT_SURFACES:
         rendered.extend(_capability_view(item, kind) for item in snapshot.get(key) or [])
     return rendered
