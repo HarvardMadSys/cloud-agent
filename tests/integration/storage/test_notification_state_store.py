@@ -133,6 +133,7 @@ async def test_notification_state_ignores_lifetime_history_but_bootstraps_recent
     assert unchanged["change_cursor"]
 
 
+@pytest.mark.usefixtures("new_table_files")
 async def test_notification_bootstrap_pages_recent_terminals_with_bounded_index_reads(
     job_pool, job_store: Storage, monkeypatch
 ):
