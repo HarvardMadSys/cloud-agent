@@ -192,7 +192,9 @@ run(jobs.pop(0))
 checkpoints = '/cloud-agent/' + params['host'] + '/sandbox-archives/checkpoints'
 if final and os.path.isdir('/var/lib' + checkpoints):
     # -R creates the directories above it on the target, and copies nothing else in them.
-    jobs.append(['rsync', '-a', '-R', *common, '/var/lib/.' + checkpoints, destination + '/var/lib/'])
+    # An interrupted write leaves a temporary file. It means nothing, and would block the
+    # release of the target.
+    jobs.append(['rsync', '-a', '-R', *common, '--exclude=.*.tmp', '/var/lib/.' + checkpoints, destination + '/var/lib/'])
 pending = list(jobs)
 def worker():
     while True:

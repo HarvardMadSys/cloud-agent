@@ -107,6 +107,8 @@ def servers(tmp_path) -> Servers:
     (state / "upload-receipts/one").write_text("uploaded")
     (state / "credential").write_text("the old server's credential")
     assert servers.store(servers.source).owe(SPEC, STOPPED, [], start_seq=7)
+    # What a manager that was killed in the middle of a write leaves.
+    (state / "sandbox-archives/checkpoints" / f".{'e' * 64}.json.x1y2z3.tmp").write_text("{")
     deletion = state / "sandbox-archives" / ("d" * 64)
     deletion.mkdir()
     (deletion / "container-rootfs.tar").write_text("a packed archive")
