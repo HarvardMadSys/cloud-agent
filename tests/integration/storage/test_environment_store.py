@@ -9,12 +9,13 @@ from types import SimpleNamespace
 
 import pytest
 from pydantic import TypeAdapter
-from tests.support.agent_jobs import reserve_shared_chat
+from tests.support.agent_jobs import claim_job, create_job, reserve_shared_chat
 from tests.support.db import settle_task, waiting_on
 from tests.support.environment_snapshots import claim, host as register_host
 from tests.support.environments import job as _job, save as _save
 from tests.support.follow_ups import append_follow_up
 
+from cloud_agent.application.host_pool_view import pool_snapshot
 from cloud_agent.environments.environments import EnvironmentConflict, EnvironmentNotFound
 from cloud_agent.storage._sql.environment_runs import ENV_RUN_MAX_CLAIMS, env_run_holds_slot
 from cloud_agent.storage.assembly import Storage
@@ -278,6 +279,47 @@ async def test_cancellation_keeps_host_capacity_until_confirmed_cleanup(
             "environment-host", "credential", _shared_claim_attestation()
         )
     )["id"] == second["id"]
+
+
+async def test_the_host_pool_counts_a_run_until_its_cleanup_is_confirmed(job_store, monkeypatch):
+    """What the Servers page shows, and what a rollout waits to see at zero."""
+    monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
+    env = await _save(job_store)
+    await register_host(job_store)
+
+    async def slots_used() -> int:
+        [pooled] = (await pool_snapshot(job_store.host_pool)).hosts
+        return pooled.slots_used
+
+    await create_job(job_store)
+    turn = await claim_job(
+        job_store,
+        worker_id="worker",
+        lease_ttl_seconds=60,
+        host="environment-host",
+        host_credential_hash="credential",
+    )
+    assert turn is not None
+    assert await slots_used() == 1
+    await job_store.environments.create_environment_run(
+        "alice",
+        repo="org/repo",
+        base_sha="a" * 40,
+        selection={"environment_id": env["id"], "environment_id_provided": True},
+        key=None,
+    )
+    assert await slots_used() == 1  # A queued run holds no slot.
+    run = await claim(job_store)
+    assert await slots_used() == 2
+    await job_store.environments.cancel_environment_run("alice", run["id"])
+    assert await slots_used() == 2
+    assert await job_store.environments.update_environment_run(
+        run["id"],
+        "environment-host",
+        run["lease_generation"],
+        {"state": "cancelled", "cleanup_complete": True},
+    )
+    assert await slots_used() == 1
 
 
 async def test_a_step_nested_too_deep_is_read_without_the_secret_it_holds(

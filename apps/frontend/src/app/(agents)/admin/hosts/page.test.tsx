@@ -461,8 +461,8 @@ describe('AdminHostsPage', () => {
     expect(confirm).not.toHaveBeenCalled();
     expect(mocked.pin).not.toHaveBeenCalled();
     expect(await screen.findByText('removing')).toBeInTheDocument();
-    expect(screen.getByText('2 running turns left')).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('is removed when its 2 running turns');
+    expect(screen.getByText('2 turns or environment runs left')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('when its 2 turns or environment runs');
     expect(screen.queryByText('draining')).not.toBeInTheDocument();
   });
 
@@ -532,8 +532,8 @@ describe('AdminHostsPage', () => {
 
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
     // The consequence has to be in the prompt: force ends the host's running
-    // attempts now, requeueing them or marking a chat lost.
-    expect(confirm.mock.calls[0][0]).toMatch(/Removing it now ends the attempts/);
+    // turns now, requeueing them or marking a chat lost, and its environment runs fail.
+    expect(confirm.mock.calls[0][0]).toMatch(/Removing it now ends the turns.*prebuilds fail/);
     expect(mocked.remove).not.toHaveBeenCalled();
 
     confirm.mockReturnValue(true);
@@ -596,7 +596,7 @@ describe('AdminHostsPage', () => {
 
     expect(
       await screen.findByText(
-        'Moving out: 0 sandboxes, 0 running turns left; 2 cannot move, remove again to leave them',
+        'Moving out: 0 sandboxes, 0 turns or environment runs left; 2 cannot move, remove again to leave them',
       ),
     ).toBeInTheDocument();
   });

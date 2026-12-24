@@ -60,10 +60,14 @@ msgstr ""
 
 #: ../developer/deployment-reliability.md:21
 msgid ""
-"It waits until the host reports `draining` and `slots_used=0`. A claim "
-"committed just before the drain finishes; no later claim can commit while"
-" the host is draining."
-msgstr "等到这台主机报告 `draining` 且 `slots_used=0`。排空前刚提交的认领会正常完成；主机处于排空状态时，之后的认领都无法提交。"
+"It waits until the host reports `draining` and `slots_used=0`, which "
+"counts turns, environment tests and prebuilds. A test or a prebuild holds "
+"its slot for at most 30 minutes. A claim committed just before the drain "
+"finishes; no later claim can commit while the host is draining."
+msgstr ""
+"等到这台主机报告 `draining` 且 "
+"`slots_used=0`。这个数包括轮次、环境测试和预构建；一次测试或预构建最多占用槽位 30 "
+"分钟。排空前刚提交的认领会正常完成；主机处于排空状态时，之后的认领都无法提交。"
 
 #: ../developer/deployment-reliability.md:24
 msgid ""

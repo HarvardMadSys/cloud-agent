@@ -463,7 +463,7 @@ function HostsView() {
         }
         return after.removal_moves_out
           ? `${host} stops taking new work, moves its sandboxes to other servers, and is removed once they have moved.`
-          : `${host} stops taking new work and is removed when its ${countOf(after.slots_used, 'running turn finishes', 'running turns finish')}.`;
+          : `${host} stops taking new work and is removed when its ${countOf(after.slots_used, 'turn or environment run finishes', 'turns or environment runs finish')}.`;
       },
     );
 
@@ -474,16 +474,16 @@ function HostsView() {
       danger: true,
       confirmLabel: 'Remove now',
       children:
-        `${host} is still running ${countOf(slotsUsed, 'attempt', 'attempts')} and holds ${countOf(sandboxesLeft, 'sandbox', 'sandboxes')} ` +
-        'not yet moved. Removing it now ends the attempts: their leases expire now, and the ' +
+        `${host} is still running ${countOf(slotsUsed, 'turn or environment run', 'turns or environment runs')} and holds ${countOf(sandboxesLeft, 'sandbox', 'sandboxes')} ` +
+        'not yet moved. Removing it now ends the turns: their leases expire now, and the ' +
         'work is requeued once, or a chat whose turn may already have run is marked lost. ' +
-        'Sandboxes not yet moved stay on it. Remove now?',
+        'Environment tests and prebuilds fail. Sandboxes not yet moved stay on it. Remove now?',
     });
     if (!ok) return;
     void run(() => removeAgentRunnerHost(host, true), `Removed ${host} from the pool.`);
   };
 
-  // A removal still waiting on turns or sandboxes offers to force it instead.
+  // A removal still waiting on turns, environment runs or sandboxes offers to force it instead.
   const handleRemoveClick = (host: AgentRunnerHost) => {
     const sandboxesLeft = host.sandboxes_left ?? 0;
     if (host.removal_pending && (host.slots_used > 0 || sandboxesLeft > 0)) {

@@ -131,9 +131,9 @@ export default function HostRow({
 
 // What a removal waits for. Unmovable sandboxes hold a moving one until it is removed again.
 function removalProgress(host: AgentRunnerHost): string {
-  const turns = `${countOf(host.slots_used, 'running turn', 'running turns')} left`;
-  if (!host.removal_moves_out) return turns;
-  const progress = `Moving out: ${countOf(host.sandboxes_left ?? 0, 'sandbox', 'sandboxes')}, ${turns}`;
+  const work = `${countOf(host.slots_used, 'turn or environment run', 'turns or environment runs')} left`;
+  if (!host.removal_moves_out) return work;
+  const progress = `Moving out: ${countOf(host.sandboxes_left ?? 0, 'sandbox', 'sandboxes')}, ${work}`;
   const unmovable = host.sandboxes_unmovable ?? 0;
   if (unmovable === 0) return progress;
   return host.removal_leaves_unmoved

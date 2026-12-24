@@ -1356,7 +1356,7 @@ export interface ApiSchemas {
     slots_desired?: number | null;
     /** The concurrency limit this host says it is serving. Null means unmetered. */
     slots_total?: number | null;
-    /** Attempts currently holding one of this host's slots. */
+    /** Turns and environment runs currently holding one of this host's slots. */
     slots_used?: number;
     /** enrolling, online, draining, disabled or offline; only online takes claims. */
     status?: string;

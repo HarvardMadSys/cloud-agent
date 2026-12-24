@@ -533,7 +533,9 @@ class HostPoolRepository(Protocol):
         data was taken rather than from whenever the client's clock says.
 
         Returns:
-            ``(hosts, active_host, selected_versions, observed_at)``.
+            ``(hosts, active_host, selected_versions, observed_at)``. A host's
+            ``slots_used`` is what a claim counts: the slots of its running
+            turns and of its environment runs.
         """
         ...
 

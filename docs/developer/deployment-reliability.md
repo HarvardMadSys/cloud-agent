@@ -18,9 +18,10 @@ machine, outside the pool:
 1. It reads the host's current owner token and `drain_fence_epoch` and asks the
    API to replace that pair with a fresh opaque owner token. The database
    accepts only if both are still current, and rotates the epoch on commit.
-2. It waits until the host reports `draining` and `slots_used=0`. A claim
-   committed just before the drain finishes; no later claim can commit while
-   the host is draining.
+2. It waits until the host reports `draining` and `slots_used=0`, which counts
+   turns, environment tests and prebuilds. A test or a prebuild holds its slot
+   for at most 30 minutes. A claim committed just before the drain finishes; no
+   later claim can commit while the host is draining.
 3. It activates the host with the fence in place, then the control plane with
    `AGENT_DEPLOY_DRAINING_HOST` set to the host's enrollment name. The readiness
    check then accepts only that draining host, with zero occupied slots, the

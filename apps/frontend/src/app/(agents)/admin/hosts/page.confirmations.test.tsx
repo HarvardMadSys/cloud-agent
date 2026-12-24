@@ -134,9 +134,9 @@ const CASES: Case[] = [
     button: 'Remove now',
     title: 'Remove server now',
     asks:
-      'runner-a is still running 2 attempts and holds 1 sandbox not yet moved. Removing it now ends the attempts: ' +
-      'their leases expire now, and the work is requeued once, or a chat whose turn may already have run is marked ' +
-      'lost. Sandboxes not yet moved stay on it. Remove now?',
+      'runner-a is still running 2 turns or environment runs and holds 1 sandbox not yet moved. Removing it now ' +
+      'ends the turns: their leases expire now, and the work is requeued once, or a chat whose turn may already have ' +
+      'run is marked lost. Environment tests and prebuilds fail. Sandboxes not yet moved stay on it. Remove now?',
     sent: remove,
     arguments: ['runner-a', true],
   },
