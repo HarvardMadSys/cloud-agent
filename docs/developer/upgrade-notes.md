@@ -716,6 +716,31 @@ Archive storage requires bucket versioning: as before this release, the control
 plane signs no archive write to a bucket without it, and a host now also
 refuses a checkpoint upload that returns no version.
 
+### Two routes take a larger body at the edge
+
+The edge accepted at most 1 MiB for a file saved through the API and for a server
+setup entered by hand, which refused large files and every release bundle. These
+two locations now have their own limits:
+
+- `/api/v1/agent/jobs/<job>/files`: 13 MiB.
+- `/api/admin/agent/compute-deployment-profiles`: 16 MiB.
+
+The sign-in is checked before the body is read: `auth_request` asks
+`POST /v1/session/file-save-access` or
+`POST /admin/agent/compute-deployment-profiles/access`, which answer `204`,
+`401`, `403` or `409`. A new edge in front of the earlier control plane answers
+these two paths with `503` until the control plane is replaced.
+
+- With the shipped edge there is nothing to do.
+- A file named by `AGENT_EDGE_CONFIG_FILE` and a proxy of your own keep their
+  limits, and refuse what they refused before. To accept the larger bodies, copy
+  both locations from `deploy/control-plane/edge.nginx.conf` together with the
+  locations and the `map` and `limit_conn_zone` lines they name. Do not raise a
+  limit without the check. Answer `404` to requests from outside for the two
+  addresses the check uses.
+- The API takes at most 16 MiB for a server setup, so a release bundle of up to
+  about 11 MiB.
+
 ### Records stored by earlier builds
 
 The web app reads only the forms of records that current builds store. Older

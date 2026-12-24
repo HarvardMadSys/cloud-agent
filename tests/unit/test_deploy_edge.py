@@ -206,7 +206,9 @@ def _stream_location(api: list) -> tuple[re.Pattern[str], list]:
     regular = [
         (arguments, children)
         for arguments, children in api
-        if children is not None and arguments[:2] == ["location", "~"]
+        if children is not None
+        and arguments[:2] == ["location", "~"]
+        and _directive(children, "proxy_buffering") == ["off"]
     ]
     assert len(regular) == 1, "the streams need exactly one location of their own"
     arguments, children = regular[0]
@@ -601,6 +603,13 @@ def test_the_host_only_prefixes_hold_no_route_a_browser_calls() -> None:
     assert [path for path, route in routes if not _host_authenticated(route)] == []
 
 
+#: What only the edge itself asks the API. A question added here needs a refusal of its own.
+EDGE_QUESTIONS = (
+    "/v1/session/file-save-access",
+    "/admin/agent/compute-deployment-profiles/access",
+)
+
+
 def _refusals(items: list) -> list[str]:
     """The prefixes of the locations inside `/api/` that answer 404 without a proxy."""
     found = []
@@ -611,6 +620,8 @@ def _refusals(items: list) -> list[str]:
             _directive(children, "proxy_pass") is None
             and (_directive(children, "return") or [""])[0] == "404"
         ):
+            if arguments[1:] in [["=", "/api" + path] for path in EDGE_QUESTIONS]:
+                continue
             # `^~` ends nginx's search at this prefix: no regex can take the path.
             assert arguments[1:2] == ["^~"] and len(arguments) == 3, (
                 f"a refusal is a `location ^~ <prefix>`: {arguments}"
@@ -650,6 +661,24 @@ def test_the_edge_refuses_every_host_route_and_no_other(config: Path) -> None:
     for pattern in _regex_locations(server):
         for concrete in host_paths:
             assert not pattern.search(concrete), f"{pattern.pattern} takes {concrete} first"
+
+
+@pytest.mark.parametrize("config", [EDGE, LOCAL_EDGE], ids=["standalone", "local"])
+def test_the_edge_s_own_questions_are_closed_to_everybody_else(config: Path) -> None:
+    server = _block(_parse(config.read_text()), "server")
+    served = {path for path, _route in _main_api_routes()}
+    for path in EDGE_QUESTIONS:
+        assert path in served
+        closed = _block(_block(server, "location", "/api/"), "location", "=", "/api" + path)
+        assert (_directive(closed, "return") or [""])[0] == "404"
+    asked = [
+        proxied[0].removeprefix("http://cloud_agent_api")
+        for arguments, children in server
+        if children is not None
+        and _directive(children, "internal") == []
+        and (proxied := _directive(children, "proxy_pass"))
+    ]
+    assert sorted(asked) == sorted(EDGE_QUESTIONS)
 
 
 def test_node_registration_stays_on_the_edge() -> None:

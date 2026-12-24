@@ -292,6 +292,33 @@ again asks with `If-None-Match`, and an unchanged page is answered with an empty
 compresses. A proxy that takes the edge's place should do the same; if it drops
 either header, only this saving is lost.
 
+Two routes take a larger body than the others:
+
+| Path under `/api` | Request | Limit |
+|---|---|---|
+| `/v1/agent/jobs/<job>/files` | An API client saves a file of up to 2 MiB of text | 13 MiB |
+| `/admin/agent/compute-deployment-profiles` | An administrator enters a server setup by hand, release bundle included | 16 MiB |
+
+The limit is on the request as JSON, where a character can take six bytes.
+
+The sign-in is checked before the body is read. The edge asks the API with
+`auth_request`, a request that carries the caller's session or token and no body,
+and answers `401`, `403` or `409` when the API refuses. If the API cannot be
+asked, the answer is `503`. The API checks again, and holds the body to the same
+limit. One address may have four of these bodies in progress, and more are
+answered with `429`; a refused request does not count.
+
+Each control-plane process reads and holds two bodies over 1 MiB at a time, from
+any address. Another waits up to five seconds for one of the two to end, and is
+then answered with `503` and `Retry-After`. A body that takes more than 30 seconds
+to arrive from the edge is answered with `408`.
+
+A proxy that takes the edge's place should raise its own limit for these two paths
+only, and only behind the same check. It must answer `404` to requests from outside
+for the two addresses the check uses, as the edge does:
+`/v1/session/file-save-access` and
+`/admin/agent/compute-deployment-profiles/access` under `/api`.
+
 There are two request logs:
 
 - **Each listener's uvicorn access log**, in its container's log, for example

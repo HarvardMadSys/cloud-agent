@@ -42,6 +42,10 @@ _REMEMBERED_CLIENTS = 4096
 
 _USER_AGENT_HASH_CHARS = 16
 
+#: What the edge asks before it takes the body of a server setup. It leaves a line in the log
+#: and no more: the setup itself is recorded when it arrives.
+SETUP_QUESTION = "/compute-deployment-profiles/access"
+
 
 def matched_route(request: Request) -> str:
     """The path template of the route that matched, such as ``/admin/agent/servers``."""
@@ -203,6 +207,10 @@ async def note_shared_token_use(request: Request, storage: Any) -> None:
     from cloud_agent.api.deps import get_client_ip
 
     address = get_client_ip(request)
+    if matched_route(request).endswith(SETUP_QUESTION):
+        event = "admin_token_shared_question"
+        logger.info(event, extra={"event": event, "address": address})
+        return
     agent_hash = user_agent_hash(request, address)
     details = {
         "method": request.method,
