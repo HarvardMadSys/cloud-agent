@@ -35,7 +35,7 @@ def _resolver(monkeypatch, answers: list[str] | Exception) -> list[str]:
     """Answer every lookup with ``answers``; return the names it is asked for."""
     asked: list[str] = []
 
-    async def getaddrinfo(self, host, port, **kwargs):
+    def getaddrinfo(host, port, **kwargs):
         asked.append(host)
         if isinstance(answers, Exception):
             raise answers
@@ -44,7 +44,7 @@ def _resolver(monkeypatch, answers: list[str] | Exception) -> list[str]:
             for a in answers
         ]
 
-    monkeypatch.setattr("asyncio.unix_events._UnixSelectorEventLoop.getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
     return asked
 
 

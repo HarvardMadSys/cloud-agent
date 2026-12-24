@@ -513,18 +513,21 @@ class TestTheLeaseAfterANetworkFailure:
     ) -> None:
         """The deadline covers resolution too, and nothing was sent before it."""
         import asyncio
+        import socket
+        import threading
 
-        async def unanswered(*args: Any, **kwargs: Any) -> Any:
-            await asyncio.Event().wait()
-
-        monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", unanswered)
+        over = threading.Event()
+        monkeypatch.setattr(socket, "getaddrinfo", lambda *_args, **_kwargs: over.wait(20))
         monkeypatch.setattr(refresh, "REFRESH_EXCHANGE_SECONDS", 0.05)
         store = FakeStore(_row(token_endpoint="https://slow-resolver.example/token"))
-        with pytest.raises(refresh.RefreshRefused) as raised:
-            await asyncio.wait_for(
-                refresh.refresh_credential(store, row=store.row, policy=EgressPolicy()),
-                timeout=5,
-            )
+        try:
+            with pytest.raises(refresh.RefreshRefused) as raised:
+                await asyncio.wait_for(
+                    refresh.refresh_credential(store, row=store.row, policy=EgressPolicy()),
+                    timeout=5,
+                )
+        finally:
+            over.set()
         assert not raised.value.uncertain
         assert raised.value.kind == "unreachable"
         assert store.released == [1]
@@ -605,14 +608,13 @@ class TestTheLeaseAfterANetworkFailure:
         self, monkeypatch
     ) -> None:
         """A token endpoint there is never sent the refresh token."""
-        import asyncio
         import socket
 
-        async def protected_address(_host: str, port: Any, **_kwargs: Any) -> Any:
+        def protected_address(_host: str, port: Any, **_kwargs: Any) -> Any:
             return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))]
 
         monkeypatch.setenv("AGENT_EGRESS_PROTECTED_CIDRS", "93.184.216.0/24")
-        monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", protected_address)
+        monkeypatch.setattr(socket, "getaddrinfo", protected_address)
         store = FakeStore(_row())
         with pytest.raises(refresh.RefreshRefused, match="this deployment protects") as raised:
             await refresh.refresh_credential(store, row=store.row)

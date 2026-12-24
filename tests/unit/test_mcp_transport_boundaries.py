@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 from types import SimpleNamespace
 from typing import Any
@@ -352,10 +351,10 @@ async def test_metadata_on_a_name_that_does_not_resolve_is_a_transport_error(mon
     """Discovery reports it as unreachable, as the MCP transport does, not as a 500."""
     import socket
 
-    async def unresolvable(*_args: Any, **_kwargs: Any) -> Any:
+    def unresolvable(*_args: Any, **_kwargs: Any) -> Any:
         raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
 
-    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", unresolvable)
+    monkeypatch.setattr(socket, "getaddrinfo", unresolvable)
     with pytest.raises(TransportError, match="could not be resolved"):
         await transports.fetch_metadata(
             "https://mcp.example.invalid/.well-known/oauth-protected-resource",

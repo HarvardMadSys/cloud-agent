@@ -28,6 +28,7 @@ from cloud_agent.crypto.credential_cipher import (
 )
 from cloud_agent.domain.ssh_servers import require_host_name
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.mcp.net_policy import look_up
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
 from cloud_agent.settings import setting_env
@@ -140,10 +141,9 @@ async def resolve_public_ipv4(address: str) -> str:
         require_host_name(name)
     except ValueError:
         raise CheckFailed("unresolvable") from None
-    loop = asyncio.get_running_loop()
     try:
         infos = await asyncio.wait_for(
-            loop.getaddrinfo(name, None, type=socket.SOCK_STREAM), _CONNECT_TIMEOUT_S
+            look_up(name, None, type=socket.SOCK_STREAM), _CONNECT_TIMEOUT_S
         )
     except (OSError, TimeoutError):
         raise CheckFailed("unresolvable") from None
