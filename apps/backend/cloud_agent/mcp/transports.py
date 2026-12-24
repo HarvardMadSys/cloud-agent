@@ -25,6 +25,7 @@ from cloud_agent.mcp.jsonrpc import (
     METHOD_NOT_FOUND,
     Incoming,
     JsonRpcError,
+    MessageTooLarge,
     UnsupportedProtocolVersion,
     check_values,
     decode,
@@ -56,10 +57,9 @@ from cloud_agent.mcp.protocol import (
     request_headers,
     request_meta,
 )
-from cloud_agent.mcp.sse import SseDecoder, SseError, SseEvent
+from cloud_agent.mcp.sse import SseDecoder, SseError, SseEvent, SseTooLarge
 from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent.settings import number_setting
-from cloud_agent_shared.json_values import count_values
 
 PROTOCOL_VERSION_HEADER = "mcp-protocol-version"
 SESSION_ID_HEADER = "mcp-session-id"
@@ -105,25 +105,29 @@ def reading_at_most(limit: int) -> Iterator[None]:
         _READS.reset(token)
 
 
-async def read_bounded(response: httpx.Response) -> bytes:
-    """Read a streamed reply under :data:`MAX_RESPONSE_BYTES`, then release it."""
+async def read_bounded(response: httpx.Response, *, is_answer: bool = False) -> bytes:
+    """Read a streamed reply under :data:`MAX_RESPONSE_BYTES`, then release it.
+
+    ``is_answer`` says that the server took a request and this answers it. Past the limit that is
+    a :class:`MessageTooLarge`, so a caller can tell that the request ran.
+    """
     try:
-        return b"".join([chunk async for chunk in _bounded_chunks(response)])
+        return b"".join([chunk async for chunk in _bounded_chunks(response, is_answer=is_answer)])
     finally:
         await response.aclose()
 
 
-async def _bounded_chunks(response: httpx.Response) -> AsyncIterator[bytes]:
+async def _bounded_chunks(response: httpx.Response, *, is_answer: bool) -> AsyncIterator[bytes]:
     total = 0
     reads = _READS.get()
     try:
         async for chunk in iter_response_bytes(response):
             total += len(chunk)
             if total > MAX_RESPONSE_BYTES:
-                raise TransportError(
-                    "this server sent more data than the platform will read for one request",
-                    kind="protocol_incompatible",
-                )
+                reason = "this server sent more data than the platform will read for one request"
+                if is_answer:
+                    raise MessageTooLarge(reason)
+                raise TransportError(reason, kind="protocol_incompatible")
             if reads is not None:
                 reads.left -= len(chunk)
                 if reads.left < 0:
@@ -313,7 +317,7 @@ class StreamableHttpTransport:
         """
         decoder = SseDecoder()
         try:
-            async for chunk in _bounded_chunks(response):
+            async for chunk in _bounded_chunks(response, is_answer=True):
                 for event in decoder.feed(chunk):
                     for message in _messages(event):
                         if message.is_response:
@@ -326,10 +330,11 @@ class StreamableHttpTransport:
                 for message in _messages(event):
                     if message.is_response and message.key == expect_key:
                         return message
+        except SseTooLarge as exc:
+            raise MessageTooLarge("the server sent an oversized SSE event") from exc
         except SseError as exc:
             raise TransportError(
-                "the server sent an invalid or oversized SSE event",
-                kind="protocol_incompatible",
+                "the server sent an invalid SSE event", kind="protocol_incompatible"
             ) from exc
         return None
 
@@ -403,7 +408,7 @@ class StreamableHttpTransport:
                         kind="protocol_incompatible",
                     )
                 return answer.result()
-            payload = await read_bounded(response)
+            payload = await read_bounded(response, is_answer=True)
             if response.status_code == 202:
                 # Accepted, with no body.
                 return None
@@ -627,12 +632,12 @@ class Reply:
         """
         try:
             text = self.payload.decode("utf-8-sig")
-            crowded = count_values(text) > MAX_MESSAGE_VALUES
-            document = None if crowded else json.loads(text or "{}")
+            check_values(text)
+            document = json.loads(text or "{}")
+        except MessageTooLarge as exc:
+            raise ValueError(f"holds more than {MAX_MESSAGE_VALUES:,} JSON values") from exc
         except (ValueError, RecursionError) as exc:
             raise ValueError("is not JSON") from exc
-        if crowded:
-            raise ValueError(f"holds more than {MAX_MESSAGE_VALUES:,} JSON values")
         if not isinstance(document, Mapping):
             raise ValueError("is not a JSON object")
         return document

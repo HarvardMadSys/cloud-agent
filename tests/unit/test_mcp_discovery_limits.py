@@ -150,26 +150,16 @@ async def test_what_is_kept_is_bounded_in_values_across_pages() -> None:
     assert [tool.name for tool in within.tools] == ["tool-0"]
 
 
-async def test_what_is_read_is_bounded_even_when_nothing_is_kept() -> None:
-    """Entries that are dropped were still decoded, so they count toward the read bound."""
-    page = {"tools": [{"description": "x" * (protocol.MAX_DISCOVERY_READ_BYTES // 4)}]}
-    transport = Pages({protocol.TOOLS_LIST: [page] * 8})
-    with pytest.raises(protocol.ProtocolError, match="sent more than 16 MiB"):
-        await protocol.discover(
-            transport,
-            protocol.Handshake(protocol_version="2025-11-25", capabilities={"tools": {}}),
-            connection_id="7",
-            config_revision=1,
-            capability_revision=1,
-        )
-    assert len(transport.calls) == 4
-
-
 class Listing:
-    """A server that lists nothing, page after page, each time after a notification of ``note`` bytes."""
+    """A server that lists nothing to keep, page after page.
 
-    def __init__(self, *, note: int = 0, over: str = "") -> None:
+    A notification of ``note`` bytes stands before each answer, and each page of tools holds an
+    entry of ``dropped`` bytes without a name.
+    """
+
+    def __init__(self, *, note: int = 0, dropped: int = 0, over: str = "") -> None:
         self._note = note
+        self._dropped = dropped
         #: The method answered with more values than one message may hold.
         self._over = over
         self.asked: list[str] = []
@@ -183,6 +173,7 @@ class Listing:
         if method == protocol.SERVER_DISCOVER:
             result = {"capabilities": {"tools": {}, "resources": {}}}
         elif method == protocol.TOOLS_LIST and not self._over:
+            result[key] = [{"description": "x" * self._dropped}]
             result["nextCursor"] = str(len(self.asked))
         elif method == self._over:
             result[key] = [0] * jsonrpc.MAX_MESSAGE_VALUES
@@ -214,16 +205,19 @@ _LOCAL = _connection(
 )
 
 
-async def test_all_that_a_server_sends_counts_toward_what_a_discovery_reads(monkeypatch) -> None:
-    """A notification is decoded like a result, so it is charged like one, as it arrives."""
-    server = Listing(note=300 * 1024)
+@pytest.mark.parametrize(("sent", "pages"), [("note", 3), ("dropped", 4)])
+async def test_all_that_a_server_sends_counts_toward_what_a_discovery_reads(
+    monkeypatch, sent: str, pages: int
+) -> None:
+    """Notifications and entries that are dropped are decoded too, so they count as they arrive."""
+    server = Listing(**{sent: 300 * 1024})
     monkeypatch.setattr(protocol, "MAX_DISCOVERY_READ_BYTES", 1024 * 1024)
     built = server.reached_by(monkeypatch)
     key = host.SessionKey(connection_id="7", member="diagnostic")
     with pytest.raises(host.HostError, match="sent more than 1 MiB") as raised:
         await built.discover(_LOCAL, secret=None, key=key, capability_revision=2)
     assert raised.value.kind == "protocol_incompatible"
-    assert server.asked == ["server/discover", "tools/list", "tools/list", "tools/list"]
+    assert server.asked == ["server/discover", *["tools/list"] * pages]
 
     session = await built.open(_LOCAL, secret=None, key=key)
     for _ in range(5):

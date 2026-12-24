@@ -529,7 +529,7 @@ class McpHost:
                         protocol.TOOLS_CALL, params, input_schema=input_schema
                     )
                 except MessageTooLarge as exc:
-                    return _ran_without_result(str(exc))
+                    return _ran_without_result(str(exc), exc)
                 if not protocol.input_required(result):
                     return self._finished(result)
                 params = {**base, "inputResponses": _input_responses(result.get("inputRequests"))}
@@ -609,14 +609,8 @@ class McpHost:
             reason = (
                 str(exc) if isinstance(exc, HostError) else "the server's result could not be read"
             )
-            logger.warning(
-                "agent_mcp_result_left_out",
-                extra={"event": "agent_mcp_result_left_out", "reason": reason},
-                exc_info=exc,
-            )
-        return _ran_without_result(
-            reason, is_error=isinstance(result, Mapping) and bool(result.get("isError"))
-        )
+            is_error = isinstance(result, Mapping) and bool(result.get("isError"))
+            return _ran_without_result(reason, exc, is_error=is_error)
 
     def render_result(self, result: Any) -> ToolResult:
         """Normalize a ``tools/call`` result into the bounded shape runtimes see."""
@@ -719,7 +713,12 @@ class McpHost:
         return len(value.encode()) > self._limits.max_content_bytes
 
 
-def _ran_without_result(reason: str, *, is_error: bool = False) -> ToolResult:
+def _ran_without_result(reason: str, cause: Exception, *, is_error: bool = False) -> ToolResult:
+    logger.warning(
+        "agent_mcp_result_left_out",
+        extra={"event": "agent_mcp_result_left_out", "reason": reason},
+        exc_info=cause,
+    )
     text = f"The tool ran, but its result is left out: {reason}."
     return ToolResult(content=(ContentBlock(type="text", text=text),), is_error=is_error)
 

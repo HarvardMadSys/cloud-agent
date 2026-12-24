@@ -20,7 +20,7 @@ from cloud_agent.settings import number_setting
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-from cloud_agent.mcp.jsonrpc import JsonRpcError
+from cloud_agent.mcp.jsonrpc import JsonRpcError, MessageTooLarge
 from cloud_agent.mcp.models import AuthKind, AuthProfile, HeaderAuth
 from cloud_agent.mcp.net_policy import EgressPolicy, normalize_url
 from cloud_agent.mcp.protocol import ProtocolError
@@ -442,7 +442,7 @@ class TestWhatTheTransportIsWillingToRead:
             )
         )
         transport = StreamableHttpTransport(_config(), client, owns_client=True)
-        with pytest.raises(TransportError):
+        with pytest.raises(MessageTooLarge):
             await transport.request("tools/list")
         assert stream.pulled < 64, "the whole body was read before the limit applied"
         await client.aclose()

@@ -23,6 +23,10 @@ class SseError(ValueError):
     """Raised when a stream cannot be parsed or has grown past its bound."""
 
 
+class SseTooLarge(SseError):
+    """Raised for an event, a line or a chunk longer than this reader holds."""
+
+
 @dataclass(frozen=True)
 class SseEvent:
     """One dispatched server-sent event."""
@@ -70,7 +74,7 @@ class SseDecoder:
     def feed(self, chunk: bytes) -> list[SseEvent]:
         """Consume bytes, returning every event that completed."""
         if len(chunk) > MAX_EVENT_BYTES:
-            raise SseError("an SSE chunk is larger than this relay will buffer")
+            raise SseTooLarge("an SSE chunk is larger than this relay will buffer")
         buffer = self._buffer
         buffer += chunk
         events: list[SseEvent] = []
@@ -92,7 +96,7 @@ class SseDecoder:
             del buffer[:start]
             self._scanned -= start
         if len(buffer) > _MAX_LINE_BYTES:
-            raise SseError("this stream has a line longer than the relay will buffer")
+            raise SseTooLarge("this stream has a line longer than the relay will buffer")
         return events
 
     def close(self) -> list[SseEvent]:
@@ -112,7 +116,7 @@ class SseDecoder:
 
     def _consume_line(self, line: bytes) -> SseEvent | None:
         if len(line) > _MAX_LINE_BYTES:
-            raise SseError("this stream has a line longer than the relay will buffer")
+            raise SseTooLarge("this stream has a line longer than the relay will buffer")
         if not line:
             return self._dispatch() if self._data or self._event or self._id else None
         if line.startswith(b":"):
@@ -162,7 +166,7 @@ class SseDecoder:
         size += self._event_bytes if event_bytes is None else event_bytes
         size += self._id_bytes if id_bytes is None else id_bytes
         if size > MAX_EVENT_BYTES:
-            raise SseError("an SSE event is larger than this relay will buffer")
+            raise SseTooLarge("an SSE event is larger than this relay will buffer")
 
     def _dispatch(self) -> SseEvent:
         event = SseEvent(
