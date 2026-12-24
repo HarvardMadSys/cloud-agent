@@ -36,7 +36,7 @@ from cloud_agent.api._model_relay_limits import (
     RelayLimits,
 )
 from cloud_agent.api._progress_answer import accepts_event_stream
-from cloud_agent.api._relay_response import RelayedAnswer
+from cloud_agent.api._relay_response import HeldAnswer, RelayedAnswer
 from cloud_agent.api.deps import app_http_client, get_storage
 from cloud_agent.domain.agent_memory import MemoryTask
 from cloud_agent.logging_utils import get_logger
@@ -112,9 +112,21 @@ MAX_RELAY_BODY_BYTES = MAX_MESSAGE_BYTES
 #: The most messages one JSON-RPC batch may carry.
 MAX_RELAY_BATCH_MESSAGES = 32
 
-#: What this process holds at once. A request counts, with its body, until it is answered,
-#: however long its tool runs. One residency may have 64: a dozen subagents calling several
-#: tools each at once. Its 64 MiB is sixteen bodies of the largest size.
+#: Once the answers to a batch hold more, the rest of it is not run: as much as one tool's
+#: largest result.
+MAX_BATCH_ANSWER_BYTES = MAX_MESSAGE_BYTES
+
+#: The requests answered with everything the connected servers offer.
+_LISTS = (
+    protocol.TOOLS_LIST,
+    protocol.RESOURCES_LIST,
+    protocol.RESOURCES_TEMPLATES_LIST,
+    protocol.PROMPTS_LIST,
+)
+
+#: What this process holds at once. A request counts, with its body, until its answer has been
+#: read, however long its tool runs. One residency may have 64: a dozen subagents calling
+#: several tools each at once. Its 64 MiB is sixteen bodies of the largest size.
 _LIMITS = RelayLimits(
     name="MCP",
     per_residency=64,
@@ -281,6 +293,10 @@ async def _host_post(
             headers=_SSE_HEADERS,
             on_end=answered,
         )
+    messages = document if isinstance(document, list) else [document]
+    if any(isinstance(message, dict) and message.get("method") in _LISTS for message in messages):
+        # One at a time: a list can be many times larger than the request for it.
+        await slot.take_turn()
     return await _host_document(
         document=document,
         identity=identity,
@@ -340,99 +356,77 @@ async def _host_document(
     identity: dict[str, Any],
     store: McpRelayStorage,
     request: Request,
-) -> Any:
+) -> Response:
     """Handle the already-bounded document for either JSON or SSE replies."""
-    payloads = document if isinstance(document, list) else [document]
-    replies: list[dict[str, Any]] = []
-    stateless = False
-    for payload in payloads:
-        if not isinstance(payload, dict):
-            replies.append(error_reply(None, "every message must be an object", INVALID_REQUEST))
-            continue
-        # Reading the body or an earlier call in this batch may have outlived either fence.
-        identity = await recheck_fence(identity, store)
-        params = payload.get("params")
-        meta = params.get("_meta") if isinstance(params, dict) else None
-        stateless = stateless or isinstance(meta, dict)
-        method = str(payload.get("method") or "")
-        if "id" not in payload:
-            # A notification, answered with an empty 202.
-            continue
-        request_id = payload.get("id")
-        if method == protocol.INITIALIZE:
-            replies.append(
-                result_reply(
-                    request_id,
-                    await initialize_result(payload, identity),
-                    stateless=False,
-                )
+    # Written out one by one: decoded, a result can take many times the size of its text.
+    answers: list[bytes] = []
+    for payload in document if isinstance(document, list) else [document]:
+        full = sum(map(len, answers)) > MAX_BATCH_ANSWER_BYTES
+        if full and isinstance(payload, dict) and "id" in payload:
+            reply: dict[str, Any] | None = error_reply(
+                payload["id"],
+                "The answers to this batch are already as large as they may be. "
+                "Send this message in another request.",
+                INVALID_REQUEST,
             )
-            continue
-        if method == protocol.PING:
-            replies.append(result_reply(request_id, {}, stateless=stateless))
-            continue
-        if method == protocol.TOOLS_LIST:
-            catalogue = await host_catalogue(identity, store)
-            tools = [
-                tool_entry(name, authorized.alias, capability)
-                for name, (authorized, capability) in sorted(
-                    catalogue.items(), key=lambda item: item[0]
-                )
-            ]
-            if web_search.configured():
-                tools.append(web_search.TOOL_DEFINITION)
-            # Memory is offered to every task; a scope turned off refuses writes itself.
-            tools.extend(memory_tool.TOOL_DEFINITIONS)
-            tools.sort(key=lambda tool: str(tool["name"]))
-            replies.append(result_reply(request_id, {"tools": tools}, stateless=stateless))
-            continue
-        if method == protocol.TOOLS_CALL:
-            replies.append(
-                await _host_call(
-                    payload,
-                    request_id=request_id,
-                    identity=identity,
-                    store=store,
-                    stateless=stateless,
-                    request=request,
-                )
-            )
-            continue
-        if method in (
-            protocol.RESOURCES_LIST,
-            protocol.RESOURCES_TEMPLATES_LIST,
-            protocol.PROMPTS_LIST,
-        ):
-            replies.append(
-                await _host_listing(
-                    method,
-                    request_id=request_id,
-                    identity=identity,
-                    store=store,
-                    stateless=stateless,
-                )
-            )
-            continue
-        if method in (protocol.RESOURCES_READ, protocol.PROMPTS_GET):
-            replies.append(
-                await _host_fetch(
-                    payload,
-                    method=method,
-                    request_id=request_id,
-                    identity=identity,
-                    store=store,
-                    stateless=stateless,
-                )
-            )
-            continue
-        if method == sandbox_tools.METHOD:  # the sandbox's gateway, reporting a program's tools
-            replies.append(await sandbox_tools.reply(payload, identity, store))
-            continue
-        replies.append(error_reply(request_id, f"this surface does not implement {method!r}"))
-
-    if not replies:
+        else:
+            reply = await _host_reply(payload, identity=identity, store=store, request=request)
+        if reply is not None:
+            answers.append(bytes(JSONResponse(reply).body))
+    if not answers:
+        # Notifications alone.
         return Response(status_code=202)
-    return JSONResponse(replies if isinstance(document, list) else replies[0])
+    body = b"[" + b",".join(answers) + b"]" if isinstance(document, list) else answers[0]
+    return Response(body, media_type="application/json")
+
+
+async def _host_reply(
+    payload: Any,
+    *,
+    identity: dict[str, Any],
+    store: McpRelayStorage,
+    request: Request,
+) -> dict[str, Any] | None:
+    """Answer one message; a notification has no answer."""
+    if not isinstance(payload, dict):
+        return error_reply(None, "every message must be an object", INVALID_REQUEST)
+    # Reading the body or an earlier call in this batch may have outlived either fence.
+    identity = await recheck_fence(identity, store)
+    if "id" not in payload:
+        return None
+    request_id = payload["id"]
+    params = payload.get("params")
+    stateless = isinstance(params, dict) and isinstance(params.get("_meta"), dict)
+    method = str(payload.get("method") or "")
+    if method == protocol.INITIALIZE:
+        return result_reply(request_id, await initialize_result(payload, identity), stateless=False)
+    if method == protocol.PING:
+        return result_reply(request_id, {}, stateless=stateless)
+    if method == protocol.TOOLS_CALL:
+        return await _host_call(
+            payload,
+            request_id=request_id,
+            identity=identity,
+            store=store,
+            stateless=stateless,
+            request=request,
+        )
+    if method in _LISTS:
+        return await _host_listing(
+            method, request_id=request_id, identity=identity, store=store, stateless=stateless
+        )
+    if method in (protocol.RESOURCES_READ, protocol.PROMPTS_GET):
+        return await _host_fetch(
+            payload,
+            method=method,
+            request_id=request_id,
+            identity=identity,
+            store=store,
+            stateless=stateless,
+        )
+    if method == sandbox_tools.METHOD:  # the sandbox's gateway, reporting a program's tools
+        return await sandbox_tools.reply(payload, identity, store)
+    return error_reply(request_id, f"this surface does not implement {method!r}")
 
 
 async def _host_listing(
@@ -444,6 +438,18 @@ async def _host_listing(
     stateless: bool,
 ) -> dict[str, Any]:
     """Answer one of the catalogue reads; only what the binding enabled is listed."""
+    if method == protocol.TOOLS_LIST:
+        catalogue = await host_catalogue(identity, store)
+        tools = [
+            tool_entry(name, authorized.alias, capability)
+            for name, (authorized, capability) in catalogue.items()
+        ]
+        if web_search.configured():
+            tools.append(web_search.TOOL_DEFINITION)
+        # Memory is offered to every task; a scope turned off refuses writes itself.
+        tools.extend(memory_tool.TOOL_DEFINITIONS)
+        tools.sort(key=lambda tool: str(tool["name"]))
+        return result_reply(request_id, {"tools": tools}, stateless=stateless)
     if method == protocol.RESOURCES_LIST:
         catalogue = await host_catalogue(identity, store, CapabilityKind.RESOURCE)
         return result_reply(
@@ -869,9 +875,11 @@ async def mcp_host_post(
     except BaseException:
         slot.release()
         raise
-    if not isinstance(response, RelayedAnswer):
-        slot.release()
-    return response
+    return (
+        response
+        if isinstance(response, RelayedAnswer)
+        else HeldAnswer(response, on_end=slot.release)
+    )
 
 
 @router.get("")

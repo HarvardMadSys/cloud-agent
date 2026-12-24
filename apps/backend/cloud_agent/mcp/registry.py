@@ -6,10 +6,12 @@ so one dead connection does not take out the ones beside it.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
+from weakref import WeakValueDictionary
 
 from cloud_agent.crypto.credential_cipher import (
     USER_CREDENTIAL_ENCRYPTION_KEY,
@@ -262,6 +264,33 @@ def _credential_refusal(row: Mapping[str, Any], connection: McpConnection) -> st
     return None
 
 
+#: The decoded snapshots in use, by store, connection and revisions, and the lock one is read
+#: under. Only the requests that use one keep it.
+_SNAPSHOTS: WeakValueDictionary[tuple[object, int, int, int], CapabilitySnapshot] = (
+    WeakValueDictionary()
+)
+_READING: WeakValueDictionary[tuple[object, int], asyncio.Lock] = WeakValueDictionary()
+
+
+async def _load_snapshot(
+    store: McpConnectionRepository, connection: McpConnection
+) -> CapabilitySnapshot | None:
+    """What the connection's server offers, shared by the requests that use it at the same time.
+
+    Decoded, it can take many times the size it is stored in.
+    """
+    connection_id = int(connection.connection_id)
+    key = (store, connection_id, connection.config_revision, connection.capability_revision)
+    async with _READING.setdefault((store, connection_id), asyncio.Lock()):
+        snapshot = _SNAPSHOTS.get(key)
+        if snapshot is None:
+            row = await store.get_mcp_capabilities(connection_id=connection_id)
+            if row is None:
+                return None
+            snapshot = _SNAPSHOTS[key] = snapshot_from_row(row)
+        return snapshot
+
+
 async def resolve_connection(
     store: McpConnectionRepository,
     *,
@@ -278,9 +307,7 @@ async def resolve_connection(
         return replace(resolved, error="This connection was disconnected.")
 
     if load_snapshot:
-        snapshot_row = await store.get_mcp_capabilities(connection_id=int(row["id"]))
-        if snapshot_row is not None:
-            resolved = replace(resolved, snapshot=snapshot_from_row(snapshot_row))
+        resolved = replace(resolved, snapshot=await _load_snapshot(store, connection))
 
     if connection.auth.kind is AuthKind.NONE:
         return resolved
