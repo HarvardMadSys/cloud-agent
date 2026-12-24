@@ -136,13 +136,14 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
     const look = (x: number, y: number) => {
       button.current?.style.setProperty('--ui-nimbo-look', at(x * LOOK, y * LOOK));
     };
+    const doze = () => {
+      setMood((now) => (now === 'calm' ? 'asleep' : now));
+      // Once more, for a mood that has not passed yet.
+      sleep = window.setTimeout(doze, SLEEPS_AFTER_MS);
+    };
     const stir = () => {
-      window.clearInterval(sleep);
-      // Again and again, for a mood that had not passed the first time.
-      sleep = window.setInterval(
-        () => setMood((now) => (now === 'calm' ? 'asleep' : now)),
-        SLEEPS_AFTER_MS,
-      );
+      window.clearTimeout(sleep);
+      sleep = window.setTimeout(doze, SLEEPS_AFTER_MS);
       setMood((now) => (now === 'asleep' ? 'calm' : now));
     };
     const pointed = (event: PointerEvent) => {
@@ -168,14 +169,14 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
     stir();
     window.addEventListener('pointermove', pointed, { passive: true });
     window.addEventListener('input', typed);
-    window.addEventListener('pointerdown', stir);
+    window.addEventListener('click', stir);
     window.addEventListener('keydown', stir);
     return () => {
       cancelAnimationFrame(frame);
-      window.clearInterval(sleep);
+      window.clearTimeout(sleep);
       window.removeEventListener('pointermove', pointed);
       window.removeEventListener('input', typed);
-      window.removeEventListener('pointerdown', stir);
+      window.removeEventListener('click', stir);
       window.removeEventListener('keydown', stir);
     };
   }, [taskBox]);
