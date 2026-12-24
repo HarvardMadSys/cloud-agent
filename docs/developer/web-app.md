@@ -1617,7 +1617,9 @@ Token counts are written by `formatTokens` in
 [`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): uppercase K,
 M and B, and at most one decimal (`523.3K`, `5.8M`). An estimate is
 written the same way: no number carries an approximation or lower-bound sign.
-Durations are written by `formatDuration` in the same file. The tool-call count is taken from the
+Durations are written by `formatDuration` in the same file, the size of a file by
+`formatFileSize`, memory and disk in Admin by `formatBinaryBytes`, and other
+counts by `compactCount`. The tool-call count is taken from the
 trajectory's projection. While a turn runs it is counted at most once every 15
 seconds, except on the Trajectory tab or with a step open in the inspector:
 there the page has built the projection already, and the count follows each
@@ -2211,7 +2213,7 @@ connections and offers at once and reads them again behind. Both are kept for
 the signed-in account, in this tab's memory, until a connection changes in any
 tab ([`lastModelAnswers.ts`](../../apps/frontend/src/components/features/settings/lastModelAnswers.ts)).
 The sign-ins kept for the owner's tasks are drawn once the connections above
-them have their length, or after four seconds, so an answer does not push them
+them have their length, or after three seconds, so an answer does not push them
 down.
 
 Another device may have changed a connection since, and the server does not
@@ -2269,8 +2271,9 @@ job or message is created, and the draft is not stored or logged. On the
 new-task page and in a conversation, the control is behind the composer's
 **Prompt options** button.
 
-While a request runs, the button is disabled and shows a spinner with
-**Improving…**, or **Preparing questions…** when questions come first.
+While a request runs, another press does nothing, and the button keeps the
+focus and shows a spinner with **Improving…**, or **Preparing questions…** when
+questions come first.
 **Cancel** beside it stops the request; once the questions are answered,
 **Generate prompt** shows the spinner instead. No status line appears under
 the controls, so the composer does not move; a screen reader hears the same
@@ -2505,25 +2508,60 @@ drawing one by hand:
 | The sections of a long page | [`SectionList`](../../apps/frontend/src/components/ui/SectionList.tsx) |  |
 | On or off | [`Switch`](../../apps/frontend/src/components/ui/Switch.tsx) |  |
 | Details that open in place | [`Disclosure`](../../apps/frontend/src/components/ui/Disclosure.tsx) | `PopupChevron` marks a button that opens a menu or list |
+| A section that a row or a button opens | [`Disclosing`, `DisclosingSlot`](../../apps/frontend/src/components/ui/Disclosing.tsx), [`TableDetailRow`](../../apps/frontend/src/components/ui/TableDetailRow.tsx) | What is below slides to its new place. `DisclosedChange` does the same for a section that reads its content once it is open |
+| A list whose rows come and go | [`MovingRows`](../../apps/frontend/src/components/ui/MovingRows.tsx) | `SettingsGroup` takes the same `rows` |
 | A labelled field | [`FormField`](../../apps/frontend/src/components/ui/FormField.tsx) | Ties the label, hint and error to the control |
-| A search box | [`SearchField`](../../apps/frontend/src/components/ui/SearchField.tsx) |  |
+| A search box | [`SearchField`](../../apps/frontend/src/components/ui/SearchField.tsx) | [`useSearchText`](../../apps/frontend/src/lib/useSearchText.ts) sends what is typed: after a pause, without the spaces around it, and at once when the box is emptied |
 | A dialog | [`DialogFrame`](../../apps/frontend/src/components/ui/DialogFrame.tsx) | A press outside closes it until something is typed; `closeOnScrim={false}` never lets it |
 | A question before an action | [`useConfirm`](../../apps/frontend/src/components/ui/useConfirm.tsx), [`ConfirmInline`](../../apps/frontend/src/components/ui/ConfirmInline.tsx) | The first asks in a dialog, the second in the row it is about. Focus starts on Cancel |
 | The top of a page | [`PageHeader`](../../apps/frontend/src/components/ui/PageHeader.tsx) | The title, what the page is for, `BackLink` and the actions |
-| A group on a page, and its values | [`Section`](../../apps/frontend/src/components/ui/Section.tsx), [`Facts`](../../apps/frontend/src/components/ui/Facts.tsx) |  |
+| A group on a page, and its values | [`Section`](../../apps/frontend/src/components/ui/Section.tsx), [`Facts`](../../apps/frontend/src/components/ui/Facts.tsx) | `look` sets the values in rows, in columns, as tiles or in one line |
 | A page that only says something | [`ScreenMessage`](../../apps/frontend/src/components/ui/ScreenMessage.tsx) | Not found, no access, an error |
-| A read or a request that failed | [`RetryNotice`](../../apps/frontend/src/components/ui/RetryNotice.tsx), [`ErrorText`](../../apps/frontend/src/components/ui/ErrorText.tsx) | The button says **Retry** unless given a `label` |
+| A read or a request that failed | [`RetryNotice`](../../apps/frontend/src/components/ui/RetryNotice.tsx), [`ErrorText`](../../apps/frontend/src/components/ui/ErrorText.tsx) | The button says **Retry** unless given a `label`. `layout="inline"` is for a narrow place: the button is a word at the end of the message. `tone` marks a warning or a quiet remark |
+| What most readers do not need at once | [`About`](../../apps/frontend/src/components/ui/About.tsx) | An info icon after the heading or label, outside it, so that it is no part of its name |
 | Something to notice | [`Callout`](../../apps/frontend/src/components/ui/Callout.tsx) | `tone` is warning or error |
 | Waiting | [`Bone`](../../apps/frontend/src/components/ui/Bone.tsx), [`LoadingLine`](../../apps/frontend/src/components/ui/LoadingLine.tsx), [`Spinner`](../../apps/frontend/src/components/ui/Spinner.tsx) | An outline has the height of what replaces it |
-| A list with nothing in it | [`EmptyState`](../../apps/frontend/src/components/ui/EmptyState.tsx) |  |
+| A list with nothing in it | [`EmptyState`](../../apps/frontend/src/components/ui/EmptyState.tsx) | `boxed` where the rows would be in a box |
+| More of a list or a text | [`ShowMore`](../../apps/frontend/src/components/ui/ShowMore.tsx) | Once nothing more is left and the button goes, the focus moves to the first new row |
+| A filter of a list | [`FilterChip`, `AppliedFilter`](../../apps/frontend/src/components/ui/FilterChip.tsx) | The first is pressed while it applies; the second names what the list is held to, with a button that removes it |
 | A state, a tag, a row of figures | [`StatusText`](../../apps/frontend/src/components/ui/StatusText.tsx), [`Badge`](../../apps/frontend/src/components/ui/Badge.tsx), [`StatStrip`](../../apps/frontend/src/components/ui/StatStrip.tsx) | A dot carries the colour; the words say the same |
-| A data table | [`TableScroll`](../../apps/frontend/src/components/ui/TableScroll.tsx), [`dataTable`](../../apps/frontend/src/components/ui/dataTable.ts) | The box scrolls sideways and keeps the first column in view |
+| A data table | [`TableScroll`](../../apps/frontend/src/components/ui/TableScroll.tsx), [`dataTable`](../../apps/frontend/src/components/ui/dataTable.ts), [`SortMark`](../../apps/frontend/src/components/ui/SortMark.tsx) | The box scrolls sideways and keeps the first column in view |
 | The menu of a section, such as Settings and Admin | [`SectionSidebar`](../../apps/frontend/src/components/features/agents/sidebar/SectionSidebar.tsx) | The bar beside the current row slides to the next one |
+| A button that is only an icon | [`IconButton`](../../apps/frontend/src/components/ui/IconButton.tsx), [`RefreshButton`](../../apps/frontend/src/components/ui/RefreshButton.tsx), [`RowMenu`](../../apps/frontend/src/components/ui/RowMenu.tsx) | 32px, or 44px under a finger. `RowMenu` holds a row's less frequent actions |
+| Copying | [`CopyButton`](../../apps/frontend/src/components/ui/CopyButton.tsx) | `useCopy` in `CopyFeedback.tsx` for a button of its own |
+| A script, an output or a record | [`CodeBox`](../../apps/frontend/src/components/ui/CodeBox.tsx) | Scrolls once it is too long, and Tab then stops at it |
+| The head of a side pane | [`PaneHeader`](../../apps/frontend/src/components/ui/PaneHeader.tsx) |  |
+| What scrolls on its own | [`ScrollArea`](../../apps/frontend/src/components/ui/ScrollArea.tsx) | Its ends stretch and spring back where the system does that. A box with a `max-h-*` inside a page does not use it |
 | An icon | [`icons`](../../apps/frontend/src/components/ui/icons.tsx) |  |
 
 Motion comes from [`motion.ts`](../../apps/frontend/src/lib/motion.ts), and
 every part keeps still for a reader who asked for less of it. A part that lacks
 something gets a new property; it is not copied.
+
+An admin page is an [`AdminPage`](../../apps/frontend/src/app/(agents)/admin/AdminPage.tsx). A read of it that failed is
+a `ReadNotice`, which says so when the page still shows the answer from before.
+A list read page by page is a `CursorList`, or has an `OffsetPager` where the
+page is an offset into it. Its filters are kept in the address by `useQueryFilters`.
+
+What parts and pages do is shared too:
+
+| For | Use | Note |
+| --- | --- | --- |
+| A button that sends a request | [`useAction`](../../apps/frontend/src/lib/useAction.ts) | One request at a time, whether it is out, and why it failed. In a list, `busy === row.id` marks the row. `leaving()` keeps the button busy while the browser goes to another page |
+| A button whose request is out | `ui-button-held` with `aria-disabled` | It keeps the focus and can still be pressed: `run` then does nothing, and a handler that does more checks `busy` first. `SegmentedControl` takes `held` for the same. `disabled` is for a button that may not be pressed, such as Save on an empty form |
+| Focus after a row or a button has gone | [`useRefocus`](../../apps/frontend/src/lib/useRefocus.ts) | It takes the `data-focus` of the controls to try, in order |
+| Reading again every few seconds | [`usePoll`](../../apps/frontend/src/lib/usePoll.ts) | Stops while the page is hidden, and has one read out at a time. `pollWhileVisible` is for a pace that each answer sets |
+| A time that runs | [`useLiveClock`, `LiveText`](../../apps/frontend/src/lib/liveClock.ts), [`useNow`](../../apps/frontend/src/lib/useNow.ts) | One timer for the page, so times side by side change together. `useNow` is for a time to compare with a date |
+| A value once it stands still | [`useSettledValue`](../../apps/frontend/src/lib/useSettledValue.ts) |  |
+| A choice the browser keeps | [`accountSetting`, `browserSetting`](../../apps/frontend/src/lib/storedSetting.ts) | The first is each account's own; the second is for everyone in this browser. `accountFlag` and `browserFlag` are for on and off |
+| The width of the window, or a finger | [`useMediaQuery`](../../apps/frontend/src/lib/useMediaQuery.ts) |  |
+| Keeping the newest row in view | [`useFollowEnd`](../../apps/frontend/src/lib/useFollowEnd.ts) | A reader who scrolled up stays where they are. Chat and the Trajectory have hooks of their own on the same parts, in [`scroll.ts`](../../apps/frontend/src/lib/scroll.ts) |
+| Something placed below a read | [`BelowRead`, `useDrawn`](../../apps/frontend/src/components/ui/BelowRead.tsx) | It waits up to three seconds, so an answer does not push it down |
+| Closing a popup | [`useDismissOutside`](../../apps/frontend/src/components/ui/useDismissOutside.ts), [`usePopupMenu`](../../apps/frontend/src/components/ui/usePopupMenu.ts) | `usePopupMenu` is everything a menu needs: its keys, its place and how it closes |
+| A press while the page moves | [`holdPresses`](../../apps/frontend/src/lib/heldPress.ts) | A click goes to what was pressed, though it moved before the release. The task list and Chat use it |
+| Moving through a list with the keyboard | [`listKeys`](../../apps/frontend/src/components/ui/listKeys.ts) | `isComposingText` in `keyboardShortcuts.ts` tells a key that belongs to an input method |
+| Files dropped on a box | [`useFileDrop`](../../apps/frontend/src/components/features/agents/attachments/useFileDrop.ts) |  |
+| Drawing a change as a movement | [`AroundChange`](../../apps/frontend/src/lib/aroundChange.tsx) | With `glide.ts` for what moves, `fade.ts` for what comes and goes, and `exitGhost.tsx` for what has left the page |
 
 Tests beside the parts and in `src/styles` read the source and fail on a copy
 made by hand. Each lists the few places that differ on purpose, with the reason.
