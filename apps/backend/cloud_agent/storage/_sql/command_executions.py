@@ -131,8 +131,8 @@ STRUCTURED_SQL = "jsonb_strip_nulls(jsonb_build_object({}))".format(
     )
 )
 
-#: The results that answer one bounded batch of calls, matched by the call or
-#: poll id, or by a session one of them named; never by command text.
+#: The results that answer the covered calls, matched by the call or poll id, or
+#: by a session one of them named; never by command text.
 RESULTS_SQL = f"""
     /* command_executions_results */
     SELECT e.id AS event_id, e.job_id, e.attempt_id, e.event_type,
@@ -149,16 +149,24 @@ RESULTS_SQL = f"""
            {SESSION_SQL.strip()} AS session_id,
            {BACKGROUND_SQL.strip()} AS background,
            {STRUCTURED_SQL} AS structured_output
-    FROM agent_job_events e
-    JOIN agent_jobs j ON j.id = e.job_id
+    FROM agent_attempts a
+    JOIN agent_jobs j ON j.id = a.job_id
     JOIN agent_threads t ON t.id = j.thread_id
-    WHERE e.attempt_id = ANY($1::bigint[])
+    CROSS JOIN LATERAL (
+        -- ``||`` decompresses the payload once, where each ``->`` on the stored
+        -- column would do so again. OFFSET 0 keeps this from being flattened.
+        SELECT r.id, r.job_id, r.attempt_id, r.event_type, r.seq, r.created_at,
+               r.payload || '{{}}'::jsonb AS payload
+        FROM agent_job_events r
+        WHERE r.attempt_id = a.id AND r.event_type = 'tool_result'
+        OFFSET 0
+    ) e
+    WHERE a.id = ANY($1::bigint[])
       AND j.user_id = $2 AND t.deleted_at IS NULL
       AND j.thread_id = (
           SELECT owner_job.thread_id FROM agent_jobs owner_job
           WHERE owner_job.id = $3 AND owner_job.user_id = $2
       )
-      AND e.event_type = 'tool_result'
       AND (
           e.payload->>'tool_use_id' = ANY($4::text[])
           OR ({SESSION_SQL.strip()}) = ANY($5::text[])
