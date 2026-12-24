@@ -4,9 +4,9 @@ Every operation takes the acting account and decides inside its own
 transaction whether that account may act: a caller who is not an active member
 of an active team gets :class:`~cloud_agent.domain.teams.TeamNotFound`, and a
 member whose role does not allow the requested change gets
-:class:`~cloud_agent.domain.teams.TeamForbidden`. Gateway admission and any
-other outside check happen before the call; the store re-reads membership
-where it commits, so a decision made a moment earlier cannot outlive it.
+:class:`~cloud_agent.domain.teams.TeamForbidden`. Agent access and any other
+outside check are decided before the call; the store re-reads membership where
+it commits, so a decision made a moment earlier cannot outlive it.
 """
 
 from __future__ import annotations

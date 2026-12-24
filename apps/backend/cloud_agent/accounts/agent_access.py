@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, model_validator
 
 AgentPermission = Literal["agent.use", "agent.admin"]
 
@@ -31,13 +31,3 @@ class AgentAccess(BaseModel):
     def permits(self, permission: str) -> bool:
         """Whether the decision explicitly grants the requested permission."""
         return self.allowed and permission in self.permissions
-
-
-class AgentAccessDecision(AgentAccess):
-    """An internal decision bound to the exact user requested."""
-
-    user_id: str = Field(min_length=1)
-
-    def public(self) -> AgentAccess:
-        """Return the decision without repeating the user's id."""
-        return AgentAccess(allowed=self.allowed, permissions=list(self.permissions))

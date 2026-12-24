@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI
 from tests.support.owners import SESSIONS, use_session_secret
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.api import teams
 from cloud_agent.api.deps import get_owner_directory, get_storage
@@ -78,11 +79,9 @@ def app(monkeypatch):
     repository.get_team.return_value = TEAM
     gateway = AsyncMock()
     admitted = {"alice", "bob", "carol"}
-    gateway.agent_access.side_effect = lambda user_id: {
-        "user_id": user_id,
-        "allowed": user_id in admitted,
-        "permissions": ["agent.use"] if user_id in admitted else [],
-    }
+    gateway.agent_access.side_effect = lambda user_id: AgentAccess(
+        allowed=user_id in admitted, permissions=["agent.use"] if user_id in admitted else []
+    )
     gateway.user_email.side_effect = lambda user_id: f"{user_id}@example.com"
     application.dependency_overrides[get_owner_directory] = lambda: gateway
     application.dependency_overrides[get_storage] = lambda: SimpleNamespace(

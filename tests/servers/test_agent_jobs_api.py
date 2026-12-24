@@ -42,6 +42,7 @@ from tests.support.owners import (
     on_connection,
 )
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import worker, workspace as agent_workspace
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.application.residency import residency_ttl_s
@@ -369,8 +370,8 @@ async def test_a_waiting_message_is_held_when_its_owners_agent_access_was_withdr
     claim = (await client.post("/v1/agent/worker/claim", json=_claim_body())).json()
     assert claim["job_id"] == parent_id
 
-    async def withdrawn(self: Any, user_id: str) -> dict[str, Any]:
-        return {"user_id": user_id, "allowed": False, "permissions": []}
+    async def withdrawn(self: Any, user_id: str) -> AgentAccess:
+        return AgentAccess(allowed=False, permissions=[])
 
     monkeypatch.setattr(_FakeOwners, "agent_access", withdrawn)
     finished = await client.post(

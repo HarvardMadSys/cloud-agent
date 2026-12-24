@@ -9,6 +9,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import source_control
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory, get_storage
@@ -34,12 +35,8 @@ class _Gateway:
     def __init__(self, *, allowed: bool = True) -> None:
         self.allowed = allowed
 
-    async def agent_access(self, user_id: str) -> dict[str, Any]:
-        return {
-            "user_id": user_id,
-            "allowed": self.allowed,
-            "permissions": ["agent.use"] if self.allowed else [],
-        }
+    async def agent_access(self, user_id: str) -> AgentAccess:
+        return AgentAccess(allowed=self.allowed, permissions=["agent.use"] if self.allowed else [])
 
 
 class _Store:

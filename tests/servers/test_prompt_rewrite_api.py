@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI
 from tests.support.owners import SESSIONS, use_session_secret
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import prompt_rewrite
 from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.application.prompt_rewrite import PromptRewriteError, RewriteUse
@@ -34,11 +35,9 @@ def app(monkeypatch):
     application = FastAPI()
     application.include_router(prompt_rewrite.router)
     directory = AsyncMock()
-    directory.agent_access.side_effect = lambda owner: {
-        "user_id": owner,
-        "allowed": owner != "revoked-1",
-        "permissions": ["agent.use"] if owner != "revoked-1" else [],
-    }
+    directory.agent_access.side_effect = lambda owner: AgentAccess(
+        allowed=owner != "revoked-1", permissions=["agent.use"] if owner != "revoked-1" else []
+    )
     operator_models = AsyncMock()
     operator_models.operator_prices.return_value = {
         _PROVIDED: {"model-a": ModelPrices(input=1_000_000, output=2_000_000)}

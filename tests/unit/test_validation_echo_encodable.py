@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_owner_directory
 from cloud_agent.app import create_app
@@ -47,8 +48,8 @@ NAME_NOT_FINITE = {
 
 
 class _Gateway:
-    async def agent_access(self, user_id: str) -> dict[str, object]:
-        return {"user_id": user_id, "allowed": True, "permissions": ["agent.use"]}
+    async def agent_access(self, user_id: str) -> AgentAccess:
+        return AgentAccess(allowed=True, permissions=["agent.use"])
 
 
 @pytest.fixture

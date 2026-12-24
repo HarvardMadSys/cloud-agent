@@ -21,6 +21,7 @@ from tests.support.goal_wakeups import (
 )
 from tests.support.session_forks import forked, materialized
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.domain.goals import GoalAction, GoalReportEnvelope
 from cloud_agent.goals.models import GoalConflict
 from cloud_agent.schemas.goals import GoalInput
@@ -50,8 +51,8 @@ class _AllowedGateway:
     covered against the controller's own fakes.
     """
 
-    async def agent_access(self, user_id: str) -> dict:
-        return {"user_id": user_id, "allowed": True, "permissions": ["agent.use"]}
+    async def agent_access(self, user_id: str) -> AgentAccess:
+        return AgentAccess(allowed=True, permissions=["agent.use"])
 
 
 _GATEWAY = _AllowedGateway()

@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import SESSIONS, account_record
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import environments
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
@@ -190,9 +191,7 @@ async def test_withdrawn_test_owner_gets_no_credentials_or_container(monkeypatch
         get_environment_binding=AsyncMock(),
     )
     gateway = SimpleNamespace(
-        agent_access=AsyncMock(
-            return_value={"user_id": "alice", "allowed": False, "permissions": []}
-        )
+        agent_access=AsyncMock(return_value=AgentAccess(allowed=False, permissions=[]))
     )
     credentials = SimpleNamespace(token_for=AsyncMock())
     app = FastAPI()

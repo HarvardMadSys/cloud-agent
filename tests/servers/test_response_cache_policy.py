@@ -19,6 +19,7 @@ from tests.support.jobs import (
     store as store,
 )
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_owner_directory
 from cloud_agent.app import create_app
@@ -47,9 +48,9 @@ async def client(store: FakeStorage, signed_in: dict[str, Any]) -> AsyncIterator
             raise HTTPException(401, "Missing authentication token.")
         return {"user_id": signed_in["user_id"], "authenticated": True}
 
-    async def access(user_id: str) -> dict[str, Any]:
+    async def access(user_id: str) -> AgentAccess:
         held = signed_in["permissions"]
-        return {"user_id": user_id, "allowed": "agent.use" in held, "permissions": held}
+        return AgentAccess(allowed="agent.use" in held, permissions=held)
 
     app = _build_app(store)
     app.dependency_overrides[authenticate_agent_owner] = identity

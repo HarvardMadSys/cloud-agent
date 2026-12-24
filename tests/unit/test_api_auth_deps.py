@@ -14,6 +14,7 @@ from httpx import ASGITransport, AsyncClient
 from starlette.datastructures import Headers
 from tests.support.owners import SESSIONS, use_session_secret
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.config import ENV_LOCAL_SESSION_SECRET, LOCAL_SESSION_COOKIE
 from cloud_agent.api import deps
 from cloud_agent.api._local_auth import client_bucket
@@ -58,7 +59,7 @@ async def client():
 
         async def agent_access(self, user_id):
             held = self.permissions.get(user_id, ["agent.use", "agent.admin"])
-            return {"user_id": user_id, "allowed": bool(held), "permissions": held}
+            return AgentAccess(allowed=bool(held), permissions=held)
 
     app.state.owners = Owners()
 
@@ -467,7 +468,7 @@ async def test_admission_is_read_fresh_on_every_request():
 
         async def agent_access(self, user_id):
             self.asked += 1
-            return {"user_id": user_id, "allowed": bool(self.held), "permissions": self.held}
+            return AgentAccess(allowed=bool(self.held), permissions=self.held)
 
     owners = Owners()
     assert (await require_agent_access(owners, "u1")).permits("agent.use")

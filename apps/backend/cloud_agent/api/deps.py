@@ -12,12 +12,7 @@ from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from fastapi import Depends, Header, HTTPException, Request
 
-from cloud_agent.accounts.agent_access import AgentAccessDecision
-from cloud_agent.accounts.directory import (
-    LocalDirectoryUnavailable,
-    LocalOwnerDirectory,
-    OwnerDirectoryError,
-)
+from cloud_agent.accounts.directory import LocalOwnerDirectory, OwnerDirectoryError
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api.client_address import EDGE, forwarded_address, is_local
 from cloud_agent.api.errors import AgentConfigurationError, error_detail, typed_error
@@ -37,6 +32,7 @@ _StoreT = TypeVar("_StoreT")
 if TYPE_CHECKING:
     import httpx
 
+    from cloud_agent.accounts.agent_access import AgentAccess
     from cloud_agent.ports import AuditRepository
     from cloud_agent.ports.accounts import BrowserState, SessionOwner
     from cloud_agent.storage.assembly import Storage
@@ -70,7 +66,7 @@ class _NoDirectory:
     """The directory of an application with no store: every question is a 503."""
 
     async def _unavailable(self, user_id: str) -> Any:
-        raise LocalDirectoryUnavailable("no account store is configured")
+        raise OwnerDirectoryError("no account store is configured")
 
     agent_access = user_email = user_name = account_standing = _unavailable
 
@@ -189,34 +185,28 @@ def get_gitlab_load_status(
 # ── Agent permissions ──────────────────────────────────────────────────
 
 
-async def resolve_agent_access(owners: Any, user_id: str) -> AgentAccessDecision:
+async def resolve_agent_access(owners: Any, user_id: str) -> AgentAccess:
     """Read the account's current Agent permissions, with no session or role fallback.
 
     An account that cannot sign in is a denial; a store that cannot answer is a 503.
     """
     try:
-        decision = AgentAccessDecision.model_validate(await owners.agent_access(user_id))
-        if decision.user_id != user_id:
-            raise ValueError("Agent access subject mismatch")
-        return decision
-    except OwnerDirectoryError as exc:
-        if exc.status_code == 403 and exc.error_type == "subject_unavailable":
-            return AgentAccessDecision(user_id=user_id, allowed=False, permissions=[])
-    except ValueError:
-        pass
-    get_logger(__name__).warning(
-        "agent_access_unavailable", extra={"event": "agent_access_unavailable", "user_id": user_id}
-    )
-    raise HTTPException(
-        status_code=503,
-        detail="Cannot confirm Agent access; try again shortly.",
-        headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
-    )
+        return await owners.agent_access(user_id)
+    except OwnerDirectoryError:
+        get_logger(__name__).warning(
+            "agent_access_unavailable",
+            extra={"event": "agent_access_unavailable", "user_id": user_id},
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Cannot confirm Agent access; try again shortly.",
+            headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
+        ) from None
 
 
 async def require_agent_access(
     owners: Any, user_id: str, permission: str = "agent.use"
-) -> AgentAccessDecision:
+) -> AgentAccess:
     """Require an explicit current permission before accessing Agent data."""
     decision = await resolve_agent_access(owners, user_id)
 

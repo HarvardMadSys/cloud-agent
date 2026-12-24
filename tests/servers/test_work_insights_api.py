@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from tests.support.owners import SESSIONS, use_session_secret
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import work_insights
 from cloud_agent.api.deps import get_owner_directory, get_storage
 
@@ -24,11 +25,9 @@ def app(monkeypatch):
     repository = create_autospec(work_insights.RecentRequests, instance=True)
     repository.recent_requests.return_value = ["Fix the login crash in the React frontend"]
     gateway = AsyncMock()
-    gateway.agent_access.side_effect = lambda owner: {
-        "user_id": owner,
-        "allowed": True,
-        "permissions": ["agent.use"],
-    }
+    gateway.agent_access.side_effect = lambda owner: AgentAccess(
+        allowed=True, permissions=["agent.use"]
+    )
     application.dependency_overrides[get_owner_directory] = lambda: gateway
     application.dependency_overrides[get_storage] = lambda: SimpleNamespace(
         local_accounts=SESSIONS, work_insights=repository

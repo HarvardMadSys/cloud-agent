@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from tests.support.owners import SESSIONS, use_session_secret
 from tests.unit.test_user_profile import data_url, picture
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.api import user_profile
 from cloud_agent.api.deps import get_owner_directory, get_storage
@@ -39,11 +40,9 @@ def app(monkeypatch):
         first_name="沐昕", last_name="田", revision=1
     )
     gateway = AsyncMock()
-    gateway.agent_access.side_effect = lambda owner: {
-        "user_id": owner,
-        "allowed": True,
-        "permissions": ["agent.use"],
-    }
+    gateway.agent_access.side_effect = lambda owner: AgentAccess(
+        allowed=True, permissions=["agent.use"]
+    )
     gateway.user_email.return_value = "owner@example.com"
     application.dependency_overrides[get_owner_directory] = lambda: gateway
     application.dependency_overrides[get_storage] = lambda: SimpleNamespace(
@@ -207,11 +206,9 @@ async def test_unauthenticated_and_revoked_users_cannot_read_or_write(app):
         transport=httpx.ASGITransport(app=app), base_url="https://agent.example"
     ) as client:
         assert (await client.get(PATH)).status_code == 401
-        app.state.owners.agent_access.side_effect = lambda owner: {
-            "user_id": owner,
-            "allowed": False,
-            "permissions": [],
-        }
+        app.state.owners.agent_access.side_effect = lambda owner: AgentAccess(
+            allowed=False, permissions=[]
+        )
         assert (await client.get(PATH, headers=headers())).status_code == 403
         assert (await client.patch(PATH, headers=headers(), json=body)).status_code == 403
     app.state.repository.get_user_profile.assert_not_awaited()

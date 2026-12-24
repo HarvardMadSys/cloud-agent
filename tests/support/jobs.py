@@ -25,6 +25,7 @@ from tests.support.owners import (
     use_session_secret,
 )
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import routes as agent_jobs_router, worker
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_storage
@@ -70,8 +71,8 @@ def _attach_shared_workspace(store: FakeStorage, job_id: str) -> str:
 class _FakeOwners:
     """The account directory, answered in-process: every owner holds ``agent.use``."""
 
-    async def agent_access(self, user_id: str) -> dict[str, Any]:
-        return {"user_id": user_id, "allowed": True, "permissions": ["agent.use"]}
+    async def agent_access(self, user_id: str) -> AgentAccess:
+        return AgentAccess(allowed=True, permissions=["agent.use"])
 
 
 def _build_app(store, *, role: str = "admin", claim_auth: bool = True):

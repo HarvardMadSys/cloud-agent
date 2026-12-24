@@ -20,6 +20,7 @@ from tests.support.context_queries import (
 )
 from tests.support.owners import SESSIONS, use_session_secret
 
+from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import context as context_api, owner_usage as owner_usage_api
 from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.context import context_view
@@ -173,7 +174,7 @@ async def test_dna_and_compositions_are_built_off_the_event_loop(
 
     class _Owners:
         async def agent_access(self, owner):
-            return {"user_id": owner, "allowed": True, "permissions": ["agent.use"]}
+            return AgentAccess(allowed=True, permissions=["agent.use"])
 
     app.dependency_overrides[get_owner_directory] = lambda: _Owners()
     ledger_store.local_accounts = SESSIONS
@@ -403,7 +404,7 @@ async def test_all_sums_every_run_beyond_one_selections_bound(ledger_db, ledger_
 
     class _Owners:
         async def agent_access(self, owner):
-            return {"user_id": owner, "allowed": True, "permissions": ["agent.use"]}
+            return AgentAccess(allowed=True, permissions=["agent.use"])
 
     app.dependency_overrides[get_owner_directory] = lambda: _Owners()
     ledger_store.local_accounts = SESSIONS
