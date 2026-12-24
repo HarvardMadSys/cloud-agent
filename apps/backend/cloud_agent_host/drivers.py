@@ -789,8 +789,7 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
         self.deltas = DeltaBatcher()
         # Answers to mid-turn requests: only the stream reads stdout, and hands them over.
         self._replies: dict[str, _ProtocolReply] = {}
-        # Kept after its sender stops waiting: the stream reports the message taken
-        # whenever its answer arrives.
+        # Messages written to the CLI, by id, until it says that the model has them.
         self._steers: dict[str, PendingInput] = {}
         self._replies_lock = threading.Lock()
         # The control plane may replay a handoff whose accepted answer it lost, so one
@@ -885,10 +884,15 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
             self._replies[request_id] = reply
         return reply
 
-    def expect_steer(self, request_id: str, pending: PendingInput) -> None:
-        """Register a steer, which the stream reports taken whether or not its sender waits."""
+    def expect_steer(self, pending: PendingInput) -> None:
+        """Register a message that the stream may report taken, whether or not its sender waits."""
         with self._replies_lock:
-            self._steers[request_id] = pending
+            self._steers[pending.message_id] = pending
+
+    def take_steer(self, message_id: str) -> PendingInput | None:
+        """The message the model has now, once; ``None`` for one reported or never sent."""
+        with self._replies_lock:
+            return self._steers.pop(message_id, None)
 
     def forget_reply(self, request_id: str) -> None:
         """Stop waiting; a late answer is then dropped by its prefix."""
@@ -898,8 +902,9 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
     def _reply_event(self, line: str) -> HarnessEvent | None:
         """What ``line`` is if it answers a request sent mid-turn, else ``None``.
 
-        Only the answer that accepts a steer is an event: the turn took the message there.
-        An interrupt's answer may arrive in the next turn, whose error a refusal is not.
+        The answer that accepts a steer does not say that the model has the message: the CLI
+        may still drop it. An interrupt's answer may arrive in the next turn, whose error a
+        refusal is not.
         """
         value = self._session.read_line(line)
         if value is None or "method" in value or ("result" not in value and "error" not in value):
@@ -909,20 +914,12 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
             return None
         with self._replies_lock:
             reply = self._replies.pop(request_id, None)
-            steer = self._steers.pop(request_id, None)
         if reply is not None:
             reply.settle(value)
-        if steer is not None and value.get("error") is None:
-            return user_message_event(steer, raw_line=line)
-        if (
-            reply is None
-            and steer is None
-            and not request_id.startswith(
-                (f"{STEER_REQUEST_PREFIX}-", f"{INTERRUPT_REQUEST_PREFIX}-")
-            )
+        elif not request_id.startswith(
+            (f"{STEER_REQUEST_PREFIX}-", f"{INTERRUPT_REQUEST_PREFIX}-")
         ):
             return None
-        # A refusal, or an answer after its turn settled: nobody waits for it.
         return HarnessEvent(LINE, raw_line=line)
 
     def inject(self, text: str, *, message_id: str) -> InputOutcome:

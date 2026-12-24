@@ -21,7 +21,11 @@ afterEach(() => {
   localStorage.clear();
 });
 
-const trip: ModelSignInOffer = { name: 'Example Inference' };
+const trip: ModelSignInOffer = {
+  name: 'Example Inference',
+  base_url: 'https://inference.example/v1',
+  creates_account: false,
+};
 
 it.each([
   [

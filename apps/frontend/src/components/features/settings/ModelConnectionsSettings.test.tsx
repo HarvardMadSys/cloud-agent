@@ -10,7 +10,14 @@ import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 import { expectReady, held } from '@/test/heldRequest';
-import { connectionList, modelConnection, readyModel } from '@/test/modelConnections';
+import {
+  agentPath,
+  connectionList,
+  effortFact,
+  modelConnection,
+  protocolResult,
+  readyModel,
+} from '@/test/modelConnections';
 
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
@@ -33,16 +40,10 @@ const AGENT_NAMES = 'Claude Code, Codex, Kilo Code, OpenCode, pi';
 function ready(model: string, runtimes = EVERY): api.ModelStatus {
   return readyModel(model, {
     runtimes,
-    paths: [{}, {}],
+    paths: [agentPath('codex'), agentPath('claude-code')],
     protocols: {
-      chat_completions: {
-        status: 'supported',
-        category: 'supported',
-      },
-      responses: {
-        status: 'unsupported',
-        category: 'endpoint_missing',
-      },
+      chat_completions: protocolResult('supported', 'supported'),
+      responses: protocolResult('unsupported', 'endpoint_missing'),
     },
     agent_efforts: offered(runtimes, null),
   });
@@ -643,9 +644,9 @@ describe('reasoning levels', () => {
   const declared: api.ModelStatus = {
     ...ready('shared-model'),
     efforts: {
-      chat_completions: { levels: ['high', 'max'] },
-      responses: { levels: ['high', 'max'] },
-      anthropic_messages: { levels: [] },
+      chat_completions: effortFact(['high', 'max']),
+      responses: effortFact(['high', 'max']),
+      anthropic_messages: effortFact([]),
     },
     agent_efforts: offered(EVERY, ['high', 'max']),
   };
@@ -658,6 +659,7 @@ describe('reasoning levels', () => {
       ...connection,
       model_status: [declared, ready('another-model')],
       updated_at: refreshedAt,
+      kept_previous_efforts: false,
     });
     renderSettings();
     await refresh();
@@ -675,9 +677,9 @@ describe('reasoning levels', () => {
     const mixed: api.ModelStatus = {
       ...ready('shared-model'),
       efforts: {
-        chat_completions: { levels: ['none', 'low', 'high'] },
-        responses: { levels: ['none', 'low', 'high'] },
-        anthropic_messages: { levels: ['high', 'max'] },
+        chat_completions: effortFact(['none', 'low', 'high']),
+        responses: effortFact(['none', 'low', 'high']),
+        anthropic_messages: effortFact(['high', 'max']),
       },
       agent_efforts: {
         ...offered(['codex', 'kilo', 'opencode'], ['none', 'low', 'high']),
@@ -688,7 +690,10 @@ describe('reasoning levels', () => {
     const declaresNone: api.ModelStatus = {
       ...ready('another-model'),
       agent_efforts: Object.fromEntries(
-        EVERY.map((runtime) => [runtime, { status: 'unsupported' as const, levels: [] }]),
+        EVERY.map((runtime) => [
+          runtime,
+          { status: 'unsupported' as const, levels: [], reason: '' },
+        ]),
       ),
     };
     vi.mocked(api.listModelConnections).mockResolvedValue(
@@ -757,7 +762,7 @@ describe('reasoning levels', () => {
   });
 
   it('says while it refreshes, and when the provider declares the same levels', async () => {
-    const answer = held<api.ModelConnection>();
+    const answer = held<api.RefreshedConnection>();
     vi.mocked(edits.refreshModelConnectionEfforts).mockReturnValue(answer.promise);
     renderSettings();
     await refresh();
@@ -774,6 +779,7 @@ describe('reasoning levels', () => {
         efforts_checked_at: refreshedAt,
       })),
       updated_at: refreshedAt,
+      kept_previous_efforts: false,
     });
     expect(within(region()).getByRole('status')).toHaveTextContent(
       'Checked again: the provider declares the same reasoning levels.',
@@ -786,9 +792,17 @@ describe('reasoning levels', () => {
 
   it('keeps the line only while the card shows the answer it describes', async () => {
     vi.mocked(edits.refreshModelConnectionEfforts)
-      .mockResolvedValueOnce({ ...connection, updated_at: refreshedAt })
+      .mockResolvedValueOnce({
+        ...connection,
+        updated_at: refreshedAt,
+        kept_previous_efforts: false,
+      })
       .mockRejectedValueOnce(new Error('limit'))
-      .mockResolvedValueOnce({ ...connection, updated_at: 'refreshed again' });
+      .mockResolvedValueOnce({
+        ...connection,
+        updated_at: 'refreshed again',
+        kept_previous_efforts: false,
+      });
     vi.mocked(edits.updateModelConnection).mockResolvedValue({
       ...connection,
       name: 'Renamed',
@@ -819,9 +833,9 @@ describe('reasoning levels', () => {
   // one declared: Claude Code, which speaks Messages, keeps max; the others
   // lose it.
   const everyApi = (levels: string[]): api.ModelStatus['efforts'] => ({
-    chat_completions: { levels },
-    responses: { levels },
-    anthropic_messages: { levels },
+    chat_completions: effortFact(levels),
+    responses: effortFact(levels),
+    anthropic_messages: effortFact(levels),
   });
   const savedHighMax: api.ModelStatus = {
     ...ready('shared-model'),
@@ -832,7 +846,7 @@ describe('reasoning levels', () => {
     ...savedHighMax,
     efforts: {
       ...everyApi(['high']),
-      anthropic_messages: { levels: ['high', 'max'] },
+      anthropic_messages: effortFact(['high', 'max']),
     },
     agent_efforts: {
       ...offered(EVERY, ['high']),
@@ -874,9 +888,9 @@ describe('reasoning levels', () => {
     const silent: api.ModelStatus = {
       ...ready('shared-model'),
       efforts: {
-        chat_completions: { levels: [] },
-        responses: { levels: [] },
-        anthropic_messages: { levels: [] },
+        chat_completions: effortFact([]),
+        responses: effortFact([]),
+        anthropic_messages: effortFact([]),
       },
       agent_efforts: Object.fromEntries(
         EVERY.map((runtime) => [
@@ -977,7 +991,11 @@ describe('reasoning levels', () => {
 });
 
 describe('signing in at the deployment provider', () => {
-  const offer = { name: 'Example Inference', base_url: 'https://api.provider.example/v1' };
+  const offer = {
+    name: 'Example Inference',
+    base_url: 'https://api.provider.example/v1',
+    creates_account: false,
+  };
 
   it('offers it above adding a connection by hand, and steps aside while a form is open', async () => {
     vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([], { sign_in: offer }));

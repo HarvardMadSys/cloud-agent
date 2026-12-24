@@ -258,6 +258,39 @@ def test_completed_usage_replaces_only_its_own_attempt(kind) -> None:
     assert stats.output_tokens == 7
 
 
+def test_each_result_of_an_attempt_replaces_only_the_calls_reported_since_the_one_before() -> None:
+    """A turn that waits for a background agent has a result before the agent's calls."""
+
+    def call(usage_id: str, tokens: int) -> dict:
+        return {"usage_id": usage_id, "usage": {"input_tokens": tokens, "output_tokens": 0}}
+
+    def result(tokens: int, output: int) -> dict:
+        return {
+            "usage_scope": "attempt",
+            "usage": {"input_tokens": tokens, "output_tokens": output},
+        }
+
+    ledger = [
+        ("message", call("a", 100)),
+        ("lifecycle", result(110, 7)),
+        ("message", call("b", 1000)),
+        ("lifecycle", result(1010, 3)),
+        ("message", call("c", 5)),
+    ]
+    totals = []
+    for end in range(1, len(ledger) + 1):
+        stats = summarize_thread(
+            job_ids=["job-1"],
+            attempts=[],
+            events=[
+                _event(seq=seq, event_type=kind, payload=payload)
+                for seq, (kind, payload) in enumerate(ledger[:end], start=1)
+            ],
+        )
+        totals.append((stats.input_tokens, stats.output_tokens))
+    assert totals == [(100, 0), (110, 7), (1110, 7), (1120, 10), (1125, 10)]
+
+
 def test_same_response_id_in_separate_turns_is_not_deduplicated() -> None:
     stats = summarize_thread(
         job_ids=["job-1", "job-2"],

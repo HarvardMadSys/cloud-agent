@@ -108,8 +108,9 @@ class ThreadStats:
     tokens_source: str
 
 
-#: Bump on any change to the reducer's semantics or to the shape of a stored rollup or
-#: state, so an unchanged event stream is reduced again from its first event.
+#: Bump when stored rollups must change: the next page that reads an attempt then reduces it
+#: again from its first event, about 10 ms for 300 events and minutes for a page of 10,000 runs.
+#: A state of another shape is reduced again without a bump.
 ATTEMPT_ROLLUP_VERSION = 3
 
 
@@ -161,7 +162,8 @@ class AttemptStatsAccumulator:
         self._tool_time = ToolTime()
         self._provisional_usage = UsageTally()
         self._responses = ResponseUsage()
-        self._attempt_usage: dict[str, int] | None = None
+        #: What the attempt's results reported; the two above hold the calls since the last one.
+        self._result_usage = UsageTally()
 
     def add(self, event: Mapping[str, Any]) -> None:
         """Fold one next-sequence event into the attempt state."""
@@ -211,12 +213,11 @@ class AttemptStatsAccumulator:
             return
         usage_payload, usage = record
         if usage_payload.get("usage_scope") == "attempt":
-            # The last attempt total replaces every provisional response counter.
-            self._attempt_usage = usage
+            # A result covers every call since the one before it; a turn that waits for a
+            # background agent has several.
+            self._result_usage.add(usage)
             self._provisional_usage = UsageTally()
             self._responses = ResponseUsage()
-            return
-        if self._attempt_usage is not None:
             return
         response_id = usage_payload.get("usage_id")
         if not isinstance(response_id, str) or not response_id:
@@ -231,12 +232,9 @@ class AttemptStatsAccumulator:
 
     def finish(self) -> AttemptStatsRollup:
         """Return the exact rollup for all events added so far."""
-        if self._attempt_usage is not None:
-            usage = UsageTally()
-            usage.add(self._attempt_usage)
-        else:
-            usage = self._responses.tally()
-            usage.merge(self._provisional_usage)
+        usage = self._responses.tally()
+        usage.merge(self._provisional_usage)
+        usage.merge(self._result_usage)
         counts = usage.sums
         span = (
             (self._last_timestamp - self._first_timestamp).total_seconds()
@@ -291,7 +289,7 @@ class AttemptStatsAccumulator:
             ),
             "provisional_usage": self._provisional_usage.stored(),
             "responses": self._responses.stored(),
-            "attempt_usage": self._attempt_usage,
+            "result_usage": self._result_usage.stored(),
         }
 
     @classmethod
@@ -314,7 +312,7 @@ class AttemptStatsAccumulator:
         accumulator._tool_time = ToolTime.from_stored(state["tool_time"])
         accumulator._provisional_usage = UsageTally.from_stored(state["provisional_usage"])
         accumulator._responses = ResponseUsage.from_stored(state["responses"])
-        accumulator._attempt_usage = state["attempt_usage"]
+        accumulator._result_usage = UsageTally.from_stored(state["result_usage"])
         return accumulator, state["event_seq"]
 
 

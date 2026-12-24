@@ -108,11 +108,13 @@ def test_one_identity_that_cannot_be_resumed_does_not_leave_the_others_stopped()
     guest.frozen = {uid: uid for uid in (10001, MEMBER_UID_BASE)}
     guest.during = lambda _verb, uid: 1 if uid == 10001 else 0
 
-    with pytest.raises(SandboxError, match="changed during capture: refused"):
+    with pytest.raises(writers.WritersStillStopped, match="could not be resumed: refused"):
         writers.thaw(guest.manager, _SPEC, slot_ids=[0], manifest=_MANIFEST)
 
     assert ("resume", MEMBER_UID_BASE) in guest.events
-    assert _verbs(guest)[-1] == "remove"
+    # The refused one is tried again, and the manifest stays for a later thaw.
+    assert guest.events.count(("resume", 10001)) == writers.RESUME_ATTEMPTS
+    assert "remove" not in _verbs(guest)
 
 
 def test_only_a_few_identities_are_reached_at_once():

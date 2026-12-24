@@ -1,7 +1,7 @@
 """What the pinned Claude CLI offers a session the runtime launches.
 
-The launch overrides three CLI defaults, and each check has a control without
-the runtime's setting:
+Each check of a CLI default the launch overrides has a control without the
+runtime's setting:
 
 - ``ENABLE_TOOL_SEARCH=false`` and ``CLAUDE_CODE_ENABLE_TODO_TOOLS=1`` offer
   every tool up front, which the CLI does not do behind a gateway.
@@ -10,6 +10,8 @@ the runtime's setting:
   model as a request.
 - ``--system-prompt-snapshot off``, or a resumed session keeps the platform
   instructions it started with.
+- ``autoMemoryDirectory`` and ``CLAUDE_CODE_ATTRIBUTION_HEADER=0``: every chat
+  otherwise opens with a text of its own, which no provider has read before.
 
 Run by hand with ``pytest -m external tests/external/test_claude_launch_surface.py``
 after a Claude Code version bump.
@@ -32,6 +34,7 @@ import pytest
 from tests.support.claude_cli import ClaudeCli, FakeAnthropicGateway, sse
 from tests.support.model_urls import connection_url
 
+from cloud_agent_host.container.chat_sandbox_models import CLAUDE_MEMORY_DIR
 from cloud_agent_host.runtimes import ClaudeCodeRuntime
 
 pytestmark = pytest.mark.external
@@ -156,18 +159,21 @@ class _CommandOnceGateway:
         self._server.shutdown()
 
 
-def _launch(tmp_path, monkeypatch, port: int) -> tuple[list[str], dict[str, str]]:
+def _launch(
+    tmp_path, monkeypatch, port: int, *, config_dir: str | None = None
+) -> tuple[list[str], dict[str, str]]:
     """The runtime's own argv and environment for a gateway launch."""
     for key in tuple(os.environ):
         if key.startswith(("ANTHROPIC_DEFAULT_", "CLAUDE_CODE_")) or key in _TOOL_SETTINGS:
             monkeypatch.delenv(key)
     for name in ("work", "config"):
-        (tmp_path / name).mkdir()
+        (tmp_path / name).mkdir(exist_ok=True)
     return ClaudeCodeRuntime().prepare_live(
         workdir=str(tmp_path / "work"),
         model=_MODEL,
         model_base_url=connection_url("claude-code", f"http://127.0.0.1:{port}"),
         credential="surface-key",
+        config_dir=config_dir,
         cli_version=_pinned_cli_version(),
     )
 
@@ -347,3 +353,58 @@ def test_without_the_flag_a_resumed_session_keeps_its_first_instructions(tmp_pat
         "FIRST",
         "FIRST",
     ]
+
+
+_OPENING_SETTINGS = {"autoMemoryDirectory", "CLAUDE_CODE_ATTRIBUTION_HEADER"}
+
+
+def _opening_of_chat(tmp_path, monkeypatch, name: str, *, without: str | None = None) -> str:
+    """The system prompt and tools one new chat sends, from a config dir of its own.
+
+    The chats share their notes, as the members of a sandbox do. ``without`` names the
+    runtime's setting to leave out.
+    """
+    config = tmp_path / name
+    config.mkdir()
+    notes = tmp_path / "notes"
+    notes.mkdir(exist_ok=True)
+    (notes / "MEMORY.md").write_text(f"- {_NOTE}\n")
+    gateway = FakeAnthropicGateway()
+    argv, env = _launch(tmp_path, monkeypatch, gateway.port, config_dir=str(config))
+    settings = json.loads(argv[argv.index("--settings") + 1])
+    assert settings["autoMemoryDirectory"] == CLAUDE_MEMORY_DIR
+    assert env["CLAUDE_CODE_ATTRIBUTION_HEADER"] == "0"
+    # The sandbox's own directory is not on this machine.
+    settings["autoMemoryDirectory"] = str(notes)
+    if without is not None:
+        assert without in _OPENING_SETTINGS
+        settings.pop(without, None)
+        env.pop(without, None)
+    flags = [*_production_flags(argv), "--settings", json.dumps(settings)]
+    cli = _cli(tmp_path, gateway.port, env, flags)
+    try:
+        # The attribution line depends on a few characters of the first message, so the
+        # chats' messages share none.
+        result = cli.turn(name * 40)
+    finally:
+        cli.close()
+        gateway.close()
+    assert result is not None, "the turn never settled"
+    request = gateway.requests[0]
+    # The CLI reads the notes from the directory it was given, and only then.
+    assert (_NOTE in json.dumps(request["messages"])) is (without != "autoMemoryDirectory")
+    return json.dumps([request["system"], request["tools"]])
+
+
+def test_two_chats_open_with_the_same_text(tmp_path, monkeypatch):
+    first, second = (_opening_of_chat(tmp_path, monkeypatch, name) for name in ("a", "b"))
+    assert first == second
+
+
+@pytest.mark.parametrize("setting", sorted(_OPENING_SETTINGS))
+def test_without_either_setting_each_chat_opens_with_its_own_text(tmp_path, monkeypatch, setting):
+    """The control: the CLI's own prompt names the config dir and marks the conversation."""
+    first, second = (
+        _opening_of_chat(tmp_path, monkeypatch, name, without=setting) for name in ("a", "b")
+    )
+    assert first != second

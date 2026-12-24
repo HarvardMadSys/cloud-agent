@@ -1201,7 +1201,7 @@ class SshHostBootstrap:
         final: bool,
         first: bool = False,
     ) -> TransferResult:
-        """Copy Docker's and containerd's state directly from source to target.
+        """Copy Docker's and containerd's state, and at last the checkpoint records, to the target.
 
         The source pushes over its own SSH session with a key made for this transfer
         only, checking the target against the host key this control plane pinned.
@@ -1246,6 +1246,7 @@ class SshHostBootstrap:
             "user": target_connection.username,
             "final": final,
             "streams": _TRANSFER_STREAMS,
+            "host": target_intent.host,
         }
         started = time.monotonic()
         result = await self._run(
