@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-24 00:19+0000\n"
+"POT-Creation-Date: 2026-12-24 00:30+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -5166,18 +5166,19 @@ msgid ""
 "The **Files** pane shows the retained sandbox's repository, read-only. "
 "Paths stay inside the repository: absolute paths, parent traversal and "
 "`.git` are refused, and symlinks are not followed. A long folder listing "
-"says what it left out. Copy and download offer only complete files within"
-" the preview limit; images get a preview, scaled down to fit the pane, "
-"and HTML shows as escaped text. In a conversation without a repository, "
-"**Download workspace** saves the workspace as one `.tar.gz` without "
-"`.git` and metadata files, and refuses a workspace over the server's "
-"limit ([Temporary workspaces](operations.md#temporary-workspaces))."
+"says what it left out. Copy offers only complete files within the preview"
+" limit, 512 KiB at most, and **Download file** any file of up to 10 MiB. "
+"Images get a preview, scaled down to fit the pane, and HTML shows as "
+"escaped text. In a conversation without a repository, **Download "
+"workspace** saves the workspace as one `.tar.gz` without `.git` and "
+"metadata files, and refuses a workspace over the server's limit "
+"([Temporary workspaces](operations.md#temporary-workspaces))."
 msgstr ""
 "**Files** 面板以只读方式显示保留沙箱中的仓库。路径不能超出仓库：绝对路径、向上遍历和 `.git` "
-"都会被拒绝，符号链接不会被跟随。很长的目录列表会说明省略了哪些内容。复制和下载只提供不超过预览上限的完整文件；图片有预览，按需缩小以适应面板，HTML"
-" 显示为转义后的文本。在没有仓库的对话中，**Download workspace** 把工作区保存为一个 `.tar.gz`，不含 "
-"`.git` 和元数据文件，超过服务器上限的工作区会被拒绝（[Temporary workspaces](operations.md"
-"#temporary-workspaces)）。"
+"都会被拒绝，符号链接不会被跟随。很长的目录列表会说明省略了哪些内容。只能复制不超过预览上限（最多 512 KiB）的完整文件，**Download file** 可以下载不超过 10 MiB 的任何文件。图片有预览，按需缩小以适应面板，HTML"
+" 显示为转义后的文本。在没有仓库的对话中，**Download workspace** 把工作区保存为一个 `.tar.gz`，不含 `.git`"
+" 和元数据文件，超过服务器上限的工作区会被拒绝（[Temporary workspaces](operations.md#temporary-"
+"workspaces)）。"
 
 #: ../developer/web-app.md:2441
 msgid ""
@@ -5198,35 +5199,48 @@ msgstr ""
 
 #: ../developer/web-app.md:2450
 msgid ""
+"A **PDF** shows its pages one under another, with the page number and a "
+"zoom "
+"([`WorkspacePdf.tsx`](../../apps/frontend/src/components/features/agents/workspace/WorkspacePdf.tsx))."
+" PDF.js, its worker and the fonts and character maps a file may need come"
+" from this app, and only once a PDF is opened. The document's own scripts"
+" never run, and a page is drawn only while it is near the view."
+msgstr ""
+"**PDF** 逐页向下排列显示，并带有页码和缩放（"
+"[`WorkspacePdf.tsx`](../../apps/frontend/src/components/features/agents/workspace/WorkspacePdf.tsx)）。"
+"PDF.js、它的 worker 以及文件可能需要的字体和字符映射都由本应用提供，只在打开 PDF 时加载。"
+"文档自带的脚本从不运行，页面只在接近可见区域时绘制。"
+
+#: ../developer/web-app.md:2456
+msgid ""
 "Three more kinds of file have a preview beside their **Source**, all "
 "drawn from the bytes the pane already read "
 "([`filePreview.ts`](../../apps/frontend/src/components/features/agents/workspace/filePreview.ts)):"
 msgstr ""
-"另有三类文件除 **Source** 外还有预览，都由面板已经读取的字节绘制（"
-"[`filePreview.ts`](../../apps/frontend/src/components/features/agents/workspace/filePreview.ts)）："
+"另有三类文件除 **Source** "
+"外还有预览，都由面板已经读取的字节绘制（[`filePreview.ts`](../../apps/frontend/src/components/features/agents/workspace/filePreview.ts)）："
 
-#: ../developer/web-app.md:2454
+#: ../developer/web-app.md:2460
 msgid ""
 "An **SVG** is drawn by an `<img>` from a `data:` address, so its scripts "
 "never run and nothing it names is loaded. A `blob:` address would belong "
 "to the app's origin, where opening the picture in a tab of its own could "
 "run them."
 msgstr ""
-"**SVG** 由 `<img>` 从 `data:` 地址绘制，因此其中的脚本不会运行，它引用的内容也不会加载。"
-"`blob:` 地址属于本应用的源，在单独的标签页中打开图片时可能会运行脚本。"
+"**SVG** 由 `<img>` 从 `data:` 地址绘制，因此其中的脚本不会运行，它引用的内容也不会加载。`blob:` "
+"地址属于本应用的源，在单独的标签页中打开图片时可能会运行脚本。"
 
-#: ../developer/web-app.md:2457
+#: ../developer/web-app.md:2463
 msgid ""
 "A **CSV or TSV** file is a table whose header row stays in view. A press "
 "on a heading sorts by it, up, then down, then back to the file's order. "
 "The first 5,000 rows and 100 columns load, 500 rows are drawn at a time, "
 "and a line above gives the full counts and what was left out."
 msgstr ""
-"**CSV 或 TSV** 文件显示为表格，表头行始终可见。点击列标题按该列排序：先升序，再降序，"
-"然后恢复文件原来的顺序。最多加载前 5,000 行和 100 列，每次绘制 500 行；表格上方的一行给出完整的行数和列数，"
-"并说明省略了什么。"
+"**CSV 或 TSV** 文件显示为表格，表头行始终可见。点击列标题按该列排序：先升序，再降序，然后恢复文件原来的顺序。最多加载前 5,000 "
+"行和 100 列，每次绘制 500 行；表格上方的一行给出完整的行数和列数，并说明省略了什么。"
 
-#: ../developer/web-app.md:2461
+#: ../developer/web-app.md:2467
 msgid ""
 "A **Jupyter notebook** (format 4) shows its cells in order: Markdown, "
 "highlighted code, printed text, errors and pictures. HTML and JavaScript "
@@ -5234,11 +5248,11 @@ msgid ""
 " and without any it says **HTML output, not shown**. A notebook that "
 "cannot be read shows as text."
 msgstr ""
-"**Jupyter notebook**（格式 4）按顺序显示各单元格：Markdown、高亮的代码、打印的文本、错误和图片。"
-"HTML 和 JavaScript 输出从不运行。如果同时保存了纯文本，就显示纯文本；没有时显示 "
-"**HTML output, not shown**。无法读取的 notebook 显示为文本。"
+"**Jupyter notebook**（格式 4）按顺序显示各单元格：Markdown、高亮的代码、打印的文本、错误和图片。HTML 和 "
+"JavaScript 输出从不运行。如果同时保存了纯文本，就显示纯文本；没有时显示 **HTML output, not "
+"shown**。无法读取的 notebook 显示为文本。"
 
-#: ../developer/web-app.md:2467
+#: ../developer/web-app.md:2473
 msgid ""
 "The pane's file list has two tabs: **All files**, the workspace's tree, "
 "and **Changes**, the files the diff names. A folder with nothing in it "
@@ -5250,11 +5264,11 @@ msgstr ""
 "涉及的文件。空文件夹会注明是空的。工作区既没有文件也没有改动时（没有仓库的新对话就是这样），面板不显示文件树和预览，而是说明还没有文件，并提供 "
 "**Refresh files**。"
 
-#: ../developer/web-app.md:2473
+#: ../developer/web-app.md:2479
 msgid "Buttons"
 msgstr "按钮"
 
-#: ../developer/web-app.md:2475
+#: ../developer/web-app.md:2481
 msgid ""
 "Every filled or outlined button takes its look from `ui-button` and one "
 "style class in "
@@ -5309,7 +5323,7 @@ msgstr ""
 msgid "Confirming something that can't be undone"
 msgstr "确认无法撤销的操作"
 
-#: ../developer/web-app.md:2486
+#: ../developer/web-app.md:2492
 msgid ""
 "A button that only starts something destructive, such as one that opens a"
 " confirmation, is secondary or ghost with `text-status-error`. Inside a "
@@ -5326,11 +5340,11 @@ msgstr ""
 " 里的 `TURN_ACTION`），只有图标的再加上 `ui-button-quiet-icon`。手写的实色填充加浅色文字会让 "
 "`buttonStyles.test.ts` 失败。"
 
-#: ../developer/web-app.md:2494
+#: ../developer/web-app.md:2500
 msgid "Shared components"
 msgstr "共用组件"
 
-#: ../developer/web-app.md:2496
+#: ../developer/web-app.md:2502
 msgid ""
 "A page is put together from the parts in "
 "[`components/ui`](../../apps/frontend/src/components/ui), so that a "
@@ -5585,7 +5599,7 @@ msgstr "图标"
 msgid "[`icons`](../../apps/frontend/src/components/ui/icons.tsx)"
 msgstr ""
 
-#: ../developer/web-app.md:2524
+#: ../developer/web-app.md:2530
 msgid ""
 "Motion comes from [`motion.ts`](../../apps/frontend/src/lib/motion.ts), "
 "and every part keeps still for a reader who asked for less of it. A part "
@@ -5594,7 +5608,7 @@ msgstr ""
 "动效来自 "
 "[`motion.ts`](../../apps/frontend/src/lib/motion.ts)；如果读者要求减少动效，每个部件都保持静止。部件缺少某项功能时，为它增加一个属性，不要复制一份。"
 
-#: ../developer/web-app.md:2528
+#: ../developer/web-app.md:2534
 msgid ""
 "Tests beside the parts and in `src/styles` read the source and fail on a "
 "copy made by hand. Each lists the few places that differ on purpose, with"
@@ -5604,11 +5618,11 @@ msgstr ""
 "部件旁边和 `src/styles` "
 "中的测试会读取源码，发现手写的副本就会失败。每个测试都列出少数有意不同的地方及其原因。只有当某个控件确实是另一种东西时，才把它加入列表。"
 
-#: ../developer/web-app.md:2532
+#: ../developer/web-app.md:2538
 msgid "Smaller features"
 msgstr "其他小功能"
 
-#: ../developer/web-app.md:2534
+#: ../developer/web-app.md:2540
 msgid ""
 "**Tooltips**: the icon-only buttons of the task header, the composers and"
 " the sidebar's header show their name in a tooltip, with the shortcut in "
@@ -5629,7 +5643,7 @@ msgstr ""
 "`aria-keyshortcuts` "
 "已经给出了按键（[`Tooltip.tsx`](../../apps/frontend/src/components/ui/Tooltip.tsx)）。"
 
-#: ../developer/web-app.md:2545
+#: ../developer/web-app.md:2551
 msgid ""
 "**Notifications** (**My settings → Notifications**): browser "
 "notifications for agent questions and finished turns, per account, while "
@@ -5638,7 +5652,7 @@ msgstr ""
 "**Notifications**（**My settings → Notifications**）：应用打开期间，针对 agent "
 "提问和已完成轮次的浏览器通知，按账号设置。"
 
-#: ../developer/web-app.md:2547
+#: ../developer/web-app.md:2553
 msgid ""
 "**Plugins** (**+ → Plugins**, before a chat's first task, up to eight): "
 "Claude Code and Codex take `name@marketplace` from a GitHub repository or"
@@ -5650,7 +5664,7 @@ msgstr ""
 "GitHub 仓库或公开 HTTPS marketplace 的 `name@marketplace`；pi、OpenCode 和 Kilo 接受"
 " npm 包名，可固定版本（`@example/plugin@1.2.3`）。安装失败会中止启动，Fork 会继承所选插件。"
 
-#: ../developer/web-app.md:2552
+#: ../developer/web-app.md:2558
 msgid ""
 "**Review**: an independent code-review subagent in a workspace tab, "
 "covering every change since the conversation's original base, told not to"
@@ -5660,7 +5674,7 @@ msgstr ""
 "**Review**：在工作区标签页中启动一个独立的代码审查子 agent，审查对话原始基线以来的所有改动，并要求它不要编辑文件。它需要原生 "
 "Fork，所以不能从已归档的对话或上下文已丢失的对话启动。"
 
-#: ../developer/web-app.md:2556
+#: ../developer/web-app.md:2562
 msgid ""
 "**Watch PR and merge**: a follow-up in which the agent watches checks and"
 " reviews, pushes fixes to the pull request's branch, and merges once the "
@@ -5670,7 +5684,7 @@ msgstr ""
 "**Watch PR and merge**：一条后续消息，agent "
 "在其中关注检查和审查结果，把修复推送到拉取请求的分支，并在最新提交满足必需的检查和审查后合并。它随轮次超时结束。"
 
-#: ../developer/web-app.md:2559
+#: ../developer/web-app.md:2565
 msgid ""
 "**A new version is available**: an open page keeps running the code it "
 "loaded. When the tab is shown, the window is focused, the browser comes "
@@ -5689,7 +5703,7 @@ msgstr ""
 "`AGENT_DEPLOYMENT_SHA` 不同时，页头下方会出现一条提示，提供 "
 "**Reload**。输入框里的文字在输入时就已保存，重新加载后仍在；已添加但还没发送的文件不会保留。渲染时没有版本的页面从不读取。页面显示正在重新连接时，这条提示会等到服务器有应答后再出现。"
 
-#: ../developer/web-app.md:2568
+#: ../developer/web-app.md:2574
 msgid ""
 "**Reconnecting**: a deploy or a restart can leave the API unanswered for "
 "a while: the browser gets no response, or the edge answers 502, 503 or "
@@ -5713,7 +5727,7 @@ msgstr ""
 "提示，任务列表和打开的任务的视图在原位变暗。页头和输入框保持原有对比度，页面上的内容不会移动 "
 "([`serverReach.ts`](../../apps/frontend/src/lib/api/serverReach.ts))。服务器给出应答的错误仍显示在出错的位置。"
 
-#: ../developer/web-app.md:2583
+#: ../developer/web-app.md:2589
 msgid ""
 "Watch PR and merge works as the owner through the GitHub relay, with git "
 "and `gh api` REST calls, so the owner needs a GitHub account that may "

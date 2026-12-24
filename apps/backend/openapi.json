@@ -42108,6 +42108,71 @@
         "summary": "Write Agent Job Workspace File"
       }
     },
+    "/v1/agent/jobs/{job_id}/files/download": {
+      "get": {
+        "description": "One file from the chat's workspace, up to 10 MiB, as an attachment of its own bytes.",
+        "operationId": "download_agent_job_workspace_file_v1_agent_jobs__job_id__files_download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "maxLength": 4096,
+              "minLength": 1,
+              "title": "Path",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Agent Job Workspace File"
+      }
+    },
     "/v1/agent/jobs/{job_id}/files/image": {
       "get": {
         "description": "One PNG, JPEG, GIF or WebP file from the chat's workspace, as its own bytes.",

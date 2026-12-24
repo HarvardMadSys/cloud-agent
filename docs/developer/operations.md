@@ -1341,7 +1341,8 @@ CDP WebSocket URL for Playwright (`connectOverCDP`, Playwright MCP
   shows the images written there
   (`GET /v1/agent/jobs/{job_id}/artifacts/images`, up to 200), and
   `GET /v1/agent/jobs/{job_id}/files/image` opens PNG, JPEG, GIF and WebP files
-  of up to 10 MiB.
+  of up to 10 MiB. `GET /v1/agent/jobs/{job_id}/files/download` answers any
+  workspace file of up to 10 MiB as an attachment.
 
 To check a host, run `cloud-agent-browser status` and `cloud-agent-browser self-test`
 in a sandbox; the image build runs the self-test too. `/run/agent-browser/daemon.log`

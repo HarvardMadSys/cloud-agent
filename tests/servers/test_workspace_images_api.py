@@ -58,6 +58,10 @@ class _SandboxManager:
         self.calls.append(("image", workspace_id, path))
         return self.image
 
+    async def file_bytes(self, workspace_id: str, path: str) -> dict[str, Any]:
+        self.calls.append(("bytes", workspace_id, path))
+        return self.image
+
     async def artifact_images(self, workspace_id: str, since: float) -> dict[str, Any]:
         self.calls.append(("list", workspace_id, since))
         return {
@@ -130,6 +134,61 @@ async def test_a_file_the_image_read_cannot_show_says_why(
     ) as c:
         job_id, _workspace_id, _foreign = await _owned_and_foreign(c, store)
         response = await c.get(f"/v1/agent/jobs/{job_id}/files/image", params={"path": "x"})
+
+    assert response.status_code == status
+
+
+async def test_a_download_is_an_inert_attachment_for_its_owner_only(
+    store: FakeStorage, monkeypatch
+):
+    page = b"<script>alert(1)</script>"
+    sandbox_manager = _SandboxManager(
+        image={"kind": "file", "content_base64": base64.b64encode(page).decode("ascii")}
+    )
+    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
+    async with AsyncClient(
+        transport=ASGITransport(app=_build_app(store)), base_url="http://t"
+    ) as c:
+        job_id, workspace_id, foreign = await _owned_and_foreign(c, store)
+        params = {"path": 'out/résumé "1".html'}
+        fetched = await c.get(f"/v1/agent/jobs/{job_id}/files/download", params=params)
+        refused = await c.get(f"/v1/agent/jobs/{foreign}/files/download", params=params)
+        traversal = await c.get(
+            f"/v1/agent/jobs/{job_id}/files/download", params={"path": "../a.html"}
+        )
+
+    assert fetched.status_code == 200
+    assert fetched.content == page
+    assert fetched.headers["content-type"] == "application/octet-stream"
+    assert fetched.headers["content-disposition"] == (
+        "attachment; filename=\"file\"; filename*=UTF-8''r%C3%A9sum%C3%A9%20-1-.html"
+    )
+    assert fetched.headers["x-content-type-options"] == "nosniff"
+    assert "sandbox" in fetched.headers["content-security-policy"]
+    assert refused.status_code == 404
+    assert traversal.status_code == 400
+    assert sandbox_manager.calls == [("bytes", workspace_id, params["path"])]
+
+
+@pytest.mark.parametrize(
+    ("answer", "status"),
+    [
+        ({"kind": "file", "omitted_reason": "too_large", "size": 99_000_000}, 413),
+        ({"kind": "symlink", "omitted_reason": "symlink"}, 415),
+        ({"kind": "file", "content_base64": "%%%"}, 502),
+    ],
+    ids=["too-large", "symlink", "unreadable"],
+)
+async def test_a_file_that_cannot_be_downloaded_says_why(
+    store: FakeStorage, monkeypatch, answer: dict[str, Any], status: int
+):
+    sandbox_manager = _SandboxManager(image=answer)
+    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
+    async with AsyncClient(
+        transport=ASGITransport(app=_build_app(store)), base_url="http://t"
+    ) as c:
+        job_id, _workspace_id, _foreign = await _owned_and_foreign(c, store)
+        response = await c.get(f"/v1/agent/jobs/{job_id}/files/download", params={"path": "x"})
 
     assert response.status_code == status
 

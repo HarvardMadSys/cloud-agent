@@ -192,6 +192,7 @@ async def test_the_main_listener_refuses_a_cross_site_sign_out():
 _STATE_CHANGING = [
     "/v1/agent/jobs/ajob_1/files",
     "/v1/agent/jobs/ajob_1/files/image",
+    "/v1/agent/jobs/ajob_1/files/download",
     "/v1/agent/jobs/ajob_1/workspace/archive",
     "/v1/agent/jobs/ajob_1/artifacts/images",
     "/v1/agent/jobs/ajob_1/terminals",

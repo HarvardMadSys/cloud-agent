@@ -251,6 +251,18 @@ export const taskPageEn = english({
   'notebook.showMore.other': 'Show {count} more cells',
   'notebook.showMoreOutputs.one': 'Show {count} more output',
   'notebook.showMoreOutputs.other': 'Show {count} more outputs',
+  'workspaceFiles.tooLargeDownload':
+    'This file exceeds the workspace preview limit. Download it to open it.',
+  'workspaceFiles.downloadingFile': 'Downloading…',
+  'workspaceFiles.fileDownloadFailed': 'Could not download the file. {message}',
+  'filePdf.failed': 'This PDF could not be shown. You can still download the file.',
+  'filePdf.pages': 'Pages of {name}',
+  'filePdf.page': 'Page {number}',
+  'filePdf.pageFailed': 'Page {number} could not be drawn.',
+  'filePdf.position': 'Page {number} of {count}',
+  'filePdf.zoom': 'Zoom',
+  'filePdf.zoomIn': 'Zoom in',
+  'filePdf.zoomOut': 'Zoom out',
 
   'terminal.region': 'Workspace terminal',
   'terminal.loadFailed': 'Could not load terminals',

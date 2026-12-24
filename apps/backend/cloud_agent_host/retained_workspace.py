@@ -37,6 +37,8 @@ max_bytes = int(max_raw)
 max_entries = int(entries_raw)
 # "images": answer only a passive raster image, under its own larger bound.
 images_only = mode == ["images"]
+# "bytes": answer any file as base64 alone, under a larger bound too.
+bytes_only = mode == ["bytes"]
 
 def emit(value):
     print(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
@@ -80,6 +82,8 @@ try:
         })
     elif images_only and not stat.S_ISREG(info.st_mode):
         fail(49, "workspace path is not an image")
+    elif bytes_only and not stat.S_ISREG(info.st_mode):
+        fail(49, "workspace path is not a regular file")
     elif stat.S_ISDIR(info.st_mode):
         try:
             directory_fd = parent_fd if name is None else os.open(
@@ -173,6 +177,12 @@ try:
                 "size": opened_info.st_size, "binary": False, "truncated": True,
                 "writable": False, "source": "workspace", "omitted_reason": "too_large",
             })
+        elif bytes_only:
+            emit({
+                "path": relative, "kind": "file",
+                "content_base64": base64.b64encode(raw).decode("ascii"),
+                "size": len(raw), "source": "workspace",
+            })
         else:
             binary = b"\x00" in raw
             content = None
@@ -220,13 +230,13 @@ finally:
 
 #: Where agents and their browser tools save screenshots (CLOUD_AGENT_ARTIFACTS_DIR).
 ARTIFACTS_RELATIVE = ".cloud-agent-artifacts"
-#: How large an image the image read answers; the text preview stays smaller.
+#: How large a file the image and the download read answer; the text preview stays smaller.
 IMAGE_MAX_BYTES = 10 * 1024 * 1024
 #: What a reply's JSON holds besides its content or entries, every path character escaped.
 _REPLY_FIELDS_BYTES = 64 * 1024
 #: What one listed entry's JSON holds besides the path it is listed under.
 _LISTED_ENTRY_BYTES = 1024
-#: What the image read's exec may hold of stdout: an image at its bound, as base64.
+#: What either read's exec may hold of stdout: a file at that bound, as base64.
 _IMAGE_REPLY_BYTES = 4 * (IMAGE_MAX_BYTES // 3 + 1) + _REPLY_FIELDS_BYTES
 #: Bounds of one image listing: images answered, newest first, and entries scanned.
 ARTIFACT_IMAGES_MAX = 200
@@ -476,23 +486,32 @@ def read_retained_file(
     return payload
 
 
-def read_retained_image(backend: RetainedChatBackend, relative: str) -> dict[str, Any]:
-    """Read one PNG, JPEG, GIF or WebP file, up to :data:`IMAGE_MAX_BYTES`.
-
-    A file that is not one of those formats, by its bytes, answers no content.
-    """
+def _read_whole(backend: RetainedChatBackend, relative: str, mode: str) -> dict[str, Any]:
     payload = _run_program(
         backend,
         _READ_PROGRAM,
         relative,
         str(IMAGE_MAX_BYTES),
         "1",
-        "images",
+        mode,
         max_stdout_bytes=_IMAGE_REPLY_BYTES,
     )
     if payload is None or payload.get("kind") not in {"file", "symlink"}:
         raise RetainedWorkspaceError(502, "retained workspace returned invalid data")
     return payload
+
+
+def read_retained_image(backend: RetainedChatBackend, relative: str) -> dict[str, Any]:
+    """Read one PNG, JPEG, GIF or WebP file, up to :data:`IMAGE_MAX_BYTES`.
+
+    A file that is not one of those formats, by its bytes, answers no content.
+    """
+    return _read_whole(backend, relative, "images")
+
+
+def read_retained_bytes(backend: RetainedChatBackend, relative: str) -> dict[str, Any]:
+    """Read one file of any kind as base64, up to :data:`IMAGE_MAX_BYTES`."""
+    return _read_whole(backend, relative, "bytes")
 
 
 def list_retained_images(backend: RetainedChatBackend, *, since: float) -> dict[str, Any]:

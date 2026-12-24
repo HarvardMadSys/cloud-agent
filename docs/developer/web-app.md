@@ -2431,9 +2431,9 @@ what the form showed and from what is saved.
 The **Files** pane shows the retained sandbox's repository, read-only. Paths
 stay inside the repository: absolute paths, parent traversal and `.git` are
 refused, and symlinks are not followed. A long folder listing says what it
-left out. Copy and download offer only complete files within the preview
-limit; images get a preview, scaled down to fit the pane, and HTML shows as
-escaped text. In a conversation without a repository, **Download
+left out. Copy offers only complete files within the preview limit, 512 KiB at
+most, and **Download file** any file of up to 10 MiB. Images get a preview,
+scaled down to fit the pane, and HTML shows as escaped text. In a conversation without a repository, **Download
 workspace** saves the workspace as one `.tar.gz` without `.git` and metadata
 files, and refuses a workspace over the server's limit
 ([Temporary workspaces](operations.md#temporary-workspaces)).
@@ -2446,6 +2446,12 @@ from anywhere else is never fetched and stays a link. HTML in the file stays
 text, except that comments are dropped and `<br>` breaks the line. **Full
 screen** in the workspace's tab bar gives the workspace the whole window, and
 Esc, pressed outside a text box or the terminal, gives the page back.
+
+A **PDF** shows its pages one under another, with the page number and a zoom
+([`WorkspacePdf.tsx`](../../apps/frontend/src/components/features/agents/workspace/WorkspacePdf.tsx)).
+PDF.js, its worker and the fonts and character maps a file may need come from
+this app, and only once a PDF is opened. The document's own scripts never run,
+and a page is drawn only while it is near the view.
 
 Three more kinds of file have a preview beside their **Source**, all drawn from
 the bytes the pane already read

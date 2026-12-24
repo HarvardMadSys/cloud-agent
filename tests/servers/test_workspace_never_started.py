@@ -57,6 +57,9 @@ async def _workspace_answers(client: AsyncClient, job_id: str) -> dict[str, obje
             f"{base}/files", params={"path": "README.md"}, json={"content": "x"}
         ),
         "show an image": await client.get(f"{base}/files/image", params={"path": "shot.png"}),
+        "download a file": await client.get(
+            f"{base}/files/download", params={"path": "report.pdf"}
+        ),
         "list screenshots": await client.get(f"{base}/artifacts/images"),
         "download": await client.get(f"{base}/workspace/archive"),
     }

@@ -85,6 +85,18 @@ export async function getAgentJobImage(
   return resp.blob();
 }
 
+/** The most a file download answers. */
+export const FILE_DOWNLOAD_MAX_BYTES = 10 * 1024 * 1024;
+
+/** One file of any kind, past what a preview holds. */
+export async function downloadAgentJobFile(jobId: string, path: string): Promise<Blob> {
+  const resp = await fetchWithAuth(
+    withQuery(`/v1/agent/jobs/${encodeURIComponent(jobId)}/files/download`, { path }),
+  );
+  await expectOk(resp);
+  return resp.blob();
+}
+
 export interface AgentGitWorkspaceMetadataApi {
   available: boolean;
   /** Opaque fingerprint of the base-relative workspace view. */

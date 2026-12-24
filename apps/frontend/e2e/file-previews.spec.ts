@@ -91,3 +91,96 @@ test('a table scrolls under its headings, a plot fits, and a notebook reads down
   await shot('notebook');
   expect(await page.title()).toBe(title);
 });
+
+/** Two pages: common fonts the file does not hold, Chinese by a named map, and a script. */
+function pdf(): Buffer {
+  const stream = (body: string) => `<< /Length ${body.length} >>\nstream\n${body}\nendstream`;
+  const page = (contents: number) =>
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 500] /Contents ${contents} 0 R ` +
+    '/Resources << /Font << /F1 7 0 R /F2 8 0 R >> >> >>';
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R /OpenAction << /S /JavaScript /JS (app.alert\\("ran"\\)) >> >>',
+    '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+    page(5),
+    page(6),
+    stream('BT /F1 60 Tf 40 250 Td (Results) Tj /F2 60 Tf 0 -100 Td <7ED3679C> Tj ET'),
+    stream('0 0 400 500 re f'),
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    '<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H ' +
+      '/DescendantFonts [9 0 R] >>',
+    '<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /FontDescriptor 10 0 R ' +
+      '/CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 2 >> >>',
+    '<< /Type /FontDescriptor /FontName /STSong-Light /Flags 4 /FontBBox [0 -200 1000 900] ' +
+      '/ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>',
+  ];
+  let body = '%PDF-1.7\n%\x00\xff\n';
+  const offsets = objects.map((object, index) => {
+    const at = body.length;
+    body += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return at;
+  });
+  const start = body.length;
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  body += offsets.map((at) => `${String(at).padStart(10, '0')} 00000 n \n`).join('');
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${start}\n%%EOF\n`;
+  return Buffer.from(body, 'latin1');
+}
+
+/** How much of a drawn page is not white, and whether anything is drawn at all. */
+const inked = (canvas: HTMLCanvasElement) => {
+  if (!canvas.width) return 0;
+  const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+  let dark = 0;
+  for (let at = 0; at < data.length; at += 4) if (data[at + 3] > 128 && data[at] < 128) dark += 1;
+  return dark / (data.length / 4);
+};
+
+test('a PDF shows its pages with their fonts, and one past the limit is read whole', async ({
+  page,
+}, info) => {
+  const bytes = pdf();
+  const failures: string[] = [];
+  const loaded: string[] = [];
+  page.on('dialog', (dialog) => {
+    failures.push(`dialog: ${dialog.message()}`);
+    void dialog.dismiss();
+  });
+  page.on('console', (message) => {
+    if (message.type() === 'error') failures.push(message.text());
+  });
+  page.on('response', (response) => loaded.push(new URL(response.url()).pathname));
+  const { workspace } = await openFiles(page, {
+    'fig.pdf': { content_base64: bytes.toString('base64'), size: bytes.length, binary: true },
+    'paper.pdf': { content: null, size: 2_000_000, binary: false, truncated: true },
+  });
+  await page.route('**/api/v1/agent/jobs/source/files/download**', (route) =>
+    route.fulfill({ body: bytes, contentType: 'application/octet-stream' }),
+  );
+  expect(loaded.filter((path) => path.includes('pdf.worker'))).toEqual([]);
+
+  await workspace.getByRole('button', { name: 'fig.pdf' }).click();
+  const first = workspace.getByRole('img', { name: 'Page 1' });
+  await expect.poll(() => first.evaluate(inked)).toBeGreaterThan(0.01);
+  expect((await first.boundingBox())!.width).toBeLessThanOrEqual(390);
+  await expect(workspace.getByText('Page 1 of 2')).toBeVisible();
+  // The map the Chinese text names, which the file does not hold.
+  expect(loaded.filter((path) => path.endsWith('.bcmap'))).not.toEqual([]);
+  await page.screenshot({ path: info.outputPath('pdf.png') });
+
+  const pages = workspace.getByRole('region', { name: 'Pages of fig.pdf' });
+  await pages.evaluate((box) => box.scrollTo({ top: box.scrollHeight }));
+  await expect(workspace.getByText('Page 2 of 2')).toBeVisible();
+  await expect
+    .poll(() => workspace.getByRole('img', { name: 'Page 2' }).evaluate(inked))
+    .toBeGreaterThan(0.95);
+  await workspace.getByRole('button', { name: 'Zoom in' }).click();
+  await expect(workspace.getByText('Page 2 of 2')).toBeVisible();
+  expect(await pages.evaluate((box) => box.scrollWidth > box.clientWidth)).toBe(true);
+
+  await workspace.getByRole('button', { name: 'Back to file list' }).click();
+  await workspace.getByRole('button', { name: 'paper.pdf' }).click();
+  await expect
+    .poll(() => workspace.getByRole('img', { name: 'Page 1' }).evaluate(inked))
+    .toBeGreaterThan(0.01);
+  expect(failures).toEqual([]);
+});

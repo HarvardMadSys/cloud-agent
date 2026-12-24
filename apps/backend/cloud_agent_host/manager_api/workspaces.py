@@ -30,6 +30,7 @@ from cloud_agent_host.operation_call import open_call
 from cloud_agent_host.retained_workspace import (
     RetainedWorkspaceError,
     list_retained_images,
+    read_retained_bytes,
     read_retained_file,
     read_retained_image,
     write_retained_file,
@@ -108,6 +109,22 @@ class WorkspaceRoutes:
             self._context.retained_operation,
             workspace_id,
             lambda retained, _call: read_retained_image(retained, relative),
+            start_seq=start_seq,
+        )
+
+    @route("GET", "/workspaces/{workspace_id}/files/bytes")
+    async def file_bytes(
+        self,
+        workspace_id: str,
+        start_seq: StartSeq,
+        path: str = Query(..., min_length=1, max_length=4096),
+    ) -> dict[str, Any]:
+        """Open one file of any kind as base64, under the image bound."""
+        relative = _relative_path(path)
+        return await self._context.endpoint_calls.run(
+            self._context.retained_operation,
+            workspace_id,
+            lambda retained, _call: read_retained_bytes(retained, relative),
             start_seq=start_seq,
         )
 

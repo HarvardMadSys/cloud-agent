@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useT } from '@/components/providers';
 import { CopyButton } from '@/components/ui/CopyButton';
@@ -9,10 +9,13 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { AgentJobFileApi, AgentJobFileStatus } from '@/lib/api/agents';
 
 import { filePreviewOf, type FilePreview } from './filePreview';
+import { LargeFileDownload } from './LargeFileDownload';
+import { isDownloadable, isPdf, readPdf } from './pdfFile';
 import { CodeView, MAX_PREVIEW_LINES, PreviewLimit } from './WorkspaceCode';
 import { basename, FittedImage, LargeFilePreview } from './WorkspaceImage';
 import { WorkspaceMarkdown } from './WorkspaceMarkdown';
 import { WorkspaceNotebook } from './WorkspaceNotebook';
+import { WorkspacePdf } from './WorkspacePdf';
 import { WorkspaceTable } from './WorkspaceTable';
 import { CHANGE_INK } from '@/components/features/agents/changeInks';
 import { formatFileSize } from '@/lib/metricFormat';
@@ -146,12 +149,14 @@ function ViewToggle({
 }
 
 function FileMeta({
+  jobId,
   file,
   assets,
   preview,
   view,
   onView,
 }: {
+  jobId: string;
   file: AgentJobFileApi;
   assets: FileAssets;
   preview: FilePreview | null;
@@ -167,7 +172,7 @@ function FileMeta({
       {file.status ? (
         <span className={`font-medium ${statusClass(file.status)}`}>{file.status}</span>
       ) : null}
-      {file.truncated ? <span>{t('workspaceFiles.truncated')}</span> : null}
+      {file.truncated && !isPdf(file) ? <span>{t('workspaceFiles.truncated')}</span> : null}
       <span className="ml-auto flex flex-wrap items-center justify-end gap-1">
         {preview ? <ViewToggle kind={preview.kind} view={view} onChange={onView} /> : null}
         {contents !== null ? (
@@ -189,6 +194,8 @@ function FileMeta({
           >
             {t('workspaceFiles.download')}
           </a>
+        ) : isDownloadable(file) ? (
+          <LargeFileDownload key={file.path} jobId={jobId} path={file.path} />
         ) : null}
       </span>
       {notCopied === file ? <NotCopied className="basis-full" /> : null}
@@ -236,6 +243,7 @@ function fillsPane(
     (file.truncated && file.content == null) ||
     Boolean(assets?.preview) ||
     Boolean(file.binary) ||
+    isPdf(file) ||
     preview?.kind === 'svg' ||
     preview?.kind === 'table'
   );
@@ -243,7 +251,7 @@ function fillsPane(
 
 /** Whether the file is shown in a space of a given height, rather than as tall as it runs. */
 export function needsHeight(file: AgentJobFileApi, view: FileViewMode): boolean {
-  if (file.binary || file.content == null) return true;
+  if (file.binary || file.content == null || isPdf(file)) return true;
   return view === 'preview' && fillsPane(file, null, filePreviewOf(file));
 }
 
@@ -277,6 +285,11 @@ function PreviewBody({
   return <MarkdownPreview jobId={jobId} path={path} content={content} onOpenFile={onOpenFile} />;
 }
 
+function PdfPreview({ jobId, file }: { jobId: string; file: AgentJobFileApi }) {
+  const read = useCallback(() => readPdf(jobId, file), [jobId, file]);
+  return <WorkspacePdf name={basename(file.path)} read={read} />;
+}
+
 function FileBody({
   jobId,
   file,
@@ -292,12 +305,19 @@ function FileBody({
   onOpenFile: (path: string) => void;
 }) {
   const t = useT();
+  if (isPdf(file)) return <PdfPreview jobId={jobId} file={file} />;
   if (file.truncated && file.content == null) {
     return (
       <LargeFilePreview
         jobId={jobId}
         path={file.path}
-        fallback={<PaneMessage>{t('workspaceFiles.tooLarge')}</PaneMessage>}
+        fallback={
+          <PaneMessage>
+            {t(
+              isDownloadable(file) ? 'workspaceFiles.tooLargeDownload' : 'workspaceFiles.tooLarge',
+            )}
+          </PaneMessage>
+        }
       />
     );
   }
@@ -342,7 +362,14 @@ export function FileView({
   const shown = view === 'preview' ? preview : null;
   return (
     <div className={fillsPane(file, assets, shown) ? 'flex h-full flex-col' : undefined}>
-      <FileMeta file={file} assets={assets} preview={preview} view={view} onView={onView} />
+      <FileMeta
+        jobId={jobId}
+        file={file}
+        assets={assets}
+        preview={preview}
+        view={view}
+        onView={onView}
+      />
       <FileBody jobId={jobId} file={file} assets={assets} preview={shown} onOpenFile={onOpenFile} />
     </div>
   );
