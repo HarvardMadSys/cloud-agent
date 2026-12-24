@@ -398,7 +398,11 @@ class SandboxManagerClient:
     async def list_sandboxes(
         self, *, timeout: float = 10, thread_id: str | None = None
     ) -> list[dict[str, Any]]:
-        """Read retained-container inventory, optionally scoped to one shared group."""
+        """Read retained-container inventory, optionally scoped to one shared group.
+
+        Raises while the host holds a container Docker cannot read: the rows are then not all of
+        what it holds, and releasing a server asks for them to learn that it holds nothing.
+        """
         try:
             status_code, raw = await self._exchange(
                 "GET",
@@ -418,6 +422,10 @@ class SandboxManagerClient:
             raise SandboxManagerError(502, "The sandbox manager inventory is invalid.") from None
         if not isinstance(body, dict) or not isinstance(body.get("sandboxes"), list):
             raise SandboxManagerError(502, "The sandbox manager inventory is incomplete.")
+        if body.get("unreadable"):
+            raise SandboxManagerError(
+                503, "The server holds a sandbox container that Docker cannot read."
+            )
         rows = body["sandboxes"]
         if not all(isinstance(row, dict) and row.get("sandbox_id") for row in rows):
             raise SandboxManagerError(502, "The sandbox manager inventory is invalid.")

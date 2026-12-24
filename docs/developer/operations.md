@@ -1486,6 +1486,17 @@ environment test or prebuild still uses is removed by that run; one that
 reconciliation cannot remove, such as one with an unknown container attached, is
 logged as `chat_network_prune_failed` and retried on the next pass.
 
+A container that Docker cannot inspect, for example because a power loss damaged
+its layer, does not affect the host's other sandboxes. Sandbox Manager logs it as
+the error `chat_sandbox_unreadable` once a minute, with `container_name`,
+`container_id`, `sandbox_id` and Docker's reason in `detail`, and never treats it
+as gone: it keeps its network, its chat cannot run, and it cannot be deleted from
+the admin console. The host adopts it again within a minute of Docker being able
+to inspect it. Run `docker container inspect` on the host with the logged name to
+see the error, and restart Docker or repair its storage to recover the container.
+`docker rm` deletes the chat's files with it, so use it only when they are not
+needed.
+
 ### 1. Only enrolled sandbox hosts run jobs
 
 Jobs run only on enrolled hosts. Deploy at least one host through
