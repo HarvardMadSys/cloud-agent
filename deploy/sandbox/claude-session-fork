@@ -90,6 +90,12 @@ def _session_entries(session_id: str, directory: str) -> list[dict[str, Any]]:
     return chain
 
 
+_INTERRUPT_TEXTS = (
+    "[Request interrupted by user]",
+    "[Request interrupted by user for tool use]",
+)
+
+
 def _is_main_entry(entry: dict[str, Any]) -> bool:
     return not entry.get("isSidechain") and not entry.get("isMeta") and not entry.get("teamName")
 
@@ -106,6 +112,31 @@ def _is_task_notification(entry: dict[str, Any], content: object) -> bool:
     return isinstance(content, str) and content.lstrip().startswith("<task-notification>")
 
 
+def _is_interrupt(entry: dict[str, Any], content: object) -> bool:
+    """Whether Claude wrote this user record to say that a turn was interrupted.
+
+    The pinned CLI marks it. Without the mark only the text tells, unless the record names a
+    prompt's own source: a person may send the same words.
+    """
+    if entry.get("interruptedByCancel") is True:
+        return True
+    return (
+        entry.get("rowSource") != "local"
+        and isinstance(content, list)
+        and len(content) == 1
+        and isinstance(content[0], dict)
+        and content[0].get("text") in _INTERRUPT_TEXTS
+    )
+
+
+def _is_command_output(content: object) -> bool:
+    """Whether this is what a slash command printed, which follows the command's own record.
+
+    Claude writes it as a bare string, and the platform's own prompts as a list of blocks.
+    """
+    return isinstance(content, str) and content.startswith("<local-command-stdout>")
+
+
 def _is_platform_user(entry: dict[str, Any]) -> bool:
     if entry.get("type") != "user" or not _is_main_entry(entry):
         return False
@@ -115,7 +146,11 @@ def _is_platform_user(entry: dict[str, Any]) -> bool:
     if not isinstance(message, dict) or message.get("role") != "user":
         return False
     content = message.get("content")
-    if _is_task_notification(entry, content):
+    if (
+        _is_task_notification(entry, content)
+        or _is_interrupt(entry, content)
+        or _is_command_output(content)
+    ):
         return False
     # Claude writes tool results as user-role records. They are continuations of
     # the same platform prompt, not a second native turn.

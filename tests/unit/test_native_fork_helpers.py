@@ -163,6 +163,77 @@ def test_claude_fork_does_not_count_a_task_notification_as_a_turn(
         anchor(messages, 4)
 
 
+@pytest.mark.parametrize(
+    ("text", "mark"),
+    [
+        # As the pinned CLI writes them, and as one without the mark does.
+        ("[Request interrupted by user]", {"interruptedByCancel": True, "rowSource": "harness"}),
+        ("[Request interrupted by user for tool use]", {"interruptedByCancel": True}),
+        ("[Request interrupted by user]", {}),
+        ("[Request interrupted by user for tool use]", {}),
+    ],
+)
+def test_claude_fork_does_not_count_an_interrupt_as_a_turn(
+    monkeypatch: pytest.MonkeyPatch, text: str, mark: dict
+) -> None:
+    """A Stop leaves a user record of Claude's own after the stopped prompt.
+
+    So does the host's stop of a turn that Claude opened between two prompts.
+    """
+    anchor = _claude_script(monkeypatch)["assistant_anchor"]
+
+    def message(kind: str, uuid: str, text: str = "", **fields: object) -> dict:
+        content = [{"type": "text", "text": text}]
+        return {
+            "type": kind,
+            "uuid": uuid,
+            "message": {"role": kind, "content": content},
+            **fields,
+        }
+
+    messages = [
+        message("user", "user-1", "run the server", rowSource="local"),
+        message("assistant", "assistant-1"),
+        message("user", "interrupt", text, **mark),
+        message("user", "user-2", "go on", rowSource="local"),
+        message("assistant", "assistant-2"),
+        # The same words from the owner are their turn.
+        message("user", "user-3", text, rowSource="local"),
+        message("assistant", "assistant-3"),
+    ]
+
+    assert [anchor(messages, turn) for turn in (1, 2, 3)] == [
+        "assistant-1",
+        "assistant-2",
+        "assistant-3",
+    ]
+    with pytest.raises(ValueError, match=r"4 of 3"):
+        anchor(messages, 4)
+
+
+def test_claude_fork_counts_a_slash_command_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Claude writes a command and what it printed as two user records."""
+    anchor = _claude_script(monkeypatch)["assistant_anchor"]
+
+    def message(kind: str, uuid: str, content: object = "") -> dict:
+        return {"type": kind, "uuid": uuid, "message": {"role": kind, "content": content}}
+
+    printed = "<local-command-stdout>Compacted </local-command-stdout>"
+    messages = [
+        message("user", "user-1", [{"type": "text", "text": "hello"}]),
+        message("assistant", "assistant-1"),
+        message("user", "command", "<command-name>/compact</command-name>"),
+        message("user", "output", printed),
+        message("user", "user-3", [{"type": "text", "text": printed}]),
+        message("assistant", "assistant-3"),
+    ]
+
+    assert anchor(messages, 1) == "assistant-1"
+    assert anchor(messages, 3) == "assistant-3"
+    with pytest.raises(ValueError, match="no settled assistant boundary"):
+        anchor(messages, 2)
+
+
 def test_claude_raw_chain_follows_logical_parent_across_compaction(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

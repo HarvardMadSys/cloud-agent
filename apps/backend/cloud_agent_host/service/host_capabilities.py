@@ -17,6 +17,7 @@ from cloud_agent_host.service.host_runtime import default_slots
 from cloud_agent_host.service.local_settings import host_setting
 from cloud_agent_shared.model_connections import MODEL_RELAY_CAPABILITY, MODEL_RELAY_URL_ENV
 from cloud_agent_shared.shared_protocol import (
+    FORK_HELPER_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
     SHARED_SANDBOX_RUNTIME_PINS,
@@ -83,6 +84,7 @@ def _shared_live_host_capabilities(
         # readable for a goal report: the settle path that ends the turn is
         # the one that reports it whole, before anything bounds it.
         SHARED_SANDBOX_CAPABILITY,
+        FORK_HELPER_CAPABILITY,
         # Named per runtime: the sandbox manager of this same deployment takes a
         # message into a running turn only through a driver that wires it.
         *steerable,

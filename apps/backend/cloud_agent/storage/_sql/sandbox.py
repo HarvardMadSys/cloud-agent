@@ -16,6 +16,7 @@ from cloud_agent.storage._sql.hosts import (
 from cloud_agent_shared.sandbox_restore import MAX_RESTORE_ATTEMPTS, RESTORE_RETRY_DELAYS_S
 from cloud_agent_shared.shared_protocol import (
     FORK_HELPER,
+    FORK_HELPER_CAPABILITY,
     MID_TURN_INPUT_CAPABILITY_PREFIX,
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 SHARED_SANDBOX_CAPABILITY_JSON = json.dumps([SHARED_SANDBOX_CAPABILITY], separators=(",", ":"))
+_FORK_HELPER_CAPABILITY_JSON = json.dumps([FORK_HELPER_CAPABILITY], separators=(",", ":"))
 
 # Host ``h`` ships the exact Agent CLI version group ``g``'s container runs.
 # Every release rebuilds the image, so asking whether the host still runs the
@@ -32,10 +34,9 @@ SHARED_SANDBOX_CAPABILITY_JSON = json.dumps([SHARED_SANDBOX_CAPABILITY], separat
 HOST_SHIPS_GROUP_CLI = "(h.runtime_versions_available -> g.runtime_id) ? g.runtime_version"
 
 # Whether the host holding group ``g`` can fork one of its members at a
-# historical anchor: the container's fork helper is the reviewed pin and the
-# host drives the CLI version the container runs. A host running the very image
-# the group was created from satisfies both, and is the only proof for a group
-# whose helper is not the pin.
+# historical anchor: it drives the CLI version the container runs, and either puts
+# its own fork helper there first or finds the reviewed pin. A host running the very
+# image the group was created from satisfies both.
 NATIVE_FORK_CAPABLE = f"""EXISTS (
     SELECT 1 FROM agent_runner_hosts h
     WHERE h.host = g.host
@@ -44,8 +45,11 @@ NATIVE_FORK_CAPABLE = f"""EXISTS (
       AND (
           h.sandbox_image_digest = g.sandbox_image_digest
           OR (
-              g.fork_helper_version = '{SHARED_SANDBOX_HELPER_PINS[FORK_HELPER]}'
-              AND {HOST_SHIPS_GROUP_CLI}
+              {HOST_SHIPS_GROUP_CLI}
+              AND (
+                  h.capabilities @> '{_FORK_HELPER_CAPABILITY_JSON}'::jsonb
+                  OR g.fork_helper_version = '{SHARED_SANDBOX_HELPER_PINS[FORK_HELPER]}'
+              )
           )
       )
 )"""

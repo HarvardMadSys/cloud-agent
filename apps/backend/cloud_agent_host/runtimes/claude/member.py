@@ -99,6 +99,11 @@ class ClaudeMember(MemberLaunch):
         return claude_member_config_dir(launch.slot_id, launch.thread_id)
 
     @override
+    def prepare_fork(self, manager: ChatSandboxManager, spec: ChatSandboxSpec) -> None:
+        # A chat keeps its container, and its image's helper, through every release.
+        manager.ensure_fork_helper(spec)
+
+    @override
     def fork_child(
         self,
         manager: ChatSandboxManager,
