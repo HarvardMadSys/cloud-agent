@@ -29,6 +29,7 @@ from cloud_agent.workers.recovery_maintenance import (
 )
 from cloud_agent.workers.sandbox_deletion import coordinate_sandbox_deletions
 from cloud_agent.workers.sandbox_move_out import coordinate_move_out
+from cloud_agent.workers.stop_notice import STOP_NOTICE
 from cloud_agent.workers.work_signal import WorkSignal
 
 if TYPE_CHECKING:
@@ -490,7 +491,7 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
         started_writer = MeasurementWriter()
         reset_writer(started_writer)
         writer = started_writer
-        with _startup_heap_frozen():
+        with _startup_heap_frozen(), STOP_NOTICE.given_by_signals():
             yield
     except BaseException as exc:
         primary = exc
