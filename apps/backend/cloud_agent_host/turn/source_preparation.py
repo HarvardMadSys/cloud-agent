@@ -486,9 +486,10 @@ def repo_clone_base_url(*, clone_token: str | None = None) -> str:
     base = os.environ.get(ENV_REPO_CLONE_BASE_URL, "").strip() or "https://github.com"
     parsed = urlparse(base)
     if parsed.scheme not in {"https", "http", "git"} or not parsed.hostname:
-        raise WorktreeError(
-            f"{ENV_REPO_CLONE_BASE_URL} must be an http(s) or git URL, got {base!r}"
-        )
+        raise WorktreeError(f"{ENV_REPO_CLONE_BASE_URL} must be an http(s) or git URL")
+    if parsed.username or parsed.password:
+        # Each sandbox keeps the address as its ``origin``.
+        raise WorktreeError(f"{ENV_REPO_CLONE_BASE_URL} must not contain a login")
     if clone_token and parsed.scheme != "https":
         raise WorktreeError(
             f"refusing to send a repository credential over {parsed.scheme!r}; "
