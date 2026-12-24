@@ -439,6 +439,7 @@ def test_an_answer_that_pi_cannot_run_again_ends_the_turn(pi, monkeypatch):
     It cannot go on from a finished answer, and says nothing about it.
     """
     monkeypatch.setattr(pi_turn, "PI_RESUME_S", 0.1)
+    monkeypatch.setattr(pi_turn, "PI_HELD_BACK_S", 0.1)
     pi.accept(*_COMPLETE, *_REPEATS)
 
     result = pi.ended()
@@ -460,6 +461,36 @@ def test_an_announced_run_that_pi_has_begun_is_waited_for(pi, monkeypatch):
     pi.process.state["isStreaming"] = False
     pi.process.say(*_COMPLETE)
     assert pi.ended().final_output == "the answer"
+
+
+@pytest.mark.parametrize(
+    "announced",
+    [
+        pytest.param([_end(_failed("full")), *_REPEATS], id="compaction"),
+        pytest.param([_end(_failed("500: busy")), _retry(delay_ms=50)], id="retry"),
+    ],
+)
+def test_an_announced_run_that_a_plugin_holds_back_is_waited_for(pi, monkeypatch, announced):
+    """0.73.1 is idle again before it writes the ``agent_start`` a slow handler keeps."""
+    monkeypatch.setattr(pi_turn, "PI_RESUME_S", 0.05)
+    pi.accept(_START, *announced)
+    pi.until(lambda: pi.turn._idle_since is not None)
+    pi.goes_on()
+    pi.process.say(*_COMPLETE)
+    result = pi.ended()
+    assert (result.status, result.final_output) == ("completed", "the answer")
+    assert pi.of_type("error") == []
+
+
+def test_stop_after_a_compaction_ends_an_idle_pi_without_its_process(pi, monkeypatch):
+    pi.accept(*_COMPLETE, *_REPEATS)
+    pi.until(lambda: [row for row in pi.of_type("lifecycle") if "compact" in row["phase"]])
+    pi.goes_on()
+    monkeypatch.setattr(pi_turn, "PI_RESUME_S", 0.1)
+    pi.turn.interrupt()
+    result = pi.ended()
+    assert (result.status, result.native_turn_settled) == ("cancelled", True)
+    assert not pi.session.retire_after_turn
 
 
 def test_a_run_that_a_command_starts_belongs_to_its_turn(pi, monkeypatch):
@@ -510,6 +541,7 @@ def test_no_state_waits_for_ever_for_a_pi_that_says_nothing_more(
     for limit, seconds in {
         "PI_SILENCE_S": 0.1,
         "PI_RESUME_S": 0.1,
+        "PI_HELD_BACK_S": 0.1,
         "PI_ANSWER_S": 0.2,
         "PI_BUSY_S": 0.5,
     }.items():

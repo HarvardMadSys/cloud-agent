@@ -27,6 +27,9 @@ PI_BUSY_S = 10 * 60.0
 PI_SILENCE_S = 60.0
 #: The same once pi should have begun its next run. It takes 0.1 seconds.
 PI_RESUME_S = 1.0
+#: How much later the turn asks again when pi is idle though it announced a run. 0.73.1 holds a
+#: whole run's lines back while a plugin's handler of its ``agent_start`` works.
+PI_HELD_BACK_S = 10.0
 #: The same after a prompt without a run. A plugin's command can start one, and 0.73.1 says
 #: that it is idle until the handlers of ``before_agent_start`` have returned.
 PI_COMMAND_S = 3.0
@@ -48,7 +51,7 @@ class PiTurn(JsonResidentTurn[PiRuntime]):
     announced ahead of it is the end. ``agent_settled`` (1.x) only prompts the question.
 
     pi can also announce a run and never begin it, without a word. So the turn asks again
-    after a silence in every state, and an idle pi has then ended an announced run too.
+    after a silence in every state, and a pi that is idle twice has ended an announced run too.
     """
 
     def __init__(self, session: PiRpcSession, process: SandboxProcess) -> None:
@@ -75,7 +78,7 @@ class PiTurn(JsonResidentTurn[PiRuntime]):
         #: Whether it was asked after a silence, and when the next silence is long enough.
         self._after_silence = False
         self._ask_at = time.monotonic() + PI_SILENCE_S
-        #: Since when pi has said that it is idle in a run.
+        #: Since when pi has said that it is idle in a run, or though it announced one.
         self._idle_since: float | None = None
         #: When the provider's present run of failures began.
         self._failing_since: float | None = None
@@ -210,7 +213,8 @@ class PiTurn(JsonResidentTurn[PiRuntime]):
         require(state, "isCompacting", bool)
         now = time.monotonic()
         self._state_request = None
-        self._ask_at = now + PI_SILENCE_S
+        stopped = self._cancelled or self._gave_up is not None
+        self._ask_at = now + (PI_RESUME_S if stopped else PI_SILENCE_S)
         if state["isStreaming"] or state["isCompacting"]:
             self._idle_since = None
             if state["isStreaming"] and (not self._ran or self._after_silence):
@@ -224,6 +228,9 @@ class PiTurn(JsonResidentTurn[PiRuntime]):
                 return False
             self._failure = "pi ended its run without saying how"
             return True
+        if self._after_silence and self._continues and not stopped and self._idle_since is None:
+            self._idle_since, self._ask_at = now, now + PI_HELD_BACK_S
+            return False
         if self._after_silence:
             return True
         if self._continues:
