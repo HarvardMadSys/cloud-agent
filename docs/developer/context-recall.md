@@ -145,7 +145,8 @@ When a turn ends during a compaction, its request stays at the end of the
 session. The bridge looks for one before the next prompt, and after a restart.
 OpenCode would answer the old prompt, or keep it in a history that is then too
 long to compact, so the bridge adds the new prompt to the unanswered one and
-has the same compaction made again. For Kilo, which compacts a conversation of
+has the same compaction made again. If the unanswered prompt was stopped, a
+note to the agent says so. For Kilo, which compacts a conversation of
 any size, it removes the request. A prompt that alone exceeds OpenCode's window
 is shortened in the session, with a note in its place, and the chat says so.
 

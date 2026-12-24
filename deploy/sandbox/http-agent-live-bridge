@@ -91,13 +91,39 @@ def _texts(message: dict[str, Any]) -> list[Any]:
 
 #: Marks a later prompt's text in the message it was folded into.
 FOLDED = "cloud_agent_folded_prompt"
+#: Marks the bridge's note, for the agent, that the prompt before it was stopped.
+STOPPED = "cloud_agent_stopped_prompt"
+STOPPED_NOTE = (
+    "[The previous message was stopped before it was answered. "
+    "Do not act on it unless a later message asks for it.]"
+)
 #: What is left of a text that alone exceeds the model's window.
 SHORTENED_TEXT_CHARS = 4000
 
 
-def _is_folded(part: Any) -> bool:
+def _is_marked(part: Any, mark: str) -> bool:
     metadata = part.get("metadata") if isinstance(part, dict) else None
-    return isinstance(metadata, dict) and metadata.get(FOLDED) is True
+    return isinstance(metadata, dict) and metadata.get(mark) is True
+
+
+def _folded_parts(first: dict[str, Any], later: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The parts of ``later`` prompts to add to ``first``, each with its note if it was stopped."""
+    held = _texts(first)
+    folded = []
+    copied = False
+    for part in (part for message in later for part in message["parts"]):
+        if part.get("synthetic"):
+            continue
+        plain = {k: v for k, v in part.items() if k not in {"id", "messageID", "sessionID"}}
+        if part.get("type") == "text" and not _is_marked(part, STOPPED):
+            # The server's own copy of a prompt is not another one.
+            copied = part.get("text") in held
+            plain["metadata"] = {FOLDED: True}
+        elif part.get("type") != "text":
+            copied = False
+        if not copied:
+            folded.append(plain)
+    return folded
 
 
 class UnfinishedCompaction(NamedTuple):
@@ -196,7 +222,7 @@ def _platform_users(messages: list[Any]) -> list[dict[str, Any]]:
         if _is_platform_user(message):
             texts = _texts(message)
             if not (compacted and texts == prompt):
-                folded = [part for part in message["parts"] if _is_folded(part)]
+                folded = [part for part in message["parts"] if _is_marked(part, FOLDED)]
                 users.extend([info] * (1 + len(folded)))
             prompt = texts
         elif any(
@@ -1410,13 +1436,13 @@ class Bridge:
         names = ("session", str(self.session_id), *parts)
         return "".join(f"/{urllib.parse.quote(name, safe='')}" for name in names)
 
+    def _prompt_body(self, parts: list[dict[str, Any]]) -> dict[str, Any]:
+        return {"model": {"providerID": "freeinference", "modelID": self.model}, "parts": parts}
+
     def _admission(self, prompt: str) -> dict[str, Any]:
         """The request that sends ``prompt``; the caller holds the turn lock."""
         text = {"type": "text", "text": prompt}
-        body: dict[str, Any] = {
-            "model": {"providerID": "freeinference", "modelID": self.model},
-            "parts": [text],
-        }
+        body = self._prompt_body([text])
         if not self._compaction_open:
             return body
         try:
@@ -1455,19 +1481,8 @@ class Bridge:
             self._compaction_open = False
             return body
         first, *later = left.prompts
-        held = _texts(first)
-        parts = [part for m in later for part in m["parts"] if not part.get("synthetic")]
-        folded = [
-            {
-                **{k: v for k, v in part.items() if k not in {"id", "messageID", "sessionID"}},
-                **({"metadata": {FOLDED: True}} if part.get("type") == "text" else {}),
-            }
-            # The server's own copy of a prompt is not another one.
-            for part in parts
-            if part.get("type") != "text" or part.get("text") not in held
-        ]
         first_id = first["info"]["id"]
-        added = [*folded, {**text, "metadata": {FOLDED: True}}]
+        added = [*_folded_parts(first, later), {**text, "metadata": {FOLDED: True}}]
         self.request(
             "POST",
             self._session_path("message"),
@@ -1484,6 +1499,18 @@ class Bridge:
             {**again, "auto": True, "overflow": True},
         )
         return {**body, "messageID": request_id, "parts": []}
+
+    def _note_stop(self) -> None:
+        """Tell the agent that a prompt was stopped, where the next one will join it."""
+        if self.runtime == "kilo" or not self._compaction_open:
+            return
+        left = unfinished_compaction(self.request("GET", self._session_path("message")))
+        if left is None or not (left.overflow and left.has_history and left.prompts):
+            return
+        note = {"type": "text", "text": STOPPED_NOTE, "metadata": {STOPPED: True}}
+        message_id = left.prompts[-1]["info"]["id"]
+        body = {**self._prompt_body([note]), "messageID": message_id, "noReply": True}
+        self.request("POST", self._session_path("message"), body)
 
     def _shorten(self, messages: list[dict[str, Any]]) -> None:
         """Cut the long texts of messages, and say so in them and in the chat."""
@@ -1670,6 +1697,11 @@ class Bridge:
             # Not fatal: the turn still ends at the server's own idle.
             self._abort_session(timeout=30)
             self.emit({"bridge": "interrupt_accepted", "id": command_id})
+            try:
+                self._note_stop()
+            except (BridgeError, LookupError, TypeError) as exc:
+                sys.stderr.write(f"[{self.runtime} bridge] stopped prompt not noted: {exc}\n")
+                sys.stderr.flush()
             return
         if kind == "question":
             request_id = command.get("request_id")

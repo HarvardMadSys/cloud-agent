@@ -296,6 +296,56 @@ def test_prompts_sent_since_then_are_joined_too():
     assert server.asked["messageID"] == "m-11"
 
 
+def _stop(server: Server, *history: dict[str, Any]) -> None:
+    """Stop the active turn, which leaves ``history``."""
+    server.status("busy")
+    server.begin_compaction()
+    server.history = list(history)
+    turn_id = server.bridge._turn_id
+    server.bridge.command({"id": "stop", "type": "interrupt", "turn_id": turn_id})
+    server.aborted()
+
+
+def test_the_agent_is_told_that_a_joined_prompt_was_stopped():
+    """Its sender does not want it done, although the server sends both prompts together."""
+    note = BRIDGE["STOPPED_NOTE"]
+    server = Server()
+    _stop(server, *_left_in_a_compaction())
+    server.bridge.command({"id": "turn-b", "type": "turn", "prompt": "again"})
+    assert _texts(server.history)[1] == ["the long one", note, "again"]
+
+    # That turn is stopped too.
+    stopped = _reply("m-6", "m-5", summary=True, error={"name": "MessageAbortedError"})
+    _stop(server, *server.history, stopped)
+    server.bridge.command({"id": "turn-c", "type": "turn", "prompt": "more"})
+    assert _texts(server.history)[1] == ["the long one", note, "again", note, "more"]
+
+
+def test_a_stopped_prompt_keeps_its_note_when_it_joins_an_earlier_one():
+    note = BRIDGE["STOPPED_NOTE"]
+    marked = _user("m-7", "a short one", note)
+    marked["parts"][1]["metadata"] = {BRIDGE["STOPPED"]: True}
+    copy_of_first = _user("m-9", "the long one", note)
+    copy_of_first["parts"][1]["metadata"] = {BRIDGE["STOPPED"]: True}
+    first = _left_in_a_compaction()
+    first[2]["parts"].append({**marked["parts"][1], "id": "note", "messageID": "m-3"})
+    request = _asked_to_compact("m-11", overflow=True)
+    server = Server()
+    _next_turn(server, *first, marked, copy_of_first, request)
+
+    assert _texts(server.history)[1] == ["the long one", note, "a short one", note, "again"]
+
+
+def test_a_stop_adds_no_note_where_the_next_prompt_is_not_joined():
+    for server, history in (
+        (Server("kilo"), _left_in_a_compaction()),
+        (Server(), _left_in_a_compaction(overflow=False)),
+        (Server(), _left_in_a_compaction()[:2]),
+    ):
+        _stop(server, *copy.deepcopy(history))
+        assert server.history == history
+
+
 def test_joined_prompts_still_count_as_turns_for_a_fork():
     server = Server()
     _next_turn(server, *_left_in_a_compaction())
