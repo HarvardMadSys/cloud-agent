@@ -101,10 +101,11 @@ class _Host(httpx.AsyncBaseTransport):
         self.lose: str | None = None
         #: The control plane dies when it would lose that answer, so it does nothing about it.
         self.control_plane_dies = False
-        #: Refuses every connection.
-        self.down = False
         #: ``answer`` loses the answer to the next request to end a Fork, ``request`` that request.
         self.lose_end: str | None = None
+        #: How it refuses every request to end a Fork.
+        self.refuses_to_end: str | None = None
+        self.asked_to_end = 0
         #: Runs once a Fork is answered, before its request reads the answer.
         self.before_answer: Callable[[], Awaitable[None]] | None = None
         self.cli_may_finish = threading.Event()
@@ -122,8 +123,10 @@ class _Host(httpx.AsyncBaseTransport):
 
     @override
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        if self.down:
-            raise httpx.ConnectError("connection refused", request=request)
+        if request.url.path.endswith("/fork/end"):
+            self.asked_to_end += 1
+            if self.refuses_to_end is not None:
+                return self._refusal_to_end(request)
         if self.lose_end is not None and request.url.path.endswith("/fork/end"):
             lose_end, self.lose_end = self.lose_end, None
             if lose_end == "answer":
@@ -146,6 +149,16 @@ class _Host(httpx.AsyncBaseTransport):
         if self.control_plane_dies:
             raise _ProcessDied
         raise httpx.ReadTimeout("no answer", request=request)
+
+    def _refusal_to_end(self, request: httpx.Request) -> httpx.Response:
+        if self.refuses_to_end == "timeout":
+            raise httpx.ReadTimeout("no answer", request=request)
+        status, answer = {
+            "older manager": (404, {"detail": "Not Found"}),
+            "error": (500, {"detail": "Internal Server Error"}),
+            "still forking": (200, {"ended": False}),
+        }[str(self.refuses_to_end)]
+        return httpx.Response(status, json=answer, request=request)
 
     async def finish_unread(self) -> None:
         """Let the CLI finish, and the requests whose answers nobody reads."""
@@ -297,22 +310,63 @@ async def test_a_fork_is_ended_later_when_the_request_to_end_it_was_lost_too(
     assert await _claimed_next(api, job["thread_id"])
 
 
-async def test_a_given_up_fork_of_a_host_that_is_gone_is_left_to_the_reaper(
+async def _minutes_pass(api: Api, minutes: int) -> None:
+    """Every time of every Fork lies ``minutes`` further back."""
+    await api.pool.execute(
+        "UPDATE agent_session_forks SET created_at = created_at - make_interval(mins => $1), "
+        "updated_at = updated_at - make_interval(mins => $1), "
+        "end_due_at = end_due_at - make_interval(mins => $1), "
+        "coordinator_lease_expires_at = "
+        "    coordinator_lease_expires_at - make_interval(mins => $1)",
+        minutes,
+    )
+
+
+@pytest.mark.parametrize("refuses", ["older manager", "error", "timeout", "still forking"])
+async def test_a_host_that_never_ends_a_fork_holds_its_chat_for_fifteen_minutes(
+    api: Api, host: _Host, refuses: str
+) -> None:
+    """Asking the host, by the pass or by a repeated request, does not put off the end."""
+    job = await _settled_chat(api)
+    host.lose, host.refuses_to_end = "answer", refuses
+    assert await _fork(api, job, "one") == _GIVEN_UP
+    assert not await _claimed_next(api, job["thread_id"])
+
+    for _minute in range(14):
+        await _minutes_pass(api, 1)
+        await session_fork.end_given_up_forks(api.store)
+        assert await _fork(api, job, "one") == _GIVEN_UP
+        assert await api.store.session_fork.reap_stalled_session_forks() == []
+    assert host.asked_to_end == 15
+
+    await _minutes_pass(api, 1)
+    # A repeated request holds the Fork just when it is due.
+    assert await _fork(api, job, "one") == _GIVEN_UP
+    await session_fork.end_given_up_forks(api.store)
+    (failed,) = await api.store.session_fork.reap_stalled_session_forks()
+
+    assert failed["recovery_action"] == "cleanup"
+    assert {residency["role"] for residency in failed["cleanup_residencies"]} == {
+        "source",
+        "target",
+    }
+    assert await _forks(api) == ["failed"]
+    assert await _children(api, job["thread_id"]) == [(True, None)]
+    assert await _fork(api, job, "one") == _ENDED
+    claim = await api.client.post("/v1/agent/worker/claim", json=_claim_body("w"))
+    assert claim.json()["thread_id"] == job["thread_id"], "the message sent meanwhile goes on"
+
+
+async def test_a_new_fork_reads_why_it_waits_for_one_that_was_given_up(
     api: Api, host: _Host
 ) -> None:
-    """Each claim of the Fork would put the reaper off."""
+    """The web app takes a new key once it has read `native_fork_failed`."""
     job = await _settled_chat(api)
-    host.lose, host.lose_end = "answer", "request"
-    await _fork(api, job, "one")
-    await api.pool.execute(_EXPIRE_COORDINATOR_SQL)
-    touched = "SELECT updated_at FROM agent_session_forks"
-    before = await api.pool.fetchval(touched)
-    host.down = True
+    host.lose, host.refuses_to_end = "answer", "error"
+    assert await _fork(api, job, "one") == _GIVEN_UP
 
-    await session_fork.end_given_up_forks(api.store)
-
-    assert await api.pool.fetchval(touched) == before
-    host.down = False
+    assert await _fork(api, job, "two") == {**_GIVEN_UP, "type": "fork_in_progress"}
+    assert await _forks(api) == ["preparing"], "the refused request made none"
 
 
 async def test_a_lost_answer_does_not_end_a_fork_that_another_request_took_over(

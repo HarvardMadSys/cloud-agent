@@ -75,9 +75,11 @@ class _ForkMaterializationStorage(Protocol):
 #: Why a Fork failed whose answer from the host was lost.
 _UNANSWERED = "The chat's sandbox did not answer, so the Fork was ended. Try again."
 
-#: What the owner reads while the host has not yet confirmed that such a Fork is over.
+#: What the owner reads, also on a new Fork, until the host has confirmed that such a Fork is over
+#: or the reaper has failed it.
 _GIVEN_UP = (
-    "The chat's sandbox did not answer, so the Fork was given up. Try again in a few minutes."
+    "The chat's sandbox did not answer, so the Fork was given up. New messages and Forks of this "
+    "chat wait until it is over, at most about 15 minutes."
 )
 
 # Past the host request's deadline, so a second API worker cannot take over while the
@@ -278,6 +280,7 @@ async def _end_on_host(
         operation_id=operation_id,
         coordinator_token=coordinator_token,
         lease_seconds=SHARED_FORK_END_TIMEOUT_S + _LEASE_MARGIN_S,
+        ending=True,
     ):
         return
     try:
@@ -310,7 +313,7 @@ async def _give_up(
 
     No request goes on with a Fork that has a recorded failure. Its host closes the child, if it
     made one, and the owner forks again. Until the host has confirmed the end, the source chat
-    waits and `end_given_up_forks` asks again.
+    waits and `end_given_up_forks` asks again. The reaper fails a Fork whose host never does.
 
     Raises:
         Refused: always.
@@ -337,9 +340,6 @@ async def _end_given_up_fork(
         )
         if sandbox_manager is None:
             return
-        # Asked before the Fork is claimed: a claim puts off the reaper, which fails the Fork of a
-        # host that is gone.
-        await sandbox_manager.health()
         await _give_up(
             job_store,
             sandbox_manager,
@@ -555,6 +555,7 @@ _PREPARE_REFUSALS: dict[ForkRefusalCode, tuple[str, str]] = {
         "fork_in_progress",
         "Another native fork is already being prepared from this chat.",
     ),
+    "fork_given_up": ("fork_in_progress", _GIVEN_UP),
     "resident_capacity_exhausted": (
         "resident_capacity_exhausted",
         "This shared sandbox has no free resident Agent CLI slot.",

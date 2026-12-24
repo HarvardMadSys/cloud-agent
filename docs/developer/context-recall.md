@@ -39,13 +39,18 @@ the workspace runs as whichever member executes it next
 
 A Fork that fails on the host gives the source chat back once the host has
 ended the Fork: its next message runs, and it can be forked again. The host
-refuses to end a Fork while a request of it still runs, and one with an older
-sandbox manager cannot end any.
+refuses to end a Fork while a request of it still runs. One with an older
+sandbox manager cannot end any: a Fork that fails there holds its source chat
+until the control plane gives up on it, 15 minutes after its last request.
 
 If the host's answer was lost, the Fork is given up, since its owner never saw
 the new chat. The host is asked at once to end the Fork, which closes the new
 chat if it was made. Until the host confirms that, the source chat waits, and
-the control plane asks again about once a minute.
+the control plane asks again about once a minute. A host that never confirms it,
+as one with an older sandbox manager, holds the chat for about 15 minutes, or up
+to about 17 when the chat has plugins. The time counts from when the Fork was
+given up, and asking again does not extend it. The Fork then fails, and the
+control plane has the host stop its processes.
 
 If the control plane stopped while the host was forking, or a repeated request
 fails before it reaches the Fork, the source chat waits too. The same request

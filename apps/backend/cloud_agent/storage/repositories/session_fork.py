@@ -115,6 +115,17 @@ _DELETE_CHILD_SQL = """
 """
 
 
+#: How long a Fork may go without a request, or stay given up, before it is failed.
+_STALL_S = 900.0
+
+#: Of a preparing Fork: the reaper fails it. A given-up one is due at a time that nothing moves.
+#: Its lease then covers only a request to end it, which may arrive after the Fork has failed.
+_STALLED_PREPARING_SQL = """(end_due_at <= NOW()
+    OR (end_due_at IS NULL AND updated_at < NOW() - make_interval(secs => {stall})
+        AND (coordinator_lease_expires_at IS NULL
+             OR coordinator_lease_expires_at <= clock_timestamp())))"""
+
+
 def _copy_batches(copies: list[dict[str, Any]], limit: int) -> Iterator[str]:
     """``copies`` in order, as JSON arrays of at most ``limit`` characters or of one copy."""
     batch: list[str] = []
@@ -187,7 +198,7 @@ def _member_refusal(row: Any) -> ForkRefusalCode | None:
     if row["active_attempt_id"] is not None:
         return "source_busy"
     if row["fork_operation_id"] is not None:
-        return "fork_in_progress"
+        return "fork_given_up" if row["fork_given_up"] else "fork_in_progress"
     if row["native_state"] != "ready" or not str(row["native_session_id"] or "").strip():
         return "native_context_unavailable"
     return None
@@ -317,7 +328,11 @@ class PostgresSessionForkRepository(SessionForkRepository):
                        g.execution_profile, g.state AS sandbox_state, g.deletion_state,
                        g.resident_slot_capacity, g.memory_limit, g.cpu_limit, g.disk_limit_mib,
                        g.stop_timeout_seconds,
-                       {NATIVE_FORK_CAPABLE} AS native_fork_capable
+                       {NATIVE_FORK_CAPABLE} AS native_fork_capable,
+                       EXISTS (
+                           SELECT 1 FROM agent_session_forks f
+                           WHERE f.id = m.fork_operation_id AND f.end_due_at IS NOT NULL
+                       ) AS fork_given_up
                 FROM agent_thread_sandbox_memberships m
                 JOIN agent_sandboxes g ON g.id = m.sandbox_id
                 WHERE m.thread_id = $1
@@ -618,6 +633,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
         operation_id: str,
         coordinator_token: str,
         lease_seconds: float,
+        ending: bool = False,
     ) -> bool:
         if not coordinator_token or len(coordinator_token) > 256 or "\x00" in coordinator_token:
             raise ValueError("session fork coordinator token is invalid")
@@ -644,11 +660,13 @@ class PostgresSessionForkRepository(SessionForkRepository):
                     OR coordinator_lease_expires_at <= clock_timestamp()
                     OR coordinator_token = $2
                   )
+                  AND ($4 OR end_due_at IS NULL)
                 RETURNING 1
                 """,
                 operation_id,
                 coordinator_token,
                 lease_seconds,
+                ending,
             )
         return claimed is not None
 
@@ -1039,27 +1057,39 @@ class PostgresSessionForkRepository(SessionForkRepository):
         self, *, operation_id: str, coordinator_token: str, error: str
     ) -> bool:
         async with self._pool.acquire() as conn:
+            # Never due before the claim of the request that gave the Fork up would have run out:
+            # until then its host may still be working on it.
             noted = await conn.fetchval(
-                "UPDATE agent_session_forks SET last_error = $3, updated_at = NOW() "
-                "WHERE id = $1 AND state = 'preparing' AND coordinator_token = $2 RETURNING 1",
+                """
+                UPDATE agent_session_forks
+                SET last_error = $3, updated_at = NOW(),
+                    end_due_at = COALESCE(end_due_at, GREATEST(
+                        NOW() + make_interval(secs => $4), coordinator_lease_expires_at))
+                WHERE id = $1 AND state = 'preparing' AND coordinator_token = $2
+                RETURNING 1
+                """,
                 operation_id,
                 coordinator_token,
                 error,
+                _STALL_S,
             )
         return noted is not None
 
     @override
     async def given_up_session_forks(self) -> list[dict[str, Any]]:
         async with self._pool.acquire() as conn:
+            # In no fixed order, so hosts that do not answer cannot keep the others out.
             rows = await conn.fetch(
                 """
-                SELECT id, source_job_id, source_thread_id, target_thread_id, last_error
-                FROM agent_session_forks
-                WHERE state = 'preparing' AND last_error IS NOT NULL
-                  AND created_at > NOW() - INTERVAL '1 hour'
-                  AND (coordinator_lease_expires_at IS NULL
-                       OR coordinator_lease_expires_at <= clock_timestamp())
-                ORDER BY created_at, id
+                SELECT f.id, f.source_job_id, f.source_thread_id, f.target_thread_id, f.last_error
+                FROM agent_session_forks f
+                JOIN agent_sandboxes g ON g.id = f.sandbox_id
+                JOIN agent_runner_hosts h ON h.host = g.host
+                WHERE f.state = 'preparing' AND f.end_due_at > NOW()
+                  AND h.status IN ('online', 'draining')
+                  AND (f.coordinator_lease_expires_at IS NULL
+                       OR f.coordinator_lease_expires_at <= clock_timestamp())
+                ORDER BY random()
                 LIMIT 50
                 """
             )
@@ -1105,17 +1135,15 @@ class PostgresSessionForkRepository(SessionForkRepository):
 
     @override
     async def reap_stalled_session_forks(
-        self, *, stall_seconds: float = 900.0
+        self, *, stall_seconds: float = _STALL_S
     ) -> list[dict[str, Any]]:
         actions: list[dict[str, Any]] = []
         async with self._pool.acquire() as conn, conn.transaction():
             candidates = await conn.fetch(
-                """
+                f"""
                 SELECT id FROM agent_session_forks
-                WHERE state IN ('preparing', 'materialized')
-                  AND updated_at < NOW() - make_interval(secs => $1)
-                  AND (state = 'materialized' OR coordinator_lease_expires_at IS NULL
-                       OR coordinator_lease_expires_at <= clock_timestamp())
+                WHERE (state = 'materialized' AND updated_at < NOW() - make_interval(secs => $1))
+                   OR (state = 'preparing' AND {_STALLED_PREPARING_SQL.format(stall="$1")})
                 ORDER BY id
                 """,
                 stall_seconds,
@@ -1160,17 +1188,17 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 if operation["state"] != "preparing":
                     continue
                 changed = await conn.fetchrow(
-                    """
+                    f"""
                     UPDATE agent_session_forks
                     SET state = 'failed',
-                        last_error = 'native fork coordinator stopped before a receipt was recorded',
+                        last_error = COALESCE(
+                            last_error,
+                            'native fork coordinator stopped before a receipt was recorded'),
                         coordinator_token = NULL,
                         coordinator_lease_expires_at = NULL,
                         updated_at = NOW(), completed_at = NOW()
                     WHERE id = $1 AND state = 'preparing'
-                      AND updated_at < NOW() - make_interval(secs => $2)
-                      AND (coordinator_lease_expires_at IS NULL
-                           OR coordinator_lease_expires_at <= clock_timestamp())
+                      AND {_STALLED_PREPARING_SQL.format(stall="$2")}
                     RETURNING *
                     """,
                     operation["id"],

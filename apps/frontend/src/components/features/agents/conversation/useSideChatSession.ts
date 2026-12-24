@@ -86,6 +86,11 @@ function childSession(
   return { ...session, jobId: child.id, threadId: child.thread_id };
 }
 
+/** A run of the task is going, or another Fork of it, also one given up that is not over yet. */
+function mustWait(anchor: AgentJobApi): boolean {
+  return isBusyJob(anchor) || anchor.native_fork_unavailable === 'forking';
+}
+
 export function useSideChatSession(
   source: SideChatSource,
   userId: string | undefined,
@@ -200,7 +205,7 @@ export function useSideChatSession(
               ['failed', 'cancelled'].includes(anchor.state)
             )
               throw new Error('sideChat.unfinished');
-            if (isBusyJob(anchor)) return null;
+            if (mustWait(anchor)) return null;
             if (!anchor.native_fork_available) throw new Error('sideChat.unavailable');
             if (saved.operation.state === 'failed')
               saved.operation = { id: crypto.randomUUID(), state: 'new' };
