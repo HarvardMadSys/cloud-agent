@@ -107,6 +107,7 @@ function detail(overrides: Partial<AdminRunDetail> = {}): AdminRunDetail {
         attempt_id: 10,
         attempt_no: 1,
         host: 'host-a',
+        physical_host: null,
         status: 'finished',
         started_at: '2026-09-10T08:00:00Z',
         finished_at: '2026-09-10T08:02:00Z',
@@ -119,8 +120,9 @@ function detail(overrides: Partial<AdminRunDetail> = {}): AdminRunDetail {
       // Startup-inclusive; the page must never call this TTFT.
       first_output_seconds: 96,
       output_tokens_per_second: 257,
-      timing_source: 'message_events',
     },
+    sandbox_id: null,
+    failure: null,
     ...overrides,
   };
 }
@@ -133,6 +135,7 @@ function attemptsDetail(): AdminRunDetail {
         attempt_id: 20,
         attempt_no: 2,
         host: 'host-b',
+        physical_host: null,
         status: 'finished',
         started_at: '2026-09-10T08:02:00Z',
         finished_at: '2026-09-10T08:03:00Z',
@@ -533,7 +536,10 @@ describe('admin run observation', () => {
 
   it('does not blame the model provider when the agent’s own server failed', async () => {
     vi.mocked(getAdminRun).mockResolvedValue(
-      detail({ run: run({ state: 'failed' }), failure: { reason: 'agent_server_failed' } }),
+      detail({
+        run: run({ state: 'failed' }),
+        failure: { reason: 'agent_server_failed', exit_code: null },
+      }),
     );
     render(<AdminRunPage />);
     const failure = within(await screen.findByRole('region', { name: 'Why it failed' }));

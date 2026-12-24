@@ -50,7 +50,13 @@ import { categoryTabKey } from './settingsOrganization';
 import { openAbout } from '../aboutTestFixtures';
 import AdminSettingsPage from './page';
 import { settingsRead } from './settingsRead';
-import { applicationSnapshot, sandboxArchiveSettings, upgrades } from './settingsTestFixtures';
+import {
+  applicationSnapshot,
+  runtimeUpgrade,
+  sandboxArchiveSettings,
+  upgradeProgress,
+  upgrades,
+} from './settingsTestFixtures';
 import { chooseOption, openSelect, optionNames } from '@/components/ui/__tests__/select';
 import { applyChanges } from '@/test/reviewedSettings';
 import { deferred } from '@/test/deferred';
@@ -1228,31 +1234,17 @@ describe('agent updates', () => {
   const listUpdates = vi.mocked(getRuntimeUpgrades);
   const startUpdate = vi.mocked(requestRuntimeUpgrade);
 
-  function update(over: Partial<RuntimeUpgradeItem> = {}): RuntimeUpgradeItem {
-    return {
+  const update = (over: Partial<RuntimeUpgradeItem> = {}) =>
+    runtimeUpgrade({
       runtime: 'claude-code',
       current_version: '2.1.220',
       latest_version: '2.1.300',
-      latest_error: null,
       update_available: true,
-      upgrade: null,
       ...over,
-    };
-  }
+    });
 
   const downloading = (progress: number) =>
-    update({
-      update_available: false,
-      upgrade: {
-        version: '2.1.300',
-        state: 'downloading',
-        progress,
-        error: null,
-        previous_version: null,
-        activated_at: null,
-        kind: 'update',
-      },
-    });
+    update({ update_available: false, upgrade: upgradeProgress({ version: '2.1.300', progress }) });
 
   it('offers the latest release and shows the dinosaur while every server downloads it', async () => {
     listUpdates.mockResolvedValue(upgrades([update()]));
