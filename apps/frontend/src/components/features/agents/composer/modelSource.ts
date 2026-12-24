@@ -249,6 +249,11 @@ export function modelOverride(
   choice: ModelChoice,
 ): { model?: string; model_connection_id?: string } {
   if (!choice.model || sameChoice(turnChoice(parent), choice)) return {};
+  return modelRequest(choice);
+}
+
+/** A choice as a message request names it. */
+export function modelRequest(choice: ModelChoice): { model: string; model_connection_id?: string } {
   return {
     model: choice.model,
     ...(choice.connectionId ? { model_connection_id: choice.connectionId } : {}),

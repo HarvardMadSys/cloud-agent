@@ -54,20 +54,34 @@ function clearPendingId(key: string, id: string): void {
 
 /**
  * Send one user action under one id, however many times it is retried. `idempotency_conflict` means
- * that the id was used for different content, so it rotates and the request is sent once more. A
- * refusal of type `retires` ends the submission; any other failure keeps the id, since a lost
- * response may hide a committed one.
+ * that the id was used for different content, so it rotates and, unless that was the same action
+ * (`earlier`), the request is sent once more. A refusal of type `retires` ends the submission; any
+ * other failure keeps the id, since a lost response may hide a committed one.
  */
 export async function submitOnce<T>(
   key: string,
   send: (requestId: string) => Promise<Response>,
-  { read = jsonOrThrow<T>, retires = '' }: { read?: typeof jsonOrThrow<T>; retires?: string } = {},
+  {
+    read = jsonOrThrow<T>,
+    retires = '',
+    earlier,
+  }: {
+    read?: typeof jsonOrThrow<T>;
+    retires?: string;
+    /**
+     * What the id was used for, if it was this action: gives its answer, or throws to say what
+     * differs. While that cannot be read, the id is kept.
+     */
+    earlier?: (conflict: Response) => Promise<(() => T) | null>;
+  } = {},
 ): Promise<T> {
   let id = pendingId(key);
   let resp = await send(id);
   let refusal = resp.ok ? null : await responseErrorType(resp);
   if (resp.status === 409 && refusal === 'idempotency_conflict') {
+    const made = await earlier?.(resp);
     clearPendingId(key, id);
+    if (made) return made();
     id = pendingId(key);
     resp = await send(id);
     refusal = resp.ok ? null : await responseErrorType(resp);

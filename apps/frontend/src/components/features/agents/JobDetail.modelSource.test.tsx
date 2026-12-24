@@ -87,6 +87,7 @@ describe('follow-up model sources', () => {
         prompt: 'Use the other key',
         model: 'shared',
         model_connection_id: OTHER,
+        reasoning_effort: 'auto',
       }),
     );
   });
@@ -180,7 +181,7 @@ describe('a conversation on a model the deployment provides', () => {
     });
   }
 
-  it('names the provided source the turn ran on, and inherits it without naming it again', async () => {
+  it('names the provided source the turn ran on, and sends the next message to it', async () => {
     providing();
     render(<JobDetail job={makeJob({ modelConnectionId: PROVIDED })} />);
     await waitFor(() =>
@@ -196,9 +197,13 @@ describe('a conversation on a model the deployment provides', () => {
     expect(screen.getByRole('option', { name: 'house-fast' })).toBeVisible();
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     await send('Go on');
-    await waitFor(() => expect(sentBody()).toMatchObject({ prompt: 'Go on' }));
-    expect(sentBody()).not.toHaveProperty('model');
-    expect(sentBody()).not.toHaveProperty('model_connection_id');
+    await waitFor(() =>
+      expect(sentBody()).toMatchObject({
+        prompt: 'Go on',
+        model: 'shared',
+        model_connection_id: PROVIDED,
+      }),
+    );
   });
 
   it('switches a personal conversation onto a provided model by its source id', async () => {
@@ -241,7 +246,9 @@ it('refreshes an explicitly switched personal source and blocks click, Enter and
   chooseModel('shared');
   await waitFor(() => expect(screen.getByRole('button', { name: /^(Send|Queue)$/ })).toBeEnabled());
   await send('Back to the original');
-  await waitFor(() => expect(sentBody()).toEqual({ prompt: 'Back to the original' }));
+  await waitFor(() =>
+    expect(sentBody()).toMatchObject({ model: 'shared', model_connection_id: OTHER }),
+  );
 });
 
 it('gives setup guidance when no connection is left', async () => {
@@ -275,13 +282,13 @@ describe('follow-up reasoning levels', () => {
     vi.mocked(getAgentConfig).mockResolvedValue(DECLARED);
   });
 
-  it('keeps the inherited level and sends nothing for it', async () => {
+  it('keeps the inherited level and sends it', async () => {
     render(<JobDetail job={makeJob({ reasoningEffort: 'max' })} />);
     await waitFor(() =>
       expect(screen.getByLabelText('Reasoning for this run')).toHaveAccessibleDescription('Max'),
     );
     await send('Again');
-    await waitFor(() => expect(sentBody()).toEqual({ prompt: 'Again' }));
+    await waitFor(() => expect(sentBody()).toMatchObject({ reasoning_effort: 'max' }));
   });
 
   it('sends a changed level, and "auto" to go back to the provider default', async () => {
@@ -291,8 +298,6 @@ describe('follow-up reasoning levels', () => {
     );
     chooseLevel('Auto');
     await send('Default please');
-    await waitFor(() =>
-      expect(sentBody()).toEqual({ prompt: 'Default please', reasoning_effort: 'auto' }),
-    );
+    await waitFor(() => expect(sentBody()).toMatchObject({ reasoning_effort: 'auto' }));
   });
 });

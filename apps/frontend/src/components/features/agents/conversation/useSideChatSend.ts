@@ -18,7 +18,7 @@ import {
   type ThreadMessageResultApi,
 } from '@/lib/api/pendingMessages';
 import type { useAttachments } from '../attachments/useAttachments';
-import { composerOverrides } from '../composer/ConversationComposer';
+import { alreadyArrivedText, messageModel } from '../composer/messageChoices';
 import type { ModelChoice } from '../composer/modelSource';
 import type { PendingQueue } from '../composer/usePendingMessages';
 import type { AgentJob } from '../types';
@@ -109,7 +109,7 @@ export function useSideChatSend({
       {
         prompt: draft.trim(),
         ...(attachments.ids.length ? { attachment_ids: attachments.ids } : {}),
-        ...composerOverrides(current, model, effort),
+        ...messageModel(model, effort),
       },
       true,
     );
@@ -170,12 +170,19 @@ export function useSideChatSend({
       showSent(result, clearDraft, sentDraft);
     } catch (cause) {
       if (mounted.current) {
-        setActionError(sideChatFailure(cause, 'sideChat.sendFailed'));
+        showUnsent(cause);
       }
     } finally {
       submission.current = false;
       if (mounted.current) setSubmitting(false);
     }
+  }
+
+  /** An earlier send that had arrived is shown where it waits or runs. */
+  function showUnsent(cause: unknown) {
+    const arrived = alreadyArrivedText(cause, t);
+    if (arrived) reload();
+    setActionError(arrived ?? sideChatFailure(cause, 'sideChat.sendFailed'));
   }
 
   function showSent(result: ThreadMessageResultApi, clearDraft: boolean, sentDraft: string) {

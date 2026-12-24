@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { cancelAgentJob } from '@/lib/api/agents';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
+import { APIError } from '@/lib/utils/errors';
 import type { AgentJob } from '../types';
 import { useSideChatSend } from './useSideChatSend';
 
@@ -91,4 +92,20 @@ it('says that the turn had ended before its Stop arrived, and reads the side cha
   await act(() => result.current.stop());
   expect(toast).toHaveBeenCalledWith('This run had already ended. Nothing was stopped.');
   expect(props.reload).toHaveBeenCalledOnce();
+});
+
+it('says that a message had already arrived on other choices, and keeps the draft', async () => {
+  const made = { pending: { model: 'large', reasoning_effort: 'auto' }, job: null };
+  vi.mocked(submitThreadMessage).mockRejectedValue(
+    new APIError('message_already_arrived', 'Arrived', 409, { made }),
+  );
+  const props = options({});
+  renderHook(() => useSideChatSend(props));
+  await waitFor(() =>
+    expect(props.setActionError).toHaveBeenLastCalledWith(
+      expect.stringContaining('had already arrived and runs on large.'),
+    ),
+  );
+  expect(props.setDraft).not.toHaveBeenCalled();
+  expect(props.reload).toHaveBeenCalled();
 });
