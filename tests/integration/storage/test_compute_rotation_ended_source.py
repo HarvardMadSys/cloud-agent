@@ -16,7 +16,14 @@ from unittest.mock import AsyncMock
 import asyncpg
 import pytest
 from pydantic import SecretStr
-from tests.support.compute_rotation import ready_slot, rig, rotation_of, run_all, successor_of
+from tests.support.compute_rotation import (
+    heartbeats,
+    ready_slot,
+    rig,
+    rotation_of,
+    run_all,
+    successor_of,
+)
 
 from cloud_agent.application import compute_rotation, compute_steps
 from cloud_agent.domain.compute import public_operation
@@ -81,6 +88,8 @@ class Move:
                 await conn.execute(
                     "UPDATE agent_compute_operations SET next_attempt_at=NOW() WHERE state='waiting'"
                 )
+            if not self.dead:
+                await heartbeats(self.db)
             return False
         await self.r.worker.execute_claimed(operation)
         return True
@@ -490,6 +499,94 @@ async def test_no_single_storage_error_lets_a_plain_cancel_delete_the_copy(
     }
     assert await move.r.repo.list_operations(kinds=["discard"]) == []
     assert (await move.candidate())["observed_state"] == "ready"
+
+
+async def _last_heartbeat(move, seconds: int) -> None:
+    async with move.db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_runner_hosts SET last_heartbeat_at=NOW()-make_interval(secs => $2) "
+            "WHERE host=$1",
+            move.host,
+            float(seconds),
+        )
+
+
+async def _steps(move, number: int = 20) -> dict:
+    for _ in range(number):
+        await move.step()
+    return await move.rotation()
+
+
+async def test_a_copy_is_kept_when_the_old_server_died_a_moment_ago(move, monkeypatch):
+    """Its last heartbeat is recent when the copy from it fails, and no other one comes."""
+    monkeypatch.setattr(compute_rotation, "_PRECOPY_FRESHNESS", timedelta(0))
+    await move.until(move.staged)
+    move.dead = True
+    await _last_heartbeat(move, 60)
+
+    rotation = await _steps(move)
+    assert (rotation["state"], rotation["step"]) == ("waiting", "releasing_candidate")
+    assert "Waiting for a sign that the old server still runs" in rotation["message"]
+    assert (await move.candidate())["observed_state"] == "ready"
+
+    await _last_heartbeat(move, 91)
+    rotation = await _steps(move)
+    assert (rotation["state"], move.reason(rotation)) == ("blocked", "source_silent_copy_kept")
+    assert (await move.candidate())["observed_state"] == "ready"
+    assert await move.r.repo.list_operations(kinds=["discard"]) == []
+
+    # It only restarted: the same replacement takes over.
+    move.dead = False
+    await move.r.hosts.record_host_heartbeat(host=move.host)
+    monkeypatch.setattr(compute_rotation, "_VERIFY_TIMEOUT", timedelta(minutes=10))
+    await move.r.repo.retry_operation(rotation["id"])
+    rotation = await move.settle()
+    assert rotation["state"] == "succeeded", rotation
+    assert move.r.cloud.created == ["first", "t1"]
+
+
+async def test_an_end_seen_while_waiting_for_the_old_host_keeps_the_copy(move, monkeypatch):
+    monkeypatch.setattr(compute_rotation, "_PRECOPY_FRESHNESS", timedelta(0))
+    await move.until(move.staged)
+    move.dead = True
+    await _last_heartbeat(move, 60)
+    assert (await _steps(move))["step"] == "releasing_candidate"
+
+    await move.observe_end()
+    rotation = await _steps(move)
+
+    assert (rotation["state"], move.reason(rotation)) == ("blocked", "source_ended_copy_kept")
+    assert (await move.candidate())["observed_state"] == "ready"
+
+
+async def test_a_failed_replacement_is_released_once_the_old_host_answers(move, monkeypatch):
+    monkeypatch.setattr(compute_rotation, "_PRECOPY_FRESHNESS", timedelta(0))
+    await move.until(move.staged)
+    transfer = move.r.nodes.transfer
+
+    async def refused(source, target, *args, **kwargs):
+        if target.display_name == "t1-node":
+            raise ProviderError("transfer_failed", "The copy broke")
+        return await transfer(source, target, *args, **kwargs)
+
+    monkeypatch.setattr(move.r.nodes, "transfer", refused)
+    first = await move.candidate()
+
+    async def waits() -> bool:
+        return bool((await move.rotation())["result"].get("failing"))
+
+    await move.until(waits)
+    assert (await move.rotation())["state"] == "waiting"
+    assert await move.r.repo.list_operations(kinds=["discard"]) == []
+
+    # The heartbeats go on during the wait.
+    monkeypatch.setattr(compute_rotation, "_VERIFY_TIMEOUT", timedelta(minutes=10))
+    rotation = await move.settle()
+    assert rotation["state"] == "succeeded", rotation
+    [attempt] = rotation["result"]["attempts"]
+    assert (attempt["candidate"], attempt["code"]) == (first["id"], "transfer_failed")
+    assert (await move.r.repo.get_allocation(first["id"]))["observed_state"] == "terminated"
+    assert move.r.cloud.created == ["first", "t1", "t2"]
 
 
 @pytest.mark.parametrize("replaced", [True, False])

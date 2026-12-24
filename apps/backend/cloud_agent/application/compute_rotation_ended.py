@@ -18,6 +18,8 @@ from cloud_agent.domain.compute import (
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from cloud_agent.application.compute_rotation import ComputeRotation
 
 ENDED = {"terminated", "absent"}
@@ -122,16 +124,37 @@ class EndedSource:
         )
 
     async def keeps_last_copy(
-        self, operation: dict[str, Any], slot: dict[str, Any], current: dict[str, Any]
+        self,
+        operation: dict[str, Any],
+        slot: dict[str, Any],
+        current: dict[str, Any],
+        failure: tuple[str, str],
+        *,
+        restarted: bool,
     ) -> bool:
-        """Stop the move instead of releasing a copy the old node may no longer hold itself."""
+        """Stop or put off the release of a copy the old node may no longer hold itself.
+
+        The old server's end can be what made the replacement fail, and its last heartbeat is then
+        still recent. So the release waits for a heartbeat that arrives after the failure, unless
+        the old Host has just been ``restarted`` and serves.
+        """
         source = await self.steps.allocation(operation["allocation_id"])
         if source.get("observed_state") in ENDED:
             await self.settle(operation)
             return True
         # The provider reports the end of a server minutes after its machine stops answering.
         if not await self._only_copy_left(slot, current):
-            return False
+            if restarted or await self._answered_since(operation, slot, current, failure):
+                return False
+            await self.steps.wait(
+                operation,
+                "releasing_candidate",
+                "The replacement failed. Waiting for a sign that the old server still runs "
+                "before its copy is deleted.",
+            )
+            return True
+        # A retry goes on with this replacement once the old Host answers.
+        await self.steps.checkpoint(operation, operation["step"], {"failing": None})
         await self.rotation._block(
             operation,
             slot,
@@ -144,6 +167,32 @@ class EndedSource:
         )
         return True
 
+    async def _answered_since(
+        self,
+        operation: dict[str, Any],
+        slot: dict[str, Any],
+        current: dict[str, Any],
+        failure: tuple[str, str],
+    ) -> bool:
+        """Whether nothing is copied yet, or the old Host answered after the replacement failed.
+
+        The first look saves the failure and the heartbeat known then: only a later one counts.
+        """
+        acquire = await self.rotation.repository.get_operation(current["operation_id"])
+        if not _copy_started(acquire) or has_left(await self.steps.allocation(current["id"])):
+            return True
+        heartbeat = await self._heartbeat(slot)
+        failing = operation["result"].get("failing") or {}
+        if failing.get("candidate") != current["id"]:
+            failing = {
+                "candidate": current["id"],
+                "failure": list(failure),
+                "heartbeat": heartbeat.isoformat() if heartbeat else None,
+            }
+            await self.steps.checkpoint(operation, "releasing_candidate", {"failing": failing})
+        seen = moment(failing["heartbeat"])
+        return heartbeat is not None and (seen is None or heartbeat > seen)
+
     async def _only_copy_left(self, slot: dict[str, Any], current: dict[str, Any]) -> bool:
         """Whether a replacement holds files of a Host that does not answer on its old server."""
         acquire = await self.rotation.repository.get_operation(current["operation_id"])
@@ -151,9 +200,12 @@ class EndedSource:
             return False
         return not await self._host_answers(slot)
 
-    async def _host_answers(self, slot: dict[str, Any]) -> bool:
+    async def _heartbeat(self, slot: dict[str, Any]) -> datetime | None:
         row = await self.rotation.host_pool.get_host(host=slot["host"]) or {}
-        heartbeat = moment(row.get("last_heartbeat_at"))
+        return moment(row.get("last_heartbeat_at"))
+
+    async def _host_answers(self, slot: dict[str, Any]) -> bool:
+        heartbeat = await self._heartbeat(slot)
         return heartbeat is not None and (now() - heartbeat).total_seconds() <= FRESH_AFTER_SECONDS
 
     async def unsaid_last_copy(self, operation: dict[str, Any]) -> dict[str, str] | None:

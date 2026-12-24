@@ -95,6 +95,9 @@ _ENDED_LEASE = frozenset({"TERMINATED", "DELETED"})
 _PENDING_LEASE = frozenset(
     {"CREATING", "PENDING", "STARTING", "UPDATING", "TERMINATING", "DELETING"}
 )
+#: The states in which a lease can have an instance. Blazar also puts a lease in ``ERROR`` when an
+#: update of it fails, and its instance then runs on until the lease ends.
+_INSTANCE_LEASE = frozenset({"ACTIVE", "ERROR"})
 #: Where the node's metadata records the lease it was booted for.
 _LEASE_METADATA = "cloud_agent_lease"
 #: How long an unanswered instance create is given to appear before another is sent.
@@ -871,16 +874,18 @@ class ChameleonProvider(ComputeProvider):
         server: dict[str, Any] | None = None
         address: str | None = None
         raw = "lease_" + lease_status.lower()
-        if lease_status == "ACTIVE":
+        if lease_status in _INSTANCE_LEASE:
             server = await self._server(session, config, external_id)
             server_status = str((server or {}).get("status") or "").upper()
-            raw = "server_" + server_status.lower() if server else "lease_active_no_server"
+            if lease_status == "ACTIVE":
+                raw = "server_" + server_status.lower() if server else "lease_active_no_server"
             if server is not None and server_status == "ACTIVE":
                 port_id = await self._port_id(session, str(server["id"]))
                 floating = await self._floating_ip(session, config, port_id)
                 if floating and port_id and floating.get("port_id") == port_id:
                     address = str(floating.get("floating_ip_address") or "") or None
-                raw = "ready" if address else "server_active_no_address"
+                if lease_status == "ACTIVE":
+                    raw = "ready" if address else "server_active_no_address"
         state = self._state(lease_status, server, address)
         nodes = [self._node(config, external_id, server, address)] if server else []
         return ResourceObservation(
@@ -892,7 +897,7 @@ class ChameleonProvider(ComputeProvider):
             lease_known=expires is not None,
             nodes=tuple(nodes),
             # One host holds one instance, so that instance is the lease's whole scope.
-            scope_complete=lease_status == "ACTIVE"
+            scope_complete=lease_status in _INSTANCE_LEASE
             and server is not None
             and self._single_host(lease),
         )
@@ -903,13 +908,13 @@ class ChameleonProvider(ComputeProvider):
     ) -> Literal["pending", "ready", "failed", "terminated", "unknown"]:
         if lease_status in _ENDED_LEASE:
             return "terminated"
-        if lease_status == "ERROR":
-            return "failed"
         if lease_status in _PENDING_LEASE:
             return "pending"
-        if lease_status != "ACTIVE":
+        if lease_status not in _INSTANCE_LEASE:
             return "unknown"
         server_status = str((server or {}).get("status") or "").upper()
+        if lease_status == "ERROR":
+            return "failed" if server_status in {"", "BUILD", "ERROR"} else "unknown"
         if server_status == "ERROR":
             return "failed"
         if (
