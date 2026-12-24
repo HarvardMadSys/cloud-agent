@@ -10,6 +10,8 @@ import logging
 import os
 from typing import Any
 
+import httpx
+
 from cloud_agent_shared.logging_utils import (
     JsonLogFormatter,
     TextLogFormatter,
@@ -30,9 +32,20 @@ def get_logger(name: str | None = None) -> logging.Logger:
     return logging.getLogger(name or __name__)
 
 
+def _host_only_urls(record: logging.LogRecord) -> bool:
+    """Cut each URL an HTTPX record names to its scheme and host: the rest can be a credential."""
+    if isinstance(record.args, tuple):
+        record.args = tuple(
+            f"{arg.scheme}://{arg.netloc.decode()}" if isinstance(arg, httpx.URL) else arg
+            for arg in record.args
+        )
+    return True
+
+
 def configure_process_logging(level: str | None = None, log_format: str | None = None) -> None:
     """Configure root logging for the entrypoint, deferring to any configuration in place."""
     global _process_handler, _process_owns_uvicorn
+    logging.getLogger("httpx").addFilter(_host_only_urls)
     resolved = (level or os.environ.get(ENV_LOG_LEVEL) or "INFO").upper()
     requested = (log_format or os.environ.get(ENV_LOG_FORMAT) or "text").strip().lower()
     handler = logging.StreamHandler()
