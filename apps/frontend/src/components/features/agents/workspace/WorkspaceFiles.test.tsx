@@ -858,6 +858,17 @@ describe('connected workspace previews', () => {
     inert();
   });
 
+  it('shows an SVG whose references draw too much as its text', async () => {
+    const parts = `<g id="a">${'<g/>'.repeat(1000)}</g>${'<use href="#a"/>'.repeat(60)}`;
+    respondWith(textFile(`<svg xmlns="http://www.w3.org/2000/svg">\n${parts}</svg>`));
+    render(<WorkspaceFiles job={JOB} active requestedPath="plot.svg" />);
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Workspace files')).toHaveTextContent('1<svg xmlns'),
+    );
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  });
+
   it('shows a CSV file as a table and its text on request', async () => {
     respondWith(textFile('name,score\nb,10\na,9\n'));
     render(<WorkspaceFiles job={JOB} active requestedPath="out/scores.csv" />);

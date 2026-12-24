@@ -35,6 +35,8 @@ export function changedPicture(file: AgentDiffFile): ChangedPicture | null {
 
 type Side = 'before' | 'after';
 type Shown = { url: string; drawing?: { fill: boolean } };
+/** Why a picture that was read is not shown. Reading it again would not help. */
+type Withheld = 'gitPanel.pictureInLfs' | 'gitPanel.pictureTooComplex';
 
 /** What a repository holds in place of a file that Git LFS keeps elsewhere. */
 const LFS_POINTER = 'version https://git-lfs.github.com/spec/v1';
@@ -45,16 +47,18 @@ async function readPicture(jobId: string, side: Side, path: string, signal: Abor
   return read(jobId, path, signal);
 }
 
-async function shownPicture(path: string, blob: Blob): Promise<Shown | 'lfs'> {
-  if ((await blob.slice(0, LFS_POINTER.length).text()) === LFS_POINTER) return 'lfs';
+async function shownPicture(path: string, blob: Blob): Promise<Shown | Withheld> {
+  const start = await blob.slice(0, LFS_POINTER.length).text();
+  if (start === LFS_POINTER) return 'gitPanel.pictureInLfs';
   if (!isSvg(path)) return { url: URL.createObjectURL(blob) };
   const source = await blob.text();
-  return { url: svgDataUrl(source), drawing: { fill: !svgHasWidth(source) } };
+  const url = svgDataUrl(source);
+  return url ? { url, drawing: { fill: !svgHasWidth(source) } } : 'gitPanel.pictureTooComplex';
 }
 
 /** The last picture read stays until the next one is here. */
 function usePicture(jobId: string, side: Side, path: string, version: string) {
-  const [shown, setShown] = useState<Shown | 'lfs' | 'failed' | null>(null);
+  const [shown, setShown] = useState<Shown | Withheld | 'failed' | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
@@ -62,7 +66,9 @@ function usePicture(jobId: string, side: Side, path: string, version: string) {
     const read = async () => {
       const next = await shownPicture(path, await readPicture(jobId, side, path, signal));
       if (!signal.aborted) setShown(next);
-      else if (next !== 'lfs' && next.url.startsWith('blob:')) URL.revokeObjectURL(next.url);
+      else if (typeof next !== 'string' && next.url.startsWith('blob:')) {
+        URL.revokeObjectURL(next.url);
+      }
     };
     read().catch(() => {
       if (!signal.aborted) setShown('failed');
@@ -115,10 +121,8 @@ function Picture({
             onRetry={retry}
             className="m-auto p-4 text-[12px]"
           />
-        ) : shown === 'lfs' ? (
-          <p className="m-auto p-4 text-center text-[12px] text-secondary">
-            {t('gitPanel.pictureInLfs')}
-          </p>
+        ) : typeof shown === 'string' ? (
+          <p className="m-auto p-4 text-center text-[12px] text-secondary">{t(shown)}</p>
         ) : shown ? (
           <FittedImage src={shown.url} alt={name} onError={fail} drawing={shown.drawing} />
         ) : (

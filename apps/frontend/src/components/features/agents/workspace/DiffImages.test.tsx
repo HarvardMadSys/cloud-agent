@@ -125,4 +125,13 @@ describe('DiffImages', () => {
     expect(await screen.findByText(/stored in Git LFS/)).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
+
+  it('says that a drawing is too complex, where reading it again would not help', async () => {
+    const parts = `<g id="a">${'<g/>'.repeat(1000)}</g>${'<use href="#a"/>'.repeat(60)}`;
+    const source = `<svg xmlns="http://www.w3.org/2000/svg">${parts}</svg>`;
+    vi.mocked(downloadAgentJobFile).mockResolvedValue(blobOf(source));
+    render(<DiffImages jobId="job" picture={{ before: null, after: 'a.svg' }} version="1" />);
+    expect(await screen.findByText(/too complex to show here/)).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
 });

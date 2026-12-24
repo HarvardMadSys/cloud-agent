@@ -321,6 +321,7 @@ export const taskPageEn = english({
   'gitPanel.pictureAfter': '{path} after the change',
   'gitPanel.pictureFailed': 'This image could not be shown.',
   'gitPanel.pictureInLfs': 'This image is stored in Git LFS and is not shown here.',
+  'gitPanel.pictureTooComplex': 'This drawing is too complex to show here.',
   'gitPanel.retryPicture': 'Retry {name}',
   'gitPanel.diffLimited': 'Diff limited to the first {shown} of {total} lines.',
   'gitPanel.showMore': 'Show {count} more lines',

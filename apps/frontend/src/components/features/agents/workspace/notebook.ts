@@ -71,7 +71,8 @@ function displayed(data: Fields): NotebookOutput | null {
   const url = rasterUrl(data);
   if (url) return { kind: 'image', url, vector: false };
   const svg = textOf(data['image/svg+xml']);
-  if (svg) return { kind: 'image', url: svgDataUrl(svg), vector: true };
+  const drawing = svg && svgDataUrl(svg);
+  if (drawing) return { kind: 'image', url: drawing, vector: true };
   const markdown = textOf(data['text/markdown']);
   if (markdown) return { kind: 'markdown', text: markdown };
   const active = 'text/html' in data || 'application/javascript' in data;
