@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import functools
+import os
+import subprocess
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -15,6 +18,9 @@ from tests.unit.test_agent_sandbox_manager import (
     _TerminalManager,
 )
 
+from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+from cloud_agent_host.container.chat_sandbox_terminal import _RetainedTerminalProcess
+from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.terminal_session import _TerminalLimits, _TerminalSession
 
 
@@ -101,6 +107,99 @@ def test_a_keystroke_never_waits_on_an_expired_terminals_teardown(tmp_path):
     assert slow.killed
     assert "athr_other" not in terminals._sessions
     terminals.delete("athr_source", live.id)
+
+
+def test_a_request_closes_the_expired_terminals_of_its_own_workspace_only(tmp_path):
+    """Closing one waits for programs in its sandbox, so another workspace's is the reaper's."""
+    terminals = _TerminalManager(idle_ttl_s=60, hard_ttl_s=3600, max_sessions=8)
+    own, others = RunningTerminalProcess(), RunningTerminalProcess()
+    for workspace_id, process in (("athr_source", own), ("athr_other", others)):
+        _started_session(terminals, workspace_id, process, tmp_path).last_active_at -= 120
+    backend = SimpleNamespace(
+        base_env=dict, spawn_terminal=lambda *_args, **_kwargs: RunningTerminalProcess()
+    )
+
+    opened = terminals.create("athr_source", rows=24, cols=80, backend=backend)
+    with pytest.raises(HTTPException) as unknown:
+        terminals.output("athr_source", "term_none")
+
+    assert unknown.value.status_code == 404
+    assert own.killed
+    assert not others.killed, "a request closed another workspace's terminal"
+    assert [row["id"] for row in terminals.list("athr_source")] == [opened["id"]]
+    terminals.reap()
+    assert others.killed
+    assert "athr_other" not in terminals._sessions
+    terminals.delete("athr_source", opened["id"])
+
+
+def test_a_terminal_that_cannot_be_closed_no_longer_keeps_its_sandbox_awake(tmp_path):
+    """Its sandbox can then go idle, and stopping that ends what the close could not."""
+
+    class Unending(RunningTerminalProcess):
+        sandbox_stopped = False
+
+        def kill(self) -> None:
+            if not self.sandbox_stopped:
+                raise SandboxError("terminal cannot receive HUP")
+            super().kill()
+
+    terminals = _TerminalManager(idle_ttl_s=60, hard_ttl_s=3600, max_sessions=8)
+    process = Unending()
+    session = _started_session(terminals, "athr_source", process, tmp_path)
+    released: list[float] = []
+    session._on_closed = released.append
+    session.last_active_at -= 120
+
+    terminals.reap()
+    terminals.reap()
+    assert released == [session.last_active_at]
+    assert [row["state"] for row in terminals.list("athr_source")] == ["cleanup_failed"]
+
+    process.sandbox_stopped = True
+    terminals.reap()
+    assert "athr_source" not in terminals._sessions
+    assert len(released) == 1, "the activity was given back twice"
+
+
+@pytest.mark.parametrize("left", [SimpleNamespace(running=False), None])
+def test_an_actions_terminal_leaves_the_list_once_its_container_has_stopped(tmp_path, left):
+    """An action's clean-up runs in the container; it would hold one of the server's places."""
+    container = [SimpleNamespace(running=True)]
+
+    def exec_capture(*_args, **_kwargs):
+        raise SandboxError("chat sandbox exec failed")
+
+    ours, theirs = os.openpty()
+    child = subprocess.Popen(["sleep", "60"], stdin=theirs, stdout=theirs)
+    os.close(theirs)
+    process = _RetainedTerminalProcess(
+        child,
+        manager=SimpleNamespace(
+            exec_capture=exec_capture,
+            inspect=lambda _name: container[0],
+            backend=ContainerBackend(image="img"),
+        ),
+        spec=ChatSandboxSpec(
+            thread_id="athr_source", sandbox_id="asbx_source", generation=1, runtime_id="codex"
+        ),
+        pidfile="/unused",
+        input_fd=ours,
+        operation_uid=31000,
+    )
+    terminals = _TerminalManager(idle_ttl_s=60, hard_ttl_s=3600, max_sessions=8)
+    session = _started_session(terminals, "athr_source", process, tmp_path)
+    session.operation_uid = 31000
+    session.last_active_at -= 120
+    try:
+        terminals.reap()
+        assert [row["state"] for row in terminals.list("athr_source")] == ["cleanup_failed"]
+    finally:
+        child.kill()
+
+    container[0] = left
+    terminals.reap()
+    assert "athr_source" not in terminals._sessions
 
 
 def test_a_terminal_whose_cleanup_failed_stays_listed_for_another_kill(tmp_path):

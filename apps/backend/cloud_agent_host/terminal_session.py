@@ -203,7 +203,8 @@ class _TerminalSession:
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
         return self.descriptor()
 
-    def _release_activity(self) -> None:
+    def _process_ended(self) -> None:
+        """Record an action's result, and release the terminal's activity."""
         if self._on_result is not None:
             try:
                 self._on_result(self.safe_output())
@@ -211,6 +212,10 @@ class _TerminalSession:
                 # The launch tombstone still prevents a replay; the workspace activity token
                 # must be released once the process has exited.
                 logger.warning("workspace_action_result_persist_failed")
+        self.release_activity()
+
+    def release_activity(self) -> None:
+        """Stop keeping the sandbox awake; a second call changes nothing."""
         callback: Callable[[float], None] | None = None
         last_activity_at = 0.0
         with self._condition:
@@ -298,7 +303,7 @@ class _TerminalSession:
                 self.state = "closed"
                 self._condition.notify_all()
                 self._wake_async_waiters_locked()
-            self._release_activity()
+            self._process_ended()
             if threading.current_thread() is not self._pump_thread:
                 self._pump_thread.join(timeout=5)
             return self.descriptor()
@@ -458,4 +463,4 @@ class _TerminalSession:
             except (SandboxError, OSError):
                 exit_code = 1
         self._append_exit(exit_code)
-        self._release_activity()
+        self._process_ended()

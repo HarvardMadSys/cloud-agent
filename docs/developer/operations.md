@@ -3017,12 +3017,13 @@ sandbox manager reconciliation stops running orphans before readmitting work; a
 group it cannot reconcile is logged as `shared_sandbox_reconcile_group_failed`
 without affecting the others. Closing a terminal by hand counts as activity, and
 a running container found with no attempt or deadline gets one fresh 30-minute
-window. A sandbox manager that restarts while a terminal is open stops the
-container under it. The control plane records that stop at once when a heartbeat
-brings a receipt that covers the group
-([Restorable checkpoints](#restorable-checkpoints)). Without one, the sandbox
-gets the same window: unless it is used again, the control plane keeps it as
-running until the window ends and then records it as stopped.
+window. A terminal that cannot be closed no longer counts as activity: once the
+container is idle, stopping it ends the terminal. A sandbox manager that
+restarts while a terminal is open stops the container under it. The control
+plane records that stop at once when a heartbeat brings a receipt that covers
+the group ([Restorable checkpoints](#restorable-checkpoints)). Without one, the
+sandbox gets the same window: unless it is used again, the control plane keeps
+it as running until the window ends and then records it as stopped.
 
 #### Lost attempt leases
 
