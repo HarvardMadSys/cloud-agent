@@ -4,7 +4,9 @@ import type {
   AgentJobUsageApi,
   RunResourceSummaryApi,
 } from './agents';
+import type { ApiSchemas } from './generated';
 import { getJson, withQuery } from './request';
+import type { Sent } from './sent';
 
 export type {
   ResourceMetricBriefApi,
@@ -21,27 +23,11 @@ export type {
 
 const RUNS = '/admin/agent/runs';
 
-export interface AdminRun {
-  id: string;
-  title: string | null;
-  thread_id: string | null;
-  turn_no: number;
-  user_id: string;
-  repo: string | null;
-  runtime: string;
-  model: string;
-  reasoning_effort: string | null;
-  execution_profile: string;
-  state: AgentJobApiState;
-  created_at: string;
-  updated_at: string;
-  hosts: string[];
-  /** Labels, or runner IDs where a host reported none. */
-  physical_hosts: string[];
-  tool_calls: number;
-  /** Null when not collected, never zero. */
+/** A run's state is one the client knows; its resources are read as a turn's are. */
+export type AdminRun = Omit<Sent<ApiSchemas['AdminRun']>, 'resource_summary' | 'state'> & {
   resource_summary: RunResourceSummaryApi | null;
-}
+  state: AgentJobApiState;
+};
 
 export interface AdminRunFilters {
   since?: string;
@@ -56,70 +42,26 @@ export interface AdminRunFilters {
   limit?: number;
 }
 
-export interface AdminRunsPage {
-  runs: AdminRun[];
-  next_cursor: string | null;
-  since: string;
-  until: string;
-}
+export type AdminRunsPage = Omit<Sent<ApiSchemas['AdminRunList']>, 'runs'> & { runs: AdminRun[] };
 
-export interface AdminAttempt {
-  attempt_id: number;
-  attempt_no: number;
-  host: string | null;
-  physical_host?: string | null;
-  status: string;
-  started_at: string;
-  finished_at: string | null;
-}
+export type AdminAttempt = Sent<ApiSchemas['AdminAttempt']>;
 
-export interface AdminSessionStatistics {
-  model_seconds: number | null;
-  tool_seconds: number | null;
-  /** Turn start to first recorded output, startup included; not TTFT. */
-  first_output_seconds: number | null;
-  output_tokens_per_second: number | null;
-  timing_source: 'message_events';
-}
+/** Turn start to first recorded output, startup included; not TTFT. */
+export type AdminSessionStatistics = Sent<ApiSchemas['SessionStatistics']>;
 
 /**
  * A fixed reason: the stored message can quote the owner's prompt, code or output, so it never
  * reaches admin pages.
  */
-export type AdminRunFailureReason =
-  | 'agent_error'
-  | 'agent_server_failed'
-  | 'agent_exited'
-  | 'setup_failed'
-  | 'timed_out'
-  | 'repository_too_large'
-  | 'site_misconfigured'
-  | 'sign_in_required'
-  | 'sandbox_failed'
-  | 'sandbox_not_prepared'
-  | 'agent_not_started'
-  | 'agent_missing'
-  | 'dispatch_failed'
-  | 'host_error'
-  | 'sandbox_not_restored'
-  | 'finalization_expired'
-  | 'server_lost'
-  | 'unrecognized'
-  | 'not_recorded';
+export type AdminRunFailureReason = AdminRunFailure['reason'];
 
-export interface AdminRunFailure {
-  reason: AdminRunFailureReason;
-  exit_code?: number | null;
-}
+export type AdminRunFailure = Sent<ApiSchemas['AdminRunFailure']>;
 
-export interface AdminRunDetail {
+/** The usage is read as a turn's is. */
+export type AdminRunDetail = Omit<Sent<ApiSchemas['AdminRunDetail']>, 'run' | 'usage'> & {
   run: AdminRun;
-  attempts: AdminAttempt[];
   usage: AgentJobUsageApi;
-  session_statistics: AdminSessionStatistics | null;
-  sandbox_id?: string | null;
-  failure?: AdminRunFailure | null;
-}
+};
 
 function runPath(jobId: string): string {
   return `${RUNS}/${encodeURIComponent(jobId)}`;

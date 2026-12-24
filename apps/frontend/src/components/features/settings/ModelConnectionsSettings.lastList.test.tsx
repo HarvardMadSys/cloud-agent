@@ -296,7 +296,13 @@ describe('an action confirmed on the last list', () => {
   });
 
   it('does not make a second account where another device has set one up', async () => {
-    const offer = { sign_in: { name: 'Example Inference', creates_account: true } };
+    const offer = {
+      sign_in: {
+        name: 'Example Inference',
+        base_url: 'https://inference.example/v1',
+        creates_account: true,
+      },
+    };
     vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([], offer));
     const page = render(<ModelConnectionsSettings />);
     await screen.findByRole('button', { name: 'Set up models' });

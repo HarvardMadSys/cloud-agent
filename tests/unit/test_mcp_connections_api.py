@@ -320,13 +320,13 @@ class FakeStore(AllCapabilities):
         self.oauth_state_hash = kwargs["state_hash"]
         return generation
 
-    async def list_mcp_bindings(self, *, thread_id: str) -> list[dict[str, Any]]:
-        rows: list[dict[str, Any]] = []
-        for binding in self.bindings.get(thread_id, []):
-            row = dict(binding)
-            row["label"] = self.connections[binding["connection_id"]]["label"]
-            rows.append(row)
-        return rows
+    async def list_mcp_bindings(
+        self, *, thread_id: str, add_defaults: bool = True
+    ) -> list[dict[str, Any]]:
+        return [
+            {**binding, "label": self.connections[binding["connection_id"]]["label"]}
+            for binding in self.bindings.get(thread_id, [])
+        ]
 
     async def replace_mcp_bindings(
         self, *, thread_id: str, bindings: list[dict[str, Any]], merge: bool = False

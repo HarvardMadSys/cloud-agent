@@ -75,6 +75,7 @@ function queueWith(messages: PendingMessageApi[], extra: Partial<ThreadQueueApi>
     latest_job_id: 'ajob_1',
     latest_turn_no: 1,
     latest_job_state: 'running',
+    mid_turn_input_supported: false,
     ...extra,
   };
 }
@@ -114,13 +115,18 @@ async function serverEdit(
   _threadId: string,
   messageId: string,
   revision: number,
-  patch: { prompt?: string; state?: 'held' | 'queued' },
+  patch: Parameters<typeof editPendingMessage>[3],
 ) {
   const row = server.pending_messages.find((candidate) => candidate.id === messageId)!;
   if (row.revision !== revision) {
     throw new APIError('revision_conflict', 'changed', 409, { current: structuredClone(row) });
   }
-  return { pending: stored({ ...row, ...patch, revision: row.revision + 1 }), job: null };
+  const prompt = patch.prompt ?? row.prompt;
+  const state = patch.state ?? row.state;
+  return {
+    pending: stored({ ...row, ...patch, prompt, state, revision: row.revision + 1 }),
+    job: null,
+  };
 }
 
 beforeEach(() => {
@@ -535,7 +541,9 @@ describe('PendingMessageQueue', () => {
     queueWith(
       [
         message({
-          attachments: [{ id: 41, path: 'uploads/notes.txt', size_bytes: 5 }],
+          attachments: [
+            { id: 41, path: 'uploads/notes.txt', content_type: 'text/plain', size_bytes: 5 },
+          ],
         }),
       ],
       { mid_turn_input_supported: true },
@@ -858,8 +866,8 @@ describe('usePendingMessages', () => {
     queueWith([
       message({
         attachments: [
-          { id: 41, path: 'a.pdf', size_bytes: 5 },
-          { id: 42, path: 'b.pdf', size_bytes: 5 },
+          { id: 41, path: 'a.pdf', content_type: 'application/pdf', size_bytes: 5 },
+          { id: 42, path: 'b.pdf', content_type: 'application/pdf', size_bytes: 5 },
         ],
       }),
     ]);

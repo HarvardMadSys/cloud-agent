@@ -141,6 +141,7 @@ function trajectory(overrides: Partial<AdminSandboxTrajectory> = {}): AdminSandb
     ],
     member_history_count: 1,
     member_history_truncated: false,
+    latest_checkpoint: null,
     events: [
       event(2, 'sandbox.stopped', '2026-10-10T09:02:00Z', {
         from_state: 'running',
@@ -167,6 +168,8 @@ function pendingDetail(): AdminSandboxDetail {
     members: trajectory().members,
     observed_at: '2026-10-10T10:01:00Z',
     deletion_attempts: [],
+    latest_checkpoint: null,
+    terminal_activity_error: null,
   };
 }
 
@@ -623,6 +626,8 @@ describe('admin sandbox trajectory', () => {
       members: [],
       observed_at: '2026-10-10T10:01:00Z',
       deletion_attempts: [],
+      latest_checkpoint: null,
+      terminal_activity_error: null,
     });
     render(<AdminSandboxTrajectoryPage />);
 
@@ -894,6 +899,8 @@ describe('admin sandbox trajectory', () => {
       members: [],
       observed_at: '2026-10-10T10:01:00Z',
       deletion_attempts: [],
+      latest_checkpoint: null,
+      terminal_activity_error: null,
     });
     render(<AdminSandboxTrajectoryPage />);
 

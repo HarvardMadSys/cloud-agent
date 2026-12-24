@@ -30,6 +30,7 @@ function list(offer: ModelSignInOffer | null): ModelConnectionList {
 
 const oneClick: ModelSignInOffer = {
   name: 'Example Inference',
+  base_url: 'https://inference.example/v1',
   creates_account: true,
 };
 
@@ -65,7 +66,14 @@ describe('ModelSignInCard', () => {
 
   it('keeps the trip where the provider does not make the account', () => {
     const { container } = render(
-      <ModelSignInCard list={list({ name: 'Example Inference' })} editing={false} />,
+      <ModelSignInCard
+        list={list({
+          name: 'Example Inference',
+          base_url: 'https://inference.example/v1',
+          creates_account: false,
+        })}
+        editing={false}
+      />,
     );
     expect(container).toHaveTextContent('Example Inference');
     expect(

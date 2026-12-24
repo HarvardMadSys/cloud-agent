@@ -1,41 +1,19 @@
 import type { AdminRun, AdminRunFilters } from './adminRuns';
+import type { ApiSchemas } from './generated';
 import { getJson, withQuery } from './request';
+import type { Sent } from './sent';
 
-interface AdminConversation {
-  thread_id: string;
-  title: string | null;
-  user_id: string;
-  /** Null for a temporary workspace. */
-  repo: string | null;
-  created_at: string;
-  last_activity_at: string;
-  archived_at: string | null;
-  deleted_at: string | null;
-  state: string;
-  turn_count: number;
-  latest_job_id: string;
-  latest_turn_no: number;
-  latest_turn_state: string;
-  latest_runtime: string;
-  latest_model: string;
-}
+export type AdminConversationMatch = Sent<ApiSchemas['AdminConversationMatch']>;
 
-export interface AdminConversationMatch extends AdminConversation {
-  last_matching_turn_at: string;
-}
+export type AdminConversationsPage = Sent<ApiSchemas['AdminConversationList']>;
 
-export interface AdminConversationsPage {
-  conversations: AdminConversationMatch[];
-  since: string;
-  until: string;
-  next_cursor: string | null;
-}
+/** A turn is read as the runs list reads a run. */
+type AdminConversationTurn = AdminRun &
+  Pick<Sent<ApiSchemas['AdminConversationTurn']>, 'fork_source_job_id' | 'matches_filters'>;
 
-export interface AdminConversationDetail {
-  conversation: AdminConversation;
-  turns: (AdminRun & { matches_filters: boolean; fork_source_job_id: string | null })[];
-  next_cursor: string | null;
-}
+export type AdminConversationDetail = Omit<Sent<ApiSchemas['AdminConversationDetail']>, 'turns'> & {
+  turns: AdminConversationTurn[];
+};
 
 export function conversationQuery(filters: AdminRunFilters): string {
   return withQuery('', { ...filters });

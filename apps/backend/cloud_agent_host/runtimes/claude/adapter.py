@@ -6,6 +6,7 @@ import json
 import time
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.container.chat_sandbox_models import CLAUDE_MEMORY_DIR
 from cloud_agent_shared.event_payloads import parsed_cli_line, session_title_payload
 from cloud_agent_shared.model_connections import anthropic_base_url
 from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER, TOKEN_PLACEHOLDER
@@ -190,6 +191,16 @@ class ClaudeCodeRuntime(AgentRuntime):
             )
         anthropic_url = "" if subscription else self.inference_base_url(model_base_url)
         translated = isinstance(model_base_url, MessagesViaChatUrl)
+        vendor = subscription or first_party(CLAUDE_CODE.name, anthropic_url)
+        # From 2.1.337 any process the session starts finds a socket and token in its
+        # environment, and could put a message into the conversation that the model
+        # takes for a teammate's request. An older CLI ignores the setting.
+        settings = {"crossSessionInbound": "refuse"}
+        if config_dir and not vendor:
+            # The same directory the CLI reaches through ``config_dir``, whose path names the
+            # chat. The system prompt states the path, and a provider reuses what it has
+            # already read only while the text is the same.
+            settings["autoMemoryDirectory"] = CLAUDE_MEMORY_DIR
         argv = [
             self.binary,
             "-p",
@@ -217,11 +228,8 @@ class ClaudeCodeRuntime(AgentRuntime):
             # untrusted; only the member's private user settings are loaded.
             "--setting-sources",
             "user",
-            # From 2.1.337 any process the session starts finds a socket and token in its
-            # environment, and could put a message into the conversation that the model
-            # takes for a teammate's request. An older CLI ignores the setting.
             "--settings",
-            json.dumps({"crossSessionInbound": "refuse"}),
+            json.dumps(settings),
             # By default the CLI sends the system prompt it recorded on the first request
             # on every resume, even when the new launch passes other instructions.
             *(
@@ -288,8 +296,12 @@ class ClaudeCodeRuntime(AgentRuntime):
         env["CLAUDE_CODE_DISABLE_1M_CONTEXT"] = "1"
         # Every tool up front, except on Anthropic's own API: the CLI otherwise defers most
         # behind a tool search, which the helper refuses and an unknown model may never run.
-        if not first_party(CLAUDE_CODE.name, anthropic_url):
+        if not vendor:
             env["ENABLE_TOOL_SEARCH"] = "false"
+            # The system prompt otherwise opens with a line that varies with the chat's first
+            # message. Anthropic's own API drops that line; another provider reads it, and
+            # then has to read all that follows again.
+            env["CLAUDE_CODE_ATTRIBUTION_HEADER"] = "0"
         # Its task list on every model, which the chat's activity overview reads.
         env["CLAUDE_CODE_ENABLE_TODO_TOOLS"] = "1"
         if isinstance(model_base_url, MessagesViaChatUrl):
@@ -629,7 +641,7 @@ class ClaudeCodeRuntime(AgentRuntime):
 
     def _from_result(self, event: dict[str, Any]) -> NormalizedEvent:
         """Map the terminal result line."""
-        # The total for this platform attempt, which supersedes provisional block usage.
+        # Supersedes the usage each call's own records reported since the last result.
         usage_fields = {"usage": event.get("usage") or None, "usage_scope": "attempt"}
         # An outcome that cannot be read may have been an error.
         problem = unreadable(event, "is_error", *OPTIONAL_FLAG) or unreadable(

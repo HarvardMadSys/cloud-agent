@@ -1,4 +1,4 @@
-"""The scripts that copy a Host's Docker and containerd state from node to node.
+"""The scripts that copy a Host's Docker, containerd and checkpoint state from node to node.
 
 :class:`~cloud_agent.providers.compute.host_bootstrap.SshHostBootstrap` sends
 them over SSH and reads their answers. The source makes a one-off key
@@ -121,6 +121,11 @@ _REVOKE_TRANSFER_TARGET = (
 # more stream carries everything else. -x keeps each stream on the data disk:
 # running containers' merged root file systems are mounted under
 # /var/lib/docker/rootfs and must never be copied as files.
+# The final copy also takes the Host's checkpoint records: the checkpoints its
+# last stops still owe, and the receipts nobody has read yet. They go with the
+# containers, whose ids and start times they name. Only that directory is named,
+# below /var/lib, which the key already receives into; the credential two levels
+# up stays on the source.
 _PUSH = r"""
 import json, os, re, subprocess, sys, tempfile, threading
 from pathlib import Path
@@ -184,6 +189,12 @@ for command in cleanup:
 # path component). The job leaves out the large directories' contents, so
 # it is short.
 run(jobs.pop(0))
+checkpoints = '/cloud-agent/' + params['host'] + '/sandbox-archives/checkpoints'
+if final and os.path.isdir('/var/lib' + checkpoints):
+    # -R creates the directories above it on the target, and copies nothing else in them.
+    # An interrupted write leaves a temporary file. It means nothing, and would block the
+    # release of the target.
+    jobs.append(['rsync', '-a', '-R', *common, '--exclude=.*.tmp', '/var/lib/.' + checkpoints, destination + '/var/lib/'])
 pending = list(jobs)
 def worker():
     while True:
