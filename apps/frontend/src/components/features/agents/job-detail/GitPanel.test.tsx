@@ -323,8 +323,10 @@ describe('Git panel in Chinese', () => {
       revision: 'r1',
       branch: 'agent/task',
       changes: [],
+      change_count: 0,
       patch: '',
       commits: [],
+      left_out: [],
     });
     renderLive();
     expectReady(await screen.findByRole('button', { name: 'Refresh' }));

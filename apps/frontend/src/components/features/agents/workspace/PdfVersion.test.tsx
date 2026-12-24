@@ -13,6 +13,7 @@ vi.mock('./WorkspacePdf', () => ({
 }));
 
 import { FileView } from './WorkspaceFileView';
+import { workspaceFile } from '@/test/workspace';
 
 afterEach(() => {
   cleanup();
@@ -20,16 +21,15 @@ afterEach(() => {
 });
 
 it('opens a PDF again only when its bytes may have changed', () => {
-  const file = (extra: Partial<AgentJobFileApi>): AgentJobFileApi => ({
-    path: 'a.pdf',
-    kind: 'file',
-    content: null,
-    content_base64: 'JVBERi0x',
-    size: 6,
-    binary: true,
-    truncated: false,
-    ...extra,
-  });
+  const file = (extra: Partial<AgentJobFileApi>): AgentJobFileApi =>
+    workspaceFile({
+      path: 'a.pdf',
+      content: null,
+      content_base64: 'JVBERi0x',
+      size: 6,
+      binary: true,
+      ...extra,
+    });
   const view = (extra: Partial<AgentJobFileApi> = {}) => (
     <FileView jobId="job" file={file(extra)} view="preview" onView={vi.fn()} onOpenFile={vi.fn()} />
   );

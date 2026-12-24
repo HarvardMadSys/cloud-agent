@@ -105,6 +105,8 @@ export function fullViewStatus(view: AgentGitWorkspaceApi): AgentGitWorkspaceMet
       ...leftOut.map(({ path }) => ({ code: 'M ', path })),
     ],
     change_count: files.length + leftOut.length,
+    changes_omitted: false,
+    too_large: false,
   };
 }
 

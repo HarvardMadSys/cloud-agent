@@ -12,6 +12,7 @@ import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import type { AgentJob } from '../types';
 import { WorkspaceFiles } from './WorkspaceFiles';
 import { expectReady } from '@/test/heldRequest';
+import { workspaceDirectory, workspaceEntry } from '@/test/workspace';
 
 vi.mock('@/lib/api/agents', () => ({ getAgentJobFiles: vi.fn(), getAgentJobImage: vi.fn() }));
 
@@ -33,11 +34,12 @@ const SCRATCH: AgentJob = {
 };
 
 function serve(tree: Record<string, AgentJobFileEntryApi[]>) {
-  vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => ({
-    path,
-    kind: 'directory',
-    entries: tree[path] ?? [],
-  }));
+  vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') =>
+    workspaceDirectory({
+      path,
+      entries: tree[path] ?? [],
+    }),
+  );
 }
 
 beforeEach(() => vi.mocked(getAgentJobFiles).mockReset());
@@ -68,7 +70,7 @@ describe('an empty workspace', () => {
     const refresh = screen.getByRole('button', { name: 'Refresh files' });
     expect(getAgentJobFiles).toHaveBeenCalledTimes(1);
 
-    serve({ '': [{ path: 'hello.py', name: 'hello.py', kind: 'file' }] });
+    serve({ '': [workspaceEntry({ path: 'hello.py' })] });
     fireEvent.click(refresh);
 
     expect(await screen.findByRole('button', { name: 'hello.py' })).toBeVisible();
@@ -84,7 +86,7 @@ describe('an empty workspace', () => {
     const refresh = screen.getByRole('button', { name: 'Refresh files' });
     refresh.focus();
 
-    serve({ '': [{ path: 'hello.py', name: 'hello.py', kind: 'file' }] });
+    serve({ '': [workspaceEntry({ path: 'hello.py' })] });
     fireEvent.click(refresh);
 
     await screen.findByRole('button', { name: 'hello.py' });
@@ -101,7 +103,7 @@ describe('an empty workspace', () => {
     vi.mocked(getAgentJobFiles).mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          answer = () => resolve({ path: '', kind: 'directory', entries: [] });
+          answer = () => resolve(workspaceDirectory());
         }),
     );
 
@@ -122,7 +124,7 @@ describe('an empty workspace', () => {
   });
 
   it('hands focus to the preview when Refresh files finds files and the tree is hidden', async () => {
-    serve({ '': [{ path: 'hello.py', name: 'hello.py', kind: 'file' }] });
+    serve({ '': [workspaceEntry({ path: 'hello.py' })] });
     const view = render(<WorkspaceFiles job={SCRATCH} active />);
     await screen.findByRole('button', { name: 'hello.py' });
     fireEvent.click(screen.getByRole('button', { name: 'Hide file tree' }));
@@ -131,7 +133,7 @@ describe('an empty workspace', () => {
     const refresh = await screen.findByRole('button', { name: 'Refresh files' });
     refresh.focus();
 
-    serve({ '': [{ path: 'hello.py', name: 'hello.py', kind: 'file' }] });
+    serve({ '': [workspaceEntry({ path: 'hello.py' })] });
     fireEvent.click(refresh);
 
     await waitFor(() => expect(screen.getByRole('region', { name: 'File preview' })).toHaveFocus());
@@ -145,7 +147,7 @@ describe('an empty workspace', () => {
     expect(screen.queryByRole('button', { name: 'Hide file tree' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Show file tree' })).not.toBeInTheDocument();
 
-    serve({ '': [{ path: 'hello.py', name: 'hello.py', kind: 'file' }] });
+    serve({ '': [workspaceEntry({ path: 'hello.py' })] });
     fireEvent.click(screen.getByRole('button', { name: 'Refresh files' }));
 
     expect(await screen.findByRole('button', { name: 'hello.py' })).toBeVisible();
@@ -166,7 +168,7 @@ describe('an empty workspace', () => {
   });
 
   it('says an opened folder with nothing in it is empty', async () => {
-    serve({ '': [{ path: 'build', name: 'build', kind: 'directory' }], build: [] });
+    serve({ '': [workspaceEntry({ path: 'build', kind: 'directory' })], build: [] });
     render(<WorkspaceFiles job={SCRATCH} active />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'build' }));
@@ -194,7 +196,7 @@ describe('in Chinese', () => {
     expect(screen.getByText('未打开文件')).toBeVisible();
     expectReady(screen.getByRole('button', { name: '刷新文件' }));
 
-    serve({ '': [{ path: 'a.txt', name: 'a.txt', kind: 'file' }] });
+    serve({ '': [workspaceEntry({ path: 'a.txt' })] });
     view.rerender(
       <LocaleProvider>
         <WorkspaceFiles job={{ ...SCRATCH, state: 'running' }} active />

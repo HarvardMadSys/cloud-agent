@@ -4,6 +4,7 @@ import type { AgentJobEventApi } from '@/lib/api/agents';
 
 import { createDisplayJobAdapter } from './jobAdapter';
 import { RUNNING_JOB as JOB } from '@/test/agentJobs';
+import { gitStatus } from '@/test/workspace';
 
 function event(
   id: number,
@@ -17,13 +18,11 @@ function event(
 describe('projecting a running turn again', () => {
   it('keeps the changed paths of one status read while the turn streams', () => {
     const project = createDisplayJobAdapter();
-    const gitMetadata = {
-      available: true,
+    const gitMetadata = gitStatus({
       revision: 'a'.repeat(64),
       branch: 'agent/work',
       changes: [{ code: ' M', path: 'src/app.ts' }],
-      change_count: 1,
-    };
+    });
     const pending = project(JOB, { events: [], gitMetadataPending: true });
     const stillPending = project(JOB, {
       events: [event(1, 'message', { text: 'Streamed.' })],
