@@ -114,6 +114,7 @@ def harness(monkeypatch, *, kind="acquire", identified=False):
     }
     allocation = {
         "id": "allocation-a",
+        "name": "Server A",
         "provider_id": "cloudlab",
         "mode": "provision",
         "external_id": REF.external_id if identified else None,

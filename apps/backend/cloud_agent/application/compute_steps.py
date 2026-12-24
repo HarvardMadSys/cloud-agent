@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.compute_creation_progress import progress_result
+from cloud_agent.application.compute_creation_progress import BOOT_TIMEOUT, progress_result
+from cloud_agent.application.compute_passing_errors import PASSING_ERRORS
 from cloud_agent.deployment.operational_health import deliver_event
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
@@ -22,6 +23,11 @@ logger = get_logger(__name__)
 
 # The states an administrator's retry starts from.
 _RETRIED_BY_HAND = frozenset({"blocked", "failed", "unknown"})
+_FAILING = "compute_operation_failing"
+
+
+def _failing_mark(cause: str) -> str:
+    return f"{_FAILING}:{cause}"
 
 
 def server_name(row: dict[str, Any]) -> str:
@@ -91,6 +97,11 @@ class OperationSteps:
         retry: float | None = None,
     ) -> None:
         """End this run of the operation in ``state``, to be retried in ``retry`` seconds if set."""
+        if state in {"blocked", "unknown"}:
+            await self._report_unattended_stop(operation, state, step, result or {})
+        if (operation.get("result") or {}).get(PASSING_ERRORS):
+            # Counted only while run after run ends in one.
+            result = {PASSING_ERRORS: None, **(result or {})}
         if state in _RETRIED_BY_HAND and (operation.get("result") or {}).get("alerts"):
             # A retry may alert again. Cleared only with this write: if it fails, the next one
             # must not send the same alert twice.
@@ -136,6 +147,56 @@ class OperationSteps:
             return
         await _deliver(event, host=host, reason=reason)
         await self.checkpoint(operation, operation["step"], {"alerts": [*sent, mark]})
+
+    async def report_failing(self, operation: dict[str, Any], cause: str, outcome: str) -> None:
+        """Alert, once for each ``cause``, that an operation does not finish without help."""
+        row = await self._allocation_if_readable(operation)
+        await self.alert(
+            operation,
+            _FAILING,
+            host=server_name(row or {"name": operation["allocation_id"]}),
+            reason=f"{operation['kind']} {outcome}",
+            mark=_failing_mark(cause),
+        )
+
+    @staticmethod
+    def untold(operation: dict[str, Any], cause: str) -> dict[str, Any]:
+        """The result with which ``report_failing`` alerts about ``cause`` again."""
+        mark = _failing_mark(cause)
+        sent = (operation.get("result") or {}).get("alerts") or []
+        return {"alerts": [other for other in sent if other != mark]} if mark in sent else {}
+
+    async def _allocation_if_readable(self, operation: dict[str, Any]) -> dict[str, Any] | None:
+        try:
+            return await self.repository.get_allocation(operation["allocation_id"])
+        except Exception:
+            return None
+
+    async def _report_unattended_stop(
+        self, operation: dict[str, Any], state: str, step: str, result: dict[str, Any]
+    ) -> None:
+        """Alert that work nobody watches stopped for an administrator.
+
+        The auto-scaling pool adds no server until its stopped acquisition or release is settled,
+        and a Host whose update stopped takes no new chats.
+        """
+        kind = operation.get("kind")
+        if kind not in {"acquire", "retire", "upgrade"}:
+            return
+        if kind != "upgrade":
+            row = await self._allocation_if_readable(operation)
+            if not (row or {}).get("autoscaling_owned"):
+                return
+        reasons = result.get("blocked_reasons") or []
+        code = str(reasons[0].get("code")) if reasons else step
+        sent = (operation.get("result") or {}).get("alerts") or []
+        if code == BOOT_TIMEOUT or (
+            state == "unknown" and any(mark.startswith(_FAILING) for mark in sent)
+        ):
+            # Reported where it was found.
+            return
+        outcome = "stopped as unknown" if state == "unknown" else f"stopped: {code}"
+        await self.report_failing(operation, code, outcome)
 
     @staticmethod
     async def notify(event: str, row: dict[str, Any], reason: str) -> None:

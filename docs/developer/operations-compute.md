@@ -867,6 +867,18 @@ ends as `unknown` at the first such error, because its resource may exist. An
 `unknown` operation holds back every other operation of its server, reads and
 renewals included, until you retry or resolve it.
 
+A lost or timed-out SSH connection does not stop an acquisition, a release or an
+update of a server either, and an unreadable answer to a read of the provider,
+such as a maintenance page, stops none of them, nor the release of an abandoned
+replacement node. The operation repeats the step after the same waits. At the
+sixth run in a row that ends this way, after about 15 minutes, it ends as
+`blocked` for you to retry. While a create is not settled, or a deletion has
+begun, it goes on instead, because a server at the provider may still be paid
+for. Three cases are not repeated: the first contact with a server that you add,
+the copy to a replacement node, and the restore of the previous release. The
+answer to a request that creates or deletes something never leads to a second
+request on its own.
+
 An internal error in the steps of a node replacement stops it at once, or after
 the takeover repeats only the cleanup, as
 [Automatic CloudLab node replacement](#automatic-cloudlab-node-replacement)
@@ -879,7 +891,11 @@ The alert `compute_operation_failing` is sent once when another operation ends i
 one of these ways, at a read's sixth error, when a replacement cannot be stopped
 after six errors, when a release has read the server nine times in a row without
 its whole node list or failed six times in a row to stop a node's runner, and
-when the release of an abandoned replacement node stops for any reason. It names
+when the release of an abandoned replacement node stops for any reason. It is
+also sent at the sixth lost connection or unreadable answer in a row, when an
+acquisition or a release of a server of the auto-scaling pool stops for any
+reason, because the pool then adds no server, and when an update stops for any
+reason, because its Host takes no new chats. It names
 the Host or server and the kind of operation; the control plane's log has the
 type of an internal error under `compute_operation_failed`.
 

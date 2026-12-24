@@ -16,6 +16,12 @@ from cloud_agent.application.compute_creation_progress import missed_read
 from cloud_agent.application.compute_diagnostic_values import (
     provider_diagnostic_result,
 )
+from cloud_agent.application.compute_passing_errors import (
+    PASSING_ERRORS,
+    PASSING_TRIES,
+    passes,
+    request_outstanding,
+)
 from cloud_agent.application.compute_release import EXPIRED_NOT_FOUND, ComputeRelease
 from cloud_agent.application.compute_retirement import (
     RESOURCE_SCOPE_INCOMPLETE,
@@ -28,7 +34,7 @@ from cloud_agent.application.compute_rotation import (
     newest_upgrade,
 )
 from cloud_agent.application.compute_setup import HostRelease, load_control_plane_host_release
-from cloud_agent.application.compute_steps import OperationSteps, server_name
+from cloud_agent.application.compute_steps import OperationSteps
 from cloud_agent.domain.compute import (
     CONNECTION_REJECTED,
     MOVE_OUT_RENEWAL_LEAD_SECONDS,
@@ -479,7 +485,7 @@ class ComputeReconciler:
         """
         await self._note_interruption(operation)
         if not repeats_safely(operation):
-            await self.report_failing(operation, _INTERNAL_ERROR, "stopped as unknown")
+            await self.steps.report_failing(operation, _INTERNAL_ERROR, "stopped as unknown")
             await self.steps.finish(
                 operation,
                 "unknown",
@@ -496,7 +502,7 @@ class ComputeReconciler:
         ):
             return
         if count >= _FAILED_RUNS:
-            await self.report_failing(operation, _INTERNAL_ERROR, f"failed {count} times")
+            await self.steps.report_failing(operation, _INTERNAL_ERROR, f"failed {count} times")
         if count >= _FAILED_RUNS and operation["kind"] not in {"inspect", "rotate"}:
             await self._stop_failing(
                 operation,
@@ -512,7 +518,7 @@ class ComputeReconciler:
                 result={
                     "interruptions": interruptions,
                     # A new count may alert again.
-                    **(self.untold(operation, _INTERNAL_ERROR) if count == 1 else {}),
+                    **(self.steps.untold(operation, _INTERNAL_ERROR) if count == 1 else {}),
                 },
                 retry=_retry_delay(interruptions),
             )
@@ -533,7 +539,13 @@ class ComputeReconciler:
             return False
         return True
 
-    async def _stop_failing(self, operation: dict[str, Any], code: str, message: str) -> None:
+    async def _stop_failing(
+        self,
+        operation: dict[str, Any],
+        code: str,
+        message: str,
+        result: dict[str, Any] | None = None,
+    ) -> None:
         """Stop an operation that keeps failing until an administrator retries it.
 
         A retry has all its tries again. ``external_pending`` stays as it is: a request may still
@@ -545,6 +557,7 @@ class ComputeReconciler:
             operation["step"],
             message,
             result={
+                **(result or {}),
                 "blocked_reasons": [{"code": code, "message": message}],
                 "interruptions": None,
                 "retry_streak": None,
@@ -565,34 +578,10 @@ class ComputeReconciler:
                 extra={"operation_id": operation["id"], "error_type": type(exc).__name__},
             )
 
-    async def report_failing(self, operation: dict[str, Any], cause: str, outcome: str) -> None:
-        """Alert, once for each ``cause``, that an operation does not finish without help."""
-        try:
-            row = await self.repository.get_allocation(operation["allocation_id"])
-        except Exception:
-            row = None
-        await self.steps.alert(
-            operation,
-            "compute_operation_failing",
-            host=server_name(row or {"name": operation["allocation_id"]}),
-            reason=f"{operation['kind']} {outcome}",
-            mark=self._failing_mark(cause),
-        )
-
-    def untold(self, operation: dict[str, Any], cause: str) -> dict[str, Any]:
-        """The result with which ``report_failing`` alerts about ``cause`` again."""
-        mark = self._failing_mark(cause)
-        sent = (operation.get("result") or {}).get("alerts") or []
-        return {"alerts": [other for other in sent if other != mark]} if mark in sent else {}
-
-    @staticmethod
-    def _failing_mark(cause: str) -> str:
-        return f"compute_operation_failing:{cause}"
-
     async def _report_stopped_discard(self, operation: dict[str, Any], code: str) -> None:
         """Alert about a node that is not released: the move that gave it up may be cancelled."""
         if operation["kind"] == "discard":
-            await self.report_failing(operation, code, f"stopped: {code}")
+            await self.steps.report_failing(operation, code, f"stopped: {code}")
 
     async def _record_failed_read(self, operation: dict[str, Any], code: str) -> None:
         """Record why a server could not be read; a failed move or update says nothing about it."""
@@ -1315,7 +1304,7 @@ class ComputeReconciler:
             exc,
             code,
             retryable=retryable,
-            provider_id=(allocation or {}).get("provider_id"),
+            allocation=allocation,
         )
         # Once a run of refusals for the same reason, not on every retry.
         if streak is None or streak["count"] == 1:
@@ -1330,6 +1319,48 @@ class ComputeReconciler:
             )
         await self._record_account_answer(allocation, code)
 
+    async def _finish_passing(
+        self,
+        operation: dict[str, Any],
+        exc: ProviderError | ComputeRefusal | ComputeSecretError,
+        code: str,
+        allocation: dict[str, Any] | None,
+    ) -> dict[str, Any] | None:
+        """Try again after an error that usually passes; after too many in a row alert and stop.
+
+        While a request is outstanding at the provider the operation alerts and goes on.
+        """
+        tries = int((operation.get("result") or {}).get(PASSING_ERRORS) or 0) + 1
+        overdue = tries >= PASSING_TRIES
+        told = str(exc).rstrip(".")
+        if overdue:
+            await self.steps.report_failing(operation, code, f"failed {tries} times: {code}")
+        if overdue and not request_outstanding(operation, allocation):
+            await self._stop_failing(
+                operation,
+                code,
+                f"{told}. This happened {tries} times in a row. Check the server and its "
+                "account, then retry.",
+                provider_diagnostic_result(exc, operation, outcome="blocked"),
+            )
+            return None
+        streak = {"count": tries}
+        await self.steps.wait(
+            operation,
+            operation["step"],
+            f"{told}. It is tried again by itself.",
+            result={
+                **provider_diagnostic_result(exc, operation, outcome="waiting"),
+                "blocked_reasons": [{"code": code, "message": str(exc)}],
+                PASSING_ERRORS: tries,
+                "retry_streak": None,
+                # A new run of them may alert again.
+                **(self.steps.untold(operation, code) if tries == 1 else {}),
+            },
+            retry=_retry_delay(streak),
+        )
+        return streak
+
     async def _finish_refusal(
         self,
         operation: dict[str, Any],
@@ -1337,9 +1368,12 @@ class ComputeReconciler:
         code: str,
         *,
         retryable: bool,
-        provider_id: str | None,
+        allocation: dict[str, Any] | None,
     ) -> dict[str, Any] | None:
         """Finish a refused operation; return its retry streak when it will be retried."""
+        if passes(operation, code, retryable=retryable):
+            return await self._finish_passing(operation, exc, code, allocation)
+        provider_id = (allocation or {}).get("provider_id")
         streak: dict[str, Any] | None = None
         if code == "result_unknown" and operation["kind"] in {"extend", "retire"}:
             await self.steps.wait(
@@ -1395,9 +1429,9 @@ class ComputeReconciler:
             alert_again: dict[str, Any] = {}
             if code == _RUNNER_NOT_STOPPED and streak is not None:
                 if streak["count"] == 1:
-                    alert_again = self.untold(operation, code)
+                    alert_again = self.steps.untold(operation, code)
                 elif streak["count"] >= _FAILED_RUNS:
-                    await self.report_failing(operation, code, f"waits: {code}")
+                    await self.steps.report_failing(operation, code, f"waits: {code}")
             held = missed_read(operation, code, provider_id) if retryable else None
             message, shown = held or (
                 str(exc),
