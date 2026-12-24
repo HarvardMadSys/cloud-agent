@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -25,7 +26,13 @@ from cloud_agent.skills.models import (
     SkillView,
 )
 from cloud_agent.source_control.entitlement import RepoNotAllowed, require_entitled_repo
-from cloud_agent.source_control.github_app import GitHubAppError
+from cloud_agent.source_control.github_app import GitHubAppError, UserAuthorizationRevoked
+from cloud_agent.source_control.github_user_token import (
+    UserTokenUnavailable,
+    forget_revoked_token,
+    user_access_token,
+)
+from cloud_agent.source_control.source_control import SourceControlError
 from cloud_agent_shared.storable_fields import DbInteger
 
 if TYPE_CHECKING:
@@ -120,6 +127,33 @@ def skill_not_found() -> HTTPException:
     return typed_error(404, "skill_not_found", "Skill not found. Refresh your library.")
 
 
+async def _public_read_token(
+    repo: str, *, user_id: str, store: SourceControlRepository, credentials: Any
+) -> str | None:
+    """The user's GitHub token to read a public repository with, or ``None`` to read as nobody.
+
+    GitHub allows an address 60 anonymous requests an hour, which every user of the deployment
+    shares, and each user 5,000 of their own. Given only for a repository that GitHub says is
+    public: a private one is read by entitlement alone.
+    """
+    if credentials is None or not credentials.serves_github_com:
+        return None
+    try:
+        token = await user_access_token(user_id, store=store, app_credentials=credentials)
+        if token is None:
+            return None
+        try:
+            public = await credentials.is_public_repository(token.value, repo)
+        except UserAuthorizationRevoked:
+            await forget_revoked_token(user_id, token, store=store)
+            credentials.forget_user(user_id)
+            return None
+    except (GitHubAppError, SourceControlError, UserTokenUnavailable, httpx.HTTPError):
+        # An organization may refuse the App's tokens and still let everyone read.
+        return None
+    return token.value if public else None
+
+
 async def _github_preview(
     url: str, *, user_id: str, store: _SkillsStorage, credentials: Any
 ) -> dict[str, str]:
@@ -136,8 +170,11 @@ async def _github_preview(
             pass
         else:
             return await fetch_github_skill(url, credentials=credentials)
+    token = await _public_read_token(
+        location.repo, user_id=user_id, store=store.source_control, credentials=credentials
+    )
     try:
-        return await fetch_github_skill(url)
+        return await fetch_github_skill(url, token=token)
     except SkillImportNotFound as exc:
         raise SkillError(
             "SKILL.md was not found or your connected GitHub account cannot access it. "
