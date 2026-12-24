@@ -12,6 +12,7 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -665,6 +666,19 @@ def test_a_checkpoint_leaves_free_what_every_archive_leaves(
     )
     assert _refuses(tmp_path, docker, ArchiveNoSpace) == commands
     assert docker.commit_killed is (commit is None)
+
+
+def test_a_checkpoints_copy_leaves_room_on_its_own_disk(tmp_path, monkeypatch) -> None:
+    """The host's state, which the copy is written to, can be on another disk than Docker's data."""
+    docker = _FakeDocker(_Image(list(BASE)), _Image([*BASE, NEW]))
+    monkeypatch.setattr(
+        sandbox_archives.shutil,
+        "disk_usage",
+        lambda path: SimpleNamespace(
+            free=0 if tmp_path in [Path(path), *Path(path).parents] else 1 << 40
+        ),
+    )
+    assert _refuses(tmp_path, docker, ArchiveNoSpace)[:2] == _COMMITTED[:2]
 
 
 def _docker_with_images(images: dict[str, str], *, used: list[str]) -> _FakeDocker:

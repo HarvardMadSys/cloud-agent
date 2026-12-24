@@ -23,6 +23,7 @@ import tempfile
 import threading
 import time
 from datetime import UTC, datetime
+from functools import partial
 from typing import IO, TYPE_CHECKING, Any, BinaryIO, Final, TypeVar, cast
 
 from cloud_agent_host.archive.sandbox_archive_bundle import BoundedDigestWriter
@@ -165,9 +166,9 @@ class _Watchdog:
         self._timer.cancel()
 
 
-def _require_room(needed: int = 1) -> None:
-    """Refuse to take more of the disk than archives may."""
-    free = free_scratch_bytes()
+def _require_room(needed: int = 1, *, directory: Path | None = None) -> None:
+    """Refuse to take more of a disk than archives may: ``directory``'s, or else Docker's."""
+    free = free_scratch_bytes(directory)
     if free < needed:
         raise ArchiveNoSpace(free, free_bytes=free)
 
@@ -374,7 +375,12 @@ class SandboxCheckpointCapture:
             self._spool_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
             with tempfile.TemporaryFile(dir=self._spool_dir, prefix="checkpoint-") as spool:
                 sink = BoundedDigestWriter(
-                    spool, limits=(), what="a checkpoint", source="export", check=_require_room
+                    spool,
+                    limits=(),
+                    what="a checkpoint",
+                    source="export",
+                    # The host's state can be on another disk than Docker's data.
+                    check=partial(_require_room, directory=self._spool_dir),
                 )
                 archive = self._export_from_content(
                     reference, base_image, sink, max_bytes, deadline, durations
