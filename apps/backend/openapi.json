@@ -36143,6 +36143,72 @@
         "summary": "Restore Admin Sandbox"
       }
     },
+    "/admin/agent/sandboxes/{sandbox_id}/restore-checkpoint": {
+      "post": {
+        "description": "Let a lost sandbox be restored again, while its checkpoint is still in S3.",
+        "operationId": "restore_admin_sandbox_checkpoint_admin_agent_sandboxes__sandbox_id__restore_checkpoint_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sandbox_id",
+            "required": true,
+            "schema": {
+              "title": "Sandbox Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminSandboxArchiveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSandboxDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Admin Sandbox Checkpoint"
+      }
+    },
     "/admin/agent/sandboxes/{sandbox_id}/stop": {
       "post": {
         "description": "Request a fenced idle stop; the owning host confirms it asynchronously.",

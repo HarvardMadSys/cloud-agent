@@ -350,6 +350,8 @@ const SENTENCES: Record<string, Sentence> = {
     `Hid ${sandbox(entry, details)} from the inventory`,
   'agent.sandbox.restore': ({ details, entry }) =>
     `Showed ${sandbox(entry, details)} in the inventory again`,
+  'agent.sandbox.restore_checkpoint': ({ details, entry }) =>
+    `Allowed ${sandbox(entry, details)} to be restored from its checkpoint again`,
   'agent.sandbox.delete.requested': ({ details, entry }) =>
     `Requested deleting ${sandbox(entry, details)}`,
   'agent.sandbox.delete.retry_resumed': ({ details, entry }) =>

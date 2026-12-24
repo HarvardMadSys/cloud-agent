@@ -16,7 +16,12 @@ from cloud_agent.api.deps import (
 from cloud_agent.domain.cursors import decode_cursor
 from cloud_agent.domain.host_pool import SILENT_HOST_HANDOVER_SECONDS
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.sandbox_archive.sandbox_archive import S3SandboxArchiveStore
+from cloud_agent.sandbox_archive.sandbox_archive import (
+    S3SandboxArchiveStore,
+    SandboxArchiveError,
+    SandboxArchiveMissing,
+    SandboxArchiveVerificationError,
+)
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     SandboxManagerUrlRefused,
@@ -45,6 +50,7 @@ from cloud_agent.schemas.admin_sandboxes import (
 if TYPE_CHECKING:
     from cloud_agent.ports import HostPoolRepository, SandboxRepository
     from cloud_agent.ports.admin_queries import AdminSandboxQueries
+    from cloud_agent.ports.sandbox import LostRestorePoint
 
 
 logger = get_logger(__name__)
@@ -396,6 +402,87 @@ async def restore_admin_sandbox(
 ) -> AdminSandboxDetail:
     """Return a removed sandbox to inventory without changing its lifecycle."""
     return await _set_admin_archived(sandbox_id, payload, request, admin, store, archived=False)
+
+
+_CHECKPOINT_RESTORE_REFUSALS = {
+    "not_found": (404, "Sandbox not found."),
+    "stale": (409, "The sandbox changed. Refresh its details before restoring it."),
+    "not_lost": (409, "Only a lost sandbox can be restored from its checkpoint this way."),
+    "deletion": (409, "The sandbox is being deleted or was deleted, so it cannot be restored."),
+    "no_checkpoint": (409, "The sandbox has no checkpoint that a host could restore it from."),
+    "no_session": (409, "None of the sandbox's chats can be continued, so nothing is restored."),
+}
+
+
+async def get_checkpoint_archives(
+    store: _AdminSandboxesStorage | None = Depends(get_storage),
+) -> S3SandboxArchiveStore:
+    """The bucket checkpoints are stored in, under the stored archive policy."""
+    return await S3SandboxArchiveStore.for_deployment(require_store(store).host_pool)
+
+
+async def _require_stored_checkpoint(
+    archives: S3SandboxArchiveStore, point: LostRestorePoint
+) -> None:
+    """Refuse a restore from a checkpoint that S3 does not have, or that could not be checked."""
+    if not archives.available:
+        raise HTTPException(
+            status_code=409,
+            detail="Sandbox archives are disabled or not configured, and a restore needs them.",
+        )
+    try:
+        await archives.verify_checkpoint(point.object_key, point.version_id, point.size_bytes)
+    except SandboxArchiveMissing:
+        raise HTTPException(
+            status_code=409,
+            detail="The checkpoint is no longer in the archive bucket, so the sandbox cannot be "
+            "restored.",
+        ) from None
+    except SandboxArchiveVerificationError:
+        raise HTTPException(
+            status_code=409,
+            detail="The stored checkpoint is not the one that was reported, so the sandbox "
+            "cannot be restored.",
+        ) from None
+    except SandboxArchiveError:
+        raise HTTPException(
+            status_code=503,
+            detail="S3 did not say whether the checkpoint is still stored. Check the archive "
+            "bucket and its credentials, then try again.",
+        ) from None
+
+
+@router.post("/{sandbox_id}/restore-checkpoint", response_model=AdminSandboxDetail)
+async def restore_admin_sandbox_checkpoint(
+    sandbox_id: str,
+    payload: AdminSandboxArchiveRequest,
+    request: Request,
+    admin: str = Depends(verify_admin_access),
+    store: _AdminSandboxesStorage | None = Depends(get_storage),
+    archives: S3SandboxArchiveStore = Depends(get_checkpoint_archives),
+) -> AdminSandboxDetail:
+    """Let a lost sandbox be restored again, while its checkpoint is still in S3."""
+    storage = require_store(store)
+    point = await storage.sandbox.lost_restore_point(sandbox_id=sandbox_id)
+    if point is not None:
+        await _require_stored_checkpoint(archives, point)
+    # Without one the same call says why: not found, not lost, deleted or no checkpoint.
+    result = await storage.sandbox.return_lost_to_checkpoint(
+        sandbox_id=sandbox_id,
+        checkpoint_id=point.checkpoint_id if point is not None else "",
+        generation=payload.generation,
+        container_id=payload.container_id,
+        last_activity_at=payload.last_activity_at,
+        actor_id=admin,
+        admin_ip=get_client_ip(request),
+    )
+    if result != "accepted":
+        status, message = _CHECKPOINT_RESTORE_REFUSALS[result]
+        raise HTTPException(status_code=status, detail=message)
+    detail = await storage.admin_sandboxes.detail(sandbox_id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail="Sandbox not found.")
+    return detail
 
 
 @router.post("/{sandbox_id}/stop", response_model=AdminSandboxDetail, status_code=202)

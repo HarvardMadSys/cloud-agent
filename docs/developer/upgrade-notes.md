@@ -589,7 +589,9 @@ cannot get it; apply it again. The downgrade drops the column.
 If the control plane's AWS policy limits `s3:ListBucket` with an `s3:prefix`
 condition, as the operations guide said before, remove the condition. S3 may
 otherwise answer a read of a missing checkpoint with 403, and its sandbox then
-waits instead of being marked lost.
+waits instead of being marked lost. Without the condition the identity can list
+the names of all objects in the bucket. Use a bucket for this alone if it holds
+others whose names matter.
 
 ### Requests that span the upgrade
 

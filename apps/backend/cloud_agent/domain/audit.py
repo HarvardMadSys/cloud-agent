@@ -201,6 +201,7 @@ _DECLARED: tuple[AuditAction, ...] = (
     _compute("operation.confirm_absent", "compute_operation", "operation_id", correlated=True),
     _sandbox("archive"),
     _sandbox("restore"),
+    _sandbox("restore_checkpoint"),
     _sandbox("stop"),
     _sandbox("delete.requested", correlated=True),
     _sandbox("delete.retry_resumed", correlated=True),

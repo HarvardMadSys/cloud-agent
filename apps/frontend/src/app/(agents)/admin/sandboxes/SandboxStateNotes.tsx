@@ -5,6 +5,8 @@ import { Fact, Facts } from '@/components/ui/Facts';
 import { Notice } from '../console';
 import { Time } from '../shared';
 
+import { isRecoverable } from './sandboxActions';
+
 /** The dot beside the state: a turn in flight, a change under way, or neither. */
 function stateTone(sandbox: AdminSandbox): StatusTone {
   if (sandbox.state === 'stopping' || sandbox.state === 'restoring') return 'warning';
@@ -50,6 +52,12 @@ export function SandboxStateNotes({
         <Notice>
           Its host was removed. The next message to any of its chats restores it from its latest
           checkpoint on another host.
+        </Notice>
+      )}
+      {isRecoverable(sandbox) && (
+        <Notice warning>
+          Hosts reported its checkpoint as missing or damaged, so its chats cannot continue. If the
+          checkpoint is in the archive bucket again, restore the sandbox from it.
         </Notice>
       )}
       {sandbox.state === 'restoring' && (

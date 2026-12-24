@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from cloud_agent.storage.repositories.sandbox.admin_deletion import AdminDeletionMixin
 from cloud_agent.storage.repositories.sandbox.checkpoints import CheckpointMixin
+from cloud_agent.storage.repositories.sandbox.lost_restores import LostRestoreMixin
 from cloud_agent.storage.repositories.sandbox.members import MemberLifecycleMixin
 from cloud_agent.storage.repositories.sandbox.observations import ObservationMixin
 from cloud_agent.storage.repositories.sandbox.stops import GroupStopMixin
@@ -19,6 +20,7 @@ if TYPE_CHECKING:
 
 class PostgresSandboxRepository(
     AdminDeletionMixin,
+    LostRestoreMixin,
     GroupStopMixin,
     WorkspaceMixin,
     MemberLifecycleMixin,

@@ -208,6 +208,13 @@ def _s3_code(exc: BotoCoreError | ClientError) -> str:
     return code or type(exc).__name__
 
 
+def _http_status(exc: BotoCoreError | ClientError) -> int | None:
+    """The HTTP status S3 answered with, if it answered."""
+    if not isinstance(exc, ClientError):
+        return None
+    return exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+
+
 def _log_s3_failure(action: str, exc: BotoCoreError | ClientError) -> None:
     """Log S3's error code, without its text."""
     logger.warning("Sandbox archive upload was not %s", action, extra={"error": _s3_code(exc)})
@@ -380,6 +387,36 @@ class S3SandboxArchiveStore:
             if _s3_code(exc) != "NoSuchUpload":
                 _log_s3_failure("aborted", exc)
 
+    async def verify_checkpoint(self, key: str, version_id: str, size_bytes: int) -> None:
+        """Check that one version of a checkpoint is still stored, with the size it was reported.
+
+        The restoring host checks its content.
+
+        Raises:
+            SandboxArchiveMissing: S3 has no such version.
+            SandboxArchiveVerificationError: The object has another size.
+            SandboxArchiveError: S3 did not answer, or refused to say. For a missing object it
+                refuses a credential that may not list the bucket.
+
+        """
+        self._require_available()
+        request: dict[str, Any] = {
+            "Bucket": self.configuration.bucket,
+            "Key": key,
+            "VersionId": version_id,
+        }
+        if self.configuration.expected_bucket_owner:
+            request["ExpectedBucketOwner"] = self.configuration.expected_bucket_owner
+        try:
+            stored = await asyncio.to_thread(lambda: self._get_client().head_object(**request))
+        except (BotoCoreError, ClientError) as exc:
+            if _http_status(exc) == 404:
+                raise SandboxArchiveMissing("S3 no longer has the checkpoint") from None
+            logger.warning("Sandbox checkpoint was not checked", extra={"error": _s3_code(exc)})
+            raise SandboxArchiveError("Unable to check the sandbox checkpoint in S3") from None
+        if stored.get("ContentLength") != size_bytes:
+            raise SandboxArchiveVerificationError("The S3 checkpoint has another size")
+
     async def verify_archive(
         self, key: str, sha256: str, size_bytes: int, composite_sha256: str | None = None
     ) -> ArchiveReceipt:
@@ -442,10 +479,7 @@ class S3SandboxArchiveStore:
         try:
             remote = await asyncio.to_thread(inspect)
         except (BotoCoreError, ClientError) as exc:
-            answer = (
-                exc.response.get("ResponseMetadata", {}) if isinstance(exc, ClientError) else {}
-            )
-            if answer.get("HTTPStatusCode") in {403, 404}:
+            if _http_status(exc) in {403, 404}:
                 raise SandboxArchiveMissing("S3 has no object at the archive's key") from None
             raise SandboxArchiveError("Unable to verify the sandbox archive in S3") from None
         actual_checksum = remote.get("ChecksumSHA256")

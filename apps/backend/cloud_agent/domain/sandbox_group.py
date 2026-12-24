@@ -88,7 +88,13 @@ GROUP_STATE_TRANSITIONS: Mapping[GroupState, frozenset[GroupState]] = {
         }
     ),
     GroupState.LOST: frozenset(
-        {GroupState.PROVISIONING, GroupState.RUNNING, GroupState.STOPPING, GroupState.STOPPED}
+        {
+            GroupState.PROVISIONING,
+            GroupState.RUNNING,
+            GroupState.STOPPING,
+            GroupState.STOPPED,
+            GroupState.COLD,
+        }
     ),
     GroupState.COLD: frozenset(
         {

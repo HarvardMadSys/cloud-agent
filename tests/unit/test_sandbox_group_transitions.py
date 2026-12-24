@@ -96,6 +96,8 @@ STATE_SITES = (
     # An archived deletion requires a stopped group; the reclaimed-host discard
     # reads no state, only the deletion request.
     _site(TRANSITIONS, "COMPLETE_ADMIN_DELETION_SQL", "state", _m(ANY, {LOST})),
+    # An administrator has a lost group restored again.
+    _site(TRANSITIONS, "RETURN_LOST_GROUP_TO_CHECKPOINT_SQL", "state", _m({LOST}, {COLD})),
     # Admin, deleted-chat and move-out stops each require ``running``.
     _site(TRANSITIONS, "REQUEST_GROUP_STOP_SQL", "state", _m({R}, {STOPPING})),
     # A confirmed container start, fenced by generation and attempt, not state.

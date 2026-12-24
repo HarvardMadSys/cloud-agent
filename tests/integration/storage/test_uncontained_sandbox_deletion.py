@@ -13,6 +13,7 @@ import httpx
 import pytest
 from tests.support.agent_jobs import create_job
 from tests.support.follow_ups import append_follow_up
+from tests.support.host_pool import archive_settings
 from tests.support.local_accounts import LOCAL_SECRET, act, finish_termination, make_account
 from tests.support.sandbox_restores import (
     ARCHIVE_HOST,
@@ -29,6 +30,7 @@ from tests.support.supervisor_stand_ins import StandInManager
 
 from cloud_agent.accounts import config
 from cloud_agent.domain.accounts import AccountTransitionRefused
+from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.sandbox_deletion import NEVER_CREATED_QUIET_SECONDS
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.storage._sql.hosts import HOST_RETAINED_GROUP
@@ -416,6 +418,35 @@ async def test_a_failed_restore_is_deleted_once_its_host_proves_the_absence(
         assert await conn.fetchval("SELECT array_agg(state) FROM agent_sandbox_checkpoints") == [
             "superseded"
         ]
+
+
+@pytest.mark.parametrize("removed", [False, True])
+async def test_deleting_a_lost_sandbox_frees_the_bucket_its_checkpoint_is_in(
+    job_pool, job_store: Storage, host: _Host, removed: bool
+):
+    """Also when S3 no longer has the checkpoint: nothing asks S3 for it."""
+    await _failed_restores(job_pool, job_store, INVALID_REPORTS_OF_ONE_HOST, invalid=True)
+    settings = await job_store.host_pool.sandbox_archive_settings()
+
+    async def move() -> Any:
+        return await job_store.host_pool.set_sandbox_archive_settings(
+            expected_revision=settings["revision"],
+            settings=archive_settings(s3_uri="s3://example-archives/cloud-agent/sandbox"),
+        )
+
+    # An administrator could still let the chat be restored from it.
+    with pytest.raises(Refused) as refused:
+        await move()
+    assert refused.value.type == "archive_bucket_locked"
+    if removed:
+        assert await job_store.host_pool.remove_host(host="runner-c") == "ok"
+    assert await _delete(job_store, await _group(job_pool, MOVED)) == "accepted"
+    if not removed:
+        with pytest.raises(Refused):
+            await move()
+        assert await sandbox_deletion.delete_one_archived_sandbox(job_store)
+    assert host.asked == (0 if removed else 1)
+    assert await move() is not None
 
 
 async def test_a_lost_sandbox_is_kept_while_a_message_waits_and_its_checkpoint_exists(

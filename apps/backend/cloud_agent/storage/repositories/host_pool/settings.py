@@ -26,11 +26,12 @@ if TYPE_CHECKING:
 ARCHIVE_BUCKET_LOCKED = "archive_bucket_locked"
 
 #: What the current bucket holds that is read back or deleted through it.
-#: Checkpoints: those of every group that is not lost and whose deletion has
-#: not completed. A ``pending`` or ``archived`` deletion that fails returns the
-#: group to service, as a ``failed`` one already has, and it is restored from
-#: its checkpoint like any other; a lost group is never restored, and the
-#: checkpoints of a deleted one are retired. Environment snapshots: those being
+#: Checkpoints: those of every group whose deletion has not completed. A
+#: ``pending`` or ``archived`` deletion that fails returns the group to
+#: service, as a ``failed`` one already has, and it is restored from its
+#: checkpoint like any other. Of a lost group only its restore point counts,
+#: from which an administrator can have it restored again; deleting the group
+#: retires it. Environment snapshots: those being
 #: built, offered (``superseded`` ones during their grace period) or being
 #: deleted, whose delete is signed for the bucket the policy names then.
 _STORED_IN_BUCKET_SQL = f"""
@@ -38,7 +39,10 @@ SELECT
     (SELECT count(*) FROM agent_sandbox_checkpoints c
      JOIN agent_sandboxes g ON g.id = c.sandbox_id
      WHERE g.deletion_state <> {DeletionState.DELETED.sql}
-       AND g.state <> {GroupState.LOST.sql}) AS checkpoints,
+       AND (g.state <> {GroupState.LOST.sql}
+            OR (g.container_id IS NULL AND c.id = g.restore_checkpoint_id
+                AND c.state IN ('reported', 'verified')))
+    ) AS checkpoints,
     (SELECT count(*) FROM agent_environment_snapshots
      WHERE state IN ('building', 'ready', 'superseded', 'deleting')) AS snapshots
 """
