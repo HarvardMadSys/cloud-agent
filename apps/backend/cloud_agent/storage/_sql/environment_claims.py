@@ -85,6 +85,7 @@ async def claim_environment_run(
             "SELECT * FROM agent_environment_runs WHERE state='queued' AND (execution_profile='trusted-v1' OR $1) "
             "AND (purpose='test' OR EXISTS (SELECT 1 FROM agent_environment_snapshots s "
             "WHERE s.id=agent_environment_runs.snapshot_id AND s.state IN ('queued','building'))) "
+            f"AND (lease_generation=0 OR updated_at<=NOW()-{environment_runs.ENV_RUN_CLAIM_PAUSE}) "
             "ORDER BY purpose='prebuild', created_at FOR UPDATE SKIP LOCKED LIMIT 1",
             kata,
         )

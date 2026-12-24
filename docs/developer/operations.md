@@ -342,6 +342,10 @@ for each service in the Compose override
 (`AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE`): other sizes merge with these
 options, and a different driver replaces them.
 
+The services on a host (`deploy/host/docker-compose.sandbox.yml`) keep the same
+five files of 100 MB each, whatever the host's Docker daemon has as its default.
+The containers of sandboxes are not among them.
+
 ## Sandbox archive storage
 
 **Archive to S3 and delete** writes to the bucket and region of the
@@ -2328,8 +2332,12 @@ signs a write. Grant the control plane's AWS identity (its workload role, or the
 saved access key):
 
 - `s3:GetBucketVersioning` on `arn:aws:s3:::<bucket>`;
-- `s3:ListBucket` on the bucket, limited to the `cloud-agent/sandbox/*` prefix,
-  so an exact-key `HeadObject` can tell a missing object from a refusal;
+- `s3:ListBucket` on the bucket, without an `s3:prefix` condition. S3 answers a
+  read of an object that does not exist with 404 only to an identity that may list
+  the bucket, and with 403 to any other. A read names no prefix, and AWS does not
+  document its answer when the permission depends on one. With a 403, a missing
+  checkpoint looks like a refused one, and its sandbox waits instead of being
+  marked lost;
 - `s3:GetObject`, `s3:GetObjectVersion`, `s3:PutObject` and
   `s3:AbortMultipartUpload` on `arn:aws:s3:::<bucket>/cloud-agent/sandbox/*`;
 - for SSE-KMS, `kms:GenerateDataKey` and `kms:Decrypt` on the configured key;
@@ -2645,8 +2653,38 @@ A restore that fails before the group starts removes what it created (logging
 `sandbox_create_cleanup_failed` or `sandbox_checkpoint_image_remove_failed` if it
 cannot; `docker rm --volumes` or `docker image rm` clears the rest). The group
 returns to `cold` and the turn to the queue without spending an attempt, and is
-not claimed again for 30 seconds, 5 minutes and 30 minutes after its first three
-failures; the fourth marks it lost and fails its queued turns.
+not claimed again for 30 seconds after its first failure, 5 minutes after its
+second and 30 minutes after each later one. While another enrolled host reports
+heartbeats, the host that just failed waits 5 minutes longer, so the others get
+the group first.
+
+Restores go on until one works. Only a checkpoint that is itself invalid ends
+them. A host reports it invalid when S3 answers that the recorded object or
+version no longer exists (`NoSuchKey`, `NoSuchVersion`), or when the size, digest
+or content of what it downloaded is wrong. A host with a bad disk can find that
+too, and so can every host while the store has a fault. The group is therefore
+marked lost, and its queued turns fail, only in one of these cases:
+
+- another host reported the same at least 30 minutes earlier;
+- one host has reported it four times, and no other host is online;
+- one host has reported it eight times over at least four hours. Other hosts are
+  online then but did not take the group, for example because they are full.
+
+A restore that could read the checkpoint clears the earlier reports, also when it
+then failed for another reason. Any other failure, such as a base image the host
+cannot pull, a full disk, or a missing bucket, never marks a group lost. Neither
+does an `AccessDenied` answer from S3. If the log of a failing host shows one,
+check the [permissions of the control plane](#sandbox-archives): S3 also
+answers that way for an object that no longer exists when the control plane may
+not list the bucket.
+
+After the first failure the chat's owner reads under the waiting message that a
+server could not restore the sandbox from its saved copy and that it is tried
+again. The sandbox's page in the admin console shows the number of failed
+restores and the host that tried last, whose log names the cause. After three
+failures with a turn waiting, the queue monitor reports
+[`sandbox_restore_failing`](deployment-reliability.md#detection-after-deployment)
+and every admin page shows it.
 
 The Sandbox Manager gives the load 12 minutes, including its wait for a capture
 slot. The runner waits 15 minutes for the whole request, and counts a restore

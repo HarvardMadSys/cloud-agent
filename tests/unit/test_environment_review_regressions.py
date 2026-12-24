@@ -410,7 +410,7 @@ def _environment_worker(monkeypatch, tmp_path, prepare, status, *, environment=N
 
 @pytest.mark.parametrize("refused", ["report", "heartbeat"])
 def test_a_cancelled_environment_run_leaves_the_worker_polling(monkeypatch, tmp_path, refused):
-    """A refused report or a failed heartbeat ends that run, never the host's worker."""
+    """A refused report or a lost lease ends that run, never the host's worker."""
     now = [100.0]
     monkeypatch.setattr(environment_tests.time, "monotonic", lambda: now[0])
 
@@ -419,8 +419,8 @@ def test_a_cancelled_environment_run_leaves_the_worker_polling(monkeypatch, tmp_
             # The owner cancelled the run, so its next report is refused.
             callback({"phase": "setup", "state": "running", "output": "installing"})
         else:
-            # A heartbeat falls due and the control plane cannot be reached.
-            now[0] += 11
+            # The control plane has not answered for as long as the lease surely held.
+            now[0] += environment_tests._LEASE_HELD_S + 1
             assert cancel.wait(15)
 
     worker, claims, reports = _environment_worker(
@@ -620,11 +620,17 @@ def test_a_step_stopped_through_its_own_output_report_is_recorded_as_cancelled(
     assert final["state"] == "cancelled"
 
 
-def test_any_other_failed_report_of_a_running_step_still_fails_the_run(monkeypatch, tmp_path):
-    final = _run_a_chatty_step(monkeypatch, tmp_path, "verify", answer=503)
+@pytest.mark.parametrize("answer", [422, 503])
+def test_any_other_failed_report_of_a_running_step_still_fails_the_run(
+    monkeypatch, tmp_path, answer
+):
+    if answer == 503:
+        # A control plane that fails ends the run only once the lease may be over.
+        monkeypatch.setattr(environment_tests, "_LEASE_HELD_S", 0)
+    final = _run_a_chatty_step(monkeypatch, tmp_path, "verify", answer=answer)
 
     assert final["state"] == "failed"
-    assert "503" in final["detail"]
+    assert str(answer) in final["detail"]
 
 
 @pytest.mark.asyncio

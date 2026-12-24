@@ -989,6 +989,33 @@ msgid ""
 "Once every directory of the first two kinds is removed, retry the release."
 msgstr "前两种目录都移除后，重试释放。"
 
+#: ../developer/upgrade-notes.md:511
+msgid "Sandboxes keep which hosts found their checkpoint invalid"
+msgstr "沙箱记录哪些主机发现其检查点无效"
+
+#: ../developer/upgrade-notes.md:570
+msgid ""
+"`0175_checkpoint_invalid_reports` adds a column to `agent_sandboxes` that"
+" keeps which hosts found the sandbox's checkpoint invalid, since when and"
+" how often. It starts empty. The control plane being replaced serves on "
+"the revision, but still marks a sandbox lost after its fourth failed "
+"restore, whatever the cause. The revision waits at most five seconds for "
+"its lock and fails without a change when it cannot get it; apply it "
+"again. The downgrade drops the column."
+msgstr ""
+"`0175_checkpoint_invalid_reports` 为 `agent_sandboxes` "
+"增加一列，记录哪些主机发现该沙箱的检查点无效、从何时开始以及次数。该列开始时为空。被替换的控制平面可以在该修订上运行，但它仍会在第四次恢复失败后把沙箱标记为丢失，不论原因是什么。该修订最多等待五秒获取锁，若未能获取则失败且不作任何更改；此时请重新应用。降级会删除该列。"
+
+#: ../developer/upgrade-notes.md:578
+msgid ""
+"If the control plane's AWS policy limits `s3:ListBucket` with an "
+"`s3:prefix` condition, as the operations guide said before, remove the "
+"condition. S3 may otherwise answer a read of a missing checkpoint with "
+"403, and its sandbox then waits instead of being marked lost."
+msgstr ""
+"如果控制平面的 AWS 策略像运维指南以前所写的那样，用 `s3:prefix` 条件限制了 "
+"`s3:ListBucket`，请去掉该条件。否则，S3 可能会用 403 回答对已不存在的检查点的读取，其沙箱就会一直等待，而不会被标记为丢失。"
+
 #: ../developer/upgrade-notes.md:473
 msgid "Requests that span the upgrade"
 msgstr "跨越升级的请求"
@@ -1310,4 +1337,3 @@ msgstr "一条说明会一直保留，直到每个部署都升级到了它之后
 #~ "归档使用的 S3 身份需要 `cloud-agent/sandbox/deletion/*`"
 #~ " 上的 `s3:AbortMultipartUpload`。按[运维](operations.md#sandbox-"
 #~ "archives)所述设置的存储桶已经授予这项权限。"
-

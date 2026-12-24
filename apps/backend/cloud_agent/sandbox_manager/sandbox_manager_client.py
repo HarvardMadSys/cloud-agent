@@ -626,7 +626,8 @@ class SandboxManagerClient:
     ) -> dict[str, Any]:
         """Write base64-encoded bytes to an interactive terminal."""
         suffix = f"terminals/{quote(terminal_id, safe='')}/input"
-        return await self._request("POST", workspace_id, suffix, json={"data": data})
+        # A program may take a minute to read a large paste, and the manager then says how it ended.
+        return await self._request("POST", workspace_id, suffix, json={"data": data}, timeout=75)
 
     async def resize_terminal(
         self, workspace_id: str, terminal_id: str, *, rows: int, cols: int

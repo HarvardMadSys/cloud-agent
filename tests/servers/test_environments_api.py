@@ -214,7 +214,9 @@ async def test_withdrawn_test_owner_gets_no_credentials_or_container(monkeypatch
     entitlement.assert_not_awaited()
     credentials.token_for.assert_not_awaited()
     repository.get_environment_binding.assert_not_awaited()
-    repository.fail_environment_preflight.assert_awaited_once_with("test-run", "runner", 2)
+    repository.fail_environment_preflight.assert_awaited_once_with(
+        "test-run", "runner", 2, detail="Agent access has not been granted for this account."
+    )
 
 
 async def test_only_environment_encryption_errors_use_the_environment_handler():
