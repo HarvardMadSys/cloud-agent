@@ -1111,6 +1111,35 @@ def test_pi_wrapper_writes_the_provider_config_and_execs_pi(tmp_path):
     ]
 
 
+@pytest.mark.parametrize(
+    ("given", "declared"),
+    [("200000", 200_000), ("40000", 40_000), ("39999", None), ("", None), ("many", None)],
+)
+def test_pi_wrapper_declares_a_context_window_pi_can_work_in(tmp_path, given, declared):
+    """pi takes 128,000 tokens otherwise, and compacts after every run in a small window."""
+    install = _pi_install(tmp_path, "@mariozechner/pi-coding-agent", "0.73.1")
+    result = subprocess.run(
+        [sys.executable, str(_PI_WRAPPER), "--mode", "rpc"],
+        env={
+            "PATH": f"{install / 'bin'}:{os.environ['PATH']}",
+            "HOME": str(tmp_path),
+            "OPENAI_BASE_URL": "http://backend:8080/v1",
+            "OPENAI_API_KEY": "ajt.attempt.key",
+            "PI_GATEWAY_MODEL": "glm-5.1",
+            "PI_GATEWAY_CONTEXT_WINDOW": given,
+            "PI_CODING_AGENT_DIR": str(tmp_path / "activation"),
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    config = json.loads((tmp_path / "activation/models.json").read_text())
+    [provider] = config["providers"].values()
+    [model] = provider["models"]
+    assert model.get("contextWindow") == declared
+
+
 def _pi_install(tmp_path, package: str, version: str) -> Path:
     """A stub pi laid out as npm installs one, recording the argv it receives."""
     root = tmp_path / package.replace("/", "_") / version

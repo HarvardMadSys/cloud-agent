@@ -62,6 +62,7 @@ def test_a_claim_attests_capabilities_that_need_broker_and_container_support(mon
         "fork-helper-v1",
         "mid-turn-input-v1:claude-code",
         "mid-turn-input-v1:codex",
+        "model-context-length-v1",
     ]
     assert "shared-sandbox-v1" in host_capabilities._environment_host_capabilities(
         backend, _stamp()

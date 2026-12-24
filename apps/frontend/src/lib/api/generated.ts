@@ -3155,6 +3155,7 @@ export interface ApiSchemas {
     base_url: string;
     client_protocol?: string;
     connection_id: string;
+    context_length?: number | null;
     local_token?: string;
     protocol: string;
     relayed?: boolean;

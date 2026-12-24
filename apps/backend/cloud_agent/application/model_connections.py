@@ -45,11 +45,13 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import setting_env
 from cloud_agent.tokens import mint_residency_model_token
 from cloud_agent_shared.model_connections import (
+    MODEL_CONTEXT_CAPABILITY,
     MODEL_RELAY_CAPABILITY,
     ModelConnectionAccess,
     ProtocolPlan,
     is_operator_connection_id,
 )
+from cloud_agent_shared.runtime_catalog import PI
 from cloud_agent_shared.subscriptions import is_subscription_source
 
 if TYPE_CHECKING:
@@ -241,6 +243,7 @@ def connection_access(
         local_token=token,
         relayed=relayed,
         subscription=False,
+        context_length=None,
     )
 
 
@@ -376,6 +379,16 @@ async def claim_model_connection(
         if access.relayed and MODEL_RELAY_CAPABILITY not in capabilities:
             await store.attempt_commands.release_claim(**fence, retry_after_seconds=30)
             raise waiting
+        if (
+            MODEL_CONTEXT_CAPABILITY in capabilities
+            and claim["runtime"] == PI.name
+            and is_operator_connection_id(access.connection_id)
+        ):
+            # pi compacts by the size it is told, and takes 128,000 tokens for any other model.
+            length = await store.model_connections.operator_context_length(
+                connection_id=access.connection_id, model=str(claim["model"])
+            )
+            return access.model_copy(update={"context_length": length})
         return access
     except CredentialCipherError:
         await store.attempt_commands.release_claim(**fence, retry_after_seconds=30)
