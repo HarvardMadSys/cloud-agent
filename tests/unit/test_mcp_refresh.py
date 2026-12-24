@@ -520,12 +520,14 @@ class TestTheLeaseAfterANetworkFailure:
         monkeypatch.setattr(socket, "getaddrinfo", lambda *_args, **_kwargs: over.wait(20))
         monkeypatch.setattr(refresh, "REFRESH_EXCHANGE_SECONDS", 0.05)
         store = FakeStore(_row(token_endpoint="https://slow-resolver.example/token"))
-        with pytest.raises(refresh.RefreshRefused) as raised:
-            await asyncio.wait_for(
-                refresh.refresh_credential(store, row=store.row, policy=EgressPolicy()),
-                timeout=5,
-            )
-        over.set()
+        try:
+            with pytest.raises(refresh.RefreshRefused) as raised:
+                await asyncio.wait_for(
+                    refresh.refresh_credential(store, row=store.row, policy=EgressPolicy()),
+                    timeout=5,
+                )
+        finally:
+            over.set()
         assert not raised.value.uncertain
         assert raised.value.kind == "unreachable"
         assert store.released == [1]

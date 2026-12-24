@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import socket
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from functools import partial
@@ -336,26 +336,48 @@ def _is_resolvable_name(host: str) -> bool:
 #: so these have threads of their own, and the service's other lookups do not wait for them.
 #: Sixty-four is how many requests the MCP relay lets one chat have open.
 _LOOKUPS = ThreadPoolExecutor(max_workers=64, thread_name_prefix="name-lookup")
-_looking_up: dict[tuple[object, ...], asyncio.Future[list[Any]]] = {}
+
+
+@dataclass(eq=False)
+class _Lookup:
+    """One lookup, its answer for the event loop, and how many wait for it."""
+
+    job: Future[list[Any]]
+    answer: asyncio.Future[list[Any]]
+    waiting: int = 0
+
+
+_looking_up: dict[tuple[object, ...], _Lookup] = {}
 
 
 async def look_up(host: str, port: int | None, *, type: int = 0) -> list[Any]:
-    """``getaddrinfo`` for a name a user chose. All who ask while it runs share one lookup."""
-    loop = asyncio.get_running_loop()
-    key = (loop, host, port, type)  # A future serves one loop.
+    """``getaddrinfo`` for a name a user chose. All who ask while it runs share one lookup.
+
+    One that has no thread yet is dropped once nobody waits for it, so that names whose
+    askers have given up do not hold up later ones.
+    """
+    key = (asyncio.get_running_loop(), host, port, type)  # A future serves one loop.
     lookup = _looking_up.get(key)
     if lookup is None:
-        ask = partial(socket.getaddrinfo, host, port, type=type)
-        lookup = _looking_up[key] = loop.run_in_executor(_LOOKUPS, ask)
-        lookup.add_done_callback(partial(_looked_up, key))
-    # Shielded, so that a caller who gives up does not cancel it for the others.
-    return await asyncio.shield(lookup)
+        job = _LOOKUPS.submit(socket.getaddrinfo, host, port, type=type)
+        lookup = _looking_up[key] = _Lookup(job, asyncio.wrap_future(job))
+        lookup.answer.add_done_callback(partial(_looked_up, key))
+    lookup.waiting += 1
+    try:
+        # Shielded, so that a caller who gives up does not cancel it for the others.
+        return await asyncio.shield(lookup.answer)
+    finally:
+        lookup.waiting -= 1
+        if not lookup.waiting and lookup.job.cancel():  # False once it runs.
+            del _looking_up[key]
 
 
-def _looked_up(key: tuple[object, ...], lookup: asyncio.Future[list[Any]]) -> None:
+def _looked_up(key: tuple[object, ...], answer: asyncio.Future[list[Any]]) -> None:
+    if answer.cancelled():
+        return  # ``look_up`` dropped it.
     del _looking_up[key]
     # Read here too: if everyone gave up, asyncio would log the failure as an error.
-    lookup.exception()
+    answer.exception()
 
 
 async def resolve_checked(endpoint: NormalizedEndpoint, policy: EgressPolicy) -> tuple[str, ...]:

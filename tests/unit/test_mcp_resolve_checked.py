@@ -14,6 +14,7 @@ import pytest
 
 from cloud_agent.application.model_connection_check import guard_base_url
 from cloud_agent.application.ssh_servers import resolve_public_ipv4
+from cloud_agent.mcp import net_policy
 from cloud_agent.mcp.net_policy import (
     EgressPolicy,
     EndpointRejected,
@@ -133,6 +134,26 @@ async def test_a_name_that_answers_slowly_holds_up_nothing_else(
     # Nothing is kept: the next request asks again.
     await check("slow.example.com")
     assert slow_name.asked.count("slow.example.com") == 2
+
+
+async def test_a_lookup_nobody_waits_for_any_more_takes_no_thread(
+    slow_name: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(net_policy, "_LOOKUPS", ThreadPoolExecutor(1))
+    running = asyncio.ensure_future(_mcp_server("slow.example.com"))
+    given_up = [asyncio.ensure_future(_mcp_server("queued.example.com")) for _ in range(2)]
+    wanted = asyncio.ensure_future(_mcp_server("wanted.example.com"))
+    await asyncio.sleep(0.05)
+    for asker in given_up:
+        asker.cancel()
+    await asyncio.wait(given_up)
+    # Asked again before the dropped lookup's end has been noted.
+    again = asyncio.ensure_future(_mcp_server("queued.example.com"))
+    await asyncio.sleep(0)
+    slow_name.answer.set()
+    async with asyncio.timeout(3):
+        assert await running == await wanted == await again
+    assert slow_name.asked == ["slow.example.com", "wanted.example.com", "queued.example.com"]
 
 
 async def test_a_lookup_that_fails_after_everyone_gave_up_logs_no_error(
