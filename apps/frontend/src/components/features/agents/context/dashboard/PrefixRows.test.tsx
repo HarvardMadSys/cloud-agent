@@ -15,8 +15,8 @@ const PREFIX: MeasuredPrefixApi = {
   tool_count: 42,
   tool_tokens: 20_000,
   tools: [
-    { label: 'mcp__session__search', tokens: 2_000 },
-    { label: 'Bash', tokens: 1_000 },
+    { label: 'mcp__session__search', chars: 8_000, tokens: 2_000 },
+    { label: 'Bash', chars: 4_000, tokens: 1_000 },
   ],
   tools_omitted: 40,
   other_prefixes: 1,

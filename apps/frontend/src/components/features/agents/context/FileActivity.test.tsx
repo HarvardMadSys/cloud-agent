@@ -63,6 +63,7 @@ function view(overrides: Partial<FileActivityApi> = {}): FileActivityApi {
         removed: 5,
         added_unknown_ops: 0,
         removed_unknown_ops: 0,
+        operations: 3,
         last_at: '2026-10-31T09:59:00Z',
       },
       {
@@ -81,6 +82,7 @@ function view(overrides: Partial<FileActivityApi> = {}): FileActivityApi {
         removed: 0,
         added_unknown_ops: 0,
         removed_unknown_ops: 1,
+        operations: 1,
         last_at: '2026-10-31T08:30:00Z',
       },
     ],

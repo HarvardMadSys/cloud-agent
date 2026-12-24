@@ -44,6 +44,7 @@ describe('applyAgentLifecycleEvent', () => {
           attempt_no: 1,
           continuity_mode: null,
           context_status: 'lost' as const,
+          started_at: null,
           duration_ms: 3_000,
         },
       ],

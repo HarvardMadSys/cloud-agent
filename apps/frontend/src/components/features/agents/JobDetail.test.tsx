@@ -62,7 +62,7 @@ import { useKeyboardShortcuts } from '@/components/features/settings/keyboardSho
 import { DEFAULT_KEYBOARD_SHORTCUTS } from '@/lib/keyboardShortcuts';
 import { onPlatform } from '@/lib/platformTestSupport';
 import { listThreadQuestions } from '@/lib/api/questions';
-import { jobRow, threadFields } from '@/test/agentJobs';
+import { attemptTelemetry, jobRow, threadFields } from '@/test/agentJobs';
 import { expectReady, expectWaiting, press } from '@/test/heldRequest';
 
 import { installSideChatLocks } from './conversation/sideChatTestSupport';
@@ -2088,14 +2088,7 @@ describe('JobDetail', () => {
 
     function transcriptInspectorFixture() {
       showStandardActivity();
-      vi.mocked(getAgentAttemptTelemetry).mockResolvedValue({
-        attempt_id: 1,
-        attempt_no: 1,
-        continuity_mode: null,
-        context_status: null,
-        duration_ms: null,
-        resources: null,
-      });
+      vi.mocked(getAgentAttemptTelemetry).mockResolvedValue(attemptTelemetry());
       return {
         job: makeJob({
           state: 'done',

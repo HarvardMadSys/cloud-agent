@@ -310,7 +310,7 @@ describe('reason code sentences', () => {
 
 describe('detail panel rows', () => {
   it('shows four concise readings with measurement context attached to each value', () => {
-    const rows = turnSummaryRows({ ...summary(), attempts_measured: 3, attempts_total: 5 });
+    const rows = turnSummaryRows(summary());
     const byLabel = Object.fromEntries(rows.map((row) => [row.label, row]));
     expect(rows).toHaveLength(4);
     expect(byLabel['CPU usage (avg)'].value).toBe('30.8%');

@@ -108,6 +108,7 @@ it('closes the step inspector before an Escape in the empty message box stops th
     attempt_no: 1,
     continuity_mode: null,
     context_status: null,
+    started_at: null,
     duration_ms: null,
     resources: null,
   });
