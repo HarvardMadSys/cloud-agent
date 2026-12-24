@@ -30,6 +30,7 @@ from cloud_agent_host.runtimes.events import (
 from cloud_agent_host.runtimes.preview import ReplyPreview
 
 if TYPE_CHECKING:
+    from cloud_agent_host.bounded_output import HeldOutput
     from cloud_agent_host.runtimes.http_bridge.session import HttpAgentLiveTurn
 
 
@@ -172,11 +173,13 @@ class RunningOutput:
 class ContextRecords:
     """The synthetic text parts and pruned tool outputs one bridge turn saw."""
 
-    def __init__(self) -> None:
-        #: Synthetic text parts, and whether each was already reported.
+    def __init__(self, held: HeldOutput) -> None:
+        #: Synthetic text parts, and whether each was already reported. The turn counts a
+        #: part's id with its kind.
         self._synthetic: dict[str, bool] = {}
-        #: Tool calls whose output the server pruned this turn.
+        #: Tool calls whose output the server pruned this turn, which ``held`` counts.
         self._pruned: set[str] = set()
+        self._held = held
 
     def is_synthetic(self, part_id: str) -> bool:
         """Whether the server marked this text part as its own."""
@@ -212,6 +215,7 @@ class ContextRecords:
             return None
         if call_id in self._pruned:
             return HarnessEvent(RAW, raw_payload(line), raw_line=line)
+        self._held.hold(call_id)
         self._pruned.add(call_id)
         return HarnessEvent(
             LIFECYCLE,

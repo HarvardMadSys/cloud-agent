@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -47,7 +48,7 @@ def _codex_turn(tmp_path: Path, clock: Callable[[], float] = _frozen) -> tuple[_
     session.ensure_started(model="gpt", reasoning_effort=None)
     process.feed = _turn_lines({"id": "turn-3", "result": {"turn": {"id": "turn-a"}}})
     turn = session.start_turn(TurnInput(prompt="think", model="gpt"))
-    turn.deltas = DeltaBatcher(clock=clock)
+    turn.deltas = DeltaBatcher(turn.ids_held, clock=clock)
     return process, turn
 
 
@@ -254,14 +255,17 @@ def test_http_reasoning_deltas_are_merged_and_the_answer_still_previewed(tmp_pat
     session = driver_for(runtime()).launch_live(context)
     session.ensure_started(model="deepseek-v4-flash", reasoning_effort=None)
     turn = session.start_turn(TurnInput(prompt="look", model="deepseek-v4-flash"))
-    turn.deltas = DeltaBatcher(clock=_frozen)
+    turn.deltas = DeltaBatcher(turn.ids_held, clock=_frozen)
     turn_id = json.loads(process.sent[-1])["id"]
 
+    numbers = itertools.count()
+
+    # Every event has an id of its own, as both servers give it.
     def event(kind: str, properties: dict[str, Any]) -> dict[str, Any]:
         return {
             "bridge": "event",
             "turn_id": turn_id,
-            "event": {"type": kind, "properties": properties},
+            "event": {"id": f"evt_{next(numbers)}", "type": kind, "properties": properties},
         }
 
     def part(part_id: str, kind: str, text: str, **extra: Any) -> dict[str, Any]:

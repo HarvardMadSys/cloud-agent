@@ -4,10 +4,15 @@ from __future__ import annotations
 
 import json
 import tracemalloc
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from tests.support.runtime_lines import opened_turn
+from tests.support.runtime_lines import (
+    SESSION_ID,
+    closing_lines,
+    opened_session,
+    opened_turn,
+)
 from tests.unit.test_live_sessions import _live, _LiveProcess, _turn_lines
 from tests.unit.test_live_stream_deltas import _codex_turn, _turn_completed
 
@@ -17,6 +22,9 @@ from cloud_agent_host.drivers import DriverError, TurnInput
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, ReplyPreview
 from cloud_agent_host.runtimes.codex.open_reasoning import OpenReasoning
 from cloud_agent_host.runtimes.live import driver_for, get_driver
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 _MIB = 1024 * 1024
 _PASSED = "passed the 1 MiB limit"
@@ -163,6 +171,214 @@ def test_what_a_claude_question_keeps_takes_no_more_memory_than_is_counted(tmp_p
         tracemalloc.stop()
     assert len(turn.pending_questions()) == 1
     assert kept < 2 * len(line)
+
+
+def _codex_note(method: str, **params: Any) -> dict[str, Any]:
+    return {"method": method, "params": {"threadId": SESSION_ID, "turnId": "turn-a", **params}}
+
+
+def _codex_spawn(call_id: str, thread_id: str) -> dict[str, Any]:
+    item = {"type": "collabAgentToolCall", "tool": "spawnAgent", "id": call_id}
+    return _codex_note("item/completed", item={**item, "receiverThreadIds": [thread_id]})
+
+
+def _codex_usage(thread_id: str, turn_id: str, count: Any) -> dict[str, Any]:
+    usage = {"last": {"inputTokens": 1}, "total": {"inputTokens": count}}
+    note = "thread/tokenUsage/updated"
+    return _codex_note(note, threadId=thread_id, turnId=turn_id, tokenUsage=usage)
+
+
+def _bridge_tool(call_id: str, **state: Any) -> dict[str, Any]:
+    part = {"type": "tool", "id": "p", "callID": call_id, "tool": "bash", "state": state}
+    return _http_event("turn-1", "message.part.updated", {"part": part})
+
+
+def _bridge_delta(event_id: str, part_id: str) -> dict[str, Any]:
+    delta = {"partID": part_id, "field": "text", "delta": "x"}
+    line = _http_event("turn-1", "message.part.delta", delta)
+    return {**line, "event": {"id": event_id, **line["event"]}}
+
+
+def _acp_tool(kind: str, call_id: str, **update: Any) -> dict[str, Any]:
+    update = {"sessionUpdate": kind, "toolCallId": call_id, **update}
+    return {"method": "session/update", "params": {"sessionId": SESSION_ID, "update": update}}
+
+
+def _claude_call(call_id: str, agent: str | None = None, name: str = "Bash") -> dict[str, Any]:
+    call = {"type": "tool_use", "id": call_id, "name": name, "input": {}}
+    return {"type": "assistant", "parent_tool_use_id": agent, "message": {"content": [call]}}
+
+
+def _claude_system(subtype: str, **fields: Any) -> dict[str, Any]:
+    return {"type": "system", "subtype": subtype, **fields}
+
+
+def _claude_notice(task_id: str) -> dict[str, Any]:
+    content = f"<task-notification>\n<task-id>{task_id}</task-id>"
+    origin = {"kind": "task-notification"}
+    return {"type": "user", "isReplay": True, "origin": origin, "message": {"content": content}}
+
+
+def _pi_update(kind: str, **update: Any) -> dict[str, Any]:
+    return {"type": "message_update", "assistantMessageEvent": {"type": kind, **update}}
+
+
+#: The texts that a CLI chooses and the host keeps for a turn or longer: the CLI, what a refusal
+#: names, how often one text is kept, and the lines that bring it.
+_KEPT: dict[str, tuple[str, str, int, Callable[[str], list[dict[str, Any]]]]] = {
+    "codex-call": (
+        "codex",
+        "tool calls",
+        1,
+        lambda text: [_codex_note("item/started", item={"type": "mcpToolCall", "id": text})],
+    ),
+    "codex-streamed-item": (
+        "codex",
+        "tool calls",
+        2,
+        lambda text: [_codex_note("item/reasoning/textDelta", itemId=text, delta="x")],
+    ),
+    "codex-streamed-part": (
+        "codex",
+        "tool calls",
+        1,
+        lambda text: [_codex_note("item/reasoning/textDelta", itemId="i", part=text, delta="x")],
+    ),
+    "codex-subagent": ("codex", "subagents", 2, lambda text: [_codex_spawn("c", text)]),
+    "codex-spawning-call": ("codex", "subagents", 1, lambda text: [_codex_spawn(text, text[:9])]),
+    "codex-usage-thread": ("codex", "subagents", 1, lambda text: [_codex_usage(text, "t", 1)]),
+    "codex-usage-turn": ("codex", "subagents", 1, lambda text: [_codex_usage(text[:9], text, 1)]),
+    "codex-usage-total": (
+        "codex",
+        "subagents",
+        1,
+        lambda text: [_codex_usage(text[:9], "t", text)],
+    ),
+    "opencode-call": (
+        "opencode",
+        "tool calls",
+        1,
+        lambda text: [_bridge_tool(text, status="running")],
+    ),
+    "opencode-pruned-call": (
+        "opencode",
+        "tool calls",
+        1,
+        lambda text: [_bridge_tool(text, status="completed", time={"compacted": 3})],
+    ),
+    "acp-finished-call": (
+        "grok",
+        "tool calls",
+        2,
+        lambda text: [
+            _acp_tool("tool_call", text, title="Run"),
+            _acp_tool("tool_call_update", text, status="completed"),
+        ],
+    ),
+    "claude-call": ("claude-code", "tool calls", 1, lambda text: [_claude_call(text)]),
+    "claude-subagents-call": (
+        "claude-code",
+        "tool calls",
+        2,
+        lambda text: [_claude_call(text, "a")],
+    ),
+    "claude-subagent": ("claude-code", "tool calls", 1, lambda text: [_claude_call("c", text)]),
+    "claude-monitor": (
+        "claude-code",
+        "background tasks",
+        1,
+        lambda text: [_claude_call(text, name="Monitor")],
+    ),
+    "claude-started-task": (
+        "claude-code",
+        "background tasks",
+        2,
+        lambda text: [_claude_system("task_started", task_id=text, tool_use_id=text)],
+    ),
+    "claude-listed-task": (
+        "claude-code",
+        "background tasks",
+        1,
+        lambda text: [_claude_system("background_tasks_changed", tasks=[{"task_id": text}])],
+    ),
+    "claude-read-notice": (
+        "claude-code",
+        "background tasks",
+        1,
+        lambda text: [_claude_notice(text)],
+    ),
+    "claude-new-kind": ("claude-code", "unknown records", 1, lambda text: [{"type": text}]),
+    "pi-block": (
+        "pi",
+        "unfinished message",
+        1,
+        lambda text: [_pi_update("text_end", contentIndex=0, content=text)],
+    ),
+    "pi-new-kind": ("pi", "unknown records", 1, lambda text: [_pi_update(text)]),
+}
+
+
+@pytest.mark.usefixtures("one_mib")
+@pytest.mark.parametrize("kept", _KEPT)
+def test_each_text_kept_of_a_cli_is_counted(tmp_path, kept):
+    runtime, what, copies, lines = _KEPT[kept]
+    process, turn = opened_turn(runtime, str(tmp_path))
+    texts = [f"{number:08}-{'x' * 10_000}" for number in range(120)]
+    process.feed = _turn_lines(*(line for text in texts for line in lines(text)))
+    with pytest.raises(DriverError, match=f"{what} {_PASSED}"):
+        list(turn.iter_events())
+    taken = len(texts) - len(process.feed) // len(lines(""))
+    assert taken <= _MIB // (copies * 10_000) + 1
+
+
+def test_the_ids_of_refused_questions_are_counted(tmp_path, monkeypatch):
+    monkeypatch.setattr(bounded_output, "MAX_HELD_OUTPUT_BYTES", 100_000)
+    process, turn = opened_turn("opencode", str(tmp_path))
+    question = {"id": "q", "sessionID": SESSION_ID, "questions": []}
+    process.feed = _turn_lines(*[_http_event("turn-1", "question.asked", question)] * 2000)
+    with pytest.raises(DriverError, match="tool calls passed"):
+        list(turn.iter_events())
+
+
+@pytest.mark.usefixtures("one_mib")
+def test_what_claude_says_of_tasks_in_a_turn_of_its_own_is_counted(tmp_path):
+    process, session = opened_session("claude-code", str(tmp_path))
+    ended = _claude_system("task_notification", task_id="b", status="completed", text="x" * 10_000)
+    process.feed = _turn_lines(*[ended] * 120)
+    with pytest.raises(DriverError, match=f"output before its turn {_PASSED}"):
+        session.stop_own_turn(json.dumps(_claude_system("init")))
+
+
+_ID = "i" * 10_000
+
+
+@pytest.mark.usefixtures("one_mib")
+@pytest.mark.parametrize(
+    ("runtime", "lines"),
+    [
+        ("codex", lambda number: [_codex_note("item/reasoning/textDelta", itemId=_ID, delta="x")]),
+        ("codex", lambda number: [_codex_spawn("c", _ID)]),
+        ("codex", lambda number: [_codex_usage(_ID, "turn-a", number)]),
+        ("opencode", lambda number: [_bridge_delta(f"evt_{number}", _ID)]),
+        (
+            "claude-code",
+            lambda number: [_claude_system("background_tasks_changed", tasks=[{"task_id": _ID}])],
+        ),
+        (
+            "pi",
+            lambda number: [
+                _pi_update("thinking_end", contentIndex=0, content=_ID),
+                {"type": "message_end", "message": {"role": "assistant"}},
+            ],
+        ),
+    ],
+    ids=["stream", "subagent", "usage", "http-stream", "tasks", "messages"],
+)
+def test_what_a_cli_repeats_is_counted_once(tmp_path, runtime, lines):
+    process, turn = opened_turn(runtime, str(tmp_path))
+    repeated = [line for number in range(120) for line in lines(number)]
+    process.feed = _turn_lines(*repeated, *closing_lines(runtime))
+    assert turn.wait().status == "completed"
 
 
 @pytest.mark.usefixtures("one_mib")

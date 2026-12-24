@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.bounded_output import HeldOutput
 from cloud_agent_shared.event_payloads import parsed_cli_line
 from cloud_agent_shared.runtime_catalog import PI
 
@@ -86,6 +87,7 @@ class PiRuntime(AgentRuntime):
     def __init__(self, *, clock: Callable[[], float] | None = None) -> None:
         """Remember pi's native session id and this run's preview state."""
         self._reported_subtypes: set[str] = set()
+        self._reported_held = HeldOutput("unknown records")
         self.session_id: str | None = None
         self._preview = ReplyPreview(clock)
         # pi gives its messages no id of its own: counting them gives each text block a
@@ -93,8 +95,10 @@ class PiRuntime(AgentRuntime):
         self._message_no = 0
         # How the run's last answer ended, for an ``agent_end`` that came without its messages.
         self._last_answer: list[dict[str, Any]] = []
-        # The completed blocks waiting for the ``message_end`` that names their response.
-        self._held: list[NormalizedEvent] = []
+        # The completed blocks waiting for the ``message_end`` that names their response, as
+        # JSON: decoded, a tool's input can take many times the memory.
+        self._blocks: list[str] = []
+        self._blocks_held = HeldOutput("unfinished message")
 
     def prepare_live(
         self,
@@ -226,7 +230,7 @@ class PiRuntime(AgentRuntime):
             return []
         self._preview.clear()
         # A message whose ``message_end`` never came still shows what it completed.
-        released, self._held = self._held, []
+        released = self._release_blocks({})
         failure = self.agent_error(event)
         if failure is not None:
             return [*released, NormalizedEvent(ERROR, cut_by_runner({"text": failure}, text=4000))]
@@ -270,14 +274,26 @@ class PiRuntime(AgentRuntime):
             # Kept once, so a new block kind is discoverable without flooding the log.
             if subtype in self._reported_subtypes:
                 return None
+            self._reported_held.hold(subtype)
             self._reported_subtypes.add(subtype)
             return self._raw(line, f"unclassified message_update subtype {subtype!r}")
 
         mapped = self._completed_block(subtype, update, event, line)
         if mapped.event_type != RAW and not isinstance(event.get("message"), dict):
-            self._held.append(mapped)
+            block = json.dumps([mapped.event_type, mapped.payload])
+            self._blocks_held.hold(block)
+            self._blocks.append(block)
             return None
         return mapped
+
+    def _release_blocks(self, response: dict[str, str]) -> list[NormalizedEvent]:
+        """The blocks held so far, as part of ``response``."""
+        blocks, self._blocks = self._blocks, []
+        self._blocks_held.clear()
+        return [
+            NormalizedEvent(event_type, {**payload, **response})
+            for event_type, payload in map(json.loads, blocks)
+        ]
 
     def _completed_block(
         self, subtype: str, update: dict[str, Any], event: dict[str, Any], line: str
@@ -339,11 +355,7 @@ class PiRuntime(AgentRuntime):
             kept = ("role", "stopReason", "errorMessage")
             self._last_answer = [{key: message[key] for key in kept if key in message}]
             response = self._response_identity(event)
-            released = [
-                NormalizedEvent(held.event_type, {**held.payload, **response})
-                for held in self._held
-            ]
-            self._held = []
+            released = self._release_blocks(response)
             usage = message.get("usage")
             if not isinstance(usage, dict):
                 return released

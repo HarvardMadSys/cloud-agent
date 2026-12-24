@@ -86,7 +86,7 @@ class HttpAgentLiveTurn(JsonResidentTurn[ResidentLiveRuntime]):
         #: The call of a tool part that ended without running, reported just ahead of
         #: the result the same update carries.
         self.unopened_call: HarnessEvent | None = None
-        self.context = ContextRecords()
+        self.context = ContextRecords(self.ids_held)
         #: The commands this turn sent, whose refusals are its own.
         self.sent_commands: set[str] = set()
         #: Why the bridge is failing this turn, which it then settles as failed.
@@ -101,7 +101,7 @@ class HttpAgentLiveTurn(JsonResidentTurn[ResidentLiveRuntime]):
     def set_text(self, part_id: str, message_id: str, text: str) -> None:
         """Keep a text part's whole text so far, and the message it belongs to."""
         known_id, known = self.text_parts.get(part_id, ("", ""))
-        self._count_entry(self.text_parts, part_id)
+        self._held.hold_new(part_id, self.text_parts)
         self._held.change(added=message_id, dropped=known_id)
         self._held.change(added=text, dropped=known)
         self.text_parts[part_id] = (message_id, text)
@@ -129,13 +129,9 @@ class HttpAgentLiveTurn(JsonResidentTurn[ResidentLiveRuntime]):
 
     def note(self, known: dict[str, str], native_id: str, value: str) -> None:
         """Remember a message's role or a part's kind."""
-        self._count_entry(known, native_id)
+        self._held.hold_new(native_id, known)
         self._held.change(added=value, dropped=known.get(native_id, ""))
         known[native_id] = value
-
-    def _count_entry(self, known: dict[str, Any], native_id: str) -> None:
-        if native_id not in known:
-            self._held.hold(native_id)
 
     def sent(self, command_id: Any) -> bool:
         """Whether a refused command may be this turn's; an earlier turn's can arrive late."""
@@ -358,8 +354,11 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
             and turn.part_types.get(str(properties.get("partID") or "")) == "text"
         ):
             return None
+        # Both servers give every event an id of its own, which would keep a part's deltas from
+        # being merged and count each of them as another stream.
+        event = {name: field for name, field in event.items() if name != "id"}
         return StreamDelta(
-            value,
+            {**value, "event": event},
             ("event", "properties", "delta"),
             properties["delta"],
             line,
@@ -508,7 +507,9 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
 
         if not questions:
             # Otherwise a tool stays blocked behind a question the UI cannot present.
-            reply(self._request_id("question"), None)
+            command_id = self._request_id("question")
+            turn.ids_held.hold(command_id)
+            reply(command_id, None)
             return
 
         def respond(
@@ -560,13 +561,13 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         # Both servers open a tool part as pending, with an empty input, while the model
         # is still writing the call's arguments; the running update first carries them.
         if status == "running" and call_id not in turn.reported_tools:
-            turn.reported_tools.add(call_id)
+            turn.note_reported(call_id)
             return tool_call_event(part, state, call_id, line)
         if one_of(status, {"completed", "error"}):
             turn.running_output.ended(call_id)
             if call_id not in turn.reported_tools:
                 # An interrupt ended the call before it ran.
-                turn.reported_tools.add(call_id)
+                turn.note_reported(call_id)
                 turn.unopened_call = tool_call_event(part, state, call_id, line)
             content = str(state.get("output") or state.get("error") or "")
             # A task's result is its subagent's whole answer, so only the marked event

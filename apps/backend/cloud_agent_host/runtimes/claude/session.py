@@ -384,6 +384,8 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             if not isinstance(block, dict):
                 continue
             if block.get("type") == "tool_use" and agent:
+                self.ids_held.hold_new(str(agent), self._agent_calls)
+                self.ids_held.hold(str(block.get("id")))
                 self._agent_calls.setdefault(str(agent), set()).add(str(block.get("id")))
             elif block.get("type") == "tool_result":
                 ended = [str(block.get("tool_use_id"))]
@@ -735,6 +737,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                 if not isinstance(block, dict):
                     continue
                 if kind == "assistant" and block.get("type") == "tool_use" and block.get("id"):
+                    self.ids_held.hold_new(str(block["id"]), self._open_tool_uses)
                     self._open_tool_uses.add(str(block["id"]))
                 elif kind == "user" and block.get("type") == "tool_result":
                     self._open_tool_uses.discard(str(block.get("tool_use_id") or ""))
@@ -793,6 +796,7 @@ class _UnansweredTurn:
         #: What the turn says of background tasks, for whoever reads next: another command
         #: may end meanwhile.
         self._kept: list[str] = []
+        self._held = HeldOutput("output before its turn")
         #: The lines by which Claude said that it has read some of the messages.
         self.replays: list[Replay] = []
 
@@ -836,6 +840,7 @@ class _UnansweredTurn:
                 # It has begun, though the member's prompt hooks may hold its first line back.
                 self._deadline = time.monotonic() + CLAUDE_UNANSWERED_END_S
         elif is_task_record(record) or _answers_stop_task(record):
+            self._held.hold(line)
             self._kept.append(line)
         elif kind == "control_response":
             self._acknowledged = True

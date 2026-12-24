@@ -17,7 +17,7 @@ from cloud_agent_host.driver_errors import DriverError
 from cloud_agent_shared.errors import SandboxError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Container, Iterator, Mapping, Sequence
     from typing import IO
 
     from cloud_agent_host.container.sandbox import SandboxProcess
@@ -169,6 +169,11 @@ class HeldOutput:
     def hold(self, text: str) -> None:
         """Count one more kept text."""
         self._add(_utf8_bytes(text) + _HELD_ENTRY_BYTES)
+
+    def hold_new(self, text: str, kept: Container[str]) -> None:
+        """Count ``text``, which is about to join ``kept``, unless it is there already."""
+        if text not in kept:
+            self.hold(text)
 
     def release(self, text: str) -> None:
         """Stop counting a text :meth:`hold` counted."""

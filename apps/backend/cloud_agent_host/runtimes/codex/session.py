@@ -6,6 +6,7 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.bounded_output import HeldOutput
 from cloud_agent_host.drivers import (
     INTERRUPT_REQUEST_PREFIX,
     STEER_REQUEST_PREFIX,
@@ -195,7 +196,7 @@ def _tool_use_event(
     ):
         return None
     if item_id:
-        turn.reported_tools.add(item_id)
+        turn.note_reported(item_id)
     # An MCP call keeps the tool's own name, which may be "task" or "list_agents": the
     # server is what says it is not Codex's own delegation.
     server = item.get("server") if note.item_type == "mcpToolCall" else None
@@ -310,7 +311,9 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         # Each subagent thread's spawning call, kept for the process, whose threads
         # outlive any one turn.
         self._agent_calls: dict[str, str] = {}
-        self._usage = CodexTurnUsage()
+        #: Counts what is kept of those threads, here and in ``_usage``.
+        self._agents_held = HeldOutput("subagents")
+        self._usage = CodexTurnUsage(self._agents_held)
         translated = isinstance(context.model_base_url, ResponsesViaChatUrl)
         self._reasoning = OpenReasoning() if translated else None
 
@@ -616,7 +619,9 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             receivers = item.get("receiverThreadIds")
             for receiver in receivers if isinstance(receivers, list) else []:
                 if isinstance(receiver, str) and receiver:
-                    self._agent_calls.setdefault(receiver, str(item["id"]))
+                    if receiver not in self._agent_calls:
+                        self._agents_held.hold(receiver + str(item["id"]))
+                        self._agent_calls[receiver] = str(item["id"])
                     self._usage.spawned(receiver, turn.protocol_turn_id)
 
     def _notification_event(

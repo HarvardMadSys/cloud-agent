@@ -356,6 +356,9 @@ class HarnessTurn(Generic[_RuntimeT]):
         self._cancel_lock = threading.Lock()
         self._final_messages: list[str] = []
         self._final_held = HeldOutput("answer")
+        #: Counts the ids of the turn's calls and streams once for each place that keeps them:
+        #: a few hundred bytes for a call, so there is room for tens of thousands.
+        self.ids_held = HeldOutput("tool calls")
         self._result: TurnResult | None = None
         self._questions_lock = threading.Lock()
         self._answer_claims: set[object] = set()
@@ -813,7 +816,7 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
         self.reported_tools: set[str] = set()
         self.preview = ReplyPreview()
         #: Merges the per-token streams that are stored rather than previewed.
-        self.deltas = DeltaBatcher()
+        self.deltas = DeltaBatcher(self.ids_held)
         # Answers to mid-turn requests: only the stream reads stdout, and hands them over.
         self._replies: dict[str, _ProtocolReply] = {}
         # Messages written to the CLI, by id, until it says that the model has them.
@@ -829,6 +832,11 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
         super()._clear_questions(invalidate_activation=invalidate_activation)
         with self._replies_lock:
             self._question_commands.clear()
+
+    def note_reported(self, native_id: str) -> None:
+        """Remember that a tool call is reported."""
+        self.ids_held.hold_new(native_id, self.reported_tools)
+        self.reported_tools.add(native_id)
 
     def track_question_reply(self, command_id: str, native_key: str) -> None:
         """Remember a bridge command whose failure makes its question retryable."""

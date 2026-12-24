@@ -6,6 +6,7 @@ import json
 import time
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.bounded_output import HeldOutput
 from cloud_agent_host.container.chat_sandbox_models import CLAUDE_MEMORY_DIR
 from cloud_agent_shared.event_payloads import parsed_cli_line
 from cloud_agent_shared.model_connections import anthropic_base_url
@@ -151,6 +152,7 @@ class ClaudeCodeRuntime(AgentRuntime):
     def __init__(self, *, clock: Callable[[], float] | None = None) -> None:
         """Start with nothing reported and no block being written."""
         self._reported: set[str] = set()
+        self._reported_held = HeldOutput("unknown records")
         #: The CLI's own session id, from its ``init`` event.
         self.session_id: str | None = None
         self._preview = ReplyPreview(clock)
@@ -419,6 +421,7 @@ class ClaudeCodeRuntime(AgentRuntime):
         """
         if reason in self._reported:
             return None
+        self._reported_held.hold(reason)
         self._reported.add(reason)
         return self._raw(line, reason)
 
