@@ -36,7 +36,7 @@ function textOf(value: unknown): string {
 
 const TERMINAL_CODE = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\))/g;
 
-/** `text` without the `mark`s it ends with. A pattern takes quadratic time on a run in its middle. */
+/** `text` without the `mark`s it ends with. A pattern can take quadratic time over a long run. */
 function withoutEnd(text: string, mark: string): string {
   let end = text.length;
   while (end > 0 && text[end - 1] === mark) end -= 1;
