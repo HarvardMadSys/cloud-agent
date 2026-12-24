@@ -485,6 +485,83 @@ def test_a_broken_server_listed_first_cannot_answer_for_a_good_one(served):
     asyncio.run(scenario())
 
 
+def _launcher(served, install_s, program):
+    """An ``uvx`` that installs for ``install_s`` and then runs ``program`` as its child."""
+    Path(gateway.SANDBOX_PATH, "uvx").write_text(
+        f"#!{sys.executable}\nimport subprocess, sys, time\ntime.sleep({install_s})\n"
+        f"sys.exit(subprocess.call([sys.executable, '-c', {program!r}]))\n"
+    )
+
+
+_SILENT = "import time; time.sleep(60)"  # as a program that waits for a login
+
+
+@pytest.mark.parametrize(
+    ("install_s", "program", "bounds", "expected", "at_most"),
+    [
+        # The program runs and says nothing: only the short wait.
+        (0, _SILENT, (1.0, 30.0), ["good"], 10),
+        # Its package takes longer than that to install, and then it answers.
+        (4, FAKE_SERVER, (3.0, 60.0), ["good", "late"], 30),
+        # An install that does not end, as with a registry out of reach.
+        (60, FAKE_SERVER, (0.5, 2.0), ["good"], 10),
+    ],
+    ids=["silent", "slow install", "endless install"],
+)
+def test_a_server_that_is_not_ready_does_not_hold_back_the_others_tools(
+    served, monkeypatch, install_s, program, bounds, expected, at_most
+):
+    """The list waited for the last server, 180 s, and Codex then dropped every sandbox tool."""
+    monkeypatch.setattr(gateway, "LIST_WAIT_S", bounds[0])
+    monkeypatch.setattr(gateway, "INSTALL_WAIT_S", bounds[1])
+    _launcher(served, install_s, program)
+    _admit(served, 0, _server("late", command="uvx"), _server("good"))
+
+    async def scenario():
+        runner = gateway.Runner(served, 0, idle_s=60)
+        try:
+            runner.warm()
+            began = time.monotonic()
+            tools = await runner.list_tools()
+            took = time.monotonic() - began
+            return took, sorted({tool["name"].split("__")[0] for tool in tools})
+        finally:
+            _stop_all(runner)
+
+    took, servers = asyncio.run(scenario())
+    assert servers == expected
+    assert took < at_most
+
+
+def test_a_server_left_out_goes_on_starting_and_is_in_a_later_list(served, monkeypatch):
+    """A start ended with its list would install again from nothing, and never be done."""
+    monkeypatch.setattr(gateway, "LIST_WAIT_S", 0.2)
+    monkeypatch.setattr(gateway, "INSTALL_WAIT_S", 0.5)
+    _launcher(served, 2, FAKE_SERVER)
+    _admit(served, 0, _server("late", command="uvx"))
+
+    async def scenario():
+        runner = gateway.Runner(served, 0, idle_s=60)
+        try:
+            assert await runner.list_tools() == []
+            [backend] = runner.backends.values()
+            process = backend.process
+            await asyncio.wait_for(asyncio.shield(backend.listing()), 30)
+            assert backend.process is process
+            assert len(await runner.list_tools()) == 2
+        finally:
+            _stop_all(runner)
+
+    asyncio.run(scenario())
+
+
+def test_the_tool_list_answers_before_codex_gives_up_on_the_sandbox():
+    """Codex's own limit covers the whole entry, every server with it."""
+    adapter = REPO_ROOT / "apps/backend/cloud_agent_host/runtimes/codex/adapter.py"
+    assert "required = false, startup_timeout_sec = 180" in adapter.read_text()
+    assert gateway.LIST_WAIT_S < gateway.INSTALL_WAIT_S <= 180 - 20
+
+
 def test_a_running_call_is_never_retired_as_idle(served):
     """Codex's P2: a 25-minute call was killed after the 15-minute idle timeout."""
     _admit(served, 0, _server("files"))

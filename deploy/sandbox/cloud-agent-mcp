@@ -90,6 +90,12 @@ MAX_REPORT_REPLY = 64 * 1024
 DEFAULT_IDLE_S = 900.0
 #: How long a server may take to install and answer ``initialize``.
 START_TIMEOUT_S = 180.0
+#: How long a tool list waits for a server whose program runs without answering, as one does
+#: that waits for a login or a key. The other servers' tools wait with the list.
+LIST_WAIT_S = 60.0
+#: How long it waits in all, while ``npx`` or ``uvx`` still installs a server. Below the 180 s
+#: after which Codex gives up on every sandbox tool.
+INSTALL_WAIT_S = 150.0
 #: One tool call. Browser actions and builds can be slow; the CLIs allow 26 minutes.
 CALL_TIMEOUT_S = 1500.0
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
@@ -291,6 +297,27 @@ def container_started_at() -> float:
         return boot + ticks / os.sysconf("SC_CLK_TCK")
     except (OSError, ValueError, IndexError, StopIteration):
         return 0.0
+
+
+def program_age(launcher: int) -> float | None:
+    """How long the program ``npx`` or ``uvx`` runs has run; ``None`` before it starts one.
+
+    Either installs the package itself, then runs the server as a child. A child may also be a
+    step of the install, such as a build, and the oldest child counts.
+    """
+    started: list[int] = []
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        # One that ends meanwhile is skipped.
+        with contextlib.suppress(OSError, ValueError, IndexError):
+            with open(f"/proc/{entry}/stat", encoding="utf-8", errors="replace") as handle:
+                fields = handle.read().rsplit(")", 1)[1].split()
+            if int(fields[1]) == launcher:
+                started.append(int(fields[19]))
+    if not started:
+        return None
+    return time.clock_gettime(time.CLOCK_BOOTTIME) - min(started) / os.sysconf("SC_CLK_TCK")
 
 
 # --------------------------------------------------------------------------
@@ -606,6 +633,7 @@ class Backend:
         self.active = 0
         self.tools: list[dict[str, Any]] | None = None
         self.lock = asyncio.Lock()
+        self._listing: asyncio.Task[list[dict[str, Any]]] | None = None
 
     @property
     def alive(self) -> bool:
@@ -796,6 +824,24 @@ class Backend:
             raise RemoteError(error.get("code", -32603), str(error.get("message", "error")))
         return reply.get("result", {})
 
+    def listing(self) -> asyncio.Task[list[dict[str, Any]]]:
+        """This server's tool list, being read; a caller that stops waiting leaves it running.
+
+        A start cut off with its caller would begin again, install and all, at the next list.
+        """
+        if self._listing is None or self._listing.done():
+            self._listing = asyncio.get_running_loop().create_task(self.list_tools())
+            # Whoever still waits is told; nobody else has to be.
+            self._listing.add_done_callback(lambda task: task.cancelled() or task.exception())
+        return self._listing
+
+    def may_yet_answer(self) -> bool:
+        """Whether its program is still being installed, or has run for less than LIST_WAIT_S."""
+        if self.process is None:
+            return True  # its arguments are being filled in, which may start the browser
+        age = program_age(self.process.pid)
+        return age is None or age < LIST_WAIT_S
+
     async def list_tools(self) -> list[dict[str, Any]]:
         await self.ensure()
         if self.tools is None:
@@ -921,13 +967,21 @@ class Runner:
         return (await self.list_by_server())[0]
 
     async def list_by_server(self) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
-        """Every tool as presented, and each server's own list, for the owner's settings."""
+        """Every tool as presented, and each server's own list, for the owner's settings.
 
-        async def one(spec: ServerSpec) -> list[tuple[str, dict[str, Any], str]]:
+        One broken server must not take the others' tools away: a server that failed, or that
+        is not ready in time, is left out. It goes on starting for the CLI's next start.
+        """
+
+        def one(
+            spec: ServerSpec, listing: asyncio.Task[list[dict[str, Any]]]
+        ) -> list[tuple[str, dict[str, Any], str]]:
+            if not listing.done():
+                _log(f"tools/list left out, not ready: slot {self.slot} {spec.alias}")
+                return []
             try:
-                tools = await self.backend(spec).list_tools()
+                tools = listing.result()
             except (GatewayError, RemoteError) as exc:
-                # One broken server must not take the others' tools away.
                 _log(f"tools/list failed: slot {self.slot} {spec.alias}: {exc}")
                 return []
             listed = []
@@ -938,7 +992,10 @@ class Runner:
             return listed
 
         specs = self.specs()
-        lists = await asyncio.gather(*(one(spec) for spec in specs))
+        backends = [self.backend(spec) for spec in specs]
+        listings = [backend.listing() for backend in backends]
+        await self._ready(backends, listings)
+        lists = [one(spec, listing) for spec, listing in zip(specs, listings, strict=True)]
         routes: dict[str, tuple[tuple[str, str], str]] = {}
         presented: list[dict[str, Any]] = []
         by_server: dict[str, list[dict[str, Any]]] = {}
@@ -951,6 +1008,28 @@ class Runner:
                 presented.append({**tool, "name": public})
         self.routes = routes
         return presented, by_server
+
+    @staticmethod
+    async def _ready(
+        backends: list[Backend], listings: list[asyncio.Task[list[dict[str, Any]]]]
+    ) -> None:
+        """Wait until every list is read, or those that are not have had their time."""
+        began = time.monotonic()
+        while waiting := [
+            (backend, listing)
+            for backend, listing in zip(backends, listings, strict=True)
+            if not listing.done()
+        ]:
+            waited = time.monotonic() - began
+            if waited >= INSTALL_WAIT_S or (
+                waited >= LIST_WAIT_S
+                and not any(backend.may_yet_answer() for backend, _ in waiting)
+            ):
+                return
+            # At LIST_WAIT_S, and every second after it.
+            await asyncio.wait(
+                [listing for _, listing in waiting], timeout=max(1.0, LIST_WAIT_S - waited)
+            )
 
     async def call_tool(self, presented: str, arguments: Any) -> Any:
         route = self.routes.get(presented)
@@ -977,7 +1056,7 @@ class Runner:
 
     async def _warm_one(self, spec: ServerSpec) -> None:
         try:
-            await self.backend(spec).list_tools()
+            await self.backend(spec).listing()
         except (GatewayError, RemoteError) as exc:
             _log(f"warm-up failed: slot {self.slot} {spec.alias}: {exc}")
 
