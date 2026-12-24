@@ -414,6 +414,7 @@ async def test_environment_metadata_size_limit_is_enforced_before_json(monkeypat
 @pytest.mark.parametrize(
     ("status", "answered", "said"),
     [
+        (404, 422, "that the GitHub App has access to it"),
         (404, 422, "no commit for 'tpyo' in owner/public"),
         (409, 422, "repository is not empty"),
         (422, 422, "no commit for 'tpyo' in owner/public"),

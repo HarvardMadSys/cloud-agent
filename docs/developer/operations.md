@@ -725,6 +725,8 @@ configured API only, and asks the same two questions of the repository behind it
 whether one of the user's installations covers it, and whether the user can push
 to it. If both hold, the chat's files, changes and terminals stay open, and a new
 message is refused with the repository's present name, to start a new chat with.
+An active goal pauses with the same reason. A positive answer is kept for as long
+as a permission answer, and dropped with it.
 Nothing else follows the redirect: the allowlist, the installation tokens and the
 GitHub relay all go by name. A repository created later under the old name is
 checked for itself.

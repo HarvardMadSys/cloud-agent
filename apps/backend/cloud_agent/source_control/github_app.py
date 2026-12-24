@@ -334,6 +334,11 @@ class GitHubAppCredentials:
         self._user_repository_permissions = RepositoryCache[tuple[str, int, str], bool](
             "user_repository_permissions", max_size=_USER_REPOSITORY_PERMISSIONS_MAX
         )
+        #: Per user, their connected installations and old name: the present name of a repository
+        #: they may push to. Never a refusal.
+        self._moved_repositories = RepositoryCache[tuple[str, tuple[int, ...], str], str](
+            "moved_repositories", max_size=_USER_REPOSITORY_PERMISSIONS_MAX
+        )
         self._cipher: SourceControlCipher | None = None
         self._client = client
         self._owned: httpx.AsyncClient | None = None
@@ -771,12 +776,32 @@ class GitHubAppCredentials:
             ttl=number_setting("github_repository_cache_s"),
         )
 
+    def cached_moved_repository(
+        self, user_id: str, installation_ids: tuple[int, ...], repo: str
+    ) -> str | None:
+        """The present name this user's repository was recently found under, if it was."""
+        return self._moved_repositories.get(
+            (user_id, installation_ids, repo.casefold()),
+            ttl=number_setting("github_repository_cache_s"),
+        )
+
+    def remember_moved_repository(
+        self, user_id: str, installation_ids: tuple[int, ...], repo: str, name: str
+    ) -> None:
+        """Remember where ``repo`` is now, once the user was found able to push to it there."""
+        self._moved_repositories.remember(
+            (user_id, installation_ids, repo.casefold()),
+            name,
+            ttl=number_setting("github_repository_cache_s"),
+        )
+
     def forget_user(self, user_id: str) -> None:
         """Drop a user's remembered answer, when their connection changed."""
         caches: tuple[RepositoryCache[Any, Any], ...] = (
             self._user_repositories,
             self._user_installation_repositories,
             self._user_repository_permissions,
+            self._moved_repositories,
         )
         for cache in caches:
             for key in [key for key in cache if key[0] == user_id]:

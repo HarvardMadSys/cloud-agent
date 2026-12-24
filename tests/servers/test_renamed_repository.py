@@ -21,7 +21,7 @@ from tests.unit.test_agent_github_app import config, keypair  # noqa: F401 - sha
 
 from cloud_agent.api.deps import get_agent_app_credentials
 from cloud_agent.sandbox_manager import sandbox_manager_routing
-from cloud_agent.source_control import entitlement
+from cloud_agent.source_control import entitlement, github_app
 from cloud_agent.source_control.entitlement import (
     RepoAccessUnavailable,
     RepoNotAllowed,
@@ -115,8 +115,15 @@ def connect(config: AppConfig, monkeypatch):  # noqa: F811
 _STORE = SimpleNamespace(list_repo_grants=AsyncMock(return_value=[{"installation_id": 11}]))
 
 
-async def _require(credentials: GitHubAppCredentials, repo: str = "owner/old", **env: str) -> None:
-    await require_entitled_repo(repo, "user_1", store=_STORE, app_credentials=credentials, env=env)
+async def _require(
+    credentials: GitHubAppCredentials,
+    repo: str = "owner/old",
+    *,
+    user: str = "user_1",
+    store: SimpleNamespace = _STORE,
+    **env: str,
+) -> None:
+    await require_entitled_repo(repo, user, store=store, app_credentials=credentials, env=env)
 
 
 async def test_a_renamed_repository_is_refused_by_its_old_name_with_the_new_one(connect):
@@ -130,6 +137,58 @@ async def test_a_renamed_repository_is_refused_by_its_old_name_with_the_new_one(
         "/repositories/7",
     ]
     assert github.requests[-1].headers["authorization"] == "Bearer ghu_user"
+
+
+async def test_the_present_name_is_kept_until_the_user_is_forgotten(connect):
+    """Each request for a file of a renamed chat asked GitHub three times."""
+    github = _GitHub({7: _Repository("team/new")}, {"owner/old": 7})
+    credentials = connect(github)
+    for repo in ("owner/old", "Owner/OLD"):
+        with pytest.raises(RepoRenamed, match="'team/new'"):
+            await _require(credentials, repo)
+    assert len(github.requests) == 3
+
+    github.repositories[7].push = False
+    credentials.forget_user("user_1")
+    with pytest.raises(RepoNotAllowed) as refused:
+        await _require(credentials)
+    assert not isinstance(refused.value, RepoRenamed)
+
+
+async def test_the_present_name_is_kept_no_longer_than_a_permission(connect, monkeypatch):
+    monkeypatch.setattr(github_app, "number_setting", lambda _name: 0.0)
+    github = _GitHub({7: _Repository("team/new")}, {"owner/old": 7})
+    credentials = connect(github)
+    for _ in range(2):
+        with pytest.raises(RepoRenamed):
+            await _require(credentials)
+    assert len(github.requests) == 6
+
+
+async def test_a_kept_name_answers_only_its_user_installations_and_old_name(connect):
+    github = _GitHub({7: _Repository("team/new")}, {"owner/old": 7, "owner/older": 7})
+    credentials = connect(github)
+    with pytest.raises(RepoRenamed):
+        await _require(credentials)
+    github.repositories[7].push = False
+    others = SimpleNamespace(
+        list_repo_grants=AsyncMock(return_value=[{"installation_id": 11}, {"installation_id": 12}])
+    )
+    for asked in ({"user": "user_2"}, {"store": others}, {"repo": "owner/older"}):
+        with pytest.raises(RepoNotAllowed) as refused:
+            await _require(credentials, **asked)
+        assert not isinstance(refused.value, RepoRenamed)
+
+
+async def test_a_refusal_behind_a_redirect_is_not_kept(connect):
+    github = _GitHub({7: _Repository("team/new", push=False)}, {"owner/old": 7})
+    credentials = connect(github)
+    with pytest.raises(RepoNotAllowed) as refused:
+        await _require(credentials)
+    assert not isinstance(refused.value, RepoRenamed)
+    github.repositories[7].push = True
+    with pytest.raises(RepoRenamed):
+        await _require(credentials)
 
 
 @pytest.mark.parametrize(
@@ -252,7 +311,8 @@ async def test_a_chat_s_workspace_stays_open_after_its_repository_was_renamed(
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: SandboxManager())
     github = _GitHub({7: _Repository("team/new")}, {"owner/old": 7})
     app = _build_app(store)
-    app.dependency_overrides[get_agent_app_credentials] = lambda: connect(github)
+    credentials = connect(github)
+    app.dependency_overrides[get_agent_app_credentials] = lambda: credentials
     files = f"/v1/agent/jobs/{job['id']}/files"
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         opened = await client.get(files)
@@ -260,6 +320,7 @@ async def test_a_chat_s_workspace_stays_open_after_its_repository_was_renamed(
             f"/v1/agent/threads/{job['thread_id']}/messages", json={"prompt": "go on"}
         )
         github.repositories[7].push = False
+        credentials.forget_user(_OWNER)
         closed = await client.get(files)
 
     assert opened.status_code == 200, opened.text

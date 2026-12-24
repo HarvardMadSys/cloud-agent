@@ -104,11 +104,14 @@ async def resolve_test_commit(repo: str, ref: str | None, credentials: Any) -> s
     except _Refused as refused:
         if refused.status not in _NO_SUCH_COMMIT:
             raise _unavailable() from None
-        raise HTTPException(
-            422,
-            f"GitHub has no commit for {ref!r} in {repo}. Check the branch name, and that the "
-            "repository is not empty.",
-        ) from None
+        message = (
+            f"GitHub shows no commit for {ref!r} in {repo}. Check the branch name, and that the "
+            "repository is not empty."
+        )
+        if refused.status == 404:
+            # Also its answer for a repository that it does not show to the one who asks.
+            message += " If the repository is private, check that the GitHub App has access to it."
+        raise HTTPException(422, message) from None
     sha = answer.decode("ascii", "replace").strip()
     if not _COMMIT_SHA.fullmatch(sha):
         raise HTTPException(422, "Repository ref does not identify a commit")

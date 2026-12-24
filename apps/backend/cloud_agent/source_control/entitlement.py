@@ -171,6 +171,9 @@ async def _connected_repo(
     token = await user_access_token(user_id, store=store, app_credentials=app_credentials)
     if token is None:
         return False, True, True
+    moved_to = app_credentials.cached_moved_repository(user_id, installation_ids, repo)
+    if moved_to is not None:
+        raise RepoRenamed(repo, moved_to)
     try:
         # Not the cached id: reinstalling the App creates a new installation while the user's
         # authorization can remain valid.
@@ -244,6 +247,7 @@ async def _moved_repo(
         return False, False, False
     if name is None:
         return False, False, True
+    app_credentials.remember_moved_repository(user_id, installation_ids, repo, name)
     raise RepoRenamed(repo, name)
 
 

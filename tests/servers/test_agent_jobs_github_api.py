@@ -125,6 +125,9 @@ class _FakeGitHubApp:
     def remember_user_installation_repositories(self, user_id, installation_id, repositories):
         pass
 
+    def cached_moved_repository(self, user_id, installation_ids, repo):
+        return None
+
     def cached_user_repository_permission(self, user_id, installation_id, repo):
         return None
 
