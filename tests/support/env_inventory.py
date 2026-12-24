@@ -661,6 +661,11 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "platform",
+        "Next.js sets it while it compiles: the runtime a module of the web server is for.",
+        names=("NEXT_RUNTIME",),
+    ),
+    Family(
+        "platform",
         "Third-party images' own settings: PostgreSQL's and pgAdmin's.",
         names=(
             "POSTGRES_DB",
