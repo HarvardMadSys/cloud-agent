@@ -142,7 +142,7 @@ class UnfinishedCompaction(NamedTuple):
     steps: list[dict[str, Any]]
     #: Whether the conversation did not fit the window.
     overflow: bool
-    #: Whether its summary did not fit either, with no answered prompt left to leave out.
+    #: Whether the same compaction cannot help, so that something has to be left out.
     too_long: bool
     #: Whether the server compacts what comes before ``prompts`` and repeats those after.
     repeats: bool
@@ -219,6 +219,43 @@ def _asked(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [m for m in rows if _is_user(m) and _compaction_part(m) is None]
 
 
+def compacted_in_vain(rows: list[dict[str, Any]]) -> bool:
+    """Whether the prompt at the end of ``rows`` did not fit although it was compacted for.
+
+    The model sees the prompt and its repetition behind the summary, whatever else is
+    summarized. So if the repetition did not fit, it never will: only steps of the
+    agent, for the one or the other, are something that a compaction still takes away.
+    """
+    prompt: list[Any] = []
+    original: list[Any] = []
+    steps = summarized = repeated = in_vain = False
+    request = None
+    for message in rows:
+        info = message["info"]
+        part = _compaction_part(message)
+        if part is not None:
+            in_vain = in_vain or (repeated and part.get("overflow") is True)
+            original = [] if steps else prompt
+            request = info.get("id")
+        elif _is_user(message):
+            prompt = _texts(message)
+            repeated = summarized and bool(original) and prompt[: len(original)] == original
+            # What was found out about another prompt was acted upon when this one came.
+            in_vain = in_vain and repeated
+            steps = False
+        elif info.get("summary") is not True and _step_finished(info):
+            steps = True
+            repeated = in_vain = False
+        summary = info.get("summary") is True and _finished(info)
+        summarized = summary and info.get("parentID") == request
+    return in_vain
+
+
+def visible_prompts(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The prompts, and the server's repetitions of them, that the model sees."""
+    return _asked(carried_messages(rows))
+
+
 def unfinished_compaction(messages: Any) -> UnfinishedCompaction | None:
     """The compaction left at the end of a session's history, if there is one."""
     rows = _history(messages)
@@ -251,7 +288,8 @@ def unfinished_compaction(messages: Any) -> UnfinishedCompaction | None:
         earlier,
         steps,
         part.get("overflow") is True or overflowed,
-        overflowed and not answered,
+        # Prompts that join are no longer part of what is summarized, if there are several.
+        compacted_in_vain(rows[: at + 1]) or (overflowed and (len(prompts) == 1 or not answered)),
         bool(prompts and earlier),
     )
 
@@ -294,26 +332,34 @@ def _without_middle(text: str) -> str:
     )
 
 
-def shortened_parts(messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
-    """The text parts of ``messages`` that are too long, cut, and whether owner's words were.
+def shortened_parts(
+    messages: list[dict[str, Any]], history: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], bool]:
+    """The text parts whose texts are too long in ``messages``, cut, and whether owner's words were.
 
-    Cut are the longest piece and those at least half as long. An attachment list
-    stays whole.
+    The longest text goes first, and then the next one until an eighth of all is left.
+    An attachment list stays whole. A text is cut wherever ``history`` holds it, so
+    that a prompt and the server's repetitions of it stay equal, seen or not.
     """
-    parts = [part for message in messages for part in _own_texts(message)]
-    pieces = [_pieces(part) for part in parts]
-    longest = max((len(piece) for texts in pieces for piece in texts[::2]), default=0)
-    limit = max(3 * KEPT_CHARS, longest // 2)
-    cut, own = [], False
-    for part, (notes, files, words) in zip(parts, pieces, strict=True):
-        if max(len(notes), len(words)) < limit:
+    pieces = [_pieces(part) for message in messages for part in _own_texts(message)]
+    texts = [text for each in pieces for text in each]
+    whole = left = sum(map(len, texts))
+    cuts: dict[str, str] = {}
+    for text in sorted({t for notes, _, words in pieces for t in (notes, words)}, key=len, reverse=True):
+        if len(text) < 3 * KEPT_CHARS or (cuts and left <= whole // 8):
+            break
+        cuts[text] = _without_middle(text)
+        left -= texts.count(text) * (len(text) - len(cuts[text]))
+    shortened, own = [], False
+    for part in (part for message in _asked(history) for part in _own_texts(message)):
+        notes, files, words = _pieces(part)
+        if notes not in cuts and words not in cuts:
             continue
-        own = own or len(words) >= limit
-        notes = _without_middle(notes) if len(notes) >= limit else notes
-        words = _without_middle(words) if len(words) >= limit else words
+        own = own or words in cuts
+        notes, words = cuts.get(notes, notes), cuts.get(words, words)
         metadata = {**(part.get("metadata") or {}), LEAD: [len(notes), len(files)]}
-        cut.append({**part, "text": notes + files + words, "metadata": metadata})
-    return cut, own
+        shortened.append({**part, "text": notes + files + words, "metadata": metadata})
+    return shortened, own
 
 
 def _platform_users(messages: list[Any]) -> list[dict[str, Any]]:
@@ -1594,8 +1640,11 @@ class Bridge:
 
         Elsewhere the request is removed, and the server makes its own for the whole
         conversation: in Kilo, which compacts one of any size, and in OpenCode when
-        nothing comes before the unanswered prompt. If that did not fit before, the
-        agent's steps for the prompt are left out, or else the prompt is shortened.
+        nothing comes before the unanswered prompt.
+
+        The same compaction is asked for only once in vain. If it cannot help, the agent's
+        steps for the prompt are left out, or else the prompt is shortened, so that every
+        try has less to fit than the one before.
         """
         deadline = time.monotonic() + REST_TIMEOUT_S
         while self._is_running() and time.monotonic() < deadline:
@@ -1607,6 +1656,8 @@ class Bridge:
                 history.remove(notice)
         left = unfinished_compaction(history)
         if left is None:
+            if self.runtime != "kilo" and compacted_in_vain(_history(history)):
+                self._shorten(visible_prompts(_history(history)), history)
             self._compaction_open = False
             return body
         if self.runtime != "kilo" and left.joins:
@@ -1620,7 +1671,7 @@ class Bridge:
                     "window. The agent no longer sees it. Its changes to files are kept."
                 )
             else:
-                self._shorten([*left.earlier, *left.prompts])
+                self._shorten([*left.earlier, *left.prompts], history)
         for message in [*left.leftovers, left.request]:
             self._delete(message)
         self._compaction_open = False
@@ -1669,9 +1720,9 @@ class Bridge:
         body = {**self._prompt_body([note]), "messageID": message_id, "noReply": True}
         self.request("POST", self._session_path("message"), body)
 
-    def _shorten(self, messages: list[dict[str, Any]]) -> None:
+    def _shorten(self, messages: list[dict[str, Any]], history: Any) -> None:
         """Cut what is too long in messages, and say so in them and in the chat."""
-        parts, own = shortened_parts(messages)
+        parts, own = shortened_parts(messages, _history(history))
         for part in parts:
             path = self._session_path("message", part["messageID"], "part", str(part["id"]))
             self.request("PATCH", path, part)
