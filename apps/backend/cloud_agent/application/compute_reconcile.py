@@ -15,7 +15,7 @@ from cloud_agent.application.compute_acquisition import (
     deletes_failed_server,
 )
 from cloud_agent.application.compute_clock import moment as _moment, now as _now
-from cloud_agent.application.compute_creation_progress import missed_read
+from cloud_agent.application.compute_creation_progress import host_wait_begins, missed_read
 from cloud_agent.application.compute_diagnostic_values import (
     provider_diagnostic_result,
 )
@@ -783,7 +783,7 @@ class ComputeReconciler:
         profile = DeploymentProfile.model_validate(allocation["deployment_profile"])
         observation = await self.inspect(operation, allocation)
         if observation.state != "ready" or len(observation.nodes) != 1:
-            await self.steps.wait(
+            await self.update_recovery.wait(
                 operation,
                 "waiting_for_resource",
                 "Waiting for the server to be ready before updating its host.",
@@ -812,14 +812,16 @@ class ComputeReconciler:
         if not advertises:
             unanswered = rollout_unanswered(operation)
             if host.get("status") != "online" and not unanswered:
-                await self.steps.wait(
+                await self.update_recovery.wait(
                     operation,
                     "waiting_for_heartbeat",
                     "Waiting for the Host to be online before updating it.",
                 )
                 return
             if not operation.get("result", {}).get("deployed"):
-                await self.steps.checkpoint(operation, "deploying", {ROLLOUT_UNANSWERED: True})
+                await self.steps.checkpoint(
+                    operation, "deploying", {ROLLOUT_UNANSWERED: True, **host_wait_begins(_now())}
+                )
                 deployed = await self.bootstrap.deploy(
                     registered,
                     release_profile,
@@ -850,14 +852,14 @@ class ComputeReconciler:
                 or not host.get("enrolled")
                 or shared_deployment_capability(release.sha) not in (host.get("capabilities") or [])
             ):
-                await self.steps.wait(
+                await self.update_recovery.wait(
                     operation,
                     "waiting_for_heartbeat",
                     "Waiting for the Host to advertise the control-plane release.",
                     retry=15,
                 )
                 return
-        await self.require_fresh_host(host)
+        await self.update_recovery.require_fresh_host(operation, host)
         await self.repository.advance_host_release(
             allocation_id=allocation["id"],
             previous_sha=profile.deployment_sha,
@@ -882,7 +884,7 @@ class ComputeReconciler:
         """The registered Host that no other deployment drains, or None while waiting for it."""
         host = await self.host_pool.get_host(host=intent.host)
         if host is None or not host.get("enrolled"):
-            await self.steps.wait(
+            await self.update_recovery.wait(
                 operation,
                 "waiting_for_heartbeat",
                 "Waiting for the Host to register before updating it.",
