@@ -94,8 +94,11 @@ START_TIMEOUT_S = 180.0
 #: that waits for a login or a key. The other servers' tools wait with the list.
 LIST_WAIT_S = 60.0
 #: How long it waits in all, while ``npx`` or ``uvx`` still installs a server. Below the 180 s
-#: after which Codex gives up on every sandbox tool.
+#: after which a CLI gives up on every sandbox tool (``SANDBOX_TOOLS_LIMIT_S`` on the host).
 INSTALL_WAIT_S = 150.0
+#: How long it waits for a new start of a server that was left out of a list and has not
+#: answered since, so one that hangs for good does not cost LIST_WAIT_S at each start of a CLI.
+SILENT_WAIT_S = 10.0
 #: One tool call. Browser actions and builds can be slow; the CLIs allow 26 minutes.
 CALL_TIMEOUT_S = 1500.0
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
@@ -220,6 +223,10 @@ class Paths:
 
     def runner_secrets(self, slot: int) -> str:
         return os.path.join(self.slot_dir(slot), "secrets.json")
+
+    def runner_silent(self, slot: int) -> str:
+        """The slot's servers that were left out of a list and have not answered since."""
+        return os.path.join(self.slot_dir(slot), "silent.json")
 
     def server_log(self, slot: int, alias: str) -> str:
         return os.path.join(self.slot_dir(slot), f"{alias}.log")
@@ -634,6 +641,10 @@ class Backend:
         self.tools: list[dict[str, Any]] | None = None
         self.lock = asyncio.Lock()
         self._listing: asyncio.Task[list[dict[str, Any]]] | None = None
+        #: When ``_listing`` began, by the monotonic clock.
+        self.listing_since = 0.0
+        #: Whether this start's failure is journalled already (``left_out``).
+        self._reported = False
 
     @property
     def alive(self) -> bool:
@@ -658,6 +669,7 @@ class Backend:
 
     async def _start(self) -> None:
         self.stop()
+        self._reported = False
         home = os.environ.get("HOME") or os.path.expanduser("~")
         argv, env = await asyncio.to_thread(server_argv_env, self.spec, home, self.secrets)
         log = os.open(
@@ -683,7 +695,8 @@ class Backend:
             os.close(log)
         _log(f"server started: slot {self.slot} {self.spec.alias} pid {self.process.pid}")
         loop = asyncio.get_running_loop()
-        self.started = loop.create_future()
+        # Kept here too: ``stop`` clears the attribute, also while this start still waits.
+        started = self.started = loop.create_future()
         # The reader journals this process's exit under this process's member,
         # even when it runs after a later process started.
         self.reader_task = loop.create_task(self._read(self.process, self.member))
@@ -704,16 +717,18 @@ class Backend:
                 raise GatewayError(f"{self.spec.alias}: initialize returned no protocolVersion")
             await self._notify("notifications/initialized")
         except BaseException as exc:
-            self.started.set_exception(
+            started.set_exception(
                 exc if isinstance(exc, GatewayError) else GatewayError(f"{self.spec.alias}: {exc}")
             )
-            self.started.exception()  # retrieved: the caller sees it via ensure()
+            started.exception()  # retrieved: the caller sees it via ensure()
             process = self.process
             self.stop()
-            if not isinstance(exc, asyncio.CancelledError):
-                self._failed("start", None if process is None else process.returncode)
+            # Nobody asked for this end, and nobody was told of it yet.
+            if process is not None and not isinstance(exc, asyncio.CancelledError):
+                if not self._reported:
+                    self._failed("start", process.returncode)
             raise
-        self.started.set_result(None)
+        started.set_result(None)
 
     def _failed(self, phase: str, exit_code: int | None, member: str | None = None) -> None:
         """Journal a failure nobody asked for: a start that did not finish, or an exit.
@@ -830,17 +845,29 @@ class Backend:
         A start cut off with its caller would begin again, install and all, at the next list.
         """
         if self._listing is None or self._listing.done():
+            self.listing_since = time.monotonic()
             self._listing = asyncio.get_running_loop().create_task(self.list_tools())
             # Whoever still waits is told; nobody else has to be.
             self._listing.add_done_callback(lambda task: task.cancelled() or task.exception())
         return self._listing
 
+    def left_out(self) -> None:
+        """Journal, once per start, that this server's tools are missing from a list.
+
+        So the chat's owner sees it now, and the agent with its next prompt, as for a server
+        that failed. The list itself says nothing: the tools a model is given stay the same.
+        """
+        if not self._reported:
+            self._failed("start", None)
+            self._reported = True
+
     def may_yet_answer(self) -> bool:
-        """Whether its program is still being installed, or has run for less than LIST_WAIT_S."""
+        """Whether its program is still being installed, or was asked less than LIST_WAIT_S ago."""
         if self.process is None:
             return True  # its arguments are being filled in, which may start the browser
         age = program_age(self.process.pid)
-        return age is None or age < LIST_WAIT_S
+        # A server that has run for long was asked only when this list began.
+        return age is None or min(age, time.monotonic() - self.listing_since) < LIST_WAIT_S
 
     async def list_tools(self) -> list[dict[str, Any]]:
         await self.ensure()
@@ -912,6 +939,9 @@ class Runner:
         #: Presented tool name -> (server key, the server's own name), as last listed.
         self.routes: dict[str, tuple[tuple[str, str], str]] = {}
         self.warmed: set[tuple[str, str]] = set()
+        #: Servers left out of a list that have not answered since (``silent_key``). In a file
+        #: too, since the runner starts again with its container.
+        self.silent = self._read_silent()
         self.stopping: asyncio.Event | None = None
         self._secrets: tuple[tuple[int, int, int], dict[str, dict[str, str]]] | None = None
 
@@ -963,8 +993,46 @@ class Runner:
             )
         return backend
 
+    def _read_silent(self) -> set[str]:
+        with contextlib.suppress(OSError, ValueError):
+            with open(self.paths.runner_silent(self.slot), encoding="utf-8") as handle:
+                known = json.load(handle)
+            if isinstance(known, list):
+                return {key for key in known if isinstance(key, str)}
+        return set()
+
+    def silent_key(self, spec: ServerSpec) -> str:
+        """A server for ``silent``: by what starts it, for whichever member and launch."""
+        return ":".join(self.key(spec, member=""))
+
+    def _set_silent(self, key: str, silent: bool) -> None:
+        if silent == (key in self.silent):
+            return
+        # Those of servers no longer admitted go, or the file would only grow.
+        admitted = {self.silent_key(spec) for spec in self.specs()}
+        self.silent = {kept for kept in self.silent & admitted if kept != key}
+        if silent:
+            self.silent.add(key)
+        try:
+            write_file(self.paths.runner_silent(self.slot), json.dumps(sorted(self.silent)))
+        except OSError as exc:
+            _log(f"cannot record the servers that do not answer: {exc}")
+
     async def list_tools(self) -> list[dict[str, Any]]:
         return (await self.list_by_server())[0]
+
+    def listing(self, spec: ServerSpec) -> asyncio.Task[list[dict[str, Any]]]:
+        """``spec``'s tool list, being read; once it answers, it is waited for again."""
+        listing = self.backend(spec).listing()
+        key = self.silent_key(spec)
+
+        def answered(task: asyncio.Task[list[dict[str, Any]]]) -> None:
+            if not task.cancelled() and task.exception() is None:
+                self._set_silent(key, False)
+
+        if key in self.silent:
+            listing.add_done_callback(answered)
+        return listing
 
     async def list_by_server(self) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
         """Every tool as presented, and each server's own list, for the owner's settings.
@@ -978,6 +1046,9 @@ class Runner:
         ) -> list[tuple[str, dict[str, Any], str]]:
             if not listing.done():
                 _log(f"tools/list left out, not ready: slot {self.slot} {spec.alias}")
+                self._set_silent(self.silent_key(spec), True)
+                self.listing(spec)  # to hear of its answer
+                self.backend(spec).left_out()
                 return []
             try:
                 tools = listing.result()
@@ -992,11 +1063,12 @@ class Runner:
             return listed
 
         specs = self.specs()
-        backends = [self.backend(spec) for spec in specs]
-        listings = [backend.listing() for backend in backends]
-        await self._ready(backends, listings)
+        listings = [self.listing(spec) for spec in specs]
+        await self._ready(specs, listings)
         lists = [one(spec, listing) for spec, listing in zip(specs, listings, strict=True)]
-        routes: dict[str, tuple[tuple[str, str], str]] = {}
+        # A CLI may hold the tools of a server that is left out now, from an earlier list.
+        unlisted = {self.key(spec) for spec, listed in zip(specs, lists, strict=True) if not listed}
+        routes = {name: route for name, route in self.routes.items() if route[0] in unlisted}
         presented: list[dict[str, Any]] = []
         by_server: dict[str, list[dict[str, Any]]] = {}
         for spec, listed in zip(specs, lists, strict=True):
@@ -1009,26 +1081,30 @@ class Runner:
         self.routes = routes
         return presented, by_server
 
-    @staticmethod
     async def _ready(
-        backends: list[Backend], listings: list[asyncio.Task[list[dict[str, Any]]]]
+        self, specs: tuple[ServerSpec, ...], listings: list[asyncio.Task[list[dict[str, Any]]]]
     ) -> None:
         """Wait until every list is read, or those that are not have had their time."""
-        began = time.monotonic()
-        while waiting := [
-            (backend, listing)
-            for backend, listing in zip(backends, listings, strict=True)
-            if not listing.done()
-        ]:
-            waited = time.monotonic() - began
-            if waited >= INSTALL_WAIT_S or (
-                waited >= LIST_WAIT_S
-                and not any(backend.may_yet_answer() for backend, _ in waiting)
-            ):
+
+        def worth_waiting(spec: ServerSpec) -> bool:
+            backend = self.backend(spec)
+            if self.silent_key(spec) in self.silent:
+                return time.monotonic() - backend.listing_since < SILENT_WAIT_S
+            return backend.may_yet_answer()
+
+        until = time.monotonic() + INSTALL_WAIT_S
+        while time.monotonic() < until:
+            waiting = [
+                (spec, listing)
+                for spec, listing in zip(specs, listings, strict=True)
+                if not listing.done()
+            ]
+            if not any(worth_waiting(spec) for spec, _ in waiting):
                 return
-            # At LIST_WAIT_S, and every second after it.
             await asyncio.wait(
-                [listing for _, listing in waiting], timeout=max(1.0, LIST_WAIT_S - waited)
+                [listing for _, listing in waiting],
+                timeout=1.0,
+                return_when=asyncio.FIRST_COMPLETED,
             )
 
     async def call_tool(self, presented: str, arguments: Any) -> Any:
@@ -1056,7 +1132,7 @@ class Runner:
 
     async def _warm_one(self, spec: ServerSpec) -> None:
         try:
-            await self.backend(spec).listing()
+            await self.listing(spec)
         except (GatewayError, RemoteError) as exc:
             _log(f"warm-up failed: slot {self.slot} {spec.alias}: {exc}")
 

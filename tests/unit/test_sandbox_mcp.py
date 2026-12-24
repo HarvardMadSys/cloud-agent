@@ -10,6 +10,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
+from tests.support.model_urls import connection_url
 from tests.support.owners import launch_connection
 
 from cloud_agent.mcp import sandbox_servers
@@ -41,6 +42,7 @@ from cloud_agent_host.runtimes.base import AgentRuntime, RuntimeMCPConfig
 from cloud_agent_host.runtimes.codex.adapter import CodexRuntime
 from cloud_agent_shared.sandbox_mcp import (
     SANDBOX_MCP_URL,
+    SANDBOX_TOOLS_LIMIT_S,
     SandboxMcpServer,
     parse_sandbox_mcp_servers,
 )
@@ -438,6 +440,24 @@ def test_every_dialect_reaches_the_gateway_with_the_relays_one_header():
 
     env = PiRuntime()._wrapper_env(ExactBaseUrl("https://gw.example/v1"), "key", config)
     assert json.loads(env["AGENT_MCP_SERVERS"])["sandbox"] == SANDBOX_MCP_URL
+
+
+@pytest.mark.parametrize("sandbox", [False, True])
+def test_claude_code_waits_for_the_gateway_only_with_sandbox_servers(sandbox):
+    """It gave up on the tool list after 30 s and had no sandbox tools until it restarted.
+
+    Its limit is one for every server, so a run without them keeps the CLI's own.
+    """
+    _, env = ClaudeCodeRuntime().prepare_live(
+        workdir="/tmp/x",
+        model="glm-5.1",
+        model_base_url=connection_url("claude-code"),
+        credential="key",
+        mcp_config=RuntimeMCPConfig(
+            server_ids=("memory",), base_url="http://relay:1", credential="c", sandbox=sandbox
+        ),
+    )
+    assert env.get("MCP_TIMEOUT") == (str(SANDBOX_TOOLS_LIMIT_S * 1000) if sandbox else None)
 
 
 # -- a program's keys, and package extras --------------------------------------------

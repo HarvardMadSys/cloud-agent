@@ -10,6 +10,7 @@ from cloud_agent_shared.event_payloads import parsed_cli_line, session_title_pay
 from cloud_agent_shared.model_connections import anthropic_base_url
 from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER, TOKEN_PLACEHOLDER
 from cloud_agent_shared.runtime_catalog import CLAUDE_CODE
+from cloud_agent_shared.sandbox_mcp import SANDBOX_TOOLS_LIMIT_S
 from cloud_agent_shared.subscriptions import CLAUDE_SUBSCRIPTION
 
 from ..base import (
@@ -265,6 +266,11 @@ class ClaudeCodeRuntime(AgentRuntime):
             "DISABLE_TELEMETRY": "1",
             "DISABLE_AUTOUPDATER": "1",
         }
+        if mcp_config.sandbox:
+            # The CLI otherwise gives up on a server's tool list after 30 s, for the life of its
+            # process. It has one limit for every server, so a relay that accepts a connection
+            # and never answers holds the first message this long too, in these chats only.
+            env["MCP_TIMEOUT"] = str(SANDBOX_TOOLS_LIMIT_S * 1000)
         if config_dir:
             # In the retained container layer, so docker stop/start can resume sessions.
             env["CLAUDE_CONFIG_DIR"] = config_dir

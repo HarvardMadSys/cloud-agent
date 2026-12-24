@@ -28,6 +28,7 @@ from cloud_agent_shared.sandbox_mcp import (
     ALIAS_PATTERN,
     SANDBOX_MCP_COMMANDS,
     SANDBOX_MCP_URL,
+    SANDBOX_TOOLS_LIMIT_S,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -555,11 +556,145 @@ def test_a_server_left_out_goes_on_starting_and_is_in_a_later_list(served, monke
     asyncio.run(scenario())
 
 
-def test_the_tool_list_answers_before_codex_gives_up_on_the_sandbox():
-    """Codex's own limit covers the whole entry, every server with it."""
-    adapter = REPO_ROOT / "apps/backend/cloud_agent_host/runtimes/codex/adapter.py"
-    assert "required = false, startup_timeout_sec = 180" in adapter.read_text()
-    assert gateway.LIST_WAIT_S < gateway.INSTALL_WAIT_S <= 180 - 20
+def test_a_server_that_hangs_costs_the_full_wait_once(served, monkeypatch):
+    """It cost a minute at each start of a CLI, for as long as it was connected."""
+    monkeypatch.setattr(gateway, "LIST_WAIT_S", 3.0)
+    monkeypatch.setattr(gateway, "SILENT_WAIT_S", 0.5)
+    _launcher(served, 0, _SILENT)
+    _admit(served, 0, _server("late", command="uvx"), _server("good"))
+
+    async def took(runner):
+        began = time.monotonic()
+        # The other server's, each time: one that has run for long is not one that hangs.
+        assert len(await runner.list_tools()) == 2
+        return time.monotonic() - began
+
+    async def scenario():
+        runner = gateway.Runner(served, 0, idle_s=60)
+        try:
+            assert await took(runner) >= 2.5
+            # Another list during the same start, which has had its time.
+            assert await took(runner) < 0.5
+        finally:
+            _stop_all(runner)
+        # The runner starts again with its container, and the server with it.
+        runner = gateway.Runner(served, 0, idle_s=60)
+        try:
+            assert 0.4 <= await took(runner) < 2.5
+        finally:
+            _stop_all(runner)
+
+    asyncio.run(scenario())
+
+
+def test_a_server_that_answers_again_is_waited_for_again(served, monkeypatch):
+    monkeypatch.setattr(gateway, "LIST_WAIT_S", 0.5)
+    monkeypatch.setattr(gateway, "INSTALL_WAIT_S", 0.5)
+    _launcher(served, 2, FAKE_SERVER)
+    _admit(served, 0, _server("late", command="uvx"))
+
+    async def scenario():
+        runner = gateway.Runner(served, 0, idle_s=60)
+        try:
+            assert await runner.list_tools() == []
+            assert gateway.Runner(served, 0, idle_s=60).silent == runner.silent != set()
+            [backend] = runner.backends.values()
+            await asyncio.wait_for(asyncio.shield(backend.listing()), 30)
+            await asyncio.sleep(0)
+            assert gateway.Runner(served, 0, idle_s=60).silent == runner.silent == set()
+        finally:
+            _stop_all(runner)
+
+    asyncio.run(scenario())
+
+
+def test_a_server_left_out_is_journalled_once_for_its_start(served, monkeypatch):
+    """The chat shows it, and the agent's next prompt says it, as for a server that failed."""
+    monkeypatch.setattr(gateway, "LIST_WAIT_S", 0.3)
+    monkeypatch.setattr(gateway, "START_TIMEOUT_S", 4)
+    monkeypatch.setattr(gateway, "SILENT_WAIT_S", 0.3)
+    _launcher(served, 0, _SILENT)
+    _admit(served, 0, _server("late", command="uvx"), _server("good"))
+
+    async def scenario():
+        runner = gateway.Runner(served, 0, idle_s=60)
+        try:
+            await runner.list_tools()
+            assert [entry["alias"] for entry in _incidents(served)] == ["late"]
+            await runner.list_tools()
+            late = next(b for b in runner.backends.values() if b.spec.alias == "late")
+            with pytest.raises(gateway.GatewayError, match="timed out"):
+                await late.listing()
+        finally:
+            _stop_all(runner)
+
+    asyncio.run(asyncio.wait_for(scenario(), 30))
+    [entry] = _incidents(served)
+    assert (entry["alias"], entry["phase"], entry["kind"]) == ("late", "start", "mcp_server_failed")
+
+
+def test_a_later_list_without_a_server_keeps_its_tools_callable(served, monkeypatch):
+    """The CLI holds them from an earlier list, and met "unknown tool"."""
+    _admit(served, 0, _server("files"), _server("gone", "pkg@2.0.0"))
+
+    async def scenario():
+        runner = gateway.Runner(served, 0, idle_s=60)
+        try:
+            await runner.list_tools()
+            files = next(b for b in runner.backends.values() if b.spec.alias == "files")
+            files.stop()
+            start, held = files._start, asyncio.Event()
+
+            async def slow_start():
+                await held.wait()
+                await start()
+
+            monkeypatch.setattr(files, "_start", slow_start)
+            monkeypatch.setattr(gateway, "INSTALL_WAIT_S", 0.3)
+            names = {tool["name"] for tool in await runner.list_tools()}
+            assert names == {"gone__echo", "gone__slow"}
+            call = asyncio.create_task(runner.call_tool("files__echo", {}))
+            await asyncio.sleep(0.1)
+            held.set()
+            assert _text(await call)["tool"] == "echo"
+
+            # A server no longer admitted keeps none.
+            _admit(served, 0, _server("files"))
+            await runner.list_tools()
+            assert not any(name.startswith("gone") for name in runner.routes)
+        finally:
+            _stop_all(runner)
+
+    asyncio.run(asyncio.wait_for(scenario(), 30))
+
+
+def test_a_server_withdrawn_while_it_starts_does_not_fail_the_list(served):
+    """Its start then ended in an AttributeError, which took every server's tools away."""
+    _launcher(served, 0, _SILENT)
+    _admit(served, 0, _server("late", command="uvx"), _server("good"))
+
+    async def scenario():
+        runner = gateway.Runner(served, 0, idle_s=60)
+        try:
+            listed = asyncio.create_task(runner.list_tools())
+            late = next(iter(runner.backends.values()), None)
+            while late is None or not late.pending:
+                await asyncio.sleep(0.05)
+                late = next((b for b in runner.backends.values() if b.spec.alias == "late"), None)
+            _admit(served, 0, _server("good"))
+            runner.retire()
+            assert {tool["name"] for tool in await listed} == {"good__echo", "good__slow"}
+        finally:
+            _stop_all(runner)
+
+    asyncio.run(asyncio.wait_for(scenario(), 30))
+    assert _incidents(served) == []  # asked for
+
+
+def test_every_cli_waits_longer_than_the_gateway_does():
+    """One that gives up first has none of the sandbox's tools for the life of its process."""
+    assert gateway.SILENT_WAIT_S < gateway.LIST_WAIT_S < gateway.INSTALL_WAIT_S
+    assert gateway.INSTALL_WAIT_S <= SANDBOX_TOOLS_LIMIT_S - 20
 
 
 def test_a_running_call_is_never_retired_as_idle(served):
