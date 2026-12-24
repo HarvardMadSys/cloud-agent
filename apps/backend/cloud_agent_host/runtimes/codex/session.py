@@ -352,6 +352,9 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         if self._resume_session_id:
             method = "thread/resume"
             params["threadId"] = self._resume_session_id
+            # Only the id is read. The answer is one line, and a long chat's messages would
+            # pass the limit on a line's length.
+            params["excludeTurns"] = True
         else:
             method = "thread/start"
             # The rollout history every fork, clone and path rewrite here reads. From
@@ -364,6 +367,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         if self._resume_session_id and session_id != self._resume_session_id:
             raise DriverError("Codex resumed a different native thread")
         self.runtime.session_id = str(session_id)
+        if self._resume_session_id:
+            self._usage.resumed(self._resume_session_id)
 
         if self._context.mcp_config.server_ids:
             status = self._call(
@@ -543,6 +548,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             item_type=str(item.get("type") or ""),
             owner=self._thread_owner(params),
         )
+        if note.item_type == "contextCompaction":
+            self._usage.compacting(params, ended=note.method == "item/completed")
         return self._notification_event(note, turn) or _raw_row(value, line, note.owner)
 
     def _note_spawned_threads(
@@ -566,6 +573,9 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         """The event ``note`` stands for, or ``None`` to store it as it came."""
         match note.method:
             case "thread/tokenUsage/updated":
+                if self._usage.restated(note.params):
+                    # Stored, it would read as a request this turn made.
+                    return HarnessEvent(LINE, raw_line=note.line)
                 usage = self._usage.counted(note.params, turn.protocol_turn_id, note.owner)
                 return HarnessEvent(USAGE, usage, raw_line=note.line) if usage else None
             case "error":

@@ -38,7 +38,7 @@ def _turn_usage(
     ``tokenUsage.last`` is the thread's latest model call and ``total`` its running sum.
     Codex repeats a notification without a new call (a rate-limit refresh); a repeat
     names the same total, so the identity made of the thread and its total counts a call
-    once. ``reasoningOutputTokens`` is part of ``outputTokens``, and ``inputTokens``
+    once in its turn. ``reasoningOutputTokens`` is part of ``outputTokens``, and ``inputTokens``
     already includes cached input. The context window is left out unless Codex names one.
     Codex's own estimate is no call: it stays raw, with the total that tells it from a call
     without counts.
@@ -73,15 +73,73 @@ def _turn_usage(
     }
 
 
-class CodexTurnUsage:
-    """Which turn each subagent thread was spawned in, kept for the process.
+#: The counts of a ``TokenUsageBreakdown`` that a model call can raise.
+_CALL_COUNTS = (
+    "inputTokens",
+    "cachedInputTokens",
+    "cacheWriteInputTokens",
+    "outputTokens",
+    "reasoningOutputTokens",
+)
 
-    A subagent's model calls count only while the turn that spawned it is running.
+
+class CodexTurnUsage:
+    """What tells one turn's model calls from another's, kept for the process.
+
+    A subagent's model calls count only while the turn that spawned it is running. A report
+    Codex repeats in a later turn is the earlier turn's call.
     """
 
     def __init__(self) -> None:
-        """Start knowing of no subagent."""
+        """Start knowing of no subagent and of no call."""
         self._spawned_in: dict[str, str] = {}
+        #: The thread an earlier process ran, whose total so far is not known.
+        self._resumed_thread: str | None = None
+        #: Each thread's latest total, and the turn that first reported it.
+        self._latest: dict[str, tuple[Any, dict[str, Any]]] = {}
+        #: The turn in which the resumed thread is compacting.
+        self._compacting_in: Any = None
+
+    def resumed(self, thread_id: str) -> None:
+        """Record that ``thread_id`` made calls before this process."""
+        self._resumed_thread = thread_id
+
+    def compacting(self, params: dict[str, Any], *, ended: bool) -> None:
+        """Record that the resumed thread started a compaction, or ended it."""
+        if params.get("threadId") == self._resumed_thread:
+            self._compacting_in = None if ended else params.get("turnId")
+
+    def restated(self, params: dict[str, Any]) -> bool:
+        """Whether this report repeats a call of an earlier turn; asked once for each report.
+
+        Codex reports the latest call again when the provider answers a compaction's request,
+        so a turn that starts with a compaction starts with the turn before's last call. A
+        call always raises some count of the total, unless its endpoint reported none: that
+        one has no count in ``last`` either, and is no repeat.
+
+        Codex does not say what a resumed thread's total was. A report that arrives first,
+        and during a compaction, is a repeat: the compaction's own call is reported after it,
+        or not at all when the provider compacts.
+        """
+        thread_id, turn_id = params.get("threadId"), params.get("turnId")
+        usage = params.get("tokenUsage")
+        if not isinstance(thread_id, str) or not isinstance(usage, dict):
+            return False
+        last, total = usage.get("last"), usage.get("total")
+        if not isinstance(last, dict) or not isinstance(total, dict):
+            return False
+        latest = self._latest.get(thread_id)
+        if latest is not None and latest[1] == total:
+            earlier = latest[0] != turn_id
+        else:
+            earlier = (
+                latest is None
+                and thread_id == self._resumed_thread
+                and turn_id is not None
+                and turn_id == self._compacting_in
+            )
+            self._latest[thread_id] = (None if earlier else turn_id, total)
+        return earlier and any(last.get(count) for count in _CALL_COUNTS)
 
     def spawned(self, thread_id: str, turn_id: str | None) -> None:
         """Record that ``thread_id`` was spawned in ``turn_id`` (the first time seen)."""
