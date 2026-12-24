@@ -551,7 +551,7 @@ async def delete_admin_sandbox(
         ),
         "checkpoint_only": (
             409,
-            "Only its S3 checkpoint holds this sandbox, so there is no container to archive. "
+            "Only its S3 checkpoint is left of this sandbox, so there is no container to archive. "
             "Use Delete without archive.",
         ),
         "host_present": (
@@ -560,6 +560,16 @@ async def delete_admin_sandbox(
             "It can be deleted without its host once that host is removed or has been silent "
             f"for {SILENT_HOST_HANDOVER_SECONDS // 60} minutes. Until then, the next message "
             "to one of its chats restores it.",
+        ),
+        "restore_awaited": (
+            409,
+            "Its chats can still continue: their next message restores this sandbox from its "
+            "checkpoint. To delete the sandbox, first have its chats deleted.",
+        ),
+        "turn_awaited": (
+            409,
+            "A message of one of its chats waits to run in this sandbox. To delete the sandbox, "
+            "first have that message stopped or the chat deleted.",
         ),
         "claimed": (
             409,

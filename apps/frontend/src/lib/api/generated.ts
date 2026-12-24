@@ -384,6 +384,7 @@ export interface ApiSchemas {
     active_attempt_count: number;
     active_operation_count?: number;
     archived_at?: string | null;
+    awaited?: 'restore' | 'turn' | null;
     container_id?: string | null;
     container_name: string;
     cpu_limit: string;
@@ -417,6 +418,7 @@ export interface ApiSchemas {
     repo: string | null;
     resident_slot_capacity?: number;
     resource_usage?: ApiSchemas['AdminSandboxResourceUsage'] | null;
+    restorable?: boolean;
     restore_failures?: number;
     runtime_id: string;
     runtime_version?: string | null;
@@ -449,7 +451,7 @@ export interface ApiSchemas {
   /**
    * The exact sandbox and activity the administrator reviewed for deletion.
    *
-   * ``container_id`` may be ``None`` only for a ``cold`` sandbox.
+   * ``container_id`` is ``None`` for a sandbox that records no container.
    */
   AdminSandboxDeleteRequest: {
     container_id: string | null;

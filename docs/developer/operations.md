@@ -798,17 +798,37 @@ A `cold` sandbox lives only in its
 once, with no host call, once the host it names is gone (removed, forgotten, or
 silent for 30 minutes). One transaction marks it `lost` and deleted, marks its
 chats' native context lost, fails their queued turns and supersedes its
-checkpoint receipts (`checkpoint_only`). The checkpoint objects stay in S3 under
+checkpoint receipts (`checkpoint_only`), so the chats cannot continue and the files
+in the checkpoint are lost to them. The checkpoint objects stay in S3 under
 the bucket's lifecycle rules; the control plane deletes no objects. Until the
 host is gone, the next message to one of its chats restores it, and
 **Remove stale entry** can hide it.
+
+A sandbox may have no container at all: its first turn failed before the host had
+made one, or its last restore failed. While one of its chats may still continue in
+it, the deletion is refused: the checkpoint can be tried again
+(`restore_awaited`), or a message waits to run (`turn_awaited`). Have the waiting
+message stopped or the chats deleted, then delete the sandbox. The chats of a
+deleted account do not count.
+
+Otherwise **Delete without archive** asks the host to prove that it holds no
+container. The host also records that it must not create one of this
+generation later, under `deleted-sandboxes/` in its archive state directory, and only then is the sandbox
+deleted (`container_absent`). Its chats cannot continue, and the files saved in a
+checkpoint are lost to them. If the host does hold a container, the request fails
+and nothing is deleted. The host's next report then adds the container. It does not
+for a `cold` sandbox, whose container is left from a failed restore: remove that
+container on the host and delete the sandbox again. A host removed from the pool is
+not asked, and its history record can be forgotten. The host must run this release
+or a later one; an older one fails the request.
 
 **Sandboxes of deleted chats are removed automatically.** When an owner
 permanently deletes the last chat in a sandbox on an online host, a sweep that
 runs every minute (actor `user-deletion-sweeper`, source `system`) stops it and
 queues its deletion, archived first while the **Sandbox archives** policy is
-enabled. A sandbox that
-another chat still uses is never touched.
+enabled. A sandbox that never had a container is deleted 15 minutes after its
+last change. If its host refuses, the wait doubles each time, up to a day. A
+sandbox that another chat still uses is never touched.
 
 **Verify stopped and force delete** recovers a sandbox still recorded as
 running, but only when the owning sandbox manager confirms that the container is

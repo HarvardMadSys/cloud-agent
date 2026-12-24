@@ -734,6 +734,9 @@ class _Supervisor:
         self.outcome = outcome
         self.calls: list[tuple[str, str, str, str]] = []
 
+    def refuse_deleted(self, _deleted) -> None:
+        """No sandbox is deleted here."""
+
     def inject_input(
         self, thread_id: str, *, owner: str, message_id: str, text: str
     ) -> InputOutcome:

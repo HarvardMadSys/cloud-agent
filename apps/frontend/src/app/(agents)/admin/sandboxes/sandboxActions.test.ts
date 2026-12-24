@@ -36,6 +36,7 @@ const STOP_BEFORE_DELETING =
 const CHECKPOINT_ONLY = 'Only its checkpoint in S3 holds this sandbox';
 const COLD_HOST_REPORTS = `${CHECKPOINT_ONLY}, and its host host-one still reports: the next message to one of its chats restores it. It can be removed from inventory once that host is offline.`;
 const COLD_HOST_GONE = `${CHECKPOINT_ONLY}, so there is no container to archive. Use Delete without archive: no host holds it, so it is deleted at once.`;
+const NO_CONTAINER = 'This sandbox has no container to archive. Use Delete without archive.';
 const COLD_WAIT = `${CHECKPOINT_ONLY}, so there is nothing to archive, and it can be deleted only once its host host-one is removed from the pool or has been silent for 30 minutes.`;
 const COLD_WAIT_RESTORES = `${COLD_WAIT} Until then, the next message to one of its chats restores it.`;
 const COLD_WAIT_REMOVABLE = `${COLD_WAIT} Until then, remove it from inventory to hide it.`;
@@ -608,6 +609,73 @@ const CASES: Case[] = [
     delete: COLD_HOST_GONE,
     discard: TURNS,
     flags: [],
+  },
+  {
+    name: 'a cold sandbox whose last restore failed on a host that still reports',
+    sandbox: { state: 'cold', container_id: null },
+    stop: NOT_RUNNING,
+    inventory: COLD_HOST_REPORTS,
+    delete: NO_CONTAINER,
+    discard: null,
+    flags: [],
+  },
+  ...(['provisioning', 'starting', 'lost'] as const).map(
+    (state): Case => ({
+      name: `a ${state} sandbox that never had a container can be deleted without archive`,
+      sandbox: { state, container_id: null },
+      stop: NOT_RUNNING,
+      inventory: STOP_BEFORE_REMOVING,
+      delete: NO_CONTAINER,
+      discard: null,
+      flags: [],
+    }),
+  ),
+  {
+    name: 'a turn keeps a sandbox without a container from being deleted',
+    sandbox: { state: 'provisioning', container_id: null, active_attempt_count: 1 },
+    stop: NOT_RUNNING,
+    inventory: STOP_BEFORE_REMOVING,
+    delete: NO_CONTAINER,
+    discard: TURNS,
+    flags: [],
+  },
+  {
+    name: 'a sandbox whose first container is being created is busy',
+    sandbox: { state: 'starting', container_id: null, active_attempt_count: 1 },
+    stop: NOT_RUNNING,
+    inventory: STOP_BEFORE_REMOVING,
+    delete: NO_CONTAINER,
+    discard: TURNS,
+    flags: [],
+  },
+  {
+    name: 'a failed restore that can be tried again keeps the sandbox',
+    sandbox: { state: 'cold', container_id: null, restorable: true, awaited: 'restore' },
+    stop: NOT_RUNNING,
+    inventory: COLD_HOST_REPORTS,
+    delete: NO_CONTAINER,
+    discard:
+      'Its chats can still continue: their next message restores this sandbox from its checkpoint. To delete the sandbox, first have its chats deleted.',
+    flags: [],
+  },
+  {
+    name: 'a waiting message keeps a sandbox without a container',
+    sandbox: { state: 'provisioning', container_id: null, awaited: 'turn' },
+    stop: NOT_RUNNING,
+    inventory: STOP_BEFORE_REMOVING,
+    delete: NO_CONTAINER,
+    discard:
+      'A message of one of its chats waits to run in this sandbox. To delete the sandbox, first have that message stopped or the chat deleted.',
+    flags: [],
+  },
+  {
+    name: 'a deleted sandbox that never had a container',
+    sandbox: { state: 'lost', container_id: null, deletion_state: 'deleted' },
+    stop: NOT_RUNNING,
+    inventory: null,
+    delete: DELETED,
+    discard: DELETED,
+    flags: ['deletionComplete'],
   },
   {
     name: 'a cold sandbox needs no container identity to be deleted without archive',

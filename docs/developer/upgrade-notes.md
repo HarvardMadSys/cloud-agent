@@ -565,6 +565,17 @@ deletion may not have finished.
 
 Once every directory of the first two kinds is removed, retry the release.
 
+### Sandboxes without a container can be deleted
+
+**Delete without archive** now also deletes a sandbox whose container was never
+created or never restored
+([deleting a sandbox](operations.md#deleting-a-sandbox)). Its host has to run this
+release: an older one answers 404, the request fails, and nothing is deleted.
+Update the hosts soon after the control plane, then request the deletion again.
+For the sandboxes of deleted chats, the control plane asks again by itself, later
+each time, up to a day. Let these deletions finish before you go back to an earlier control
+plane, which leaves them pending.
+
 ### Sandboxes keep which hosts found their checkpoint invalid
 
 `0175_checkpoint_invalid_reports` adds a column to `agent_sandboxes` that keeps

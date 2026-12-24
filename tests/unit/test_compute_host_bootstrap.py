@@ -1017,6 +1017,37 @@ def test_inventory_never_excuses_a_receipt_filed_under_another_sandbox(
     assert _run_inventory(tmp_path, monkeypatch, capsys, recorded)["orphan_state"] is True
 
 
+@pytest.mark.parametrize(
+    ("change", "orphaned"),
+    [
+        (lambda _path: None, False),
+        (lambda path: path.rename(path.with_name("0" * 64 + ".json")), True),
+        (
+            lambda path: path.write_text(
+                '{"sandbox_id": "asbx_one", "generation": 1, "data": "kept"}'
+            ),
+            True,
+        ),
+        # What a crash leaves of a write.
+        (lambda path: path.rename(path.with_name(f".{path.name}.k3_x9qza.tmp")), False),
+        (lambda path: path.rename(path.with_name(".archive.tar.tmp")), True),
+        (lambda path: path.write_text("not a record"), True),
+        (lambda path: (path.parent / "archive.tar").write_text("retained data"), True),
+    ],
+)
+def test_inventory_excuses_only_the_refusals_to_create_a_deleted_sandbox(
+    tmp_path, monkeypatch, capsys, change, orphaned
+):
+    from cloud_agent_host.archive.deleted_sandboxes import DeletedSandboxes
+
+    archives = _host_archives(tmp_path)
+    DeletedSandboxes(archives).add("asbx_one", 1)
+    [path] = (archives / "deleted-sandboxes").iterdir()
+    change(path)
+
+    assert _run_inventory(tmp_path, monkeypatch, capsys)["orphan_state"] is orphaned
+
+
 @pytest.mark.parametrize("absent", [False, True])
 def test_inventory_excuses_a_confirmed_removals_finished_receipts(
     tmp_path, monkeypatch, capsys, absent

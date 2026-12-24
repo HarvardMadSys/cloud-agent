@@ -68,6 +68,9 @@ DURATION_SECONDS = 600
 class _IdleSupervisor:
     """The smallest supervisor beside which the sandbox manager agrees to start."""
 
+    def refuse_deleted(self, _deleted) -> None:
+        """No sandbox is deleted here."""
+
     def start(self) -> None:
         """Start nothing."""
         return None

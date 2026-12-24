@@ -25,6 +25,7 @@ import {
   sandboxActionBlocked,
   sandboxActionState,
   type SandboxAction,
+  withoutContainer,
 } from './sandboxActions';
 
 const ACTIONS: { value: SandboxAction; label: string }[] = [
@@ -88,11 +89,19 @@ function consequence(kind: SandboxAction, items: ReviewedSandbox[]): string {
     : '';
   if (kind === 'delete')
     return `${verification}Workspace files and native session history are uploaded to S3 and verified first. Live native resume ends. Chat history remains.`;
-  const cold = items.filter((item) => item.detail?.sandbox.state === 'cold').length;
-  const coldNote = cold
-    ? ` ${cold} of them exist only as a checkpoint in S3: they are deleted at once, their chats’ queued messages fail, and the checkpoints stay in S3 under the bucket’s lifecycle rules.`
+  const sandboxes = items.flatMap((item) => (item.detail ? [item.detail.sandbox] : []));
+  const absent = sandboxes.filter(withoutContainer);
+  const restorable = absent.filter((sandbox) => sandbox.restorable).length;
+  const absentNote = absent.length
+    ? ` ${absent.length} of them have no container, and their chats cannot continue.${restorable ? ` The files saved in the checkpoint of ${restorable} of these are lost to their chats.` : ''}`
     : '';
-  return `${verification}Workspace files and native session history on the host are destroyed without an S3 archive and cannot be restored. Chat history remains.${coldNote}`;
+  const cold = sandboxes.filter(
+    (sandbox) => sandbox.state === 'cold' && !withoutContainer(sandbox),
+  ).length;
+  const coldNote = cold
+    ? ` ${cold} of them exist only as a checkpoint in S3: they are deleted at once. The files saved in it are lost to their chats, the chats cannot continue, and their queued messages fail. The checkpoints stay in S3 under the bucket’s lifecycle rules.`
+    : '';
+  return `${verification}Workspace files and native session history on the host are destroyed without an S3 archive and cannot be restored. Chat history remains.${coldNote}${absentNote}`;
 }
 
 function confirmation(kind: SandboxAction, items: ReviewedSandbox[], skipped: number): string {
@@ -129,12 +138,14 @@ function appliedResult(
     return { status: 'requested', message: 'Stop requested. Waiting for the host.' };
   if (kind === 'archive') return { status: 'completed', message: 'Removed from inventory.' };
   if (kind === 'restore') return { status: 'completed', message: 'Restored to inventory.' };
-  // Only a cold sandbox is deleted by the request itself: no host holds it.
+  // Only a sandbox that no host holds is deleted by the request itself.
   if (next?.sandbox?.deletion_state !== 'deleted')
     return { status: 'requested', message: 'Deletion requested. Waiting for the host.' };
   return {
     status: 'completed',
-    message: 'Deleted at once: only its checkpoint in S3 held it, so no host was asked.',
+    message: next.sandbox.container_id
+      ? 'Deleted at once: only its checkpoint in S3 held it, so no host was asked.'
+      : 'Deleted at once: it had no container, and its host is gone.',
   };
 }
 
