@@ -1,8 +1,8 @@
 import { crc32, deflateSync } from 'node:zlib';
 
-import { type Page } from '@playwright/test';
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+import { openFiles } from './workspaceFiles';
 
 // GFM puts footnotes under a visually hidden, absolutely positioned heading; placed against the
 // full-screen pane instead of the document, it made the pane scroll its tab bar out of the window.
@@ -47,33 +47,6 @@ function png(width: number, height: number) {
     size: bytes.length,
     binary: true,
   };
-}
-
-type File = { size: number; binary: boolean } & Record<string, unknown>;
-
-async function openFiles(page: Page, files: Record<string, File>) {
-  await page.route('**/api/v1/agent/jobs/source/files**', (route) => {
-    const path = new URL(route.request().url()).searchParams.get('path') ?? '';
-    const root = {
-      source: 'workspace',
-      path: '',
-      kind: 'directory',
-      entries: Object.entries(files).map(([name, { size }]) => ({
-        name,
-        path: name,
-        kind: 'file',
-        size,
-      })),
-    };
-    const file = { source: 'workspace', path, kind: 'file', truncated: false, ...files[path] };
-    return route.fulfill({ json: path ? file : root });
-  });
-  await page.goto('/source');
-  await page.getByRole('button', { name: 'Open workspace' }).click();
-  const workspace = page.getByRole('region', { name: 'Task workspace' });
-  const views = workspace.getByRole('tablist', { name: 'Workspace views' });
-  await views.getByRole('tab', { name: 'Files' }).click();
-  return { workspace, views };
 }
 
 test.afterEach(noUnknownCalls);

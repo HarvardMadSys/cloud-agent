@@ -25,6 +25,7 @@ const OTHER_TABLES = [
   'components/features/agents/trajectory/TrajectoryTimeBreakdown.tsx',
   // What a chat or a file wrote.
   'components/features/agents/workspace/WorkspaceMarkdown.tsx',
+  'components/features/agents/workspace/WorkspaceTable.tsx',
   // A chart in words, for a screen reader.
   'components/features/usage/UsageChart.tsx',
   'components/ui/Markdown.tsx',

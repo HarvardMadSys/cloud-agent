@@ -58,16 +58,19 @@ export function useWorkspaceImage(
 
 /**
  * As large as the rest of its column allows, but never larger than itself. The column must have a
- * height of its own to share out.
+ * height of its own to share out. A `drawing` has lines rather than pixels: it lies on the white it
+ * is usually drawn for, and with `fill` it takes all the room.
  */
 export function FittedImage({
   src,
   alt,
   onError,
+  drawing,
 }: {
   src: string;
   alt: string;
   onError?: () => void;
+  drawing?: { fill: boolean };
 }) {
   return (
     <div className="relative min-h-0 flex-1">
@@ -78,7 +81,9 @@ export function FittedImage({
         src={src}
         alt={alt}
         onError={onError}
-        className="absolute inset-0 m-auto max-h-[calc(100%-2rem)] max-w-[calc(100%-2rem)] rounded object-contain"
+        className={`absolute inset-0 m-auto max-h-[calc(100%-2rem)] max-w-[calc(100%-2rem)] rounded object-contain ${
+          drawing ? 'bg-white dark:bg-white' : ''
+        } ${drawing?.fill ? 'h-full w-full' : ''}`.trimEnd()}
       />
     </div>
   );

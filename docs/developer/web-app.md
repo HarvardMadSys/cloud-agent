@@ -2426,8 +2426,8 @@ The **Files** pane shows the retained sandbox's repository, read-only. Paths
 stay inside the repository: absolute paths, parent traversal and `.git` are
 refused, and symlinks are not followed. A long folder listing says what it
 left out. Copy and download offer only complete files within the preview
-limit; raster images get a preview, scaled down to fit the pane, and HTML and
-SVG show as escaped text. In a conversation without a repository, **Download
+limit; images get a preview, scaled down to fit the pane, and HTML shows as
+escaped text. In a conversation without a repository, **Download
 workspace** saves the workspace as one `.tar.gz` without `.git` and metadata
 files, and refuses a workspace over the server's limit
 ([Temporary workspaces](operations.md#temporary-workspaces)).
@@ -2440,6 +2440,23 @@ from anywhere else is never fetched and stays a link. HTML in the file stays
 text, except that comments are dropped and `<br>` breaks the line. **Full
 screen** in the workspace's tab bar gives the workspace the whole window, and
 Esc, pressed outside a text box or the terminal, gives the page back.
+
+Three more kinds of file have a preview beside their **Source**, all drawn from
+the bytes the pane already read
+([`filePreview.ts`](../../apps/frontend/src/components/features/agents/workspace/filePreview.ts)):
+
+- An **SVG** is drawn by an `<img>` from a `data:` address, so its scripts never
+  run and nothing it names is loaded. A `blob:` address would belong to the
+  app's origin, where opening the picture in a tab of its own could run them.
+- A **CSV or TSV** file is a table whose header row stays in view. A press on a
+  heading sorts by it, up, then down, then back to the file's order. The first
+  5,000 rows and 100 columns load, 500 rows are drawn at a time, and a line
+  above gives the full counts and what was left out.
+- A **Jupyter notebook** (format 4) shows its cells in order: Markdown,
+  highlighted code, printed text, errors and pictures. HTML and JavaScript
+  outputs never run. The plain text saved beside one is shown in its place, and
+  without any it says **HTML output, not shown**. A notebook that cannot be read
+  shows as text.
 
 The pane's file list has two tabs: **All files**, the workspace's tree, and
 **Changes**, the files the diff names. A folder with nothing in it says so.
