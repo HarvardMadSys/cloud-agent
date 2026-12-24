@@ -1,3 +1,4 @@
+import type { ApiSchemas } from './generated';
 import { jsonRequest, requestJson } from './request';
 
 const MANIFEST = '/admin/agent/source-control/github-app/manifest';
@@ -6,13 +7,8 @@ const GITHUB_WEB = 'https://github.com';
 
 export { GITHUB_APP_SETUP_PATH } from '@/config/contentSecurityPolicy';
 
-interface GitHubAppManifestRequest {
-  name: string;
-  /** Empty creates the App on the administrator's own account. */
-  organization: string;
-  public: boolean;
-  replace: boolean;
-}
+/** An empty `organization` creates the App on the administrator's own account. */
+type GitHubAppManifestRequest = ApiSchemas['GitHubAppManifestRequest'];
 
 interface GitHubAppManifestStart {
   action_url: string;

@@ -1,14 +1,12 @@
+import type { ApiSchemas } from './generated';
 import { getJson, jsonRequest, requestJson } from './request';
 import type { AccountIdentity } from './accounts';
 
 const send = <T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body: object): Promise<T> =>
   requestJson(`/v1/auth/account${path}`, jsonRequest(method, body));
 
-/** The current password, or a code sent to the verified phone. */
-export interface OwnerProof {
-  password?: string;
-  phone_code?: string;
-}
+/** The current password, or a code sent to the verified phone. The form never holds null. */
+export type OwnerProof = { [K in keyof ApiSchemas['RemovePhoneRequest']]?: string };
 
 export async function getOwnAccount(): Promise<AccountIdentity> {
   return getJson('/v1/auth/account');

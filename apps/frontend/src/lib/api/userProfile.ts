@@ -1,3 +1,4 @@
+import type { ApiSchemas } from './generated';
 import { getJson, jsonRequest, requestJson } from './request';
 import { announceProfileSaved } from './profileEvents';
 
@@ -13,13 +14,8 @@ export interface UserProfile {
   companion_data_url: string;
 }
 
-interface UserProfileUpdate {
-  first_name: string;
-  last_name: string;
-  expected_revision: number;
-  /** Omit to keep the saved picture; null removes it. */
-  image_data_url?: string | null;
-}
+/** Leave out `image_data_url` to keep the saved picture; null removes it. */
+type UserProfileUpdate = ApiSchemas['UpdateProfile'];
 
 export async function getUserProfile(signal?: AbortSignal): Promise<UserProfile> {
   return getJson(PROFILE, signal);

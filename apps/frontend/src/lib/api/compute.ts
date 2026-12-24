@@ -348,10 +348,13 @@ export type CloudLabPreferredNodesSnapshot = ApiSchemas['CloudLabPreferredNodes'
 
 type CloudLabAutoscalingPolicyWrite = Omit<CloudLabAutoscalingPolicy, 'revision'>;
 
-interface UpdateCloudLabAutoscalingRequest {
-  expected_revision: number;
+/**
+ * `policy` is every field of the policy the page read, typed as the page reads it: the schema has
+ * each optional and leaves `configuration` free-form.
+ */
+type UpdateCloudLabAutoscalingRequest = Omit<ApiSchemas['UpdateCloudLabAutoscaling'], 'policy'> & {
   policy: CloudLabAutoscalingPolicyWrite;
-}
+};
 export const getCloudLabAutoscaling = (signal?: AbortSignal) =>
   get<CloudLabAutoscalingSnapshot>('/compute-autoscaling/cloudlab', signal);
 export const getCloudLabPreferredNodes = (signal?: AbortSignal) =>

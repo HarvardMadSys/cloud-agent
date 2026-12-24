@@ -1,3 +1,4 @@
+import type { ApiSchemas } from './generated';
 import { jsonRequest, requestJson } from './request';
 
 interface AgentQuestionApi {
@@ -23,13 +24,7 @@ export interface AgentQuestionsApi {
   attempt_id: number | null;
 }
 
-interface AgentQuestionAnswerApi {
-  request_id: string;
-  job_id: string;
-  attempt_id: number;
-  answers: Record<string, string[]>;
-  reject?: boolean;
-}
+type AgentQuestionAnswerApi = ApiSchemas['AgentQuestionAnswer'];
 
 function questionsPath(threadId: string): string {
   return `/v1/agent/threads/${encodeURIComponent(threadId)}/questions`;
