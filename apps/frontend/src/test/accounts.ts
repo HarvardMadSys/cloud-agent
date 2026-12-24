@@ -1,4 +1,4 @@
-import type { AccountIdentity, AuthOptions } from '@/lib/api/accounts';
+import type { AccountIdentity, AuthOptions, RunningTurns } from '@/lib/api/accounts';
 
 const PHONE = { enabled: true, default_country_code: '86' };
 
@@ -39,3 +39,10 @@ export function accountIdentity(changes: Partial<AccountIdentity> = {}): Account
     ...changes,
   };
 }
+
+/** An account with no cap of its own on running turns, in a deployment that sets none. */
+export const defaultRunningTurns: RunningTurns = {
+  mode: 'default',
+  limit: null,
+  default_limit: null,
+};

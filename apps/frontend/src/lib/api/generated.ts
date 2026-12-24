@@ -865,6 +865,13 @@ export interface ApiSchemas {
     short_sha: string;
     subject: string;
   };
+  /** A path whose changes the patch cannot hold. */
+  AgentGitLeftOut: {
+    /** A directory's ends with a slash. */
+    path: string;
+    /** unreadable: only the user that owns it may read it. no_commit: it is a repository of its own without a commit. */
+    reason: 'unreadable' | 'no_commit';
+  };
   /** Cheap status and revision data for invalidating an on-demand Git view. */
   AgentGitWorkspaceMetadataResponse: {
     available: boolean;
@@ -884,6 +891,7 @@ export interface ApiSchemas {
     change_count?: number;
     changes?: ApiSchemas['AgentGitChange'][];
     commits?: ApiSchemas['AgentGitCommit'][];
+    left_out?: ApiSchemas['AgentGitLeftOut'][];
     patch?: string;
     revision?: string | null;
   };

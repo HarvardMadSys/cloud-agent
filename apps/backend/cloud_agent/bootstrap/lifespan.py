@@ -29,6 +29,7 @@ from cloud_agent.workers.recovery_maintenance import (
 )
 from cloud_agent.workers.sandbox_deletion import coordinate_sandbox_deletions
 from cloud_agent.workers.sandbox_move_out import coordinate_move_out
+from cloud_agent.workers.stop_notice import STOP_NOTICE
 from cloud_agent.workers.work_signal import WorkSignal
 
 if TYPE_CHECKING:
@@ -186,6 +187,12 @@ def _surface_cleanup_errors(primary: BaseException | None, errors: list[BaseExce
     raise errors[0]
 
 
+def _drop_mail_retries(app: FastAPI) -> None:
+    retries = getattr(app.state, "mail_retries", None)
+    if retries is not None:
+        retries.close()
+
+
 async def _shutdown_writer(writer: Any, reset_writer: Any, errors: list[BaseException]) -> None:
     """Flush the measurement writer, log its summary, and uninstall it."""
     try:
@@ -203,6 +210,25 @@ async def _shutdown_writer(writer: Any, reset_writer: Any, errors: list[BaseExce
     except BaseException as exc:
         errors.append(exc)
     await _invoke(lambda: reset_writer(None), errors)
+
+
+#: How long the database connections get to finish what they run and say goodbye.
+POOL_CLOSE_S = 10.0
+
+
+async def _close_pool(pool: Any) -> None:
+    """Close the pool, dropping its connections when the database does not answer.
+
+    ``Pool.close`` waits for every connection without end, and Docker would kill the process.
+    """
+    try:
+        async with asyncio.timeout(POOL_CLOSE_S):
+            await pool.close()
+    except TimeoutError:
+        # Cancelled, ``close`` has dropped them already.
+        logger.warning(
+            "agent_database_pool_dropped", extra={"event": "agent_database_pool_dropped"}
+        )
 
 
 async def _shutdown_lifespan(
@@ -236,6 +262,7 @@ async def _shutdown_lifespan(
         # The join finishes its children, then restores the owner's cancellation:
         # recorded, so that every later resource still closes.
         errors.append(exc)
+    await _invoke(partial(_drop_mail_retries, app), errors)
     if writer is not None:
         await _shutdown_writer(writer, reset_writer, errors)
     tasks = [
@@ -271,7 +298,7 @@ async def _shutdown_lifespan(
     await _invoke(drain_refreshes, errors)
     if http is not None:
         await _invoke(http.aclose, errors)
-    await _invoke(pool.close, errors)
+    await _invoke(partial(_close_pool, pool), errors)
     await _invoke(reset_settings, errors)
     if log_stopped:
         await _invoke(lambda: logger.info("cloud agent control plane stopped"), errors)
@@ -490,7 +517,7 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
         started_writer = MeasurementWriter()
         reset_writer(started_writer)
         writer = started_writer
-        with _startup_heap_frozen():
+        with _startup_heap_frozen(), STOP_NOTICE.given_by_signals():
             yield
     except BaseException as exc:
         primary = exc

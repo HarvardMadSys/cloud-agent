@@ -25,6 +25,10 @@ class ModelConnectionRepository(Protocol):
     ) -> dict[str, Any]:
         """Insert a verified connection; raise ``ModelConnectionConflict`` on a taken name.
 
+        ``ModelConnectionModelTaken`` refuses a model that another of the owner's live
+        connections has come to list since the save began, here and in
+        :meth:`commit_verified_update`. The owner's saves take turns for that.
+
         ``values["model_checks"]`` maps every model to the verification the
         saving request made; nothing else creates a connection. Each is stamped
         with revision 1, the new row's. Local account admission is checked

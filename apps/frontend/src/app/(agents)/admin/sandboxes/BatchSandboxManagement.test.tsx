@@ -18,6 +18,7 @@ import { lookupAccounts } from '@/lib/api/accountLookup';
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
 import { answerConfirmations, sayNo, sayYesTwice } from '@/test/dialogs';
+import { defaultRunningTurns } from '@/test/accounts';
 import { expectReady } from '@/test/heldRequest';
 
 vi.mock('@/lib/api/adminSandboxes', () => ({
@@ -232,6 +233,7 @@ describe('choosing a batch action', () => {
             reviewed_at: null,
           },
           created_at: observedAt,
+          running_turns: defaultRunningTurns,
         },
       ],
     });

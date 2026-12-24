@@ -13,6 +13,7 @@ from cloud_agent.api import worker
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.schemas.workers import WorkerClaimResponse
 from cloud_agent.tokens import mint_host_token
+from cloud_agent.workers.stop_notice import STOP_NOTICE
 
 if TYPE_CHECKING:
     from tests.unit.test_host_pool_api import ClaimRecorder
@@ -150,3 +151,19 @@ async def test_a_pinned_new_chat_taken_leaves_a_restore_chain_running(wait_clien
         "environment": signal.environment_token(),
     }
     assert open_changes(signal) == 1, "the restore is still open"
+
+
+async def test_a_waiting_host_is_told_when_the_process_stops(wait_client, monkeypatch) -> None:
+    """With an error, after which a host pauses. After an answer it would claim at once."""
+    monkeypatch.setattr(STOP_NOTICE, "given", False)
+    async_client, store, app = wait_client
+    signal = app.state.work_signal
+    headers = {"runner-a": _enrolled(store, "runner-a")}
+    parked = await _park(async_client, signal, headers, {"runner-a": 20})
+
+    STOP_NOTICE.give()
+    answer = await asyncio.wait_for(parked["runner-a"], 5)
+
+    assert answer.status_code == 503
+    assert answer.json()["detail"]["error"]["type"] == "stopping"
+    assert not parked_waits(signal, "runner-a")

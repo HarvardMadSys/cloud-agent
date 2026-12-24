@@ -103,6 +103,37 @@ _ABORTED_DELETIONS_SQL = """
     ORDER BY l.details->>'request_id', l.id DESC
 """
 
+#: The sandboxes whose rows an erasure deleted, with the last generation of each. An erasure is
+#: refused until every sandbox of the account is deleted, and the audit trail keeps that. The rows of
+#: the servers a sandbox had moved away from are gone too, so this lists it for every Host.
+_ERASED_SANDBOXES_SQL = """
+    SELECT l.details->>'sandbox_id' AS sandbox_id,
+           max((l.details->>'generation')::bigint) AS generation
+    FROM agent_admin_audit_log l
+    JOIN agent_admin_audit_outcomes r ON r.event_id = l.id AND r.outcome = 'applied'
+    WHERE l.target_type = 'sandbox'
+      AND l.action IN ('agent.sandbox.delete.requested', 'agent.sandbox.delete.retry_resumed')
+      AND l.details->>'generation' IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM agent_sandboxes g WHERE g.id = l.details->>'sandbox_id')
+    GROUP BY l.details->>'sandbox_id'
+"""
+
+#: The deleted sandboxes that were once on Host ``$1``, wherever they were deleted, with the last
+#: generation of each. A sandbox leaves a Host only with a checkpoint recorded there, or after a
+#: restore there that failed, which an attempt of one of its conversations names.
+_DELETED_SANDBOXES_SQL = f"""
+    SELECT g.id AS sandbox_id, g.generation FROM agent_sandboxes g
+    WHERE g.deletion_state = {DeletionState.DELETED.sql} AND (
+        g.host = $1
+        OR g.id IN (SELECT c.sandbox_id FROM agent_sandbox_checkpoints c WHERE c.host = $1)
+        OR g.id IN (
+            SELECT m.sandbox_id FROM agent_attempts a
+            JOIN agent_thread_sandbox_memberships m ON m.thread_id = a.thread_id
+            WHERE a.host_id = $1
+        )
+    )
+"""
+
 _RECLAIMED_DETAIL = (
     "not run because the server holding this conversation's sandbox was reclaimed by its provider"
 )
@@ -198,6 +229,8 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
             )
             deletions = await conn.fetch(_FINISHED_DELETIONS_SQL, host)
             aborted = await conn.fetch(_ABORTED_DELETIONS_SQL, host)
+            erased = await conn.fetch(_ERASED_SANDBOXES_SQL)
+            deleted = await conn.fetch(_DELETED_SANDBOXES_SQL, host)
         finished = {str(row["request_id"]): _finished_deletion(row) for row in deletions}
         return {
             "checkpoints": {str(row["sandbox_id"]): dict(row) for row in checkpoints},
@@ -217,6 +250,8 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 # A request that was resumed, or given up for a discard, may have finished since.
                 if str(row["request_id"]) not in finished
             },
+            "erased": {str(row["sandbox_id"]): int(row["generation"]) for row in erased},
+            "deleted": {str(row["sandbox_id"]): int(row["generation"]) for row in deleted},
         }
 
     @override

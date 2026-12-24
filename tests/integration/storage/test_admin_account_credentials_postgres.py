@@ -152,7 +152,7 @@ async def test_the_read_names_each_kind_without_a_secret_and_skips_what_holds_no
     owner = await make_account(storage, "owner@example.edu", admission="approved")
     other = await make_account(storage, "other@example.edu", admission="approved")
     kept = await verified_connection(storage, owner, name="Lab key")
-    gone = await verified_connection(storage, owner, name="Old key")
+    gone = await verified_connection(storage, owner, name="Old key", models=("old-model",))
     await storage.model_connections.delete_model_connection(user_id=owner, connection_id=gone["id"])
     await verified_connection(storage, other, name="Not theirs")
     await _connect_everything(pool, owner, login="octo", github_id=1001)

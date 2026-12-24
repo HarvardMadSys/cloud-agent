@@ -927,10 +927,10 @@ beside it. No agent reports a cost or a request count, so those are always null.
 
 **What is not counted.** Codex reports each model call with its thread's running
 total. A call counts toward a turn only when the notification names that running
-turn, or comes from a subagent spawned during it. Calls from a subagent after its
-turn ended, or spawned in an earlier turn or process, notifications replayed on
-resume, and malformed reports count nowhere, so a provider can bill more than the
-totals show. The pages say so where the numbers appear.
+turn, or comes from a subagent spawned during it. A call that Codex reports again
+in a later turn counts once. Calls from a subagent after its turn ended, or spawned
+in an earlier turn or process, and malformed reports count nowhere, so a provider
+can bill more than the totals show. The pages say so where the numbers appear.
 
 Claude Code reports everything it spent as a total of the whole session, so a turn
 counts as the growth of that total. The first turn of a process that resumes a
@@ -1277,6 +1277,14 @@ prompt. HTTP 400 and 403 are not retried, and 401 keeps the CLI's own credential
 refresh. The runner's execution timeout still bounds the turn, owner
 cancellation still interrupts a backoff, and the chat shows each retry.
 
+Codex is started with `request_max_retries=6`: it sends a request that got a
+connection failure or a 5xx again, up to 42 times in about 70 seconds, and then
+fails the turn. An HTTP 400 or 429 fails it at once, and a 401 after a few
+seconds. In a control-plane release the model relay is away until every replaced
+service has stopped, because Compose stops them all before it starts any. The
+control plane and the MCP relay may take 90 seconds when they have work to
+finish, and a Codex turn that needs the model in that time can then fail.
+
 The owner's Stop reaches the turn without waiting for the runner. The cancel
 request records it, then asks the sandbox manager of the attempt's host to
 interrupt that attempt's turn (`POST /shared-sandboxes/{thread_id}/stop-turn`
@@ -1499,6 +1507,17 @@ left by an interrupted create after a five-minute grace period. A bridge that an
 environment test or prebuild still uses is removed by that run; one that
 reconciliation cannot remove, such as one with an unknown container attached, is
 logged as `chat_network_prune_failed` and retried on the next pass.
+
+A container that Docker cannot inspect, for example because a power loss damaged
+its layer, does not affect the host's other sandboxes. Sandbox Manager logs it as
+the error `chat_sandbox_unreadable` once a minute, with `container_name`,
+`container_id`, `sandbox_id` and Docker's reason in `detail`, and never treats it
+as gone: it keeps its network, its chat cannot run, and it cannot be deleted from
+the admin console. The host adopts it again within a minute of Docker being able
+to inspect it. Run `docker container inspect` on the host with the logged name to
+see the error, and restart Docker or repair its storage to recover the container.
+`docker rm` deletes the chat's files with it, so use it only when they are not
+needed.
 
 ### 1. Only enrolled sandbox hosts run jobs
 
@@ -4525,8 +4544,11 @@ page warns while there are none.
 - **The relay is on the path.** Requests and answers pass through the control
   plane, which stores and logs none of their content: one log line per request
   (job, account id, model, status, duration) and `agent_model_relay_charged` for
-  its recorded use. A `model-relay` restart, as in a control-plane release, cuts
-  answers in flight; CLIs retry, and cut answers are recorded by estimate.
+  its recorded use. A `model-relay` restart, as in a control-plane release,
+  takes no new requests and gives the answers in flight ten seconds. One still
+  running then is cut and recorded by what it had named or by estimate, and the
+  agent's CLI sends its request again for as long as it retries
+  ([Runtime boundaries](#runtime-boundaries)).
 - **Use that could not be written** is retried after 1, 2, 5, 10, 30, 60 and 120
   seconds, then every 5 minutes (`agent_model_relay_charge_retry`,
   `agent_model_relay_charged_late`). A stopping relay logs

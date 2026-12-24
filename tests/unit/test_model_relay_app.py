@@ -3,18 +3,26 @@
 from __future__ import annotations
 
 import contextlib
+import re
+from pathlib import Path
+from typing import Any
 
 import pytest
+import yaml
 from httpx import ASGITransport, AsyncClient
 from tests.support.held_upstream import HeldUpstream
 
 from cloud_agent import app as app_module
 from cloud_agent.api import model_relay
+from cloud_agent.api._model_relay_charges import CANCEL_WAIT_S, CUT_REQUESTS_S, LAST_TRY_S
 from cloud_agent.api._model_relay_limits import ReadLane, RelayLimits
+from cloud_agent.bootstrap.lifespan import POOL_CLOSE_S
 from cloud_agent.mcp.net_policy import EgressPolicy, check_addresses
 from cloud_agent.tokens import mint_residency_model_token
 
 pytestmark = pytest.mark.asyncio
+
+_COMPOSE = Path(__file__).resolve().parents[2] / "deploy/control-plane/docker-compose.yml"
 
 
 @pytest.fixture(autouse=True)
@@ -117,3 +125,15 @@ async def test_no_other_listener_serves_the_model_relay(factory, monkeypatch):
     # Not the relay's answer in any form: no such route, or another relay's refusal.
     assert response.status_code in (401, 404, 405, 421)
     assert "invalid_credential" not in response.text and "provided_unavailable" not in response.text
+
+
+async def test_docker_gives_a_stopping_listener_the_time_its_shutdown_may_take():
+    """Without a graceful timeout uvicorn waits for open answers until Docker kills it."""
+    service: dict[str, Any] = yaml.safe_load(_COMPOSE.read_text())["services"]["model-relay"]
+    command = service["command"]
+    open_requests = int(command[command.index("--timeout-graceful-shutdown") + 1])
+    grace = re.fullmatch(r"(\d+)m", service["stop_grace_period"])
+    assert grace is not None
+    recording = 2 * CUT_REQUESTS_S + LAST_TRY_S + 3 * CANCEL_WAIT_S
+    # Ten seconds are left for the rest of the teardown.
+    assert int(grace[1]) * 60 >= open_requests + recording + POOL_CLOSE_S + 10

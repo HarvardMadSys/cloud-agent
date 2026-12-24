@@ -223,6 +223,10 @@ class NodeObservation(ComputeValue):
     connection: SshConnection | None = None
 
 
+#: The raw state of a server whose lease failed in the provider. Its machine may run on.
+LEASE_ERROR = "lease_error"
+
+
 class ResourceObservation(ComputeValue):
     """Provider facts, with independent lease and complete-scope evidence."""
 

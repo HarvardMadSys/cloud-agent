@@ -11,7 +11,10 @@ from typing import Any
 import httpx
 import pytest
 
-from cloud_agent.application import model_connection_efforts as efforts_io
+from cloud_agent.application import (
+    model_connection_check as check,
+    model_connection_efforts as efforts_io,
+)
 from cloud_agent.application.model_connection_status import model_efforts, model_status
 from cloud_agent.domain.model_connections import (
     ModelConnectionUnusable,
@@ -781,3 +784,35 @@ def test_a_refresh_reports_a_kept_fact_only_from_a_listing_read_before(before, k
 
     assert refreshed is not None
     assert refreshed.kept_previous is kept_previous
+
+
+async def test_a_listing_that_is_rate_limited_is_asked_again(monkeypatch):
+    waited: list[float] = []
+
+    async def pause(seconds: float) -> None:
+        waited.append(seconds)
+
+    monkeypatch.setattr(check, "_pause", pause)
+    monkeypatch.setattr(check, "_RATE_LIMIT_JITTER_S", 0.0)
+    refused: set[str] = set()
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        shape = "anthropic" if "anthropic-version" in request.headers else "openai"
+        if shape not in refused:
+            refused.add(shape)
+            return httpx.Response(429, headers={"retry-after": "3"})
+        return httpx.Response(200, json=_gateway(shape))
+
+    async def resolve(host: str, port: int) -> list[str]:
+        return ["93.184.216.34"]
+
+    read = await efforts_io.read_effort_facts(
+        base_url="https://provider.example/v1",
+        api_key="k",
+        models=[MAPPED],
+        resolve=resolve,
+        transport=httpx.MockTransport(answer),
+    )
+
+    assert (read.openai_failure, read.anthropic_failure) == ("", "")
+    assert waited == [3.0, 3.0]

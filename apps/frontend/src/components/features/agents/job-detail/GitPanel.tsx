@@ -29,6 +29,7 @@ import {
 } from './GitReadState';
 import { ReviewButton, WatchPullRequestButton } from './RunOutcome';
 import { CommitByline } from './CommitByline';
+import { LeftOutChanges } from './LeftOutChanges';
 import { DIFF_LINE } from '@/components/features/agents/changeInks';
 
 /** Rows drawn at once: a lockfile's diff runs to tens of thousands. */
@@ -193,7 +194,8 @@ function useFileCount(
   }: Pick<GitRead, 'live' | 'loading'> & { changeCount?: ShownChangeCount },
 ): string {
   const t = useT();
-  const count = live?.available || files.length ? files.length : changeCount;
+  const listed = files.length + (live?.left_out?.length ?? 0);
+  const count = live?.available || files.length ? listed : changeCount;
   const { title } = useChangeCount(typeof count === 'number' ? count : 0);
   if (typeof count === 'number') return title;
   return t(loading ? 'jobPage.countingChanges' : count);
@@ -367,6 +369,8 @@ export function GitPanel({
       </div>
 
       <GitReadNotice failure={error} scratch={scratch} onShowFiles={onShowFiles} />
+
+      {view === 'commits' ? null : <LeftOutChanges of={live} />}
 
       <div id={`${gitId}-panel`} role="tabpanel" aria-labelledby={`${gitId}-tab-${view}`}>
         {view === 'review' ? (

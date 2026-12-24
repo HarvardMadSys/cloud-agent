@@ -35,6 +35,7 @@ from cloud_agent.api import threads
 from cloud_agent.domain.execution import JobStreamState
 from cloud_agent.workers.change_wakes import NotifyOutbox, ProcessWakes
 from cloud_agent.workers.job_event_signal import JobEventSignal
+from cloud_agent.workers.stop_notice import STOP_NOTICE
 
 JOB = "ajob_1"
 OWNER = {"user_id": "u1"}
@@ -332,3 +333,23 @@ async def test_an_idle_stream_sends_a_keepalive_at_the_backstop(monkeypatch):
     assert await asyncio.wait_for(anext(stream), 1) == ": keepalive\n\n"
     assert queries.reads == 2, "one read, one backstop read, nothing in between"
     await stream.aclose()
+
+
+async def test_a_stream_ends_when_the_process_is_told_to_stop(idle_read_never, monkeypatch):
+    """Without ``job_finished``, so the tab reads on from its cursor on another connection."""
+    monkeypatch.setattr(STOP_NOTICE, "given", False)
+    queries, signal = Queries(), _listening()
+    queries.store("one")
+    stream = await _open(queries, signal)
+    assert "one" in await asyncio.wait_for(anext(stream), AT_ONCE_S)
+    ending = asyncio.ensure_future(anext(stream, None))
+    await _settle()
+
+    STOP_NOTICE.give()
+
+    assert await asyncio.wait_for(ending, AT_ONCE_S) is None
+    assert subscribers(signal, JOB) == 0
+    reads = queries.reads
+    late = await _open(queries, signal)
+    assert await asyncio.wait_for(anext(late, None), AT_ONCE_S) is None
+    assert queries.reads == reads, "a stream opened after the notice reads nothing"

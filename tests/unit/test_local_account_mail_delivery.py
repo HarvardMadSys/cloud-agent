@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 
 import httpx
@@ -11,6 +12,7 @@ import pytest
 from cloud_agent.accounts import delivery, ses_tencent
 from cloud_agent.accounts.broadcast import broadcast_mail, render_broadcast
 from cloud_agent.accounts.mail import AccountMail
+from cloud_agent.domain.accounts import MAX_PURPOSE_CHARS, MAX_REASON_CHARS
 from cloud_agent.schemas.accounts import BroadcastPreviewRequest
 
 
@@ -127,6 +129,66 @@ def test_ses_never_calls_out_for_a_message_over_the_bound(ses):
         transport=httpx.MockTransport(lambda request: pytest.fail("sent"))
     )
     assert not mailer.send(_broadcast("A long update. " * 80))
+
+
+def _application(purpose: str) -> AccountMail:
+    return AccountMail(
+        kind="new_application",
+        to="admin@example.edu",
+        link="https://agents.example.edu/admin/users?status=pending",
+        details={"account": "person@example.edu", "user_name": "", "purpose": purpose},
+    )
+
+
+def _refusal(reason: str) -> AccountMail:
+    return AccountMail(kind="rejected", to="person@example.edu", details={"reason": reason})
+
+
+@pytest.mark.parametrize("write", [_application, _refusal])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "研" * 100,
+        "研" * MAX_PURPOSE_CHARS,
+        "x" * MAX_PURPOSE_CHARS,
+        # Five bytes and six for each once escaped.
+        "&" * MAX_PURPOSE_CHARS,
+        '"\n' * (MAX_PURPOSE_CHARS // 2),
+        "one two " * (MAX_REASON_CHARS // 8),
+    ],
+    ids=["short", "chinese", "latin", "html-escapes", "json-escapes", "words"],
+)
+def test_ses_sends_as_much_of_a_long_text_as_fits(ses, monkeypatch, write, text):
+    monkeypatch.setenv("AGENT_TENCENT_SES_TEMPLATE_REJECTION", "14")
+    monkeypatch.setenv("AGENT_TENCENT_SES_TEMPLATE_ADMIN_SIGNUP", "15")
+    seen: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"Response": {"MessageId": "m-1", "RequestId": "r"}})
+
+    mail = write(text)
+    assert ses_tencent.TencentSesMailer(transport=httpx.MockTransport(answer)).send(mail) is True
+    encoded = json.loads(seen[0].content)["Template"]["TemplateData"]
+    size = len(encoded.encode())
+    sent = json.loads(encoded)["purpose" if write is _application else "reason"]
+    if len(text) == 100:
+        assert sent == text
+        return
+    assert 780 <= size <= ses_tencent.TEMPLATE_DATA_LIMIT_BYTES
+    assert sent.endswith("…") and text.startswith(html.unescape(sent[:-1]))
+
+
+def test_ses_says_that_it_refused_a_message(ses, monkeypatch, caplog):
+    mailer = ses_tencent.TencentSesMailer(
+        transport=httpx.MockTransport(lambda request: pytest.fail("sent"))
+    )
+    assert mailer.send(_broadcast("A long update. " * 80)) is False
+    assert "agent_ses_message_refused kind=broadcast cause=too_long" in caplog.text
+    monkeypatch.setenv("AGENT_TENCENT_SES_FROM_NAME", "Cloud <Agent>")
+    assert mailer.send(_broadcast("Back soon.")) is False
+    assert "agent_ses_message_refused kind=broadcast cause=sender_name" in caplog.text
+    assert "reader@example.edu" not in caplog.text
 
 
 def test_a_deleted_account_is_no_audience():

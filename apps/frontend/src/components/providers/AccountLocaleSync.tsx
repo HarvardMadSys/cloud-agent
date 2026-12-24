@@ -4,6 +4,7 @@
 // stored yet, and is newer; otherwise the account's language applies here. Accounts sharing a
 // browser never overwrite each other's.
 import { useEffect, useRef, useState } from 'react';
+import type { AccountIdentity } from '@/lib/api/accounts';
 import { saveAccountLocale } from '@/lib/api/accountSelf';
 import {
   browserLocale,
@@ -25,7 +26,7 @@ function carriable(choice: LocaleChoice, accountId: string): boolean {
   return !choice.stored && (choice.owner === '' || choice.owner === accountId);
 }
 
-type Identity = { locale?: string | null; locale_chosen_at?: string | null } | undefined;
+type Identity = AccountIdentity | null | undefined;
 
 /**
  * What a sign-in does: apply the account's language, save the browser's (with its time when

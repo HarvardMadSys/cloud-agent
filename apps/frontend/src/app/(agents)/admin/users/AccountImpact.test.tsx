@@ -14,6 +14,7 @@ import { expectReady } from '@/test/heldRequest';
 import { ActionEditor } from './AccountActions';
 import { impactLines, RECOUNT_MS, stillStopping } from './AccountImpact';
 import { STATES, stateLabel } from './options';
+import { defaultRunningTurns } from '@/test/accounts';
 
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ state: { user: { id: 'admin' } } }),
@@ -78,6 +79,7 @@ const base: AccountEntry = {
     reviewed_at: null,
   },
   created_at: '2026-10-29T00:00:00Z',
+  running_turns: defaultRunningTurns,
 };
 const closed: AccountEntry = { ...base, status: 'deleted' };
 

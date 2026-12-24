@@ -23,7 +23,7 @@ import time
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from cloud_agent_host.archive.sandbox_checkpoints import checkpoint_image_reference
-from cloud_agent_host.container.chat_sandbox_inspect import container_inspection
+from cloud_agent_host.container.chat_sandbox_inspect import container_inspection, says_missing
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_CHECKPOINT_LABEL,
     CHAT_DISK_LIMIT_LABEL,
@@ -216,8 +216,7 @@ class ExactContainer:
             [self.backend.docker_binary, "container", "inspect", container], timeout=30
         )
         if result.returncode != 0:
-            lowered = result.stderr.lower()
-            if "no such container" in lowered or "no such object" in lowered:
+            if says_missing(result.stderr, "container", container):
                 return None
             raise SandboxError("chat sandbox inspect failed: " + result.stderr.strip()[:300])
         try:

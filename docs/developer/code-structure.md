@@ -244,7 +244,9 @@ stored in neither.
   (`chat_sandbox_members.py`), workspace and home files
   (`chat_sandbox_workspace.py`), the guest observer
   (`chat_sandbox_observation.py`) and archive markers
-  (`chat_sandbox_markers.py`). Terminals and the retained backend are in
+  (`chat_sandbox_markers.py`). `chat_sandbox_listing.py` lists the host's
+  containers, and names the ones Docker cannot read instead of leaving them
+  out or failing. Terminals and the retained backend are in
   `chat_sandbox_terminal.py` and `retained_backend.py`. A test pins the
   manager's method set.
 - `network/chat_sandbox_network.py` owns group bridges, relay membership, Kata
