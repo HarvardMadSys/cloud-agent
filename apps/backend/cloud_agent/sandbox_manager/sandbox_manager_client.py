@@ -48,7 +48,7 @@ MAX_SANDBOX_MANAGER_CONTENT_BYTES = 32 * 1024 * 1024
 #: The same for every other reply; native questions are the largest, at most 8 MiB.
 MAX_SANDBOX_MANAGER_CONTROL_BYTES = 16 * 1024 * 1024
 #: The route suffixes whose replies are workspace content.
-_CONTENT_ROUTES = frozenset({"files", "files/image", "git"})
+_CONTENT_ROUTES = frozenset({"files", "files/image", "files/bytes", "git"})
 
 
 class _Words(NamedTuple):
@@ -454,6 +454,10 @@ class SandboxManagerClient:
     async def file_image(self, workspace_id: str, path: str) -> dict[str, Any]:
         """Read one image file from a live workspace, under the image bound."""
         return await self._request("GET", workspace_id, "files/image", params={"path": path})
+
+    async def file_bytes(self, workspace_id: str, path: str) -> dict[str, Any]:
+        """Read one file of any kind from a live workspace, under the image bound."""
+        return await self._request("GET", workspace_id, "files/bytes", params={"path": path})
 
     async def artifact_images(self, workspace_id: str, since: float) -> dict[str, Any]:
         """List the images saved under the workspace's artifacts directory since ``since``."""

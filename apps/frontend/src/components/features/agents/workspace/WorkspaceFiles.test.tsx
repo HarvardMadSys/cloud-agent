@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  downloadAgentJobFile,
   getAgentJobFiles,
   getAgentJobImage,
   type AgentJobFileApi,
@@ -19,7 +20,23 @@ import type { AgentJob } from '../types';
 import { WorkspaceFiles } from './WorkspaceFiles';
 import { held, press } from '@/test/heldRequest';
 
-vi.mock('@/lib/api/agents', () => ({ getAgentJobFiles: vi.fn(), getAgentJobImage: vi.fn() }));
+vi.mock('@/lib/api/agents', () => ({
+  FILE_DOWNLOAD_MAX_BYTES: 10 * 1024 * 1024,
+  downloadAgentJobFile: vi.fn(),
+  getAgentJobFiles: vi.fn(),
+  getAgentJobImage: vi.fn(),
+}));
+vi.mock('./WorkspacePdf', () => ({
+  WorkspacePdf: ({ name, read }: { name: string; read: () => Promise<Uint8Array> }) => (
+    <button
+      type="button"
+      onClick={() => void read().then((bytes) => pdfBytes(new TextDecoder().decode(bytes)))}
+    >
+      {`Pages of ${name}`}
+    </button>
+  ),
+}));
+const pdfBytes = vi.fn<(text: string) => void>();
 
 const JOB: AgentJob = {
   id: 'ajob_workspace',
@@ -79,6 +96,7 @@ function respondWith(file: AgentJobFilesApi) {
 
 beforeEach(() => {
   vi.mocked(getAgentJobFiles).mockReset();
+  vi.mocked(downloadAgentJobFile).mockReset();
   createObjectURL
     .mockReset()
     .mockImplementation(() => `blob:workspace-${createObjectURL.mock.calls.length}`);
@@ -897,6 +915,45 @@ describe('connected workspace previews', () => {
     expect(await screen.findByText(/This file exceeds the workspace preview limit/)).toBeVisible();
     expect(screen.queryByRole('link', { name: 'Download file' })).not.toBeInTheDocument();
     expect(createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it('downloads a file past the preview limit on request, up to the limit of downloads', async () => {
+    vi.mocked(downloadAgentJobFile).mockRejectedValueOnce(new Error('Host is away.'));
+    vi.mocked(downloadAgentJobFile).mockResolvedValue(new Blob(['whole']));
+    const large = { content: null, truncated: true, omitted_reason: 'too_large' };
+    respondWith(textFile('', { ...large, size: 10 * 1024 * 1024 }));
+    render(<WorkspaceFiles job={JOB} active requestedPath="run.log" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Download file' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Host is away.');
+    expect(createObjectURL).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Download file' }));
+    await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
+    expect(downloadAgentJobFile).toHaveBeenLastCalledWith(JOB.id, 'run.log');
+
+    respondWith(textFile('', { ...large, size: 10 * 1024 * 1024 + 1 }));
+    openPath('huge.log');
+    expect(await screen.findByText(/Preview and download are unavailable/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Download file' })).not.toBeInTheDocument();
+  });
+
+  it('shows a PDF from the bytes it has, and reads a larger one whole', async () => {
+    const encoded = btoa('%PDF-1.7 small');
+    respondWith(binaryFile({ content_base64: encoded, media_type: null }));
+    render(<WorkspaceFiles job={JOB} active requestedPath="fig.pdf" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Pages of fig.pdf' }));
+    await waitFor(() => expect(pdfBytes).toHaveBeenLastCalledWith('%PDF-1.7 small'));
+    expect(downloadAgentJobFile).not.toHaveBeenCalled();
+
+    vi.mocked(downloadAgentJobFile).mockResolvedValue(new Blob(['%PDF-1.7 large']));
+    respondWith(textFile('', { content: null, truncated: true, size: 2_000_000 }));
+    openPath('paper.pdf');
+    fireEvent.click(await screen.findByRole('button', { name: 'Pages of paper.pdf' }));
+    await waitFor(() => expect(pdfBytes).toHaveBeenLastCalledWith('%PDF-1.7 large'));
+
+    respondWith(binaryFile({ content_base64: btoa('not one'), media_type: null }));
+    openPath('fake.pdf');
+    expect(await screen.findByText(/Preview is unavailable for this file type/)).toBeVisible();
   });
 
   it('never previews or offers downloads for symlinks', async () => {

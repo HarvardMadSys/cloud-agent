@@ -261,6 +261,8 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
     # Added after this list was frozen: a turn's screenshots, and an image past
     # the text preview's bound.
     ("GET", "/workspaces/{workspace_id}/files/image", "file_image", _ANY, None, ("path",)),
+    # Added after this list was frozen: a download past the preview's bound.
+    ("GET", "/workspaces/{workspace_id}/files/bytes", "file_bytes", _ANY, None, ("path",)),
     (
         "GET",
         "/workspaces/{workspace_id}/artifacts/images",
@@ -512,6 +514,7 @@ async def test_once_sealed_the_formerly_sync_routes_refuse_new_work() -> None:
             ("POST", "/sandbox-incidents/confirm", {"confirmed": {}}),
             ("GET", "/workspaces/athr_source/files", None),
             ("GET", "/workspaces/athr_source/files/image?path=a.png", None),
+            ("GET", "/workspaces/athr_source/files/bytes?path=a.pdf", None),
             ("GET", "/workspaces/athr_source/artifacts/images", None),
             ("PUT", "/workspaces/athr_source/files?path=a.txt", {"content": "a"}),
         ):

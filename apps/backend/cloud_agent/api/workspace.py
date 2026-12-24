@@ -475,9 +475,7 @@ async def download_agent_job_workspace(
         raise _sandbox_manager_http_error(exc) from exc
     fallback, filename = _archive_filename(job)
     headers = {
-        "Content-Disposition": (
-            f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename, safe='')}"
-        ),
+        "Content-Disposition": _attachment(filename, fallback),
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
     }
@@ -497,6 +495,15 @@ async def download_agent_job_workspace(
 _IMAGE_MEDIA_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
 
 
+def _decoded(encoded: str, noun: str) -> bytes:
+    try:
+        return base64.b64decode(encoded, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise typed_error(
+            502, f"invalid_{noun}", f"The workspace returned an unreadable {noun}."
+        ) from exc
+
+
 def _image_response(body: dict[str, Any]) -> Response:
     """An image read's bytes as themselves, or why there are none."""
     if body.get("omitted_reason") == "too_large":
@@ -505,14 +512,8 @@ def _image_response(body: dict[str, Any]) -> Response:
     encoded = body.get("content_base64")
     if media_type not in _IMAGE_MEDIA_TYPES or not isinstance(encoded, str):
         raise typed_error(415, "not_an_image", "This file is not a PNG, JPEG, GIF or WebP image.")
-    try:
-        raw = base64.b64decode(encoded, validate=True)
-    except (binascii.Error, ValueError) as exc:
-        raise typed_error(
-            502, "invalid_image", "The workspace returned an unreadable image."
-        ) from exc
     return Response(
-        raw,
+        _decoded(encoded, "image"),
         media_type=str(media_type),
         headers={
             "Cache-Control": "private, no-store",
@@ -564,6 +565,50 @@ async def get_agent_job_workspace_image(
     except SandboxManagerError as exc:
         raise _workspace_read_error(exc) from exc
     return _image_response(body)
+
+
+def _attachment(filename: str, fallback: str) -> str:
+    """A download's Content-Disposition, with its name in ASCII and in UTF-8."""
+    return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename, safe='')}"
+
+
+@router.get("/jobs/{job_id}/files/download")
+async def download_agent_job_workspace_file(
+    job_id: str,
+    path: str = Query(..., min_length=1, max_length=4096),
+    user: dict[str, Any] = Depends(require_agent_owner),
+    store: _WorkspaceStorage | None = Depends(get_storage),
+    app_credentials: Any | None = Depends(get_agent_app_credentials),
+) -> Response:
+    """One file from the chat's workspace, up to 10 MiB, as an attachment of its own bytes."""
+    job_store = require_store(store)
+    job = await _owned_job(job_store.conversation_queries, job_id, user)
+    try:
+        safe_path = normalize_workspace_path(path)
+    except WorkspacePathError as exc:
+        raise typed_error(400, "invalid_path", str(exc)) from exc
+    sandbox_manager = await _workspace_sandbox_manager(job_store, job, user, app_credentials)
+    try:
+        body = await sandbox_manager.file_bytes(_workspace_id(job), safe_path)
+    except SandboxManagerError as exc:
+        raise _workspace_read_error(exc) from exc
+    if body.get("omitted_reason") == "too_large":
+        raise typed_error(413, "file_too_large", "This file is larger than the download limit.")
+    encoded = body.get("content_base64")
+    if not isinstance(encoded, str):
+        raise typed_error(415, "not_a_file", "Only a regular file can be downloaded.")
+    name = _UNSAFE_FILENAME.sub("-", safe_path.rsplit("/", 1)[-1])
+    return Response(
+        _decoded(encoded, "file"),
+        # Never the file's own type: a page or a drawing must not open in the app's origin.
+        media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": _attachment(name, "file"),
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )
 
 
 @router.get("/jobs/{job_id}/artifacts/images", response_model=AgentWorkspaceImagesResponse)

@@ -22,7 +22,9 @@ from cloud_agent_host.retained_workspace import (
     _WRITE_PROGRAM,
     ARTIFACTS_RELATIVE,
     IMAGE_MAX_BYTES,
+    RetainedWorkspaceError,
     _error_from_result,
+    read_retained_bytes,
     read_retained_file,
     read_retained_image,
 )
@@ -225,6 +227,36 @@ def test_an_image_at_its_bound_is_answered_whole(tmp_path):
 
     assert image["media_type"] == "image/png"
     assert base64.b64decode(image["content_base64"]) == raw
+
+
+@pytest.mark.parametrize("raw", [b"", b"plain text", b"%PDF-1.7\n\x00\xff"])
+def test_a_download_answers_any_file_as_its_bytes(tmp_path, raw):
+    (tmp_path / "file").write_bytes(raw)
+
+    body = read_retained_bytes(_backend(tmp_path), "file")
+
+    assert base64.b64decode(body["content_base64"]) == raw
+    assert "content" not in body
+
+
+def test_a_download_is_whole_at_its_bound_and_refused_past_it(tmp_path):
+    raw = os.urandom(IMAGE_MAX_BYTES)
+    (tmp_path / "at").write_bytes(raw)
+    (tmp_path / "past").write_bytes(raw + b"x")
+
+    assert base64.b64decode(read_retained_bytes(_backend(tmp_path), "at")["content_base64"]) == raw
+    past = read_retained_bytes(_backend(tmp_path), "past")
+    assert past["omitted_reason"] == "too_large"
+    assert "content_base64" not in past
+
+
+def test_a_download_follows_no_symlink_and_lists_no_folder(tmp_path):
+    (tmp_path / "folder").mkdir()
+    (tmp_path / "link").symlink_to("/etc/passwd")
+
+    assert read_retained_bytes(_backend(tmp_path), "link")["kind"] == "symlink"
+    with pytest.raises(RetainedWorkspaceError, match="not a regular file"):
+        read_retained_bytes(_backend(tmp_path), "folder")
 
 
 @pytest.mark.parametrize("path", ["../image.png", "nested/../image.png"])

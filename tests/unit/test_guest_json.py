@@ -653,9 +653,10 @@ def test_a_nested_ssh_gate_answer_is_unreadable() -> None:
             backend, "a", max_preview_bytes=10, max_directory_entries=10
         ),
         lambda backend: retained_workspace.read_retained_image(backend, "a"),
+        lambda backend: retained_workspace.read_retained_bytes(backend, "a"),
         lambda backend: retained_workspace.list_retained_images(backend, since=0),
     ],
-    ids=["file", "image", "images"],
+    ids=["file", "image", "bytes", "images"],
 )
 def test_a_nested_workspace_reply_is_invalid_data(read: Callable[[Any], Any]) -> None:
     backend = SimpleNamespace(manager=_Answers(NESTED), spec=SPEC)
