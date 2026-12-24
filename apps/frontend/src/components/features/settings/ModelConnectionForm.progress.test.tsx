@@ -5,14 +5,15 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import * as edits from '@/lib/api/modelConnectionEdits';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 import { held } from '@/test/heldRequest';
 import { connectionList, modelConnection } from '@/test/modelConnections';
 import { ModelConnectionForm } from './ModelConnectionForm';
 
-vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
+vi.mock('@/lib/api/modelConnectionEdits', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/modelConnectionEdits')>()),
   createModelConnection: vi.fn(),
   updateModelConnection: vi.fn(),
 }));
@@ -23,12 +24,12 @@ const maxModels = connectionList([]).max_models;
 /** Opens the form and holds its save: `tell` gives it progress, `save` settles it. */
 function open(edited?: api.ModelConnection) {
   const save = held<api.ModelConnection>();
-  let onChecks: ((checks: api.ModelChecks) => void) | undefined;
-  vi.mocked(api.createModelConnection).mockImplementation((_, listener) => {
+  let onChecks: ((checks: edits.ModelChecks) => void) | undefined;
+  vi.mocked(edits.createModelConnection).mockImplementation((_, listener) => {
     onChecks = listener;
     return save.promise;
   });
-  vi.mocked(api.updateModelConnection).mockImplementation((_, __, listener) => {
+  vi.mocked(edits.updateModelConnection).mockImplementation((_, __, listener) => {
     onChecks = listener;
     return save.promise;
   });
@@ -45,7 +46,11 @@ function open(edited?: api.ModelConnection) {
       />
     </LocaleProvider>,
   );
-  return { save, onSaved, tell: (checks: api.ModelChecks) => act(async () => onChecks?.(checks)) };
+  return {
+    save,
+    onSaved,
+    tell: (checks: edits.ModelChecks) => act(async () => onChecks?.(checks)),
+  };
 }
 
 function type(label: string, value: string) {
@@ -131,7 +136,7 @@ it('shows no progress for a save that checks nothing', () => {
   open(connection);
   type('Connection name', 'Renamed');
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-  expect(api.updateModelConnection).toHaveBeenCalledTimes(1);
+  expect(edits.updateModelConnection).toHaveBeenCalledTimes(1);
   expect(chips()).toEqual(['old-model']);
   expect(progressStatus()).toBeEmptyDOMElement();
 });

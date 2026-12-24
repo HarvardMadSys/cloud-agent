@@ -9,15 +9,17 @@ import { useT } from '@/components/providers';
 import { UrlText } from '@/components/ui/UrlText';
 import { TrashIcon } from '@/components/ui/icons';
 import {
-  addConnectionModel,
-  CONNECTION_CHANGED,
   deleteModelConnection,
-  KEY_REFUSED,
-  LISTING_UNAVAILABLE,
-  LISTING_UNUSABLE,
   recheckConnectionModel,
   refreshModelConnectionEfforts,
   updateModelConnection,
+} from '@/lib/api/modelConnectionEdits';
+import {
+  addConnectionModel,
+  CONNECTION_CHANGED,
+  KEY_REFUSED,
+  LISTING_UNAVAILABLE,
+  LISTING_UNUSABLE,
   type KeptModelOffer,
   type ModelConnection,
   type RefreshedConnection,

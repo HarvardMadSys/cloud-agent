@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import * as edits from '@/lib/api/modelConnectionEdits';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 import { announceModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
@@ -14,6 +15,9 @@ vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   listModelConnections: vi.fn(),
   listKeptModels: vi.fn(),
   addConnectionModel: vi.fn(),
+}));
+vi.mock('@/lib/api/modelConnectionEdits', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/modelConnectionEdits')>()),
   updateModelConnection: vi.fn(),
 }));
 
@@ -139,7 +143,7 @@ describe('models the provider keeps for this service', () => {
     vi.mocked(api.listModelConnections).mockResolvedValue(
       connectionList([{ ...connection, enabled: false }]),
     );
-    vi.mocked(api.updateModelConnection).mockResolvedValue({
+    vi.mocked(edits.updateModelConnection).mockResolvedValue({
       ...connection,
       updated_at: '2026-10-28T00:00:00Z',
     });
@@ -149,7 +153,7 @@ describe('models the provider keeps for this service', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Enable' }));
 
     await waitFor(() =>
-      expect(api.updateModelConnection).toHaveBeenCalledWith(connection.id, { enabled: true }),
+      expect(edits.updateModelConnection).toHaveBeenCalledWith(connection.id, { enabled: true }),
     );
     expect(
       await screen.findByRole('group', { name: 'Also available on Example Inference' }),
