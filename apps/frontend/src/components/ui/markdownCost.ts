@@ -119,20 +119,25 @@ function paragraphsOf(text: string, ignored: string): string[] {
   return texts;
 }
 
-export function costsTooMuch(source: string): boolean {
-  const text = source.trimEnd().replace(/\r\n?/g, '\n');
-  const parts = text.split(PARAGRAPH_END);
+/**
+ * Whether the page would take too long to draw `source`, or several texts together. `limit` is how
+ * much they may hold in all, where 1 is what one text may.
+ */
+export function costsTooMuch(source: string | string[], limit = 1): boolean {
+  const sources = [source].flat().map((text) => text.trimEnd().replace(/\r\n?/g, '\n'));
+  const parts = sources.flatMap((text) => text.split(PARAGRAPH_END));
+  const paragraphs = (ignored: string) => sources.flatMap((text) => paragraphsOf(text, ignored));
   const blocks = sum(parts, blocksIn);
-  if (blocks > MAX_BLOCKS) return true;
-  if (sum(parts, (part) => part.split('\n').length ** 2) > MAX_LINES ** 2) return true;
-  const tooManyCells = (texts: string[]) => blocks + sum(texts, cellsIn) > MAX_BLOCKS;
-  const tooManyWords = (texts: string[]) => sum(texts, workIn) > MAX_WORDS ** 2;
+  if (blocks > limit * MAX_BLOCKS) return true;
+  if (sum(parts, (part) => part.split('\n').length ** 2) > limit * MAX_LINES ** 2) return true;
+  const tooManyCells = (texts: string[]) => blocks + sum(texts, cellsIn) > limit * MAX_BLOCKS;
+  const tooManyWords = (texts: string[]) => sum(texts, workIn) > limit * MAX_WORDS ** 2;
   try {
     // Parts are more than paragraphs and tables: code and HTML too. So ask the parser. To find the
     // cells is what takes long, so where they may be too many, it takes tables for paragraphs.
     return (
-      (tooManyCells(parts) && tooManyCells(paragraphsOf(text, `${INLINE} ${TABLE}`))) ||
-      (tooManyWords(parts.flatMap(rowsOf)) && tooManyWords(paragraphsOf(text, INLINE)))
+      (tooManyCells(parts) && tooManyCells(paragraphs(`${INLINE} ${TABLE}`))) ||
+      (tooManyWords(parts.flatMap(rowsOf)) && tooManyWords(paragraphs(INLINE)))
     );
   } catch {
     // The text overwhelms the parser, or an update changed what `paragraphsOf` relies on.

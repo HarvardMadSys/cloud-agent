@@ -105,6 +105,52 @@ describe('a notebook', () => {
     expect(scrolled[0]).toHaveTextContent('second');
   });
 
+  // Nearly what one text may hold, and quick to draw.
+  const long = '**word** '.repeat(1380);
+  const markdown = (source: string) => ({ cell_type: 'markdown', source });
+  const printed = (text: string) => ({
+    cell_type: 'code',
+    source: '',
+    outputs: [{ output_type: 'display_data', data: { 'text/markdown': text } }],
+  });
+
+  it('draws the Markdown of three texts at their limit', () => {
+    const { container } = show([markdown(long), printed(long), markdown(long)]);
+    expect(container.querySelectorAll('strong')).toHaveLength(3 * 1380);
+  });
+
+  it('shows the largest Markdown as written when all of it is too much to draw', () => {
+    const cells = [markdown(long), printed(long), markdown(long), markdown(long)];
+    const { container } = show([markdown('# Title'), ...cells, printed('A **note**')]);
+    expect(screen.getByRole('heading', { name: 'Title' })).toBeInTheDocument();
+    expect(screen.getByText('note').tagName).toBe('STRONG');
+    expect(container.querySelectorAll('strong')).toHaveLength(1);
+    expect(screen.getAllByText(long.trim())).toHaveLength(4);
+    expect(screen.getByRole('group', { name: 'Output' })).toHaveTextContent(long.trim());
+  });
+
+  it('draws the other Markdown beside one text that is too much by itself', () => {
+    const titles = Array.from({ length: 10 }, () => markdown('# Title'));
+    const { container } = show([
+      markdown(long.repeat(2)),
+      ...titles,
+      markdown(long),
+      printed(long),
+    ]);
+    expect(screen.getByText(long.repeat(2).trim())).toBeInTheDocument();
+    expect(container.querySelectorAll('strong')).toHaveLength(2 * 1380);
+  });
+
+  it('draws a large course that is full of formulas', () => {
+    const formula = String.raw`$\hat{\beta}_{t+1} = (X_t^\top X_t + \lambda I)^{-1} X_t^\top y_t$`;
+    const paragraph = `We estimate the state from the data as ${formula} `.repeat(6);
+    const step = ['### A step', paragraph, paragraph, paragraph, `$$\n${formula}\n$$`].join('\n\n');
+    const cells = Array.from({ length: 200 }, () => markdown(step));
+    expect(JSON.stringify(cells).length).toBeGreaterThan(400 * 1024);
+    const { container } = show(cells);
+    expect(container.querySelectorAll('h3')).toHaveLength(200);
+  });
+
   it('draws the outputs and the lines of one cell in parts', () => {
     const output = { output_type: 'display_data', data: { 'text/plain': 'out' } };
     show([

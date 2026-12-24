@@ -4,6 +4,7 @@ import { memo, useMemo, useRef, useState } from 'react';
 
 import { useLocale, useT } from '@/components/providers';
 import { CodeBox } from '@/components/ui/CodeBox';
+import { costsTooMuch } from '@/components/ui/markdownCost';
 import { ShowMore } from '@/components/ui/ShowMore';
 import { highlightFence } from '@/lib/codeHighlight';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
@@ -15,6 +16,40 @@ import { WorkspaceMarkdown } from './WorkspaceMarkdown';
 /** Cells drawn at a time, and outputs of one cell. */
 const DRAWN_CELLS = 200;
 const DRAWN_OUTPUTS = 20;
+/**
+ * Markdown drawn in all, where 1 is what one text may hold. Of the kinds measured, a notebook as
+ * large as a preview gets holds up to 2.5: formulas, tables of data or pasted pictures throughout.
+ */
+const DRAWN_MARKDOWN = 3;
+
+/**
+ * The cells as they are drawn. Where all their Markdown would take the page too long, each cell and
+ * output may hold an equal part of what is drawn in all, and one that holds more is plain text.
+ */
+function drawable(cells: NotebookCell[]): NotebookCell[] {
+  const all = cells.flatMap((cell) => {
+    if (cell.kind === 'markdown') return cell.source;
+    const outputs = cell.kind === 'code' ? cell.outputs : [];
+    return outputs.flatMap((output) => (output.kind === 'markdown' ? output.text : []));
+  });
+  if (!costsTooMuch(all, DRAWN_MARKDOWN)) return cells;
+  // One over the limit of a single text is plain text anyway, and takes nothing from the others.
+  const texts = all.filter((text) => !costsTooMuch(text));
+  if (!costsTooMuch(texts, DRAWN_MARKDOWN)) return cells;
+  const tooMuch = (text: string) => costsTooMuch(text, DRAWN_MARKDOWN / texts.length);
+  return cells.map((cell): NotebookCell => {
+    if (cell.kind === 'markdown')
+      return tooMuch(cell.source) ? { kind: 'raw', source: cell.source } : cell;
+    if (cell.kind === 'raw') return cell;
+    const outputs = cell.outputs.map(
+      (output): NotebookOutput =>
+        output.kind === 'markdown' && tooMuch(output.text)
+          ? { kind: 'text', text: output.text }
+          : output,
+    );
+    return { ...cell, outputs };
+  });
+}
 
 interface Place {
   jobId: string;
@@ -156,6 +191,7 @@ export function WorkspaceNotebook({ notebook, ...place }: Place & { notebook: No
   const { locale, t } = useLocale();
   const [drawn, setDrawn] = useState(DRAWN_CELLS);
   const cells = useRef<HTMLDivElement>(null);
+  const shown = useMemo(() => drawable(notebook.cells), [notebook.cells]);
   const more = Math.min(notebook.cells.length - drawn, DRAWN_CELLS);
   if (!notebook.cells.length)
     return <p className="px-6 py-16 text-center text-sm text-secondary">{t('notebook.empty')}</p>;
@@ -163,7 +199,7 @@ export function WorkspaceNotebook({ notebook, ...place }: Place & { notebook: No
     <div className="mx-auto max-w-[60rem] px-4 py-4">
       {/* A link in one cell may lead to a heading in another. */}
       <div ref={cells} data-document-links="" className="space-y-5">
-        {notebook.cells.slice(0, drawn).map((cell, index) => (
+        {shown.slice(0, drawn).map((cell, index) => (
           <div key={index}>
             <Cell cell={cell} language={notebook.language} {...place} />
           </div>
