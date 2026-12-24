@@ -55,15 +55,49 @@ describe('a PDF', () => {
     expect(screen.getByRole('button', { name: 'Zoom out' })).toBeDisabled();
   });
 
-  it('closes the document with the pane, and before the next one', async () => {
+  it('keeps the document until the next version is open, and closes it with the pane', async () => {
     openPdf.mockReturnValue({ promise: Promise.resolve(pdf(1)), destroy });
     const { rerender, unmount } = render(<WorkspacePdf name="a.pdf" read={bytes} />);
     await screen.findByRole('img', { name: 'Page 1' });
-    rerender(<WorkspacePdf name="b.pdf" read={async () => new Uint8Array([2])} />);
-    expect(destroy).toHaveBeenCalledTimes(1);
-    await screen.findByRole('img', { name: 'Page 1' });
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    let answer = (_: Uint8Array) => {};
+    const next = new Promise<Uint8Array>((resolve) => {
+      answer = resolve;
+    });
+    const read = () => next;
+    rerender(<WorkspacePdf name="a.pdf" read={read} />);
+    expect(screen.getByRole('img', { name: 'Page 1' })).toBeInTheDocument();
+    expect(destroy).not.toHaveBeenCalled();
+    answer(new Uint8Array([2]));
+    await waitFor(() => expect(destroy).toHaveBeenCalledTimes(1));
+    expect(screen.getByText('125%')).toBeInTheDocument();
     unmount();
     expect(destroy).toHaveBeenCalledTimes(2);
+  });
+
+  it('closes a document that opens after the pane is gone', async () => {
+    let open = (_: unknown) => {};
+    const promise = new Promise((resolve) => {
+      open = resolve;
+    });
+    openPdf.mockReturnValue({ promise, destroy });
+    const { unmount } = render(<WorkspacePdf name="a.pdf" read={bytes} />);
+    await waitFor(() => expect(openPdf).toHaveBeenCalled());
+    unmount();
+    open(pdf(1));
+    expect(destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives a place to some of the pages of a file that claims millions', async () => {
+    openPdf.mockReturnValue({ promise: Promise.resolve(pdf(20_000_000)), destroy });
+    const { container } = render(<WorkspacePdf name="a.pdf" read={bytes} />);
+    await screen.findByText('Page 1 of 20000000');
+    const places = () => container.querySelectorAll('[data-pdf-page]').length;
+    expect(places()).toBe(100);
+    // jsdom puts every page at 0, above a line in the middle of the pane.
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    fireEvent.scroll(screen.getByRole('region', { name: 'Pages of a.pdf' }));
+    expect(places()).toBe(200);
   });
 
   it('says so when it cannot be read or opened', async () => {

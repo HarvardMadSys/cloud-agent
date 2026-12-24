@@ -166,6 +166,7 @@ test('a PDF shows its pages with their fonts, and one past the limit is read who
   await expect.poll(() => first.evaluate(inked)).toBeGreaterThan(0.01);
   expect((await first.boundingBox())!.width).toBeLessThanOrEqual(390);
   await expect(workspace.getByText('Page 1 of 2')).toBeVisible();
+  expect(loaded.filter((path) => path.includes('pdf.worker'))).not.toEqual([]);
   // The map the Chinese text names, which the file does not hold.
   expect(loaded.filter((path) => path.endsWith('.bcmap'))).not.toEqual([]);
   await page.screenshot({ path: info.outputPath('pdf.png') });
