@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 
 import pytest
 from tests.unit.test_mcp_protocol_and_authorization import _connection
@@ -295,6 +296,24 @@ async def test_a_resource_or_prompt_holding_half_an_emoji_or_a_nan_can_be_writte
         "description": "\ufffd",
         "messages": [{"role": "user", "content": {"type": "text", "text": "cut \ufffd"}}],
     }
+
+
+@pytest.mark.parametrize("text", ["whole", "cut \ud83d"])
+def test_a_result_is_made_writable_without_a_step_for_each_of_its_values(text):
+    """The relay renders every chat's results on one event loop."""
+    block = {"type": "text", "text": text, "_meta": {"rows": [{"id": 1}] * 1_000}}
+    calls = 0
+
+    def count(_frame, event, _arg):
+        nonlocal calls
+        calls += event == "call"
+
+    sys.setprofile(count)
+    try:
+        host.McpHost().render_result({"content": [block]})
+    finally:
+        sys.setprofile(None)
+    assert calls < 1_000
 
 
 @pytest.mark.asyncio

@@ -1247,15 +1247,18 @@ What a sandbox can make the relay hold at once is bounded (`_LIMITS` in
 `api/mcp_relay.py`). Once its credential is accepted, and before any of its body
 is read, a request takes one of 64 places per residency and 1,000 in all, and
 keeps it until the sandbox has read the answer. How long a tool runs is not
-bounded here. A body is at most 4 MiB, and counts toward 64 MiB per residency
-and 512 MiB in all for as long as its request has a place. A residency's requests
-for a list (`tools/list` and the like) are answered one after another, and
-requests that use a server's stored list at the same time share one decoded copy
-of it. Once the answers to a JSON-RPC batch hold more than 4 MiB, the messages
-left in it are answered with an error and not run. A request past a bound is
-answered `429` with `Retry-After: 5`, and a body that does not arrive within two
-minutes `408`. The bounds are per process: run one `mcp-relay` replica, or expect
-each to keep its own.
+bounded here. A body is at most 4 MiB and 250,000 JSON values, or it is answered
+`413`; 4 MiB of ordinary JSON, such as a list of tools, hold up to 144,000. Its
+characters, as four bytes each when one of them is not ASCII, and 200 bytes more
+for each of its values (the most that one takes beside its text once decoded)
+count toward 64 MiB per residency and 512 MiB in all for as long as its request
+has a place. A residency's requests for a list (`tools/list` and the like) are
+answered one after another, and requests that use a server's stored list at the
+same time share one decoded copy of it. Once the answers to a JSON-RPC batch hold
+more than 4 MiB, the messages left in it are answered with an error and not run. A
+request past a bound is answered `429` with `Retry-After: 5`, and a body that does
+not arrive within two minutes `408`. The bounds are per process: run one
+`mcp-relay` replica, or expect each to keep its own.
 
 ### Listeners and connections
 

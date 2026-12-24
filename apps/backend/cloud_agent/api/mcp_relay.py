@@ -68,6 +68,7 @@ from cloud_agent.mcp.resources import (
 from cloud_agent.mcp.runtime import get_host as _host
 from cloud_agent.memory import memory_tool
 from cloud_agent.providers import web_search
+from cloud_agent_shared.json_values import count_values
 from cloud_agent_shared.storable_text import encodable_json
 
 if TYPE_CHECKING:
@@ -109,6 +110,13 @@ _SSE_HEADERS = {
 #: Enforced on the declared length, and again while bytes arrive.
 MAX_RELAY_BODY_BYTES = MAX_MESSAGE_BYTES
 
+#: Checked before a body is decoded. 4 MiB of ordinary JSON, such as a list of tools, hold up to
+#: 144,000.
+MAX_RELAY_BODY_VALUES = 250_000
+
+#: The most memory one value takes once decoded: a dictionary of one key.
+_VALUE_BYTES = 200
+
 #: The most messages one JSON-RPC batch may carry.
 MAX_RELAY_BATCH_MESSAGES = 32
 
@@ -124,9 +132,10 @@ _LISTS = (
     protocol.PROMPTS_LIST,
 )
 
-#: What this process holds at once. A request counts, with its body, until its answer has been
-#: read, however long its tool runs. One residency may have 64: a dozen subagents calling
-#: several tools each at once. Its 64 MiB is sixteen bodies of the largest size.
+#: What this process holds at once. A request counts, with its body and what that takes once
+#: decoded, until its answer has been read, however long its tool runs. One residency may have
+#: 64: a dozen subagents calling several tools each at once. Its 64 MiB is fifteen bodies of the
+#: largest size, or one with the most values.
 _LIMITS = RelayLimits(
     name="MCP",
     per_residency=64,
@@ -182,6 +191,23 @@ async def _read_body(request: Request, slot: RelaySlot) -> bytes:
     except TimeoutError:
         raise _BodyRefused(408, "The MCP request body did not arrive in time.") from None
     return b"".join(chunks)
+
+
+def _decoded(body: bytes, slot: RelaySlot) -> Any:
+    """The JSON of ``body``, whose values are counted in ``slot`` too, or a refusal."""
+    text = body.decode("utf-8-sig")
+    values = count_values(text)
+    if values > MAX_RELAY_BODY_VALUES:
+        raise _BodyRefused(
+            413, f"An MCP request body is limited to {MAX_RELAY_BODY_VALUES:,} JSON values."
+        )
+    # One character past ASCII, escaped or not, can make each character of its string take four bytes.
+    width = 1 if text.isascii() and "\\u" not in text else 4
+    try:
+        slot.hold(len(text) * width + values * _VALUE_BYTES)
+    except RelayBusy as busy:
+        raise _busy(busy) from None
+    return json.loads(text)
 
 
 def _bounded_batch(document: Any) -> Any:
@@ -261,7 +287,7 @@ async def _host_post(
     try:
         body = await _read_body(request, slot)
         try:
-            document = _bounded_batch(json.loads(body or b"{}"))
+            document = _bounded_batch(_decoded(body or b"{}", slot))
         except (ValueError, RecursionError) as exc:
             return JSONResponse(
                 error_reply(None, f"invalid JSON: {exc}", PARSE_ERROR), status_code=400
