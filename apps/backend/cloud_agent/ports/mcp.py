@@ -104,9 +104,10 @@ class McpConnectionRepository(Protocol):
         disconnect: the tokens, the OAuth client secret, a program's sealed
         keys (``env_secrets`` in ``launch_spec``), and the four characters of
         a static key kept as its ``hint`` in ``auth_config``. The rest of the
-        launch is kept, as the address of a remote connection is: it names
-        what was connected. The connection's OAuth flows hold the client
-        secret too, the finished ones included, so all of them are deleted.
+        launch is kept, and the scheme and host of a remote address: they name
+        what was connected, while a path or query can hold a key. The
+        connection's OAuth flows hold the client secret too, the finished ones
+        included, so all of them are deleted, as is its stored discovery.
         """
         ...
 

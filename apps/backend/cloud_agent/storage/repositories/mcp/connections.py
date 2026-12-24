@@ -237,6 +237,8 @@ class ConnectionsMixin(McpRepositoryBase, McpConnectionRepository):
                 UPDATE agent_mcp_connections SET
                     deleted_at = NOW(),
                     status = 'disabled',
+                    url = substring(url FROM '^[^:/]+://[^/?#]+'),
+                    resource = NULL,
                     access_token_ciphertext = NULL,
                     refresh_token_ciphertext = NULL,
                     client_secret_ciphertext = NULL,
@@ -254,6 +256,10 @@ class ConnectionsMixin(McpRepositoryBase, McpConnectionRepository):
                 user_id,
             )
             if row is not None:
+                await conn.execute(
+                    "DELETE FROM agent_mcp_capabilities WHERE connection_id = $1",
+                    connection_id,
+                )
                 await conn.execute(
                     "DELETE FROM agent_mcp_oauth_flows WHERE connection_id = $1",
                     connection_id,
