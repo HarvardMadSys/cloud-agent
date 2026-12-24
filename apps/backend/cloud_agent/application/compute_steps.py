@@ -198,8 +198,9 @@ class OperationSteps:
         """Alert that work nobody watches stopped for an administrator.
 
         The auto-scaling pool adds no server until its stopped acquisition or release is settled,
-        a Host whose update stopped takes no new chats, and a server whose committed release
-        stopped may cost money, whoever added it.
+        unless that server only waits for its provider to delete it. A Host whose update stopped
+        takes no new chats, and a server whose committed release stopped may cost money, whoever
+        added it.
         """
         kind = operation.get("kind")
         if kind not in {"acquire", "retire", "upgrade"}:
