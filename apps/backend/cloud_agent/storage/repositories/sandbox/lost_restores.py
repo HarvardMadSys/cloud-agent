@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, override
 from cloud_agent.domain.sandbox_group import DeletionState, GroupState, sql_list
 from cloud_agent.ports.sandbox import LostRestorePoint, SandboxRepository
 from cloud_agent.storage._sql.admin_audit import insert_audit_row
+from cloud_agent.storage._sql.hosts import CONTINUABLE_GROUP_SQL
 from cloud_agent.storage._sql.sandbox_transitions import RETURN_LOST_GROUP_TO_CHECKPOINT_SQL
 from cloud_agent.storage.repositories.sandbox._common import SandboxRepositoryBase
 from cloud_agent.storage.repositories.sandbox.admin_deletion import _lock_threads_and_members
@@ -27,15 +28,6 @@ _LOST_RESTORE_POINT_SQL = f"""
       AND g.deletion_state IN {sql_list(DeletionState.NONE, DeletionState.FAILED)}
       AND c.state IN ('reported', 'verified') AND c.object_version_id IS NOT NULL
       AND c.base_image ~ '{PULLABLE_IMAGE_PATTERN}'
-"""
-
-#: Whether a chat of sandbox ``$1`` still has a context that a restore can bring back.
-_RESUMABLE_MEMBER_SQL = """
-    SELECT EXISTS (
-        SELECT 1 FROM agent_thread_sandbox_memberships m
-        WHERE m.sandbox_id = $1
-          AND m.context_status <> 'lost' AND m.native_state <> 'lost'
-    )
 """
 
 
@@ -76,7 +68,9 @@ class LostRestoreMixin(SandboxRepositoryBase, SandboxRepository):
     ) -> str:
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute("SET LOCAL statement_timeout = '5s'")
-            # The rows a deletion of the group locks, in its order.
+            # The rows a deletion of the group locks, in its order: in another, the two could
+            # wait for each other. The chats' rows also keep a chat counted below from being
+            # deleted before this commits, which would leave a group that nothing restores.
             await _lock_threads_and_members(conn, sandbox_id)
             group = await conn.fetchrow(
                 "SELECT id, user_id, host, generation, container_id, last_activity_at, "
@@ -100,7 +94,9 @@ class LostRestoreMixin(SandboxRepositoryBase, SandboxRepository):
                 return "no_checkpoint"
             if point.checkpoint_id != checkpoint_id:
                 return "stale"
-            if not await conn.fetchval(_RESUMABLE_MEMBER_SQL, sandbox_id):
+            if not await conn.fetchval(
+                f"SELECT {CONTINUABLE_GROUP_SQL} FROM agent_sandboxes g WHERE g.id = $1", sandbox_id
+            ):
                 return "no_session"
             await conn.execute(RETURN_LOST_GROUP_TO_CHECKPOINT_SQL, sandbox_id)
             details = {"checkpoint_id": checkpoint_id}

@@ -13,6 +13,7 @@ from cloud_agent.sandbox_archive.sandbox_archive_credentials import (
     seal_archive_storage,
     stored_archive_policy,
 )
+from cloud_agent.storage._sql.hosts import CONTINUABLE_GROUP_SQL
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import archive_settings, lock_runner_policy
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase, _changed_settings
@@ -30,8 +31,8 @@ ARCHIVE_BUCKET_LOCKED = "archive_bucket_locked"
 #: ``pending`` or ``archived`` deletion that fails returns the group to
 #: service, as a ``failed`` one already has, and it is restored from its
 #: checkpoint like any other. Of a lost group only its restore point counts,
-#: from which an administrator can have it restored again; deleting the group
-#: retires it. Environment snapshots: those being
+#: from which an administrator can have it restored again while one of its chats
+#: can go on; deleting the group retires it. Environment snapshots: those being
 #: built, offered (``superseded`` ones during their grace period) or being
 #: deleted, whose delete is signed for the bucket the policy names then.
 _STORED_IN_BUCKET_SQL = f"""
@@ -41,7 +42,7 @@ SELECT
      WHERE g.deletion_state <> {DeletionState.DELETED.sql}
        AND (g.state <> {GroupState.LOST.sql}
             OR (g.container_id IS NULL AND c.id = g.restore_checkpoint_id
-                AND c.state IN ('reported', 'verified')))
+                AND c.state IN ('reported', 'verified') AND {CONTINUABLE_GROUP_SQL}))
     ) AS checkpoints,
     (SELECT count(*) FROM agent_environment_snapshots
      WHERE state IN ('building', 'ready', 'superseded', 'deleting')) AS snapshots

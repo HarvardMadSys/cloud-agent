@@ -2805,7 +2805,8 @@ another size, or does not say. Otherwise the group returns to `cold`, its count
 of failed restores and the hosts' reports are cleared, and the next message to
 one of its chats restores it. Messages that failed when it was marked lost are
 not sent again. A sandbox whose deletion is pending, archived or complete is
-refused. One whose deletion failed is not. The action is recorded in the audit
+refused, and so is one whose chats are all deleted or have lost their context.
+One whose deletion failed is not. The action is recorded in the audit
 log as `agent.sandbox.restore_checkpoint`.
 
 After the first failure the chat's owner reads under the waiting message that a

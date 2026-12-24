@@ -593,6 +593,11 @@ waits instead of being marked lost. Without the condition the identity can list
 the names of all objects in the bucket. Use a bucket for this alone if it holds
 others whose names matter.
 
+An administrator can now have a lost sandbox restored from its recorded
+checkpoint, so such a checkpoint keeps the archive bucket from being changed,
+also when the sandbox was lost before this release. **Delete without archive** on
+the sandbox's page gives the checkpoint up.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 import pytest
 from tests.support.db import settle_task, waiting_on
 from tests.support.follow_ups import append_follow_up
+from tests.support.host_pool import archive_settings
 from tests.support.sandbox_restores import (
     RESTORE_HOST,
     age_restore_failure,
@@ -534,14 +535,33 @@ async def test_a_checkpoint_no_host_could_restore_is_not_one(
     assert await _return(job_pool, job_store) == "no_checkpoint"
 
 
-async def test_a_sandbox_whose_chats_all_lost_their_context_is_not_restored(
-    job_pool, job_store: Storage
+@pytest.mark.parametrize(
+    "ended",
+    [
+        "UPDATE agent_thread_sandbox_memberships SET context_status = 'lost'",
+        "UPDATE agent_thread_sandbox_memberships SET native_state = 'lost'",
+        "UPDATE agent_threads SET deleted_at = NOW()",
+        "INSERT INTO agent_local_accounts (id, status) VALUES ('user-1', 'deleted')",
+    ],
+)
+async def test_a_sandbox_that_no_message_can_continue_is_not_restored(
+    job_pool, job_store: Storage, ended: str
 ):
+    """It would stay in its checkpoint for good, so it neither offers a restore nor holds the bucket."""
     await _lost(job_pool, job_store)
-    await job_pool.execute(
-        "UPDATE agent_thread_sandbox_memberships SET native_state = 'lost', context_status = 'lost'"
-    )
+    settings = await job_store.host_pool.sandbox_archive_settings()
+    seen = await job_store.admin_sandboxes.detail("asbx_restore")
+    assert seen is not None and seen.sandbox.restorable
+    await job_pool.execute(ended)
+
+    seen = await job_store.admin_sandboxes.detail("asbx_restore")
+    assert seen is not None and not seen.sandbox.restorable
     assert await _return(job_pool, job_store) == "no_session"
+    assert (await state(job_pool))["state"] == "lost"
+    assert await job_store.host_pool.set_sandbox_archive_settings(
+        expected_revision=settings["revision"],
+        settings=archive_settings(s3_uri="s3://example-archives/cloud-agent/sandbox"),
+    )
 
 
 @pytest.mark.parametrize("first", ["return", "delete"])
