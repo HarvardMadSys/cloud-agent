@@ -10,6 +10,7 @@ database transaction is open during the calls.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -29,7 +30,6 @@ from cloud_agent.domain.model_connections import current_check
 
 if TYPE_CHECKING:
     from cloud_agent.application.model_connection_check import ReportProgress
-    from cloud_agent.application.model_connection_efforts import EffortRead
     from cloud_agent.ports import ModelConnectionRepository
 
 
@@ -153,7 +153,7 @@ async def verify_endpoint(
     results, efforts = await _verify_and_read(
         base_url=base_url, api_key=api_key, models=models, report=report
     )
-    results = with_efforts(results, efforts.facts)
+    results = with_efforts(results, efforts)
     statuses = [verification_status(model, results[model]) for model in models]
     unusable = [not status["runtimes"] for status in statuses]
     if any(unusable) if every else all(unusable):
@@ -163,16 +163,26 @@ async def verify_endpoint(
 
 async def _verify_and_read(
     *, base_url: str, api_key: str, models: list[str], report: ReportProgress | None = None
-) -> tuple[dict[str, dict[str, Any]], EffortRead]:
-    """Each model's native facts and both listings' read, within ``SAVE_TIMEOUT_S``."""
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Each model's native facts and what both listings say of it, within ``SAVE_TIMEOUT_S``."""
+    deadline = asyncio.get_running_loop().time() + SAVE_TIMEOUT_S
     try:
-        async with asyncio.timeout(SAVE_TIMEOUT_S):
-            return await asyncio.gather(
+        async with asyncio.timeout_at(deadline):
+            results, read = await asyncio.gather(
                 verify_models(base_url=base_url, api_key=api_key, models=models, report=report),
                 read_effort_facts(base_url=base_url, api_key=api_key, models=models),
             )
     except TimeoutError:
         raise VerificationTimedOut from None
+    facts = read.facts
+    if read.rate_limited():
+        # The checks may have taken longer than the provider asked to wait. What they found
+        # stands, whether or not there is time left to read a listing.
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout_at(deadline):
+                read = await read_effort_facts(base_url=base_url, api_key=api_key, models=models)
+                facts = with_kept_efforts(read.facts, facts)
+    return results, facts
 
 
 def rechecked_entry(previous: dict[str, Any], fresh: dict[str, Any]) -> dict[str, Any]:
@@ -221,11 +231,11 @@ async def recheck_model(
     )
     checks = kept_checks(row, list(row["models"]))
     entry = rechecked_entry(checks.get(model, {}), results[model])
-    refreshed = refreshed_efforts({model: entry}, efforts.facts)
+    refreshed = refreshed_efforts({model: entry}, efforts)
     if refreshed is not None:
         entry = refreshed.checks[model]
     elif "efforts" not in entry:
-        entry = with_efforts({model: entry}, efforts.facts)[model]
+        entry = with_efforts({model: entry}, efforts)[model]
     status = verification_status(model, entry)
     if not status["runtimes"]:
         raise VerificationRefused([status])

@@ -81,6 +81,10 @@ class EffortRead:
             self.anthropic_status == 401 and _answered(stored, ANTHROPIC_LISTING_PROTOCOLS)
         )
 
+    def rate_limited(self) -> bool:
+        """Whether a listing was still refused for its rate limit when the read gave up."""
+        return "rate_limited" in (self.openai_failure, self.anthropic_failure)
+
     def lasting(self) -> bool:
         """Whether reading again with this key at this Base URL fails the same way."""
         return {self.openai_failure, self.anthropic_failure} <= _LASTING_FAILURES
@@ -163,9 +167,10 @@ def with_efforts(
 def with_kept_efforts(
     checks: dict[str, dict[str, Any]], stored: dict[str, dict[str, Any]]
 ) -> dict[str, dict[str, Any]]:
-    """``checks`` of a new key, with the ``stored`` fact for each API whose listing failed.
+    """``checks``, with the ``stored`` fact for each API whose listing failed this time.
 
-    For the same Base URL only: the provider declares a model's levels there, not the key.
+    Also for facts read with another key, as long as the Base URL is the same: the provider
+    declares a model's levels there, not for the key.
     """
     result: dict[str, dict[str, Any]] = {}
     for model, entry in checks.items():

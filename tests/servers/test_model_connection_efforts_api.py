@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 from typing import Any
 
@@ -35,6 +36,7 @@ from tests.support.refusals import raises_http
 
 from cloud_agent.api import model_connections as api
 from cloud_agent.api.deps import get_owner_directory
+from cloud_agent.application import model_connection_save as save
 from cloud_agent_shared.model_connections import PROTOCOLS
 
 #: What a provider's listings declared for a model, per API, as stored.
@@ -86,6 +88,32 @@ async def test_refreshing_reads_the_levels_of_a_saved_connection_and_changes_not
     # A level is re-checked when a turn is claimed: no process is closed.
     assert store.model_connections.release_calls == []
     assert _KEY not in refreshed.text
+
+
+@pytest.mark.parametrize("second", ["read", "refused", "too-slow"])
+async def test_a_listing_still_rate_limited_is_read_once_more_after_the_checks(
+    listings, monkeypatch, second
+):
+    monkeypatch.setattr(save, "SAVE_TIMEOUT_S", 1.0)
+    listings.failures = (429, "")
+
+    async def later(kwargs):
+        if len(listings.calls) < 2:
+            return
+        if second == "read":
+            listings.failures = ("", "")
+            listings.answers["gpt-4.1"] = copy.deepcopy(_DECLARED)
+        elif second == "too-slow":
+            await asyncio.sleep(30)
+
+    listings.during = later
+    store = _Store()
+    view = await _create(store)
+
+    # Without the levels the save stands all the same.
+    assert len(listings.calls) == 2
+    stored = store.model_connections.rows[view["id"]]["model_checks"]["gpt-4.1"]["efforts"]
+    assert (stored == _DECLARED) is (second == "read")
 
 
 async def test_a_refresh_is_bounded_and_owner_scoped(listings, monkeypatch):
