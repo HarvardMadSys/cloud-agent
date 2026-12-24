@@ -48,6 +48,7 @@ vi.mock('@/lib/api/adminSettings', () => ({
 
 const readSettings = vi.mocked(getAgentAdminSettings);
 const readQueue = vi.mocked(getAdminQueueStatus);
+const CHECKED = '2026-01-01T00:00:00Z';
 const saveSettings = vi.mocked(setAgentAdminSettings);
 
 function settings(missing: string | null, over: Partial<AgentAdminSettings> = {}) {
@@ -91,7 +92,9 @@ function editName(value: string) {
 beforeEach(() => {
   auth.user = { id: 'admin-a', agent_access: ADMIN };
   readSettings.mockReset().mockResolvedValue(settings('Sign-in'));
-  readQueue.mockReset().mockResolvedValue({ alarm: 'queue_not_starting', queue: { queued: 1 } });
+  readQueue
+    .mockReset()
+    .mockResolvedValue({ alarm: 'queue_not_starting', queue: { queued: 1 }, checked_at: CHECKED });
   saveSettings.mockReset();
 });
 
@@ -131,7 +134,7 @@ describe('the reads every admin page shares', () => {
     render(admin(overview));
     await settle();
     readSettings.mockResolvedValue(settings(null, { revision: 2 }));
-    readQueue.mockResolvedValue({ alarm: '', queue: {} });
+    readQueue.mockResolvedValue({ alarm: '', queue: {}, checked_at: CHECKED });
 
     await pass(ADMIN_QUEUE_REFRESH_MS);
     expect(screen.queryByText(/turn waiting/)).not.toBeInTheDocument();

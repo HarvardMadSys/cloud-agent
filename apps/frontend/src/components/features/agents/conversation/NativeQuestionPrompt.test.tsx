@@ -32,6 +32,7 @@ const request: AgentQuestionRequestApi = {
         { label: 'South', description: 'Go south.' },
       ],
       allow_custom: true,
+      kind: null,
     },
   ],
 };
@@ -176,6 +177,7 @@ it('supports multiple questions, multiple options, and a custom answer', async (
             multiple: false,
             options: [],
             allow_custom: true,
+            kind: null,
           },
         ],
       },

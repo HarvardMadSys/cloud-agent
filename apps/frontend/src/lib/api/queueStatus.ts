@@ -1,24 +1,10 @@
+import type { ApiSchemas } from './generated';
 import { getJson, withQuery } from './request';
 
-type QueueStall = 'execution_unconfigured' | 'queued_without_host' | 'queue_not_starting';
+export type OwnerQueueStatus = ApiSchemas['OwnerQueueStatus'];
 
-export interface OwnerQueueStatus {
-  stalled: QueueStall | null;
-  /** False while `stalled` is set. */
-  at_running_turn_cap: boolean;
-  /** The server has no room to save the chat's files. False while `stalled` is set. */
-  waits_for_disk_space: boolean;
-  /** It needs a new sandbox, and every server is short of storage for one. */
-  waits_for_sandbox_storage: boolean;
-  /** The last restore of the chat's sandbox failed. False while `stalled` is set. */
-  sandbox_restore_failed: boolean;
-}
-
-export interface AdminQueueStatus {
-  /** Empty when turns are starting. */
-  alarm: string;
-  queue: Record<string, number>;
-}
+/** `alarm` is empty when turns are starting. */
+export type AdminQueueStatus = ApiSchemas['AdminQueueStatus'];
 
 /** `jobId`, the waiting turn, is not counted among the caller's running turns. */
 export async function getQueueStatus(

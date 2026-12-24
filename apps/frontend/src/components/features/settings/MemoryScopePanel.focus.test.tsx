@@ -16,6 +16,7 @@ import {
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { MemoryScopePanel } from './MemoryScopePanel';
 import { expectWaiting, held, press } from '@/test/heldRequest';
+import { agentMemory, agentMemoryScope } from '@/test/responses';
 
 vi.mock('@/lib/api/agentMemory', () => ({
   getMemories: vi.fn(),
@@ -29,26 +30,17 @@ vi.mock('@/lib/api/agentMemory', () => ({
 }));
 
 function memory(id: string, content: string): AgentMemory {
-  return {
-    id,
-    repo: null,
-    content,
-    origin: 'manual',
-    version: 1,
-    last_used_at: null,
-  };
+  return agentMemory({ id, content });
 }
 
 const first = memory('m1', 'Use pnpm.');
 const second = memory('m2', 'Reply in Chinese.');
 const oldest = memory('a1', 'Use npm.');
 const older = memory('a2', 'Use yarn.');
-const scope: AgentMemoryScope = {
-  repo: null,
-  enabled: true,
+const scope: AgentMemoryScope = agentMemoryScope({
   memories: [first, second],
   archived: [oldest, older],
-};
+});
 
 async function shown() {
   render(

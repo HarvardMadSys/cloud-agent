@@ -22,6 +22,7 @@ import { MemoryScopePanel } from './MemoryScopePanel';
 import { memoryScope } from './settingsReads';
 import { deferred } from '@/test/deferred';
 import { held, press } from '@/test/heldRequest';
+import { agentMemory, agentMemoryScope } from '@/test/responses';
 
 // Chinese loads on demand, and these tests read it synchronously.
 beforeAll(async () => {
@@ -41,7 +42,7 @@ vi.mock('@/lib/api/agentMemory', () => ({
 }));
 
 function memory(changes: Partial<AgentMemory> = {}): AgentMemory {
-  return {
+  return agentMemory({
     id: 'm1',
     repo: 'alice/api',
     content: 'Use pnpm, not npm.',
@@ -49,7 +50,7 @@ function memory(changes: Partial<AgentMemory> = {}): AgentMemory {
     version: 2,
     last_used_at: '2026-10-14T08:00:00Z',
     ...changes,
-  };
+  });
 }
 
 const saved = memory();
@@ -63,13 +64,12 @@ const old = memory({
   id: 'm0',
   content: 'Use npm.',
 });
-const scope: AgentMemoryScope = {
+const scope: AgentMemoryScope = agentMemoryScope({
   repo: 'alice/api',
-  enabled: true,
   native_import: true,
   memories: [saved, written],
   archived: [old],
-};
+});
 
 function panel() {
   return (

@@ -9,6 +9,7 @@ import { getAgentJobUsage, type AgentJobUsageApi } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { setPageHidden } from '@/test/pageVisibility';
+import { jobUsage } from '@/test/responses';
 
 import { LedgerUsage as UsageView, useLedgerUsage } from './LedgerUsage';
 import {
@@ -41,16 +42,13 @@ const job = { id: 'ajob_1', state: 'done', runtime: 'claude-code' } as AgentJob;
 
 /** What one turn's agent reported: Claude Code's disjoint counters, cache-inclusive input. */
 function usage(input = 1200, output = 80): AgentJobUsageApi {
-  return {
-    runtime: {
-      input_tokens: 200,
-      normalized_input_tokens: input,
-      output_tokens: output,
-      cache_read_tokens: 1000,
-      cache_write_tokens: 0,
-      reasoning_tokens: null,
-    },
-  };
+  return jobUsage({
+    input_tokens: 200,
+    normalized_input_tokens: input,
+    output_tokens: output,
+    cache_read_tokens: 1000,
+    cache_write_tokens: 0,
+  });
 }
 
 function versioned(version: string, output: number): AgentJobUsageApi {
@@ -106,16 +104,9 @@ describe('LedgerUsage', () => {
   });
 
   it('keeps measured zeros and hides unknown values without inventing any', async () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue({
-      runtime: {
-        input_tokens: 0,
-        normalized_input_tokens: 0,
-        output_tokens: 0,
-        cache_read_tokens: null,
-        cache_write_tokens: null,
-        reasoning_tokens: null,
-      },
-    });
+    vi.mocked(getAgentJobUsage).mockResolvedValue(
+      jobUsage({ input_tokens: 0, normalized_input_tokens: 0, output_tokens: 0 }),
+    );
     await mount();
     expect(screen.getByLabelText('Run usage')).toHaveTextContent(
       '0 input tokens · 0 output tokens',
@@ -125,14 +116,7 @@ describe('LedgerUsage', () => {
   });
 
   it('shows no counts until the agent reports one', async () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue({
-      runtime: {
-        input_tokens: 200,
-        normalized_input_tokens: null,
-        output_tokens: null,
-        cache_read_tokens: null,
-      },
-    });
+    vi.mocked(getAgentJobUsage).mockResolvedValue(jobUsage({ input_tokens: 200 }));
     await mount();
     // Uncached input alone is not a total; it is not shown as one.
     expect(screen.queryByLabelText('Run usage')).not.toBeInTheDocument();

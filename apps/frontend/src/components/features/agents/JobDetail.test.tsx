@@ -82,6 +82,7 @@ import { stubMedia } from '@/lib/mediaTestSupport';
 import { mcpBinding, mcpCapability } from '@/test/mcp';
 import { gitView, workspaceDirectory, workspaceEntry, workspaceFile } from '@/test/workspace';
 import { skillSummary } from '@/test/skills';
+import { agentQuestion, jobUsage } from '@/test/responses';
 
 /** Keeps Standard, which draws each step of a finished run; Compact folds them. */
 const READER = 'reader';
@@ -210,14 +211,7 @@ function sideChatFixture() {
 }
 
 function measuredUsage(): AgentJobUsageApi {
-  return {
-    runtime: {
-      input_tokens: 1200,
-      output_tokens: 80,
-      cache_read_tokens: null,
-      normalized_input_tokens: 1200,
-    },
-  };
+  return jobUsage({ input_tokens: 1200, output_tokens: 80, normalized_input_tokens: 1200 });
 }
 const PROVIDED = /a model this deployment provides/;
 
@@ -268,16 +262,7 @@ describe('JobDetail', () => {
       questions: [
         {
           request_id: 'latest-question',
-          questions: [
-            {
-              id: 'latest-choice',
-              header: '',
-              question: 'Ready to continue?',
-              multiple: false,
-              allow_custom: true,
-              options: [],
-            },
-          ],
+          questions: [agentQuestion({ id: 'latest-choice', question: 'Ready to continue?' })],
         },
       ],
     });
@@ -298,14 +283,11 @@ describe('JobDetail', () => {
         {
           request_id: 'main-question',
           questions: [
-            {
+            agentQuestion({
               id: 'main-choice',
               header: 'Choice',
               question: 'Which change should we make?',
-              multiple: false,
-              allow_custom: true,
-              options: [],
-            },
+            }),
           ],
         },
       ],

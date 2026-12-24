@@ -100,6 +100,7 @@ import {
 import { listMcpConnections } from '@/lib/api/mcp';
 import { agentConfig } from '@/test/connectionConfig';
 import { deferred } from '@/test/deferred';
+import { agentMemory, agentMemoryScope } from '@/test/responses';
 
 const mockedGetIntegrations = getAgentIntegrations as unknown as ReturnType<typeof vi.fn>;
 const mockedDisconnect = disconnectAgentIntegration as unknown as ReturnType<typeof vi.fn>;
@@ -108,7 +109,7 @@ const mockedListMcpConnections = listMcpConnections as unknown as ReturnType<typ
 const COMPANION = 'data:image/svg+xml;base64,Zml4ZWQ=';
 
 const insights: WorkInsights = {
-  avatar: { data_url: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' },
+  avatar: { data_url: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=', style: 'illustrated' },
   suggestions: [
     {
       id: 'suggestion-1',
@@ -120,21 +121,16 @@ const insights: WorkInsights = {
   ],
 };
 
-const memory: AgentMemoryScope = {
-  repo: null,
-  enabled: true,
+const memory: AgentMemoryScope = agentMemoryScope({
   memories: [
-    {
+    agentMemory({
       id: 'preference-1',
-      repo: null,
       content: 'Use small pull requests.',
       origin: 'agent',
       version: 0,
-      last_used_at: null,
-    },
+    }),
   ],
-  archived: [],
-};
+});
 
 const integrations: AgentIntegrationsApi = {
   providers: [

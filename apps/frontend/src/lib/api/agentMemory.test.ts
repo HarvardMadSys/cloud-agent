@@ -15,20 +15,19 @@ import {
 } from './agentMemory';
 import { fetchWithAuth } from './client';
 import { lastCall } from './responseTestSupport';
+import { agentMemory } from '@/test/responses';
 
 vi.mock('./client', async (original) => ({
   ...(await original<typeof import('./client')>()),
   fetchWithAuth: vi.fn(),
 }));
 
-const memory: AgentMemory = {
+const memory: AgentMemory = agentMemory({
   id: 'amem/1',
   repo: 'acme/app',
   content: 'Run make check before a PR.',
-  origin: 'manual',
   version: 7,
-  last_used_at: null,
-};
+});
 
 function answer(body: unknown) {
   vi.mocked(fetchWithAuth).mockImplementation(async () => new Response(JSON.stringify(body)));

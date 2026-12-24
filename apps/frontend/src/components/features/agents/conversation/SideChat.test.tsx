@@ -447,6 +447,7 @@ describe('Side Chat', () => {
               multiple: false,
               allow_custom: false,
               options: [{ label: 'Keep files', description: '' }],
+              kind: null,
             },
           ],
         },

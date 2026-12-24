@@ -1,16 +1,13 @@
+import type { ApiSchemas } from './generated';
 import { requestJson, requestOk } from './request';
 
 /** Never the sign-in itself, which no route answers. */
-export interface KeptSignIn {
-  runtime: string;
-  agent: string;
-  account: string;
-}
+export type KeptSignIn = ApiSchemas['KeptSignIn'];
 
 const PATH = '/v1/agent/subscription-logins';
 
 export async function listKeptSignIns(signal?: AbortSignal): Promise<KeptSignIn[]> {
-  return (await requestJson<{ kept: KeptSignIn[] }>(PATH, { signal })).kept;
+  return (await requestJson<ApiSchemas['KeptSignInList']>(PATH, { signal })).kept;
 }
 
 /** Each chat that still holds it drops it when its agent next starts. */

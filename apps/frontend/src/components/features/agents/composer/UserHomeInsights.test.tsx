@@ -15,7 +15,7 @@ beforeAll(async () => {
 });
 
 const view: WorkInsights = {
-  avatar: { data_url: 'data:image/svg+xml,<svg></svg>' },
+  avatar: { data_url: 'data:image/svg+xml,<svg></svg>', style: 'illustrated' },
   suggestions: [
     {
       id: 'validation',

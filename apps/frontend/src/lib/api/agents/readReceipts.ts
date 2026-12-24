@@ -1,18 +1,11 @@
 import type { ApiSchemas } from '../generated';
 import { getJson, jsonRequest, requestJson, withQuery } from '../request';
+import type { Sent } from '../sent';
 
-export interface AgentReadReceiptApi {
-  thread_id: string;
-  job_id: string;
-  turn_no: number;
-  attempt_id: number | null;
-}
-export interface AgentReadReceiptsResponse {
-  user_id: string;
-  receipts: AgentReadReceiptApi[];
-  next_cursor: string | null;
-  sync_cursor: string | null;
-}
+export type AgentReadReceiptApi = ApiSchemas['AgentReadReceipt'];
+
+/** `sync_cursor` is the next incremental poll's checkpoint, null on a save. */
+export type AgentReadReceiptsResponse = Sent<ApiSchemas['AgentReadReceiptsResponse']>;
 const PATH = '/v1/agent/conversations/read-receipts';
 
 export async function listAgentReadReceipts(

@@ -12,6 +12,7 @@ import {
 } from '@/lib/api/agentMemory';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { agentMemory, agentMemoryScope } from '@/test/responses';
 import { MemorySettings } from './MemorySettings';
 
 // Chinese loads on demand, and these tests read it synchronously.
@@ -38,23 +39,14 @@ vi.mock('@/lib/api/agentMemory', () => ({
 const repo = 'alice/toolbox';
 
 function scope(scopeRepo: string | null, content: string): AgentMemoryScope {
-  return {
+  return agentMemoryScope({
     repo: scopeRepo,
-    enabled: true,
     // As the server sends it: a repository imports Claude Code's notes until its owner chooses.
     native_import: scopeRepo !== null,
     memories: [
-      {
-        id: `m-${scopeRepo ?? 'user'}`,
-        repo: scopeRepo,
-        content,
-        origin: 'manual',
-        version: 0,
-        last_used_at: null,
-      },
+      agentMemory({ id: `m-${scopeRepo ?? 'user'}`, repo: scopeRepo, content, version: 0 }),
     ],
-    archived: [],
-  };
+  });
 }
 
 function card() {
