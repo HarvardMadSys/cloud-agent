@@ -168,9 +168,18 @@ export async function saveMcpImport(
   );
 }
 
+// The API runs one test at a time for an account and refuses another meanwhile, so it waits here.
+let lastTest: Promise<unknown> = Promise.resolve();
+
 /** Calls no business tool; the outcome is recorded on the connection. */
 export async function testMcpConnection(connectionId: number): Promise<McpTestResultApi> {
-  return requestJson(`/v1/agent/mcp/connections/${connectionId}/test`, { method: 'POST' });
+  const test = lastTest.then(() =>
+    requestJson<McpTestResultApi>(`/v1/agent/mcp/connections/${connectionId}/test`, {
+      method: 'POST',
+    }),
+  );
+  lastTest = test.catch(() => undefined);
+  return test;
 }
 
 /** For a pasted URL that reported that it needs authorization. */

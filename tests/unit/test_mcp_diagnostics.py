@@ -7,11 +7,13 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
+from tests.support.observers import open_streams
 from tests.unit.test_mcp_connections_api import FakeStore
 from tests.unit.test_mcp_host_sessions_and_results import Transport
 from tests.unit.test_mcp_refresh import forget_refreshes as forget_refreshes
 
 from cloud_agent.api import mcp_connections
+from cloud_agent.api._stream_slots import CONNECTION_TEST_SLOTS
 from cloud_agent.mcp import host, protocol, refresh
 from cloud_agent.mcp.models import CapabilitySnapshot
 from cloud_agent.mcp.refresh import (
@@ -105,10 +107,30 @@ async def test_diagnostic_releases_its_session_on_every_exit(monkeypatch, outcom
             result = await task
             assert result.ok is (outcome == "success")
         assert transport.closed
+        assert open_streams(CONNECTION_TEST_SLOTS, "owner") == 0
         assert (
             built.session(host.SessionKey(connection_id=str(row["id"]), member="diagnostic"))
             is None
         )
+    finally:
+        release.set()
+        await built.aclose()
+
+
+async def test_an_account_tests_one_connection_at_a_time(monkeypatch):
+    store, row, built, _transport, release, task = await setup_diagnostic(monkeypatch)
+    try:
+        with pytest.raises(HTTPException) as refused:
+            await asyncio.wait_for(
+                mcp_connections.test_connection(
+                    connection_id=row["id"], user={"user_id": "owner"}, store=store
+                ),
+                timeout=1,
+            )
+        assert (refused.value.status_code, refused.value.headers) == (429, {"Retry-After": "5"})
+        assert refused.value.detail["error"]["type"] == "too_many_connection_tests"
+        release.set()
+        assert (await task).ok, "the test that was running went on"
     finally:
         release.set()
         await built.aclose()

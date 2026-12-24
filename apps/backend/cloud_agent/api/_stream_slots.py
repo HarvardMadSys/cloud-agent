@@ -1,7 +1,8 @@
 """A ceiling on how many streams of a kind one account holds open on this process.
 
 An open event stream keeps reading Postgres, and an open workspace download keeps its archive
-on the host's disk. In memory and per process: the packaged deployment runs one.
+on the host's disk. A test of an MCP connection is counted the same way: it holds and decodes
+what a server sends. In memory and per process: the packaged deployment runs one.
 """
 
 from __future__ import annotations
@@ -73,14 +74,19 @@ class StreamSlots:
         self,
         *,
         limit: int | None = None,
+        total: int | None = None,
         error_type: str = "too_many_streams",
         message: str = (
             "This account already has {limit} live updates open. Close a tab or two and try again."
         ),
     ) -> None:
-        """Start with nothing open; with no ``limit``, ``streams.max_per_user`` is the ceiling."""
+        """Start with nothing open; with no ``limit``, ``streams.max_per_user`` is the ceiling.
+
+        ``total`` is one for all accounts together.
+        """
         self._open: dict[str, int] = {}
         self._limit = limit
+        self._total = total
         self._error_type = error_type
         self._message = message
 
@@ -88,7 +94,7 @@ class StreamSlots:
         """Count one more open stream for ``user_id``, or refuse it with a 429."""
         limit = self._limit or max_streams_per_user()
         held = self._open.get(user_id, 0)
-        if held >= limit:
+        if held >= limit or (self._total and sum(self._open.values()) >= self._total):
             raise typed_error(
                 429,
                 self._error_type,
@@ -112,4 +118,12 @@ DOWNLOAD_SLOTS = StreamSlots(
     limit=2,
     error_type="too_many_downloads",
     message="This account already has {limit} workspace downloads open. Try again when one ends.",
+)
+#: One, because the web app tests an account's servers one after another. Four in all, because each
+#: can hold about 100 MB of a server's answer while it is checked, on the loop that serves the API.
+CONNECTION_TEST_SLOTS = StreamSlots(
+    limit=1,
+    total=4,
+    error_type="too_many_connection_tests",
+    message="Another connection test is still running. Try again when it ends.",
 )

@@ -15,7 +15,12 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
-from cloud_agent.mcp.jsonrpc import MAX_MESSAGE_BYTES, JsonRpcError
+from cloud_agent.mcp.jsonrpc import (
+    MAX_MESSAGE_BYTES,
+    MAX_MESSAGE_VALUES,
+    JsonRpcError,
+    MessageTooLarge,
+)
 from cloud_agent.mcp.models import (
     PREFERRED_PROTOCOL_VERSION,
     SUPPORTED_PROTOCOL_VERSIONS,
@@ -23,6 +28,7 @@ from cloud_agent.mcp.models import (
     CapabilityKind,
     CapabilitySnapshot,
 )
+from cloud_agent_shared.json_values import count_values
 from cloud_agent_shared.storable_text import (
     finite_json,
     is_storable_json,
@@ -61,7 +67,8 @@ MAX_SURFACE_ITEMS = 2_000
 MAX_CATALOGUE_ITEMS = 4_000
 #: The most a kept catalogue may hold, as the compact JSON of the fields kept.
 MAX_CATALOGUE_BYTES = MAX_MESSAGE_BYTES
-#: The most one discovery decodes, dropped entries included.
+MAX_CATALOGUE_VALUES = MAX_MESSAGE_VALUES
+#: The most one discovery reads, dropped entries and the server's notifications included.
 MAX_DISCOVERY_READ_BYTES = 4 * MAX_MESSAGE_BYTES
 
 #: What every coding agent accepts in a tool name; anything else is replaced.
@@ -327,9 +334,12 @@ def _page_items(result: Any, key: str) -> tuple[list[Mapping[str, Any]], str | N
     return [item for item in items if isinstance(item, Mapping)], (str(cursor) if cursor else None)
 
 
-def _encoded_size(value: Any) -> int:
-    """The UTF-8 length of ``value`` as compact JSON; half a surrogate pair counts as three bytes."""
-    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
+def _compact(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
+
+
+def _encoded_size(text: str) -> int:
+    """The UTF-8 length of ``text``; half a surrogate pair counts as three bytes."""
     return len(text.encode(errors="surrogatepass"))
 
 
@@ -339,11 +349,12 @@ class _Budget:
 
     items: int = MAX_CATALOGUE_ITEMS
     kept_bytes: int = MAX_CATALOGUE_BYTES
+    kept_values: int = MAX_CATALOGUE_VALUES
     read_bytes: int = MAX_DISCOVERY_READ_BYTES
 
     def read(self, result: Any, method: str) -> None:
         """Charge one decoded page, and refuse to go on past the read bound."""
-        self.read_bytes -= _encoded_size(result)
+        self.read_bytes -= _encoded_size(_compact(result))
         if self.read_bytes < 0:
             raise ProtocolError(
                 f"the server sent more than {MAX_DISCOVERY_READ_BYTES // (1024 * 1024)} MiB "
@@ -358,7 +369,7 @@ class _Budget:
                 f"the server lists more than {MAX_CATALOGUE_ITEMS:,} tools, resources, "
                 "resource templates and prompts in all; refusing a catalogue this large"
             )
-        self.kept_bytes -= _encoded_size(
+        entry = _compact(
             [
                 capability.name,
                 capability.description,
@@ -366,10 +377,17 @@ class _Budget:
                 capability.annotations,
             ]
         )
+        self.kept_bytes -= _encoded_size(entry)
         if self.kept_bytes < 0:
             raise ProtocolError(
                 f"the server's catalogue is larger than {MAX_CATALOGUE_BYTES // (1024 * 1024)} "
                 "MiB; refusing a catalogue this large"
+            )
+        self.kept_values -= count_values(entry)
+        if self.kept_values < 0:
+            raise ProtocolError(
+                f"the server's catalogue holds more than {MAX_CATALOGUE_VALUES:,} JSON values; "
+                "refusing a catalogue this large"
             )
 
 
@@ -505,6 +523,8 @@ async def discover(
                 _resource_template,
                 budget,
             )
+        except MessageTooLarge:
+            raise
         except JsonRpcError:
             # Templates are optional even when resources are supported.
             templates = ()

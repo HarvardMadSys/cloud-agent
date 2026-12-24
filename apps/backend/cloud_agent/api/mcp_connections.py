@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.json_schema import SkipJsonSchema  # noqa: TC002 — Pydantic resolves it at runtime.
 
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._stream_slots import CONNECTION_TEST_SLOTS
 from cloud_agent.api.deps import get_storage
 from cloud_agent.api.mcp_authorization import router as authorization_router
 from cloud_agent.api.mcp_connections_shared import (
@@ -752,7 +753,10 @@ async def test_connection(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _McpConnectionsStorage | None = Depends(get_storage),
 ) -> TestResult:
-    """Handshake, authenticate and read what the server offers, without calling any tool."""
+    """Handshake, authenticate and read what the server offers, without calling any tool.
+
+    429 while the account has another test running, or the service as many as it runs at a time.
+    """
     job_store = _require_store(store)
     row = await _owned_connection(job_store, connection_id, user)
     if row.get("location") == ExecutionLocation.SANDBOX.value:
@@ -762,6 +766,16 @@ async def test_connection(
             error_kind=ConnectionErrorKind.NONE if ok else ConnectionErrorKind.LAUNCH_FAILED,
             message=message,
         )
+    slot = CONNECTION_TEST_SLOTS.acquire(str(user["user_id"]))
+    try:
+        return await _test_remote(job_store, row)
+    finally:
+        slot.release()
+
+
+async def _test_remote(job_store: _McpConnectionsStorage, row: dict[str, Any]) -> TestResult:
+    """Read what a remote server offers, and store that, or why it could not be read."""
+    connection_id = int(row["id"])
 
     async def record_status(
         status: str,
