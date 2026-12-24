@@ -229,7 +229,7 @@ it('another conversation never shows the previous one’s context', async () => 
   fireEvent.keyDown(box, { key: 'Enter' });
   expect(await screen.findAllByText('4.3K')).not.toHaveLength(0);
 
-  rerender(<JobDetail job={job('job-b', 'thread-b')} />);
+  rerender(<JobDetail key="thread-b" job={job('job-b', 'thread-b')} />);
   fireEvent.click(contextView());
   expect(screen.queryAllByText('4.3K')).toHaveLength(0);
   expect(await screen.findAllByText('8.8K')).not.toHaveLength(0);

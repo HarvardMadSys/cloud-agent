@@ -48,9 +48,9 @@ export function ContextView({
   onOpenPoint: OpenPoint;
   onOpenTurn: OpenTurn;
 }) {
-  const { key, view, missing, error, retry } = useThreadContextData();
+  const { view, missing, error, retry } = useThreadContextData();
   const { stats, status: statsStatus } = useThreadStats(job);
-  const [selection, setSelection] = useState<{ key: string; index: number } | null>(null);
+  const [selected, setSelected] = useState<number | null>(null);
   const trendRef = useRef<HTMLDivElement>(null);
   const sections = useLateSections<HTMLDivElement>(view !== null);
 
@@ -58,9 +58,6 @@ export function ContextView({
   const nowMs = Date.parse(view.generated_at);
   const active = view.latest?.turn_active === true;
   const points = view.requests;
-  // A selection belongs to the conversation it was made in.
-  const selected = selection?.key === key ? selection.index : null;
-  const setSelected = (index: number) => setSelection({ key, index });
   const point = points.find((candidate) => candidate.index === selected) ?? points.at(-1) ?? null;
   // An event picked far below the trend brings the trend into view.
   const showInTrend = (index: number) => {
@@ -75,7 +72,6 @@ export function ContextView({
     <div ref={sections} className="mx-auto grid w-full max-w-6xl gap-8 pb-8">
       <ContextDashboard
         job={job}
-        conversationKey={key}
         view={view}
         runUsage={<RunUsageLine turnNo={job.turnNo} />}
         stats={stats}
@@ -88,26 +84,16 @@ export function ContextView({
         trendRef={trendRef}
       />
       <Diagnostics>
-        <ContextEvents
-          key={key}
-          view={view}
-          nowMs={nowMs}
-          onOpenPoint={onOpenPoint}
-          onSelect={showInTrend}
-        />
+        <ContextEvents view={view} nowMs={nowMs} onOpenPoint={onOpenPoint} onSelect={showInTrend} />
         <FileActivity
-          key={`files:${key}`}
           jobId={job.id}
-          conversationKey={key}
           onOpenPoint={onOpenPoint}
           onOpenTurn={onOpenTurn}
           revision={settledRevision(view)}
           active={active}
         />
         <CommandExecutions
-          key={`commands:${key}`}
           jobId={job.id}
-          conversationKey={key}
           active={active}
           onOpenPoint={onOpenPoint}
           onOpenTurn={onOpenTurn}

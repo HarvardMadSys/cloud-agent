@@ -153,7 +153,6 @@ function renderSection(onOpenPoint = vi.fn(), onOpenTurn = vi.fn()) {
     <LocaleProvider>
       <FileActivity
         jobId="job-2"
-        conversationKey="thread-1"
         onOpenPoint={onOpenPoint}
         onOpenTurn={onOpenTurn}
         revision=""
@@ -473,7 +472,6 @@ describe('pagination and refresh', () => {
       <LocaleProvider>
         <FileActivity
           jobId="job-2"
-          conversationKey="thread-1"
           onOpenPoint={vi.fn()}
           onOpenTurn={vi.fn()}
           revision="1"
@@ -487,7 +485,6 @@ describe('pagination and refresh', () => {
       <LocaleProvider>
         <FileActivity
           jobId="job-2"
-          conversationKey="thread-1"
           onOpenPoint={vi.fn()}
           onOpenTurn={vi.fn()}
           revision="2"
@@ -503,7 +500,6 @@ describe('pagination and refresh', () => {
       <LocaleProvider>
         <FileActivity
           jobId="job-2"
-          conversationKey="thread-1"
           onOpenPoint={vi.fn()}
           onOpenTurn={vi.fn()}
           revision={revision}
@@ -538,7 +534,6 @@ describe('pagination and refresh', () => {
       <LocaleProvider>
         <FileActivity
           jobId="job-2"
-          conversationKey="thread-1"
           onOpenPoint={vi.fn()}
           onOpenTurn={vi.fn()}
           revision={revision}
@@ -651,7 +646,6 @@ describe('fencing across queries and settlement', () => {
       <LocaleProvider>
         <FileActivity
           jobId="job-2"
-          conversationKey="thread-1"
           onOpenPoint={vi.fn()}
           onOpenTurn={vi.fn()}
           revision="1"
@@ -667,7 +661,6 @@ describe('fencing across queries and settlement', () => {
       <LocaleProvider>
         <FileActivity
           jobId="job-2"
-          conversationKey="thread-1"
           onOpenPoint={vi.fn()}
           onOpenTurn={vi.fn()}
           revision="2"
@@ -703,7 +696,6 @@ describe('Operations ownership and terminal settlement', () => {
       <LocaleProvider>
         <FileActivity
           jobId="job-2"
-          conversationKey="thread-1"
           onOpenPoint={onOpenPoint}
           onOpenTurn={onOpenTurn}
           revision="1"
@@ -722,7 +714,6 @@ describe('Operations ownership and terminal settlement', () => {
       <LocaleProvider>
         <FileActivity
           jobId="job-2"
-          conversationKey="thread-1"
           onOpenPoint={onOpenPoint}
           onOpenTurn={onOpenTurn}
           revision="2"

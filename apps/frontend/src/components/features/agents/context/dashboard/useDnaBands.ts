@@ -1,7 +1,6 @@
 'use client';
 
-// DNA bands for the trend's visible requests, read only while DNA is shown and kept per
-// conversation.
+// DNA bands for the trend's visible requests, read only while DNA is shown.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getThreadContextDna, type DnaBandsApi } from '@/lib/api/agents';
@@ -38,15 +37,9 @@ export function dnaRanges(missing: number[]): [number, number][] {
 
 export function useDnaBands(
   jobId: string,
-  conversationKey: string,
   indexes: number[],
 ): { bands: ReadonlyMap<number, DnaItems>; loading: boolean } {
-  const cache = useRef<{ key: string; bands: Map<number, DnaItems> }>({
-    key: conversationKey,
-    bands: new Map(),
-  });
-  if (cache.current.key !== conversationKey)
-    cache.current = { key: conversationKey, bands: new Map() };
+  const cache = useRef(new Map<number, DnaItems>());
   const [version, setVersion] = useState(0);
   const [loading, setLoading] = useState(false);
   const wanted = indexes.join(',');
@@ -56,7 +49,7 @@ export function useDnaBands(
     const missing = wanted
       .split(',')
       .map(Number)
-      .filter((index) => !store.bands.has(index));
+      .filter((index) => !store.has(index));
     if (missing.length === 0) return undefined;
     const controller = new AbortController();
     setLoading(true);
@@ -66,13 +59,12 @@ export function useDnaBands(
       ),
     )
       .then((replies) => {
-        if (controller.signal.aborted || cache.current !== store) return;
+        if (controller.signal.aborted) return;
         for (const reply of replies) {
           for (const request of reply?.requests ?? [])
-            store.bands.set(request.index, withFolded(request));
+            store.set(request.index, withFolded(request));
         }
-        while (store.bands.size > CACHE_MAX)
-          store.bands.delete(store.bands.keys().next().value as number);
+        while (store.size > CACHE_MAX) store.delete(store.keys().next().value as number);
         setVersion((value) => value + 1);
       })
       .catch(() => undefined)
@@ -80,9 +72,9 @@ export function useDnaBands(
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [jobId, wanted, conversationKey]);
+  }, [jobId, wanted]);
   // `version` stands for the cache's contents, which a ref holds.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const bands = useMemo(() => new Map(cache.current.bands), [version, conversationKey]);
+  const bands = useMemo(() => new Map(cache.current), [version]);
   return { bands, loading };
 }

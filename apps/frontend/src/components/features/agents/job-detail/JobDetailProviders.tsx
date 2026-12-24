@@ -42,7 +42,6 @@ export function JobDetailProviders({
           builtSteps={panels.trajectoryBuilt ? panels.trajectorySteps : null}
         >
           <LatestRequestProvider
-            threadId={panels.job.threadId}
             events={events}
             jobs={panels.threadJobs}
             loading={eventsLoading}

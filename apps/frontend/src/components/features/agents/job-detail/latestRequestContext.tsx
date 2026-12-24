@@ -23,14 +23,12 @@ function same(a: LatestRequest | null, b: LatestRequest | null): boolean {
  * until they have all been read once.
  */
 export function LatestRequestProvider({
-  threadId,
   events,
   jobs,
   loading,
   failed = false,
   children,
 }: {
-  threadId: string;
   events: readonly StoredEvent[];
   /** The conversation's turns, which say what each ran on. */
   jobs?: readonly RunRow[];
@@ -39,9 +37,9 @@ export function LatestRequestProvider({
   failed?: boolean;
   children: ReactNode;
 }) {
-  const complete = useRef<string | null>(null);
-  if (!loading && !failed) complete.current = threadId;
-  const read = complete.current === threadId;
+  const complete = useRef(false);
+  if (!loading && !failed) complete.current = true;
+  const read = complete.current;
   const next = useMemo(() => (read ? readLatestRequest(events, jobs) : null), [read, events, jobs]);
   const held = useRef(next);
   if (!same(held.current, next)) held.current = next;

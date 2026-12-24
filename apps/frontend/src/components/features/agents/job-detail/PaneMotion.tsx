@@ -46,16 +46,14 @@ interface SeenPane extends Drawn {
 }
 
 interface Seen {
-  scope: string;
   view: string;
   panes: Map<string, SeenPane>;
   /** Where the conversation's column was drawn from. */
   column: number | null;
 }
 
-/** The task's page the panes are beside. Another task, or another view, is not slid into. */
+/** The task's page the panes are beside. Another view is not slid into. */
 interface PanePage {
-  scope: string;
   view: string;
 }
 
@@ -127,7 +125,7 @@ class PaneMotionController {
     return [...this.row.querySelectorAll<HTMLElement>(`:scope > [${SIDE_PANE}]`)];
   }
 
-  look({ scope, view }: PanePage): Seen | null {
+  look({ view }: PanePage): Seen | null {
     if (!fadeAllowed(this.row) || document.visibilityState === 'hidden') return null;
     const panes = new Map<string, SeenPane>();
     for (const pane of this.panes()) {
@@ -138,7 +136,7 @@ class PaneMotionController {
       const moving = this.leaving.has(name) || this.entering.has(pane);
       panes.set(name, { ...drawn, place: placeOf(pane), moving });
     }
-    return { scope, view, panes, column: this.columnLeft() };
+    return { view, panes, column: this.columnLeft() };
   }
 
   /** Where the conversation's column is drawn. */
@@ -162,11 +160,7 @@ class PaneMotionController {
     return shown;
   }
 
-  turn(seen: Seen, { scope, view }: PanePage) {
-    if (seen.scope !== scope) {
-      this.stop();
-      return;
-    }
+  turn(seen: Seen, { view }: PanePage) {
     const shown = this.shown(seen);
     // First what left: nothing may measure the page before it is drawn again.
     for (const [name, was] of seen.panes) {
@@ -342,7 +336,7 @@ export function PaneMotion({
 }: {
   panels: Pick<
     JobDetailPanels,
-    'workspaceScope' | 'tab' | 'workspaceOpen' | 'workspaceFullScreen' | 'inspector' | 'wideLayout'
+    'tab' | 'workspaceOpen' | 'workspaceFullScreen' | 'inspector' | 'wideLayout'
   >;
   /** Chat shows a subagent's own conversation. */
   showingSubagent: boolean;
@@ -351,7 +345,6 @@ export function PaneMotion({
   /** The task's events are still being read. */
   loading: boolean;
 }) {
-  const scope = panels.workspaceScope;
   const view = showingSubagent ? 'subagent' : panels.tab;
   /** The panes a reader opens, and the one that shows by itself once there are subagents. */
   const asked = [
@@ -362,7 +355,7 @@ export function PaneMotion({
   ].join();
   const mark = useRef<HTMLSpanElement>(null);
   const controller = useRef<PaneMotionController | null>(null);
-  const now = { scope, view, asked, loading, wide: panels.wideLayout };
+  const now = { view, asked, loading, wide: panels.wideLayout };
   const page = useRef(now);
   page.current = now;
   /** The page as last drawn, which `before` still finds and `after` no longer does. */

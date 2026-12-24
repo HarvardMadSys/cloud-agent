@@ -26,13 +26,11 @@ export function useTrendWindow({
   columns,
   points,
   selected,
-  conversationKey,
   granularity,
 }: {
   columns: TrendColumn[];
   points: ContextPointApi[];
   selected: number | null;
-  conversationKey: string;
   granularity: Granularity;
 }) {
   const n = columns.length;
@@ -47,14 +45,6 @@ export function useTrendWindow({
   const columnsRef = useRef(columns);
   columnsRef.current = columns;
   const saved = useRef<SavedRange | null>(null);
-  // A new conversation starts over.
-  useEffect(() => {
-    saved.current = null;
-    setWin(initialWindow(columns.length));
-    setOverview(false);
-    // Not `columns.length`: an append must not discard the window saved before Overview was on.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversationKey]);
   // New requests show the latest, unless Overview is holding the whole history.
   useEffect(() => {
     if (!overviewRef.current) setWin(initialWindow(n));

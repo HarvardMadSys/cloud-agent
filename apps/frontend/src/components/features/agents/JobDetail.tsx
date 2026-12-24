@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { StoredEvent } from './trajectory/trajectorySteps';
 import { JobComposer } from './job-detail/JobComposer';
 import { JobDetailHeader } from './job-detail/JobDetailHeader';
@@ -66,6 +66,10 @@ import '@/lib/i18n/dictionaries/goal';
 const EMPTY_STORED_EVENTS: StoredEvent[] = [];
 const EMPTY_THREAD_JOBS: AgentJobApi[] = [];
 
+/**
+ * A task's page. It is mounted anew for each account and conversation (`[jobId]/page.tsx`), so what
+ * it holds is one conversation's, whichever of its turns is shown.
+ */
 export function JobDetail({
   job,
   userId,
@@ -103,11 +107,9 @@ export function JobDetail({
   const liveAttempt = job.attempts.at(-1)?.no ?? 0;
   const [attemptNo, setAttemptNo] = useSelectedAttempt(job.id, liveAttempt);
   const [title, setTitle] = useState(job.title);
-  useEffect(() => setTitle(job.title), [job.title, job.threadId]);
+  useEffect(() => setTitle(job.title), [job.title]);
   // Only the composer reads the text, so a keystroke does not draw this page again.
   const draft = useComposerDraftStore({ userId, threadId });
-  const currentDraftScope = useRef(draft.capture().scope);
-  currentDraftScope.current = draft.capture().scope;
   const composerMounted = useMountedRef();
   const [presentation, setPresentation] = useTranscriptPresentation(userId, threadId);
   const recordedOutputsSelector = useMemo(() => createRecordedOutputsSelector(), []);
@@ -115,7 +117,7 @@ export function JobDetail({
     () => recordedOutputsSelector.select(threadJobs, events),
     [recordedOutputsSelector, threadJobs, events],
   );
-  const followUp = useFollowUpState({ job, threadId, threadJobs, t });
+  const followUp = useFollowUpState({ job, threadJobs, t });
   const { parentTurn, settings, attachments, mcp, ssh, followUpBox, goalHint, setGoalHint } =
     followUp;
   const { selectedSkills, setChosenSkills, submitting } = followUp;
@@ -193,7 +195,6 @@ export function JobDetail({
     onReload,
     t,
     draft,
-    currentDraftScope,
     composerMounted,
     followUp,
     contextLost,

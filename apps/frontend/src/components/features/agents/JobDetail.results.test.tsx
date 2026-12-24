@@ -299,6 +299,7 @@ describe('recorded results in the conversation', () => {
       ).toBeInTheDocument();
       rerender(
         <JobDetail
+          key={scope}
           {...props}
           job={scope === 'thread' ? { ...props.job, threadId: 'other-thread' } : props.job}
           userId={scope === 'account' ? 'other-owner' : props.userId}

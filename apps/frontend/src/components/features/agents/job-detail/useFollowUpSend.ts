@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, type FormEvent, type MutableRefObject } from 'react';
+import { useRef, type FormEvent } from 'react';
 import toast from 'react-hot-toast';
 import {
   submitThreadMessage,
@@ -59,7 +59,6 @@ export function useFollowUpSend({
   onReload,
   t,
   draft,
-  currentDraftScope,
   composerMounted,
   followUp,
   contextLost,
@@ -72,8 +71,6 @@ export function useFollowUpSend({
   onReload?: () => void;
   t: Translator;
   draft: ComposerDraftStore;
-  /** The draft's scope as of the latest render. */
-  currentDraftScope: MutableRefObject<string>;
   composerMounted: { readonly current: boolean };
   followUp: FollowUpState;
   contextLost: boolean;
@@ -219,14 +216,14 @@ export function useFollowUpSend({
       const result = await attachments.whileSending(
         outgoing.send(snapshot, request, attachments.sent),
       );
-      if (!composerMounted.current || currentDraftScope.current !== snapshot.scope) return result;
+      if (!composerMounted.current) return result;
       queue.apply(result);
       // The queued message retains its uploads.
       setChosenSkills(null);
       attachments.reset();
       return result;
     } catch (cause: unknown) {
-      if (!composerMounted.current || currentDraftScope.current !== snapshot.scope) return null;
+      if (!composerMounted.current) return null;
       keepChoices(skills.skill_ids, cause);
       setActionError(sendFailure(cause, t('transcript.sendFailed')));
       return null;
@@ -244,13 +241,12 @@ export function useFollowUpSend({
    * left for after the turn.
    */
   async function steerNow(command: GoalCommand) {
-    const { scope, value } = draft.capture();
-    const drafted = value.trim() ? await sendDraft(command) : null;
-    if (!composerMounted.current || currentDraftScope.current !== scope) return;
+    const drafted = draft.capture().value.trim() ? await sendDraft(command) : null;
+    if (!composerMounted.current) return;
     // Nothing to add, or nothing running: the draft became the next turn.
     if (!drafted?.pending || (drafted.pending.attachments ?? []).length) return;
     const sent = await queue.sendNow(drafted.pending);
-    if (!composerMounted.current || currentDraftScope.current !== scope) return;
+    if (!composerMounted.current) return;
     if (!sent.ok) {
       setActionError(sent.error);
       return;
@@ -273,7 +269,6 @@ export function useFollowUpSend({
   ) {
     const latestJobId = queue.latestJobId;
     if (!latestJobId || actionSendBlocked()) return;
-    const actionScope = currentDraftScope.current;
     actionRequestedRef.current = true;
     setSubmitting(action);
     setActionError(null);
@@ -283,12 +278,12 @@ export function useFollowUpSend({
         { ...message, require_idle: true, expected_latest_job_id: latestJobId },
         { requestId: actionRequestId(action, threadId, latestJobId) },
       );
-      if (!composerMounted.current || currentDraftScope.current !== actionScope) return;
+      if (!composerMounted.current) return;
       // Keep the completed source action closed while the next turn loads.
       if (result.job && !result.pending) setActionAcceptedJobId(job.id);
       queue.apply(result);
     } catch (cause: unknown) {
-      if (!composerMounted.current || currentDraftScope.current !== actionScope) return;
+      if (!composerMounted.current) return;
       if (cause instanceof APIError && cause.code === 'conversation_changed') void queue.refresh();
       setActionError(sendFailure(cause, t(ACTION_FAILED[action])));
     } finally {

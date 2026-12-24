@@ -118,7 +118,6 @@ function LivePage({ data, job }: { data: ThreadContextApi; job: AgentJob }) {
   return (
     <ContextDashboard
       job={job}
-      conversationKey="t"
       view={data}
       nowMs={Date.parse(data.generated_at)}
       selected={null}

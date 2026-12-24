@@ -68,7 +68,6 @@ function trendNotes(t: Translator): CardNote[] {
 
 export function ContextTrend({
   jobId,
-  conversationKey,
   points,
   keys,
   selected,
@@ -76,7 +75,6 @@ export function ContextTrend({
   footer,
 }: {
   jobId: string;
-  conversationKey: string;
   points: ContextPointApi[];
   keys: string[];
   selected: number | null;
@@ -105,7 +103,6 @@ export function ContextTrend({
     columns,
     points,
     selected,
-    conversationKey,
     granularity: state.granularity,
   });
   // These two only make sense over a window, so choosing either leaves Overview.
@@ -125,7 +122,7 @@ export function ContextTrend({
   // Overview would draw thousands of bands, so DNA stays off there.
   const dnaAllowed = !overview && state.granularity === 'step' && visible.length <= DNA_MAX_COLUMNS;
   const dnaOn = state.view === 'dna' && dnaAllowed;
-  const dna = useDnaBands(jobId, conversationKey, dnaOn ? visible.map((c) => c.index) : []);
+  const dna = useDnaBands(jobId, dnaOn ? visible.map((c) => c.index) : []);
   const selectedLocal = localOf(selectedAt, from, to);
   const picked = selectedLocal >= 0 ? selectedLocal : null;
   const { hovered, carded, onHover, hold, onPointerDown } = useColumnCard(

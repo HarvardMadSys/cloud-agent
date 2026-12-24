@@ -388,7 +388,7 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
     const view = render(panel({ signIn: { ...CODEX, kept: true } }));
     await pressSignIn();
     await waitFor(() => expect(keepAgentSignIn).toHaveBeenCalledWith('job-1'));
-    view.rerender(panel({ jobId: 'job-2', signIn: { ...CODEX, kept: true } }));
+    view.unmount();
     await kept.answer(true);
     expect(signedIn).not.toHaveBeenCalled();
   });

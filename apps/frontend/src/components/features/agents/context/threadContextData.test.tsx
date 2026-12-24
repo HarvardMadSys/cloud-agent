@@ -62,7 +62,7 @@ function Tab() {
 function Page({ id = 'a', open = false, loaded = true, state = 'done' as 'done' | 'running' }) {
   return (
     <ThreadContextProvider
-      job={{ id: `job-${id}`, threadId: id, state, conversationState: 'idle' }}
+      job={{ id: `job-${id}`, state, conversationState: 'idle' }}
       onOpen={noop}
     >
       <Tab />
@@ -155,10 +155,10 @@ it('refreshes a live conversation from the first read on, and only while it is w
 it('gives up the read when the reader moves to another task, whose view never shows it', async () => {
   const { rerender } = render(<Page />);
   point();
-  rerender(<Page id="b" />);
+  rerender(<Page key="b" id="b" />);
   expect(reads[0].signal.aborted).toBe(true);
   await reads[0].answer('of task a');
-  rerender(<Page id="b" open />);
+  rerender(<Page key="b" id="b" open />);
   expect(screen.getByText('Reading')).toBeInTheDocument();
   expect(reads.map((read) => read.jobId)).toEqual(['job-a', 'job-b']);
   await reads[1].answer('of task b');

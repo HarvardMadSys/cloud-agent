@@ -49,7 +49,6 @@ export function FileReadError({ onRetry }: { onRetry: () => void }) {
 export function FileRow({
   row,
   jobId,
-  conversationKey,
   open,
   onToggle,
   nowMs,
@@ -59,7 +58,6 @@ export function FileRow({
 }: {
   row: FileActivityRowApi;
   jobId: string;
-  conversationKey: string;
   open: boolean;
   onToggle: () => void;
   nowMs: number;
@@ -112,7 +110,6 @@ export function FileRow({
       {open ? (
         <Operations
           jobId={jobId}
-          conversationKey={conversationKey}
           path={row.path}
           nowMs={nowMs}
           onOpenPoint={onOpenPoint}
@@ -184,7 +181,6 @@ function Count({ value, label, colour }: { value: number; label: string; colour:
 
 function Operations({
   jobId,
-  conversationKey,
   path,
   nowMs,
   onOpenPoint,
@@ -192,7 +188,6 @@ function Operations({
   revision,
 }: {
   jobId: string;
-  conversationKey: string;
   path: string;
   nowMs: number;
   onOpenPoint: OpenPoint;
@@ -202,11 +197,8 @@ function Operations({
   const { t, locale } = useLocale();
   const rows = useRef<HTMLOListElement>(null);
   const { pages, loading, error, retry, loadMore, loadingMore, moreError } =
-    usePagedRead<FileOperationsPageApi>(
-      `${conversationKey}\u0000${path}`,
-      `${jobId}:${revision}`,
-      (cursor, signal) =>
-        getAgentFileOperations(jobId, path, { limit: OPERATIONS_PAGE, cursor }, signal),
+    usePagedRead<FileOperationsPageApi>(path, `${jobId}:${revision}`, (cursor, signal) =>
+      getAgentFileOperations(jobId, path, { limit: OPERATIONS_PAGE, cursor }, signal),
     );
 
   const failed = error ? <FileReadError onRetry={retry} /> : null;
