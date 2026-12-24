@@ -1,5 +1,6 @@
 import { fetchWithAuth, jsonOrThrow } from '../client';
 import { jsonRequest, requestJson } from '../request';
+import type { ApiSchemas } from '../generated';
 import type { SelectedSkillApi } from '../skills';
 import type { GoalApi, GoalInputApi, GoalReportOutcome, GoalReportParse } from './goals';
 import type { AgentAttemptSummaryApi, AttemptResourcesApi } from './resources';
@@ -168,7 +169,8 @@ export async function createAgentJob(
   );
 }
 
-export async function cancelAgentJob(jobId: string): Promise<{ id: string }> {
+/** A turn that ended before the request came is answered as it ended, `cancel_requested` false. */
+export async function cancelAgentJob(jobId: string): Promise<ApiSchemas['AgentJobCancelResponse']> {
   return requestJson(`/v1/agent/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
 }
 

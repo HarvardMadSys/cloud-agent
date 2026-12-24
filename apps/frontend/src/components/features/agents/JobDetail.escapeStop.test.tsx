@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { stopAnswer } from '@/test/stopAnswer';
 import { answerQueue } from '@/test/jobDetailPage';
 import { trajectoryLink } from '@/test/chatSteps';
 import { displayJob } from '@/test/displayJob';
@@ -22,9 +23,7 @@ const job = displayJob({
 });
 
 beforeEach(() => {
-  vi.mocked(cancelAgentJob).mockResolvedValue({
-    id: 'job-running',
-  });
+  vi.mocked(cancelAgentJob).mockResolvedValue(stopAnswer('job-running'));
 });
 
 afterEach(() => {
