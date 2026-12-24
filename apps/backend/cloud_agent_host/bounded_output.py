@@ -33,6 +33,8 @@ MAX_HELD_OUTPUT_BYTES = 32 * 1024 * 1024
 _HELD_ENTRY_BYTES = 64
 #: No larger than one atomic pipe write, so a write the selector allowed never blocks.
 _INPUT_PIECE_BYTES = select.PIPE_BUF
+#: How much of the start of a line past the limit tells what it is.
+_LINE_START_CHARS = 256
 _T = TypeVar("_T")
 
 
@@ -54,11 +56,19 @@ def text_chunks(pipe: IO[str]) -> Iterator[str]:
 
 
 def protocol_lines(
-    chunks: Iterator[str], *, max_bytes: int = MAX_PROTOCOL_LINE_BYTES
+    chunks: Iterator[str],
+    *,
+    max_bytes: int = MAX_PROTOCOL_LINE_BYTES,
+    shorten: Callable[[str], str | None] | None = None,
 ) -> Iterator[str]:
-    """Preserve line framing while refusing an oversized native CLI record."""
+    """Preserve line framing while refusing an oversized native CLI record.
+
+    ``shorten`` is given the start of such a record, and returns the line that stands in for it
+    or ``None`` to refuse it. The rest of a record that it shortens is read and not kept.
+    """
     pending: list[str] = []
     pending_bytes = 0
+    shortened: str | None = None
     for chunk in chunks:
         # NDJSON is LF-framed; Unicode line separators, VT and FF can occur in JSON strings.
         pieces = chunk.split("\n")
@@ -66,11 +76,25 @@ def protocol_lines(
             terminated = index < len(pieces) - 1
             if terminated:
                 piece += "\n"
+            if shortened is not None:
+                if terminated:
+                    yield shortened + "\n"
+                    shortened = None
+                continue
             if not piece:
                 continue
             pending_bytes += len(piece.encode("utf-8"))
             if pending_bytes > max_bytes:
-                raise SandboxError("sandbox output record exceeds the byte limit")
+                start = "".join([*pending[:_LINE_START_CHARS], piece])[:_LINE_START_CHARS]
+                shortened = None if shorten is None else shorten(start)
+                if shortened is None:
+                    raise SandboxError("sandbox output record exceeds the byte limit")
+                pending = []
+                pending_bytes = 0
+                if terminated:
+                    yield shortened + "\n"
+                    shortened = None
+                continue
             pending.append(piece)
             if terminated:
                 line = "".join(pending)
