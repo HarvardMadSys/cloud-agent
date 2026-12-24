@@ -1,53 +1,23 @@
+import type { ApiSchemas } from '../generated';
+import type { Sent } from '../sent';
 import { jsonRequest, requestJson, requestOk } from '../request';
 
-export interface GoalApi {
-  objective: string;
-  state: 'active' | 'paused' | 'complete';
-  revision: number;
-  /** The owner's own bound; null when they stated none. */
-  max_rounds: number | null;
-  rounds_used: number;
-  pause_reason: GoalPauseReason | null;
-  pause_detail: string | null;
-  completion_basis: 'model_reported' | null;
-}
+/** `max_rounds` is the owner's own bound; null when they stated none. */
+export type GoalApi = Sent<ApiSchemas['GoalView']>;
 
-export type GoalPauseReason =
-  | 'user'
-  | 'fork'
-  | 'needs_input'
-  | 'round_limit'
-  | 'execution_failed'
-  | 'cancelled'
-  | 'report_invalid'
-  | 'report_unavailable'
-  | 'runtime_unsupported'
-  | 'context_lost'
-  | 'access_denied'
-  | 'scheduling_failed'
-  | 'archived';
+export type GoalPauseReason = NonNullable<GoalApi['pause_reason']>;
 
-export type GoalReportParse = 'absent' | 'valid' | 'invalid' | 'unavailable';
+export type GoalReportParse = NonNullable<ApiSchemas['AgentJobResponse']['goal_report_parse']>;
 
-export type GoalReportOutcome = 'complete' | 'needs_input';
+export type GoalReportOutcome = NonNullable<ApiSchemas['AgentJobResponse']['goal_report_outcome']>;
 
-export interface GoalInputApi {
-  objective: string;
-  max_rounds?: number;
-}
+export type GoalInputApi = ApiSchemas['GoalInput'];
 
-export interface GoalLimitsApi {
-  max_objective_chars: number;
-}
+export type GoalLimitsApi = Sent<ApiSchemas['GoalLimits']>;
 
-export interface GoalWriteApi {
-  goal: GoalInputApi;
-  revision?: number;
-}
+export type GoalWriteApi = ApiSchemas['GoalRequest'];
 
-export interface GoalResponseApi {
-  revision: number;
-}
+export type GoalResponseApi = Sent<ApiSchemas['GoalResponse']>;
 
 const goalPath = (threadId: string, suffix = '') =>
   `/v1/agent/threads/${encodeURIComponent(threadId)}/goal${suffix}`;

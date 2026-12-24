@@ -38,6 +38,7 @@ export function notificationPage(
       finished_at: job.finished_at ?? null,
       updated_at: job.updated_at ?? null,
     })),
+    mode: 'snapshot',
     threads: [],
     deleted_job_ids: [],
     deleted_thread_ids: [],
