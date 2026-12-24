@@ -56,7 +56,7 @@ test("a signed-in reader gets the visitors' home page with signing out, not befo
   page,
 }) => {
   // As the signed-in app needs it. The waiting list's own page has less of it loaded already.
-  const landing = part('LandingPage', 'app/(agents)/layout.tsx ');
+  const landing = part('LandingPage', 'app/(agents)/layout.tsx -> ');
   const requested = new Set<string>();
   page.on('request', (request) => {
     const file = landing.find((name) => request.url().endsWith(name));

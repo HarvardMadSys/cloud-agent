@@ -1,7 +1,7 @@
 'use client';
 
 import { useLayoutEffect, type RefObject } from 'react';
-import { motionAllowed } from './motion';
+import { useMediaQuery } from './useMediaQuery';
 
 /** Where the two lights of `ui-page-glow` are, in percent of the glow's box. */
 export interface Glow {
@@ -56,13 +56,20 @@ const HEIGHT = 640;
 let shown = AT_REST;
 let pointer: { x: number; y: number } | null = null;
 
+/** Without `@property` the lights' places are inherited: each step would restyle the whole page. */
+const canMove = () => typeof CSS !== 'undefined' && typeof CSS.registerProperty === 'function';
+
 const clamp = (share: number) => Math.min(1, Math.max(0, share));
 
-/** Has the glow on `page` follow the mouse. It rests for a touch and with reduced motion. */
+/**
+ * Has the glow on `page` follow the mouse. It rests for a touch, with reduced motion and in a
+ * browser without `@property`.
+ */
 export function useGlowFollowsPointer(page: RefObject<HTMLElement>) {
+  const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   useLayoutEffect(() => {
     const element = page.current;
-    if (!element) return undefined;
+    if (!element || !canMove()) return undefined;
     let frame = 0;
     let last = 0;
 
@@ -72,21 +79,12 @@ export function useGlowFollowsPointer(page: RefObject<HTMLElement>) {
         element.style.setProperty(PROPERTIES[part], `${glow[part].toFixed(2)}%`);
       }
     };
-    const rest = () => {
-      shown = AT_REST;
-      pointer = null;
-      draw();
-    };
     const step = (now: number) => {
       frame = 0;
-      if (!motionAllowed(element)) {
-        rest();
-        return;
-      }
       let aim = AT_REST;
       if (pointer) {
         const box = element.getBoundingClientRect();
-        if (box.top < -HEIGHT || !box.width) return;
+        if (box.top < -HEIGHT || !box.width || !window.innerHeight) return;
         aim = {
           across: clamp((pointer.x - box.left) / box.width),
           down: clamp(pointer.y / window.innerHeight),
@@ -110,7 +108,7 @@ export function useGlowFollowsPointer(page: RefObject<HTMLElement>) {
       frame = requestAnimationFrame(step);
     };
     const moved = (event: PointerEvent) => {
-      if (event.pointerType !== 'mouse' || !motionAllowed(element)) return;
+      if (event.pointerType !== 'mouse') return;
       pointer = { x: event.clientX, y: event.clientY };
       go();
     };
@@ -120,8 +118,16 @@ export function useGlowFollowsPointer(page: RefObject<HTMLElement>) {
       go();
     };
 
+    const moving = shown !== AT_REST;
+    if (reduced) {
+      // At once, and not by moving there.
+      shown = AT_REST;
+      pointer = null;
+      if (moving) draw();
+      return undefined;
+    }
     // Another page's lights may be on their way still.
-    if (shown !== AT_REST) {
+    if (moving) {
       draw();
       go();
     }
@@ -133,5 +139,5 @@ export function useGlowFollowsPointer(page: RefObject<HTMLElement>) {
       window.removeEventListener('pointermove', moved);
       root.removeEventListener('pointerleave', left);
     };
-  }, [page]);
+  }, [page, reduced]);
 }

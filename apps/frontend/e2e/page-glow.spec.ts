@@ -34,6 +34,14 @@ test('the light over New task follows the mouse, and moves nothing else', async 
   expect(await box.boundingBox()).toEqual(before);
 });
 
+test('the light goes back to rest when reduced motion is switched on', async ({ page }) => {
+  const point = await arrive(page);
+  await point(0.9);
+  await expect.poll(() => light(page)).toBeGreaterThan(80);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect.poll(() => light(page)).toBe(16);
+});
+
 test('the light stays where it is with reduced motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const point = await arrive(page);
