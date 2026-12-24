@@ -142,6 +142,70 @@ describe('job submission recovery', () => {
     },
   );
 
+  describe('while the edge answers for a control plane that is out of reach', () => {
+    const edgePage = (status: number) =>
+      new Response('<html>Bad Gateway</html>', {
+        status,
+        headers: { 'Content-Type': 'text/html' },
+      });
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it.each([502, 503])(
+      'sends the task again under the same id after an HTTP %i',
+      async (status) => {
+        const { createAgentJob } = await import('../agents');
+        transport.fetchWithAuth
+          .mockResolvedValueOnce(edgePage(status))
+          .mockResolvedValueOnce(edgePage(status))
+          .mockResolvedValueOnce(jsonResponse({ id: 'job-1', state: 'queued' }, 201));
+
+        const created = createAgentJob(request);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(transport.fetchWithAuth).toHaveBeenCalledTimes(1);
+        await vi.runAllTimersAsync();
+
+        await expect(created).resolves.toMatchObject({ id: 'job-1' });
+        expect(transport.fetchWithAuth).toHaveBeenCalledTimes(3);
+        expect(requestId(1)).toBe(requestId(0));
+        expect(requestId(2)).toBe(requestId(0));
+      },
+    );
+
+    it('gives up after two more tries and keeps the id for the next press', async () => {
+      const { createAgentJob } = await import('../agents');
+      transport.fetchWithAuth.mockImplementation(async () => edgePage(502));
+
+      const failed = expect(createAgentJob(request)).rejects.toMatchObject({
+        code: 'SERVICE_UNAVAILABLE',
+        statusCode: 502,
+      });
+      await vi.runAllTimersAsync();
+      await failed;
+      expect(transport.fetchWithAuth).toHaveBeenCalledTimes(3);
+
+      transport.fetchWithAuth.mockImplementation(async () => jsonResponse({ id: 'job-1' }, 201));
+      await createAgentJob(request);
+      expect(requestId(3)).toBe(requestId(0));
+    });
+
+    it.each([500, 504])('does not send the task again after an HTTP %i', async (status) => {
+      const { createAgentJob } = await import('../agents');
+      transport.fetchWithAuth.mockImplementation(async () => edgePage(status));
+
+      const failed = expect(createAgentJob(request)).rejects.toMatchObject({ statusCode: status });
+      await vi.runAllTimersAsync();
+      await failed;
+      expect(transport.fetchWithAuth).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it.each(['error', 'detail.error'] as const)(
     'rotates an edited submission only after an explicit %s idempotency conflict',
     async (envelope) => {
