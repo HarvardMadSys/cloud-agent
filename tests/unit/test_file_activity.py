@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import time
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -350,6 +351,15 @@ def test_a_multi_file_patch_is_one_operation_per_file():
         ("/w/new.py", 1, 2, "apply_patch"),
         ("/w/old.py", 2, 2, "rename"),
     ]
+
+
+def test_names_with_many_blanks_are_read_in_linear_time():
+    """A pattern that tried the blanks again from each of them took seconds."""
+    old, new = f"old{' ' * 30_000}.py", f"new{' ' * 30_000}.py"
+    started = time.thread_time()
+    [section] = parse_patch(f"*** Update File:  {old} \n*** Move to:  {new} \n")
+    assert time.thread_time() - started < 0.5
+    assert (section.path, section.rename_to) == (old, new)
 
 
 def test_a_deleted_file_in_a_patch_has_an_unknown_removed_side():

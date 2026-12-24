@@ -141,8 +141,10 @@ _CHANGE_KIND: dict[str, tuple[OperationKind, str]] = {
     "edit": ("edit", "edit"),
 }
 
-_PATCH_HEADER = re.compile(r"^\*\*\* (Add|Update|Delete) File: (.+?)\s*$")
-_PATCH_MOVE = re.compile(r"^\*\*\* Move to: (.+?)\s*$")
+# The name with any blanks around it: a pattern that also dropped the ones at its end
+# would try each run of blanks again from every blank in it.
+_PATCH_HEADER = re.compile(r"^\*\*\* (Add|Update|Delete) File: (.+)$")
+_PATCH_MOVE = re.compile(r"^\*\*\* Move to: (.+)$")
 _WINDOWS_PATH = re.compile(r"^[A-Za-z]:[\\/]")
 
 
