@@ -214,24 +214,30 @@ interface Reading {
 
 /**
  * The last readings by their first call. There are two, since the page lists the newest turn whole
- * and without the rows an open subagent pane shows.
+ * and without the rows an open subagent pane shows. The one asked for last comes last, and a new
+ * one takes the place of the other: while a subagent's calls arrive, the list without them stays.
  */
 const readings = new WeakMap<ToolUseEvent, Reading[]>();
 
+/** What a list without calls shows. */
+const NO_ACTIVITY: ActivityOverview = { subagents: [] };
+
 function readOverview(events: AgentEvent[]): ActivityOverview {
-  const calls = events.flatMap((event, index) => (event.kind === 'tool_use' ? [event, index] : []));
+  const calls: Reading['calls'] = [];
+  events.forEach((event, index) => {
+    if (event.kind === 'tool_use') calls.push(event, index);
+  });
   const first = calls[0] as ToolUseEvent | undefined;
-  if (!first) return { subagents: [] };
+  if (!first) return NO_ACTIVITY;
   const kept = readings.get(first) ?? [];
   const same = kept.find(
     (reading) =>
       reading.calls.length === calls.length &&
       reading.calls.every((item, at) => item === calls[at]),
   );
-  if (same) return same.overview;
-  const overview = buildActivityOverview(events);
-  readings.set(first, [...kept.slice(-1), { calls, overview }]);
-  return overview;
+  const reading = same ?? { calls, overview: buildActivityOverview(events) };
+  readings.set(first, [...kept.filter((other) => other !== reading).slice(-1), reading]);
+  return reading.overview;
 }
 
 /**

@@ -730,6 +730,17 @@ describe('turnActivityOverview', () => {
     expect(turnActivityOverview([plan, start, say('I am')])).toBe(without);
   });
 
+  it('keeps the overview of the list without a subagent while that subagent makes its calls', () => {
+    const without = turnActivityOverview([plan, start, say('I')]);
+    const calls: AgentEvent[] = [];
+
+    for (const id of ['read_1', 'read_2', 'read_3']) {
+      calls.push(tool('Read', { file_path: 'a' }, { id, parentToolUseId: 'agent_1' }));
+      turnActivityOverview([plan, start, ...calls, say('I')]);
+      expect(turnActivityOverview([plan, start, say('I')])).toBe(without);
+    }
+  });
+
   it('reads the calls again when one starts, changes or moves', () => {
     turnActivityOverview([plan, start, say('I')]);
     const answered: ToolUseEvent = { ...start, ...result({ agent_id: 'a1' }) };
