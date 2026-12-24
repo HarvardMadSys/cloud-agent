@@ -17,10 +17,10 @@ import { AdminPage } from '../../AdminPage';
 import { DETAIL_COLUMN, Notice, DetailLines } from '../../console';
 import { useServerNames } from '../../serverNames';
 import { ADMIN_CONFIRM, AdminRequired } from '../../shared';
+import { SandboxDeletionNotes } from '../SandboxDeletionNotes';
 import { isDeletionPending, observedAt } from '../sandboxActions';
 
 import { DeleteSandboxSection } from './DeleteSandboxSection';
-import { DeletionNotices } from './DeletionNotices';
 import { deletionControls, deletionRequest } from './deletionRequest';
 import { MemberSessions } from './MemberSessions';
 import { SandboxFacts } from './SandboxFacts';
@@ -137,7 +137,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
         />
         {actionError && <Notice error>{actionError}</Notice>}
         {loading && !trajectory && <LoadingLine>Loading sandbox trajectory…</LoadingLine>}
-        {sandbox && <DeletionNotices sandbox={sandbox} />}
+        {sandbox && <SandboxDeletionNotes sandbox={sandbox} deletionComplete={deletionComplete} />}
       </div>
 
       {trajectory && sandbox && (
