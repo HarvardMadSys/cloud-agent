@@ -198,11 +198,19 @@ def test_the_edges_command_raises_the_connections_of_the_pinned_image(tmp_path):
     # `-T` prints the configuration in place of starting.
     started = docker(
         *("run", "--rm", "--pull", "never", "--network", "none", *mounts, IMAGE),
-        *(shell, flag, script + " -T"),
+        *(shell, flag, script.replace("'daemon off;'", "'daemon off;' -T")),
     )
     assert re.findall(r"worker_connections\s+(\d+);", started.stdout) == ["8192"]
     assert "listen 80;" in started.stdout
     assert "docker-entrypoint.d" in started.stdout + started.stderr
+    # A container whose /etc/nginx cannot be written starts with the image's own limit.
+    started = docker(
+        *("run", "--rm", "--pull", "never", "--network", "none", "--read-only"),
+        *("--tmpfs", "/var/cache/nginx", "--tmpfs", "/var/run", *mounts, IMAGE),
+        *(shell, flag, script.replace("'daemon off;'", "'daemon off;' -T")),
+    )
+    assert re.findall(r"worker_connections\s+(\d+);", started.stdout) == ["1024"]
+    assert "worker_connections stays as in the image" in started.stderr
 
 
 @pytest.mark.parametrize("edge", [CASES[0]], ids=["standalone"], indirect=True)

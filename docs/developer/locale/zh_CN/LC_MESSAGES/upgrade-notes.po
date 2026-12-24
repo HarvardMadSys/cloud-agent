@@ -1187,13 +1187,32 @@ msgid ""
 " `include` lines among them, and gets the new limit."
 msgstr "`AGENT_EDGE_CONFIG_FILE` 指定的文件照常可用，其中的相对路径 `include` 也一样，并使用新的上限。"
 
-#: ../developer/upgrade-notes.md:549
+#: ../developer/upgrade-notes.md:662
 msgid ""
-"A Compose override that sets `command` or `entrypoint` for `edge` keeps "
-"its own start, and with it the old limit. Set `worker_connections` there."
+"A Compose override that sets `command` for `edge` keeps its own start, "
+"and with it the old limit. Set `worker_connections` there."
 msgstr ""
-"如果 Compose 覆盖文件为 `edge` 设置了 `command` 或 "
-"`entrypoint`，它仍按自己的方式启动，上限也仍是旧值。请在那里设置 `worker_connections`。"
+"如果 Compose 覆盖文件为 `edge` 设置了 `command`，仍会按它自己的方式启动，上限也不变。请在那里设置 "
+"`worker_connections`。"
+
+#: ../developer/upgrade-notes.md:664
+msgid ""
+"An override that sets only `entrypoint` must now set `command` too: "
+"Compose appends the new `command` to it, and nginx then does not start. "
+"An entrypoint that ends in `exec \"$@\"` needs no change and gets the new"
+" limit."
+msgstr ""
+"只设置了 `entrypoint` 的覆盖文件现在必须同时设置 `command`：Compose 会把新的 `command` "
+"附加在它后面，nginx 因此无法启动。以 `exec \"$@\"` 结尾的 entrypoint 无需更改，并会使用新的上限。"
+
+#: ../developer/upgrade-notes.md:667
+msgid ""
+"Where `/etc/nginx` cannot be written, as with `read_only: true` or "
+"another `user`, nginx starts with the image's 1,024 connections and the "
+"log says so."
+msgstr ""
+"如果 `/etc/nginx` 不可写，例如设置了 `read_only: true` 或其他 `user`，nginx 会以镜像自带的 "
+"1,024 个连接启动，并在日志中说明。"
 
 #: ../developer/upgrade-notes.md:551
 msgid ""

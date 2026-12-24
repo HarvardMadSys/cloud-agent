@@ -510,14 +510,17 @@ services:
     # request. The limit is outside the file mounted below, which is only the
     # `http` part. The copy stays in /etc/nginx, where a relative `include` in
     # that file is looked up, and the image's own entrypoint starts nginx, so
-    # /docker-entrypoint.d is run as before.
+    # /docker-entrypoint.d is run as before. Where an override makes /etc/nginx
+    # read-only, nginx starts with the image's own limit.
     command:
       - sh
       - -c
       - >-
         sed 's/worker_connections  *1024;/worker_connections 8192;/' /etc/nginx/nginx.conf
         > /etc/nginx/edge-main.conf
-        && exec /docker-entrypoint.sh nginx -c /etc/nginx/edge-main.conf -g 'daemon off;'
+        && exec /docker-entrypoint.sh nginx -c /etc/nginx/edge-main.conf -g 'daemon off;';
+        echo "edge: /etc/nginx/edge-main.conf cannot be written; worker_connections stays as in the image" >&2;
+        exec /docker-entrypoint.sh nginx -g 'daemon off;'
     ulimits:
       nofile:
         soft: 65536

@@ -659,8 +659,13 @@ holds an event stream, which takes two connections.
   container once.
 - A file named by `AGENT_EDGE_CONFIG_FILE` keeps working as it is, relative
   `include` lines among them, and gets the new limit.
-- A Compose override that sets `command` or `entrypoint` for `edge` keeps its own
-  start, and with it the old limit. Set `worker_connections` there.
+- A Compose override that sets `command` for `edge` keeps its own start, and with
+  it the old limit. Set `worker_connections` there.
+- An override that sets only `entrypoint` must now set `command` too: Compose
+  appends the new `command` to it, and nginx then does not start. An entrypoint
+  that ends in `exec "$@"` needs no change and gets the new limit.
+- Where `/etc/nginx` cannot be written, as with `read_only: true` or another
+  `user`, nginx starts with the image's 1,024 connections and the log says so.
 - A proxy of your own in the edge's place needs the same room: two connections
   and two open files for each open page.
 
