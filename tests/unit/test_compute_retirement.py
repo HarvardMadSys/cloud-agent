@@ -577,7 +577,7 @@ async def test_a_release_that_never_stops_the_runner_alerts_once_and_goes_on(mon
     h = harness(monkeypatch, kind="retire", identified=True)
     h.bootstrap.inventory.return_value = HostInventory(complete=True)
     failed = ProviderError("host_quiesce_failed", "Start Docker there", retryable=True)
-    unreachable = ProviderError("ssh_connection_failed", "No answer", retryable=True)
+    unreachable = ProviderError("ssh_connection_failed", "No answer")
     told = ("compute_operation_failing", "retire waits: host_quiesce_failed")
 
     async def runs(error: ProviderError, times: int) -> None:

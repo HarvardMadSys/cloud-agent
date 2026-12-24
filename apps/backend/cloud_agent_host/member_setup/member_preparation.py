@@ -45,8 +45,9 @@ REQUEST_LIMIT_BYTES = 120 * 1024
 
 #: Reads its steps as JSON from :data:`REQUEST_ENV` and writes each one's exit status
 #: (``null`` for a timeout) and stderr as a line of JSON when it ends. What stopped the queue
-#: is said once more, should its report be lost: the step's stderr is the runner's too, and the
-#: runner exits with the step's status when that one asks for a retry.
+#: is said once more, should its report be lost: that report goes to the runner's stderr too, with
+#: the step's place in the queue, and the runner exits with the step's status when that one asks
+#: for a retry.
 RUNNER = r"""
 import base64
 import json
@@ -66,7 +67,7 @@ with open("/proc/self/stat", encoding="ascii") as handle:
     started = handle.read().rsplit(") ", 1)[1].split()[19]
 runner = f"{os.getpid()} {started}\n".encode("ascii")
 
-for step in steps:
+for index, step in enumerate(steps):
     data = None if step["input"] is None else base64.b64decode(step["input"])
     if step["reaps"]:
         data = (data or b"") + runner
@@ -91,7 +92,7 @@ for step in steps:
     report = {"status": status, "stderr": base64.b64encode(stderr).decode("ascii")}
     print(json.dumps(report), flush=True)
     if status != 0 and not step["soft"]:
-        sys.stderr.buffer.write(stderr)
+        print(json.dumps({"step": index, **report}), file=sys.stderr)
         sys.exit(1 if status is None or status != step["retry"] else status)
 """
 
@@ -210,24 +211,34 @@ class MemberPreparation:
             if result.returncode == 0:
                 # Every step ran, and the reports of the last ones were lost. Each launch runs
                 # the same steps over what the last one left, so they can run again.
-                logger.warning(
-                    "member preparation returned %s of %s reports; running the rest one by one",
-                    len(outcomes),
-                    len(steps),
-                    extra={
-                        "event": "member_preparation_reports_lost",
-                        "sandbox_id": self._spec.sandbox_id,
-                    },
-                )
+                self._warn_of_lost_reports(len(outcomes), len(steps), "running the rest one by one")
                 self._batches = False
                 outcomes.append(self._execute_alone(steps[len(outcomes)]))
             else:
                 # A step that failed does not run again for its report: one that found a home
                 # untrusted has moved it away, and would now find nothing wrong.
-                passed = _steps_before_the_failed(steps[len(outcomes) :], result.returncode)
-                outcomes.extend([_Outcome(0, b"")] * passed)
-                outcomes.append(_Outcome(result.returncode, result.stderr))
+                stop = _lost_stop(steps, len(outcomes), result)
+                if stop is None:
+                    # Killed inside the next step; attribute the failure there.
+                    outcomes.append(_Outcome(result.returncode, result.stderr))
+                else:
+                    index, outcome = stop
+                    self._warn_of_lost_reports(len(outcomes), index + 1, "a step failed")
+                    outcomes.extend([_Outcome(0, b"")] * (index - len(outcomes)))
+                    outcomes.append(outcome)
         return outcomes
+
+    def _warn_of_lost_reports(self, received: int, written: int, then: str) -> None:
+        logger.warning(
+            "member preparation returned %s of %s reports; %s",
+            received,
+            written,
+            then,
+            extra={
+                "event": "member_preparation_reports_lost",
+                "sandbox_id": self._spec.sandbox_id,
+            },
+        )
 
     def _execute_alone(self, step: MemberStep) -> _Outcome:
         if not step.soft:
@@ -283,15 +294,40 @@ def run_member_steps(
         batch.add(*steps, user_uid=user_uid, user_gid=user_gid)
 
 
-def _steps_before_the_failed(steps: Sequence[MemberStep], returncode: int) -> int:
-    """How many of ``steps``, whose reports are missing, the runner got past before it ended.
+def _lost_stop(
+    steps: Sequence[MemberStep], reported: int, result: subprocess.CompletedProcess[bytes]
+) -> tuple[int, _Outcome] | None:
+    """The step that stopped the runner and its outcome, when only the runner's stderr tells.
 
-    It stops only at a step that is not soft. One that was killed was inside the first of them.
+    Without that too, it is the first step past the ``reported`` ones that could have ended the
+    runner so. ``None`` when none could: the runner was killed.
     """
-    for index, step in enumerate(steps):
-        if not step.soft and returncode in (_RUNNER_STOPPED, step.retry_status):
-            return index
-    return 0
+    could = [
+        index
+        for index in range(reported, len(steps))
+        if not steps[index].soft
+        and result.returncode in (_RUNNER_STOPPED, steps[index].retry_status)
+    ]
+    if not could:
+        return None
+    return _named_stop(steps, reported, result.stderr) or (
+        could[0],
+        _Outcome(result.returncode, result.stderr),
+    )
+
+
+def _named_stop(
+    steps: Sequence[MemberStep], reported: int, stderr: bytes
+) -> tuple[int, _Outcome] | None:
+    """The step and the outcome that the last line of the runner's ``stderr`` names."""
+    line = stderr.splitlines()[-1:]
+    outcomes = _outcomes(b"".join(line), 1)
+    if not outcomes or outcomes[0].status == 0:
+        return None
+    index = load_guest_json(line[0]).get("step")
+    if type(index) is not int or not reported <= index < len(steps) or steps[index].soft:
+        return None
+    return index, outcomes[0]
 
 
 def _failure(step: MemberStep, outcome: _Outcome) -> Exception:

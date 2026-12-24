@@ -649,6 +649,26 @@ each account of an earlier setup, and each one authorized by hand:
    values. Then end the drain with `host_fence undrain` and check in
    **Admin → Servers** that the host is online.
 
+### The edge starts nginx with more connections
+
+The `edge` service now has a `command` that starts nginx with 8,192 connections
+per worker in place of 1,024, and `ulimits` of 65,536 open files. An open page
+holds an event stream, which takes two connections.
+
+- With the shipped edge there is nothing to do. The deployment replaces its
+  container once.
+- A file named by `AGENT_EDGE_CONFIG_FILE` keeps working as it is, relative
+  `include` lines among them, and gets the new limit.
+- A Compose override that sets `command` for `edge` keeps its own start, and with
+  it the old limit. Set `worker_connections` there.
+- An override that sets only `entrypoint` must now set `command` too: Compose
+  appends the new `command` to it, and nginx then does not start. An entrypoint
+  that ends in `exec "$@"` needs no change and gets the new limit.
+- Where `/etc/nginx` cannot be written, as with `read_only: true` or another
+  `user`, nginx starts with the image's 1,024 connections and the log says so.
+- A proxy of your own in the edge's place needs the same room: two connections
+  and two open files for each open page.
+
 ### Archive reads name an exact object version
 
 The control plane now signs a checkpoint restore or an environment snapshot

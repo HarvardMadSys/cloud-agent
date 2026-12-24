@@ -307,6 +307,7 @@ A relay needs the same, with another port of the machine for each, such as
 | `cloud_agent_db_pool_acquire_wait_seconds` | Histogram: how long callers waited for a connection. |
 | `cloud_agent_background_loop_up{loop}` | 1 while a [background loop](#readiness-and-background-loops) runs; 0 when it stopped, waits to be restarted, or crashed more than once in a row and has not yet run for five minutes since. |
 | `cloud_agent_background_loop_restarts_total{loop}` | How often a loop was started again after a crash. |
+| `cloud_agent_github_relay_certificate_end_timestamp_seconds` | When the certificate that the GitHub relay serves ends, in seconds since 1970. Only that relay has it. |
 
 The queue, turn and Host values come from one database read, at most every 10
 seconds and only while something scrapes. When the read fails or takes over 5
@@ -339,9 +340,9 @@ than an hour without a scrape they also miss turns that both began and ended
 more than an hour before the next one.
 
 The relays serve only the `cloud_agent_http_*` and `cloud_agent_db_pool_*`
-metrics. The queue, turn and Host values describe the whole deployment and, like
-the background loop values, come from the API process alone, so nothing is
-counted twice. The GitHub and model
+metrics, and the GitHub relay the end of its certificate. The queue, turn and
+Host values describe the whole deployment and, like the background loop values,
+come from the API process alone, so nothing is counted twice. The GitHub and model
 relays pass answers through, so their status classes and times are largely
 GitHub's and the model providers' own.
 
@@ -364,7 +365,8 @@ The rules expect these names for the scrape jobs:
   on the database machine. The disk alerts and the disk panel need it. Keep its
   port private too.
 
-The relays' jobs are optional, under any other names, such as those above.
+The relays' jobs are optional, under any other names, such as those above. The
+alert on the end of the GitHub relay's certificate needs that relay's job.
 
 Before you rely on the alerts:
 

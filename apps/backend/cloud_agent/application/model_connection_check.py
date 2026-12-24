@@ -45,7 +45,10 @@ from cloud_agent.application.model_connection_stream import (
     CheckStop,
     StreamedCall,
     StreamedTurn,
+    answer_bytes,
     event_items,
+    read_out,
+    require_event_stream,
     sse_events,
 )
 from cloud_agent.application.model_sign_in_secret import add_secret
@@ -563,10 +566,18 @@ async def _stream(
                 )
             if accepted is not None:
                 await accepted()
-            async for payload in sse_events(response, observe=observe):
-                turn.events += 1
-                if payload is not None:
-                    dialect.event(turn, payload)
+            require_event_stream(response)
+            chunks = answer_bytes(response, observe=observe)
+            try:
+                async for payload in sse_events(response, chunks):
+                    turn.events += 1
+                    if payload is not None:
+                        dialect.event(turn, payload)
+            except (CheckStop, UnicodeDecodeError):
+                if observe is not None:
+                    # What the answer used may be named after what it is refused for.
+                    await read_out(chunks)
+                raise
     except httpx.ConnectError as exc:
         tls = "CERTIFICATE" in str(exc).upper() or "SSL" in str(exc).upper()
         raise CheckStop("tls" if tls else "unreachable") from None

@@ -69,7 +69,7 @@ class ComputeRetirement:
         await self.steps.checkpoint(operation, operation["step"], {"incomplete_reads": reads})
         if reads < _INCOMPLETE_READS:
             return exc
-        await self.reconciler.report_failing(operation, exc.code, f"waits: {exc.code}")
+        await self.steps.report_failing(operation, exc.code, f"waits: {exc.code}")
         result = operation["result"]
         cancellable = retirement_cancellable(
             operation["kind"], "waiting", result
@@ -87,7 +87,7 @@ class ComputeRetirement:
     async def node_list_was_whole(self, operation: dict[str, Any]) -> None:
         """End the run of incomplete lists: the next one counts, waits and alerts from the start."""
         result = operation.get("result") or {}
-        alert_again = self.reconciler.untold(operation, RESOURCE_SCOPE_INCOMPLETE)
+        alert_again = self.steps.untold(operation, RESOURCE_SCOPE_INCOMPLETE)
         if not result.get("incomplete_reads") and not alert_again:
             return
         ended = ["incomplete_reads"]

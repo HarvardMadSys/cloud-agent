@@ -283,6 +283,9 @@ compression can hold a stream's events back. A proxy that takes the edge's place
 must treat those paths the same way. Every event stream also sends
 `X-Accel-Buffering: no`, which nginx obeys on any path.
 
+Every open page holds an event stream, which takes two of the 8,192 connections
+each nginx worker has, one worker per processor. The image's own limit is 1,024.
+
 A page of a task's events carries a weak `ETag`. A browser that opens the task
 again asks with `If-None-Match`, and an unchanged page is answered with an empty
 `304`. nginx passes both headers on, and leaves a weak tag as it is when it
@@ -1289,6 +1292,14 @@ prompt. HTTP 400 and 403 are not retried, and 401 keeps the CLI's own credential
 refresh. The runner's execution timeout still bounds the turn, owner
 cancellation still interrupts a backoff, and the chat shows each retry.
 
+Codex is started with `request_max_retries=6`: it sends a request that got a
+connection failure or a 5xx again, up to 42 times in about 70 seconds, and then
+fails the turn. An HTTP 400 or 429 fails it at once, and a 401 after a few
+seconds. In a control-plane release the model relay is away until every replaced
+service has stopped, because Compose stops them all before it starts any. The
+control plane and the MCP relay may take 90 seconds when they have work to
+finish, and a Codex turn that needs the model in that time can then fail.
+
 The owner's Stop reaches the turn without waiting for the runner. The cancel
 request records it, then asks the sandbox manager of the attempt's host to
 interrupt that attempt's turn (`POST /shared-sandboxes/{thread_id}/stop-turn`
@@ -1808,6 +1819,33 @@ readable in the Git pane or as a download. There is no static-token fallback,
 and a host without the relay gives the sandbox no placeholder. The workspace is a shallow checkout of the pinned commit
 and its parent, with the base branch as a local branch at that commit, so a
 review can diff without fetching.
+
+#### Replacing the GitHub relay's certificate
+
+`relay.pem` lasts 397 days and its CA 1,825, and nothing renews either. Once
+`relay.pem` has ended, every `git` and `gh` request in every sandbox fails. The
+script prints the date. `openssl x509 -in <dir>/relay.pem -noout -enddate` shows
+it again.
+
+In the last 30 days the relay logs `agent_github_relay_certificate_ending` at
+start and once a day, and `agent_github_relay_certificate_ended` after the end.
+The sample alert `CloudAgentGitHubRelayCertificateEnding`
+([sample alerts](deployment-reliability.md#sample-dashboard-and-alerts)) fires at
+the same time if Prometheus scrapes the relay.
+
+A new certificate has a new CA, so the hosts must trust both before the relay
+changes:
+
+1. Run `deploy/control-plane/github-relay-certs.sh <new-dir>`.
+2. On every host, replace the file that `AGENT_SANDBOX_GITHUB_RELAY_CA_FILE`
+   names with the old and the new `ca.pem` one after the other
+   (`cat old/ca.pem new/ca.pem`), and run `deploy/host/sandbox_host.sh activate`.
+3. On the control-plane machine, replace `relay.pem` and `relay.key` in
+   `AGENT_GITHUB_RELAY_TLS_DIR` with the new ones, with the owner and mode that
+   step 2 of turning the relay on describes. Then run
+   `docker restart <project>-github-relay-1`, since the relay reads them only at
+   start. This cuts a clone or a push that takes longer than ten seconds.
+4. At the next change to a host, leave only the new `ca.pem` in its file.
 
 ## Running self-hosted
 
@@ -4466,7 +4504,7 @@ dollar per request, as the inference gateway computes it), to the owner's use fo
 the day. An answer with no usage, or one cut short, is recorded by estimate (one
 token per four bytes of text; 85, 200 or 1,000 tokens per image, audio clip or
 video), and the usage table counts those separately. A request the provider did
-not serve records nothing.
+not serve records nothing, also when it answers 200 and sends only its error.
 
 **Nothing limits use here.** There is no budget, quota or cap on spending, per
 owner or per model. The provider's own budget and limits on the key bound
@@ -4534,8 +4572,11 @@ page warns while there are none.
 - **The relay is on the path.** Requests and answers pass through the control
   plane, which stores and logs none of their content: one log line per request
   (job, account id, model, status, duration) and `agent_model_relay_charged` for
-  its recorded use. A `model-relay` restart, as in a control-plane release, cuts
-  answers in flight; CLIs retry, and cut answers are recorded by estimate.
+  its recorded use. A `model-relay` restart, as in a control-plane release,
+  takes no new requests and gives the answers in flight ten seconds. One still
+  running then is cut and recorded by what it had named or by estimate, and the
+  agent's CLI sends its request again for as long as it retries
+  ([Runtime boundaries](#runtime-boundaries)).
 - **Use that could not be written** is retried after 1, 2, 5, 10, 30, 60 and 120
   seconds, then every 5 minutes (`agent_model_relay_charge_retry`,
   `agent_model_relay_charged_late`). A stopping relay logs

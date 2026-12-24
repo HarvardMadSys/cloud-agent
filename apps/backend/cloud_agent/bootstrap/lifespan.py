@@ -212,6 +212,25 @@ async def _shutdown_writer(writer: Any, reset_writer: Any, errors: list[BaseExce
     await _invoke(lambda: reset_writer(None), errors)
 
 
+#: How long the database connections get to finish what they run and say goodbye.
+POOL_CLOSE_S = 10.0
+
+
+async def _close_pool(pool: Any) -> None:
+    """Close the pool, dropping its connections when the database does not answer.
+
+    ``Pool.close`` waits for every connection without end, and Docker would kill the process.
+    """
+    try:
+        async with asyncio.timeout(POOL_CLOSE_S):
+            await pool.close()
+    except TimeoutError:
+        # Cancelled, ``close`` has dropped them already.
+        logger.warning(
+            "agent_database_pool_dropped", extra={"event": "agent_database_pool_dropped"}
+        )
+
+
 async def _shutdown_lifespan(
     app: FastAPI,
     *,
@@ -279,7 +298,7 @@ async def _shutdown_lifespan(
     await _invoke(drain_refreshes, errors)
     if http is not None:
         await _invoke(http.aclose, errors)
-    await _invoke(pool.close, errors)
+    await _invoke(partial(_close_pool, pool), errors)
     await _invoke(reset_settings, errors)
     if log_stopped:
         await _invoke(lambda: logger.info("cloud agent control plane stopped"), errors)

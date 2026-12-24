@@ -773,6 +773,16 @@ msgstr ""
 msgid "How often a loop was started again after a crash."
 msgstr "循环崩溃后被重新启动的次数。"
 
+#: ../developer/deployment-reliability.md
+msgid "`cloud_agent_github_relay_certificate_end_timestamp_seconds`"
+msgstr "`cloud_agent_github_relay_certificate_end_timestamp_seconds`"
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"When the certificate that the GitHub relay serves ends, in seconds since "
+"1970. Only that relay has it."
+msgstr "GitHub 中继所用证书的过期时间，以 1970 年以来的秒数表示。只有该中继提供这个指标。"
+
 #: ../developer/deployment-reliability.md:311
 msgid ""
 "The queue, turn and Host values come from one database read, at most "
@@ -832,17 +842,18 @@ msgstr ""
 "进程重启后，它的计数器和直方图从零开始，`rate()` 和 `increase()` "
 "能处理这种情况。轮次计数靠比较前后两次读取得出，所以会漏掉两种轮次：在一个进程最后一次抓取和下一个进程第一次抓取之间结束的，以及在抓取发现它结束之前就被删除的。如果超过一小时没有抓取，那么开始和结束都早于下一次抓取一小时以上的轮次也会漏掉。"
 
-#: ../developer/deployment-reliability.md:341
+#: ../developer/deployment-reliability.md:342
 msgid ""
 "The relays serve only the `cloud_agent_http_*` and "
-"`cloud_agent_db_pool_*` metrics. The queue, turn and Host values describe"
-" the whole deployment and, like the background loop values, come from the"
-" API process alone, so nothing is counted twice. The GitHub and model "
-"relays pass answers through, so their status classes and times are "
-"largely GitHub's and the model providers' own."
+"`cloud_agent_db_pool_*` metrics, and the GitHub relay the end of its "
+"certificate. The queue, turn and Host values describe the whole "
+"deployment and, like the background loop values, come from the API "
+"process alone, so nothing is counted twice. The GitHub and model relays "
+"pass answers through, so their status classes and times are largely "
+"GitHub's and the model providers' own."
 msgstr ""
-"中继只提供 `cloud_agent_http_*` 和 `cloud_agent_db_pool_*` "
-"指标。队列、轮次和主机的数值描述整个部署，它们和后台循环的数值一样，只由 API 进程提供，所以不会重复计数。GitHub "
+"中继只提供 `cloud_agent_http_*` 和 `cloud_agent_db_pool_*` 指标，GitHub "
+"中继还提供其证书的过期时间。队列、轮次和主机的数值描述整个部署，它们和后台循环的数值一样，只由 API 进程提供，所以不会重复计数。GitHub "
 "中继和模型中继会原样传回上游的响应，所以它们的状态类别和耗时主要反映 GitHub 和模型提供商自身的情况。"
 
 #: ../developer/deployment-reliability.md:348
@@ -908,9 +919,12 @@ msgstr ""
 "`cloud-agent-node` 抓取标准的 [node "
 "exporter](https://github.com/prometheus/node_exporter)，每台主机和数据库所在的机器都要运行它。磁盘告警和磁盘面板依赖这些数据。它的端口同样不要公开。"
 
-#: ../developer/deployment-reliability.md:367
-msgid "The relays' jobs are optional, under any other names, such as those above."
-msgstr "中继的抓取任务是可选的，可以使用任何其他名称，例如上文示例中的名称。"
+#: ../developer/deployment-reliability.md:368
+msgid ""
+"The relays' jobs are optional, under any other names, such as those "
+"above. The alert on the end of the GitHub relay's certificate needs that "
+"relay's job."
+msgstr "中继的抓取任务是可选的，可以使用任何其他名称，例如上文示例中的名称。GitHub 中继证书过期的告警需要该中继的抓取任务。"
 
 #: ../developer/deployment-reliability.md:369
 msgid "Before you rely on the alerts:"

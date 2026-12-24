@@ -675,8 +675,9 @@ class ComputeResourceRepository(Protocol):
 
         Each sandbox's latest checkpoint captured there, each confirmed
         removal of a container left behind there, each finished deletion of a
-        sandbox there, and each request for one that ended without success. See
-        ``RecordedHostState``.
+        sandbox there, and each request for one that ended without success. Also
+        each deleted sandbox that was once there, and each erased one, wherever
+        it was. See ``RecordedHostState``.
         """
         ...
 
