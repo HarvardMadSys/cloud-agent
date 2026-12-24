@@ -269,7 +269,7 @@ class MemberSessions:
             # launch needs, beside the preparation.
             self._manager.warm_guest_observer(group.spec, inspection.container_id)
             self._manager.warm_first_launch(group.spec, inspection.container_id)
-        finish_thaw(self._state, group)
+        finish_thaw(self._state, group, until=conflict_deadline(wait_until))
         with self._state.lock:
             if not self._state.holds_locked(group, member):
                 raise SessionLeaseLost("shared sandbox lifecycle changed during activation")

@@ -254,6 +254,7 @@ class StandInManager:
         manifest: str,
         require_exact_census: bool = True,
         expected_container_id: str | None = None,
+        until: float | None = None,
     ) -> None:
         if expected_container_id is not None:
             assert self.items[spec.container_name].container_id == expected_container_id

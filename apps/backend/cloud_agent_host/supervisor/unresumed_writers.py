@@ -91,10 +91,11 @@ def _remember(
         )
 
 
-def finish_thaw(state: SharedSessionState, group: _Group) -> None:
+def finish_thaw(state: SharedSessionState, group: _Group, *, until: float | None = None) -> None:
     """Resume what an earlier thaw of ``group`` left stopped, or raise.
 
-    It holds the exclusive workspace meanwhile, so that no other freeze begins.
+    It holds the exclusive workspace meanwhile, so that no other freeze begins. What is not done
+    at ``until``, on the monotonic clock, stays owed for the next try.
     """
     with state.lock:
         owed = group.unresumed_writers
@@ -123,6 +124,7 @@ def finish_thaw(state: SharedSessionState, group: _Group) -> None:
                 manifest=owed.manifest,
                 require_exact_census=False,
                 expected_container_id=owed.container_id,
+                until=until,
             )
         except WritersStillStopped:
             raise

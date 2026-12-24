@@ -291,7 +291,7 @@ def freeze(
         if expected_container_id is not None:
             manager.exact.require_exact(spec, expected_container_id)
     except BaseException as exc:
-        still_stopped = _resume_failed_freeze(
+        unresumed = _resume_failed_freeze(
             manager,
             spec,
             target_uids=target_uids,
@@ -300,24 +300,35 @@ def freeze(
             manifest=manifest,
             expected_container_id=expected_container_id,
         )
-        if still_stopped and isinstance(exc, Exception) and not isinstance(exc, RetainedChatLost):
-            raise WritersStillStopped(str(exc), manifest=manifest) from exc
+        if (
+            unresumed is not None
+            and isinstance(exc, Exception)
+            and not isinstance(exc, RetainedChatLost)
+        ):
+            raise _still_stopped(exc, unresumed) from exc
         raise
     return manifest
 
 
 def _resume_failed_freeze(
     manager: MemberExecMixin, spec: ChatSandboxSpec, **census: Unpack[_Census]
-) -> bool:
-    """Resume what a failed freeze stopped; whether some of it may still be stopped."""
+) -> WritersStillStopped | None:
+    """Resume what a failed freeze stopped; the error, when some of it may still be stopped."""
     try:
-        _resume(manager, spec, require_exact_census=False, abandoned=True, **census)
-    except WritersStillStopped:
-        return True
+        _resume(manager, spec, require_exact_census=False, abandoned=True, until=None, **census)
+    except WritersStillStopped as exc:
+        return exc
     except Exception:
         # The container was replaced, and its processes went with it.
-        return False
-    return False
+        return None
+    return None
+
+
+def _still_stopped(first: BaseException, unresumed: WritersStillStopped) -> WritersStillStopped:
+    """The ``first`` error of a freeze or thaw, saying that the resume after it failed as well."""
+    error = WritersStillStopped(str(first), manifest=unresumed.manifest)
+    error.add_note(f"the resume after it failed too: {unresumed}")
+    return error
 
 
 def thaw(
@@ -328,12 +339,15 @@ def thaw(
     manifest: str,
     require_exact_census: bool = True,
     expected_container_id: str | None = None,
+    until: float | None = None,
 ) -> None:
     """Resume exactly the frozen PID/start pairs and detect new writers.
 
     What the thaw reads first only narrows and checks it: without the manifest, each identity's
     receipt in the guest still names what was stopped as it. So a failed read is raised once the
     processes run again. The manifest stays only when :class:`WritersStillStopped` is raised.
+
+    ``until``, on the monotonic clock, is when a caller that cannot wait longer has it give up.
     """
     named = re.fullmatch(
         rf"{re.escape(ACTIVATION_TMPFS)}/snapshot-([0-9a-f]{{32}})\.pids", manifest
@@ -351,7 +365,7 @@ def thaw(
             spec,
             ["/bin/sh", "-c", script, "sh", manifest],
             workdir="/",
-            timeout_s=20,
+            timeout_s=_exec_timeout_s(until),
             user_uid=manager.backend.uid,
             user_gid=manager.backend.gid,
             expected_container_id=expected_container_id,
@@ -383,8 +397,8 @@ def thaw(
     receipt_lost = isinstance(receipt, BaseException)
     frozen, already_stopped = ([], []) if receipt_lost else receipt
     if isinstance(operations, BaseException):
-        # The manifest names every identity a process was stopped as. Without it any may be.
-        operations = [*ENVIRONMENT_UIDS, *ACTION_UIDS] if receipt_lost else []
+        # The manifest names every identity a process was stopped as.
+        operations = _possible_operations(manager, spec) if receipt_lost else []
     named_uids = {uid for _, uid, _ in [*frozen, *already_stopped]}
     known = [manager.backend.uid, *members, *operations]
     try:
@@ -397,12 +411,13 @@ def thaw(
             manifest=manifest,
             require_exact_census=require_exact_census and failure is None,
             abandoned=receipt_lost,
+            until=until,
             expected_container_id=expected_container_id,
         )
-    except WritersStillStopped:
+    except WritersStillStopped as exc:
         if failure is None:
             raise
-        raise WritersStillStopped(str(failure), manifest=manifest) from failure
+        raise _still_stopped(failure, exc) from failure
     except Exception as exc:
         failure = failure or exc
     if failure is not None:
@@ -416,6 +431,22 @@ def thaw(
             + removed.stderr.decode("utf-8", "replace")[:300]
         )
     require_exact()
+
+
+def _possible_operations(manager: MemberExecMixin, spec: ChatSandboxSpec) -> list[int]:
+    """The operation identities that may have stopped processes, listed once more.
+
+    Every one of them, an exec each, only when the list fails again.
+    """
+    try:
+        return manager.operation_writer_uids(spec)
+    except SandboxError:
+        return [*ENVIRONMENT_UIDS, *ACTION_UIDS]
+
+
+def _exec_timeout_s(until: float | None) -> float:
+    """An exec's 20 seconds, or what is left of them before ``until``, but time to answer."""
+    return 20 if until is None else min(20.0, max(1.0, until - time.monotonic()))
 
 
 def parse_frozen_processes(
@@ -492,6 +523,7 @@ def _resume(
     manifest: str,
     require_exact_census: bool,
     abandoned: bool,
+    until: float | None,
     expected_container_id: str | None,
 ) -> None:
     """Resume each receipt as its owner and report any changed census.
@@ -551,6 +583,8 @@ def _resume(
     )
 
     deadline = time.monotonic() + RESUME_BUDGET_S
+    if until is not None:
+        deadline = min(deadline, until)
 
     def resume(uid: int) -> bool:
         """Resume ``uid``'s processes; whether the census still holds."""
@@ -575,7 +609,7 @@ def _resume(
                 *expected,
             ],
             workdir="/",
-            timeout_s=20,
+            timeout_s=_exec_timeout_s(until),
             user_uid=uid,
             user_gid=manager.backend.gid,
             expected_container_id=expected_container_id,

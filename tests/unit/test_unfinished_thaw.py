@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import time
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,6 +30,9 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
+from cloud_agent_host.session_lifecycle import CONFLICT_WAIT_S, SessionBusy
+from cloud_agent_host.supervisor.group_lifecycle_state import ExclusiveHolder
+from cloud_agent_host.supervisor.unresumed_writers import finish_thaw
 from cloud_agent_shared.environment import BoundEnvironment
 
 _SPEC = ChatSandboxSpec(
@@ -110,6 +114,45 @@ def test_a_failed_read_is_raised_once_the_processes_run_again(failing):
     assert set(guest.resumed) == (every if len(failing) == 2 else set(guest.stopped))
 
 
+def test_the_owners_are_listed_again_before_every_identity_is_asked():
+    guest = _Guest()
+    manifest = guest.frozen()
+    guest.failing = {"read"}
+    capture, failures = guest.manager.exec_capture, [_TIMED_OUT]
+
+    def fail_once(spec, argv, **kwargs):
+        if argv[2] == writers._PROCESS_OWNERS and failures:
+            raise SandboxError(failures.pop())
+        return capture(spec, argv, **kwargs)
+
+    guest.manager.exec_capture = fail_once
+    with pytest.raises(SandboxError, match="timed out"):
+        guest.thaw(manifest)
+
+    assert not any(guest.stopped.values())
+    assert set(guest.resumed) == set(guest.stopped)
+
+
+def test_a_caller_that_cannot_wait_ends_the_thaw_and_leaves_the_manifest():
+    guest = _Guest()
+    manifest = guest.frozen()
+    capture, timeouts = guest.manager.exec_capture, []
+
+    def timed(spec, argv, **kwargs):
+        timeouts.append(kwargs["timeout_s"])
+        return capture(spec, argv, **kwargs)
+
+    guest.manager.exec_capture = timed
+    with pytest.raises(writers.WritersStillStopped, match="took too long"):
+        writers.thaw(
+            guest.manager, _SPEC, slot_ids=[0], manifest=manifest, until=time.monotonic() - 1
+        )
+
+    assert guest.resumed == []
+    assert guest.manifest is not None
+    assert max(timeouts) <= 10
+
+
 def test_a_container_that_cannot_be_checked_does_not_keep_its_processes_stopped(monkeypatch):
     guest = _Guest()
     manifest = guest.frozen()
@@ -153,6 +196,10 @@ def test_a_resume_that_goes_on_failing_leaves_the_manifest_for_a_later_thaw(mani
         guest.thaw(manifest)
 
     assert raised.value.manifest == manifest
+    # Behind the read's error, the resume's own.
+    notes = getattr(raised.value, "__notes__", [])
+    assert notes if not manifest_read else not notes
+    assert all("could not be resumed" in note for note in notes)
     assert guest.stopped == {10001: False, MEMBER_UID_BASE: False, _SERVICE: True}
     assert guest.manifest is not None
     guest.failing = set()
@@ -264,9 +311,16 @@ class _Failing:
         self.manager, self.supervisor, self.lease, preparer = _booted(tmp_path, _installed())
         self.stuck = True
         self.thaws: list[str] = []
+        #: When the last thaw had to give up.
+        self.until: float | None = None
+        #: What a thaw raises once it resumed the processes.
+        self.after: SandboxError | None = None
 
-        def thaw(_spec, *, manifest, **_kwargs):
+        def thaw(_spec, *, manifest, until=None, **_kwargs):
             self.thaws.append(manifest)
+            self.until = until
+            if self.after is not None:
+                raise self.after
             if self.stuck:
                 raise writers.WritersStillStopped(_TIMED_OUT, manifest=manifest)
 
@@ -289,7 +343,7 @@ class _Failing:
             self.prepare(self.lease.token)
         self.supervisor.abandon("athr_source", self.lease.token, lost=False)
 
-    def acquire(self):
+    def acquire(self, **changes):
         return self.supervisor.acquire(
             _group_spec(),
             thread_id="athr_source",
@@ -297,6 +351,7 @@ class _Failing:
             activation_generation=2,
             has_settled_context=True,
             manifest=[replace(item, activation_generation=1) for item in _members()],
+            **changes,
         )
 
     @property
@@ -372,3 +427,49 @@ def test_a_failed_thaw_of_the_initial_archive_is_owed_too(tmp_path):
 
     assert len(chat.thaws) == 2
     assert chat.group.unresumed_writers is None
+
+
+def test_an_error_after_the_resume_ends_the_debt(tmp_path):
+    """The manifest of a freeze that failed was never written, which its later thaw reports."""
+    chat = _Failing(tmp_path)
+    chat.fail_the_turn()
+    chat.after = SandboxError("shared snapshot writer manifest is unavailable: No such file")
+
+    assert chat.acquire().token
+    assert chat.group.unresumed_writers is None
+
+
+def test_an_owed_thaw_does_not_begin_while_another_holds_the_workspace(tmp_path):
+    chat = _Failing(tmp_path)
+    chat.fail_the_turn()
+    chat.stuck = False
+    asked, state = len(chat.thaws), chat.supervisor.state
+    with state.lock:
+        hold = chat.group.life.begin_exclusive_locked(ExclusiveHolder.ENVIRONMENT)
+
+    with pytest.raises(SessionBusy, match="snapshot capture is in progress"):
+        finish_thaw(state, chat.group)
+
+    assert len(chat.thaws) == asked
+    assert chat.group.life.exclusive is hold
+    assert chat.group.unresumed_writers is not None
+    with state.lock:
+        chat.group.life.end_exclusive_locked(hold)
+    finish_thaw(state, chat.group)
+    assert chat.group.unresumed_writers is None
+
+
+def test_an_activation_gives_the_owed_thaw_no_longer_than_it_waits_for_a_conflict(tmp_path):
+    chat = _Failing(tmp_path)
+    chat.fail_the_turn()
+
+    with pytest.raises(writers.WritersStillStopped):
+        chat.acquire()
+    assert chat.until is not None
+    assert 0 < chat.until - time.monotonic() <= CONFLICT_WAIT_S
+
+    wait_until = time.monotonic() + 5
+    with pytest.raises(writers.WritersStillStopped):
+        chat.acquire(wait_until=wait_until)
+    assert chat.until == wait_until
+    assert chat.group.unresumed_writers is not None
