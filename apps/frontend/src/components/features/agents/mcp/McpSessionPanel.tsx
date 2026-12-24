@@ -11,11 +11,11 @@ import {
   getMcpThreadBindings,
   updateMcpThreadBinding,
   type McpBindingApi,
-  type McpBindingRequest,
   type McpCapabilityApi,
   type McpCapabilityKind,
   type McpPolicy,
 } from '@/lib/api/mcp';
+import { bindingRequest, switched, unlistedDenials } from './bindingChanges';
 import { useAction } from '@/lib/useAction';
 import { failureText } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
@@ -257,16 +257,7 @@ function McpSessionPanelContent({ threadId }: McpSessionPanelProps) {
 
   async function persist(binding: McpBindingApi, message: string) {
     setNotice(null);
-    const payload: McpBindingRequest = {
-      connection_id: binding.connection_id,
-      alias: binding.alias,
-      enabled: binding.enabled,
-      use_defaults: binding.selection_pending,
-      tools: binding.tools,
-      resources: binding.resources,
-      prompts: binding.prompts,
-    };
-    const response = await updateMcpThreadBinding(threadId, payload);
+    const response = await updateMcpThreadBinding(threadId, bindingRequest(binding));
     setBindings(response.bindings);
     // Keep unsaved edits to every other server.
     const saved = response.bindings.find((item) => item.connection_id === binding.connection_id);
@@ -280,26 +271,26 @@ function McpSessionPanelContent({ threadId }: McpSessionPanelProps) {
 
   function toggle(binding: McpBindingApi) {
     const enabled = !binding.enabled;
-    const hasAllowedTools = Object.values(selectionOf(binding)).some((rules) =>
-      Object.values(rules).some((policy) => policy !== 'deny'),
-    );
-    // A previously empty selection becomes the standard allow-every-call mode; custom permissions
-    // survive switching a server off and on.
-    const next =
-      enabled && !hasAllowedTools && !binding.selection_pending
-        ? { ...binding, enabled, selection_pending: true, tools: {}, resources: {}, prompts: {} }
-        : { ...binding, enabled };
     const message = enabled
       ? `${binding.connection_label} will be available with your next message.`
       : `${binding.connection_label} is off for this conversation.`;
-    void run(() => persist(next, message), 'save');
+    void run(() => persist(switched(binding, enabled), message), 'save');
   }
 
   function savePermissions(binding: McpBindingApi, reset = false) {
     const selection = selections[binding.connection_id] ?? draftSelection(binding);
+    const kept = (key: keyof Selection) => ({
+      ...unlistedDenials(binding[key], selection[key]),
+      ...selection[key],
+    });
+    const withStoredDenials: Selection = {
+      tools: kept('tools'),
+      resources: kept('resources'),
+      prompts: kept('prompts'),
+    };
     const next = reset
       ? { ...binding, selection_pending: true, tools: {}, resources: {}, prompts: {} }
-      : { ...binding, ...selection };
+      : { ...binding, ...withStoredDenials };
     const message = reset
       ? 'Permissions reset. Every tool is allowed.'
       : 'Permissions saved. Restrictions apply immediately; newly available tools appear with your next message.';

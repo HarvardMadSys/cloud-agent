@@ -125,6 +125,7 @@ export function threadQueue(overrides: Partial<ThreadQueueApi> = {}): ThreadQueu
     latest_job_id: null,
     latest_turn_no: null,
     latest_job_state: null,
+    mid_turn_input_supported: false,
     ...overrides,
   };
 }

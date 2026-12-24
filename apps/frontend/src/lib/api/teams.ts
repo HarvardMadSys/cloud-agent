@@ -1,64 +1,26 @@
+import type { ApiSchemas } from './generated';
 import { getJson, jsonRequest, requestJson, requestOk } from './request';
 
 const TEAMS = '/v1/agent/teams';
 
-type TeamRole = 'owner' | 'admin' | 'member';
-type InvitationStatus = 'open' | 'claimed' | 'revoked' | 'expired';
-type JoinRequestState = 'pending' | 'approved' | 'declined' | 'cancelled' | 'expired';
+type TeamRole = ApiSchemas['TeamResponse']['role'];
 
-export interface Team {
-  id: string;
-  name: string;
-  role: TeamRole;
-  /**
-   * Sent with a rename, transfer or delete, so that a stale page cannot overwrite a newer change.
-   */
-  revision: number;
-  member_count: number;
-}
+/** `revision` goes with a rename, transfer or delete: a stale page cannot overwrite a newer one. */
+export type Team = ApiSchemas['TeamResponse'];
 
-export interface TeamPerson {
-  user_id: string;
-  /** The profile name, else the account email; may be empty. */
-  display_name: string;
-  email: string | null;
-  avatar_data_url: string;
-}
+/** `display_name` is the profile name, else the account email; may be empty. */
+export type TeamPerson = ApiSchemas['TeamPerson'];
 
-export interface TeamMember extends TeamPerson {
-  role: TeamRole;
-}
+export type TeamMember = ApiSchemas['TeamMemberResponse'];
 
-export interface TeamInvitation {
-  id: string;
-  status: InvitationStatus;
-  created_at: string;
-  expires_at: string;
-  request_state: JoinRequestState | null;
-}
+export type TeamInvitation = ApiSchemas['InvitationResponse'];
 
-interface CreatedInvitation {
-  invitation: TeamInvitation;
-  /** Only in the response that created the link; never retrievable again. */
-  token: string | null;
-}
+/** `token` is only in the response that created the link; never retrievable again. */
+type CreatedInvitation = ApiSchemas['InvitationCreatedResponse'];
 
-export interface TeamJoinRequest extends TeamPerson {
-  id: string;
-  state: JoinRequestState;
-  created_at: string;
-  expires_at: string;
-}
+export type TeamJoinRequest = ApiSchemas['JoinRequestResponse'];
 
-export interface OwnJoinRequest {
-  id: string;
-  team_id: string;
-  team_name: string;
-  inviter_display_name: string;
-  state: JoinRequestState;
-  created_at: string;
-  expires_at: string;
-}
+export type OwnJoinRequest = ApiSchemas['OwnJoinRequestResponse'];
 
 function team(teamId: string, suffix = ''): string {
   return `${TEAMS}/${encodeURIComponent(teamId)}${suffix}`;

@@ -121,7 +121,7 @@ it('keeps focus on More while the reasoning levels are refreshed, and on the car
   expect(more).toBeEnabled();
   expect(more).toHaveFocus();
   expect(edits.refreshModelConnectionEfforts).toHaveBeenCalledTimes(1);
-  await refreshing.answer({ ...first, updated_at: 'refreshed' });
+  await refreshing.answer({ ...first, updated_at: 'refreshed', kept_previous_efforts: false });
   expect(await screen.findByRole('status')).toHaveTextContent(/same reasoning levels/);
   await waitFor(() => expect(moreOf(first.name)).toHaveFocus());
 });

@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from cloud_agent.application.model_connection_anthropic import messages_url, models_url
+from cloud_agent_host.container.chat_sandbox_models import claude_member_config_dir
+from cloud_agent_host.native_memories import NATIVE_MEMORY_DIRS
 from cloud_agent_host.runtimes import (
     ClaudeCodeRuntime,
     CodexRuntime,
@@ -79,6 +83,21 @@ def test_anthropics_own_api_keeps_the_clis_tool_search():
         assert env["CLAUDE_CODE_DISABLE_1M_CONTEXT"] == "1"
     # Effort stays Auto on a connection.
     assert "--effort" not in argv
+
+
+def test_every_chat_opens_with_the_same_text_except_on_anthropics_own_api():
+    """A provider reuses a prompt it has read only while the text is the same."""
+    chats = [claude_member_config_dir(slot, f"thread-{slot}") for slot in (0, 1)]
+    launches = [_prepare("https://api.example.com", config_dir=chat) for chat in chats]
+    settings = [json.loads(argv[argv.index("--settings") + 1]) for argv, _env in launches]
+    # The directory the host reads the notes from, under a path that names no chat.
+    assert settings[0]["autoMemoryDirectory"] == NATIVE_MEMORY_DIRS["claude-code"]
+    assert settings[0] == settings[1]
+    assert [env["CLAUDE_CODE_ATTRIBUTION_HEADER"] for _argv, env in launches] == ["0", "0"]
+
+    argv, env = _prepare("https://api.anthropic.com", config_dir=chats[0])
+    assert "CLAUDE_CODE_ATTRIBUTION_HEADER" not in env
+    assert "autoMemoryDirectory" not in argv[argv.index("--settings") + 1]
 
 
 @pytest.mark.parametrize("runtime", [PiRuntime(), CodexRuntime()])

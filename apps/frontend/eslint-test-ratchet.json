@@ -11,11 +11,11 @@
     },
     {
       "files": ["src/components/features/agents/JobDetail.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 3840 }] }
+      "rules": { "max-lines": ["error", { "max": 3837 }] }
     },
     {
       "files": ["src/components/features/agents/composer/TaskComposer.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 2176 }] }
+      "rules": { "max-lines": ["error", { "max": 2169 }] }
     },
     {
       "files": ["src/app/(agents)/admin/settings/page.test.tsx"],

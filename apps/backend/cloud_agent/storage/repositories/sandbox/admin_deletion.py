@@ -859,7 +859,11 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 conn,
                 request_id=request_id,
                 outcome="applied",
-                details={"archive_key": group["deletion_archive_key"]},
+                details={
+                    "archive_key": group["deletion_archive_key"],
+                    "sha256": group["deletion_sha256"],
+                    "size_bytes": group["deletion_size_bytes"],
+                },
             )
         return True
 
@@ -1183,7 +1187,11 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         sandbox_manager_confirmed_stopped: bool = False,
         confirmed_docker_status: str | None = None,
     ) -> None:
-        """Record a deletion request, or its resumption, with its transition."""
+        """Record a deletion request, or its resumption, with its transition.
+
+        With its result it is what remains of the deletion once the account is erased, and a
+        server is only released when its receipts match (``recorded_host_state``).
+        """
         await insert_audit_row(
             conn,
             action=action,
@@ -1192,6 +1200,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             target_user_id=group["user_id"],
             details={
                 "sandbox_id": group["id"],
+                "thread_id": group["origin_thread_id"],
                 "request_id": request_id,
                 "host": group["host"],
                 "generation": group["generation"],

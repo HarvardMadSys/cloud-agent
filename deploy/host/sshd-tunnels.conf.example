@@ -45,6 +45,10 @@
 #   sshd -T -C user=cloud-agent-control,host=localhost,addr=127.0.0.1 \
 #     | grep -E '^(allowtcpforwarding|permitopen|permitlisten|gatewayports) '
 #
+# `ClientAliveInterval` and `ClientAliveCountMax` end a session whose client is
+# gone within about a minute. Without them it keeps its reverse port until TCP
+# gives up, which can take hours, and the host's next tunnel is refused.
+#
 # On the control-plane machine, also let the reverse ports answer only on that
 # Docker bridge interface. Linux accepts a packet for any local address on any
 # interface, so the bind address alone does not keep LAN neighbours out.
@@ -69,6 +73,8 @@ Match User cloud-agent-mcp
     PermitTTY no
     PermitUserRC no
     PermitTunnel no
+    ClientAliveInterval 15
+    ClientAliveCountMax 3
 
 # Host control: the main API, plus the one reverse listener for the sandbox manager.
 # `clientspecified` binds exactly the requested address; PermitListen and the
@@ -91,6 +97,8 @@ Match User cloud-agent-control
     PermitTTY no
     PermitUserRC no
     PermitTunnel no
+    ClientAliveInterval 15
+    ClientAliveCountMax 3
 
 # Model relay: one local forward to the model relay's listener.
 Match User cloud-agent-model
@@ -111,6 +119,8 @@ Match User cloud-agent-model
     PermitTTY no
     PermitUserRC no
     PermitTunnel no
+    ClientAliveInterval 15
+    ClientAliveCountMax 3
 
 # GitHub relay: one local forward to the GitHub relay's TLS listener (8443
 # unless AGENT_GITHUB_RELAY_PORT moves it). Without this block its key, whose
@@ -135,4 +145,6 @@ Match User cloud-agent-github
     PermitTTY no
     PermitUserRC no
     PermitTunnel no
+    ClientAliveInterval 15
+    ClientAliveCountMax 3
 Match all

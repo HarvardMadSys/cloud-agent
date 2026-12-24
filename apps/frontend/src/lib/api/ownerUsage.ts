@@ -1,80 +1,32 @@
-import type { AdminUsageAggregate, AdminUsageBreakdown, AdminUsageDay } from './adminUsage';
 import type { ApiSchemas } from './generated';
 import { getJson, withQuery } from './request';
+import type { Sent } from './sent';
 
 const USAGE = '/v1/agent/usage';
 
 export type ContainerState = ApiSchemas['OwnerContainer']['state'];
 
-interface OwnerContainerChat {
-  /** The chat's latest turn, which a chat link opens. */
-  job_id: string | null;
-  title: string | null;
-  archived: boolean;
-}
+export type OwnerContainer = Sent<ApiSchemas['OwnerContainer']>;
 
-interface OwnerContainerReading {
-  cpu_cores: number | null;
-  memory_bytes: number | null;
-  stale: boolean;
-}
-
-export interface OwnerContainer {
-  id: string;
-  state: ContainerState;
-  repo: string | null;
-  chats: OwnerContainerChat[];
-  chat_count: number;
-  cpu_limit_cores: number | null;
-  memory_limit_bytes: number | null;
-  reading: OwnerContainerReading | null;
-  last_activity_at: string;
-  /** When an idle running container stops by itself. */
-  idle_deadline: string | null;
-}
-
-export interface OwnerContainerList {
-  counts: Partial<Record<ContainerState, number>>;
-  total_count: number;
-  /** Sums over running containers with a fresh sample; the rest are counted. */
-  current: { cpu_cores: number; memory_bytes: number; unmeasured: number };
-  containers: OwnerContainer[];
-  next_cursor: string | null;
-}
+/** `current` sums over running containers with a fresh sample; the rest are counted. */
+export type OwnerContainerList = Sent<ApiSchemas['OwnerContainerList']>;
 
 /** `measured_seconds` is the running time covered by samples; CPU and memory describe only it. */
-export type OwnerResourceTotals = ApiSchemas['OwnerResourceTotals'];
-export type OwnerResourceDay = ApiSchemas['OwnerResourceDay'];
+export type OwnerResourceTotals = Sent<ApiSchemas['OwnerResourceTotals']>;
+export type OwnerResourceDay = Sent<ApiSchemas['OwnerResourceDay']>;
 
 /** UTC days. */
 export type UsageRangePreset = ApiSchemas['UsageRange']['preset'];
 export const USAGE_RANGE_PRESETS: readonly UsageRangePreset[] = ['today', '7d', '30d', 'all'];
 export type UsageBucket = ApiSchemas['UsageRange']['bucket'];
 
-export interface UsageRange {
-  preset: UsageRangePreset;
-  since: string;
-  until: string;
-  bucket: UsageBucket;
-  /** The earliest retained record, for `all`. */
-  first_record_at: string | null;
-}
+/** `first_record_at` is the earliest retained record, for `all`. */
+export type UsageRange = Sent<ApiSchemas['UsageRange']>;
 
-export interface OwnerResourceHistory {
-  generated_at: string;
-  totals: OwnerResourceTotals;
-  days: OwnerResourceDay[];
-  period: UsageRange | null;
-}
+export type OwnerResourceHistory = Sent<ApiSchemas['OwnerResourceHistory']>;
 
-export interface OwnerTokenUsage {
-  generated_at: string;
-  summary: AdminUsageAggregate;
-  /** In the order a chart stacks them. */
-  days: AdminUsageDay[];
-  by_model: AdminUsageBreakdown;
-  period: UsageRange | null;
-}
+/** `days` come in the order a chart stacks them. */
+export type OwnerTokenUsage = Sent<ApiSchemas['OwnerTokenUsage']>;
 
 export type ContextSort = 'recent' | 'peak' | 'compactions' | 'requests';
 export const CONTEXT_SORTS: readonly ContextSort[] = ['recent', 'peak', 'compactions', 'requests'];
@@ -85,35 +37,13 @@ export const CONTEXT_SORTS: readonly ContextSort[] = ['recent', 'peak', 'compact
  */
 export type RecordedCategory = ApiSchemas['RecordedShare']['key'];
 
-export interface ContextComposition {
-  recorded: {
-    categories: { key: RecordedCategory; tokens: number }[];
-    total_tokens: number;
-    turns: number;
-    turns_profiled: number;
-    turns_truncated: number;
-  };
-}
+export type ContextComposition = Sent<ApiSchemas['ContextComposition']>;
 
-export interface ContextActivityDay {
-  day: string;
-  turns: number;
-  conversations: number;
-  main_requests: number;
-  compactions: number;
-  /** As the provider reported it, summed over the day's requests. */
-  prompt_tokens: number;
-}
+/** `prompt_tokens` is as the provider reported it, summed over the day's requests. */
+export type ContextActivityDay = Sent<ApiSchemas['ContextActivityDay']>;
 
 /** `repo` null is the temporary workspaces. */
-export interface ContextProject {
-  repo: string | null;
-  conversations: number;
-  turns: number;
-  main_requests: number;
-  compactions: number;
-  peak_prompt_tokens: number | null;
-}
+export type ContextProject = Sent<ApiSchemas['ContextProject']>;
 
 /** Applied by the server, over the whole range. */
 export interface ContextInsightsFilters {
@@ -123,54 +53,14 @@ export interface ContextInsightsFilters {
   day: string | null;
 }
 
-export interface ConversationContext {
-  thread_id: string;
-  title: string | null;
-  repo: string | null;
-  archived: boolean;
-  latest_job_id: string;
-  turns: number;
-  last_turn_at: string;
-  runtimes: string[];
-  models: string[];
-  attempts: number;
-  attempts_profiled: number;
-  main_requests: number;
-  peak_prompt_tokens: number | null;
-  latest_prompt_tokens: number | null;
-  context_window: number | null;
-  compactions: number;
-  /** Null when none was recorded. */
-  usage: AdminUsageAggregate | null;
-  composition: ContextComposition | null;
-}
+/** `usage` is null when none was recorded. */
+export type ConversationContext = Sent<ApiSchemas['ConversationContext']>;
 
-export interface ContextInsightsPage {
-  period: UsageRange;
-  generated_at: string;
-  summary: {
-    conversations: number;
-    conversations_observed: number;
-    main_requests: number;
-    subagent_requests: number;
-    compactions: number;
-    peak_prompt_tokens: number | null;
-    deleted_conversation_runs: number;
-  };
-  profiling: {
-    pending_attempts: number;
-    pending_capped: boolean;
-    complete: boolean;
-  };
-  conversations: ConversationContext[];
-  next_cursor: string | null;
-  /** First page only; ignores the day filter. */
-  activity: ContextActivityDay[] | null;
-  /** First page only; ignores the project filter. */
-  projects: ContextProject[] | null;
-  /** First page only: every matching conversation's, summed. */
-  composition: ContextComposition | null;
-}
+/**
+ * `activity` and `projects` come on the first page only and ignore the day and project filters;
+ * `composition` too, summed over every matching conversation.
+ */
+export type ContextInsightsPage = Sent<ApiSchemas['ContextInsightsPage']>;
 
 export async function getOwnerContainers(
   options: { cursor?: string | null; limit?: number } = {},

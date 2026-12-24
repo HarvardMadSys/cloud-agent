@@ -21,7 +21,7 @@ from cloud_agent.api.mcp_connections_shared import (
 from cloud_agent.application.mcp_binding_selection import prepare_bindings
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.models import ConnectionStatus
-from cloud_agent.mcp.registry import resolve_connection
+from cloud_agent.mcp.registry import binding_from_row, resolve_connection
 from cloud_agent.schemas.mcp import McpBindingInput  # noqa: TC001 — FastAPI resolves it.
 
 logger = get_logger(__name__)
@@ -126,12 +126,14 @@ async def _save_thread_bindings(
     """Replace a session's selection."""
     job_store = _require_store(store)
     await _require_thread(job_store, thread_id=thread_id, user_id=user["user_id"])
+    # Without the defaults: a server left out of a whole selection would be turned off by it.
+    rows = await job_store.mcp.list_mcp_bindings(thread_id=thread_id, add_defaults=merge)
     reserved: list[tuple[int, str]] = []
     if merge:
         changed = {item.connection_id for item in body.bindings}
         reserved = [
             (int(row["connection_id"]), str(row["alias"]))
-            for row in await job_store.mcp.list_mcp_bindings(thread_id=thread_id)
+            for row in rows
             if int(row["connection_id"]) not in changed
         ]
     prepared = await prepare_bindings(
@@ -140,6 +142,10 @@ async def _save_thread_bindings(
         user_id=user["user_id"],
         require_usable=False,
         reserved=reserved,
+        held={
+            int(row["connection_id"]): binding_from_row({**row, "thread_id": thread_id})
+            for row in rows
+        },
     )
     await job_store.mcp.replace_mcp_bindings(thread_id=thread_id, bindings=prepared, merge=merge)
     logger.info(
