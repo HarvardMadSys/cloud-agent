@@ -44,12 +44,14 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
+ACCOUNT = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
 
-async def _moving(pool: Any, store: Storage, *hosts: str) -> dict:
+
+async def _moving(pool: Any, store: Storage, *hosts: str, user_id: str = "user-1") -> dict:
     """A message to a chat whose host was removed, with ``hosts`` left to restore it."""
-    job, _ = await covered(pool, store)
+    job, _ = await covered(pool, store, user_id=user_id)
     message = await append_follow_up(
-        pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
+        pool, parent_job_id=job["id"], user_id=user_id, prompt="continue"
     )
     assert message is not None
     assert await store.host_pool.remove_host(host="runner-a") == "ok"
@@ -391,9 +393,9 @@ async def test_a_failing_chat_no_host_can_take_is_still_reported_as_that(
     assert queue_alarm(await _health(job_store)) == "queued_without_host"
 
 
-async def _lost(pool: Any, store: Storage) -> dict:
+async def _lost(pool: Any, store: Storage, **owner: str) -> dict:
     """A chat given up on after the only host reported its checkpoint invalid; its message."""
-    message = await _moving(pool, store, "runner-only")
+    message = await _moving(pool, store, "runner-only", **owner)
     for failed in range(1, INVALID_REPORTS_OF_ONE_HOST + 1):
         assert await _try_and_fail(store, message, "runner-only", checkpoint_valid=False)
         await age_restore_failure(pool, _wait(failed))
@@ -541,14 +543,15 @@ async def test_a_checkpoint_no_host_could_restore_is_not_one(
         "UPDATE agent_thread_sandbox_memberships SET context_status = 'lost'",
         "UPDATE agent_thread_sandbox_memberships SET native_state = 'lost'",
         "UPDATE agent_threads SET deleted_at = NOW()",
-        "INSERT INTO agent_local_accounts (id, status) VALUES ('user-1', 'deleted')",
+        "INSERT INTO agent_local_accounts (id, status, deleted_at) "
+        f"VALUES ('{ACCOUNT}', 'deleted', NOW())",
     ],
 )
 async def test_a_sandbox_that_no_message_can_continue_is_not_restored(
     job_pool, job_store: Storage, ended: str
 ):
     """It would stay in its checkpoint for good, so it neither offers a restore nor holds the bucket."""
-    await _lost(job_pool, job_store)
+    await _lost(job_pool, job_store, user_id=ACCOUNT)
     settings = await job_store.host_pool.sandbox_archive_settings()
     seen = await job_store.admin_sandboxes.detail("asbx_restore")
     assert seen is not None and seen.sandbox.restorable
