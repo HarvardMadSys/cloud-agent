@@ -54,6 +54,18 @@ class SandboxContextLost(Refused):
         )
 
 
+class SessionResetRefused(Refused):
+    """A message the agent's CLI would run as a command that drops the chat's session."""
+
+    def __init__(self, commands: tuple[str, ...]) -> None:
+        *others, last = (f"/{command}" for command in commands)
+        super().__init__(
+            "invalid",
+            "session_reset_refused",
+            f"{', '.join(others)} and {last} do not work in a task. To start over, open New task.",
+        )
+
+
 class ConversationChanged(Refused):
     """An idle-only message whose workspace is not as its sender last saw it."""
 

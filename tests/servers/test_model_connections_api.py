@@ -40,6 +40,7 @@ from cloud_agent.application.model_connections import (
     translator_token,
 )
 from cloud_agent.application.pending_messages import prepare_message
+from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.model_connections import (
     ModelConnectionConflict,
     ModelConnectionModelTaken,
@@ -1197,6 +1198,7 @@ async def _follow_up(connections, parent, **request):
     return await prepare_follow_up(
         parent,
         user={"user_id": _OWNER},
+        prompt=request.get("prompt", "go on"),
         skill_ids=None,
         attachment_ids=None,
         model=request.get("model"),
@@ -1220,6 +1222,18 @@ async def test_a_follow_up_inherits_its_source_and_rechecks_it():
         await _follow_up(connections, _parent())
     assert refused.value.status_code == 400
     assert refused.value.detail["error"]["reason"] == "disabled"
+
+
+async def test_only_claude_code_refuses_a_message_that_resets_its_session():
+    connections = FakeModelConnections()
+    row = _connection_row()
+    connections.rows[row["id"]] = row
+
+    # OpenCode reads it as the owner's text.
+    await _follow_up(connections, _parent(), prompt="/clear")
+    with pytest.raises(Refused) as refused:
+        await _follow_up(connections, _parent(runtime="claude-code"), prompt="/clear")
+    assert refused.value.type == "session_reset_refused"
 
 
 async def test_a_follow_up_switching_source_is_checked_against_the_new_one():
@@ -1279,6 +1293,7 @@ async def test_a_waiting_message_on_a_deleted_connection_is_held_with_the_reason
             "revision": 1,
             "user_id": _OWNER,
             "thread_id": "athr_1",
+            "prompt": "go on",
             "model": None,
             "model_connection_id": None,
         },
