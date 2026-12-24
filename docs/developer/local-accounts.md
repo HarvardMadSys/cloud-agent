@@ -498,7 +498,9 @@ With the `domains` policy, an account whose proven email domain is on the
 list (exactly, or under a `*.` entry) is approved, audited as
 `signup-policy`, as soon as it is verified. With an empty list every verified
 account is approved, phone accounts included; otherwise a phone account, which
-has no domain, waits for review.
+has no domain, waits for review. The policy never approves an account that was
+rejected or whose access was withdrawn: when it applies again, it waits for an
+administrator.
 
 The administrator flag grants nothing on its own, and granting it never
 approves an account. Suspension revokes the account's sessions, clears the

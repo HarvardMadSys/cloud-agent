@@ -615,6 +615,26 @@ async def test_the_domain_policy_approves_verified_accounts_from_listed_domains(
         assert len(notices) == 0  # no administrator has an address, none is configured
 
 
+async def test_the_domain_policy_leaves_withdrawn_access_to_an_administrator(env, monkeypatch):
+    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_APPROVAL", "domains")
+    storage, email = env.state.storage, "member@lab.edu"
+    account_id = await make_account(storage, email, admission="approved")
+    async with _client(env) as http:
+        assert (await _admin(http, env, account_id, "revoke")).status_code == 200
+        await enforce_ended_access(storage)
+        assert (await _login(http, email)).status_code == 200
+        applied = await http.post("/v1/waitlist", json={"purpose": "Thesis"})
+        assert applied.json()["status"] == "pending"
+        await http.post("/v1/auth/forgot-password", json={"email": email})
+        token = env.state.account_mailer.token("reset_password")
+        body = {"token": token, "password": "Another1Horse"}
+        assert (await http.post("/v1/auth/reset-password", json=body)).status_code == 200
+        waiting = await _login(http, email, "Another1Horse")
+        assert waiting.json()["agent_access"]["allowed"] is False
+        assert (await _admin(http, env, account_id, "approve")).status_code == 200
+        assert (await http.get("/v1/session/me")).json()["agent_access"]["allowed"] is True
+
+
 async def test_sign_up_requires_the_terms_a_captcha_and_an_allowed_domain(env, monkeypatch):
     async with _client(env) as http:
         terms = await http.post(
