@@ -120,6 +120,8 @@ async def _binding_views(
 ) -> list[BindingResponse]:
     """Render every binding on one thread, with what each connection offers."""
     rows = await job_store.mcp.list_mcp_bindings(thread_id=thread_id)
+    if not rows:
+        return []
     connections = {
         int(row["id"]): row for row in await job_store.mcp.list_mcp_connections(user_id=user_id)
     }
