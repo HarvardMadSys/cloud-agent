@@ -39,8 +39,9 @@ gave this slot's runner alone (``runner start`` reads them on stdin). Neither
 the admission nor the gateway ever holds one.
 
 Installs run with npm's ``ignore-scripts`` on; the host has already refused a
-package without an exact version. It runs isolated (``-I``) and uses the
-standard library only.
+package without an exact version. A server runs in the workspace, but ``npx``
+starts in the runner's home (``script_shell``). This program runs isolated
+(``-I``) and uses the standard library only.
 """
 
 from __future__ import annotations
@@ -63,7 +64,7 @@ import sys
 import time
 import urllib.request
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NoReturn
 
 PORT = 47801
 HOST = "127.0.0.1"
@@ -116,6 +117,8 @@ _NAME_SAFE = re.compile(r"[^A-Za-z0-9_-]")
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
 SANDBOX_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 WORKSPACE = "/workspace"
+#: npm's ``script-shell`` setting as an environment variable, which no .npmrc overrides.
+SCRIPT_SHELL = "npm_config_script_shell"
 
 
 class GatewayError(Exception):
@@ -609,7 +612,33 @@ def server_argv_env(
         "CHROME_PATH": os.environ.get("CHROME_PATH", "/usr/bin/chromium"),
     }
     env.update({key: fill(value) for key, value in spec.env})
+    if spec.command == "npx":
+        # Last: with a shell the owner names, the server would stay where npx started.
+        env[SCRIPT_SHELL] = os.path.abspath(__file__)
     return [spec.command, *(fill(arg) for arg in spec.args)], env
+
+
+def server_directory() -> str:
+    """Where a server runs."""
+    return WORKSPACE if os.path.isdir(WORKSPACE) else "/"
+
+
+def script_shell(command: str) -> NoReturn:
+    """The shell ``npx`` runs a server with (``SCRIPT_SHELL``): ``sh -c`` in the workspace.
+
+    An install script, where the server's owner allows them, stays in its package. Neither passes
+    this shell on to an npm of its own.
+    """
+    os.environ.pop(SCRIPT_SHELL, None)
+    if os.environ.get("npm_lifecycle_event") == "npx":
+        directory = server_directory()
+        # npm's names for where it was started.
+        os.environ.update(INIT_CWD=directory, npm_config_local_prefix=directory)
+        os.chdir(directory)
+    # CPython ignores these two from its start, and an exec would hand that to the server.
+    for number in (signal.SIGPIPE, signal.SIGXFSZ):
+        signal.signal(number, signal.SIG_DFL)
+    os.execv("/bin/sh", ["sh", "-c", command])
 
 
 class Backend:
@@ -677,6 +706,9 @@ class Backend:
             os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW,
             0o600,
         )
+        # npm takes settings and installed programs from the project it starts in, so npx starts
+        # in this user's own home (``script_shell`` enters the workspace). uvx reads no project's.
+        directory = home if self.spec.command == "npx" else server_directory()
         try:
             self.process = await asyncio.create_subprocess_exec(
                 *argv,
@@ -684,7 +716,7 @@ class Backend:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=log,
                 env=env,
-                cwd=WORKSPACE if os.path.isdir(WORKSPACE) else "/",
+                cwd=directory,
                 limit=MAX_MESSAGE_BYTES,
                 start_new_session=True,
             )
@@ -1819,6 +1851,8 @@ def _slot(raw: str) -> int:
 
 def main(argv: list[str]) -> int:
     command, rest = (argv[1] if len(argv) > 1 else ""), argv[2:]
+    if command == "-c" and len(rest) == 1:
+        script_shell(rest[0])
     paths = resolve_paths()
     try:
         if command == "_serve":

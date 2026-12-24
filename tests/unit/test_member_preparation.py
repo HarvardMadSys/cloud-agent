@@ -656,7 +656,12 @@ def _manager(guest: _Guest) -> ChatSandboxManager:
     manager.exec_capture = guest.exec_capture
     manager.spawn = lambda *_a, **_kw: guest.events.append(("spawn", None, None))
     manager.await_member_launch = lambda *_a, **_kw: None
-    for root_only in ("ensure_mcp_helpers", "ensure_kilo_mcp_runtime", "ensure_codex_mcp_policy"):
+    for root_only in (
+        "ensure_mcp_helpers",
+        "ensure_sandbox_mcp",
+        "ensure_kilo_mcp_runtime",
+        "ensure_codex_mcp_policy",
+    ):
         setattr(manager, root_only, lambda *_a: None)
     return manager
 

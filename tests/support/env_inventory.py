@@ -655,6 +655,12 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "platform",
+        "npm's name for the script it runs, by which the sandbox image's MCP gateway tells a "
+        "server that npx starts from an install script.",
+        names=("npm_lifecycle_event",),
+    ),
+    Family(
+        "platform",
         "Third-party images' own settings: PostgreSQL's and pgAdmin's.",
         names=(
             "POSTGRES_DB",
