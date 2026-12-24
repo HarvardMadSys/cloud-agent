@@ -7,7 +7,7 @@ import asyncio
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from tests.support.local_accounts import LOCAL_SECRET
+from tests.support.local_accounts import LOCAL_SECRET, act, finish_termination
 from tests.support.smtp_server import TRY_LATER, smtp_server
 
 from cloud_agent.accounts import config, mail_retries
@@ -52,38 +52,91 @@ async def http(app):
         yield client
 
 
-async def _until_delivered(smtp, count: int) -> None:
-    async with asyncio.timeout(10):
-        while len(smtp.delivered) < count:
-            await asyncio.sleep(0.02)
+@pytest.fixture
+def retry(app, monkeypatch):
+    """Ends the pauses between the attempts, and waits until each mail is settled."""
+    ended = asyncio.Event()
+
+    async def pause(_delay: float) -> None:
+        await ended.wait()
+
+    monkeypatch.setattr(mail_retries, "_pause", pause)
+
+    async def settle() -> None:
+        ended.set()
+        async with asyncio.timeout(20):
+            while app.state.mail_retries._waiting:
+                await asyncio.sleep(0.01)
+
+    return settle
 
 
-async def test_mail_the_server_takes_on_a_later_try_is_delivered(http, smtp, monkeypatch):
-    monkeypatch.setattr(mail_retries, "RETRY_DELAYS_S", (0.05, 0.05, 0.05))
+async def _verify(http, text: str) -> None:
+    code = text.split("Your verification code is:")[1].split()[0]
+    verified = await http.post("/v1/auth/verify-email/code", json={"email": _EMAIL, "code": code})
+    assert verified.status_code == 200, verified.text
+
+
+async def test_mail_the_server_takes_on_a_later_try_is_delivered(http, smtp, retry):
     smtp.answers = [TRY_LATER, TRY_LATER]
     assert (await http.post("/v1/auth/signup", json=_SIGN_UP)).status_code == 200
-    await _until_delivered(smtp, 1)
+    assert smtp.delivered == []
+    await retry()
+    assert [recipient for recipient, _text in smtp.delivered] == [_EMAIL]
     assert smtp.recipients == [_EMAIL] * 3
 
 
-async def test_after_an_outage_only_the_latest_link_arrives(http, smtp, monkeypatch):
+async def test_after_an_outage_only_the_latest_link_arrives(http, smtp, retry):
     """The hour's allowance is spent by then, and the one mail that comes holds a working code."""
-    monkeypatch.setattr(mail_retries, "RETRY_DELAYS_S", (0.5,))
     smtp.answers = [TRY_LATER] * 3
     assert (await http.post("/v1/auth/signup", json=_SIGN_UP)).status_code == 200
     for _ in range(2):
         again = await http.post("/v1/auth/resend-verification", json={"email": _EMAIL})
         assert again.status_code == 200
-    assert smtp.delivered == []
     refused = await http.post("/v1/auth/resend-verification", json={"email": _EMAIL})
     assert refused.status_code == 429
-    await _until_delivered(smtp, 1)
-    await asyncio.sleep(0.6)
+    assert smtp.delivered == []
+    await retry()
     ((recipient, text),) = smtp.delivered
     assert recipient == _EMAIL
-    code = text.split("Your verification code is:")[1].split()[0]
-    verified = await http.post("/v1/auth/verify-email/code", json={"email": _EMAIL, "code": code})
-    assert verified.status_code == 200, verified.text
+    await _verify(http, text)
+
+
+async def test_a_link_voided_during_its_first_attempt_is_not_sent_later(http, smtp, retry):
+    smtp.answers = ["hold"]
+    first = asyncio.create_task(http.post("/v1/auth/signup", json=_SIGN_UP))
+    async with asyncio.timeout(20):
+        while not smtp.recipients:
+            await asyncio.sleep(0.01)
+    again = await http.post("/v1/auth/resend-verification", json={"email": _EMAIL})
+    assert again.status_code == 200
+    ((_recipient, text),) = smtp.delivered
+    smtp.released.set()
+    assert (await first).status_code == 200
+    await retry()
+    assert len(smtp.delivered) == 1
+    await _verify(http, text)
+
+
+async def test_nothing_of_an_erased_account_is_mailed(http, app, smtp, retry, monkeypatch):
+    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION", "false")
+    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_ADMIN_NOTIFY", "true")
+    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_NOTIFY_EMAILS", "admin@school.edu")
+    smtp.answers = [TRY_LATER] * 2
+    application = {**_SIGN_UP, "use_case": "my thesis"}
+    assert (await http.post("/v1/auth/signup", json=application)).status_code == 200
+    forgot = await http.post("/v1/auth/forgot-password", json={"email": _EMAIL})
+    assert forgot.status_code == 200
+    assert sorted(smtp.recipients) == ["admin@school.edu", _EMAIL]
+    storage = app.state.storage
+    login = await storage.local_accounts.find_login("email", _EMAIL)
+    await act(storage, login.account.id, "delete")
+    await finish_termination(storage, login.account.id)
+    await storage.local_accounts.erase_account(
+        account_id=login.account.id, actor_id="admin-token", actor_account_id=None, admin_ip="t"
+    )
+    await retry()
+    assert smtp.delivered == [] and len(smtp.recipients) == 2
 
 
 async def test_refused_sign_ups_do_not_use_up_the_mailboxs_allowance(http, smtp, monkeypatch):

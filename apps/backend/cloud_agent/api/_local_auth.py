@@ -32,6 +32,7 @@ from cloud_agent.api._sensitive_routes import SensitiveRoute
 from cloud_agent.api.client_address import is_local
 from cloud_agent.api.deps import app_storage, get_client_ip, require_store
 from cloud_agent.api.errors import AgentConfigurationError, error_response, typed_error
+from cloud_agent.application.account_mail import while_due
 from cloud_agent.application.account_security import (
     AccountChanged,
     ConfirmationMismatch,
@@ -314,18 +315,17 @@ def _admin_notifier(
             return
         recipients = notify_recipients() or await accounts.admin_emails()
         for recipient in recipients:
-            send(
-                AccountMail(
-                    kind="new_application",
-                    to=recipient,
-                    link=f"{base}/admin/users?status=pending",
-                    details={
-                        "account": record.label,
-                        "user_name": record.user_name or "",
-                        "purpose": record.purpose,
-                    },
-                )
+            mail = AccountMail(
+                kind="new_application",
+                to=recipient,
+                link=f"{base}/admin/users?status=pending",
+                details={
+                    "account": record.label,
+                    "user_name": record.user_name or "",
+                    "purpose": record.purpose,
+                },
             )
+            send(while_due(accounts, mail, record.id))
 
     return notify
 

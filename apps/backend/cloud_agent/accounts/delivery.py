@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cloud_agent.accounts.mail import SmtpAccountMailer, run_apart
+from cloud_agent.accounts.mail import SmtpAccountMailer
+from cloud_agent.accounts.mail_threads import hand_over
 from cloud_agent.accounts.ses_tencent import TencentSesMailer, template_refusal
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import text_setting
@@ -53,7 +54,7 @@ class DeliveryMailer:
         if isinstance(transport, SmtpAccountMailer):
             return await transport.send(mail)
         try:
-            return await run_apart(lambda: transport.send(mail))
+            return await hand_over(mail, lambda: transport.send(mail))
         except Exception as exc:
             logger.warning(
                 "agent_account_mail_failed kind=%s cause=%s",

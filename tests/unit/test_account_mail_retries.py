@@ -156,36 +156,17 @@ async def test_a_message_is_given_up_after_a_few_attempts_without_naming_anyone(
     await retries.send(mailer, MAIL)
     await _settled(retries)
     assert len(mailer.attempts) == 4
-    assert "agent_account_mail_given_up kind=approved cause=attempts:4" in caplog.text
+    assert "agent_account_mail_given_up kind=approved cause=attempts" in caplog.text
     assert "person@school.edu" not in caplog.text and "https://x" not in caplog.text
 
 
-async def test_only_so_many_messages_wait(monkeypatch):
+async def test_only_so_many_messages_wait(monkeypatch, caplog):
     monkeypatch.setattr(mail_retries, "MAX_WAITING", 3)
     mailer, retries = _Mailer(*[None] * 5), MailRetries()
     for _ in range(5):
         await retries.send(mailer, MAIL)
     assert len(retries._waiting) == 3
-    retries.close()
-
-
-@pytest.mark.parametrize(
-    ("newer", "to", "left"),
-    [
-        ("verify_email", "person@school.edu", ["approved", "reset_password"]),
-        ("reset_password", "person@school.edu", ["approved", "verify_email"]),
-        # A second sign-up for the address voids the first one's link and mails a reset link.
-        ("account_exists", "person@school.edu", ["approved"]),
-        ("approved", "person@school.edu", ["approved", "reset_password", "verify_email"]),
-        ("verify_email", "other@school.edu", ["approved", "reset_password", "verify_email"]),
-    ],
-)
-async def test_a_newer_link_replaces_the_waiting_ones_it_makes_useless(newer, to, left):
-    mailer, retries = _Mailer(None, None, None), MailRetries()
-    for kind in ("approved", "verify_email", "reset_password"):
-        await retries.send(mailer, AccountMail(kind=kind, to="person@school.edu"))
-    await retries.send(mailer, AccountMail(kind=newer, to=to))
-    assert sorted(mail.kind for mail in retries._waiting.values()) == left
+    assert caplog.text.count("kind=approved cause=too_many_waiting") == 2
     retries.close()
 
 
@@ -195,6 +176,25 @@ async def test_closing_drops_what_waits_and_says_so(caplog):
     retries.close()
     assert not retries._waiting and len(mailer.attempts) == 1
     assert "agent_account_mail_given_up kind=approved cause=shutdown" in caplog.text
+
+
+async def test_a_first_attempt_cut_off_or_refused_by_a_shutdown_is_logged(caplog):
+    never = asyncio.Event()
+
+    class Hanging(_Mailer):
+        async def send(self, mail: AccountMail) -> bool | None:
+            await never.wait()
+
+    retries = MailRetries()
+    attempt = asyncio.create_task(retries.send(Hanging(), MAIL))
+    await asyncio.sleep(0)
+    attempt.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await attempt
+    retries.close()
+    await retries.send(_Mailer(None), MAIL)
+    assert not retries._waiting
+    assert caplog.text.count("agent_account_mail_given_up kind=approved cause=shutdown") == 2
 
 
 _STOPS_DURING_AN_ATTEMPT = """

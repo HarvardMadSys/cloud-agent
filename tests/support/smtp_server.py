@@ -20,7 +20,8 @@ class SmtpServer(socketserver.ThreadingTCPServer):
     """Takes each message unless ``answers`` holds something else for the next one.
 
     An answer is the reply to ``RCPT``, or ``"drop"``: take the message and close the connection
-    without saying so. ``goodbye`` is the reply to ``QUIT``.
+    without saying so, or ``"hold"``: answer :data:`TRY_LATER` once ``released`` is set.
+    ``goodbye`` is the reply to ``QUIT``.
     """
 
     allow_reuse_address = True
@@ -30,6 +31,7 @@ class SmtpServer(socketserver.ThreadingTCPServer):
         super().__init__(("127.0.0.1", 0), _Session)
         self.answers: list[str] = []
         self.goodbye = "221 bye"
+        self.released = threading.Event()
         self.recipients: list[str] = []
         self.delivered: list[tuple[str, str]] = []
 
@@ -48,6 +50,9 @@ class _Session(socketserver.StreamRequestHandler):
                 recipient = line.decode().split("<")[1].split(">")[0]
                 server.recipients.append(recipient)
                 answer = server.answers.pop(0) if server.answers else None
+                if answer == "hold":
+                    server.released.wait(30)
+                    answer = TRY_LATER
                 self._say(answer if answer and answer != "drop" else "250 ok")
             elif verb == b"DATA":
                 self._say("354 go")

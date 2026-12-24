@@ -807,11 +807,15 @@ Mail about one account (links, codes, decisions, notices) is sent after the
 response. When the mail server answers with a temporary refusal (`4xx`) or
 cannot be reached, the message is tried again after 30 seconds, 2 minutes and
 8 minutes. A permanent refusal is never tried again, nor is a message whose
-connection broke while it was handed over, since it may have arrived. A newer
-verification or reset link to the same address replaces one still waiting. At
-most 200 messages wait per process, and a restart drops them; the log says
-`agent_account_mail_given_up` for each message given up. A message to many
-accounts and an administrator's test message are tried once.
+connection broke while it was handed over, since it may have arrived. Right
+before each attempt the service asks the database whether the message is still
+due. A link that was used or replaced by a newer one is dropped, and so is any
+message about an account that has been erased or no longer has that address.
+
+A process hands over at most eight messages at once; others wait for their turn.
+At most 200 messages wait for a further attempt per process, and a restart drops
+them; the log says `agent_account_mail_given_up` for each message given up. A
+message to many accounts and an administrator's test message are tried once.
 
 Through Tencent SES, a use case or a reason for a refusal that does not fit the
 800 bytes is cut and ends in "…"; the whole text stays on the People page and,

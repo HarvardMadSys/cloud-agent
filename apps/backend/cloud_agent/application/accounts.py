@@ -44,6 +44,7 @@ from cloud_agent.accounts.policy import (
     is_email_domain_blocked,
     require_email_verification,
 )
+from cloud_agent.application.account_mail import while_due
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -244,9 +245,9 @@ class LocalAccountFlows:
         """An absolute link to a page of the web app."""
         return f"{self._web_base_url()}{page}"
 
-    def send(self, mail: AccountMail) -> None:
-        """Queue one message."""
-        self._send(mail)
+    def send(self, mail: AccountMail, account_id: str) -> None:
+        """Queue one message about ``account_id``."""
+        self._send(while_due(self._accounts, mail, account_id))
 
     async def mail_token(
         self,
@@ -278,8 +279,9 @@ class LocalAccountFlows:
             code_hash=tokens.email_code_hash(account_id, code) if code else None,
         )
         page = "/reset-password" if purpose == "reset_password" else "/verify-email"
-        self._send(
-            AccountMail(kind=kind, to=email, link=self.link(f"{page}#token={token}"), code=code)
+        self.send(
+            AccountMail(kind=kind, to=email, link=self.link(f"{page}#token={token}"), code=code),
+            account_id,
         )
 
     async def _proven_by_link_alone(self, email: str) -> bool:
@@ -476,8 +478,11 @@ class LocalAccountFlows:
             raise InvalidToken
         previous = binding.previous_email
         if previous and previous.lower() != binding.email.lower():
-            self._send(
-                AccountMail(kind="email_changed", to=previous, details={"new_email": binding.email})
+            self.send(
+                AccountMail(
+                    kind="email_changed", to=previous, details={"new_email": binding.email}
+                ),
+                binding.account_id,
             )
         await self.after_verified_identity(binding.account_id, applied=False)
 
@@ -561,7 +566,7 @@ class LocalAccountFlows:
         if reset.reclaimed:
             account = await self._accounts.get_account(reset.account_id)
             if account is not None and account.email:
-                self._send(AccountMail(kind="account_reclaimed", to=account.email))
+                self.send(AccountMail(kind="account_reclaimed", to=account.email), account.id)
         return reset.reclaimed
 
     async def _find(self, email: str) -> PasswordLogin | None:

@@ -7,24 +7,21 @@ page posts it explicitly. Links use the configured ``AGENT_WEB_BASE_URL``, never
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
-import contextvars
 import html
 import smtplib
 import ssl
-import threading
 from dataclasses import dataclass, field
 from email.message import EmailMessage
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, Protocol
 
+from cloud_agent.accounts.mail_threads import hand_over
 from cloud_agent.accounts.policy import ascii_domain
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import application_name, integer_setting, setting_env
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Awaitable, Callable, Mapping
 
 logger = get_logger(__name__)
 
@@ -60,7 +57,8 @@ MailKind = Literal[
 class AccountMail:
     """One message to one recipient. ``link`` and ``code`` may be credentials: never log them.
 
-    ``to`` has its domain in the ASCII form, which every mail server takes.
+    ``to`` is as :func:`mail_address` writes it. ``due`` is asked right before each attempt, and
+    the message is dropped when it answers ``False``.
     """
 
     kind: MailKind
@@ -68,11 +66,17 @@ class AccountMail:
     link: str = field(default="", repr=False)
     details: Mapping[str, str] = field(default_factory=dict, repr=False)
     code: str = field(default="", repr=False)
+    due: Callable[[], Awaitable[bool]] | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "details", MappingProxyType(dict(self.details)))
-        name, at, domain = self.to.rpartition("@")
-        object.__setattr__(self, "to", f"{name}{at}{ascii_domain(domain)}")
+        object.__setattr__(self, "to", mail_address(self.to))
+
+
+def mail_address(address: str) -> str:
+    """``address`` with its domain in the ASCII form, which every mail server takes."""
+    name, at, domain = address.rpartition("@")
+    return f"{name}{at}{ascii_domain(domain)}"
 
 
 class AccountMailer(Protocol):
@@ -98,34 +102,6 @@ class AccountMailer(Protocol):
 
 class HandoverInterrupted(Exception):
     """The connection broke while the message was handed over, so it may have been accepted."""
-
-
-async def run_apart[T](work: Callable[[], T]) -> T:
-    """``work`` on a thread of its own, which a process that stops does not wait for."""
-    loop = asyncio.get_running_loop()
-    done: asyncio.Future[T] = loop.create_future()
-    context = contextvars.copy_context()
-
-    def settle(result: T | None, error: BaseException | None) -> None:
-        if done.done():
-            return
-        if error is not None:
-            done.set_exception(error)
-        else:
-            done.set_result(result)  # type: ignore[arg-type]
-
-    def run() -> None:
-        result: T | None = None
-        error: BaseException | None = None
-        try:
-            result = context.run(work)
-        except BaseException as exc:
-            error = exc
-        with contextlib.suppress(RuntimeError):  # The loop has closed.
-            loop.call_soon_threadsafe(settle, result, error)
-
-    threading.Thread(target=run, name="account-mail", daemon=True).start()
-    return await done
 
 
 def _may_pass(error: Exception) -> bool:
@@ -301,7 +277,7 @@ class SmtpAccountMailer:
             )
             return False
         try:
-            await run_apart(lambda: self._deliver(mail))
+            return await hand_over(mail, lambda: self._deliver(mail))
         except Exception as exc:
             logger.warning(
                 "agent_account_mail_failed kind=%s cause=%s",
@@ -314,9 +290,8 @@ class SmtpAccountMailer:
                 },
             )
             return None if _may_pass(exc) else False
-        return True
 
-    def _deliver(self, mail: AccountMail) -> None:
+    def _deliver(self, mail: AccountMail) -> bool:
         subject, text, body = render(mail)
         message = EmailMessage()
         message["From"] = _env(ENV_SMTP_FROM)
@@ -349,6 +324,7 @@ class SmtpAccountMailer:
             # A server that has the message may still say goodbye badly.
             if not accepted:
                 raise
+        return True
 
 
 def _hand_over(smtp: smtplib.SMTP, message: EmailMessage) -> None:
