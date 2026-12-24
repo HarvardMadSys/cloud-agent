@@ -526,6 +526,32 @@ def test_a_protocol_fields_value_is_kept_whole_as_before() -> None:
         assert masked["items"] is not value["items"]
 
 
+@pytest.mark.parametrize("walk", ["payload", "own-stack"])
+def test_a_tools_structured_result_is_masked_under_every_key(walk: str) -> None:
+    """Its keys are the tool's own, so none of them names a protocol field."""
+    secret = "alpha-secret-1"
+    result = {
+        "token": secret,
+        "access_token": f"Bearer {secret}",
+        "owner": {"note": secret},
+        "items": [{"id": secret}],
+        "exitCode": 0,
+    }
+    redactor = SecretRedactor({"A": secret})
+    masked = redactor.payload if walk == "payload" else redactor._masked_iteratively
+
+    assert masked({"tool_use_id": "call-1", "structured_output": result}, text_data=False) == {
+        "tool_use_id": "call-1",
+        "structured_output": {
+            "token": "[secret:A]",
+            "access_token": "Bearer [secret:A]",
+            "owner": {"note": "[secret:A]"},
+            "items": [{"id": "[secret:A]"}],
+            "exitCode": 0,
+        },
+    }
+
+
 def test_a_payload_that_contains_itself_is_refused_rather_than_walked_forever() -> None:
     secret = "alpha-secret-1"
     cyclic: list[Any] = [secret]
