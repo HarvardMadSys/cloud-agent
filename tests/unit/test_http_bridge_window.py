@@ -235,12 +235,12 @@ def _history(*sizes: int, slow: bool) -> OpenCode:
     return server
 
 
-def _goes_on(server: OpenCode, last: str, case: Any) -> None:
+def _goes_on(server: OpenCode, case: Any, *last: str) -> None:
     """Once a message has failed for its length, at most one more does."""
-    ends = [last, *(server.turn(f"short message {number}") for number in range(3))]
+    ends = [*last, *(server.turn(f"short message {number}") for number in range(3))]
     failed = next((i for i, end in enumerate(ends) if end == "too long"), len(ends))
     assert ends[failed + 2 :] == ["answered"] * len(ends[failed + 2 :]), (case, ends)
-    assert set(ends[1:]) <= {"too long", "answered"}, (case, ends)
+    assert set(ends[len(last) :]) <= {"too long", "answered"}, (case, ends)
     assert ends[-1] == "answered", (case, ends)
     server.check(case)
 
@@ -255,17 +255,51 @@ def test_a_chat_goes_on_after_a_prompt_of_any_length(history, fault) -> None:
     ):
         server = _history(*history, slow=slow)
         end = server.turn(_prompt(90, WINDOW * tenths // 10), output=output, fault=fault)
-        _goes_on(server, end, (tenths * 10, output, slow))
+        _goes_on(server, (tenths * 10, output, slow), end)
         # Up to there the prompt fits, also with the server's repetition of it.
         whole = all("left out here" not in str(message) for message in server.history)
         assert whole or tenths > 4, (tenths * 10, output, slow)
+
+
+def _whole(server: OpenCode, prompt: str) -> bool:
+    texts = [part.get("text") for message in server.history for part in message["parts"]]
+    return prompt in texts
+
+
+@pytest.mark.parametrize("size", [20_000, 50_000])
+@pytest.mark.parametrize("fault", FAULTS, ids=lambda fault: " in ".join(fault) if fault else "none")
+@pytest.mark.parametrize(
+    "history", [(), (30_000,) * 2, (45_000,) * 6], ids=["none", "short", "long"]
+)
+def test_a_question_after_a_prompt_that_does_not_fit_stays_whole(history, fault, size) -> None:
+    """The long prompt loses its middle, and the owner's next question nothing."""
+    for tenths, slow in itertools.product(range(1, 16), (True, False)):
+        case = (tenths * 10, slow)
+        server = _history(*history, slow=slow)
+        end = server.turn(_prompt(90, WINDOW * tenths // 10), fault=fault)
+        question = _prompt(91, size)
+        _goes_on(server, case, end, server.turn(question))
+        # With less history less is known of the window.
+        assert _whole(server, question) or (size == 50_000 and len(history) < 6), case
+
+
+def test_an_answered_message_is_not_cut_for_an_equal_one_that_failed() -> None:
+    server = OpenCode(slow=True)
+    prompt = _prompt(1, WINDOW // 2)
+    ends = [server.turn(prompt), *(server.turn(_prompt(n, 45_000)) for n in range(2, 5))]
+    assert ends == ["answered"] * 4
+    assert server.turn(prompt) == "too long"
+
+    assert server.turn("again") == "answered"
+    assert server.history[0]["parts"][0]["text"] == prompt
+    server.check(None)
 
 
 def _turns(rng: random.Random) -> Iterator[tuple[str, int, Any]]:
     """Turns of any size, some with the text of an earlier one, and many that fail."""
     texts: list[str] = []
     for number in range(rng.randint(3, 10)):
-        size = rng.choice([100, 20_000, 60_000, *(WINDOW * n // 20 for n in range(3, 31))])
+        size = rng.choice([100, 20_000, 50_000, 60_000, *(WINDOW * n // 20 for n in range(3, 31))])
         repeats = texts and rng.random() < 0.3
         texts.append(rng.choice(texts) if repeats else _prompt(number, size))
         output = rng.choice([0, 0, 1_000, 100_000, WINDOW])
@@ -281,4 +315,4 @@ def test_a_chat_goes_on_after_any_turns(block: int) -> None:
         for prompt, output, fault in _turns(rng):
             end = server.turn(prompt, output=output, fault=fault)
             server.check(seed)
-        _goes_on(server, end, seed)
+        _goes_on(server, seed, end)

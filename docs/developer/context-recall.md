@@ -171,6 +171,11 @@ and the paths of attached files stay, and the chat says what was left out. For
 this the runner passes on where the owner's words begin in the prompt
 (`prompt_lead`).
 
+Only as much is cut as needed: what is left may take half of what the model saw at
+its last whole answer, which is known to fit, or an eighth of what did not fit. The
+newest message is the last to lose anything, and a message that was answered stays
+as it is if there is anything else to cut.
+
 Once a message has failed because of the window, at most one more message fails
 that way. It can take another one only if several prompts in a row were never
 answered and are together longer than about four windows. A window that does not

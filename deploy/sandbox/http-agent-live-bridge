@@ -332,21 +332,33 @@ def _without_middle(text: str) -> str:
     )
 
 
+def _last_answer(rows: list[dict[str, Any]]) -> int:
+    """Where the last whole answer to a prompt is, or -1."""
+    infos = [message["info"] for message in rows]
+    answers = [i for i, info in enumerate(infos) if _finished(info) and info.get("summary") is not True]
+    return answers[-1] if answers else -1
+
+
 def shortened_parts(
-    messages: list[dict[str, Any]], history: list[dict[str, Any]]
+    messages: list[dict[str, Any]], history: list[dict[str, Any]], fitted: int
 ) -> tuple[list[dict[str, Any]], bool]:
     """The text parts whose texts are too long in ``messages``, cut, and whether owner's words were.
 
-    The longest text goes first, and then the next one until an eighth of all is left.
-    An attachment list stays whole. A text is cut wherever ``history`` holds it, so
-    that a prompt and the server's repetitions of it stay equal, seen or not.
+    What is left takes at most half of what is known to have fitted, or an eighth of
+    what did not. A text that takes more by itself is cut, and then the others from the
+    oldest on, as far as needed. An attachment list stays whole. A text is cut wherever
+    ``history`` holds it, so that a prompt and the server's repetitions of it stay
+    equal, seen or not.
     """
     pieces = [_pieces(part) for message in messages for part in _own_texts(message)]
     texts = [text for each in pieces for text in each]
     whole = left = sum(map(len, texts))
+    room = max(fitted // 2, whole // 8)
+    # Where each text is last: the newest is the last to lose anything.
+    long = {t: i for i, t in enumerate(texts) if i % 3 != 1 and len(t) >= 3 * KEPT_CHARS}
     cuts: dict[str, str] = {}
-    for text in sorted({t for notes, _, words in pieces for t in (notes, words)}, key=len, reverse=True):
-        if len(text) < 3 * KEPT_CHARS or (cuts and left <= whole // 8):
+    for text in sorted(long, key=lambda t: (texts.count(t) * len(t) <= room, long[t])):
+        if cuts and left <= room:
             break
         cuts[text] = _without_middle(text)
         left -= texts.count(text) * (len(text) - len(cuts[text]))
@@ -1831,7 +1843,19 @@ class Bridge:
 
     def _shorten(self, messages: list[dict[str, Any]], history: Any) -> None:
         """Cut what is too long in messages, and say so in them and in the chat."""
-        parts, own = shortened_parts(messages, _history(history))
+        rows = _history(history)
+        at = _last_answer(rows) + 1
+        fitted = sum(
+            len(part.get("text") or "")
+            for message in carried_messages(rows[:at])
+            for part in message.get("parts") or []
+            if part.get("type") == "text"
+        )
+        # An answered message stays as it is, unless there is nothing else to cut.
+        unanswered = [message for message in messages if message in rows[at:]]
+        parts, own = shortened_parts(unanswered, rows[at:], fitted)
+        if not parts:
+            parts, own = shortened_parts(messages, rows, fitted)
         for part in parts:
             path = self._session_path("message", part["messageID"], "part", str(part["id"]))
             self.request("PATCH", path, part)
