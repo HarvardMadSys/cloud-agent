@@ -17,6 +17,9 @@ const connection: ModelConnection = {
   enabled: true,
   has_api_key: true,
   model_status: [],
+  runtimes: [],
+  relayed: false,
+  created_at: '2026-12-21T00:00:00Z',
   updated_at: '2026-12-21T00:00:00Z',
 };
 

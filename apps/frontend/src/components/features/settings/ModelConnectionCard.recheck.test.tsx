@@ -60,6 +60,7 @@ function status(model: string, runtimes: string[]): api.ModelStatus {
     checked_at: '2026-12-21T04:24:00Z',
     efforts: {},
     efforts_checked_at: null,
+    agent_efforts: {},
   };
 }
 
