@@ -32,6 +32,7 @@ from __future__ import annotations
 import inspect
 import json
 import re
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -122,6 +123,56 @@ def _block(items: list, *heading: str) -> list:
     found = _blocks(items, *heading)
     assert len(found) == 1, f"expected one {' '.join(heading)} block, found {len(found)}"
     return found[0]
+
+
+#: The part of the pinned image's /etc/nginx/nginx.conf that the edge changes.
+_IMAGE_NGINX_CONF = """
+user  nginx;
+worker_processes  auto;
+
+events {
+    worker_connections  1024;
+}
+
+http {
+    include /etc/nginx/conf.d/*.conf;
+}
+"""
+
+
+def test_the_edge_holds_the_streams_of_several_thousand_pages(tmp_path):
+    """The image's 1,024 connections per worker are used up by about 500 open pages."""
+    service = yaml.safe_load(COMPOSE.read_text())["services"]["edge"]
+    shell, flag, script = service["command"]
+    assert (shell, flag) == ("sh", "-c")
+    (tmp_path / "image.conf").write_text(_IMAGE_NGINX_CONF)
+    (tmp_path / "entrypoint").write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    (tmp_path / "entrypoint").chmod(0o755)
+    script = script.replace("/etc/nginx/nginx.conf", str(tmp_path / "image.conf"))
+    # In the same directory, which a relative `include` starts from.
+    script = script.replace("/etc/nginx/edge-main.conf", str(tmp_path / "edge.conf"))
+    # The image's entrypoint, which runs /docker-entrypoint.d only for the command `nginx`.
+    script = script.replace("/docker-entrypoint.sh", str(tmp_path / "entrypoint"))
+    started = subprocess.run(
+        ["sh", "-c", script.replace("$$", "$")],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert started.stdout.splitlines() == [
+        *("nginx", "-c", str(tmp_path / "edge.conf"), "-g", "daemon off;")
+    ]
+    written = _parse((tmp_path / "edge.conf").read_text())
+    connections = _directive(_block(written, "events"), "worker_connections")
+    assert connections is not None
+    # Nothing else of the image's file changes.
+    assert (
+        _IMAGE_NGINX_CONF.replace(" 1024;", f"{connections[0]};")
+        == (tmp_path / "edge.conf").read_text()
+    )
+    # Two for each stream, on the smallest machine's two workers.
+    assert int(connections[0]) * 2 / 2 >= 5000
+    assert service["ulimits"]["nofile"]["soft"] > int(connections[0])
 
 
 @pytest.fixture(scope="module")

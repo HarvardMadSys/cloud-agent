@@ -283,6 +283,9 @@ compression can hold a stream's events back. A proxy that takes the edge's place
 must treat those paths the same way. Every event stream also sends
 `X-Accel-Buffering: no`, which nginx obeys on any path.
 
+Every open page holds an event stream, which takes two of the 8,192 connections
+each nginx worker has, one worker per processor. The image's own limit is 1,024.
+
 A page of a task's events carries a weak `ETag`. A browser that opens the task
 again asks with `If-None-Match`, and an unchanged page is answered with an empty
 `304`. nginx passes both headers on, and leaves a weak tag as it is when it

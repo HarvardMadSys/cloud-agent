@@ -846,6 +846,15 @@ msgstr ""
 
 #: ../developer/operations.md:286
 msgid ""
+"Every open page holds an event stream, which takes two of the 8,192 "
+"connections each nginx worker has, one worker per processor. The image's "
+"own limit is 1,024."
+msgstr ""
+"每个打开的页面都占用一条事件流，每条事件流占用 nginx worker 的两个连接。每个 worker 有 8,192 "
+"个连接，每个处理器对应一个 worker。镜像自带的上限是 1,024。"
+
+#: ../developer/operations.md:286
+msgid ""
 "A page of a task's events carries a weak `ETag`. A browser that opens the"
 " task again asks with `If-None-Match`, and an unchanged page is answered "
 "with an empty `304`. nginx passes both headers on, and leaves a weak tag "
