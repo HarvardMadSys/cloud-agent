@@ -301,10 +301,10 @@ def _plan_under_load(
     if unused is not None:
         return _hold(
             "server_short_of_storage",
-            f"Turns wait, but the server {unused['host']} has not run a chat yet and is already "
-            "below the storage reserve for new sandboxes. Another one could be the same, so the "
-            "pool adds none. Free storage on it, lower the reserve, or choose a server type with "
-            "a larger disk and remove this server.",
+            f"Turns wait, but the server {unused['host']} is below the storage reserve for new "
+            "sandboxes and has not finished a turn since it joined the pool. Another one could be "
+            "the same, so the pool adds none. Free storage on it, lower the reserve, or choose a "
+            "server type with a larger disk and remove this server.",
         )
     sustain = _seconds(policy, "scale_up_sustain_seconds")
     sustained = waited >= timedelta(seconds=sustain)

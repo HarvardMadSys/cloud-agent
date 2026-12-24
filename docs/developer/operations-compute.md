@@ -810,8 +810,8 @@ gives the reason.
   its own chats and takes no new sandbox. The pool sizes it like the others and
   keeps it while chats are on it. Its free slots do not count for new chats and
   restores, so these make the pool grow.
-- **A new server short of storage.** While a server that has not run a chat yet is
-  below the reserve, the pool adds no other, because that one could be the same.
+- **A new server short of storage.** While a server that has not finished a turn
+  yet is below the reserve, the pool adds no other, because that one could be the same.
   **Last decision** is then `server_short_of_storage`. This happens when the reserve
   is larger than what a new server has free. Lower the reserve, free storage on the
   server, or choose a server type with a larger disk and remove this server. The

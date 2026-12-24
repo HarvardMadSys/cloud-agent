@@ -3333,7 +3333,7 @@ the servers are short of storage, and the queue monitor reports
 [`queued_without_storage`](deployment-reliability.md#detection-after-deployment). An
 [auto-scaling pool](operations-compute.md#when-the-auto-scaling-pool-grows) then
 adds a server, unless one of its servers was below the reserve before its first
-chat. A test of a repository's environment does not look at the reserve: a host
+turn. A test of a repository's environment does not look at the reserve: a host
 below it still runs one, and the test can fail when the disk fills up. A host whose
 file system does not answer for a minute claims nothing, and the Servers page says so.
 
