@@ -49838,11 +49838,13 @@
         "operationId": "list_catalog_v1_agent_mcp_catalog_get",
         "parameters": [
           {
+            "description": "Words a server must match; only the first eight different ones are used.",
             "in": "query",
             "name": "search",
             "required": false,
             "schema": {
               "default": "",
+              "description": "Words a server must match; only the first eight different ones are used.",
               "maxLength": 200,
               "title": "Search",
               "type": "string"
