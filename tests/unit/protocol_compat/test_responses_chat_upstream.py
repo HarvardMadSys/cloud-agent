@@ -297,10 +297,10 @@ def test_stream_reasoning_is_an_item_of_its_own_and_never_text():
         'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n',
     ]
     final, joined = _collect(chunks)
-    reasoning, message = final["output"]
-    assert reasoning["type"] == "reasoning"
-    assert reasoning["summary"] == [{"type": "summary_text", "text": "think ponder more"}]
+    (message,) = final["output"]
     assert message["content"][0]["text"] == "hi"
+    assert '"type": "response.reasoning_summary_text.done"' in joined
+    assert '"text": "think ponder more"' in joined
     assert joined.index("response.reasoning_summary_text.done") < joined.index(
         "response.output_text.delta"
     )

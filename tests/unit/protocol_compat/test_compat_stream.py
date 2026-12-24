@@ -252,35 +252,27 @@ def test_a_long_answer_streamed_a_token_at_a_time_arrives_exactly():
     assert "".join(e["delta"] for e in by_type["response.output_text.delta"]) == text
     assert [e["text"] for e in by_type["response.output_text.done"]] == [text]
     assert [e["arguments"] for e in by_type["response.function_call_arguments.done"]] == [arguments]
-    output = by_type["response.completed"][0]["response"]["output"]
-    # The reasoning that came with the text did not cut it up: it follows in one piece.
-    first, message, rest, call = output
-    assert first["summary"][0]["text"] + rest["summary"][0]["text"] == text
+    # The reasoning that came between the pieces did not cut the text up.
+    message, call = by_type["response.completed"][0]["response"]["output"]
     assert message["content"][0]["text"] == text
     assert call["arguments"] == arguments
 
 
 def _responses_items(payloads: list[Any]) -> list[tuple[str, str]]:
-    """What a client is given, in order, checking that only one item is open at a time.
+    """What a client is given, in order, checking that no delta goes to the wrong item.
 
     Codex gives a text or reasoning delta to the item it was told of last.
     """
-    open_item, items = None, []
+    current, items, texts = None, [], {}
     for event in _run("responses", payloads):
         item = event.get("item") or {}
-        if item.get("type") == "function_call":
-            continue
         if event["type"] == "response.output_item.added":
-            assert open_item is None
-            open_item = item["id"]
-        elif event["type"] == "response.output_item.done":
-            assert open_item == item["id"]
-            open_item = None
-            part = (item.get("summary") or item.get("content"))[0]
-            items.append((item["type"], part["text"]))
+            current = item["id"]
+            items.append((item["type"], current))
         elif event["type"].endswith("_text.delta"):
-            assert event["item_id"] == open_item
-    return items
+            assert event["item_id"] == current
+            texts[current] = texts.get(current, "") + event["delta"]
+    return [(kind, texts.get(item_id, "")) for kind, item_id in items]
 
 
 @pytest.mark.parametrize("field", ["reasoning_content", "reasoning", "thinking"])
@@ -298,7 +290,35 @@ def test_codex_is_told_of_thinking_as_it_comes_and_in_its_place(field):
             _chunk({"tool_calls": [{"index": 0, "id": "c", "function": {"name": "f"}}]}),
             _chunk(finish="tool_calls"),
         ]
-    ) == [("reasoning", "plan it"), ("message", "Doing it."), ("reasoning", "check")]
+    ) == [
+        ("reasoning", "plan it"),
+        ("message", "Doing it."),
+        ("reasoning", "check"),
+        ("function_call", ""),
+    ]
+
+
+def test_an_answer_between_pieces_of_thinking_is_one_message():
+    chunks = [_chunk({key: f"{key[0]}{n}"}) for n in range(3) for key in ("content", "reasoning")]
+    assert _responses_items([*chunks, _chunk(finish="stop")]) == [
+        ("message", "c0c1c2"),
+        ("reasoning", "r0r1r2"),
+    ]
+
+
+def test_white_space_before_the_answer_is_no_message_of_its_own():
+    call = {"tool_calls": [{"index": 0, "id": "c", "function": {"name": "f"}}]}
+    begun = [_chunk({"content": "\n"}), _chunk({"reasoning": "a"}), _chunk({"content": "\n"})]
+    thinking = ("reasoning", "ab")
+    begun.append(_chunk({"reasoning": "b"}))
+    assert _responses_items([*begun, _chunk({"content": " hi"}), _chunk(finish="stop")]) == [
+        thinking,
+        ("message", "\n\n hi"),
+    ]
+    assert _responses_items([*begun, _chunk(call), _chunk(finish="tool_calls")]) == [
+        thinking,
+        ("function_call", ""),
+    ]
 
 
 def test_a_provider_without_reasoning_sends_no_reasoning_item():
@@ -306,11 +326,15 @@ def test_a_provider_without_reasoning_sends_no_reasoning_item():
     assert _responses_items([_chunk(empty), _chunk(finish="stop")]) == [("message", "hi")]
 
 
-def test_thinking_cut_off_midway_is_not_passed_on_as_finished():
-    """Codex keeps each finished item, and it sends the request again."""
-    events = _run("responses", [_chunk({"reasoning_content": "half a"}), BREAK])
-    assert _outcome("responses", events) == "failure"
-    assert "response.output_item.done" not in [event["type"] for event in events]
+@pytest.mark.parametrize("end", [_chunk({"content": "hi"}, "stop"), BREAK], ids=["whole", "cut"])
+def test_codex_is_never_given_a_finished_reasoning_item(end):
+    """It would keep one in the chat, for a provider that did not make it to refuse."""
+    events = _run("responses", [_chunk({"reasoning_content": "think"}), end])
+    assert "response.reasoning_summary_text.delta" in [event["type"] for event in events]
+    finished = [e["item"]["type"] for e in events if e["type"] == "response.output_item.done"]
+    assert finished == (["message"] if end is not BREAK else [])
+    output = events[-1].get("response", {}).get("output", [])
+    assert "reasoning" not in [item["type"] for item in output]
 
 
 def _piece(index=None, call_id=None, name=None, arguments=""):

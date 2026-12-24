@@ -32,6 +32,7 @@ from cloud_agent_host.runtimes import (
     TOOL_USE,
     USAGE,
     CodexRuntime,
+    ResponsesViaChatUrl,
     SubscriptionBaseUrl,
     cut_by_runner,
     one_of,
@@ -42,6 +43,7 @@ from cloud_agent_host.runtimes.codex.app_server import (
     codex_error_text,
     codex_tool_output,
 )
+from cloud_agent_host.runtimes.codex.open_reasoning import OpenReasoning
 from cloud_agent_host.runtimes.unreadable import OPTIONAL_TEXT, require, unreadable
 from cloud_agent_host.stream_deltas import StreamDelta
 from cloud_agent_shared.shared_protocol import (
@@ -51,7 +53,7 @@ from cloud_agent_shared.shared_protocol import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
 
 #: How long a steer waits for the CLI to say it took the message. Only the turn's
@@ -286,6 +288,19 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         # outlive any one turn.
         self._agent_calls: dict[str, str] = {}
         self._usage = CodexTurnUsage()
+        translated = isinstance(context.model_base_url, ResponsesViaChatUrl)
+        self._reasoning = OpenReasoning() if translated else None
+
+    def turn_lines(self, turn: JsonResidentTurn[CodexRuntime]) -> Iterator[str]:
+        """Yield the turn's lines, and the end of each reasoning item a translated answer left open."""
+        for line in super().turn_lines(turn):
+            if self._reasoning is not None:
+                ended = self._reasoning.ended_before(
+                    self.read_line(line) or {}, own_thread=self.runtime.session_id
+                )
+                if ended is not None:
+                    yield ended
+            yield line
 
     def _thread_owner(self, params: dict[str, Any]) -> dict[str, str]:
         """What marks another thread's notification as that subagent's; empty for our own."""

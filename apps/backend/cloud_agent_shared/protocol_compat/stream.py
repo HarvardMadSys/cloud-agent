@@ -214,6 +214,12 @@ class ClientStream:
         self._finished = self._finished or finish is not None
         return frames
 
+    def keepalive(self) -> list[str]:
+        """What tells the client that the provider sent something that says nothing."""
+        if self._responses is None or self._closed or self._failure is not None:
+            return []
+        return [self._responses.keepalive()]
+
     def _translate(self, payload: dict[str, Any]) -> list[str]:
         payload = self._tool_calls.renumber(payload)
         if self._responses is not None:

@@ -8,7 +8,6 @@ from dataclasses import dataclass
 
 from cloud_agent_host.container.sandbox import RUNTIME_BIN_ROOT
 from cloud_agent_host.observe.tool_windows import HOOK_PHASES, HOOK_TIMEOUT_S, hook_command
-from cloud_agent_host.protocol_translator import IDLE_TIMEOUT_S
 from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER, TOKEN_PLACEHOLDER
 from cloud_agent_shared.runtime_catalog import CODEX
 from cloud_agent_shared.sandbox_mcp import SANDBOX_MCP_SERVER_NAME
@@ -199,9 +198,6 @@ class CodexRuntime(AgentRuntime):
     #: The hosted ``web_search`` tool, which only a Responses provider runs: the helper
     #: refuses a request carrying one.
     TRANSLATED_ARGS = ("-c", 'web_search="disabled"')
-    #: How long a translated answer may be silent before Codex sends its request again (five
-    #: minutes by default). Over the helper's own limit, so that the helper ends it first.
-    TRANSLATED_IDLE_TIMEOUT_MS = int((IDLE_TIMEOUT_S + 30) * 1000)
 
     def __init__(self) -> None:
         """Remember the native thread locator the app-server announces."""
@@ -236,18 +232,13 @@ class CodexRuntime(AgentRuntime):
         base_url = f"{ORIGIN_PLACEHOLDER}/v1" if translated else openai_base_url(model_base_url)
         cli_credential = TOKEN_PLACEHOLDER if translated else credential
         provider = f"model_providers.{self.PROVIDER}"
-        translated_args = (
-            *self.TRANSLATED_ARGS,
-            "-c",
-            f"{provider}.stream_idle_timeout_ms={self.TRANSLATED_IDLE_TIMEOUT_MS}",
-        )
         argv = [
             *NATIVE_LAUNCHER,
             self.binary,
             *self.effort_args(reasoning_effort),
             *self.LAUNCH_ARGS,
             *tool_hook_args(),
-            *(translated_args if translated else ()),
+            *(self.TRANSLATED_ARGS if translated else ()),
             *self._mcp_args(mcp_config),
             "-c",
             f'model_provider="{self.PROVIDER}"',

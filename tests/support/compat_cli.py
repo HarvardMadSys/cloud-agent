@@ -85,11 +85,16 @@ class FakeChatUpstream:
     """Just enough Chat Completions to run one tool and answer with its result."""
 
     def __init__(
-        self, key: str, *, prefer_tool: str | None = None, thinking: tuple[str, ...] = ()
+        self,
+        key: str,
+        *,
+        prefer_tool: str | None = None,
+        thinking: tuple[str | None, ...] = (),
     ) -> None:
         """Serve on a loopback port; ``key`` is the bearer it expects.
 
-        Each streamed answer begins with ``thinking``, one piece of reasoning every half second.
+        Each streamed answer begins with ``thinking``, one piece of reasoning every half second;
+        for a ``None`` only a comment is sent.
         """
         self.key = key
         self.thinking = thinking
@@ -172,7 +177,9 @@ class FakeChatUpstream:
         handler.send_header("content-type", "text/event-stream")
         handler.end_headers()
         for piece in self.thinking:
-            handler.wfile.write(_chunk({"reasoning_content": piece}))
+            handler.wfile.write(
+                b": working\n\n" if piece is None else _chunk({"reasoning_content": piece})
+            )
             handler.wfile.flush()
             time.sleep(0.5)
         for frame in [*frames, _usage(), b"data: [DONE]\n\n"]:

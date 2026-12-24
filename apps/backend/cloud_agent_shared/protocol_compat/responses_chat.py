@@ -372,12 +372,16 @@ class ResponsesStreamTranslator:
         # Text and arguments arrive a token at a time; ``+=`` would copy all of
         # it every time.
         self._cur_text = io.StringIO()
+        #: White space the answer began with, for its first text: some models send it before
+        #: they think or call a tool, where it is no message.
+        self._leading_space = ""
         #: The open reasoning item, by id; never open at the same time as a text block, since
         #: Codex gives every delta to the item it was told of last.
         self._cur_reasoning_id: str | None = None
         self._cur_reasoning_index = 0
         self._cur_reasoning = io.StringIO()
-        #: Reasoning that came together with a piece of an open text block, for when it closes.
+        #: Reasoning that came while a text block was open, for when it closes: closing the
+        #: text for it would cut one answer into many messages.
         self._held_reasoning = io.StringIO()
         #: Finished items with the index each was streamed under.
         self._output: list[tuple[int, dict[str, Any]]] = []
@@ -401,6 +405,13 @@ class ResponsesStreamTranslator:
         payload = {"type": event_type, "sequence_number": self._seq, **extra}
         self._seq += 1
         return f"event: {event_type}\ndata: {json.dumps(payload)}\n\n"
+
+    def keepalive(self) -> str:
+        """An event that says only that the provider is still at work, as OpenAI sends it.
+
+        Codex counts the time since the last event, and a comment is none.
+        """
+        return self._emit("keepalive", {})
 
     def feed(self, chunk: str) -> Iterator[str]:
         """Process one upstream SSE chunk; yield Responses SSE events."""
@@ -456,8 +467,7 @@ class ResponsesStreamTranslator:
             delta.get("reasoning_content") or delta.get("reasoning") or delta.get("thinking")
         )
         if isinstance(reasoning, str) and reasoning:
-            if text and self._cur_text_id is not None:
-                # Closing the text here would cut one answer into many messages.
+            if self._cur_text_id is not None:
                 self._held_reasoning.write(reasoning)
             else:
                 yield from self._feed_reasoning(reasoning)
@@ -470,7 +480,6 @@ class ResponsesStreamTranslator:
 
     def _feed_reasoning(self, text: str) -> Iterator[str]:
         """Stream reasoning as a summary, the part of a reasoning item that clients show."""
-        yield from self._close_text_block()
         if self._cur_reasoning_id is None:
             self._cur_reasoning_id = _reasoning_item_id()
             self._cur_reasoning_index = self._next_output_index
@@ -498,6 +507,12 @@ class ResponsesStreamTranslator:
         }
 
     def _close_reasoning(self) -> Iterator[str]:
+        """End the summary, but never the item: Codex keeps each finished item in the chat.
+
+        This one has no ``encrypted_content``, which only the provider that reasoned could give,
+        and a Responses provider the chat moves to later may refuse it. Codex shows the thinking
+        without the end of its item, and the answer's ``output`` leaves it out.
+        """
         if self._cur_reasoning_id is None:
             return
         text = self._cur_reasoning.getvalue()
@@ -505,13 +520,14 @@ class ResponsesStreamTranslator:
         place = self._reasoning_place()
         yield self._emit("response.reasoning_summary_text.done", {**place, "text": text})
         yield self._emit("response.reasoning_summary_part.done", {**place, "part": part})
-        item = {"type": "reasoning", "id": self._cur_reasoning_id, "summary": [part]}
         self._cur_reasoning_id = None
-        index = self._cur_reasoning_index
-        yield self._emit("response.output_item.done", {"output_index": index, "item": item})
-        self._output.append((index, item))
 
     def _feed_text(self, content: str) -> Iterator[str]:
+        if self._cur_text_id is None:
+            content = self._leading_space + content
+            self._leading_space = "" if content.strip() else content
+            if self._leading_space:
+                return
         yield from self._close_reasoning()
         if self._cur_text_id is None:
             self._cur_text_id = _msg_item_id()
@@ -552,6 +568,7 @@ class ResponsesStreamTranslator:
     def _feed_tool_calls(self, tool_calls: list[dict[str, Any]]) -> Iterator[str]:
         yield from self._close_text_block()
         yield from self._close_reasoning()
+        self._leading_space = ""
         for tc in tool_calls:
             if not isinstance(tc, dict):
                 continue

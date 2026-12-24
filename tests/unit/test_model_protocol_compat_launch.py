@@ -20,7 +20,6 @@ from cloud_agent_host.member_setup.compat_helper import (
     helper_archive,
     install_compat_helper,
 )
-from cloud_agent_host.protocol_translator import IDLE_TIMEOUT_S
 from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig, resident_launch
 from cloud_agent_host.resident_transport import ResidentTransport
 from cloud_agent_host.runtimes import (
@@ -75,9 +74,6 @@ def test_translated_codex_runs_behind_the_helper_with_only_a_token():
     assert _KEY not in joined and TOKEN_PLACEHOLDER not in joined
     assert f'base_url="{ORIGIN_PLACEHOLDER}/v1"' in joined
     assert 'web_search="disabled"' in joined
-    # Codex waits longer for a silent answer than the helper, which then says why it ended.
-    limit = next(arg for arg in argv if "stream_idle_timeout_ms" in arg).split("=")[1]
-    assert int(limit) > IDLE_TIMEOUT_S * 1000
     # A failed connection fails the turn after the bounded retries.
     assert "-c features.unbounded_connection_retries=false" in joined
     # Sub-agent tools stay on: the helper carries namespaced functions.
