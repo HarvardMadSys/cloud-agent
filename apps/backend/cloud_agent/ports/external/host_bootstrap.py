@@ -262,13 +262,16 @@ class HostBootstrap(Protocol):
         *,
         prerequisites: bool | None = None,
         reenroll: bool = False,
+        resume: bool = False,
         bundle: bytes | None = None,
     ) -> BootstrapResult:
         """Install the trusted host recipe while retaining its existing safety gates.
 
         ``prerequisites=False`` skips package and Kata installation on a node
         staged earlier. ``reenroll`` discards the node's persisted Host
-        credential so the supplied token enrolls it again. ``bundle`` is
+        credential so the supplied token enrolls it again. ``resume`` follows a
+        deployment of the same release whose answer was lost: if that one put
+        the release into service, nothing is started again. ``bundle`` is
         installed in place of the profile's stored bundle: a host upgrade
         rolls out the control plane's own release before the stored profile
         records it. It must match the profile's digest all the same.

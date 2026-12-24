@@ -100,6 +100,8 @@ class AdminSandbox(BaseModel):
     execution_profile: str
     state: SandboxState = "running"
     stop_requested_at: datetime | None = None
+    #: Restores from its checkpoint that have failed since it last ran; ``host`` tried last.
+    restore_failures: int = Field(0, ge=0)
     archived_at: datetime | None = None
     deletion_state: Literal["none", "pending", "archived", "deleted", "failed"] = "none"
     deletion_discard: bool = False

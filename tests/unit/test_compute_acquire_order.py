@@ -338,7 +338,9 @@ async def test_a_host_that_did_not_start_or_pass_its_checks_blocks_at_that_step(
     failing = h.bootstrap.deploy if step == "deploying" else h.bootstrap.readiness
     failing.return_value = NOT_READY
     done = DEPLOY[:-1] if step == "deploying" else [*DEPLOY, "readiness"]
-    assert await _run(h) == ["inspect", *CONFIRM, *BIND, *done, f"finish blocked {step}"]
+    # The last read decides whether the stop needs an alert.
+    stop = ["get_allocation", f"finish blocked {step}"]
+    assert await _run(h) == ["inspect", *CONFIRM, *BIND, *done, *stop]
     assert _reason(h) == "bootstrap_not_ready"
     diagnostic = h.operation["result"].get("provider_diagnostic") or {}
     assert bool(diagnostic) is (provider_id == "cloudlab")
@@ -392,5 +394,9 @@ async def test_a_binding_changed_during_the_checks_blocks_the_server(monkeypatch
     h = harness(monkeypatch, identified=True)
     h.repository.clear_bootstrap_hold.return_value = False
     effects = await _run(h)
-    assert effects[-2:] == ["clear_bootstrap_hold", "finish blocked verifying_host"]
+    assert effects[-3:] == [
+        "clear_bootstrap_hold",
+        "get_allocation",
+        "finish blocked verifying_host",
+    ]
     assert _reason(h) == "resource_state_conflict"

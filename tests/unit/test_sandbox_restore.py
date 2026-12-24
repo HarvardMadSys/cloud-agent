@@ -26,6 +26,7 @@ from tests.unit.test_shared_session_supervisor import (
 )
 
 from cloud_agent_host.archive.sandbox_archive_s3 import (
+    SandboxArchiveDownloadCut,
     SandboxArchiveDownloadError,
     SandboxArchiveS3Uploader,
     archive_destination,
@@ -33,6 +34,8 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
 from cloud_agent_host.archive.sandbox_archives import SandboxArchiveService
 from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate, CaptureWaiter
 from cloud_agent_host.archive.sandbox_checkpoints import (
+    CheckpointArchiveInvalid,
+    CheckpointNotLoaded,
     CheckpointRestore,
     SandboxCheckpointCapture,
     SandboxCheckpointError,
@@ -471,7 +474,7 @@ def test_a_restore_reuses_an_image_already_loaded_here(tmp_path):
 def test_a_failed_load_is_a_failed_restore(tmp_path):
     docker = _Docker(present={_BASE_IMAGE}, load_ok=False)
 
-    with pytest.raises(SandboxCheckpointError, match="could not be loaded"):
+    with pytest.raises(CheckpointNotLoaded, match="could not be loaded"):
         _capture(tmp_path, docker).restore(
             "asbx_shared",
             _restore(),
@@ -479,6 +482,33 @@ def test_a_failed_load_is_a_failed_restore(tmp_path):
             max_bytes=10**6,
             deadline=1e3,
         )
+
+
+@pytest.mark.parametrize(
+    ("fault", "invalid"),
+    [
+        ("connection cut", False),
+        ("no base layers", False),
+        ("another object", True),
+        ("damaged archive", True),
+    ],
+)
+def test_only_a_bad_archive_is_called_invalid(tmp_path, monkeypatch, fault: str, invalid: bool):
+    """The others are this host's or its network's fault, and the next try may work."""
+
+    def download(*, output: Any, **_kwargs: Any) -> None:
+        if fault == "connection cut":
+            raise SandboxArchiveDownloadCut("range ended early")
+        if fault == "another object":
+            raise SandboxArchiveDownloadError("object does not match its digest")
+        output.write(b"not an archive" if fault == "damaged archive" else _checkpoint_archive())
+
+    capture = _capture(tmp_path, _Docker(present={_BASE_IMAGE}))
+    if fault == "no base layers":
+        monkeypatch.setattr(capture, "base_layers", lambda *_args: frozenset())
+    with pytest.raises(SandboxCheckpointError) as failed:
+        capture.restore("asbx_shared", _restore(), download=download, max_bytes=10**6, deadline=1e3)
+    assert isinstance(failed.value, CheckpointArchiveInvalid) is invalid
 
 
 def test_a_restore_needs_a_pullable_base_image(tmp_path):
@@ -750,16 +780,25 @@ def test_a_moved_group_is_recreated_from_the_image_its_checkpoint_loads():
     assert manager.removed_images == []
 
 
-def test_a_failed_restore_says_so_without_losing_the_chat():
+@pytest.mark.parametrize(
+    ("error", "valid"),
+    [
+        (SandboxCheckpointError, None),
+        (CheckpointArchiveInvalid, False),
+        (CheckpointNotLoaded, True),
+    ],
+)
+def test_a_failed_restore_says_so_without_losing_the_chat(error, valid):
     manager = _RestoringManager()
 
     def broken(_sandbox_id: str, _checkpoint: CheckpointRestore) -> str:
-        raise SandboxCheckpointError("checkpoint blob does not match its digest")
+        raise error("checkpoint blob does not match its digest")
 
     supervisor = hooked_supervisor(manager, restore_checkpoint=broken)
 
-    with pytest.raises(SandboxRestoreFailed, match="does not match its digest"):
+    with pytest.raises(SandboxRestoreFailed, match="does not match its digest") as failed:
         supervisor.register_manifest(_moved_spec(), _members(), restore=_restore())
+    assert failed.value.checkpoint_valid is valid
     assert manager.created == []
     # The group can restore on any host next; this one would keep the image for
     # good: a failed restore keeps nothing, not even an older container's image of it.

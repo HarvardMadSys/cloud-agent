@@ -38,7 +38,12 @@ from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec, RetainedCha
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
-from cloud_agent_shared.sandbox_restore import MAX_RESTORE_ATTEMPTS, RESTORE_RETRY_DELAYS_S
+from cloud_agent_shared.sandbox_restore import (
+    CHECKPOINT_INVALID_RELEASE_REASON,
+    INVALID_REPORTS_OF_ONE_HOST,
+    RESTORE_FAILED_RELEASE_REASON,
+    RESTORE_RETRY_DELAYS_S,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -162,8 +167,13 @@ async def _never_created(pool, store: Storage, *, reaped: bool = True) -> dict[s
     return job
 
 
-async def _failed_restores(pool, store: Storage, failures: int, *, user_id: str = "user-1") -> None:
-    """A moved chat that ``runner-c``, a live host, failed to restore."""
+async def _failed_restores(
+    pool, store: Storage, failures: int, *, invalid: bool = False, user_id: str = "user-1"
+) -> None:
+    """A moved chat that ``runner-c``, the only live host, failed to restore.
+
+    ``invalid`` is whether the host found the checkpoint itself invalid.
+    """
     job, _ = await covered(pool, store, user_id=user_id)
     follow_up = await append_follow_up(
         pool, parent_job_id=job["id"], user_id=user_id, prompt="continue"
@@ -173,7 +183,7 @@ async def _failed_restores(pool, store: Storage, failures: int, *, user_id: str 
     await enrol_host(store, "runner-c", RESTORE_HOST)
     for attempt in range(failures):
         if attempt:
-            await age_restore_failure(pool, RESTORE_RETRY_DELAYS_S[attempt - 1])
+            await age_restore_failure(pool, max(RESTORE_RETRY_DELAYS_S))
         claim = await claim_on_host(store, "runner-c", RESTORE_HOST)
         assert claim is not None
         await reserve(store, follow_up, claim, "runner-c")
@@ -181,7 +191,7 @@ async def _failed_restores(pool, store: Storage, failures: int, *, user_id: str 
             job_id=follow_up["id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
-            reason="sandbox_restore_failed",
+            reason=CHECKPOINT_INVALID_RELEASE_REASON if invalid else RESTORE_FAILED_RELEASE_REASON,
         )
 
 
@@ -367,20 +377,30 @@ async def test_a_host_too_old_to_refuse_a_late_create_deletes_nothing(
     assert "Update that host" in group["deletion_error"]
 
 
-@pytest.mark.parametrize("failures", [1, MAX_RESTORE_ATTEMPTS])
+@pytest.mark.parametrize(
+    ("failures", "invalid"),
+    [
+        (1, False),
+        (INVALID_REPORTS_OF_ONE_HOST - 1, True),
+        (2 * INVALID_REPORTS_OF_ONE_HOST, False),
+        (INVALID_REPORTS_OF_ONE_HOST, True),
+    ],
+)
 async def test_a_failed_restore_is_deleted_once_its_host_proves_the_absence(
-    job_pool, job_store: Storage, host: _Host, failures: int
+    job_pool, job_store: Storage, host: _Host, failures: int, invalid: bool
 ):
     """Between tries the row names the live host that failed, and no container.
 
-    While tries are left, another may bring the chat back, so its owner has to delete it first.
+    Until the checkpoint is given up, another try may bring the chat back, however many failed.
+    So its owner has to delete it first.
     """
-    await _failed_restores(job_pool, job_store, failures)
+    await _failed_restores(job_pool, job_store, failures, invalid=invalid)
+    given_up = invalid and failures == INVALID_REPORTS_OF_ONE_HOST
     group = await _group(job_pool, MOVED)
-    assert (group["state"], group["host"]) == ("cold" if failures == 1 else "lost", "runner-c")
+    assert (group["state"], group["host"]) == ("lost" if given_up else "cold", "runner-c")
 
     assert await _delete(job_store, group, discard=False) == "checkpoint_only"
-    if failures == 1:
+    if not given_up:
         assert await _delete(job_store, group) == "restore_awaited"
         assert (await _group(job_pool, MOVED))["deletion_state"] == "none"
         await _execute(job_pool, "UPDATE agent_threads SET deleted_at = NOW()")
@@ -402,7 +422,7 @@ async def test_a_lost_sandbox_is_kept_while_a_message_waits_and_its_checkpoint_e
     job_pool, job_store: Storage
 ):
     """Whatever queued it, a message that waits says that its chat is wanted."""
-    await _failed_restores(job_pool, job_store, MAX_RESTORE_ATTEMPTS)
+    await _failed_restores(job_pool, job_store, INVALID_REPORTS_OF_ONE_HOST, invalid=True)
     group = await _group(job_pool, MOVED)
     seen = await _seen(job_store, MOVED)
     assert (seen.state, seen.restorable, seen.awaited) == ("lost", True, None)
@@ -628,7 +648,7 @@ async def test_the_sweep_waits_longer_after_each_refusal(job_pool, job_store: St
 
 
 async def test_the_sweep_leaves_a_failed_restore_with_its_checkpoint(job_pool, job_store: Storage):
-    await _failed_restores(job_pool, job_store, MAX_RESTORE_ATTEMPTS)
+    await _failed_restores(job_pool, job_store, INVALID_REPORTS_OF_ONE_HOST, invalid=True)
     group = await _group(job_pool, MOVED)
     await job_store.conversation_commands.delete_sessions(
         thread_ids=[group["origin_thread_id"]], user_id="user-1"

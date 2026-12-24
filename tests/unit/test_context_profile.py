@@ -6,11 +6,12 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from tests.support.context_cuts import profile_at_every_cut
+
 from cloud_agent.context.context_profile import (
     CONTEXT_PROFILE_VERSION,
     MAX_ATTEMPT_POINTS,
     POINT_FIELDS,
-    ContextProfileAccumulator,
 )
 from cloud_agent.context.context_view import assemble_thread_context
 
@@ -31,9 +32,7 @@ def _events(*rows: tuple[str, dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _profile(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    accumulator = ContextProfileAccumulator(attempt_id=1, job_id="job")
-    accumulator.extend(rows)
-    return accumulator.finish()
+    return profile_at_every_cut(rows)
 
 
 def _claude_usage(usage_id: str, input_tokens: int, read: int, write: int, out: int, **extra: Any):

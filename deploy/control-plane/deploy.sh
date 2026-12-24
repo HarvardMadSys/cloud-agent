@@ -203,15 +203,30 @@ export BUILDX_CONFIG="${DEPLOY_ROOT}/.buildx"
 # These defaults match the compose file.
 CP_PORT="$(from_env AGENT_CONTROL_PLANE_PORT)"; CP_PORT="${CP_PORT:-8000}"
 MCP_PORT="$(from_env AGENT_MCP_RELAY_PORT)"; MCP_PORT="${MCP_PORT:-8001}"
+MODEL_PORT="$(from_env AGENT_MODEL_RELAY_PORT)"; MODEL_PORT="${MODEL_PORT:-8002}"
+GITHUB_PORT="$(from_env AGENT_GITHUB_RELAY_PORT)"; GITHUB_PORT="${GITHUB_PORT:-8443}"
 WEB_PORT="$(from_env AGENT_WEB_PORT)";          WEB_PORT="${WEB_PORT:-3002}"
 EDGE_PORT="$(from_env AGENT_EDGE_PORT)";        EDGE_PORT="${EDGE_PORT:-3003}"
 ACTIVE_SERVICES="$(compose config --services)"
 
+# The address a relay is published on, when it is not every one.
+probe_host() {
+  local bind; bind="$(from_env "$1")"
+  case "${bind}" in
+    ''|0.0.0.0) printf '127.0.0.1' ;;
+    '[::]') printf '[::1]' ;;
+    *) printf '%s' "${bind}" ;;
+  esac
+}
+
+# Any further argument is curl's, in place of its refusal of an error status.
 wait_for() {
   local name="$1" url="$2" deadline=$((SECONDS + HEALTH_TIMEOUT))
+  shift 2
+  [ "$#" -gt 0 ] || set -- --fail
   log "waiting for ${name} at ${url}"
   while :; do
-    if curl -fsS --max-time 5 "${url}" >/dev/null 2>&1; then
+    if curl -sS "$@" --max-time 5 "${url}" >/dev/null 2>&1; then
       log "${name}: ok"
       return 0
     fi
@@ -382,6 +397,14 @@ compose up -d --remove-orphans
 
 wait_for "control plane" "http://127.0.0.1:${CP_PORT}/healthz"
 wait_for "MCP relay"     "http://127.0.0.1:${MCP_PORT}/healthz"
+if grep -qx model-relay <<<"${ACTIVE_SERVICES}"; then
+  wait_for "model relay" "http://$(probe_host AGENT_MODEL_RELAY_BIND):${MODEL_PORT}/healthz"
+fi
+if grep -qx github-relay <<<"${ACTIVE_SERVICES}"; then
+  # Every path is GitHub's, so it has no health route: an answer of any status
+  # over TLS is its liveness. Its certificate is for github.com, not this host.
+  wait_for "GitHub relay" "https://$(probe_host AGENT_GITHUB_RELAY_BIND):${GITHUB_PORT}/" --insecure
+fi
 wait_for "web"           "http://127.0.0.1:${WEB_PORT}/"
 if grep -qx edge <<<"${ACTIVE_SERVICES}"; then
   # Compose recreates a service when its definition changes, not when a file it
