@@ -12,7 +12,9 @@ from unittest.mock import Mock
 import httpx
 import pytest
 from tests.support.owners import connection_access
+from tests.unit.test_secret_redaction import STRADDLED
 
+from cloud_agent.schemas.resources import WorkerResourcesRequest
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
 from cloud_agent_host.container.sandbox import ContainerBackend
 from cloud_agent_host.control_plane_client import ControlPlane
@@ -20,6 +22,7 @@ from cloud_agent_host.observe.member_resources import CheckpointSchedule
 from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.turn import group_reservation, shared_live_attempt, turn_child, turn_stream
 from cloud_agent_shared import shared_protocol
+from cloud_agent_shared.event_payloads import TRUNCATION_NOTICE
 
 _JOB = ClaimedJob(
     model_connection=connection_access("claude-code"),
@@ -278,6 +281,46 @@ def test_a_refused_rollup_is_logged_with_the_field_it_names(caplog):
         " error_type=HTTPStatusError status_code=422",
         "agent_resources_refused job_id=ajob_1 first_error=body.sample_count:extra_forbidden",
     ]
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "reported"),
+    [
+        # Across the cut, near the value's start and near its end.
+        ("x" * 108 + STRADDLED, STRADDLED, "x" * 108 + "[secret:API_"),
+        ("x" * 60 + STRADDLED, STRADDLED, "x" * 60 + "[secret:API_KEY]"),
+        # Longer than what the runner gets of a name.
+        ("xx" + STRADDLED * 30, STRADDLED * 30, "xx[secret:API_KEY]" + TRUNCATION_NOTICE),
+        # A short name that its marker makes too long for the route.
+        ("x" * 110 + "made-up1", "made-up1", "x" * 110 + "[secret:AP"),
+        ("x" * 5_000, STRADDLED, "x" * 120),
+    ],
+    ids=["value_start", "value_end", "long_value", "longer_marker", "hostile"],
+)
+def test_a_calls_name_is_masked_before_its_timing_row_cuts_it(name, value, reported):
+    """The sandbox manager leaves the cut to the runner, which knows the values."""
+    from cloud_agent_host.manager_api.turns import build_turn_resources
+    from cloud_agent_host.observe.tool_windows import ToolWindowTracker
+
+    bodies: list[dict[str, Any]] = []
+
+    def endpoint(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={})
+
+    tracker = ToolWindowTracker()
+    tracker.observe("tool_use", {"id": "t-1", "name": name}, mono=1.0)
+    framed = json.loads(json.dumps(build_turn_resources(None, tracker, thread_id="athr_1")))
+    control = _control()
+    control._client = httpx.Client(timeout=30, transport=httpx.MockTransport(endpoint))
+    control.add_secrets({"API_KEY": value})
+    try:
+        control.report_resources(framed)
+    finally:
+        control.close()
+
+    (call,) = WorkerResourcesRequest.model_validate(bodies[0]).tool_calls
+    assert call.tool_name == reported
 
 
 @pytest.mark.parametrize(

@@ -14,6 +14,7 @@ from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.event_sender import OrderedSender
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.measurement_delivery import DELIVERY_TIMEOUT_S
+from cloud_agent_host.observe.tool_windows import MAX_TOOL_NAME
 from cloud_agent_host.runtimes import NormalizedEvent  # noqa: TC001 — Public method introspection.
 from cloud_agent_host.stream_redaction import StreamRedactors
 from cloud_agent_shared.event_payloads import (
@@ -388,8 +389,16 @@ class ControlPlane:
     def report_resources(self, rollup: dict[str, Any]) -> None:
         """Report one closed attempt's resource and timing telemetry. Best-effort.
 
-        The route refuses an unknown field, so the log says which field cost the row.
+        The route refuses an unknown field, so the log says which field cost the row. It
+        refuses a call's name over its limit too, and a marker can be longer than the value
+        it hides, so every name is cut here, once it is masked.
         """
+        if "tool_calls" in rollup:
+            calls = [
+                {**call, "tool_name": self._redactor.head(call["tool_name"], MAX_TOOL_NAME)}
+                for call in rollup["tool_calls"]
+            ]
+            rollup = {**rollup, "tool_calls": calls}
         exc = self._post_best_effort("resources", rollup)
         if exc is None:
             return
