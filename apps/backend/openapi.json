@@ -11256,6 +11256,19 @@
         "title": "ChameleonDefaults",
         "type": "object"
       },
+      "ChameleonDefaultsResponse": {
+        "description": "Every saved Chameleon default.",
+        "properties": {
+          "defaults": {
+            "$ref": "#/components/schemas/ChameleonDefaults"
+          }
+        },
+        "required": [
+          "defaults"
+        ],
+        "title": "ChameleonDefaultsResponse",
+        "type": "object"
+      },
       "ChangePasswordRequest": {
         "additionalProperties": false,
         "description": "Change the password (``old_password``), or set a first one (``phone_code``).",
@@ -11584,6 +11597,134 @@
           }
         },
         "title": "CloudLabDefaults",
+        "type": "object"
+      },
+      "CloudLabDefaultsResponse": {
+        "description": "Every saved CloudLab default.",
+        "properties": {
+          "defaults": {
+            "$ref": "#/components/schemas/CloudLabDefaults"
+          }
+        },
+        "required": [
+          "defaults"
+        ],
+        "title": "CloudLabDefaultsResponse",
+        "type": "object"
+      },
+      "CloudLabPreferredNode": {
+        "description": "A CloudLab node type worth asking for, and how many are free now.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "integer"
+          },
+          "introduced_year": {
+            "title": "Introduced Year",
+            "type": "integer"
+          },
+          "logical_threads": {
+            "title": "Logical Threads",
+            "type": "integer"
+          },
+          "memory_gib": {
+            "title": "Memory Gib",
+            "type": "integer"
+          },
+          "node_type": {
+            "title": "Node Type",
+            "type": "string"
+          },
+          "physical_cores": {
+            "title": "Physical Cores",
+            "type": "integer"
+          },
+          "site": {
+            "title": "Site",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "node_type",
+          "site",
+          "available",
+          "total",
+          "introduced_year",
+          "physical_cores",
+          "logical_threads",
+          "memory_gib"
+        ],
+        "title": "CloudLabPreferredNode",
+        "type": "object"
+      },
+      "CloudLabPreferredNodeFilters": {
+        "description": "What a node type needs to be listed.",
+        "properties": {
+          "general_purpose_only": {
+            "title": "General Purpose Only",
+            "type": "boolean"
+          },
+          "minimum_introduced_year": {
+            "title": "Minimum Introduced Year",
+            "type": "integer"
+          },
+          "minimum_memory_gib": {
+            "title": "Minimum Memory Gib",
+            "type": "integer"
+          },
+          "minimum_physical_cores": {
+            "title": "Minimum Physical Cores",
+            "type": "integer"
+          },
+          "total_greater_than": {
+            "title": "Total Greater Than",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_greater_than",
+          "minimum_introduced_year",
+          "minimum_physical_cores",
+          "minimum_memory_gib",
+          "general_purpose_only"
+        ],
+        "title": "CloudLabPreferredNodeFilters",
+        "type": "object"
+      },
+      "CloudLabPreferredNodes": {
+        "description": "CloudLab's public availability of the preferred node types, in preference order.",
+        "properties": {
+          "filters": {
+            "$ref": "#/components/schemas/CloudLabPreferredNodeFilters"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/CloudLabPreferredNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nodes",
+          "observed_at",
+          "source",
+          "filters"
+        ],
+        "title": "CloudLabPreferredNodes",
         "type": "object"
       },
       "CommandAttention": {
@@ -12262,11 +12403,1581 @@
         "title": "CompositionEntry",
         "type": "object"
       },
+      "ComputeAllocation": {
+        "description": "A server: its provider resource, lifecycle policy and what an administrator may do.",
+        "properties": {
+          "allowed_actions": {
+            "items": {
+              "enum": [
+                "remove",
+                "policy",
+                "extend",
+                "retire",
+                "rotate"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "blocked_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeBlockedReason"
+            },
+            "title": "Blocked Reasons",
+            "type": "array"
+          },
+          "check_interval_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Interval Seconds"
+          },
+          "connection_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection Id"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "desired_state": {
+            "enum": [
+              "present",
+              "absent"
+            ],
+            "title": "Desired State",
+            "type": "string"
+          },
+          "expiration_known": {
+            "title": "Expiration Known",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "management_mode": {
+            "enum": [
+              "observe",
+              "manage"
+            ],
+            "title": "Management Mode",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/RenewalPolicy"
+          },
+          "predecessor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predecessor Id"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "rotation": {
+            "$ref": "#/components/schemas/ComputeRotation"
+          },
+          "sandbox_storage_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sandbox Storage Path"
+          },
+          "ssh_connection_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ssh Connection Id"
+          },
+          "ssh_host_key_policy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "known_hosts",
+                  "registration"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ssh Host Key Policy"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "provider_id",
+          "connection_id",
+          "ssh_connection_id",
+          "sandbox_storage_path",
+          "ssh_host_key_policy",
+          "state",
+          "external_id",
+          "expires_at",
+          "expiration_known",
+          "observed_at",
+          "check_interval_seconds",
+          "policy",
+          "created_at",
+          "predecessor_id",
+          "rotation",
+          "revision",
+          "management_mode",
+          "desired_state",
+          "allowed_actions",
+          "blocked_reasons",
+          "nodes"
+        ],
+        "title": "ComputeAllocation",
+        "type": "object"
+      },
+      "ComputeAllocationResponse": {
+        "description": "One server, after its renewal policy was saved.",
+        "properties": {
+          "allocation": {
+            "$ref": "#/components/schemas/ComputeAllocation"
+          }
+        },
+        "required": [
+          "allocation"
+        ],
+        "title": "ComputeAllocationResponse",
+        "type": "object"
+      },
+      "ComputeAutomaticSetupMachineDefaults": {
+        "description": "The control-plane machine's address, as this deployment says.",
+        "properties": {
+          "control": {
+            "$ref": "#/components/schemas/ComputeSetupMachineAddress"
+          }
+        },
+        "required": [
+          "control"
+        ],
+        "title": "ComputeAutomaticSetupMachineDefaults",
+        "type": "object"
+      },
+      "ComputeAutomaticSetupResponse": {
+        "description": "The server setups automatic setup made, in slot order.",
+        "properties": {
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeProfileName"
+            },
+            "title": "Profiles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "profiles"
+        ],
+        "title": "ComputeAutomaticSetupResponse",
+        "type": "object"
+      },
+      "ComputeAutomaticSetupStatus": {
+        "description": "Whether automatic server setup can run, and the inputs of one already asked for.\n\n``machine_defaults`` is sent before any setup was asked for; ``defaults`` and\n``pending_request_id`` after.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "blocked_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeBlockedReason"
+            },
+            "title": "Blocked Reasons",
+            "type": "array"
+          },
+          "defaults": {
+            "additionalProperties": true,
+            "title": "Defaults",
+            "type": "object"
+          },
+          "deployment_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deployment Sha"
+          },
+          "machine_defaults": {
+            "$ref": "#/components/schemas/ComputeAutomaticSetupMachineDefaults",
+            "title": "Machine Defaults"
+          },
+          "pending_request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Request Id"
+          }
+        },
+        "required": [
+          "available",
+          "deployment_sha",
+          "blocked_reasons"
+        ],
+        "title": "ComputeAutomaticSetupStatus",
+        "type": "object"
+      },
+      "ComputeBlockedReason": {
+        "description": "Why an action is unavailable, in words an administrator can act on.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ComputeBlockedReason",
+        "type": "object"
+      },
+      "ComputeCatalog": {
+        "description": "The providers, ready server setups and the SSH key every server signs in with.",
+        "properties": {
+          "deployment_profiles": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeProfileName"
+            },
+            "title": "Deployment Profiles",
+            "type": "array"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeProvider"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
+          "secret_store_configured": {
+            "title": "Secret Store Configured",
+            "type": "boolean"
+          },
+          "ssh_connection_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ssh Connection Id"
+          }
+        },
+        "required": [
+          "providers",
+          "deployment_profiles",
+          "secret_store_configured",
+          "ssh_connection_id"
+        ],
+        "title": "ComputeCatalog",
+        "type": "object"
+      },
+      "ComputeConnection": {
+        "description": "A provider account or SSH key, without its credential.\n\nOnly an SSH key sends ``public_key_fingerprint``, ``host_keys`` and ``unreadable_host_keys``.",
+        "properties": {
+          "added_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComputeConnectionActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blocked_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeBlockedReason"
+            },
+            "title": "Blocked Reasons",
+            "type": "array"
+          },
+          "configuration": {
+            "additionalProperties": true,
+            "title": "Configuration",
+            "type": "object"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "host_keys": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeHostKey"
+            },
+            "title": "Host Keys",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "masked_summary": {
+            "title": "Masked Summary",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "public_key_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public Key Fingerprint"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "unreadable_host_keys": {
+            "title": "Unreadable Host Keys",
+            "type": "integer"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "provider_id",
+          "configuration",
+          "status",
+          "masked_summary",
+          "revision",
+          "observed_at",
+          "created_at",
+          "updated_at",
+          "blocked_reasons",
+          "added_by"
+        ],
+        "title": "ComputeConnection",
+        "type": "object"
+      },
+      "ComputeConnectionActor": {
+        "description": "The administrator who added an account or SSH key, as the audit trail names them.",
+        "properties": {
+          "actor_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Account Id"
+          },
+          "actor_deleted": {
+            "title": "Actor Deleted",
+            "type": "boolean"
+          },
+          "actor_erased": {
+            "title": "Actor Erased",
+            "type": "boolean"
+          },
+          "actor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
+          "actor_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Label"
+          },
+          "actor_type": {
+            "enum": [
+              "admin",
+              "named_token",
+              "break_glass",
+              "service",
+              "system",
+              "user",
+              "anonymous"
+            ],
+            "title": "Actor Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor_id",
+          "actor_type",
+          "actor_account_id",
+          "actor_label",
+          "actor_deleted",
+          "actor_erased"
+        ],
+        "title": "ComputeConnectionActor",
+        "type": "object"
+      },
+      "ComputeConnectionList": {
+        "description": "Every saved account and SSH key.",
+        "properties": {
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeConnection"
+            },
+            "title": "Connections",
+            "type": "array"
+          }
+        },
+        "required": [
+          "connections"
+        ],
+        "title": "ComputeConnectionList",
+        "type": "object"
+      },
+      "ComputeConnectionResponse": {
+        "description": "One account or SSH key, as saved or checked.",
+        "properties": {
+          "connection": {
+            "$ref": "#/components/schemas/ComputeConnection"
+          }
+        },
+        "required": [
+          "connection"
+        ],
+        "title": "ComputeConnectionResponse",
+        "type": "object"
+      },
+      "ComputeDeploymentProfileResponse": {
+        "description": "The server setup saved by hand.",
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/ComputeProfileName"
+          }
+        },
+        "required": [
+          "profile"
+        ],
+        "title": "ComputeDeploymentProfileResponse",
+        "type": "object"
+      },
+      "ComputeField": {
+        "description": "One input of a provider's server or account form; only the options it sets are sent.",
+        "properties": {
+          "advanced": {
+            "title": "Advanced",
+            "type": "boolean"
+          },
+          "default": {
+            "title": "Default"
+          },
+          "deployment_only": {
+            "title": "Deployment Only",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "max": {
+            "title": "Max",
+            "type": "integer"
+          },
+          "max_length": {
+            "title": "Max Length",
+            "type": "integer"
+          },
+          "min": {
+            "title": "Min",
+            "type": "integer"
+          },
+          "modes": {
+            "items": {
+              "enum": [
+                "attach",
+                "provision"
+              ],
+              "type": "string"
+            },
+            "title": "Modes",
+            "type": "array"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeFieldOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "section": {
+            "enum": [
+              "template",
+              "access"
+            ],
+            "title": "Section",
+            "type": "string"
+          },
+          "setting": {
+            "title": "Setting",
+            "type": "boolean"
+          },
+          "type": {
+            "enum": [
+              "text",
+              "number",
+              "select",
+              "json",
+              "textarea",
+              "string_list"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "type"
+        ],
+        "title": "ComputeField",
+        "type": "object"
+      },
+      "ComputeFieldOption": {
+        "description": "One choice of a select field.",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "ComputeFieldOption",
+        "type": "object"
+      },
+      "ComputeHostKey": {
+        "description": "One readable line of an SSH key's verified host keys.",
+        "properties": {
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "hosts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hosts",
+            "type": "array"
+          },
+          "marker": {
+            "anyOf": [
+              {
+                "enum": [
+                  "@cert-authority",
+                  "@revoked"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marker"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hosts",
+          "type",
+          "fingerprint",
+          "marker"
+        ],
+        "title": "ComputeHostKey",
+        "type": "object"
+      },
+      "ComputeNode": {
+        "description": "A machine of a server, and the Hosts running on it.",
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "hosts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hosts",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Port"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "address",
+          "port",
+          "username",
+          "hosts"
+        ],
+        "title": "ComputeNode",
+        "type": "object"
+      },
+      "ComputeOperation": {
+        "description": "The progress of one resource operation, without its private inputs.",
+        "properties": {
+          "allocation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allocation Id"
+          },
+          "allowed_actions": {
+            "items": {
+              "enum": [
+                "retry",
+                "cancel",
+                "resolve",
+                "confirm_absent"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "blocked_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeBlockedReason"
+            },
+            "title": "Blocked Reasons",
+            "type": "array"
+          },
+          "cancel_acknowledgement": {
+            "anyOf": [
+              {
+                "enum": [
+                  "source_ended_copy_kept",
+                  "source_silent_copy_kept"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Acknowledgement"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "running",
+              "waiting",
+              "blocked",
+              "succeeded",
+              "failed",
+              "unknown",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "request_id",
+          "kind",
+          "allocation_id",
+          "state",
+          "step",
+          "message",
+          "created_at",
+          "updated_at",
+          "result",
+          "blocked_reasons",
+          "allowed_actions",
+          "cancel_acknowledgement"
+        ],
+        "title": "ComputeOperation",
+        "type": "object"
+      },
       "ComputeOperationAction": {
         "additionalProperties": false,
         "description": "An explicit action whose current state is checked under the operation lock.",
         "properties": {},
         "title": "ComputeOperationAction",
+        "type": "object"
+      },
+      "ComputeOperationList": {
+        "description": "Recent operations, or the ones of one request.",
+        "properties": {
+          "operations": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeOperation"
+            },
+            "title": "Operations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "operations"
+        ],
+        "title": "ComputeOperationList",
+        "type": "object"
+      },
+      "ComputeOperationResponse": {
+        "description": "One operation, as queued or changed.",
+        "properties": {
+          "operation": {
+            "$ref": "#/components/schemas/ComputeOperation"
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "title": "ComputeOperationResponse",
+        "type": "object"
+      },
+      "ComputeProfileName": {
+        "description": "A server setup, by id and label only.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "ComputeProfileName",
+        "type": "object"
+      },
+      "ComputeProvider": {
+        "description": "A provider this control plane can manage servers with, and its forms.",
+        "properties": {
+          "capabilities": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Capabilities",
+            "type": "object"
+          },
+          "connection_fields": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeField"
+            },
+            "title": "Connection Fields",
+            "type": "array"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeField"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "modes": {
+            "items": {
+              "enum": [
+                "attach",
+                "provision"
+              ],
+              "type": "string"
+            },
+            "title": "Modes",
+            "type": "array"
+          },
+          "provision_storage_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provision Storage Path"
+          },
+          "requires_ssh_connection": {
+            "title": "Requires Ssh Connection",
+            "type": "boolean"
+          },
+          "secret_label": {
+            "title": "Secret Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "modes",
+          "capabilities",
+          "fields",
+          "connection_fields",
+          "secret_label",
+          "requires_ssh_connection",
+          "provision_storage_path"
+        ],
+        "title": "ComputeProvider",
+        "type": "object"
+      },
+      "ComputeRemoved": {
+        "description": "The records are gone.",
+        "properties": {
+          "removed": {
+            "const": true,
+            "title": "Removed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "removed"
+        ],
+        "title": "ComputeRemoved",
+        "type": "object"
+      },
+      "ComputeRetirementImpact": {
+        "description": "Everything releasing a server ends, and what still stops it.",
+        "properties": {
+          "active_attempts": {
+            "title": "Active Attempts",
+            "type": "integer"
+          },
+          "allocation_id": {
+            "title": "Allocation Id",
+            "type": "string"
+          },
+          "allowed_actions": {
+            "items": {
+              "const": "retire",
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "blocked_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeBlockedReason"
+            },
+            "title": "Blocked Reasons",
+            "type": "array"
+          },
+          "global_active_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Global Active Host"
+          },
+          "hosts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hosts",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeRetirementNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "retained_groups": {
+            "title": "Retained Groups",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "allocation_id",
+          "revision",
+          "nodes",
+          "hosts",
+          "active_attempts",
+          "retained_groups",
+          "global_active_host",
+          "allowed_actions",
+          "blocked_reasons"
+        ],
+        "title": "ComputeRetirementImpact",
+        "type": "object"
+      },
+      "ComputeRetirementNode": {
+        "description": "A machine a release ends, and its Hosts.",
+        "properties": {
+          "hosts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hosts",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "hosts"
+        ],
+        "title": "ComputeRetirementNode",
+        "type": "object"
+      },
+      "ComputeRotation": {
+        "description": "When the server's node is next renewed or replaced, and how the last move went.",
+        "properties": {
+          "decide_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decide At"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComputeRotationLast"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "replace_after": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replace After"
+          }
+        },
+        "required": [
+          "enabled",
+          "decide_at",
+          "replace_after",
+          "last"
+        ],
+        "title": "ComputeRotation",
+        "type": "object"
+      },
+      "ComputeRotationLast": {
+        "description": "The server's latest node replacement.",
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "step",
+          "message",
+          "updated_at",
+          "completed_at"
+        ],
+        "title": "ComputeRotationLast",
+        "type": "object"
+      },
+      "ComputeServerCheck": {
+        "description": "Whether a machine passed server setup's checks; ``reachable`` is false if none ran.",
+        "properties": {
+          "architecture": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Architecture"
+          },
+          "blocked_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeBlockedReason"
+            },
+            "title": "Blocked Reasons",
+            "type": "array"
+          },
+          "operating_system": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operating System"
+          },
+          "reachable": {
+            "title": "Reachable",
+            "type": "boolean"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ready",
+          "reachable",
+          "operating_system",
+          "architecture",
+          "blocked_reasons"
+        ],
+        "title": "ComputeServerCheck",
+        "type": "object"
+      },
+      "ComputeServerCheckResponse": {
+        "description": "The result of checking a machine before it is added.",
+        "properties": {
+          "check": {
+            "$ref": "#/components/schemas/ComputeServerCheck"
+          }
+        },
+        "required": [
+          "check"
+        ],
+        "title": "ComputeServerCheckResponse",
+        "type": "object"
+      },
+      "ComputeServerHost": {
+        "description": "A runner Host, and whether it takes new work.",
+        "properties": {
+          "allocation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allocation Id"
+          },
+          "allows_claims": {
+            "title": "Allows Claims",
+            "type": "boolean"
+          },
+          "allows_new_groups": {
+            "title": "Allows New Groups",
+            "type": "boolean"
+          },
+          "compute_node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compute Node Id"
+          },
+          "drain_fence_active": {
+            "title": "Drain Fence Active",
+            "type": "boolean"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "last_heartbeat_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Heartbeat At"
+          },
+          "physical_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Physical Host"
+          },
+          "removal_pending": {
+            "title": "Removal Pending",
+            "type": "boolean"
+          },
+          "retained_groups": {
+            "title": "Retained Groups",
+            "type": "integer"
+          },
+          "sandbox_manager_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sandbox Manager Url"
+          },
+          "slots_desired": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slots Desired"
+          },
+          "slots_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slots Total"
+          },
+          "slots_used": {
+            "title": "Slots Used",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "status",
+          "drain_fence_active",
+          "removal_pending",
+          "compute_node_id",
+          "allocation_id",
+          "slots_used",
+          "slots_total",
+          "slots_desired",
+          "last_heartbeat_at",
+          "physical_host",
+          "sandbox_manager_url",
+          "retained_groups",
+          "allows_new_groups",
+          "allows_claims"
+        ],
+        "title": "ComputeServerHost",
+        "type": "object"
+      },
+      "ComputeServerSnapshot": {
+        "description": "Every server and Host, read from one database snapshot.",
+        "properties": {
+          "active_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Host"
+          },
+          "allocations": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeAllocation"
+            },
+            "title": "Allocations",
+            "type": "array"
+          },
+          "hosts": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeServerHost"
+            },
+            "title": "Hosts",
+            "type": "array"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "allocations",
+          "hosts",
+          "active_host",
+          "observed_at"
+        ],
+        "title": "ComputeServerSnapshot",
+        "type": "object"
+      },
+      "ComputeSetupMachineAddress": {
+        "description": "Where a machine answers SSH; empty when this deployment does not say.",
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "title": "ComputeSetupMachineAddress",
+        "type": "object"
+      },
+      "ComputeSignInKey": {
+        "description": "The SSH key every server and Server setup's machine sign in with.",
+        "properties": {
+          "ssh_connection_id": {
+            "title": "Ssh Connection Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ssh_connection_id"
+        ],
+        "title": "ComputeSignInKey",
         "type": "object"
       },
       "ConnectedCredential": {
@@ -30411,9 +32122,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Import Resource Admin Agent Compute Allocations Import Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeOperationResponse"
                 }
               }
             },
@@ -30479,9 +32188,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Extend Admin Agent Compute Allocations  Allocation Id  Extend Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeOperationResponse"
                 }
               }
             },
@@ -30547,9 +32254,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Policy Admin Agent Compute Allocations  Allocation Id  Policy Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeAllocationResponse"
                 }
               }
             },
@@ -30615,9 +32320,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Retire Admin Agent Compute Allocations  Allocation Id  Retire Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeOperationResponse"
                 }
               }
             },
@@ -30673,9 +32376,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Retirement Impact Admin Agent Compute Allocations  Allocation Id  Retirement Impact Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeRetirementImpact"
                 }
               }
             },
@@ -30741,9 +32442,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Rotate Admin Agent Compute Allocations  Allocation Id  Rotate Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeOperationResponse"
                 }
               }
             },
@@ -30790,9 +32489,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Automatic Setup Status Admin Agent Compute Automatic Setup Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeAutomaticSetupStatus"
                 }
               }
             },
@@ -30945,9 +32642,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Cloudlab Preferred Nodes Admin Agent Compute Availability Cloudlab Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/CloudLabPreferredNodes"
                 }
               }
             },
@@ -30994,9 +32689,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Connections Admin Agent Compute Connections Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeConnectionList"
                 }
               }
             },
@@ -31051,9 +32744,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Create Connection Admin Agent Compute Connections Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeConnectionResponse"
                 }
               }
             },
@@ -31110,9 +32801,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Generate Ssh Key Admin Agent Compute Connections Ssh Key Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeConnectionResponse"
                 }
               }
             },
@@ -31178,11 +32867,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Remove Connection Admin Agent Compute Connections  Connection Id  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeRemoved"
                 }
               }
             },
@@ -31246,9 +32931,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Connection Admin Agent Compute Connections  Connection Id  Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeConnectionResponse"
                 }
               }
             },
@@ -31304,9 +32987,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Validate Connection Admin Agent Compute Connections  Connection Id  Validate Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeConnectionResponse"
                 }
               }
             },
@@ -31353,9 +33034,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Chameleon Defaults Admin Agent Compute Defaults Chameleon Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ChameleonDefaultsResponse"
                 }
               }
             },
@@ -31410,9 +33089,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Set Chameleon Defaults Admin Agent Compute Defaults Chameleon Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ChameleonDefaultsResponse"
                 }
               }
             },
@@ -31459,9 +33136,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Cloudlab Defaults Admin Agent Compute Defaults Cloudlab Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/CloudLabDefaultsResponse"
                 }
               }
             },
@@ -31516,9 +33191,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Set Cloudlab Defaults Admin Agent Compute Defaults Cloudlab Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/CloudLabDefaultsResponse"
                 }
               }
             },
@@ -31622,9 +33295,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Create Deployment Profile Admin Agent Compute Deployment Profiles Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeDeploymentProfileResponse"
                 }
               }
             },
@@ -31681,9 +33352,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Create Automatic Setup Admin Agent Compute Deployment Profiles Automatic Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeAutomaticSetupResponse"
                 }
               }
             },
@@ -31815,9 +33484,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Operations Admin Agent Compute Operations Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeOperationList"
                 }
               }
             },
@@ -31873,9 +33540,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Operation Admin Agent Compute Operations  Operation Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeOperationResponse"
                 }
               }
             },
@@ -31941,9 +33606,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Cancel Admin Agent Compute Operations  Operation Id  Cancel Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeOperationResponse"
                 }
               }
             },
@@ -32009,9 +33672,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Confirm Absent Admin Agent Compute Operations  Operation Id  Confirm Absent Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeOperationResponse"
                 }
               }
             },
@@ -32077,9 +33738,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Resolve Admin Agent Compute Operations  Operation Id  Resolve Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeOperationResponse"
                 }
               }
             },
@@ -32145,9 +33804,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Retry Admin Agent Compute Operations  Operation Id  Retry Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeOperationResponse"
                 }
               }
             },
@@ -32194,9 +33851,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Providers Admin Agent Compute Providers Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeCatalog"
                 }
               }
             },
@@ -32253,9 +33908,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Set Sign In Key Admin Agent Compute Ssh Key Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeSignInKey"
                 }
               }
             },
@@ -36333,9 +37986,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Servers Admin Agent Servers Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeServerSnapshot"
                 }
               }
             },
@@ -36390,9 +38041,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Add Server Admin Agent Servers Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeOperationResponse"
                 }
               }
             },
@@ -36449,9 +38098,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Check Server Admin Agent Servers Check Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeServerCheckResponse"
                 }
               }
             },
@@ -36529,11 +38176,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Remove Server Admin Agent Servers  Allocation Id  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ComputeRemoved"
                 }
               }
             },

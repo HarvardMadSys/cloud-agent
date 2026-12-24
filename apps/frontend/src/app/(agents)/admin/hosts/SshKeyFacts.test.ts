@@ -4,7 +4,7 @@ import type { ComputeHostKey } from '@/lib/api/compute';
 
 import { coversHost } from './SshKeyFacts';
 
-const key = (hosts: string[], marker: string | null = null): ComputeHostKey => ({
+const key = (hosts: string[], marker: ComputeHostKey['marker'] = null): ComputeHostKey => ({
   hosts,
   type: 'ssh-ed25519',
   fingerprint: 'SHA256:machine',

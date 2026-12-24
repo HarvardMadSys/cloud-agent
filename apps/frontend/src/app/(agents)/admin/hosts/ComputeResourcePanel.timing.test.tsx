@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { setComputePolicy, type ComputeAllocation } from '@/lib/api/compute';
-import { renewalPolicy } from '@/test/compute';
+import { allocationFields, nodeAddress, renewalPolicy } from '@/test/compute';
 
 import { openAbout } from '../aboutTestFixtures';
 import ComputeResourcePanel from './ComputeResourcePanel';
@@ -22,6 +22,7 @@ const TIMING = 'Expiry timing and provider parameter';
 
 function allocation(policy: Partial<ComputeAllocation['policy']> = {}): ComputeAllocation {
   return {
+    ...allocationFields,
     id: 'resource-a',
     name: 'CloudLab experiment',
     provider_id: 'cloudlab',
@@ -34,7 +35,7 @@ function allocation(policy: Partial<ComputeAllocation['policy']> = {}): ComputeA
     revision: 2,
     allowed_actions: ['policy'],
     blocked_reasons: [],
-    nodes: [{ id: 'node-a', name: 'node 1', hosts: ['host-a'] }],
+    nodes: [{ ...nodeAddress, id: 'node-a', name: 'node 1', hosts: ['host-a'] }],
     policy: renewalPolicy(policy),
   };
 }
@@ -62,7 +63,7 @@ describe('releasing a server whose Host was moving', () => {
     };
     const resource = {
       ...allocation(),
-      allowed_actions: ['retire'],
+      allowed_actions: ['retire' as const],
       rotation: { enabled: true, decide_at: null, replace_after: null, last },
     };
     render(
