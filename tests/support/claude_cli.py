@@ -227,7 +227,7 @@ class ClaudeCli:
             self._lines.put(line)
         self._lines.put(None)
 
-    def turn(self, text: str) -> dict[str, Any] | None:
+    def turn(self, text: str, *, message_id: str | None = None) -> dict[str, Any] | None:
         """Send one user message; return the result event, or None on death.
 
         Every line seen on the way is appended to ``transcript`` first, raw and
@@ -240,6 +240,7 @@ class ClaudeCli:
                 {
                     "type": "user",
                     "message": {"role": "user", "content": [{"type": "text", "text": text}]},
+                    **({"uuid": message_id} if message_id else {}),
                 }
             )
             + "\n"

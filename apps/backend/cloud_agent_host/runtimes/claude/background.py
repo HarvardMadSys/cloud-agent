@@ -1,8 +1,8 @@
 """Claude Code's background work, as a resident turn must follow it to end.
 
 A resident turn ends where the one-shot ``claude -p`` run would: not while a background
-agent is still running (``background_tasks_changed`` lists them), and not before Claude has
-answered every background task that finished (``task_notification``).
+agent or a workflow is still running (``background_tasks_changed`` lists them), and not
+before Claude has answered every background task that finished (``task_notification``).
 
 Claude reads the notice of a finished task as a message, echoed as a ``user`` replay whose
 text is ``<task-notification>`` and which 2.1.300 and later mark with an ``origin``. It reads
@@ -28,6 +28,10 @@ from cloud_agent_host.runtimes.unreadable import (
     unreadable_text,
 )
 from cloud_agent_shared.event_payloads import parsed_cli_line
+
+#: The tasks that do an agent's work, which the turn waits for: a background agent and a
+#: workflow, which runs agents of its own.
+_AGENT_TASKS = frozenset({"local_agent", "local_workflow"})
 
 #: Claude's notification message, and the task it names.
 _NOTIFIED_TASK = re.compile(r"<task-notification>\s*<task-id>([^<]+)</task-id>")
@@ -230,9 +234,7 @@ class BackgroundWork:
             self._known |= set(listed)
             self._session.running = set(listed)
             self.running_agents = {
-                task_id
-                for task_id, task in listed.items()
-                if task.get("task_type") == "local_agent"
+                task_id for task_id, task in listed.items() if task.get("task_type") in _AGENT_TASKS
             }
         elif subtype == "task_notification":
             task_id = str(record.get("task_id") or "")
