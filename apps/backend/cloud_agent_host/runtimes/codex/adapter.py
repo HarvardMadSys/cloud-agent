@@ -199,6 +199,12 @@ class CodexRuntime(AgentRuntime):
     #: refuses a request carrying one.
     TRANSLATED_ARGS = ("-c", 'web_search="disabled"')
 
+    #: Tries of one request after a connection failure or a 5xx, four by default. Codex sends a
+    #: request it gave up five more times, so a provider that stays away fails the turn after
+    #: about 70 seconds. By default that is 20, less than a control-plane release can keep the
+    #: model relay away.
+    REQUEST_MAX_RETRIES = 6
+
     def __init__(self) -> None:
         """Remember the native thread locator the app-server announces."""
         self.session_id: str | None = None
@@ -250,6 +256,8 @@ class CodexRuntime(AgentRuntime):
             f'{provider}.env_key="CODEX_API_KEY"',
             "-c",
             f'{provider}.wire_api="responses"',
+            "-c",
+            f"{provider}.request_max_retries={self.REQUEST_MAX_RETRIES}",
             "app-server",
         ]
         env = {

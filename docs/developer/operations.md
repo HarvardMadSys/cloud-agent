@@ -1266,6 +1266,11 @@ prompt. HTTP 400 and 403 are not retried, and 401 keeps the CLI's own credential
 refresh. The runner's execution timeout still bounds the turn, owner
 cancellation still interrupts a backoff, and the chat shows each retry.
 
+Codex is started with `request_max_retries=6`: it sends a request that got a
+connection failure or a 5xx again for a little over a minute, long enough for a
+control-plane release to replace the model relay, and then fails the turn. An
+HTTP 400 or 429 fails it at once, and a 401 after a few seconds.
+
 The owner's Stop reaches the turn without waiting for the runner. The cancel
 request records it, then asks the sandbox manager of the attempt's host to
 interrupt that attempt's turn (`POST /shared-sandboxes/{thread_id}/stop-turn`
@@ -4497,8 +4502,10 @@ page warns while there are none.
 - **The relay is on the path.** Requests and answers pass through the control
   plane, which stores and logs none of their content: one log line per request
   (job, account id, model, status, duration) and `agent_model_relay_charged` for
-  its recorded use. A `model-relay` restart, as in a control-plane release, cuts
-  answers in flight; CLIs retry, and cut answers are recorded by estimate.
+  its recorded use. A `model-relay` restart, as in a control-plane release,
+  takes no new requests and gives the answers in flight ten seconds. One still
+  running then is cut and recorded by what it had named or by estimate, and the
+  agent's CLI sends its request again until the new relay answers.
 - **Use that could not be written** is retried after 1, 2, 5, 10, 30, 60 and 120
   seconds, then every 5 minutes (`agent_model_relay_charge_retry`,
   `agent_model_relay_charged_late`). A stopping relay logs

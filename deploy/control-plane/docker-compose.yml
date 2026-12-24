@@ -427,6 +427,16 @@ services:
       - "0.0.0.0"
       - --port
       - "8002"
+      # As the GitHub relay's: a relay that stops refuses every new request while
+      # it waits for the open ones, and an answer can take many minutes. One
+      # still running then is cut, and the agent's CLI sends its request again.
+      - --timeout-graceful-shutdown
+      - "10"
+    # Docker kills after ten seconds by default. This covers the ten above, up to
+    # twenty-three for recording what the cut requests used
+    # (api/_model_relay_charges.py), and ten for a database that does not answer.
+    # A relay with nothing left to do stops sooner.
+    stop_grace_period: 1m
     restart: unless-stopped
     logging: *logging
     # As the GitHub relay's: up to 1,000 requests in flight (`MAX_IN_FLIGHT` in

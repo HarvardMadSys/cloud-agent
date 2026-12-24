@@ -2837,6 +2837,17 @@ msgstr ""
 "不重试，401 则交给 CLI 自己的凭据刷新机制。runner 的执行超时仍然限制整轮，所有者取消仍可中断退避，对话中会显示每次重试。"
 
 #: ../developer/operations.md:1269
+msgid ""
+"Codex is started with `request_max_retries=6`: it sends a request that "
+"got a connection failure or a 5xx again for a little over a minute, long "
+"enough for a control-plane release to replace the model relay, and then "
+"fails the turn. An HTTP 400 or 429 fails it at once, and a 401 after a "
+"few seconds."
+msgstr ""
+"Codex 启动时带有 `request_max_retries=6`：请求遇到连接失败或 5xx "
+"时，它会重发一分多钟，足够控制平面发布时换好模型中继，之后才让这一轮失败。HTTP 400 或 429 会立即失败，401 在几秒后失败。"
+
+#: ../developer/operations.md:1269
 #, python-brace-format
 msgid ""
 "The owner's Stop reaches the turn without waiting for the runner. The "
@@ -9528,18 +9539,21 @@ msgstr ""
 "operator_model_connection_key_required`）；Base URL "
 "一旦改变，编辑表单就会要求输入密钥。想迁移连接而不轮换密钥，重新输入同一个密钥即可。"
 
-#: ../developer/operations.md:4497
+#: ../developer/operations.md:4502
 msgid ""
 "**The relay is on the path.** Requests and answers pass through the "
 "control plane, which stores and logs none of their content: one log line "
 "per request (job, account id, model, status, duration) and "
 "`agent_model_relay_charged` for its recorded use. A `model-relay` "
-"restart, as in a control-plane release, cuts answers in flight; CLIs "
-"retry, and cut answers are recorded by estimate."
+"restart, as in a control-plane release, takes no new requests and gives "
+"the answers in flight ten seconds. One still running then is cut and "
+"recorded by what it had named or by estimate, and the agent's CLI sends "
+"its request again until the new relay answers."
 msgstr ""
 "**中继位于请求路径上**。请求和响应都经过控制平面，但它既不存储也不记录其中的内容：每个请求只有一行日志（任务、账号 "
 "ID、模型、状态、耗时），以及记录用量的 `agent_model_relay_charged`。`model-relay` "
-"重启（例如控制平面发布时）会切断进行中的响应；CLI 会重试，被切断的响应按估算记录。"
+"重启时（例如控制平面发布），不再接收新请求，并给进行中的响应十秒时间。到时仍未结束的响应会被切断，按它已报告的用量或按估算记录，agent 的 "
+"CLI 会重发请求，直到新的中继响应。"
 
 #: ../developer/operations.md:4502
 msgid ""

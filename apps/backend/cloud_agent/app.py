@@ -421,6 +421,7 @@ def create_model_relay_app() -> FastAPI:
     configure_process_logging()
 
     from cloud_agent.api import model_relay
+    from cloud_agent.api._model_relay_charges import HoldRequests
 
     @asynccontextmanager
     async def relay_lifespan(app: FastAPI) -> Any:
@@ -429,7 +430,7 @@ def create_model_relay_app() -> FastAPI:
             try:
                 yield
             finally:
-                # While the database is still open: unwritten charges get one last try.
+                # While the database is still open: what a cut request used, and unwritten charges.
                 try:
                     await model_relay.close_pending()
                 finally:
@@ -449,6 +450,7 @@ def create_model_relay_app() -> FastAPI:
         return {"status": "ok"}
 
     app.include_router(model_relay.router)
+    app.add_middleware(HoldRequests, serving=model_relay.SERVING)
     # A model's answer cut short must not look complete, so no stream is ended cleanly.
     app.add_middleware(
         DatabaseUnavailableGuard,
