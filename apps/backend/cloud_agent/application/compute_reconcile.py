@@ -219,11 +219,11 @@ class ComputeReconciler:
         self.host_pool = host_pool
         self.bootstrap = bootstrap
         self.steps = OperationSteps(self.repository)
+        self.update_recovery = ComputeUpdateRecovery(self)
         self.rotation = ComputeRotation(self)
         self.release = ComputeRelease(self)
         self.acquisition = ComputeAcquisition(self)
         self.retirement = ComputeRetirement(self)
-        self.update_recovery = ComputeUpdateRecovery(self)
         self._move_out_reminded: set[str] = set()
         self._move_out_blocked_reported: set[str] = set()
         self._release_fenced_since: dict[str, datetime] = {}
