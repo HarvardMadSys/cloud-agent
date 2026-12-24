@@ -1875,8 +1875,10 @@ its owner disconnects GitHub and connects it again.
 
 The relay keeps 1,000 connections to GitHub, and a request holds one from before
 any of its body is read until its answer has been relayed, so a body the relay
-holds to check counts while it arrives. A JSON body it checks must arrive
-within a minute, or the request is answered `408`. Each chat may have 32 requests at GitHub at once, and
+holds to check counts while it arrives. A JSON body it checks may hold at most
+1 MiB and 25,000 values (a request for 100 Git LFS objects holds about 300), and
+must arrive within a minute, or the request is answered `408`. Each chat may
+have 32 requests at GitHub at once, and
 the requests that present no placeholder (git's first try at any repository,
 and requests with a token the sandbox brought itself) may have 500 together,
 since nothing tells their sandboxes apart. A request past either, or past the

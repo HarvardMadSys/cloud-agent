@@ -1371,6 +1371,23 @@ async def test_a_json_body_nested_past_what_python_reads_is_refused_as_not_json(
     assert github.requests == []
 
 
+async def test_a_json_body_of_too_many_values_is_refused_before_it_is_decoded() -> None:
+    github = _GitHub()
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        "https://api.github.com/repos/owner/repo/git/refs",
+        auth=f"token {_placeholder()}",
+        # Not JSON either, which only decoding it would tell.
+        content=b"[" + b"," * 25_000,
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 403
+    assert response.json() == {"message": "the request body holds more than 25,000 JSON values"}
+    assert github.requests == []
+
+
 @pytest.mark.parametrize("number", [b"NaN", b"1e999"])
 async def test_a_json_body_holding_a_number_json_cannot_write_is_refused(number: bytes) -> None:
     """Python reads each as a float that, written out again for GitHub, would not be JSON."""
