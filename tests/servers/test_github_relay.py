@@ -600,6 +600,35 @@ async def test_a_write_the_database_never_answers_is_ended_and_tried_again(monke
     assert [row["number"] for row in store.recorded] == [42]
 
 
+async def test_a_pull_request_whose_answer_breaks_off_is_a_refusal_that_says_so():
+    """GitHub may have created it, and an agent that tries again at once meets it."""
+
+    class Broken(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'{"number": 42,'
+            raise httpx.ReadError("connection reset")
+
+    def handle(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(201, headers={"content-type": "application/json"}, stream=Broken())
+
+    limits, store = RelayLimits(), _Store()
+    async with github_relay.relay_client(httpx.MockTransport(handle)) as upstream:
+        response = await _send(
+            store,
+            _GitHub(),
+            "POST",
+            "https://api.github.com/repos/owner/repo/pulls",
+            auth=f"token {_placeholder()}",
+            json={"title": "Fix", "head": "fix", "base": "dev"},
+            upstream=upstream,
+            limits=limits,
+        )
+    assert response.status_code == 502
+    assert "may have been carried out" in response.json()["message"]
+    assert store.recorded == []
+    assert limits.in_flight == 0
+
+
 @pytest.mark.parametrize("database_back", [True, False])
 async def test_a_process_that_stops_tries_each_waiting_record_once_more(caplog, database_back):
     failures = [OSError("the database is away")] * (1 if database_back else 5)

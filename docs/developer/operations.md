@@ -726,6 +726,18 @@ credentials and `AGENT_GITHUB_APP_INSTALL_URL` are configured, the composer stil
 requires a connection before any repository can be chosen; until then a task
 runs in a [temporary workspace](#temporary-workspaces).
 
+**Renamed or moved repositories.** A chat keeps the `owner/name` it started
+with. When GitHub redirects that name, the check follows the one redirect, on the
+configured API only, and asks the same two questions of the repository behind it:
+whether one of the user's installations covers it, and whether the user can push
+to it. If both hold, the chat's files, changes and terminals stay open, and a new
+message is refused with the repository's present name, to start a new chat with.
+An active goal pauses with the same reason. A positive answer is kept for as long
+as a permission answer, and dropped with it.
+Nothing else follows the redirect: the allowlist, the installation tokens and the
+GitHub relay all go by name. A repository created later under the old name is
+checked for itself.
+
 **Disconnecting.** **Disconnect GitHub** under Integrations deletes the account,
 token and grants and asks GitHub to withdraw the authorization. Uninstalling the
 App revokes the platform's installation access.

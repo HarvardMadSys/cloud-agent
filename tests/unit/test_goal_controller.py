@@ -616,6 +616,25 @@ def _finished_round_store() -> tuple[FakeStore, dict[str, Any]]:
     return store, store.goal_wakeups.arm(trigger="finish", trigger_ref="job:job-2")
 
 
+async def test_a_goal_on_a_renamed_repository_pauses_with_its_present_name(monkeypatch):
+    """It said the chat had lost access, while its files stayed open."""
+    from unittest.mock import AsyncMock
+
+    from cloud_agent.source_control.entitlement import RepoRenamed
+
+    monkeypatch.setattr(
+        "cloud_agent.goals.controller.require_entitled_repo",
+        AsyncMock(side_effect=RepoRenamed(REPO, "team/new")),
+    )
+    store, _ = _finished_round_store()
+
+    assert await _consume(store) == "pause"
+
+    assert (store.goal["state"], store.goal["pause_reason"]) == ("paused", "access_denied")
+    assert "is now 'team/new' on GitHub" in store.goal["pause_detail"]
+    assert "no longer has access" not in store.goal["pause_detail"]
+
+
 async def test_a_withdrawn_agent_access_pauses_the_goal_instead_of_queueing(monkeypatch):
     """An automatic round has no request of the owner's to be refused at."""
     from unittest.mock import AsyncMock

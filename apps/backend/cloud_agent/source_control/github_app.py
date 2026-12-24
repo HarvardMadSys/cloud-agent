@@ -182,6 +182,28 @@ class AppNotInstalled(GitHubAppError):
     """
 
 
+class RepositoryMoved(AppNotInstalled):
+    """GitHub redirects this name: its repository was renamed or transferred.
+
+    Never followed when a credential is minted. The deployment allowlist and an
+    installation token's scope name repositories, and the new owner may have
+    another repository under the old short name. ``repository_id`` is what the
+    redirect names, or ``None`` when it does not name a repository of this API.
+    """
+
+    def __init__(self, repo: str, repository_id: int | None) -> None:
+        super().__init__(f"{repo} was renamed or moved on GitHub", status=301)
+        self.repository_id = repository_id
+
+
+class _Redirected(GitHubAppError):
+    """GitHub answered with a redirect, which is not followed."""
+
+    def __init__(self, message: str, *, status: int, location: str) -> None:
+        super().__init__(message, status=status)
+        self.location = location
+
+
 class CommitNotOnBranch(GitHubAppError):
     """A commit exists in the repository's object store but not in a branch's history.
 
@@ -311,6 +333,11 @@ class GitHubAppCredentials:
         )
         self._user_repository_permissions = RepositoryCache[tuple[str, int, str], bool](
             "user_repository_permissions", max_size=_USER_REPOSITORY_PERMISSIONS_MAX
+        )
+        #: Per user, their connected installations and old name: the present name of a repository
+        #: they may push to. Never a refusal.
+        self._moved_repositories = RepositoryCache[tuple[str, tuple[int, ...], str], str](
+            "moved_repositories", max_size=_USER_REPOSITORY_PERMISSIONS_MAX
         )
         self._cipher: SourceControlCipher | None = None
         self._client = client
@@ -451,11 +478,18 @@ class GitHubAppCredentials:
                 status=response.status_code,
                 retry_after_s=_rate_limit_wait(response),
             )
+        if response.status_code >= 300:
+            raise _Redirected(
+                f"GitHub {method} {path} was redirected ({response.status_code})",
+                status=response.status_code,
+                location=response.headers.get("location", ""),
+            )
         return response.json()
 
     async def installation_id_for(self, repo: str, *, fresh: bool = False) -> int:
         """Return the installation covering ``owner/name``, or raise :class:`AppNotInstalled`.
 
+        A renamed or transferred repository raises its subclass :class:`RepositoryMoved`.
         ``fresh`` bypasses the cache when the id serves as an authorization fence.
         """
         if not fresh:
@@ -469,6 +503,8 @@ class GitHubAppCredentials:
                 f"{endpoint}/installation",
                 token=build_app_jwt(self._config),
             )
+        except _Redirected as exc:
+            raise RepositoryMoved(repo, self._redirected_repository(exc.location)) from exc
         except GitHubAppError as exc:
             # Only 404 is the settled "not installed here"; the rest are outages.
             if exc.status == 404:
@@ -479,6 +515,39 @@ class GitHubAppCredentials:
             raise AppNotInstalled(f"no App installation covers {repo}")
         self._installations.remember(repo, installation_id, ttl=_INSTALLATION_TTL_S)
         return installation_id
+
+    def _redirected_repository(self, location: str) -> int | None:
+        """The repository id in a redirected installation lookup, on this same API only."""
+        prefix = f"{self._config.api_base.rstrip('/')}/repositories/"
+        found = re.fullmatch(rf"{re.escape(prefix)}([0-9]{{1,18}})/installation", location)
+        return int(found[1]) if found else None
+
+    async def moved_repository_name(
+        self, user_token: str, repository_id: int, installation_ids: tuple[int, ...]
+    ) -> str | None:
+        """The present ``owner/name`` of a moved repository this user may still push to.
+
+        ``None`` unless one of ``installation_ids`` covers it and GitHub reports the user's
+        push permission. Both are asked by id, so both answers are about one repository.
+        """
+        endpoint = f"/repositories/{repository_id}"
+        try:
+            body = await self._request(
+                "GET", f"{endpoint}/installation", token=build_app_jwt(self._config)
+            )
+        except GitHubAppError as exc:
+            if exc.status == 404:
+                return None
+            raise
+        if body.get("id") not in installation_ids:
+            return None
+        found = await self._pushable_repository(user_token, endpoint)
+        if found is None:
+            return None
+        name = found.get("full_name")
+        if not isinstance(name, str) or not name:
+            raise GitHubAppError("GitHub returned no name for a moved repository")
+        return name
 
     async def token_for(
         self,
@@ -707,12 +776,32 @@ class GitHubAppCredentials:
             ttl=number_setting("github_repository_cache_s"),
         )
 
+    def cached_moved_repository(
+        self, user_id: str, installation_ids: tuple[int, ...], repo: str
+    ) -> str | None:
+        """The present name this user's repository was recently found under, if it was."""
+        return self._moved_repositories.get(
+            (user_id, installation_ids, repo.casefold()),
+            ttl=number_setting("github_repository_cache_s"),
+        )
+
+    def remember_moved_repository(
+        self, user_id: str, installation_ids: tuple[int, ...], repo: str, name: str
+    ) -> None:
+        """Remember where ``repo`` is now, once the user was found able to push to it there."""
+        self._moved_repositories.remember(
+            (user_id, installation_ids, repo.casefold()),
+            name,
+            ttl=number_setting("github_repository_cache_s"),
+        )
+
     def forget_user(self, user_id: str) -> None:
         """Drop a user's remembered answer, when their connection changed."""
         caches: tuple[RepositoryCache[Any, Any], ...] = (
             self._user_repositories,
             self._user_installation_repositories,
             self._user_repository_permissions,
+            self._moved_repositories,
         )
         for cache in caches:
             for key in [key for key in cache if key[0] == user_id]:
@@ -849,7 +938,10 @@ class GitHubAppCredentials:
         A plain 403 or 404 is a settled refusal; rate limits and malformed answers
         are unavailable checks, never denials.
         """
-        endpoint = _repository_endpoint(repo)
+        return await self._pushable_repository(user_token, _repository_endpoint(repo)) is not None
+
+    async def _pushable_repository(self, user_token: str, endpoint: str) -> dict[str, Any] | None:
+        """What GitHub tells this user of a repository they can push to, else ``None``."""
         async with self._http() as client:
             response = await client.get(
                 f"{self._config.api_base}{endpoint}",
@@ -860,21 +952,21 @@ class GitHubAppCredentials:
             raise UserAuthorizationRevoked("GitHub refused the user's token", status=status)
         wait = _rate_limit_wait(response)
         if wait is None and status in (403, 404):
-            return False
+            return None
         if status >= 400:
             raise GitHubAppError(
-                f"could not read the user's permission for {repo} ({status})",
+                f"could not read the user's permission for {endpoint} ({status})",
                 status=status,
                 retry_after_s=wait,
             )
         try:
             body = response.json()
         except ValueError as exc:
-            raise GitHubAppError(f"GitHub returned no permissions for {repo}") from exc
+            raise GitHubAppError(f"GitHub returned no permissions for {endpoint}") from exc
         permissions = body.get("permissions") if isinstance(body, dict) else None
         if not isinstance(permissions, dict) or not isinstance(permissions.get("push"), bool):
-            raise GitHubAppError(f"GitHub returned no permissions for {repo}")
-        return permissions["push"]
+            raise GitHubAppError(f"GitHub returned no permissions for {endpoint}")
+        return body if permissions["push"] else None
 
     async def user_profile(self, user_token: str) -> dict[str, Any]:
         """Return ``{"id", "login"}`` for the GitHub user a token speaks as."""
