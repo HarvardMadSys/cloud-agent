@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, override
 from cloud_agent.domain.accounts import AccountTransitionRefused
 from cloud_agent.ports.accounts import AccountTeams
 from cloud_agent.storage._sql.local_accounts import locked_account, write_audit
+from cloud_agent.storage._sql.teams import hand_over
 
 if TYPE_CHECKING:
     import asyncpg
@@ -107,35 +108,7 @@ class TeamsMixin(AccountTeams):
                     "This member cannot use Agent right now, so they cannot own the team.",
                     code="owner_not_admitted",
                 )
-            await conn.execute(
-                "UPDATE agent_team_members SET role = 'member', updated_at = NOW() "
-                "WHERE team_id = $1 AND user_id IN ($2, $3)",
-                team_id,
-                account_id,
-                user_id,
-            )
-            await conn.execute(
-                "UPDATE agent_teams SET owner_user_id = $2, revision = revision + 1, "
-                "updated_at = NOW() WHERE id = $1",
-                team_id,
-                user_id,
-            )
-            # As the owner's own transfer: what the old owner's team had open is closed.
-            await conn.execute(
-                """
-                WITH cancelled AS (
-                    UPDATE agent_team_join_requests
-                       SET state = 'cancelled', decided_at = NOW(), decided_by_user_id = $2
-                     WHERE team_id = $1 AND state = 'pending'
-                 RETURNING invitation_id
-                )
-                UPDATE agent_team_invitations SET state = 'revoked', revoked_at = NOW()
-                WHERE team_id = $1
-                  AND (state = 'open' OR id IN (SELECT invitation_id FROM cancelled))
-                """,
-                team_id,
-                account_id,
-            )
+            await hand_over(conn, team_id, account_id, user_id)
             await conn.execute(
                 "INSERT INTO agent_team_audit_events "
                 "(team_id, actor_user_id, action, target_user_id, details) "

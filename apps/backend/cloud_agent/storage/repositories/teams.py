@@ -38,6 +38,8 @@ from cloud_agent.storage._sql.teams import (
     APPLICANT_VIEW,
     TEAM_NOT_FOUND,
     applicant_from_row,
+    close_pending,
+    hand_over,
 )
 
 if TYPE_CHECKING:
@@ -173,34 +175,6 @@ class PostgresTeamRepository(TeamRepository):
             json.dumps(details or {}),
         )
 
-    @staticmethod
-    async def _close_pending(
-        conn: asyncpg.Connection, team_id: str, actor: str, *, inviter: str | None = None
-    ) -> None:
-        """Cancel undecided requests and revoke every invitation that could still be used."""
-        await conn.execute(
-            """
-            WITH cancelled AS (
-                UPDATE agent_team_join_requests
-                   SET state = 'cancelled', decided_at = NOW(), decided_by_user_id = $2
-                 WHERE team_id = $1 AND state = 'pending'
-                   AND invitation_id IN (
-                       SELECT id FROM agent_team_invitations
-                        WHERE team_id = $1 AND ($3::text IS NULL OR created_by_user_id = $3)
-                   )
-             RETURNING invitation_id
-            )
-            UPDATE agent_team_invitations
-               SET state = 'revoked', revoked_at = NOW()
-             WHERE team_id = $1
-               AND ($3::text IS NULL OR created_by_user_id = $3)
-               AND (state = 'open' OR id IN (SELECT invitation_id FROM cancelled))
-            """,
-            team_id,
-            actor,
-            inviter,
-        )
-
     async def _applicant_view(
         self, conn: asyncpg.Connection, team_id: str, request_id: str
     ) -> ApplicantRecord:
@@ -287,7 +261,7 @@ class PostgresTeamRepository(TeamRepository):
             team = await self._lock_team(conn, actor, team_id, owner=True)
             if team["revision"] != expected_revision:
                 raise _revision_conflict()
-            await self._close_pending(conn, team_id, actor)
+            await close_pending(conn, team_id, actor)
             await conn.execute(
                 "UPDATE agent_teams SET state = 'deleted', deleted_at = NOW(), "
                 "revision = revision + 1, updated_at = NOW() WHERE id = $1",
@@ -345,7 +319,7 @@ class PostgresTeamRepository(TeamRepository):
                     code="owner_cannot_leave",
                 )
             await self._depart(conn, team_id, actor, "left")
-            await self._close_pending(conn, team_id, actor, inviter=actor)
+            await close_pending(conn, team_id, actor, inviter=actor)
             await self._audit(conn, team_id, actor, "member_left", target_user_id=actor)
 
     @override
@@ -371,7 +345,7 @@ class PostgresTeamRepository(TeamRepository):
                 raise TeamForbidden("Admins may only remove ordinary members.")
             if not await self._depart(conn, team_id, user_id, "removed"):
                 raise TeamNotFound("No such member.")
-            await self._close_pending(conn, team_id, actor, inviter=user_id)
+            await close_pending(conn, team_id, actor, inviter=user_id)
             await self._audit(conn, team_id, actor, "member_removed", target_user_id=user_id)
 
     @override
@@ -407,7 +381,7 @@ class PostgresTeamRepository(TeamRepository):
                     team_id,
                 )
                 if role == "member":
-                    await self._close_pending(conn, team_id, actor, inviter=user_id)
+                    await close_pending(conn, team_id, actor, inviter=user_id)
                 await self._audit(
                     conn,
                     team_id,
@@ -436,21 +410,7 @@ class PostgresTeamRepository(TeamRepository):
             )
             if not target:
                 raise TeamNotFound("No such member.")
-            await conn.execute(
-                "UPDATE agent_team_members SET role = 'member', updated_at = NOW() "
-                "WHERE team_id = $1 AND user_id IN ($2, $3)",
-                team_id,
-                actor,
-                user_id,
-            )
-            await conn.execute(
-                "UPDATE agent_teams SET owner_user_id = $2, revision = revision + 1, "
-                "updated_at = NOW() WHERE id = $1",
-                team_id,
-                user_id,
-            )
-            # The previous owner's links and requests are not the new owner's to vouch for.
-            await self._close_pending(conn, team_id, actor)
+            await hand_over(conn, team_id, actor, user_id)
             await self._audit(conn, team_id, actor, "ownership_transferred", target_user_id=user_id)
             return await self._team_view(conn, actor, team_id)
 
