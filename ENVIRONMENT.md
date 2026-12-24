@@ -773,6 +773,12 @@ source pins, not `.env` settings. Change both together and rerun the agent-loop
 conformance suite. The Dockerfile checks each exact version against the
 installed binary; a dist-tag (`latest`) or range (`^2.1`) fails the build.
 
+npm and uv resolve what these releases and the Claude SDK depend on as of one
+instant, `DEPENDENCIES_AS_OF` in the same Dockerfile, so a later build installs
+the same versions. A newer release of a dependency, a security fix included,
+arrives only when the instant moves: move it with every pin, and on its own when
+a dependency needs a fix. A pin published after it fails the build.
+
 **Updating an agent without a rebuild.** Claude Code, Codex, OpenCode and pi can
 be updated from the admin Settings page (_Agent versions_ → _Update to …_).
 Every host downloads that exact npm release into a local image beside the

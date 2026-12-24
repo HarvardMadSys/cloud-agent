@@ -4812,6 +4812,18 @@ msgstr ""
 "循环一致性测试。Dockerfile 会逐个核对安装的二进制文件是否为指定的确切版本；dist-"
 "tag（`latest`）或版本范围（`^2.1`）会让构建失败。"
 
+#: ../../ENVIRONMENT.md:776
+msgid ""
+"npm and uv resolve what these releases and the Claude SDK depend on as of"
+" one instant, `DEPENDENCIES_AS_OF` in the same Dockerfile, so a later "
+"build installs the same versions. A newer release of a dependency, a "
+"security fix included, arrives only when the instant moves: move it with "
+"every pin, and on its own when a dependency needs a fix. A pin published "
+"after it fails the build."
+msgstr ""
+"npm 和 uv 按同一个时刻解析这些版本和 Claude SDK 的依赖，即同一个 Dockerfile 中的 "
+"`DEPENDENCIES_AS_OF`，所以之后的构建安装的仍是相同版本。依赖的新版本（包括安全修复）只有在更新这个时刻之后才会进入镜像：每次修改固定版本时都要一起更新它，某个依赖需要修复时也要单独更新它。晚于这个时刻发布的固定版本会让构建失败。"
+
 #: ../../ENVIRONMENT.md:777
 msgid ""
 "**Updating an agent without a rebuild.** Claude Code, Codex, OpenCode and"
