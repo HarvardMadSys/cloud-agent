@@ -71,6 +71,9 @@ CLAUDE_UNANSWERED_END_S = 60.0
 CLAUDE_HANDOVER_S = 5.0
 #: How long a turn's end waits for Claude to stop the tasks that must end with it.
 CLAUDE_STOP_TASKS_S = 5.0
+#: How long a stopped turn waits for how its agents' tool calls ended. Claude writes that within
+#: a tenth of a second.
+CLAUDE_AGENT_CALLS_S = 1.0
 #: How soon the reader of an idle process notices that the next turn is starting.
 CLAUDE_IDLE_POLL_S = 0.1
 #: How long a process on its owner's Claude sign-in waits for the list of its models.
@@ -161,11 +164,15 @@ def _answers_stop_task(record: dict[str, Any]) -> bool:
     )
 
 
-def _interrupt_receipt(record: dict[str, Any]) -> dict[str, Any]:
+def _control_receipt(record: dict[str, Any]) -> dict[str, Any]:
     """What a ``control_response`` says beside that the request succeeded."""
     response = record.get("response")
     receipt = response.get("response") if isinstance(response, dict) else None
     return receipt if isinstance(receipt, dict) else {}
+
+
+#: Begins the id of a request that withdraws a message, and the message's own id follows.
+_WITHDRAW = "withdraw-"
 
 
 def _echoed_messages(written: list[PendingInput], echo: str) -> list[PendingInput]:
@@ -216,6 +223,8 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         #: Tool calls with no result yet. Claude folds a message written while one is running
         #: into this turn's next model request; at any other moment it opens another turn.
         self._open_tool_uses: set[str] = set()
+        #: The tool calls of this turn's agents that have no result yet.
+        self._agent_calls: set[str] = set()
         #: Messages the owner sent into this turn: held until the model next calls a tool,
         #: then written, then taken once the CLI echoes them.
         self._held: list[PendingInput] = []
@@ -293,8 +302,11 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         if record is None:
             return False
         require_readable(record)
+        if self._follow_withdrawal(record):
+            return False
         kind = record.get("type")
         self._follow_prompt(record)
+        self._follow_agent_calls(record)
         if read is not None:
             self._background.observe_read(read)
         elif text is not None:
@@ -346,8 +358,39 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                 with contextlib.suppress(OSError, DriverError):
                     self._session.interrupt_turn(None)
         elif record.get("type") == "control_response" and self._cancelled:
-            answer = _interrupt_receipt(record).get("still_queued")
+            answer = _control_receipt(record).get("still_queued")
             self._stop_missed = isinstance(answer, list) and self.prompt_id in answer
+
+    def _follow_withdrawal(self, record: dict[str, Any]) -> bool:
+        """Drop a message the CLI gave back; whether ``record`` answers such a request.
+
+        One it did not give back is in the conversation, or opens a turn of its own.
+        """
+        response = record.get("response") if record.get("type") == "control_response" else None
+        request = str(response.get("request_id")) if isinstance(response, dict) else ""
+        if not request.startswith(_WITHDRAW):
+            return False
+        if _control_receipt(record).get("cancelled") is True:
+            given_back = self._session.sent_messages.get(request.removeprefix(_WITHDRAW))
+            with self._input_lock:
+                self._written = [
+                    pending for pending in self._written if pending.message_id != given_back
+                ]
+        return True
+
+    def _follow_agent_calls(self, record: dict[str, Any]) -> None:
+        """Keep which tool calls of agents have no result yet."""
+        message = record.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if not record.get("parent_tool_use_id") or not isinstance(content, list):
+            return
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "tool_use" and block.get("id"):
+                self._agent_calls.add(str(block["id"]))
+            elif block.get("type") == "tool_result":
+                self._agent_calls.discard(str(block.get("tool_use_id")))
 
     @property
     def _prompt_waits(self) -> bool:
@@ -378,10 +421,36 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                     # The CLI is about to answer them as a turn of its own, but they are
                     # the next turn's.
                     self._session.discard_unanswered_turn(unread)
+                if self._cancelled:
+                    yield from self._stopped_agent_calls()
                 yield from self._stop_tasks()
                 # A process that died right after its result must not linger as a zombie.
                 self._process.poll()
                 return
+
+    def _stopped_agent_calls(self) -> Iterator[str]:
+        """What Claude still writes of the agents a Stop ended, until each call has its result.
+
+        It answers the Stop first. Unread, these lines would be the next turn's, and in this
+        one the calls would go on for ever.
+        """
+        deadline = time.monotonic() + CLAUDE_AGENT_CALLS_S
+        while self._agent_calls:
+            try:
+                line = self._session.next_line(max(0.0, deadline - time.monotonic()))
+            except queue.Empty:
+                return
+            if line is None:
+                return
+            record = self._background.read(line)[0] or {}
+            if record.get("type") == "system" and not record.get("parent_tool_use_id"):
+                if record.get("subtype") == "init":
+                    # A turn of Claude's own, for whoever reads next.
+                    self._session.give_back(line)
+                    return
+                self._background.observe_system(record)
+            self._follow_agent_calls(record)
+            yield line
 
     def _stop_tasks(self) -> Iterator[str]:
         """Have Claude stop the tasks that end with this turn; the lines it writes meanwhile.
@@ -437,10 +506,10 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         was written during, before the model's next request. A task notification's echo is
         never an owner's message.
         """
-        _, echoed, notice = self._background.read(line)
+        record, echoed, notice = self._background.read(line)
         if echoed is not None and notice is None:
             with self._input_lock:
-                taken = _echoed_messages(self._written, echoed)
+                taken = self._session.echoed_messages(self._written, record or {}, echoed)
                 self._written = [pending for pending in self._written if pending not in taken]
             if taken:
                 return [user_message_event(pending, raw_line=line) for pending in taken]
@@ -466,8 +535,14 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         if not self._begin_cancel():
             return
         self._clear_questions(invalidate_activation=False)
+        with self._input_lock:
+            self._held.clear()
+            unread = list(self._written)
         try:
-            # Never let this interrupt cross into another activation.
+            # Never let either request cross into another activation.
+            with contextlib.suppress(StaleActivationWrite):
+                for pending in unread:
+                    self._session.withdraw_message(self, pending)
             with contextlib.suppress(StaleActivationWrite):
                 self._session.interrupt_turn(self)
         finally:
@@ -662,7 +737,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
     def _write_input(self, pending: PendingInput) -> bool:
         """Write one held message; one the CLI cannot take goes as the next turn."""
         try:
-            self._session.send_to_turn(self, pending.text)
+            self._session.send_to_turn(self, pending)
         except (OSError, DriverError):
             with self._input_lock:
                 if pending in self._written:
@@ -728,6 +803,8 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         self._stdout: OutputPump[str] | None = None
         self._stdout_ended = False
         self._pushed_back: deque[str] = deque()
+        #: The owner's messages written into the latest turn: the id each was sent with, and its own.
+        self.sent_messages: dict[str, str] = {}
         self._model: str | None = None
         #: Pinned by the first turn alongside the model; ``None`` is Auto.
         self._reasoning_effort: str | None = None
@@ -772,11 +849,43 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         if self._input_writer is not None:
             self._input_writer.end_activation(turn)
 
-    def send_to_turn(self, turn: ClaudeCodeLiveTurn, text: str) -> None:
+    def send_to_turn(self, turn: ClaudeCodeLiveTurn, pending: PendingInput) -> None:
         """Write one more user message to the running process (see ``inject``)."""
         if self._process is None or not self.process_alive():
             raise DriverError("Claude resident process is not alive")
-        self._write_line(self.runtime.user_message_line(text), activation=turn)
+        # A new id each time: a message that came back to the queue may be sent again.
+        sent_as = str(uuid.uuid4())
+        self.sent_messages[sent_as] = pending.message_id
+        self._write_line(
+            self.runtime.user_message_line(pending.text, message_id=sent_as), activation=turn
+        )
+
+    def withdraw_message(self, turn: ClaudeCodeLiveTurn, pending: PendingInput) -> None:
+        """Ask for a message back that Claude has not read, before the turn is interrupted.
+
+        Claude would open a turn of its own to answer it, and that turn stays in the session's
+        history, where a fork counts it, although the message is the platform's next turn.
+        """
+        for sent_as, message_id in list(self.sent_messages.items()):
+            if message_id == pending.message_id:
+                request = {"subtype": "cancel_async_message", "message_uuid": sent_as}
+                record = {
+                    "type": "control_request",
+                    "request_id": f"{_WITHDRAW}{sent_as}",
+                    "request": request,
+                }
+                self._write_line(json.dumps(record, separators=(",", ":")), activation=turn)
+
+    def echoed_messages(
+        self, waiting: list[PendingInput], record: dict[str, Any], echo: str
+    ) -> list[PendingInput]:
+        """The messages of ``waiting`` that the CLI has read, by its replay of one or several.
+
+        The replay has the id of one of them, whose text the CLI may have trimmed.
+        """
+        named = self.sent_messages.get(str(record.get("uuid")))
+        found = _echoed_messages(waiting, echo)
+        return [pending for pending in waiting if pending in found or pending.message_id == named]
 
     def next_line(self, timeout: float | None) -> str | None:
         """The next stdout line, ``None`` at its end; ``queue.Empty`` on timeout."""
@@ -818,8 +927,12 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
 
     def stop_own_turn(self, opening: str) -> bool:
         """Stop the turn Claude opened by itself with the line ``opening``; whether it ended."""
-        self._pushed_back.appendleft(opening)
+        self.give_back(opening)
         return self._read_unanswered_turn([])
+
+    def give_back(self, line: str) -> None:
+        """Leave a line that was read to whoever reads next."""
+        self._pushed_back.appendleft(line)
 
     def _next_unasked(self, deadline: float) -> str | None:
         """The next line of a turn nobody asked for; ``queue.Empty`` when its time is up.
@@ -856,7 +969,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             if notice is not None:
                 noticed = True
             elif echoed is not None:
-                taken = _echoed_messages(waiting, echoed)
+                taken = self.echoed_messages(waiting, record, echoed)
                 waiting = [pending for pending in waiting if pending not in taken]
             if not interrupted and kind == "system" and record.get("subtype") == "init":
                 with contextlib.suppress(DriverError, OSError):
@@ -973,6 +1086,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         self.ensure_started(model=turn_input.model, reasoning_effort=turn_input.reasoning_effort)
         assert self._process is not None
         self.usage.start_turn()
+        self.sent_messages = {}
         turn = ClaudeCodeLiveTurn(self, self._process, prompt=turn_input.prompt)
         try:
             self._write_line(

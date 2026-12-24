@@ -1774,7 +1774,9 @@ A command that Claude Code runs in the background keeps running after its turn,
 and through later turns, until it exits or one of these ends it:
 
 - **Stop** ends the commands that the stopped run started. Commands from
-  earlier runs keep running.
+  earlier runs keep running, unless the run is stopped before its message
+  reached Claude Code: the host then closes the process, and all commands end
+  with it. The same happens when such a run goes back to the queue.
 - Archiving or deleting the task ends them all. Deleting it does so at once.
   An archived task's agent process is closed at the host's next heartbeat,
   within about 30 seconds, and only once no turn or Fork is using it, so a turn

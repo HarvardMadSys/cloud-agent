@@ -7,6 +7,7 @@ Claude Code can run a prompt of its own between two turns. The records are cut d
 from __future__ import annotations
 
 import json
+import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -28,6 +29,7 @@ from tests.unit.test_claude_turn_settlement import (
 )
 
 from cloud_agent_host.runtimes import ClaudeCodeRuntime
+from cloud_agent_host.runtimes.claude.session import CLAUDE_AGENT_CALLS_S
 
 if TYPE_CHECKING:
     from cloud_agent_host.runtimes.claude.session import ClaudeCodeLiveTurn
@@ -232,6 +234,76 @@ def test_a_stop_ends_a_waiting_workflow(resident):  # noqa: F811
     )
     assert reading.result().status == "cancelled"
     assert not resident.session.retire_after_turn
+
+
+def _agent_says(block: dict[str, Any]) -> dict[str, Any]:
+    """A record of a background agent's own conversation."""
+    kind = "user" if block["type"] == "tool_result" else "assistant"
+    return {"type": kind, "parent_tool_use_id": "toolu_agent", "message": {"content": [block]}}
+
+
+def _agent_call(tool_use_id: str) -> dict[str, Any]:
+    return _agent_says(
+        {"type": "tool_use", "id": tool_use_id, "name": "Bash", "input": {"command": "make"}}
+    )
+
+
+def _agent_result(tool_use_id: str) -> dict[str, Any]:
+    refused = "The user doesn't want to proceed with this tool use."
+    return _agent_says(
+        {"type": "tool_result", "tool_use_id": tool_use_id, "is_error": True, "content": refused}
+    )
+
+
+def _stopped_beside_agents(resident, *after: dict[str, Any]) -> tuple[list[Any], float]:  # noqa: F811
+    """The events of a turn stopped while its agents work, and how long the Stop took."""
+    turn = _turn(resident, "check it")
+    resident.process.emit(
+        _INIT,
+        _read("check it"),
+        _running(("agent-1", "local_agent")),
+        _agent_call("toolu_early"),
+        _say("An agent checks it."),
+        _RESULT,
+        _agent_call("toolu_late"),
+    )
+    seen: list[Any] = []
+    reading = _Background(lambda: seen.extend(turn.iter_events()))
+    assert reading.still_running()
+    stopped = time.monotonic()
+    turn.interrupt()
+    ended = {**_task_ended("agent-1", "toolu_agent"), "status": "stopped"}
+    resident.process.emit(ended, _running(), _INTERRUPTED, *after)
+    reading.result()
+    return seen, time.monotonic() - stopped
+
+
+def test_a_stopped_agents_calls_end_in_the_stopped_turn(resident):  # noqa: F811
+    """Claude answers the Stop first, then writes how the agents' calls ended."""
+    seen, _took = _stopped_beside_agents(
+        resident, _agent_result("toolu_early"), _agent_result("toolu_late")
+    )
+
+    ended = [event.payload["tool_use_id"] for event in seen if event.event_type == "tool_result"]
+    assert ended == ["toolu_early", "toolu_late"]
+    assert seen[-1].payload["status"] == "cancelled"
+
+
+def test_a_stop_waits_no_longer_than_a_second_for_an_agents_call(resident):  # noqa: F811
+    seen, took = _stopped_beside_agents(resident, _agent_result("toolu_early"))
+
+    assert seen[-1].payload["status"] == "cancelled"
+    assert CLAUDE_AGENT_CALLS_S == 1.0
+    assert took < CLAUDE_AGENT_CALLS_S + 0.5
+
+
+def test_a_turn_of_claudes_own_is_not_read_into_the_stopped_one(resident):  # noqa: F811
+    """It would add its answer to the stopped turn; the next turn stops it instead."""
+    seen, took = _stopped_beside_agents(resident, _INIT, _say("Nobody asked."))
+
+    assert not any("Nobody asked." in str(event.payload) for event in seen)
+    assert json.loads(resident.session.next_line(1)) == _INIT
+    assert took < CLAUDE_AGENT_CALLS_S
 
 
 def test_the_cli_is_launched_without_a_scheduler():

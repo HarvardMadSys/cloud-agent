@@ -197,7 +197,11 @@ def test_claude_writes_at_once_while_a_tool_is_running(tmp_path):
 
     assert turn.inject("also check the docs", message_id="apmsg_1") == InputOutcome(True)
 
-    assert process.sent[-1] == ClaudeCodeRuntime().user_message_line("also check the docs")
+    # With an id, by which a Stop can take it back.
+    sent_as = json.loads(process.sent[-1])["uuid"]
+    assert process.sent[-1] == ClaudeCodeRuntime().user_message_line(
+        "also check the docs", message_id=sent_as
+    )
 
 
 @pytest.mark.parametrize("text", ["/clear", "/new", "/reset the counter"])
