@@ -45,6 +45,7 @@ from cloud_agent_host.archive.sandbox_checkpoint_oci import (
 )
 from cloud_agent_host.archive.sandbox_checkpoint_store import (
     CheckpointArchiveInvalid,
+    CheckpointNotLoaded,
     SandboxCheckpointError,
     SandboxCheckpointStore,
     checkpoint_members,
@@ -558,7 +559,7 @@ class SandboxCheckpointCapture:
                 check=False,
             )
         if loaded.returncode != 0 or not self._image_present(reference, deadline):
-            raise SandboxCheckpointError("sandbox checkpoint could not be loaded")
+            raise CheckpointNotLoaded("sandbox checkpoint could not be loaded")
         return reference
 
     def _image_present(self, image: str, deadline: float) -> bool:

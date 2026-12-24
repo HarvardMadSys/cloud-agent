@@ -17,7 +17,7 @@ from cloud_agent.storage._sql.mcp_residency import mint_residency_sql
 from cloud_agent.storage._sql.sandbox import (
     FENCE_START_SQL,
     checkpoint_given_up,
-    checkpoint_invalid_hosts,
+    checkpoint_invalid_reports,
     group_has_live_peer,
     group_is_quiet,
     member_turn_running,
@@ -254,7 +254,7 @@ MARK_THREAD_SANDBOX_RUNNING_GROUP_AND_MEMBERS_SQL = f"""
                     UPDATE agent_sandboxes g
                     SET state = {GroupState.RUNNING.sql}, container_id = $6, archived_at = NULL,
                         restore_checkpoint_id = NULL, restore_attempts = 0,
-                        checkpoint_invalid_hosts = '{{}}', restore_attempt_id = NULL,
+                        checkpoint_invalid_reports = '{{}}', restore_attempt_id = NULL,
                         last_activity_at = NOW(), updated_at = NOW()
                     FROM agent_thread_sandbox_memberships m
                     JOIN agent_attempts a ON a.id = m.active_attempt_id
@@ -420,8 +420,8 @@ ABANDON_THREAD_SANDBOX_MEMBERS_SQL = f"""
                 RETURNING m.sandbox_id
                 """
 
-_INVALID_HOSTS_AFTER_ABANDON = checkpoint_invalid_hosts(
-    "g", reported=f"$6::boolean AND g.state = {GroupState.RESTORING.sql}"
+_INVALID_REPORTS_AFTER_ABANDON = checkpoint_invalid_reports(
+    "g", valid=f"(CASE WHEN g.state = {GroupState.RESTORING.sql} THEN $6::boolean END)"
 )
 
 ABANDON_THREAD_SANDBOX_GROUP_SQL = f"""
@@ -430,7 +430,7 @@ ABANDON_THREAD_SANDBOX_GROUP_SQL = f"""
                         -- A failed restore leaves the group in its checkpoint,
                         -- for another claim, unless that is invalid ($6).
                         WHEN g.state = {GroupState.RESTORING.sql}
-                         AND ($3 OR ($6::boolean AND {checkpoint_given_up("g")}))
+                         AND ($3 OR (NOT $6::boolean AND {checkpoint_given_up("g")}))
                         THEN {GroupState.LOST.sql}
                         WHEN g.state = {GroupState.RESTORING.sql} THEN {GroupState.COLD.sql}
                         WHEN $3 AND g.container_id IS NULL THEN {GroupState.LOST.sql}
@@ -451,7 +451,7 @@ ABANDON_THREAD_SANDBOX_GROUP_SQL = f"""
                     restore_attempt_id = CASE
                         WHEN g.state = {GroupState.RESTORING.sql} THEN NULL ELSE g.restore_attempt_id
                     END,
-                    checkpoint_invalid_hosts = {_INVALID_HOSTS_AFTER_ABANDON},
+                    checkpoint_invalid_reports = {_INVALID_REPORTS_AFTER_ABANDON},
                     last_error = CASE
                         WHEN $3 OR g.state = {GroupState.RESTORING.sql} THEN $4 ELSE g.last_error
                     END,
@@ -674,6 +674,9 @@ CLAIM_COLD_GROUP_FOR_RESTORE_SQL = f"""
                     UPDATE agent_sandboxes
                     SET state = {GroupState.RESTORING.sql}, host = $2, generation = generation + 1,
                         container_id = NULL, restore_attempts = restore_attempts + 1,
+                        -- A run the release before recorded set only the attempts to 0.
+                        checkpoint_invalid_reports = CASE WHEN restore_attempts = 0
+                            THEN '{{}}' ELSE checkpoint_invalid_reports END,
                         idle_deadline = NULL, last_error = NULL, updated_at = NOW()
                     WHERE id = $1 AND state = {GroupState.COLD.sql}
                     """

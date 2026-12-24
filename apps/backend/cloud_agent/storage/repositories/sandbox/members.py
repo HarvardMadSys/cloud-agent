@@ -528,7 +528,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         lost: bool,
         detail: str | None,
         idle_timeout_seconds: float,
-        checkpoint_invalid: bool = False,
+        checkpoint_valid: bool | None = None,
     ) -> ThreadSandboxRow | None:
         async with self._pool.acquire() as conn, conn.transaction():
             if lost:
@@ -573,7 +573,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                 lost,
                 detail,
                 thread_id,
-                checkpoint_invalid,
+                checkpoint_valid,
             )
             if group_state == "lost" and not lost:
                 # Its checkpoint is invalid, so the queued turns behind this one can never run.

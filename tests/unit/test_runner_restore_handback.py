@@ -98,7 +98,7 @@ def test_a_failed_restore_returns_the_group_to_its_checkpoint_and_the_turn_to_th
     assert kwargs["expected_container_id"] is None
     abandon = turn.control.abandon_chat_sandbox.call_args.kwargs
     assert abandon["lost"] is False
-    assert abandon["checkpoint_invalid"] is False
+    assert abandon["checkpoint_valid"] is None
     assert abandon["sandbox_generation"] == 2
     turn.control.release_turn.assert_called_once_with("sandbox_restore_failed")
     turn.finish.assert_not_called()
@@ -110,21 +110,32 @@ def test_an_invalid_checkpoint_is_reported_as_one(monkeypatch):
     turn = _restoring_turn(
         monkeypatch,
         acquire_error=SandboxManagerError(
-            424, "checkpoint blob does not match its digest", checkpoint_invalid=True
+            424, "checkpoint blob does not match its digest", checkpoint_valid=False
         ),
         group_after_abandon={"state": "cold"},
     )
 
     abandon = turn.control.abandon_chat_sandbox.call_args.kwargs
-    assert (abandon["lost"], abandon["checkpoint_invalid"]) == (False, True)
+    assert (abandon["lost"], abandon["checkpoint_valid"]) == (False, False)
     turn.control.release_turn.assert_called_once_with("sandbox_checkpoint_invalid")
+
+
+def test_a_restore_that_read_the_checkpoint_says_so(monkeypatch):
+    turn = _restoring_turn(
+        monkeypatch,
+        acquire_error=SandboxManagerError(424, "no space left on device", checkpoint_valid=True),
+        group_after_abandon={"state": "cold"},
+    )
+
+    assert turn.control.abandon_chat_sandbox.call_args.kwargs["checkpoint_valid"] is True
+    turn.control.release_turn.assert_called_once_with("sandbox_restore_failed")
 
 
 def test_a_checkpoint_given_up_on_fails_the_turn(monkeypatch):
     turn = _restoring_turn(
         monkeypatch,
         acquire_error=SandboxManagerError(
-            424, "checkpoint blob does not match its digest", checkpoint_invalid=True
+            424, "checkpoint blob does not match its digest", checkpoint_valid=False
         ),
         group_after_abandon={"state": "lost"},
     )

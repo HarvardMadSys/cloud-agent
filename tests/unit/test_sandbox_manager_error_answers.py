@@ -35,7 +35,7 @@ from cloud_agent_host.retained_workspace import RetainedWorkspaceError
 from cloud_agent_host.runtimes import RuntimeEffortUnsupportedError
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.session_lifecycle import (
-    CHECKPOINT_INVALID_HEADER,
+    CHECKPOINT_VALID_HEADER,
     CONFLICT_HEADER,
     CONTAINER_ACTION_HEADER,
     LISTED_MODELS_HEADER,
@@ -82,10 +82,17 @@ SANDBOX_FAILURES = {
     "sandbox": Failure(lambda: SandboxError(_LONG), 503, _LONG[:300], raw=True),
     "restore_failed": Failure(lambda: SandboxRestoreFailed(_LONG), 424, _LONG[:300], raw=True),
     "checkpoint_invalid": Failure(
-        lambda: SandboxRestoreFailed(_LONG, checkpoint_invalid=True),
+        lambda: SandboxRestoreFailed(_LONG, checkpoint_valid=False),
         424,
         _LONG[:300],
-        {CHECKPOINT_INVALID_HEADER: "1"},
+        {CHECKPOINT_VALID_HEADER: "0"},
+        raw=True,
+    ),
+    "checkpoint_read": Failure(
+        lambda: SandboxRestoreFailed(_LONG, checkpoint_valid=True),
+        424,
+        _LONG[:300],
+        {CHECKPOINT_VALID_HEADER: "1"},
         raw=True,
     ),
     "chat_lost": Failure(lambda: RetainedChatLost(_LONG), 410, _LONG),
@@ -398,7 +405,7 @@ def _assert_unexpected(response: Any, route: Route, error: str) -> None:
 
 def _assert_translated(response: Any, route: Route, failure: Failure) -> None:
     named = (
-        CHECKPOINT_INVALID_HEADER,
+        CHECKPOINT_VALID_HEADER,
         CONFLICT_HEADER,
         CONTAINER_ACTION_HEADER,
         LISTED_MODELS_HEADER,

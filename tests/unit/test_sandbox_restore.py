@@ -35,6 +35,7 @@ from cloud_agent_host.archive.sandbox_archives import SandboxArchiveService
 from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate, CaptureWaiter
 from cloud_agent_host.archive.sandbox_checkpoints import (
     CheckpointArchiveInvalid,
+    CheckpointNotLoaded,
     CheckpointRestore,
     SandboxCheckpointCapture,
     SandboxCheckpointError,
@@ -473,7 +474,7 @@ def test_a_restore_reuses_an_image_already_loaded_here(tmp_path):
 def test_a_failed_load_is_a_failed_restore(tmp_path):
     docker = _Docker(present={_BASE_IMAGE}, load_ok=False)
 
-    with pytest.raises(SandboxCheckpointError, match="could not be loaded"):
+    with pytest.raises(CheckpointNotLoaded, match="could not be loaded"):
         _capture(tmp_path, docker).restore(
             "asbx_shared",
             _restore(),
@@ -778,9 +779,14 @@ def test_a_moved_group_is_recreated_from_the_image_its_checkpoint_loads():
 
 
 @pytest.mark.parametrize(
-    ("error", "invalid"), [(SandboxCheckpointError, False), (CheckpointArchiveInvalid, True)]
+    ("error", "valid"),
+    [
+        (SandboxCheckpointError, None),
+        (CheckpointArchiveInvalid, False),
+        (CheckpointNotLoaded, True),
+    ],
 )
-def test_a_failed_restore_says_so_without_losing_the_chat(error, invalid):
+def test_a_failed_restore_says_so_without_losing_the_chat(error, valid):
     manager = _RestoringManager()
 
     def broken(_sandbox_id: str, _checkpoint: CheckpointRestore) -> str:
@@ -790,7 +796,7 @@ def test_a_failed_restore_says_so_without_losing_the_chat(error, invalid):
 
     with pytest.raises(SandboxRestoreFailed, match="does not match its digest") as failed:
         supervisor.register_manifest(_moved_spec(), _members(), restore=_restore())
-    assert failed.value.checkpoint_invalid is invalid
+    assert failed.value.checkpoint_valid is valid
     assert manager.created == []
     # The group can restore on any host next; this one would keep the image for
     # good: a failed restore keeps nothing, not even an older container's image of it.

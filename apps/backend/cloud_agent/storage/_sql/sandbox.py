@@ -16,8 +16,11 @@ from cloud_agent.storage._sql.hosts import (
 )
 from cloud_agent_shared.sandbox_restore import (
     INVALID_REPORTS_OF_ONE_HOST,
+    INVALID_REPORTS_WITHOUT_ANOTHER,
+    INVALID_REPORTS_WITHOUT_ANOTHER_S,
     RESTORE_OTHER_HOSTS_FIRST_S,
     RESTORE_RETRY_DELAYS_S,
+    SECOND_HOST_CONFIRMS_AFTER_S,
 )
 from cloud_agent_shared.shared_protocol import (
     FORK_HELPER,
@@ -390,6 +393,10 @@ def restore_host_due(*, host: str, last_host: str, attempts: str, failed_at: str
     return f"({last_host} IS DISTINCT FROM {host} OR {waited} OR NOT {_another_host_online(host)})"
 
 
+#: The clock of ``checkpoint_invalid_reports``, in seconds.
+_NOW_EPOCH_SQL = "extract(epoch FROM clock_timestamp())::double precision"
+
+
 def _another_host_online(host: str) -> str:
     """SQL: whether an enrolled host other than ``host`` reports heartbeats."""
     return f"""EXISTS (
@@ -403,31 +410,48 @@ def _another_host_online(host: str) -> str:
 def checkpoint_given_up(group: str) -> str:
     """SQL: whether ``group``, whose host just reported its checkpoint invalid, is lost.
 
-    Read before that report is added to ``checkpoint_invalid_hosts``. The fault may be the
-    host's own, such as a bad disk, so another host has to have found the same. Where no other is
-    online, the host has to have found it ``INVALID_REPORTS_OF_ONE_HOST`` times.
+    Read before that report is added to ``checkpoint_invalid_reports``. The fault may be the
+    host's own, such as a bad disk, or the store's for a while, so one of these has to hold:
+
+    - another host reported the same at least ``SECOND_HOST_CONFIRMS_AFTER_S`` ago;
+    - no other host is online, and this one reported it ``INVALID_REPORTS_OF_ONE_HOST`` times;
+    - this one reported it ``INVALID_REPORTS_WITHOUT_ANOTHER`` times over at least
+      ``INVALID_REPORTS_WITHOUT_ANOTHER_S``: the others that are online cannot take the group.
     """
+    own = f"{group}.checkpoint_invalid_reports -> {group}.host"
+    count = f"(COALESCE(({own} ->> 'count')::int, 0) + 1)"
     return f"""(EXISTS (
-                    SELECT 1 FROM unnest({group}.checkpoint_invalid_hosts) reported(host)
-                    WHERE reported.host <> {group}.host
+                    SELECT 1 FROM jsonb_each({group}.checkpoint_invalid_reports) reported
+                    WHERE reported.key <> {group}.host
+                      AND (reported.value ->> 'first')::double precision
+                          <= {_NOW_EPOCH_SQL} - {SECOND_HOST_CONFIRMS_AFTER_S!r}
                 ) OR (
-                    cardinality({group}.checkpoint_invalid_hosts) + 1
-                        >= {INVALID_REPORTS_OF_ONE_HOST}
+                    {count} >= {INVALID_REPORTS_OF_ONE_HOST}
                     AND NOT {_another_host_online(f"{group}.host")}
+                ) OR (
+                    {count} >= {INVALID_REPORTS_WITHOUT_ANOTHER}
+                    AND ({own} ->> 'first')::double precision
+                        <= {_NOW_EPOCH_SQL} - {INVALID_REPORTS_WITHOUT_ANOTHER_S!r}
                 ))"""
 
 
-def checkpoint_invalid_hosts(group: str, *, reported: str) -> str:
-    """SQL: ``group``'s hosts that found its checkpoint invalid, with this one if ``reported``.
+def checkpoint_invalid_reports(group: str, *, valid: str) -> str:
+    """SQL: ``group``'s reports of an invalid checkpoint after a restore that failed.
 
-    No longer than what :func:`checkpoint_given_up` needs.
+    ``valid`` is what its host says of the checkpoint: false adds a report, true (it was read
+    whole, and something else failed) empties them, and null, not known, leaves them.
     """
+    own = f"{group}.checkpoint_invalid_reports -> {group}.host"
     return f"""CASE
-                    WHEN {reported}
-                     AND cardinality({group}.checkpoint_invalid_hosts)
-                         < {INVALID_REPORTS_OF_ONE_HOST}
-                    THEN array_append({group}.checkpoint_invalid_hosts, {group}.host)
-                    ELSE {group}.checkpoint_invalid_hosts
+                    WHEN {valid} THEN '{{}}'::jsonb
+                    WHEN NOT {valid} THEN {group}.checkpoint_invalid_reports || jsonb_build_object(
+                        {group}.host, jsonb_build_object(
+                            'first', COALESCE(({own} ->> 'first')::double precision,
+                                              {_NOW_EPOCH_SQL}),
+                            'count', COALESCE(({own} ->> 'count')::int, 0) + 1
+                        )
+                    )
+                    ELSE {group}.checkpoint_invalid_reports
                 END"""
 
 
@@ -445,7 +469,7 @@ async def release_restore(
     detail: str,
     *,
     reported_failed: bool = False,
-    checkpoint_invalid: bool = False,
+    checkpoint_valid: bool | None = None,
 ) -> str | None:
     """Return a group this attempt was restoring to its checkpoint, however it ended.
 
@@ -453,17 +477,15 @@ async def release_restore(
     the group, or reports the restore failed (``reported_failed``). An attempt
     that ends sooner gives the group its attempt back. Returns the group's new
     state, or ``None`` when the attempt restored nothing: ``lost`` only when the
-    host says that the checkpoint itself is invalid (``checkpoint_invalid``).
+    host says that the checkpoint itself is invalid (``checkpoint_valid`` false).
     """
     if not reported_failed and await release_unstarted_restore(conn, attempt_id):
         return "cold"
-    return await release_failed_restore(
-        conn, attempt_id, detail, checkpoint_invalid=checkpoint_invalid
-    )
+    return await release_failed_restore(conn, attempt_id, detail, checkpoint_valid=checkpoint_valid)
 
 
 async def release_failed_restore(
-    conn: Any, attempt_id: int, detail: str, *, checkpoint_invalid: bool
+    conn: Any, attempt_id: int, detail: str, *, checkpoint_valid: bool | None
 ) -> str | None:
     """Return a group this attempt was recreating to its checkpoint.
 
@@ -490,10 +512,10 @@ async def release_failed_restore(
         f"""
         UPDATE agent_sandboxes g
         SET state = CASE
-                WHEN $3::boolean AND {checkpoint_given_up("g")} THEN {GroupState.LOST.sql}
+                WHEN NOT $3::boolean AND {checkpoint_given_up("g")} THEN {GroupState.LOST.sql}
                 ELSE {GroupState.COLD.sql}
             END,
-            checkpoint_invalid_hosts = {checkpoint_invalid_hosts("g", reported="$3::boolean")},
+            checkpoint_invalid_reports = {checkpoint_invalid_reports("g", valid="$3::boolean")},
             container_id = NULL, restore_attempt_id = NULL,
             last_error = $2, last_activity_at = NOW(), updated_at = NOW()
         WHERE restore_attempt_id = $1 AND state = {GroupState.RESTORING.sql}
@@ -501,7 +523,7 @@ async def release_failed_restore(
         """,
         attempt_id,
         detail,
-        checkpoint_invalid,
+        checkpoint_valid,
     )
 
 

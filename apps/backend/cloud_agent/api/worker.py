@@ -869,7 +869,7 @@ async def worker_abandon_thread_sandbox(
         lost=body.lost,
         detail=body.detail,
         idle_timeout_seconds=body.idle_timeout_seconds,
-        checkpoint_invalid=body.checkpoint_invalid,
+        checkpoint_valid=body.checkpoint_valid,
     )
     if row is None:
         raise _lease_lost()

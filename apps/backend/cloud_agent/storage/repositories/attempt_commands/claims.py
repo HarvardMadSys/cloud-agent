@@ -972,7 +972,7 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
                 f"sandbox restore released: {reason}",
                 reported_failed=reason
                 in (RESTORE_FAILED_RELEASE_REASON, CHECKPOINT_INVALID_RELEASE_REASON),
-                checkpoint_invalid=reason == CHECKPOINT_INVALID_RELEASE_REASON,
+                checkpoint_valid=False if reason == CHECKPOINT_INVALID_RELEASE_REASON else None,
             )
             if restored_state == "lost":
                 # Its checkpoint is invalid: this turn and those behind it can never run.

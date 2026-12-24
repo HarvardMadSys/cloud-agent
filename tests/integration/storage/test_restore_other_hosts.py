@@ -22,9 +22,12 @@ from cloud_agent.schemas.admin_sandboxes import AdminSandbox
 from cloud_agent.storage._sql.admin_sandbox_inventory import inventory_rows
 from cloud_agent_shared.sandbox_restore import (
     INVALID_REPORTS_OF_ONE_HOST,
+    INVALID_REPORTS_WITHOUT_ANOTHER,
+    INVALID_REPORTS_WITHOUT_ANOTHER_S,
     RESTORE_ALERT_FAILURES,
     RESTORE_OTHER_HOSTS_FIRST_S,
     RESTORE_RETRY_DELAYS_S,
+    SECOND_HOST_CONFIRMS_AFTER_S,
 )
 
 if TYPE_CHECKING:
@@ -58,7 +61,7 @@ async def _take(store: Storage, message: dict, host: str) -> tuple[dict, dict] |
 
 
 async def _try_and_fail(
-    store: Storage, message: dict, host: str, *, checkpoint_invalid: bool = False
+    store: Storage, message: dict, host: str, *, checkpoint_valid: bool | None = None
 ) -> bool:
     """One restore that ``host`` reports as failed; whether it was given one to try."""
     taken = await _take(store, message, host)
@@ -68,7 +71,7 @@ async def _try_and_fail(
     left = await store.sandbox.abandon_thread_sandbox(
         **sandbox_fence(message, claim, sandbox),
         lost=False,
-        checkpoint_invalid=checkpoint_invalid,
+        checkpoint_valid=checkpoint_valid,
         detail="sandbox restore failed",
         idle_timeout_seconds=1800,
     )
@@ -79,7 +82,9 @@ async def _try_and_fail(
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
             reason=(
-                "sandbox_checkpoint_invalid" if checkpoint_invalid else "sandbox_restore_failed"
+                "sandbox_checkpoint_invalid"
+                if checkpoint_valid is False
+                else "sandbox_restore_failed"
             ),
         )
     return True
@@ -162,7 +167,9 @@ async def test_only_an_invalid_checkpoint_loses_the_chat(job_pool, job_store: St
     assert reports.count(True) == INVALID_REPORTS_OF_ONE_HOST
     for failed, invalid in enumerate(reports, start=1):
         assert (await state(job_pool))["state"] == "cold"
-        assert await _try_and_fail(job_store, message, "runner-only", checkpoint_invalid=invalid)
+        assert await _try_and_fail(
+            job_store, message, "runner-only", checkpoint_valid=False if invalid else None
+        )
         await age_restore_failure(job_pool, _wait(failed))
     assert (await state(job_pool))["state"] == "lost"
 
@@ -175,7 +182,7 @@ async def test_one_hosts_word_does_not_lose_a_chat_another_host_can_still_try(
 
     async def reports_invalid(host: str) -> bool:
         if reported_by == "abandon":
-            return await _try_and_fail(job_store, message, host, checkpoint_invalid=True)
+            return await _try_and_fail(job_store, message, host, checkpoint_valid=False)
         taken = await _take(job_store, message, host)
         if taken is None:
             return False
@@ -186,7 +193,7 @@ async def test_one_hosts_word_does_not_lose_a_chat_another_host_can_still_try(
             reason="sandbox_checkpoint_invalid",
         )
 
-    for failed in range(1, INVALID_REPORTS_OF_ONE_HOST + 3):
+    for failed in range(1, INVALID_REPORTS_OF_ONE_HOST + 2):
         assert await reports_invalid("runner-bad")
         assert (await state(job_pool))["state"] == "cold"
         await age_restore_failure(job_pool, _wait(failed) + RESTORE_OTHER_HOSTS_FIRST_S)
@@ -202,20 +209,102 @@ async def test_one_hosts_word_does_not_lose_a_chat_another_host_can_still_try(
         assert turn is not None and turn["state"] == "failed"
 
 
-async def test_a_restore_that_works_forgets_the_reports_against_the_checkpoint(
+async def _reports(pool: Any) -> dict[str, int]:
+    """How often each host found the checkpoint invalid."""
+    rows = await pool.fetch(
+        "SELECT r.key, (r.value ->> 'count')::int AS count FROM agent_sandboxes g, "
+        "jsonb_each(g.checkpoint_invalid_reports) r WHERE g.id = 'asbx_restore'"
+    )
+    return {row["key"]: row["count"] for row in rows}
+
+
+async def test_a_store_that_loses_sight_of_its_objects_for_a_while_loses_no_chat(
     job_pool, job_store: Storage
 ):
-    message = await _moving(job_pool, job_store, "runner-bad", "runner-good")
-    assert await _try_and_fail(job_store, message, "runner-bad", checkpoint_invalid=True)
+    """Two hosts asked it within a minute, so the second says no more than the first."""
+    message = await _moving(job_pool, job_store, "runner-1", "runner-2")
+    assert await _try_and_fail(job_store, message, "runner-1", checkpoint_valid=False)
     await age_restore_failure(job_pool, _wait(1))
-    reported = "SELECT checkpoint_invalid_hosts FROM agent_sandboxes WHERE id = 'asbx_restore'"
-    assert await job_pool.fetchval(reported) == ["runner-bad"]
-    taken = await _take(job_store, message, "runner-good")
-    assert taken is not None
-    assert await job_store.sandbox.mark_thread_sandbox_running(
-        **sandbox_fence(message, *taken), container_id="container-good", context_status="restored"
+    assert await _try_and_fail(job_store, message, "runner-2", checkpoint_valid=False)
+    assert (await state(job_pool))["state"] == "cold"
+    await age_restore_failure(job_pool, _wait(2) + RESTORE_OTHER_HOSTS_FIRST_S)
+    assert await _take(job_store, message, "runner-2") is not None
+
+
+@pytest.mark.parametrize("early", [True, False])
+async def test_a_second_host_confirms_only_some_time_after_the_first(
+    job_pool, job_store: Storage, early: bool
+):
+    message = await _moving(job_pool, job_store, "runner-1", "runner-2")
+    assert await _try_and_fail(job_store, message, "runner-1", checkpoint_valid=False)
+    await age_restore_failure(job_pool, SECOND_HOST_CONFIRMS_AFTER_S - (60 if early else 0))
+    assert await _try_and_fail(job_store, message, "runner-2", checkpoint_valid=False)
+    assert (await state(job_pool))["state"] == ("cold" if early else "lost")
+
+
+async def test_a_host_that_nobody_can_relieve_is_believed_in_the_end(job_pool, job_store: Storage):
+    """The other host is online and never takes the chat: it may be full or set up otherwise."""
+    message = await _moving(job_pool, job_store, "runner-only", "runner-full")
+    waited = 0.0
+    for failed in range(1, 40):
+        assert await _try_and_fail(job_store, message, "runner-only", checkpoint_valid=False)
+        if (await state(job_pool))["state"] == "lost":
+            break
+        # Both the number and the time have to be reached.
+        assert (
+            failed < INVALID_REPORTS_WITHOUT_ANOTHER or waited < INVALID_REPORTS_WITHOUT_ANOTHER_S
+        )
+        await age_restore_failure(job_pool, _wait(failed) + RESTORE_OTHER_HOSTS_FIRST_S)
+        waited += _wait(failed) + RESTORE_OTHER_HOSTS_FIRST_S
+    assert failed >= INVALID_REPORTS_WITHOUT_ANOTHER
+    assert waited >= INVALID_REPORTS_WITHOUT_ANOTHER_S
+
+
+async def test_eight_reports_in_a_short_time_are_not_enough(job_pool, job_store: Storage):
+    message = await _moving(job_pool, job_store, "runner-only", "runner-full")
+    for _ in range(INVALID_REPORTS_WITHOUT_ANOTHER + 1):
+        assert await _try_and_fail(job_store, message, "runner-only", checkpoint_valid=False)
+        assert (await state(job_pool))["state"] == "cold"
+        await job_pool.execute(
+            "UPDATE agent_sandboxes SET last_activity_at = NOW() - INTERVAL '1 hour' "
+            "WHERE id = 'asbx_restore'"
+        )
+    assert await _reports(job_pool) == {"runner-only": INVALID_REPORTS_WITHOUT_ANOTHER + 1}
+
+
+@pytest.mark.parametrize("restored", [True, False])
+async def test_a_checkpoint_that_could_be_read_clears_the_reports_against_it(
+    job_pool, job_store: Storage, restored: bool
+):
+    """By a restore that works, and by one that read it whole and failed after that."""
+    message = await _moving(job_pool, job_store, "runner-bad", "runner-good")
+    assert await _try_and_fail(job_store, message, "runner-bad", checkpoint_valid=False)
+    await age_restore_failure(job_pool, _wait(1))
+    assert await _reports(job_pool) == {"runner-bad": 1}
+    if restored:
+        taken = await _take(job_store, message, "runner-good")
+        assert taken is not None
+        assert await job_store.sandbox.mark_thread_sandbox_running(
+            **sandbox_fence(message, *taken),
+            container_id="container-good",
+            context_status="restored",
+        )
+    else:
+        assert await _try_and_fail(job_store, message, "runner-good", checkpoint_valid=True)
+        assert (await state(job_pool))["state"] == "cold"
+    assert await _reports(job_pool) == {}
+
+
+async def test_reports_from_before_the_chat_last_ran_do_not_count(job_pool, job_store: Storage):
+    """The release before this one records a run without emptying them."""
+    message = await _moving(job_pool, job_store, "runner-1", "runner-2")
+    await job_pool.execute(
+        "UPDATE agent_sandboxes SET restore_attempts = 0, checkpoint_invalid_reports = "
+        """'{"runner-old": {"first": 0, "count": 3}}' WHERE id = 'asbx_restore'"""
     )
-    assert await job_pool.fetchval(reported) == []
+    assert await _try_and_fail(job_store, message, "runner-1", checkpoint_valid=False)
+    assert (await state(job_pool))["state"] == "cold"
+    assert await _reports(job_pool) == {"runner-1": 1}
 
 
 async def test_a_chat_whose_restores_keep_failing_is_shown_and_reported(

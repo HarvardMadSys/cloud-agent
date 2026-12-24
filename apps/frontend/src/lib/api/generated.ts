@@ -5040,7 +5040,8 @@ export interface ApiSchemas {
   /** Release a failed activation, explicitly marking ambiguous context LOST. */
   WorkerSandboxAbandonRequest: {
     activation_generation: number;
-    checkpoint_invalid?: boolean;
+    /** Whether the stored checkpoint is what its record says, as far as a failed restore got. */
+    checkpoint_valid?: boolean | null;
     detail?: string | null;
     idle_timeout_seconds?: number;
     lost: boolean;

@@ -627,12 +627,12 @@ class SandboxRepository(Protocol):
         lost: bool,
         detail: str | None,
         idle_timeout_seconds: float,
-        checkpoint_invalid: bool = False,
+        checkpoint_valid: bool | None = None,
     ) -> ThreadSandboxRow | None:
         """Release a failed shared-member activation without replaying it.
 
-        ``checkpoint_invalid`` says that the activation was a restore, and that the stored
-        checkpoint is not what its record says.
+        ``checkpoint_valid`` is what a failed restore found out about the stored checkpoint:
+        whether it is what its record says, or ``None`` when it did not get that far.
         """
         ...
 

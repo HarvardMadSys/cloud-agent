@@ -341,6 +341,8 @@ class _SharedLiveAttempt:
         self.terminals_suspended = False
         self.context_invalid = False
         self.failure_detail: str | None = None
+        #: What a failed restore found out about the stored checkpoint.
+        self.checkpoint_valid: bool | None = None
         self.base_sha: str | None = None  # until the workspace is prepared or resumed
         self.imported_base: str | None = None
         self.recovered_initial = False
@@ -489,9 +491,10 @@ class _SharedLiveAttempt:
             ) from stopped
         except SandboxManagerError as exc:
             if self.restore is not None and (exc.status_code == 424 or exc.timed_out):
+                self.checkpoint_valid = exc.checkpoint_valid
                 raise HandBack(
                     CHECKPOINT_INVALID_RELEASE_REASON
-                    if exc.checkpoint_invalid
+                    if exc.checkpoint_valid is False
                     else RESTORE_FAILED_RELEASE_REASON,
                     with_reason("sandbox restore failed", owner_text(exc)),
                 ) from exc
@@ -1276,7 +1279,6 @@ class _SharedLiveAttempt:
         group = self._abandon_before_finish(
             lost=False,
             detail=self.failure_detail,
-            checkpoint_invalid=exc.reason == CHECKPOINT_INVALID_RELEASE_REASON,
         )
         if group.get("state") == "lost":
             self._report_failure()
@@ -1309,9 +1311,7 @@ class _SharedLiveAttempt:
             with contextlib.suppress(Exception):
                 self.control.resume_terminals()
 
-    def _abandon_before_finish(
-        self, *, lost: bool, detail: str | None, checkpoint_invalid: bool = False
-    ) -> dict[str, Any]:
+    def _abandon_before_finish(self, *, lost: bool, detail: str | None) -> dict[str, Any]:
         """Release the activation; the group as the control plane left it, ``{}`` if unknown."""
         if self.abandoned or self.settled:
             return {}
@@ -1337,7 +1337,7 @@ class _SharedLiveAttempt:
                 lost=lost,
                 detail=detail,
                 idle_timeout_seconds=self.idle_timeout_s,
-                checkpoint_invalid=checkpoint_invalid,
+                checkpoint_valid=self.checkpoint_valid,
             )
 
         try:

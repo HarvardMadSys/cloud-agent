@@ -28808,10 +28808,17 @@
             "title": "Activation Generation",
             "type": "integer"
           },
-          "checkpoint_invalid": {
-            "default": false,
-            "title": "Checkpoint Invalid",
-            "type": "boolean"
+          "checkpoint_valid": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the stored checkpoint is what its record says, as far as a failed restore got.",
+            "title": "Checkpoint Valid"
           },
           "detail": {
             "anyOf": [

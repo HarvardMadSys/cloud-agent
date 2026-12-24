@@ -5135,12 +5135,16 @@ msgstr "`arn:aws:s3:::<bucket>` 上的 `s3:GetBucketVersioning`；"
 
 #: ../developer/operations.md:2270
 msgid ""
-"`s3:ListBucket` on the bucket, limited to the `cloud-agent/sandbox/*` "
-"prefix, so an exact-key `HeadObject` can tell a missing object from a "
-"refusal;"
+"`s3:ListBucket` on the bucket, without an `s3:prefix` condition. S3 "
+"answers a read of an object that does not exist with 404 only to an "
+"identity that may list the bucket, and with 403 to any other. A read "
+"names no prefix, and AWS does not document its answer when the permission"
+" depends on one. With a 403, a missing checkpoint looks like a refused "
+"one, and its sandbox waits instead of being marked lost;"
 msgstr ""
-"存储桶上的 `s3:ListBucket`，限定在 `cloud-agent/sandbox/*` 前缀下，这样按精确键的 "
-"`HeadObject` 才能区分对象不存在和被拒绝访问；"
+"对存储桶的 `s3:ListBucket`，不带 `s3:prefix` 条件。只有允许列出存储桶的身份在读取不存在的对象时，S3 才会回答 "
+"404，对其他身份则回答 403。读取请求不带前缀，而 AWS 没有说明当该权限取决于前缀时会怎样回答。收到 403 "
+"时，已不存在的检查点看起来就像是被拒绝访问，其沙箱会一直等待，而不会被标记为丢失；"
 
 #: ../developer/operations.md:2272
 msgid ""
@@ -5831,20 +5835,47 @@ msgstr ""
 "秒、第二次失败后要过 5 分钟、之后每次失败后要过 30 分钟才会被再次认领。只要还有另一台已注册的主机在上报心跳，刚刚失败的主机就要再多等 5 "
 "分钟，让其他主机先得到这个组。"
 
-#: ../developer/operations.md:2581
+#: ../developer/operations.md:2596
 msgid ""
 "Restores go on until one works. Only a checkpoint that is itself invalid "
 "ends them. A host reports it invalid when S3 answers that the recorded "
 "object or version no longer exists (`NoSuchKey`, `NoSuchVersion`), or "
 "when the size, digest or content of what it downloaded is wrong. A host "
-"with a bad disk can find that too, so the group is marked lost, and its "
-"queued turns fail, only when two different hosts have reported it, or "
-"when one host has reported it four times and no other host is online. Any"
-" other failure, such as a base image the host cannot pull, a full disk, "
-"or a missing bucket, never marks a group lost."
+"with a bad disk can find that too, and so can every host while the store "
+"has a fault. The group is therefore marked lost, and its queued turns "
+"fail, only in one of these cases:"
 msgstr ""
 "恢复会一直重试，直到成功。只有检查点本身无效才会终止重试。当 S3 "
-"回答所记录的对象或版本已不存在（`NoSuchKey`、`NoSuchVersion`），或者下载内容的大小、摘要或内容不对时，主机会报告检查点无效。磁盘损坏的主机也可能得出这个结论，所以只有两台不同的主机都这样报告，或者没有其他主机在线而同一台主机报告了四次，组才会被标记为丢失，其排队的轮次失败。其他任何故障（例如主机无法拉取基础镜像、磁盘已满或存储桶不存在）绝不会把组标记为丢失。"
+"回答所记录的对象或版本已不存在（`NoSuchKey`、`NoSuchVersion`），或者下载内容的大小、摘要或内容不对时，主机会报告检查点无效。磁盘损坏的主机也可能得出这个结论，存储发生故障时每台主机都可能如此。因此，只有在以下情况之一，组才会被标记为丢失，其排队的轮次失败："
+
+#: ../developer/operations.md:2603
+msgid "another host reported the same at least 30 minutes earlier;"
+msgstr "另一台主机在至少 30 分钟之前报告过同样的结果；"
+
+#: ../developer/operations.md:2604
+msgid "one host has reported it four times, and no other host is online;"
+msgstr "一台主机已报告四次，并且没有其他主机在线；"
+
+#: ../developer/operations.md:2605
+msgid ""
+"one host has reported it eight times over at least four hours. Other "
+"hosts are online then but did not take the group, for example because "
+"they are full."
+msgstr "一台主机在至少四小时内报告了八次。此时有其他主机在线，但它们没有接手该组，例如因为它们已满。"
+
+#: ../developer/operations.md:2608
+msgid ""
+"A restore that could read the checkpoint clears the earlier reports, also"
+" when it then failed for another reason. Any other failure, such as a "
+"base image the host cannot pull, a full disk, or a missing bucket, never "
+"marks a group lost. Neither does an `AccessDenied` answer from S3. If the"
+" log of a failing host shows one, check the [permissions of the control "
+"plane](#sandbox-archives): S3 also answers that way for an object that no"
+" longer exists when the control plane may not list the bucket."
+msgstr ""
+"只要有一次恢复能够读取检查点，之前的报告就会被清除，即使那次恢复随后因其他原因失败。其他任何故障（例如主机无法拉取基础镜像、磁盘已满或存储桶不存在）绝不会把组标记为丢失。S3"
+" 回答 `AccessDenied` 也不会。如果失败主机的日志中出现该回答，请检查[控制平面的权限](#sandbox-"
+"archives)：当控制平面不允许列出存储桶时，S3 对已不存在的对象也会这样回答。"
 
 #: ../developer/operations.md:2590
 msgid ""
@@ -9898,4 +9929,3 @@ msgid ""
 "that names it; conversations already bound keep their fixed "
 "configuration."
 msgstr "**移除**。移除团队环境会清除每个成员指向它的默认设置；已经绑定的对话保留其固定的配置。"
-

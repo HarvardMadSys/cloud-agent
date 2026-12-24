@@ -33,9 +33,15 @@ RESTORE_RETRY_DELAYS_S: Final = (30.0, 300.0, 1800.0)
 #: that fails at once is free again before any other, and would take every try.
 RESTORE_OTHER_HOSTS_FIRST_S: Final = 300.0
 
-#: How often one host has to find a checkpoint invalid before its group is lost, while no other
-#: host is online to try it. Two hosts' reports are enough. No other failure loses a group.
+#: When reports that a checkpoint is invalid end its group (``checkpoint_given_up``). No other
+#: failure does. How long after one host's report another host's has to come: a store that answers
+#: "not found" for a short time would otherwise lose every chat messaged in that time.
+SECOND_HOST_CONFIRMS_AFTER_S: Final = 1800.0
+#: How many one host has to give while no other host is online to try it.
 INVALID_REPORTS_OF_ONE_HOST: Final = len(RESTORE_RETRY_DELAYS_S) + 1
+#: How many one host has to give, and over what time, while others are online and take no try.
+INVALID_REPORTS_WITHOUT_ANOTHER: Final = 8
+INVALID_REPORTS_WITHOUT_ANOTHER_S: Final = 4 * 3600.0
 
 #: The failed restores after which a waiting turn is reported to the operator: an outage long
 #: enough for the longest wait to begin.
