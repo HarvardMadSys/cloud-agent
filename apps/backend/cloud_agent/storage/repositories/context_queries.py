@@ -28,10 +28,10 @@ from cloud_agent.context.context_request import (
 from cloud_agent.context.context_view import request_points
 from cloud_agent.ports.context_queries import ContextQueries
 from cloud_agent.storage._sql.context import (
-    ASCII_CLASS,
-    CJK_CLASS,
     CONTEXT_EVENT_PAYLOAD_SQL,
     COUNTED_TEXT_JOIN_SQL,
+    ascii_count_sql,
+    cjk_count_sql,
     token_estimate_join_sql,
 )
 from cloud_agent.storage._sql.context_reductions import (
@@ -391,8 +391,8 @@ _CONTENT_EVENTS_SQL = """
 
 _COUNTS_SQL = f"""
     length(body.text) AS chars,
-    length(regexp_replace(body.text, '{CJK_CLASS}', '', 'g')) AS cjk,
-    length(regexp_replace(body.text, '{ASCII_CLASS}', '', 'g')) AS ascii,
+    {cjk_count_sql("body.text")} AS cjk,
+    {ascii_count_sql("body.text")} AS ascii,
     left(body.text, 200) AS preview
 """
 

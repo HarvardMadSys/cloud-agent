@@ -306,7 +306,6 @@ def test_dna_bands_select_exactly_what_the_composition_walk_carries():
             "event_type": kind,
             "ascii": 40 * seq,
             "cjk": seq,
-            "other": 0,
             "chars": 41 * seq,
             **extra,
         }
@@ -324,8 +323,8 @@ def test_dna_bands_select_exactly_what_the_composition_walk_carries():
         row(206, 2, 6, "lifecycle", phase="started"),  # no content
     ]
     prompts = [
-        {"job_id": "j1", "turn_no": 1, "ascii": 30, "cjk": 4, "other": 0, "chars": 34},
-        {"job_id": "j2", "turn_no": 2, "ascii": 12, "cjk": 0, "other": 0, "chars": 12},
+        {"job_id": "j1", "turn_no": 1, "ascii": 30, "cjk": 4, "chars": 34},
+        {"job_id": "j2", "turn_no": 2, "ascii": 12, "cjk": 0, "chars": 12},
     ]
     located = SimpleNamespace(
         point=point,

@@ -12,6 +12,7 @@ from cloud_agent.context.context_request import (
     RequestComposition,
     assemble_request,
     locate_request,
+    row_tokens,
 )
 from cloud_agent.context.context_running import POINT_CATEGORIES
 from cloud_agent.context.context_view import request_points
@@ -50,7 +51,7 @@ def _usage(usage_id: str, cached: int) -> dict:
 
 
 def _row(event_id: int, attempt_id: int, seq: int, kind: str, text: str, **extra) -> dict:
-    ascii_chars, cjk, other = split_counts(text)
+    ascii_chars, cjk, _ = split_counts(text)
     return {
         "id": event_id,
         "attempt_id": attempt_id,
@@ -59,7 +60,6 @@ def _row(event_id: int, attempt_id: int, seq: int, kind: str, text: str, **extra
         "chars": len(text),
         "ascii": ascii_chars,
         "cjk": cjk,
-        "other": other,
         "preview": text[:200],
         "truncated": False,
         **extra,
@@ -71,14 +71,13 @@ def _job(job_id: str, turn_no: int, runtime: str = "claude-code", **extra) -> di
 
 
 def _prompt(job_id: str, turn_no: int, text: str) -> dict:
-    ascii_chars, cjk, other = split_counts(text)
+    ascii_chars, cjk, _ = split_counts(text)
     return {
         "job_id": job_id,
         "turn_no": turn_no,
         "chars": len(text),
         "ascii": ascii_chars,
         "cjk": cjk,
-        "other": other,
         "preview": text,
     }
 
@@ -443,6 +442,11 @@ def _started(event_id: int, *wrappers: tuple[str, int]) -> tuple[int, str, dict[
         for producer, chars in wrappers
     ]
     return (event_id, "lifecycle", {"phase": "started", "context_injections": injections})
+
+
+def test_a_row_counts_the_characters_that_are_neither_ascii_nor_cjk():
+    text = "Сначала прочитай тесты ✓"
+    assert row_tokens(_row(1, 1, 1, "tool_result", text)) == _tokens(text)
 
 
 def test_a_request_has_one_ledger_in_the_view_and_in_its_composition():
