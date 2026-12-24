@@ -25,6 +25,7 @@ OVERHEAD = 40_000
 #: How much of the end of the conversation a compaction keeps, and of a tool's output.
 TAIL = 32_000
 TOOL_OUTPUT = 2_000
+DENSE = "\u5b57"
 #: Where a turn may be made to end: in its first or second compaction, or in the first
 #: request, or the first one after a compaction.
 POINTS = ("summary 1", "summary 2", "request 1", "repetition")
@@ -45,10 +46,15 @@ def _is_prompt(message: dict[str, Any]) -> bool:
     return message["info"]["role"] == "user" and _part(message) is None
 
 
+def _length(text: str) -> int:
+    """What a text takes of the window: a character of dense text as much as four others."""
+    return len(text) + 3 * text.count(DENSE)
+
+
 def _size(messages: list[dict[str, Any]], output: int = WINDOW) -> int:
     texts = [part for message in messages for part in message["parts"] if "text" in part]
     return sum(
-        min(output, len(p["text"])) if p["type"] == "tool" else len(p["text"]) for p in texts
+        min(output, len(p["text"])) if p["type"] == "tool" else _length(p["text"]) for p in texts
     )
 
 
@@ -64,6 +70,13 @@ class OpenCode(Server):
         self.answer()
         self.status("idle")
         self.sent: list[str] = []
+        self.window = WINDOW
+
+    def move(self, window: int) -> None:
+        """Go on with another model, for which a new bridge resumes the session."""
+        self.window = window
+        self.bridge.model = f"model with {window}"
+        self.bridge._compaction_open = True
 
     def _request(self, method: str, path: str, payload: Any = None, *, timeout: float = 30) -> Any:
         if path.endswith("/abort"):
@@ -146,7 +159,7 @@ class OpenCode(Server):
 
     def _respond(self, parent: str, output: int) -> str:
         carried = BRIDGE["carried_messages"](self.history)
-        reply = self.add("assistant", parentID=parent)
+        reply = self.add("assistant", parentID=parent, modelID=self.bridge.model)
         info = reply["info"]
         self.message(info["id"], mode="build")
         self.requests += 1
@@ -156,7 +169,7 @@ class OpenCode(Server):
         if fault is not None:
             info.update(self._failed(fault))
             return "error"
-        if OVERHEAD + _size(carried) > WINDOW:
+        if OVERHEAD + _size(carried) > self.window:
             self.event("session.error", error=OVERFLOW)
             request = self.add("user", {"type": "compaction", "auto": True, "overflow": True})
             part = {**request["parts"][0], "sessionID": "session-a"}
@@ -187,7 +200,7 @@ class OpenCode(Server):
         if fault is not None:
             info.update(self._failed(fault))
             return False
-        if _size(head[:tail_at], TOOL_OUTPUT) + TOOL_OUTPUT > WINDOW:
+        if _size(head[:tail_at], TOOL_OUTPUT) + TOOL_OUTPUT > self.window:
             info.update(finish="error", error=OVERFLOW)
             self.event("session.error", error=OVERFLOW)
             self.message(info["id"], summary=True, mode="compaction", finish="error")
@@ -224,8 +237,8 @@ class OpenCode(Server):
             BRIDGE["fork_payload"](self.history, len(self.sent) + 1)
 
 
-def _prompt(number: int, size: int) -> str:
-    return f"message {number} begins {'x' * max(0, size - 40)} message {number} ends"
+def _prompt(number: int, size: int, filler: str = "x") -> str:
+    return f"message {number} begins {filler * max(0, size - 40)} message {number} ends"
 
 
 def _history(*sizes: int, slow: bool) -> OpenCode:
@@ -295,6 +308,28 @@ def test_an_answered_message_is_not_cut_for_an_equal_one_that_failed() -> None:
     server.check(None)
 
 
+@pytest.mark.parametrize("fault", FAULTS, ids=lambda fault: " in ".join(fault) if fault else "none")
+@pytest.mark.parametrize("window", [WINDOW * 3 // 10, WINDOW * 4 // 10, WINDOW * 8 // 10])
+def test_a_chat_goes_on_with_a_model_of_a_smaller_window(window, fault) -> None:
+    """What the last answer saw is only known to fit the model that gave it."""
+    histories = [(45_000,) * 6, (100_000,) * 2, (20_000,) * 12, (150_000, 80_000, 20_000)]
+    sizes = [100, 20_000, 50_000, 80_000, WINDOW // 2]
+    for history, size, slow in itertools.product(histories, sizes, (True, False)):
+        server = _history(*history, slow=slow)
+        server.move(window)
+        _goes_on(server, (history, size, slow), server.turn(_prompt(90, size), fault=fault))
+
+
+def test_older_texts_are_not_cut_one_at_a_time_before_a_dense_one() -> None:
+    """All of them look short beside what is known to fit, and yet they did not fit."""
+    server = _history(*(44_500,) * 8, slow=True)
+    for number in range(10, 13):
+        # Each joins the one before.
+        assert server.turn(_prompt(number, 12_100), fault=("error", "summary 1")) == "error"
+
+    _goes_on(server, None, server.turn(_prompt(20, 45_000, DENSE)))
+
+
 def _turns(rng: random.Random) -> Iterator[tuple[str, int, Any]]:
     """Turns of any size, some with the text of an earlier one, and many that fail."""
     texts: list[str] = []
@@ -313,6 +348,8 @@ def test_a_chat_goes_on_after_any_turns(block: int) -> None:
         server = OpenCode(slow=rng.random() < 0.5)
         end = "answered"
         for prompt, output, fault in _turns(rng):
+            if rng.random() < 0.1:
+                server.move(WINDOW * rng.randint(3, 10) // 10)
             end = server.turn(prompt, output=output, fault=fault)
             server.check(seed)
         _goes_on(server, seed, end)

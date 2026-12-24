@@ -174,7 +174,10 @@ this the runner passes on where the owner's words begin in the prompt
 Only as much is cut as needed: what is left may take half of what the model saw at
 its last whole answer, which is known to fit, or an eighth of what did not fit. The
 newest message is the last to lose anything, and a message that was answered stays
-as it is if there is anything else to cut.
+as it is if there is anything else to cut. The last answer says nothing if another
+model gave it, or if the messages did not fit although they were shorter than that
+half. Then only the eighth counts, and after a change of the model answered messages
+are cut as well.
 
 Once a message has failed because of the window, at most one more message fails
 that way. It can take another one only if several prompts in a row were never
