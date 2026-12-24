@@ -492,6 +492,22 @@ async function assertSecurityHeaders() {
   }
 }
 
+/** Next runs `src/instrumentation.ts` when the server starts, which only a built server shows. */
+async function assertRequestGuard() {
+  const server = await startServer(DEPLOYMENTS[0].env);
+  const url = `http://127.0.0.1:${server.port}/deployment`;
+  try {
+    await waitForResponse(url, { server });
+    const response = await fetch(url, { headers: { cookie: 'a=1;'.repeat(300) } });
+    await response.arrayBuffer();
+    if (response.status !== 431) {
+      fail(`request guard: a request with 300 cookies answered ${response.status}, not 431`);
+    }
+  } finally {
+    await server.stop();
+  }
+}
+
 async function main() {
   buildStandalone({ name: WEB, apiUrl }, { env: productionBuildEnvironment(), stdio: 'pipe' });
 
@@ -511,6 +527,7 @@ async function main() {
 
   await assertSavedConfigRequestScope();
   await assertSecurityHeaders();
+  await assertRequestGuard();
   assertBundleIsClean();
 
   const broken = await render({ ...DEPLOYMENTS[0].env, AGENT_WEB_STATUS_URL: 'not-a-url' });

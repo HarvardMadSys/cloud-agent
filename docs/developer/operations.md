@@ -329,6 +329,10 @@ check uses, as the edge does: `/v1/session/file-save-access`, which also covers
 attachments and pictures, and `/admin/agent/compute-deployment-profiles/access`
 under `/api`.
 
+The web app's server refuses a request with more than 256 cookies (`431`; Chrome
+and Firefox keep at most 180 for one site) or more than 512 query parameters
+(`414`). A WebSocket gets `404`, since the web app uses none.
+
 There are two request logs:
 
 - **Each listener's uvicorn access log**, in its container's log, for example
