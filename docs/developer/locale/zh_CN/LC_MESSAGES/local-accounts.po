@@ -1306,10 +1306,12 @@ msgid ""
 "A browser that signed in to an account before carries a signed device "
 "cookie (`__Host-cloud_agent_device`) and has its own sign-in window, so "
 "others guessing that account's password from the same address cannot lock"
-" it out there."
+" it out there. All browsers recognized for an account also share one "
+"window. Once that is full they are not refused, but count like any other "
+"browser."
 msgstr ""
 "曾经登录过某账号的浏览器带有签名的设备 cookie（`__Host-"
-"cloud_agent_device`），并有自己独立的登录计数窗口，因此其他人从同一地址猜测该账号的密码，也无法把它锁在这个浏览器之外。"
+"cloud_agent_device`），并有自己独立的登录计数窗口，因此其他人从同一地址猜测该账号的密码，也无法把它锁在这个浏览器之外。同一账号的所有已识别浏览器还共用一个窗口；该窗口用满后，它们不会被拒绝，而是与其他浏览器一样计数。"
 
 #: ../developer/local-accounts.md:542
 msgid ""
@@ -1461,8 +1463,11 @@ msgstr "登录（可设置）"
 #: ../developer/local-accounts.md
 msgid ""
 "5 per identifier and address, and 50 per identifier, in 15 minutes; 20 "
-"per address in an hour"
-msgstr "15 分钟内每个标识加地址 5 次、每个标识 50 次；每个地址每小时 20 次"
+"per address in an hour. For recognized browsers instead 5 each, and 50 "
+"per identifier, in 15 minutes"
+msgstr ""
+"15 分钟内每个标识加地址 5 次、每个标识 50 次；每个地址每小时 20 次。已识别的浏览器则为 15 分钟内每个浏览器 5 次、每个标识合计 50 "
+"次"
 
 #: ../developer/local-accounts.md
 msgid "Sign-up (settings)"
