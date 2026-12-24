@@ -51,7 +51,6 @@ export interface ConversationTurnDescription {
 
 export interface ConversationTurnNavigationEntry {
   key: string;
-  jobId: string;
   displayNo: number;
   /** The round of an automatic goal turn, whose prompt is the platform's. */
   goalRound?: number;
@@ -326,7 +325,6 @@ export function toNavigationEntry(
     attemptNo !== options.currentAttemptNo;
   return {
     key: turn.key,
-    jobId: turn.jobId,
     displayNo: turn.displayNo,
     ...(turn.goalTurn ? { goalRound: turn.goalTurn.round ?? 1 } : {}),
     promptPreview: previewText(turn.prompt, PROMPT_PREVIEW_LIMIT),

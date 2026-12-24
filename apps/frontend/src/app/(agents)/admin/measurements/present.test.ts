@@ -448,7 +448,6 @@ describe('timings', () => {
       '9 ms',
       '20 ms',
     ]);
-    expect(row.few).toBe(false);
   });
 
   it('renders a percentile with no eligible sample as unknown, never zero', () => {
@@ -465,7 +464,6 @@ describe('timings', () => {
     );
     expect(row.p50).toEqual({ display: '—', exact: null });
     expect(row.max.display).toBe('—');
-    expect(row.few).toBe(true);
   });
 
   it('orders rows the way things happen rather than alphabetically', () => {

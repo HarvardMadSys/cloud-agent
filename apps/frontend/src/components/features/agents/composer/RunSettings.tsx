@@ -69,7 +69,7 @@ function initialFocus(panel: HTMLElement | null): HTMLElement | null | undefined
   const search = models?.querySelector<HTMLElement>('[role="combobox"]');
   if (search) return search;
   const list = models?.querySelector<HTMLElement>('[role="listbox"]');
-  if (list?.querySelector('[role="option"]:not([aria-disabled="true"])')) return list;
+  if (list?.querySelector('[role="option"]')) return list;
   return (
     panel?.querySelector<HTMLElement>('input[type="radio"]:checked') ??
     panel?.querySelector<HTMLElement>('button:not(:disabled), input, [tabindex="0"]')

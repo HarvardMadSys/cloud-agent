@@ -479,8 +479,6 @@ interface TimingRow {
   p50: FormattedDuration;
   p95: FormattedDuration;
   max: FormattedDuration;
-  /** Fewer eligible samples than a percentile needs. */
-  few: boolean;
 }
 
 /** The label already says the first four, and the runtime version is said with the runtime. */
@@ -588,7 +586,6 @@ export function timingRows(response: MeasurementSummaryResponse): TimingRow[] {
       p50: duration(group.p50_us),
       p95: duration(group.p95_us),
       max: duration(group.max_us),
-      few: group.eligible_count < MIN_PERCENTILE_SAMPLES,
     };
   });
 }

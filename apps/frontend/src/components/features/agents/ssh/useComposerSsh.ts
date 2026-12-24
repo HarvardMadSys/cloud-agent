@@ -82,7 +82,7 @@ function useServers() {
 }
 
 /** A new task: the selection is local until the create request carries it. */
-export function useComposerSsh(): ComposerSsh & { serverIds: string[]; clear: () => void } {
+export function useComposerSsh(): ComposerSsh & { serverIds: string[] } {
   const { servers, loading, error, reload } = useServers();
   const [chosen, setChosen] = useState<Set<string>>(new Set());
 
@@ -95,7 +95,6 @@ export function useComposerSsh(): ComposerSsh & { serverIds: string[]; clear: ()
     });
   }, []);
 
-  const clear = useCallback(() => setChosen(new Set()), []);
   const ready = new Set(servers.filter((s) => s.status === 'ready').map((s) => s.id));
   const serverIds = [...chosen].filter((id) => ready.has(id));
 
@@ -111,7 +110,6 @@ export function useComposerSsh(): ComposerSsh & { serverIds: string[]; clear: ()
     toggle,
     /** What the create request sends. Empty means the chat reaches no server. */
     serverIds,
-    clear,
   };
 }
 

@@ -130,7 +130,6 @@ export function Picker({
   | 'optionGroups'
   | 'groupTags'
   | 'groupNotes'
-  | 'disabledOptions'
 >) {
   const optionLabels = list.optionLabels ?? {};
   const id = useId();

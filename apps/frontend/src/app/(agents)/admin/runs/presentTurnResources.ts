@@ -341,15 +341,10 @@ function stateCell(summary: {
 }
 
 /** The cell for a run whose attempts carry no summary at all. */
-function notCollectedStateCell(attempts_measured = 0, attempts_total = 0): ResourceCell {
-  const coverage = attemptCoverageNote(attempts_measured, attempts_total);
-  return {
-    text: NOT_COLLECTED,
-    title: coverage
-      ? `No whole-turn measurement was recorded for this run. ${coverage}`
-      : 'No whole-turn measurement was recorded for this run.',
-  };
-}
+const NOT_COLLECTED_STATE: ResourceCell = {
+  text: NOT_COLLECTED,
+  title: 'No whole-turn measurement was recorded for this run.',
+};
 
 export interface TurnResourceCells {
   completeness: ResourceCompleteness;
@@ -372,7 +367,7 @@ export function runResourceCells(summary: RunResourceSummaryApi | null): TurnRes
       completeness: 'unavailable',
       cpu: { text: NOT_COLLECTED },
       memory: { text: NOT_COLLECTED },
-      state: notCollectedStateCell(),
+      state: NOT_COLLECTED_STATE,
     };
   }
   return {

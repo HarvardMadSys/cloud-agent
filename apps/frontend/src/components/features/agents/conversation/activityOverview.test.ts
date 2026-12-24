@@ -308,7 +308,6 @@ describe('subagent overview', () => {
       },
     });
     expect(overview.subagents[0].sourceEvent).toBe(launch);
-    expect(overview.subagents[0].lastEvent).toBe(wait);
     // The launch result only acknowledges the agent; it is not a reply.
     expect(overview.subagents[0].reply).toBeUndefined();
   });

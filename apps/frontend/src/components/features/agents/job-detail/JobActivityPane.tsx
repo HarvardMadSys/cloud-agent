@@ -50,7 +50,6 @@ export function useActivityPane({
   const tasks = overview.taskActivity?.tasks ?? [];
   const hasTodos = onChat && tasks.length > 0;
   const hasSubagents = onChat && !wideLayout && overview.subagents.length > 0;
-  const hasActivity = hasTodos || hasSubagents;
   // The to-dos' list opens before the turn has any, and says so.
   const has = kind === 'todos' ? onChat : hasSubagents;
   const activityVisible = activityOpen && has && !workspaceOpen && inspector === null;
@@ -95,7 +94,6 @@ export function useActivityPane({
   );
   return {
     overview,
-    hasActivity,
     hasTodos,
     /** Whether the to-dos' toggle shows: on Chat, with or without to-dos. */
     todosShown: onChat,

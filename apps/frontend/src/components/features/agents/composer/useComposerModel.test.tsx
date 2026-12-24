@@ -47,7 +47,6 @@ describe('a provided model a new owner starts on', () => {
       });
       expect(result.current.unavailableHint).toBe('');
       expect(result.current.picker).not.toHaveProperty('optionNotes');
-      expect(result.current.picker).not.toHaveProperty('disabledOptions');
     } finally {
       vi.useRealTimers();
     }

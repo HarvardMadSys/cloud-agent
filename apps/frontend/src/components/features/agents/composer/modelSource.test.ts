@@ -255,7 +255,6 @@ describe('models the deployment provides', () => {
       t,
     );
     expect(picker).not.toHaveProperty('optionNotes');
-    expect(picker).not.toHaveProperty('disabledOptions');
     expect(picker.optionLabels['house-spent']).toBe('house-spent');
     picker.onChange('house-spent');
     expect(chosen).toEqual([pick('house-spent', S)]);

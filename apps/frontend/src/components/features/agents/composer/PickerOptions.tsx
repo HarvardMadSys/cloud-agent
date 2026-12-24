@@ -31,7 +31,6 @@ interface OptionsProps {
   options: string[];
   value: string;
   current: string;
-  disabledOptions: string[];
   optionLabels: Record<string, string>;
   optionNotes: Record<string, string>;
   optionFacts: Record<string, string>;
@@ -71,7 +70,6 @@ function PickerOption({
   option: string;
   props: OptionsProps;
 }) {
-  const unavailable = props.disabledOptions.includes(option);
   const selected = option === props.value;
   const note = props.optionNotes[option];
   const facts = props.optionFacts[option];
@@ -91,16 +89,13 @@ function PickerOption({
       // The group gives its note to assistive technology.
       title={group ? props.groupNotes[group] : undefined}
       aria-selected={selected}
-      aria-disabled={unavailable || undefined}
       // Named by its label alone: the tag, the note and the facts describe it.
       aria-labelledby={`${rowId}-label`}
       aria-describedby={described.length ? described.join(' ') : undefined}
-      onPointerMove={() => {
-        if (!unavailable) props.onHover(option);
-      }}
+      onPointerMove={() => props.onHover(option)}
       onPointerDown={(event) => event.preventDefault()}
       onClick={() => props.onChoose(option)}
-      className={`${menuOptionClass(selected, option === props.current, unavailable)}${
+      className={`${menuOptionClass(selected, option === props.current)}${
         facts ? ' flex-wrap gap-y-0' : ''
       }`}
     >

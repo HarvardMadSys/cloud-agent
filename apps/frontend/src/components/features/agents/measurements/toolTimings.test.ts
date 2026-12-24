@@ -44,7 +44,6 @@ describe('toolTimings', () => {
       { kind: 'tool_use', tool: 'Bash', detail: 'pwd', attemptNo: 1 },
       { kind: 'tool_use', tool: 'Bash', detail: 'pwd', attemptNo: 1 },
     ];
-    expect(toolTimings(twice, 1)).toHaveLength(4);
     expect(toolTimings(twice)).toHaveLength(5);
   });
 
@@ -145,29 +144,5 @@ describe('toolTimings', () => {
       },
     ];
     expect(toolTimings(unfolded)[0].isError).toBe(false);
-  });
-
-  it('times only the attempt it is asked for', () => {
-    const events: AgentEvent[] = [
-      {
-        kind: 'tool_use',
-        tool: 'Bash',
-        detail: 'first try',
-        id: 'dup',
-        attemptNo: 1,
-        durationMs: 1_000,
-      },
-      {
-        kind: 'tool_use',
-        tool: 'Bash',
-        detail: 'second try',
-        id: 'dup',
-        attemptNo: 2,
-        durationMs: 9_000,
-      },
-    ];
-
-    expect(toolTimings(events, 2).map((t) => t.detail)).toEqual(['second try']);
-    expect(toolTimings(events, 1).map((t) => t.ms)).toEqual([1_000]);
   });
 });

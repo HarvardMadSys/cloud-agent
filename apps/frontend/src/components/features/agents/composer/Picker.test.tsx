@@ -354,57 +354,6 @@ describe('Picker', () => {
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['opus']);
   });
 
-  it('shows a disabled option without letting the pointer or the keyboard choose it', () => {
-    const onChange = vi.fn();
-    render(
-      <Picker
-        label="Model"
-        value="first"
-        options={['first', 'spent', 'last']}
-        disabledOptions={['spent']}
-        onChange={onChange}
-      />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Model' }));
-    const spent = screen.getByRole('option', { name: 'spent' });
-    expect(spent).toHaveAttribute('aria-disabled', 'true');
-    fireEvent.click(spent);
-    expect(onChange).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-
-    const list = screen.getByRole('listbox');
-    fireEvent.keyDown(list, { key: 'ArrowDown' });
-    expect(list).toHaveAttribute(
-      'aria-activedescendant',
-      screen.getByRole('option', { name: 'last' }).id,
-    );
-    fireEvent.keyDown(list, { key: 's' });
-    fireEvent.keyDown(list, { key: 'Enter' });
-    expect(onChange).toHaveBeenCalledExactlyOnceWith('last');
-  });
-
-  it('highlights the first option that can be chosen when the current one cannot', () => {
-    const onChange = vi.fn();
-    render(
-      <Picker
-        label="Model"
-        value="spent"
-        options={['spent', 'open']}
-        disabledOptions={['spent']}
-        onChange={onChange}
-      />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Model' }));
-    const list = screen.getByRole('listbox');
-    expect(screen.getByRole('option', { name: 'spent' })).toHaveAttribute('aria-selected', 'true');
-    expect(list).toHaveAttribute(
-      'aria-activedescendant',
-      screen.getByRole('option', { name: 'open' }).id,
-    );
-    fireEvent.keyDown(list, { key: 'Enter' });
-    expect(onChange).toHaveBeenCalledExactlyOnceWith('open');
-  });
-
   it('removes an open panel when its options disappear', () => {
     const view = render(
       <Picker label="Model" value="glm-5.3" options={models} onChange={vi.fn()} />,

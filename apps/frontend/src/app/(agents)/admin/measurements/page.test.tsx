@@ -820,7 +820,7 @@ describe('measurement collection control', () => {
         run: null,
         run_active: false,
         last_stopped_run: controlRun({
-          stop_reason: 'stopped_by_admin',
+          stop_reason: 'stopped',
           stopped_at: '2026-09-21T10:03:00Z',
         }),
       });
