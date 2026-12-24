@@ -28,6 +28,8 @@ from cloud_agent.domain.accounts import PHONE_OWNER_PURPOSES, IdentifierTaken
 from cloud_agent.settings import integer_setting, text_setting
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from cloud_agent.accounts.sms import SmsSender
     from cloud_agent.application.accounts import LocalAccountFlows
 
@@ -122,13 +124,22 @@ class PhoneFlows:
         if not self.enabled:
             raise PhoneUnavailable
 
-    async def send_code(self, phone: str, purpose: str, account_id: str | None) -> None:
+    async def send_code(
+        self,
+        phone: str,
+        purpose: str,
+        account_id: str | None,
+        after_response: Callable[..., None],
+    ) -> None:
         """Reserve, send and activate a code where it can be used; silently drop it elsewhere.
+
+        Only a code to the caller's own number is waited for; ``after_response`` sends or
+        drops any other once the request is answered.
 
         Raises:
             PhoneCooldown: The number is cooling down or over its send limits, or
                 the account an account purpose names is not active.
-            PhoneSendFailed: The provider did not take an eligible message.
+            PhoneSendFailed: The provider did not take a message to the caller's own number.
         """
         self.require_enabled()
         owner = await self._accounts.identifier_owner("phone", phone)
@@ -152,16 +163,21 @@ class PhoneFlows:
             raise PhoneCooldown(86400)
         if retry:
             raise PhoneCooldown(retry)
-        if not eligible:
-            await self._accounts.invalidate_phone_code(challenge)
-            return
-        assert self._sender is not None
-        sent = await asyncio.to_thread(self._sender.send_code, phone, code)
-        if not sent:
-            await self._accounts.invalidate_phone_code(challenge)
+        if purpose not in PHONE_OWNER_PURPOSES:
+            # The number may be anyone's: waiting for the provider, or saying that it
+            # refused, would tell whether the number has an account.
+            after_response(self._settle, phone, code, challenge, eligible=eligible)
+        elif not await self._settle(phone, code, challenge, eligible=eligible):
             raise PhoneSendFailed
-        if not await self._accounts.activate_phone_code(challenge):
-            raise PhoneSendFailed
+
+    async def _settle(self, phone: str, code: str, challenge: str, *, eligible: bool) -> bool:
+        """Send and activate a reserved code, or drop it; ``False`` if an eligible one failed."""
+        if eligible:
+            assert self._sender is not None
+            if await asyncio.to_thread(self._sender.send_code, phone, code):
+                return await self._accounts.activate_phone_code(challenge)
+        await self._accounts.invalidate_phone_code(challenge)
+        return not eligible
 
     async def _reserve(
         self, phone: str, purpose: str, account_id: str | None, challenge: str, code: str

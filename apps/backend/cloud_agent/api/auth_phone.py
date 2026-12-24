@@ -135,7 +135,9 @@ async def _code_account(request: Request, purpose: str) -> AccountRecord | None:
 
 
 @router.post("/code", response_model=PhoneCodeResponse)
-async def send_phone_code(body: PhoneCodeRequest, request: Request) -> PhoneCodeResponse:
+async def send_phone_code(
+    body: PhoneCodeRequest, request: Request, background: BackgroundTasks
+) -> PhoneCodeResponse:
     """Send a purpose-bound code where it can be used; the same answer for any number."""
     flows = phone_flows(request)
     flows.require_enabled()
@@ -146,7 +148,8 @@ async def send_phone_code(body: PhoneCodeRequest, request: Request) -> PhoneCode
     if not await verify_captcha(body.turnstile_token, get_client_ip(request)):
         raise typed_error(400, "captcha_failed", "Captcha verification failed.")
     await _send_quota(request)
-    await flows.send_code(phone, body.purpose, account.id if account else None)
+    account_id = account.id if account else None
+    await flows.send_code(phone, body.purpose, account_id, background.add_task)
     return PhoneCodeResponse(retry_after=integer_setting("accounts.sms_send_cooldown_s"))
 
 

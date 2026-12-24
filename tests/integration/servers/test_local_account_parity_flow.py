@@ -542,6 +542,36 @@ async def test_a_closed_accounts_number_answers_as_one_nobody_has(env):
 
 
 @pytest.mark.usefixtures("phone_on")
+@pytest.mark.parametrize("purpose", ["login", "signup", "bind"])
+async def test_every_number_is_answered_alike_before_a_text_goes_out(env, monkeypatch, purpose):
+    await _phone_account(env)
+    await make_account(env.state.storage, "binder@example.edu")
+    steps: list[str] = []
+
+    def refuse(phone: str, code: str) -> bool:
+        steps.append("text")
+        return False
+
+    async def watched(scope: Any, receive: Any, send: Any) -> None:
+        async def noted(message: Any) -> None:
+            await send(message)
+            if message.get("body"):
+                steps.append("answer")
+
+        await env(scope, receive, noted)
+
+    monkeypatch.setattr(env.state.sms_sender, "send_code", refuse)
+    async with _client(watched) as http:
+        assert (await _login(http, "binder@example.edu")).status_code == 200
+        steps.clear()
+        taken, free = await _ask(http, _NUMBER, purpose), await _ask(http, _NOBODY, purpose)
+    assert (taken.status_code, taken.json()) == (free.status_code, free.json())
+    assert taken.status_code == 200
+    # One of the two numbers is sent a code, and only once its answer is out.
+    assert steps in (["answer", "text", "answer"], ["answer", "answer", "text"])
+
+
+@pytest.mark.usefixtures("phone_on")
 async def test_failed_phone_sign_ins_are_in_the_accounts_history(env, pool):
     account_id = await _phone_account(env)
     async with _client(env) as http:
