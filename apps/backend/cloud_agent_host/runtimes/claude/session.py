@@ -297,8 +297,8 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         self._follow_prompt(record)
         if read is not None:
             self._background.observe_read(read)
-        elif text is not None and self._prompt:
-            self._prompt_read = self._prompt_read or self._prompt in text
+        elif text is not None:
+            self._prompt_read = self._prompt_read or self._is_prompt(record, text)
         if kind == "system" and not record.get("parent_tool_use_id"):
             self._background.observe_system(record)
         elif kind == "assistant":
@@ -320,6 +320,15 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         if self._background.running_agents:
             return False
         return self._cancelled or not self._background.unanswered
+
+    def _is_prompt(self, record: dict[str, Any], text: str) -> bool:
+        """Whether this replay is the prompt's, whose text the CLI trims and may join to others.
+
+        Only a CLI that gives a replay no id leaves the text to tell.
+        """
+        if record.get("uuid"):
+            return bool(record["uuid"] == self.prompt_id)
+        return bool(self._prompt) and self._prompt in text
 
     def _follow_prompt(self, record: dict[str, Any]) -> None:
         """Keep what the CLI says of the prompt, and pass a Stop on to a prompt it held back.

@@ -104,6 +104,31 @@ def test_a_prompt_taken_into_a_running_turn_is_answered_by_its_result(resident):
     assert _settled(turn).final_output == "Green, and one."
 
 
+@pytest.mark.parametrize("stopped", [False, True], ids=["answered", "stopped"])
+def test_a_prompt_taken_into_a_notice_turn_is_known_by_its_id(resident, stopped):  # noqa: F811
+    """The CLI trims a prompt it takes in, and the result is that of the turn about the task."""
+    turn = _turn(resident, "  first? \n")
+    reading = _Background(turn.wait)
+    resident.process.emit(
+        _INIT,
+        _notice("bash-1"),
+        # Another prompt's replay that holds the same words.
+        {**_read("  first? \n"), "uuid": "prompt-of-another"},
+        _said(turn.prompt_id, "queued"),
+        _NOTIFIED,
+    )
+    assert reading.still_running()
+
+    resident.process.emit(
+        _INIT, _notice("bash-2"), {**_read("first?"), "uuid": turn.prompt_id}, _say("One.")
+    )
+    if stopped:
+        turn.interrupt()
+        resident.process.emit(_INTERRUPTED)
+    resident.process.emit(_NOTIFIED)
+    assert reading.result().status == ("cancelled" if stopped else "completed")
+
+
 @pytest.mark.parametrize("reports", [True, False], ids=["reports", "never-reports"])
 def test_a_prompt_that_is_never_replayed_still_settles(resident, reports):  # noqa: F811
     """A slash command need not be echoed, and a CLI need not report on prompts at all."""

@@ -473,6 +473,10 @@ def test_the_cli_says_when_it_starts_on_a_prompt(tmp_path, monkeypatch):
                 and event.get("command_uuid") == prompt_id
             ]
             assert states == ["queued", "started"], prompt
+            if prompt == "hello":
+                # Its replay carries the id too, which tells it from another prompt's.
+                replays = [event for event in cli.transcript[seen:] if event.get("isReplay")]
+                assert [replay.get("uuid") for replay in replays] == [prompt_id]
     finally:
         cli.close()
         gateway.close()

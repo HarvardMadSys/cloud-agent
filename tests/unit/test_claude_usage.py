@@ -194,10 +194,11 @@ def test_another_model_in_the_middle_of_a_chat(chat):
     assert (second, third) == (LATER, _plus(MAIN, AGENT))
 
 
-def test_a_turn_that_waits_for_a_background_agent_counts_both_results(chat):
+@pytest.mark.parametrize("work", ["local_agent", "local_workflow"])
+def test_a_turn_that_waits_for_background_work_counts_both_results(chat, work):
     talk = chat()
     counted = talk.turn(
-        _running(("agent-1", "local_agent")),
+        _running(("agent-1", work)),
         _call("msg_1", MAIN),
         _result(MAIN, {"m": MAIN}),
         _call("sub_1", (5000, 300, 40, 1), owner="toolu_1"),
