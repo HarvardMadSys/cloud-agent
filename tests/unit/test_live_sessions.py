@@ -1371,6 +1371,25 @@ def test_pi_rpc_forks_before_the_next_native_prompt(tmp_path):
     assert sent[-2] == {"id": "fork-op-3", "type": "fork", "entryId": "user-two"}
 
 
+def test_the_bridge_tells_that_it_has_the_chat_summarized(tmp_path):
+    process = _LiveProcess()
+    context, _spawned = _protocol_context(process, tmp_path)
+    process.feed = _turn_lines({"bridge": "ready", "session_id": "ses-a"})
+    session = driver_for(OpencodeRuntime()).launch_live(context)
+    session.ensure_started(model="m", reasoning_effort=None)
+    turn = session.start_turn(TurnInput(prompt="hello", model="m", reasoning_effort=None))
+    turn_id = json.loads(process.sent[-1])["id"]
+    process.feed = _turn_lines(
+        {"bridge": "summarizing", "turn_id": "an earlier turn"},
+        {"bridge": "summarizing", "turn_id": turn_id},
+        {"bridge": "settled", "turn_id": turn_id, "status": "completed"},
+    )
+
+    phases = [event.payload for event in turn.iter_events()]
+    told = [payload for payload in phases if payload.get("phase") == "compaction_start"]
+    assert told == [{"phase": "compaction_start", "compaction": {"trigger": "overflow"}}]
+
+
 @pytest.mark.parametrize(
     ("runtime", "runtime_name"),
     [(OpencodeRuntime, "opencode")],

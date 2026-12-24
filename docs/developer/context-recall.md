@@ -182,8 +182,26 @@ are cut as well.
 Once a message has failed because of the window, at most one more message fails
 that way. It can take another one only if several prompts in a row were never
 answered and are together longer than about four windows. A window that does not
-hold the CLI's own instructions, or a model with a smaller window chosen for a
-chat that is longer than it, has no such bound.
+hold the CLI's own instructions has no such bound, and neither has a chat longer
+than the window of a newly chosen model where OpenCode cannot summarize it in pieces.
+
+A chat can be so long that the request for its summary does not fit either, most
+often after a move to a model with a smaller window. Kilo then summarizes it in
+pieces by itself. For OpenCode the bridge does it, with the present model: each
+piece is summarized together with the summary so far, a refused piece is halved,
+and the prompt is sent again behind the last summary. All of it belongs to the turn,
+and the chat shows one compaction. A message too long for a piece is summarized
+without its middle, and the chat says so. If pieces of 8,000 characters are still
+refused, the turn fails and asks for a model with a larger window. An error that is
+not about the length ends the pieces and is the turn's error.
+
+The limit of a piece is set by our plugin `opencode-summary-pieces.ts`. With a plugin,
+OpenCode does not start before it has installed `@opencode-ai/plugin` from npm, so
+the wrapper that starts it lists ours only where that is already installed, in the
+version of the CLI. It is therefore missing while a chat is in its first server
+process, in a sandbox that never had a network, and in a chat whose package an older
+CLI installed. A chat too long for the model then fails with the provider's error, at
+every message, until the owner goes back to a model that holds it.
 
 Kilo reports idle for every failed piece of a summary. After such a failure the
 bridge ends a turn only once the server confirms that it no longer runs.

@@ -1402,6 +1402,18 @@ jobs:
             --junitxml="${RUNNER_TEMP}/mcp-parity.xml"
           uv run python scripts/ci_tests_ran.py "${RUNNER_TEMP}/mcp-parity.xml"
 
+      # Its hooks are named experimental, so a new version may drop them.
+      - name: The pinned OpenCode summarizes a long chat in pieces
+        if: matrix.artifact.name == 'sandbox'
+        timeout-minutes: 10
+        env:
+          MCP_TEST_SANDBOX_IMAGE: ${{ env.IMAGE_TAG }}
+        run: |
+          set -euo pipefail
+          uv run pytest -q -m external tests/external/test_opencode_summary_pieces.py \
+            --junitxml="${RUNNER_TEMP}/opencode-pieces.xml"
+          uv run python scripts/ci_tests_ran.py "${RUNNER_TEMP}/opencode-pieces.xml"
+
       # After the CLI matrix, because the smoke removes the image.
       - name: Start it, and assert what only starting shows
         run: |

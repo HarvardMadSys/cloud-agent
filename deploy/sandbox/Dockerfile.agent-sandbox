@@ -260,6 +260,8 @@ COPY deploy/sandbox/kilo-freeinference /usr/local/bin/kilo-freeinference
 # loads it with `-e`, and `--no-extensions` shuts out every other source, a
 # repository's `.pi/extensions/` included.
 COPY deploy/sandbox/pi-mcp-bridge.ts /usr/local/libexec/pi-mcp-bridge.ts
+# OpenCode loads this plugin from the config its wrapper writes.
+COPY deploy/sandbox/opencode-summary-pieces.ts /usr/local/libexec/opencode-summary-pieces.ts
 COPY deploy/sandbox/http-agent-live-bridge /usr/local/bin/http-agent-live-bridge
 COPY deploy/sandbox/claude-session-fork /usr/local/bin/claude-session-fork
 COPY deploy/sandbox/member-process-reaper /usr/local/bin/member-process-reaper
@@ -286,7 +288,8 @@ RUN chmod 0755 /usr/local/bin/pi-freeinference /usr/local/bin/opencode-freeinfer
     && chmod 0555 /usr/local/bin/member-process-reaper /usr/local/bin/cloud-agent-browser \
         /usr/local/bin/cloud-agent-mcp \
     && chmod 0644 /usr/local/libexec/freeinference-guest-observer.bpf.o \
-    && chmod 0444 /usr/local/libexec/pi-mcp-bridge.ts
+    && chmod 0444 /usr/local/libexec/pi-mcp-bridge.ts \
+        /usr/local/libexec/opencode-summary-pieces.ts
 
 # `--ignore-user-config` does not suppress a trusted repository's
 # .codex/config.toml. Codex applies this allowlist after all config layers, so

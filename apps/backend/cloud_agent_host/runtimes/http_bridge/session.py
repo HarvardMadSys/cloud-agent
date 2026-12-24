@@ -28,6 +28,7 @@ from cloud_agent_host.runtimes import (
     raw_payload,
 )
 from cloud_agent_host.runtimes.context_snapshot import bridge_report
+from cloud_agent_host.runtimes.events import reported_compaction
 from cloud_agent_host.runtimes.http_bridge.parts import (
     ContextRecords,
     answer_preview,
@@ -415,6 +416,9 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         if bridge == "settled":
             # events_for_protocol_line reports the answer, one message per part.
             return HarnessEvent(LIFECYCLE, {"phase": "result"}, raw_line=line)
+        if bridge == "summarizing" and value.get("turn_id") == turn.protocol_turn_id:
+            report = reported_compaction(trigger="overflow")
+            return HarnessEvent(LIFECYCLE, {"phase": "compaction_start", "compaction": report})
         if bridge == "context":
             return HarnessEvent(LIFECYCLE, bridge_report(value, runtime=self.runtime.name))
         if bridge == "command_error" and not turn.sent(value.get("id")):

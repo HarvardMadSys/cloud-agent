@@ -12,7 +12,8 @@ export type LiveNote =
   | 'Waiting for first response'
   | 'Running tool call'
   | 'Waiting for LLM response'
-  | 'Receiving LLM response';
+  | 'Receiving LLM response'
+  | 'Summarizing the conversation';
 
 /** How much of a running call's output is kept. */
 const OUTPUT_TAIL_CHARS = 2000;
@@ -123,10 +124,10 @@ function withOutput(tool: LiveTool, text: string): LiveTool {
 
 interface Activity {
   /**
-   * The agent CLI starting, the model's first response awaited, a later one awaited, or one
-   * arriving.
+   * The agent CLI starting, the model's first response awaited, a later one awaited, one
+   * arriving, or the conversation being summarized to fit the model's context window.
    */
-  response: 'starting' | 'first' | 'waiting' | 'streaming' | undefined;
+  response: 'starting' | 'first' | 'waiting' | 'streaming' | 'summarizing' | undefined;
   settled: boolean;
   /** The sandbox is ready or the agent has recorded something: setup is over. */
   begun: boolean;
@@ -143,6 +144,7 @@ const RESPONSE_NOTES: Record<NonNullable<Activity['response']>, LiveNote> = {
   first: 'Waiting for first response',
   waiting: 'Waiting for LLM response',
   streaming: 'Receiving LLM response',
+  summarizing: 'Summarizing the conversation',
 };
 
 /**
@@ -154,6 +156,9 @@ const SELF_ANNOUNCING_RUNTIMES: ReadonlySet<string> = new Set(['claude-code']);
 
 /** The milestones after which the sandbox is ready and the agent starts. */
 const BEGINNING_PHASES = ['workspace_ready', 'turn_started', 'init', 'system', 'api_retry'];
+
+/** How a summary of the conversation ends. */
+const SUMMARIZED_PHASES = ['compact_boundary', 'compaction_aborted'];
 
 const SETTLING_PHASES = ['result', 'cancelled_by_owner', 'shared_workspace_settled'];
 
@@ -241,6 +246,10 @@ function readStart(phase: string, payload: Record<string, unknown>, activity: Ac
   } else if (phase === 'turn_started') {
     if (activity.response !== 'starting' || !activity.announcesItself) awaitResponse(activity);
   } else if (phase === 'init' || phase === 'system' || phase === 'api_retry') {
+    awaitResponse(activity);
+  } else if (phase === 'compaction_start') {
+    activity.response = 'summarizing';
+  } else if (activity.response === 'summarizing' && SUMMARIZED_PHASES.includes(phase)) {
     awaitResponse(activity);
   }
 }

@@ -55,7 +55,8 @@ ENV PATH="/app/.venv/bin:$PATH"
 COPY apps/backend/cloud_agent_shared/ cloud_agent_shared/
 COPY apps/backend/cloud_agent_host/ cloud_agent_host/
 COPY deploy/sandbox/pi-freeinference deploy/sandbox/pi-mcp-bridge.ts \
-     deploy/sandbox/opencode-freeinference deploy/sandbox/kilo-freeinference \
+     deploy/sandbox/opencode-freeinference deploy/sandbox/opencode-summary-pieces.ts \
+     deploy/sandbox/kilo-freeinference \
      deploy/sandbox/http-agent-live-bridge deploy/sandbox/claude-session-fork \
      /usr/local/libexec/mcp-runtime/
 RUN chmod 0555 /usr/local/libexec/mcp-runtime/*

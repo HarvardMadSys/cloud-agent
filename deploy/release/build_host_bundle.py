@@ -57,6 +57,7 @@ HOST_FILES = (
     "deploy/sandbox/opencode-freeinference",
     "deploy/sandbox/kilo-freeinference",
     "deploy/sandbox/pi-mcp-bridge.ts",
+    "deploy/sandbox/opencode-summary-pieces.ts",
     "deploy/sandbox/http-agent-live-bridge",
     "deploy/sandbox/claude-session-fork",
     "deploy/sandbox/member-process-reaper",

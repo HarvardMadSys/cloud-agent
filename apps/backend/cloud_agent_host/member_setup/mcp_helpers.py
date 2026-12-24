@@ -16,7 +16,11 @@ if TYPE_CHECKING:
 
 _HELPERS = {
     "pi": ("pi-freeinference", "pi-mcp-bridge.ts"),
-    "opencode": ("opencode-freeinference", "http-agent-live-bridge"),
+    "opencode": (
+        "opencode-freeinference",
+        "opencode-summary-pieces.ts",
+        "http-agent-live-bridge",
+    ),
     "kilo": ("kilo-freeinference", "http-agent-live-bridge"),
 }
 

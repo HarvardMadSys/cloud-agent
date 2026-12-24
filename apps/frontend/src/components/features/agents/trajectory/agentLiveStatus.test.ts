@@ -222,6 +222,18 @@ describe('live agent status', () => {
     expect(liveNote(job, events)).toBe('Waiting for LLM response');
   });
 
+  it.each(['compact_boundary', 'compaction_aborted'])(
+    'says that the conversation is being summarized until %s',
+    (phase) => {
+      const events = [event(1, 'lifecycle', { phase: 'compaction_start' })];
+      expect(liveNote(job, events)).toBe('Summarizing the conversation');
+      events.push(event(2, 'raw', { text: 'the next piece' }));
+      expect(liveNote(job, events)).toBe('Summarizing the conversation');
+      events.push(event(3, 'lifecycle', { phase }));
+      expect(liveNote(job, events)).toBe('Waiting for first response');
+    },
+  );
+
   it('returns to model waiting on a retry after partial output while retaining pending tools', () => {
     const events = [
       event(1, 'raw', { protocol: 'reply-preview', preview_id: 'reply', delta: 'Partial reply' }),

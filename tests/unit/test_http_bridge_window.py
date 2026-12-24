@@ -8,16 +8,18 @@ from __future__ import annotations
 
 import copy
 import itertools
+import json
 import random
 import threading
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from tests.unit.test_http_bridge_turn_errors import BRIDGE, OVERFLOW, Server
+from tests.unit.test_http_bridge_turn_errors import BRIDGE, OVERFLOW, TOO_LONG, Server
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
+    from pathlib import Path
 
 #: The window, and what each request carries besides the conversation, in characters.
 WINDOW = 400_000
@@ -30,12 +32,39 @@ DENSE = "\u5b57"
 #: request, or the first one after a compaction.
 POINTS = ("summary 1", "summary 2", "request 1", "repetition")
 FAULTS = [None, *itertools.product(("error", "stop", "kill"), POINTS)]
+#: The same where the conversation is summarized in pieces. A kill can also come before the
+#: server knows which part of the conversation stays behind a summary.
+PIECE_POINTS = ("piece 1", "piece 2", "piece 3")
+PIECE_FAULTS = [
+    None,
+    *itertools.product(("error", "stop", "kill"), PIECE_POINTS),
+    ("kill", "boundary"),
+]
+BRIDGE_NAMES = BRIDGE["Bridge"].command.__globals__
+
+
+class Killed(BaseException):
+    """The bridge and its server are killed."""
+
+
+#: The bridge's work on a chat to be summarized in pieces, done once the test has got to it.
+WORK: list[Callable[[], None]] = []
+
+
+def _thread(*, target: Callable[..., None], args: tuple[Any, ...] = (), daemon: bool) -> Any:
+    if getattr(target, "__name__", "") != "_go_on_in_pieces":
+        return threading.Thread(target=target, args=args, daemon=daemon)
+    return SimpleNamespace(start=lambda: WORK.append(lambda: target(*args)))
 
 
 @pytest.fixture(autouse=True)
-def _no_timers(monkeypatch):
+def _by_hand(monkeypatch, tmp_path):
     timer = SimpleNamespace(start=lambda: None, daemon=True)
-    monkeypatch.setattr(threading, "Timer", lambda *_args, **_kwargs: timer)
+    names = {"Thread": _thread, "Event": threading.Event, "Timer": lambda *_args, **_kwargs: timer}
+    monkeypatch.setitem(BRIDGE_NAMES, "threading", SimpleNamespace(**names))
+    monkeypatch.setitem(BRIDGE_NAMES, "PIECE_FILE", tmp_path / "summary-piece.json")
+    monkeypatch.setitem(BRIDGE_NAMES, "REST_TIMEOUT_S", 0)
+    WORK.clear()
 
 
 def _part(message: dict[str, Any]) -> dict[str, Any] | None:
@@ -71,6 +100,15 @@ class OpenCode(Server):
         self.status("idle")
         self.sent: list[str] = []
         self.window = WINDOW
+        #: Whether the plugin that limits a summary is loaded.
+        self.plugin = True
+        #: What the summaries of the last turn made in pieces were asked to take in.
+        self.pieces: list[int] = []
+        self.stopping: threading.Thread | None = None
+
+    @property
+    def piece_file(self) -> Path:
+        return BRIDGE_NAMES["PIECE_FILE"]
 
     def move(self, window: int) -> None:
         """Go on with another model, for which a new bridge resumes the session."""
@@ -82,6 +120,11 @@ class OpenCode(Server):
         if path.endswith("/abort"):
             self.aborting = True
             return None
+        if path.endswith("/summarize"):
+            self._summarize()
+            return True
+        if method == "PATCH" and self.piece_file.exists() and self._faulty("boundary"):
+            raise Killed
         answer = super()._request(method, path, payload, timeout=timeout)
         for message in self.history:
             for part in message["parts"]:
@@ -116,6 +159,36 @@ class OpenCode(Server):
         self.kind, self.point = fault or (None, None)
         self.requests = self.compactions = 0
         self.aborting = False
+        self.pieces = []
+        answered = self._run(output)
+        while WORK:
+            self.asked = {}
+            try:
+                WORK.pop()()
+            except Killed:
+                self.kind = "killed"
+                break
+            if not self.asked:
+                break
+            self.add("user", *copy.deepcopy(self.asked["parts"]))
+            self.status("busy")
+            answered = self._run(0)
+        if self.stopping is not None:
+            self.stopping.join()
+            self.stopping = None
+        if self.kind == "killed":
+            # A new bridge resumes the session.
+            self.bridge._turn_id = None
+            self.bridge._compaction_open = True
+            self.bridge._end_piece()
+            return "kill"
+        assert self.bridge._turn_id is None
+        if answered:
+            return "answered"
+        return self.kind if fault and self.point is None else "too long"
+
+    def _run(self, output: int) -> bool:
+        """Let the server work until it is idle, and tell whether it has answered."""
         answered = False
         while not answered and not self.aborting:
             last = next(m for m in reversed(self.history) if m["info"]["role"] == "user")
@@ -128,15 +201,9 @@ class OpenCode(Server):
                     break
                 answered = state == "answered"
                 output = 0 if state == "tool" else output
-        if self.kind == "killed":
-            # A new bridge resumes the session.
-            self.bridge._turn_id = None
-            self.bridge._compaction_open = True
-            return "kill"
-        self.aborted() if self.aborting else self.status("idle")
-        if answered:
-            return "answered"
-        return self.kind if fault and self.point is None else "too long"
+        if self.kind != "killed":
+            self.aborted() if self.aborting else self.status("idle")
+        return answered
 
     def _faulty(self, point: str) -> str | None:
         """The fault to have here, and only once."""
@@ -145,7 +212,14 @@ class OpenCode(Server):
         self.point = None
         if self.kind == "stop":
             interrupt = {"id": "stop", "type": "interrupt", "turn_id": self.bridge._turn_id}
-            self.bridge.command(interrupt)
+            if self.bridge._errors.piece_ended is None:
+                self.bridge.command(interrupt)
+            else:
+                # The bridge aborts until the summaries have ended.
+                self.stopping = threading.Thread(target=self.bridge.command, args=(interrupt,))
+                self.stopping.start()
+                while not self.aborting:
+                    pass
         elif self.kind == "kill":
             self.kind, self.aborting = "killed", True
         return self.kind
@@ -216,6 +290,42 @@ class OpenCode(Server):
         self.message(info["id"], summary=True, mode="compaction", finish="stop")
         self.event("session.compacted")
         return True
+
+    def _summarize(self) -> None:
+        """Summarize what the plugin lets through, and keep the end of the conversation."""
+        view = BRIDGE["carried_messages"](self.history)
+        head = [m for m in view if _part(m) is None and m["info"].get("summary") is not True]
+        tail_at = self._tail(head)
+        taken = head[:tail_at]
+        request = self.add("user", {"type": "compaction", "auto": False})
+        self.status("busy")
+        summary = self.add("assistant", summary=True, parentID=request["info"]["id"])
+        info = summary["info"]
+        self.message(info["id"], summary=True, mode="compaction")
+        size = _size(taken, TOOL_OUTPUT)
+        if self.plugin:
+            piece = json.loads(self.piece_file.read_text())
+            ids = [message["info"]["id"] for message in taken]
+            taken = taken[: ids.index(piece["until"]) if piece["until"] in ids else None]
+            size = sum(min(piece["most"], _size([m], TOOL_OUTPUT)) for m in taken)
+            size *= 4 if DENSE in str(taken) and size == piece["most"] else 1
+            self.piece_file.with_name("summary-piece.json.read").touch()
+        self.pieces.append(size)
+        fault = self._faulty(f"piece {len(self.pieces)}")
+        if fault == "killed":
+            raise Killed
+        if fault == "error" or (fault == "stop" and self.slow):
+            info.update(self._failed(fault))
+        elif size + TOOL_OUTPUT > self.window:
+            info.update(finish="error", error=OVERFLOW)
+            self.event("session.error", error=OVERFLOW)
+        else:
+            info["finish"] = "stop"
+            summary["parts"].append({"type": "text", "text": "a summary " * 200})
+            if tail_at is not None:
+                request["parts"][0]["tail_start_id"] = head[tail_at]["info"]["id"]
+            self.event("session.compacted")
+        self.status("idle")
 
     @staticmethod
     def _tail(head: list[dict[str, Any]]) -> int | None:
@@ -338,7 +448,7 @@ def _turns(rng: random.Random) -> Iterator[tuple[str, int, Any]]:
         repeats = texts and rng.random() < 0.3
         texts.append(rng.choice(texts) if repeats else _prompt(number, size))
         output = rng.choice([0, 0, 1_000, 100_000, WINDOW])
-        yield texts[-1], output, rng.choice([None, *FAULTS])
+        yield texts[-1], output, rng.choice([None, *FAULTS, *PIECE_FAULTS])
 
 
 @pytest.mark.parametrize("block", range(10))
@@ -353,3 +463,126 @@ def test_a_chat_goes_on_after_any_turns(block: int) -> None:
             end = server.turn(prompt, output=output, fault=fault)
             server.check(seed)
         _goes_on(server, seed, end)
+
+
+#: Conversations that fit the first model, and not even the request for their summary the next.
+MANY = {
+    "short": (5_000,) * 50,
+    "shorter": (1_000,) * 250,
+    "mixed": (5_000,) * 20 + (90_000, 300, 60_000) + (2_000,) * 20,
+    "one long": (5_000,) * 10 + (200_000,) + (5_000,) * 10,
+}
+
+
+def _told(server: OpenCode, kind: str) -> list[dict[str, Any]]:
+    """The events of a kind that the last turn showed."""
+    turn = f"turn-{len(server.sent)}"
+    lines = [line for line in server.emitted if line.get("turn_id") == turn]
+    return [line["event"] for line in lines if line.get("event", {}).get("type") == kind]
+
+
+@pytest.mark.parametrize("history", MANY.values(), ids=MANY)
+@pytest.mark.parametrize("window", [80_000, 120_000, 200_000])
+def test_a_chat_too_long_to_be_summarized_at_once_goes_on(history, window) -> None:
+    """No message fails, and the owner is told of one summary."""
+    server = _history(*history, slow=True)
+    stored = copy.deepcopy(server.history)
+    server.move(window)
+
+    assert server.turn(_prompt(500, 5_000)) == "answered"
+
+    assert len(server.pieces) > 1
+    assert len(server.pieces) <= 4 * sum(history) / window + 6
+    assert [line["bridge"] for line in server.emitted].count("summarizing") == 1
+    assert len(_told(server, "session.compacted")) == 1
+    # What is stored stays whole, also of the one message that is summarized without its middle.
+    assert server.history[: len(stored)] == stored
+    assert [e["properties"]["error"]["name"] for e in _told(server, "session.error")] == (
+        ["HistoryShortened"] if max(history) > max(server.pieces[-2:]) else []
+    )
+    _goes_on(server, None, server.turn("another message"))
+
+
+@pytest.mark.parametrize(
+    "fault", PIECE_FAULTS[1:], ids=lambda fault: " in ".join(fault) if fault else "none"
+)
+@pytest.mark.parametrize("history", MANY.values(), ids=MANY)
+def test_a_chat_goes_on_after_its_summary_in_pieces_was_cut_off(history, fault) -> None:
+    for window, size, slow in itertools.product(
+        (80_000, 120_000, 200_000), (100, 20_000), (True, False)
+    ):
+        server = _history(*history, slow=slow)
+        server.move(window)
+        case = (window, size, slow)
+        end = server.turn(_prompt(500, size), fault=fault)
+        assert end == fault[0] or server.point is not None, case
+        assert not server.piece_file.exists(), case
+        _goes_on(server, case, end)
+        # The model still sees the end of the conversation, or a summary of it.
+        assert "short message 2" in str(BRIDGE["carried_messages"](server.history)), case
+
+
+@pytest.mark.parametrize("turn", [1, 30, 50, 51, 53])
+def test_a_fork_from_before_or_after_the_summaries_goes_on(turn) -> None:
+    server = _history(*MANY["short"], slow=True)
+    server.move(120_000)
+    for number in range(3):
+        assert server.turn(f"message {number}") == "answered"
+
+    until = BRIDGE["fork_payload"](server.history, turn).get("messageID", "z")
+    server.history = [m for m in server.history if m["info"]["id"] < until]
+    server.sent = server.sent[:turn]
+    server.check(turn)
+    _goes_on(server, turn, server.turn("the fork's message"))
+
+
+def test_without_the_plugin_a_chat_ends_as_if_there_were_no_pieces() -> None:
+    server = _history(*MANY["short"], slow=True)
+    server.plugin = False
+    server.move(120_000)
+    for number in range(4):
+        assert server.turn(f"message {number}") == "too long"
+        assert len(server.pieces) == 1
+        assert [e["properties"]["error"] for e in _told(server, "session.error")] == [OVERFLOW]
+        server.check(number)
+
+    server.move(WINDOW)
+    assert server.turn("back to the first model") == "answered"
+    server.check(None)
+
+
+def test_a_provider_that_refuses_everything_is_not_asked_without_end() -> None:
+    server = _history(*MANY["short"], slow=True)
+    server.move(1_000)
+
+    assert server.turn("hello") == "too long"
+
+    assert len(server.pieces) < 8
+    [diagnostic] = server.diagnostics
+    assert diagnostic["detail"].startswith("The model's context window is too small for this chat")
+    assert diagnostic["detail"].endswith(TOO_LONG)
+    server.check(None)
+
+
+def test_a_failure_for_another_reason_ends_the_pieces() -> None:
+    server = _history(*MANY["short"], slow=True)
+    server.move(120_000)
+
+    assert server.turn("hello", fault=("error", "piece 2")) == "error"
+
+    assert len(server.pieces) == 2
+    errors = [event["properties"]["error"] for event in _told(server, "session.error")]
+    assert [error["data"]["message"] for error in errors] == ["no credit"]
+    assert server.diagnostics == []
+
+
+def test_a_piece_ends_with_a_whole_turn_where_it_can() -> None:
+    def message(role: str, size: int) -> dict[str, Any]:
+        return {"info": {"role": role}, "parts": [{"type": "text", "text": "x" * size}]}
+
+    user, agent = message("user", 100), message("assistant", 1_000)
+    next_piece = BRIDGE["next_piece"]
+    assert next_piece([user, agent, user, agent, user, agent], 2_500) == 4
+    assert next_piece([user, agent, agent, agent, user], 2_500) == 3
+    assert next_piece([agent, agent], 10) == 1
+    assert next_piece([user, agent], 2_500) == 2

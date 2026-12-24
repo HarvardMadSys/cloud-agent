@@ -23,6 +23,8 @@ from cloud_agent_host.runtimes.http_bridge import parts
 BRIDGE = runpy.run_path(
     str(Path(__file__).resolve().parents[2] / "deploy/sandbox/http-agent-live-bridge")
 )
+#: Without the data directory that a real bridge is given, it summarizes nothing in pieces.
+BRIDGE["Bridge"].command.__globals__["PIECE_FILE"] = None
 BOTH = pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
 TOO_LONG = "This model's maximum context length is 128000 tokens."
 OVERFLOW = {"name": "ContextOverflowError", "data": {"message": TOO_LONG}}
