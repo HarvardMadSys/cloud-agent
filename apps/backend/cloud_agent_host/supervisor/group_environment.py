@@ -197,6 +197,24 @@ class GroupEnvironmentPreparation:
         monitor_thread.start()
         return monitor_thread
 
+    def forget_installation(self, thread_id: str, preparer: Any, *, activation_owner: str) -> None:
+        """Drop the records of the install script, for a turn that empties the workspace next.
+
+        Counted as an operation: no preparation of a turn that takes over meanwhile overlaps it.
+        """
+        with self._state.lock:
+            group, _ = self._state.leased_member(thread_id, activation_owner)
+            group.operation_tokens[activation_owner] = thread_id
+            container_id = group.inspection.container_id
+        try:
+            preparer.forget_installation(
+                RetainedChatBackend(self._manager, group.spec), container_id
+            )
+        finally:
+            with self._state.lock:
+                group.operation_tokens.pop(activation_owner, None)
+                self._state.arm_idle_if_quiescent(group)
+
     def cancel_environment(self, thread_id: str, activation_owner: str) -> None:
         """Only the preparing activation may revoke its long-running setup."""
         with self._state.lock:

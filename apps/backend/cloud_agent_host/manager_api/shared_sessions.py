@@ -143,6 +143,19 @@ class SharedSessionRoutes:
             "member_count": len(descriptors),
         }
 
+    @route("POST", "/shared-sandboxes/{thread_id}/forget-installation")
+    async def forget_shared_installation(
+        self, thread_id: str, body: SharedLeaseRequest
+    ) -> dict[str, Any]:
+        """Let the install script run again in the workspace that a leased member empties next."""
+        await self._context.supervisor_call(
+            lambda owner: owner.forget_installation(
+                thread_id, self._context.environment_preparation, activation_owner=body.token
+            ),
+            SandboxError,
+        )
+        return {"ok": True}
+
     @route("POST", "/shared-sandboxes/{thread_id}/resident")
     async def ensure_shared_resident(
         self, thread_id: str, body: SharedResidentLaunchRequest

@@ -441,6 +441,24 @@ class EnvironmentPreparation:
             ),
         }
 
+    def forget_installation(self, backend: RetainedChatBackend, container_id: str) -> None:
+        """Let the next preparation install again, for a turn that empties the workspace.
+
+        What the start script started still runs, so that one keeps to once per boot.
+        """
+        backend.manager.clear_environment_setup_marker(
+            backend.spec, expected_container_id=container_id
+        )
+        path, lock_path = self._receipt(container_id)
+        if not path.exists():
+            return
+        with lock_path.open("a+") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            receipt = json.loads(path.read_text())
+            receipt["setup_done"] = False
+            receipt["steps"] = [step for step in receipt["steps"] if step["phase"] == "start"]
+            self._save(path, receipt)
+
     def forget(self, container_id: str) -> None:
         """Drop the receipt of a container that has been removed."""
         for path in self._receipt(container_id):

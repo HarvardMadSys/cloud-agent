@@ -35,8 +35,7 @@ def prepared_workspace_payload(
             "repo": job.repo,
             "base_sha": base_sha,
             "base_ref": job.base_ref,
-            # Always null, so that a marker an earlier commit left still matches: a tree prepared
-            # again lacks what the install script, which runs once per container, put in it.
+            # Always null, so that a marker an earlier commit left still matches.
             "setup_sha256": None,
             "environment_snapshot_id": snapshot_id,
         },
