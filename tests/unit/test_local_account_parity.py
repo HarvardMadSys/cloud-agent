@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 import pytest
 from argon2 import PasswordHasher
+from starlette.background import BackgroundTasks
 from starlette.responses import Response
 
 from cloud_agent.accounts import captcha, config, device_cookie, passwords, policy, tokens
@@ -481,6 +482,13 @@ def _phone_flows(accounts: _PhoneAccounts, sender: _Sender) -> PhoneFlows:
     return PhoneFlows(flows, sender)  # type: ignore[arg-type]
 
 
+async def _send_code(flows: PhoneFlows, purpose: str, account_id: str | None = None) -> None:
+    """Ask for a code, answer, and run what was left for after the answer."""
+    background = BackgroundTasks()
+    await flows.send_code("+8613800138000", purpose, account_id, background.add_task)
+    await background()
+
+
 @pytest.fixture()
 def _sms_on(monkeypatch):
     monkeypatch.setenv("AGENT_LOCAL_SMS_ENABLED", "true")
@@ -501,7 +509,7 @@ def _sms_on(monkeypatch):
 async def test_a_code_is_sent_only_where_it_can_be_used(purpose, account, sent):
     accounts = _PhoneAccounts({"+8613800138000": "A"})
     sender = _Sender()
-    await _phone_flows(accounts, sender).send_code("+8613800138000", purpose, account)
+    await _send_code(_phone_flows(accounts, sender), purpose, account)
     assert bool(sender.sent) is sent
     # A dropped code leaves nothing that could be spent.
     assert bool(accounts.codes) is sent
@@ -513,7 +521,7 @@ async def test_a_sent_code_verifies_once_and_a_failed_send_leaves_none(monkeypat
     accounts = _PhoneAccounts({"+8613800138000": "A"})
     sender = _Sender()
     flows = _phone_flows(accounts, sender)
-    await flows.send_code("+8613800138000", "login", None)
+    await _send_code(flows, "login")
     code = sender.sent[-1][1]
     wrong = "000000" if code != "000000" else "111111"
     with pytest.raises(InvalidPhoneCode):
@@ -521,10 +529,11 @@ async def test_a_sent_code_verifies_once_and_a_failed_send_leaves_none(monkeypat
     await flows.verify("+8613800138000", "login", "A", code)
     with pytest.raises(InvalidPhoneCode):
         await flows.verify("+8613800138000", "login", "A", code)
+    refusing = _phone_flows(accounts, _Sender(accept=False))
+    await _send_code(refusing, "login")
+    # Only the owner of the number is told.
     with pytest.raises(PhoneSendFailed):
-        await _phone_flows(accounts, _Sender(accept=False)).send_code(
-            "+8613800138000", "login", None
-        )
+        await _send_code(refusing, "delete_account", "A")
     assert not any(c["active"] for c in accounts.codes.values())
 
 
@@ -540,7 +549,7 @@ async def test_a_cooling_number_is_told_how_long_to_wait():
             return 42
 
     with pytest.raises(PhoneCooldown) as cooling:
-        await _phone_flows(Cooling({}), _Sender()).send_code("+8613800138000", "signup", None)
+        await _send_code(_phone_flows(Cooling({}), _Sender()), "signup")
     assert cooling.value.retry_after == 42
 
 
