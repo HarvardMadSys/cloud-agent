@@ -129,6 +129,16 @@ class ModelConnectionConflict(Exception):
     """The owner already has a live connection with that name."""
 
 
+class ModelConnectionModelTaken(Exception):
+    """Another of the owner's live connections lists a model that a save would add."""
+
+    def __init__(self, model: str, name: str) -> None:
+        """Name the model, and the connection that lists it."""
+        super().__init__(model)
+        self.model = model
+        self.name = name
+
+
 class ModelConnectionAccessEnded(Exception):
     """The local owner no longer has Agent access when a verified save commits."""
 
