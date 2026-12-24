@@ -359,8 +359,8 @@ async def test_an_action_stopped_while_preparing_does_not_run_untracked(monkeypa
         create_terminal=AsyncMock(return_value={"id": "term_run", "state": "running"}),
         delete_terminal=AsyncMock(),
     )
-    named: list[int | None] = []
-    broker.with_start_seq = lambda start_seq: named.append(start_seq) or broker
+    fences: list[Any] = []
+    broker.with_start_fence = lambda count_start: fences.append(count_start) or broker
     monkeypatch.setattr(_owner_auth, "_owned_job", AsyncMock(return_value=job))
     monkeypatch.setattr(
         workspace, "_terminal_owner_workspace", AsyncMock(return_value=(job, broker))
@@ -380,7 +380,8 @@ async def test_an_action_stopped_while_preparing_does_not_run_untracked(monkeypa
         credentials=None,
     )
 
-    assert named == [_START], "the action's terminal may start the container"
+    (count_start,) = fences
+    assert await count_start() == _START, "the action's terminal may start the container"
     if stopped:
         assert result["state"] == "stopped"
         broker.delete_terminal.assert_awaited_once_with("thread", "term_run")
@@ -397,7 +398,13 @@ async def test_a_preparation_retry_counts_its_start_once_the_host_answered(monke
     from cloud_agent.sandbox_manager import sandbox_manager_routing
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 
-    group = {"state": "stopped", "host": "runner-a", "generation": 3, "start_seq": _START - 1}
+    group = {
+        "sandbox_id": "asbx_one",
+        "state": "stopped",
+        "host": "runner-a",
+        "generation": 3,
+        "start_seq": _START - 1,
+    }
     job = {
         "id": "job",
         "user_id": "alice",
@@ -419,12 +426,19 @@ async def test_a_preparation_retry_counts_its_start_once_the_host_answered(monke
         record_environment_preparation=AsyncMock(),
     )
     receipt = {"binding_id": "bound", "steps": []}
-    fenced = SimpleNamespace(prepare_environment=AsyncMock(return_value=receipt))
+
+    def with_start_fence(count_start):
+        async def prepare_environment(_thread_id, _environment):
+            assert await count_start() == _START
+            return receipt
+
+        return SimpleNamespace(prepare_environment=prepare_environment)
+
     broker = SimpleNamespace(
         register_shared_sandbox=AsyncMock(
             side_effect=None if answers else SandboxManagerError(503, "unavailable")
         ),
-        with_start_seq=lambda start_seq: fenced if start_seq == _START else None,
+        with_start_fence=with_start_fence,
     )
     monkeypatch.setattr(_owner_auth, "_owned_job", AsyncMock(return_value=job))
     monkeypatch.setattr(environments, "_job_entitled", AsyncMock())
@@ -588,7 +602,7 @@ async def test_empty_binding_terminal_does_not_prepare_or_interrupt_a_running_tu
             }
         ),
     )
-    broker.with_start_seq = lambda _start_seq: broker
+    broker.with_start_fence = lambda _count_start: broker
     store = SimpleNamespace(
         local_accounts=_ALICE,
         sandbox=_counting_starts(),

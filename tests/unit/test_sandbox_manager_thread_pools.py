@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
@@ -14,17 +15,24 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.sandbox_manager_stand_ins import (
     ArchiveController,
     QuestionlessTurn,
+    RunningTerminalProcess,
     SharedSupervisor,
     deliver_archive_policy,
     manager_app,
+    session_descriptor,
 )
 
+from cloud_agent_host import terminal_session
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
+from cloud_agent_host.manager_api import workspaces
 from cloud_agent_host.manager_api.models import SharedTurnRequest
+from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
 from cloud_agent_host.sandbox_manager import create_app
+from cloud_agent_host.session_lifecycle import CONFLICT_WAIT_S
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_shared.environment import BoundEnvironment, environment_payload
 from cloud_agent_shared.environment_snapshots import snapshot_object_key
+from cloud_agent_shared.owner_requests import WorkspaceGate
 
 TOKEN = "sandbox-manager-secret"
 AUTH = {"X-Agent-Workspace-Token": TOKEN}
@@ -383,6 +391,251 @@ async def test_preparations_and_stops_leave_the_default_executor_to_their_cancel
     assert sorted(waited_on) == ["environment-preparation"] * 3 + ["sandbox-stop"] * 2
 
 
+class _SilentSandboxes:
+    """The app over sandboxes that answer nothing until ``answer`` is set."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.answer = threading.Event()
+        #: The pool of every thread that has begun to wait for a sandbox.
+        self.waits: list[str] = []
+        for name in (
+            "read_retained_file",
+            "read_retained_image",
+            "read_retained_bytes",
+            "list_retained_images",
+            "write_retained_file",
+            "apply_ssh_access",
+        ):
+            monkeypatch.setattr(workspaces, name, self._waits_for({}))
+        for name in ("create", "output", "delete", "suspend", "resume"):
+            monkeypatch.setattr(_TerminalManager, name, self._waits_for({"state": "exited"}))
+        terminal = SimpleNamespace(write=self._waits_for({}), resize=self._waits_for({}))
+        monkeypatch.setattr(_TerminalManager, "get_for_control", lambda *_args: terminal)
+        supervisor = SharedSupervisor()
+        supervisor.workspace_backend.manager.inspect = lambda _name: SimpleNamespace(running=True)
+        supervisor.workspace_backend.spec.container_name = "container-shared"
+        supervisor.new_sign_in = self._waits_for(None)  # type: ignore[attr-defined]
+        supervisor.kept_login = self._waits_for(None)  # type: ignore[attr-defined]
+        supervisor.native_memories = self._waits_for([])  # type: ignore[attr-defined]
+        supervisor.fork_native = self._waits_for(session_descriptor())  # type: ignore[attr-defined]
+        supervisor.register_manifest = self._waits_for([])  # type: ignore[method-assign]
+        self.app = manager_app(supervisor)
+
+    def _waits_for(self, answer: object):
+        def wait(*_args, **_kwargs) -> object:
+            self.waits.append(threading.current_thread().name.rpartition("_")[0])
+            assert self.answer.wait(60)
+            return answer
+
+        return wait
+
+
+_WORKSPACE, _GROUP = "/workspaces/athr_source", "/shared-sandboxes/athr_source"
+_TERMINALS = f"{_WORKSPACE}/terminals"
+_LAUNCH = {
+    "runtime_id": "claude-code",
+    "model": "model",
+    "slot_id": 0,
+    "inference_base_url": "https://models.example/v1",
+    "inference_protocol": "anthropic_messages",
+    "inference_source": f"mconn_{'0' * 32}@1",
+}
+#: An owner's own requests.
+_OWNER_REQUESTS = [
+    ("GET", f"{_WORKSPACE}/files", None),
+    ("GET", f"{_WORKSPACE}/files/image?path=a", None),
+    ("GET", f"{_WORKSPACE}/files/bytes?path=a", None),
+    ("GET", f"{_WORKSPACE}/artifacts/images", None),
+    ("PUT", f"{_WORKSPACE}/files?path=a", {"content": "a"}),
+    ("POST", _TERMINALS, {}),
+    ("GET", f"{_TERMINALS}/term_a/output", None),
+    ("POST", f"{_TERMINALS}/term_a/input", {"data": "YQ=="}),
+    ("POST", f"{_TERMINALS}/term_a/resize", {"rows": 24, "cols": 80}),
+    ("DELETE", f"{_TERMINALS}/term_a", None),
+    ("POST", f"{_GROUP}/new-sign-in", {"runtime_id": "claude-code", "slot_id": 0}),
+]
+#: Steps a chat's sandbox takes one at a time.
+_ORDERED_STEPS = [
+    ("POST", f"{_GROUP}/register", IDENTITY),
+    ("POST", f"{_TERMINALS}/suspend", {"job_id": "ajob_source"}),
+    ("POST", f"{_TERMINALS}/resume", {"job_id": "ajob_source"}),
+    ("PUT", f"{_WORKSPACE}/ssh-access", {"access": {"revision": 1}}),
+]
+#: Steps of a chat's one turn, and a fork, for which its sandbox has a few places.
+_OTHER_STEPS = [
+    ("POST", f"{_GROUP}/kept-login", {"token": "lease"}),
+    ("POST", f"{_GROUP}/native-memories", {"token": "lease"}),
+    (
+        "POST",
+        f"{_GROUP}/fork",
+        {
+            **IDENTITY,
+            "operation_id": "fork-one",
+            "source_native_session_id": "native-source",
+            "source_native_turn_no": 1,
+            "target_thread_id": "athr_new",
+            "target_slot_id": 1,
+            "source_launch": _LAUNCH,
+            "target_launch": {**_LAUNCH, "slot_id": 1},
+        },
+    ),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("request_", "sent", "at_once", "pool"),
+    [
+        *((request, 9, 8, "owner-request") for request in _OWNER_REQUESTS),
+        *((request, 3, 1, "environment-preparation") for request in _ORDERED_STEPS),
+        *((request, 3, 3, "environment-preparation") for request in _OTHER_STEPS),
+    ],
+    ids=lambda value: " ".join(value[:2]) if isinstance(value, tuple) else str(value),
+)
+async def test_waiting_for_a_sandbox_holds_no_thread_of_the_default_executor(
+    monkeypatch: pytest.MonkeyPatch,
+    request_: tuple[str, str, object],
+    sent: int,
+    at_once: int,
+    pool: str,
+):
+    """One chat's requests hold a few threads of another pool, and the rest wait without one."""
+    default_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="loop-default")
+    asyncio.get_running_loop().set_default_executor(default_executor)
+    sandboxes = _SilentSandboxes(monkeypatch)
+    method, path, body = request_
+    async with AsyncClient(
+        transport=ASGITransport(app=sandboxes.app), base_url="http://sandbox_manager"
+    ) as client:
+        calls = [
+            asyncio.ensure_future(client.request(method, path, headers=AUTH, json=body))
+            for _ in range(sent)
+        ]
+        try:
+            assert await _until(lambda: len(sandboxes.waits) == at_once)
+            health = await asyncio.wait_for(client.get("/health", headers=AUTH), timeout=10)
+            assert health.status_code == 200
+            assert len(sandboxes.waits) == at_once
+            assert not any(call.done() for call in calls)
+        finally:
+            sandboxes.answer.set()
+            answers = await asyncio.gather(*calls, return_exceptions=True)
+            default_executor.shutdown(wait=False)
+
+    assert [getattr(answer, "status_code", answer) for answer in answers] == [200] * sent
+    assert set(sandboxes.waits) == {pool}
+
+
+@pytest.mark.asyncio
+async def test_a_chat_at_its_limit_holds_up_no_other_chat_and_none_of_its_own_turns(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """With as many file reads open as a chat may have, all that must not wait for them runs."""
+    sandboxes = _SilentSandboxes(monkeypatch)
+    async with AsyncClient(
+        transport=ASGITransport(app=sandboxes.app), base_url="http://sandbox_manager"
+    ) as client:
+
+        def send(method: str, path: str, body: object = None) -> asyncio.Future:
+            return asyncio.ensure_future(client.request(method, path, headers=AUTH, json=body))
+
+        reads = [send("GET", f"{_WORKSPACE}/files") for _ in range(9)]
+        others: list[asyncio.Future] = []
+        try:
+            assert await _until(lambda: len(sandboxes.waits) == 8)
+            others += [
+                send("GET", "/workspaces/athr_child/files"),
+                send("DELETE", f"{_TERMINALS}/term_a"),
+                send("POST", f"{_TERMINALS}/suspend", {"job_id": "ajob_source"}),
+                send("PUT", f"{_WORKSPACE}/ssh-access", {"access": {"revision": 1}}),
+                send("POST", f"{_GROUP}/register", IDENTITY),
+            ]
+            assert await _until(lambda: len(sandboxes.waits) == 8 + len(others))
+        finally:
+            sandboxes.answer.set()
+            answers = await asyncio.gather(*reads, *others, return_exceptions=True)
+
+    assert {getattr(answer, "status_code", answer) for answer in answers} == {200}
+
+
+@pytest.mark.asyncio
+async def test_a_registrations_time_runs_while_it_waits_for_the_one_before():
+    """Else each further one would wait for a stopping group half a minute longer."""
+    supervisor = SharedSupervisor()
+    first_may_end = threading.Event()
+    limits: list[float] = []
+
+    def register_manifest(*_args, wait_until: float, **_kwargs) -> list[object]:
+        limits.append(wait_until)
+        assert first_may_end.wait(60)
+        return []
+
+    supervisor.register_manifest = register_manifest  # type: ignore[method-assign]
+    async with AsyncClient(
+        transport=ASGITransport(app=manager_app(supervisor)), base_url="http://sandbox_manager"
+    ) as client:
+        calls = [
+            asyncio.ensure_future(client.post(f"{_GROUP}/register", headers=AUTH, json=IDENTITY))
+            for _ in range(2)
+        ]
+        try:
+            assert await _until(lambda: limits)
+            assert (await client.get("/health", headers=AUTH)).status_code == 200
+        finally:
+            first_ended = time.monotonic()
+            first_may_end.set()
+            answers = await asyncio.gather(*calls)
+
+    assert [answer.status_code for answer in answers] == [200, 200]
+    assert limits[1] < first_ended + CONFLICT_WAIT_S
+
+
+@pytest.mark.asyncio
+async def test_a_gate_forgets_a_workspace_once_nobody_holds_or_waits_for_a_place():
+    """A sandbox manager serves many workspaces in its time; a cancelled wait counts as gone."""
+    gate = WorkspaceGate(1)
+
+    async def visit() -> None:
+        async with gate.enter("athr_source"):
+            pass
+
+    async with gate.enter("athr_source"):
+        waiting = asyncio.create_task(visit())
+        await asyncio.sleep(0)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+        assert list(gate._open) == ["athr_source"]
+    assert gate._open == {}
+
+
+def test_a_close_gives_its_thread_back_while_another_waits_for_the_terminals_programs(monkeypatch):
+    """The second one fails as any close that could not be confirmed, and can be retried."""
+    monkeypatch.setattr(terminal_session, "CLOSE_WAIT_S", 0.05)
+    killing, ended = threading.Event(), threading.Event()
+
+    class SlowToEnd(RunningTerminalProcess):
+        def kill(self) -> None:
+            killing.set()
+            assert ended.wait(60)
+            super().kill()
+
+    session = terminal_session._TerminalSession(
+        terminal_id="term_a", process=SlowToEnd(), rows=24, cols=80, now=time.monotonic()
+    )
+    session.start()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(session.close)
+        try:
+            assert killing.wait(10)
+            with pytest.raises(SandboxError, match="already being closed"):
+                pool.submit(session.close).result(timeout=10)
+        finally:
+            ended.set()
+        assert first.result(timeout=10)["state"] == "closed"
+    assert session.close()["state"] == "closed"
+
+
 @pytest.mark.asyncio
 async def test_shutdown_waits_for_a_preparation_and_closes_its_pool():
     """A preparation whose request is gone still ends before what it uses is stopped."""
@@ -403,7 +656,7 @@ async def test_shutdown_waits_for_a_preparation_and_closes_its_pool():
         for route in app.routes
         if getattr(route, "path", None) == "/workspaces/{workspace_id}/environment/prepare"
     )
-    pools += [context.preparation_pool, context.stop_pool]
+    pools += [context.preparation_pool, context.stop_pool, context.owner_pool]
     call = asyncio.ensure_future(
         context.endpoint_calls.run_on(context.preparation_pool, supervisor.prepare_environment)
     )

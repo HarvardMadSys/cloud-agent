@@ -35,6 +35,9 @@ MAX_TERMINAL_BUFFER_BYTES = _DEFAULT_SETTINGS["terminal_buffer_max_mib"] * 1024 
 MAX_TERMINAL_BUFFER_EVENTS = _DEFAULT_SETTINGS["terminal_buffer_max_events"]
 MAX_TERMINAL_TOTAL_OUTPUT_BYTES = _DEFAULT_SETTINGS["terminal_output_max_mib"] * 1024 * 1024
 MAX_TERMINAL_STREAMS_PER_SESSION = _DEFAULT_SETTINGS["terminal_max_streams_per_session"]
+#: How long a close waits for one already under way, which itself waits for the terminal's
+#: programs. After that it fails as any unconfirmed close does, and its caller may retry.
+CLOSE_WAIT_S = 5.0
 
 
 @dataclass(frozen=True)
@@ -281,7 +284,9 @@ class _TerminalSession:
 
     def close(self, *, mark_activity: bool = True) -> dict[str, Any]:
         """Close the process tree, optionally treating the close as activity."""
-        with self._close_lock:
+        if not self._close_lock.acquire(timeout=CLOSE_WAIT_S):
+            raise SandboxError("terminal is already being closed")
+        try:
             with self._condition:
                 if self._closed:
                     return self.descriptor()
@@ -307,6 +312,8 @@ class _TerminalSession:
             if threading.current_thread() is not self._pump_thread:
                 self._pump_thread.join(timeout=5)
             return self.descriptor()
+        finally:
+            self._close_lock.release()
 
     async def events_after_async(self, after: int, *, wait_s: float) -> list[_TerminalEvent]:
         """Wait for output on the event loop, holding no pool thread.

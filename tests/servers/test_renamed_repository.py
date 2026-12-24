@@ -17,6 +17,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _attach_shared_workspace,
     _build_app,
 )
+from tests.support.start_fences import fenced
 from tests.unit.test_agent_github_app import config, keypair  # noqa: F401 - shared pytest fixtures
 
 from cloud_agent.api.deps import get_agent_app_credentials
@@ -293,8 +294,8 @@ async def test_a_chat_s_workspace_stays_open_after_its_repository_was_renamed(
     job["state"] = "succeeded"
 
     class SandboxManager:
-        def with_start_seq(self, _start_seq):
-            return self
+        def with_start_fence(self, count_start):
+            return fenced(self, count_start)
 
         async def register_shared_sandbox(self, _sandbox):
             return None

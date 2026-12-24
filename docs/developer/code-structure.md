@@ -213,6 +213,14 @@ drains before it stops anything else. A call to the shared supervisor goes
 through `ManagerContext.supervisor_call`, which answers 503 until the archive
 policy arrives and turns the failures its route names into HTTP answers.
 
+The programs in a sandbox decide how long a call into it takes. An owner's file
+and terminal requests therefore go through `ManagerContext.owner_request`: they
+run on a pool of their own, at most eight of one chat at a time, and the others
+wait without a thread. Turn starts, Stop and the health check use the event
+loop's default executor. The control plane takes a place of the same kind
+before it takes a connection (`SandboxManagerPoolLease.borrow`), so these
+requests never hold all of its connections to a server.
+
 `runner.py` is the command line. The host service (`service/host_service.py`)
 enrolls the host, heartbeats, claims turns up to its limit and drains on
 SIGTERM; `service/host_capabilities.py` holds what it advertises and the proof
@@ -314,7 +322,7 @@ advertises them without loading host adapters. Version pins are in
 |---|---|
 | `shared_protocol`, `runtime_catalog`, `runtime_downloads` | Protocol versions and pins, the runtimes and what each supports, and CLIs downloaded on demand |
 | `egress`, `ssh_access` | The sandbox network's rules, and the SSH servers a group may reach |
-| `host_settings`, `host_capacity`, `sandbox_manager_wire` | Host settings and capacity, and a group's identity as the Sandbox Manager's callers send it |
+| `host_settings`, `host_capacity`, `owner_requests`, `sandbox_manager_wire` | Host settings and capacity, how many owners' requests a host takes at once, and a group's identity as the Sandbox Manager's callers send it |
 | `environment`, `environment_snapshots`, `plugins`, `sandbox_mcp` | User environments and their snapshots, plugin selections, and MCP servers run in the sandbox |
 | `model_connections`, `subscriptions`, `subscription_models`, `kept_logins` | Model connections, and an owner's own subscription: its vendors, models and kept sign-in |
 | `protocol_compat/`, `request_prefix` | Responses and Anthropic Messages clients on a Chat Completions upstream, and the size a model request sends ahead of the conversation |

@@ -68,6 +68,11 @@ from cloud_agent_shared.host_settings import (
     HostSetting,
     default_values,
 )
+from cloud_agent_shared.owner_requests import (
+    MAX_OWNER_REQUESTS,
+    MAX_OWNER_REQUESTS_PER_WORKSPACE,
+    WorkspaceGate,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
@@ -278,6 +283,7 @@ async def _shut_down(
     # A canceled request still owns its executor call: drain every admitted mutation first.
     await context.endpoint_calls.seal_and_wait()
     cleanup("command_pool", lambda: context.command_pool.shutdown(wait=False))
+    cleanup("owner_pool", lambda: context.owner_pool.shutdown(wait=False))
     cleanup("archive_pool", lambda: context.archive_pool.shutdown(wait=False))
     cleanup("preparation_pool", lambda: context.preparation_pool.shutdown(wait=False))
     cleanup("stop_pool", lambda: context.stop_pool.shutdown(wait=False))
@@ -360,12 +366,17 @@ def create_app(
         command_slots=_CommandSlots(
             total=MAX_WORKSPACE_COMMANDS, per_workspace=MAX_WORKSPACE_COMMANDS_PER_WORKSPACE
         ),
+        owner_pool=ThreadPoolExecutor(
+            max_workers=MAX_OWNER_REQUESTS, thread_name_prefix="owner-request"
+        ),
+        owner_gate=WorkspaceGate(MAX_OWNER_REQUESTS_PER_WORKSPACE),
         # Sized as the loop's default executor is.
         archive_pool=ThreadPoolExecutor(thread_name_prefix="sandbox-archive"),
         preparation_pool=ThreadPoolExecutor(
             max_workers=MAX_ENVIRONMENT_PREPARATIONS,
             thread_name_prefix="environment-preparation",
         ),
+        step_gate=WorkspaceGate(1),
         stop_pool=ThreadPoolExecutor(
             max_workers=MAX_REQUESTED_STOPS, thread_name_prefix="sandbox-stop"
         ),

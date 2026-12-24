@@ -725,7 +725,7 @@ async def _create_terminal(
     )
     if environment is not None and not environment.required:
         environment = None
-    sandbox_manager = await _fenced_sandbox_manager(require_store(store), job, sandbox_manager)
+    sandbox_manager = _fenced_sandbox_manager(require_store(store), job, sandbox_manager)
     scope = root_scope(job, TERMINAL_OPEN)
     with measured_operation(scope, continuing=continuation(request.headers)) as measure:
         try:

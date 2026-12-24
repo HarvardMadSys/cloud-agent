@@ -17,6 +17,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _build_app,
     _create_job,
 )
+from tests.support.start_fences import fenced
 
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
@@ -48,8 +49,8 @@ class _SandboxManager:
             "source": "workspace",
         }
 
-    def with_start_seq(self, _start_seq: int | None):
-        return self
+    def with_start_fence(self, count_start: Any):
+        return fenced(self, count_start)
 
     async def register_shared_sandbox(self, _sandbox: dict[str, Any]):
         return None

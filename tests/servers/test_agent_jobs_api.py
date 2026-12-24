@@ -41,6 +41,7 @@ from tests.support.owners import (
     connection_row,
     on_connection,
 )
+from tests.support.start_fences import fenced
 
 from cloud_agent.api import worker, workspace as agent_workspace
 from cloud_agent.api._owner_auth import authenticate_agent_owner
@@ -728,8 +729,8 @@ async def test_missing_shared_workspace_is_a_conflict_not_a_missing_file(
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 
     class SandboxManager:
-        def with_start_seq(self, _start_seq: int | None):
-            return self
+        def with_start_fence(self, count_start: Any):
+            return fenced(self, count_start)
 
         async def register_shared_sandbox(self, _sandbox: dict[str, Any]):
             return None
@@ -760,8 +761,8 @@ async def test_retained_mutations_honor_thread_fence_even_through_a_settled_turn
         def __init__(self) -> None:
             self.calls: list[tuple[Any, ...]] = []
 
-        def with_start_seq(self, _start_seq: int | None):
-            return self
+        def with_start_fence(self, count_start: Any):
+            return fenced(self, count_start)
 
         async def register_shared_sandbox(self, _sandbox: dict[str, Any]):
             return None

@@ -6,12 +6,14 @@ a terminal's input, resize, kill, listing or stream, takes none.
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi import HTTPException
 
+from cloud_agent.api import _workspace_access
 from cloud_agent.api._workspace_access import (
     _registered_sandbox_manager,
     _sandbox_manager_for_job,
@@ -21,6 +23,9 @@ from cloud_agent.api._workspace_access import (
 from cloud_agent.ports.sandbox import TerminalControlRoute
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
 
 
 class _Sandbox:
@@ -46,7 +51,13 @@ _JOB: Any = {
     "id": "ajob_one",
     "user_id": "owner",
     "thread_id": "athr_one",
-    "thread_sandbox": {"state": "stopped", "host": "runner-a", "generation": 3, "start_seq": 26},
+    "thread_sandbox": {
+        "sandbox_id": "asbx_one",
+        "state": "stopped",
+        "host": "runner-a",
+        "generation": 3,
+        "start_seq": 26,
+    },
 }
 
 
@@ -127,9 +138,13 @@ class _Manager:
             raise self._refusal
         return {}
 
-    def with_start_seq(self, start_seq: int | None) -> Any:
-        self._happened.append(("names", start_seq))
+    def with_start_fence(self, count_start: Callable[[], Awaitable[int | None]]) -> Any:
+        self._count_start = count_start
         return self
+
+    async def files(self) -> None:
+        """A request, which takes its fence as the real client's does."""
+        self._happened.append(("names", await self._count_start()))
 
 
 class _Workspace:
@@ -159,15 +174,18 @@ class _Workspace:
 
 
 @pytest.mark.asyncio
-async def test_a_start_is_counted_once_the_manager_answered_and_named_by_the_request(monkeypatch):
+async def test_a_start_is_counted_by_the_request_that_names_it(monkeypatch):
     """The manager labels a run only with the fences of the requests it admitted.
 
-    So the request names the fence it took. The registration before it starts nothing.
+    So the request takes its own fence and names it. The registration before it starts nothing.
     """
     workspace = _Workspace(monkeypatch, group_state="stopped")
 
-    assert await _sandbox_manager_for_job(workspace, _JOB) is workspace.manager
+    manager = await _sandbox_manager_for_job(workspace, _JOB)
+    assert manager is workspace.manager
+    assert workspace.happened == ["registered"]
 
+    await manager.files()
     assert workspace.happened == ["registered", ("counted", "athr_one"), ("names", 27)]
 
 
@@ -189,6 +207,34 @@ async def test_a_request_its_manager_does_not_take_counts_no_start(monkeypatch, 
 
     assert refused.value.status_code == refusal.status_code
     assert workspace.happened == ["registered"]
+
+
+@pytest.mark.asyncio
+async def test_a_chats_registrations_are_under_way_a_few_at_a_time(monkeypatch):
+    """The server holds them while the chat's sandbox starts or stops, each on a connection."""
+    workspace = _Workspace(monkeypatch)
+    answer = asyncio.Event()
+
+    async def held(sandbox: dict[str, Any]) -> None:
+        workspace.happened.append(sandbox["sandbox_id"])
+        await answer.wait()
+
+    monkeypatch.setattr(workspace.manager, "register_shared_sandbox", held)
+    another = {**_JOB, "thread_sandbox": {**_JOB["thread_sandbox"], "sandbox_id": "asbx_two"}}
+    requests = [
+        asyncio.create_task(_registered_sandbox_manager(workspace, job))
+        for job in [_JOB] * 20 + [another]
+    ]
+    await asyncio.sleep(0.01)
+    assert sorted(workspace.happened) == ["asbx_one"] * 8 + ["asbx_two"]
+
+    monkeypatch.setattr(_workspace_access, "SHARED_SANDBOX_TIMEOUT_S", 0.01)
+    with pytest.raises(HTTPException) as refused:
+        await _registered_sandbox_manager(workspace, _JOB)
+    assert refused.value.status_code == 503
+
+    answer.set()
+    assert await asyncio.gather(*requests) == [workspace.manager] * 21
 
 
 @pytest.mark.asyncio
