@@ -88,7 +88,7 @@ def test_turns_after_a_plugin_left_the_session_are_refused(turn_no, end):
 @pytest.fixture(autouse=True)
 def _no_lost_numbers(monkeypatch):
     """Sessions of one name in every test share nothing."""
-    monkeypatch.setattr(pi_session, "_LOST_NUMBERS", set())
+    monkeypatch.setattr(pi_session, "_LOST_NUMBERS", {})
 
 
 def _command(name: str, source: str, path: str) -> dict[str, Any]:
@@ -318,6 +318,9 @@ _THREW = {
 
 
 @pytest.mark.parametrize(
+    ("resumes", "number", "lost"), [(None, "new", "lost new"), ("pi-a", "next", "lost")]
+)
+@pytest.mark.parametrize(
     "numbered",
     [
         pytest.param(lambda request_id: [_THREW, pi_answer("prompt", request_id)], id="throws"),
@@ -328,19 +331,33 @@ _THREW = {
         pytest.param(lambda _request_id: [], id="gives-no-answer"),
     ],
 )
-def test_a_turn_whose_number_fails_goes_on_and_the_session_notes_it(tmp_path, numbered):
-    pi = _Pi(tmp_path)
+def test_a_turn_whose_number_fails_goes_on_and_the_session_notes_it(
+    tmp_path, numbered, resumes, number, lost
+):
+    pi = _Pi(tmp_path, resumes=resumes)
     pi.numbered = numbered
 
     pi.turn("one")
     pi.turn("two")
 
-    lost = f"/{TURNS_COMMAND} lost"
-    assert pi.prompts == [f"/{TURNS_COMMAND} new", "one", lost, lost, "two"]
+    number, lost = f"/{TURNS_COMMAND} {number}", f"/{TURNS_COMMAND} {lost}"
+    assert pi.prompts == [number, "one", lost, lost, "two"]
     # The next process of the same session, had pi not noted it either.
     resumed = _Pi(tmp_path, resumes="pi-a")
     with pytest.raises(DriverError, match=_REFUSED):
         resumed.fork(1)
+
+
+def test_a_chat_whose_first_number_was_lost_is_never_forked_by_its_messages(tmp_path):
+    pi = _Pi(tmp_path, commands=(_BRIDGE,))
+    pi.numbered = lambda request_id: [_THREW, pi_answer("prompt", request_id)]
+    pi.entries = _OLDER_CHAT
+    pi.turn("one")
+
+    with pytest.raises(DriverError, match=_REFUSED):
+        pi.fork(1)
+
+    assert not pi.process.sent_of("get_fork_messages")
 
 
 @pytest.mark.parametrize("listed", [[_REVIEW], None, ["review"]])

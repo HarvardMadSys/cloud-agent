@@ -390,13 +390,14 @@ function parametersOf(schema: unknown): Record<string, unknown> {
  *
  * - `new` before the first turn of a new session, and `next` before every later one. A
  *   session whose first turn was not numbered stays without numbers.
- * - `lost` when a turn has run without its number.
+ * - `lost` when a turn has run without its number, and `lost new` when that was the first.
  * - `list` reports how the session's entries follow each other, for the host to choose from.
  * - `fork <entry>` moves pi to a new session that holds everything up to that entry.
  *
  * A plugin can move pi to another session too, and the turns there are missing from this
  * one if pi comes back to it. A 0 among the numbers says so, and that a number was lost. A
- * session without numbers gets none: there the host counts messages, or refuses to fork.
+ * session that was begun before turns were numbered gets none: there the host counts messages,
+ * or refuses to fork.
  */
 function numberTurns(pi: ExtensionAPI): void {
   let hostForks = false;
@@ -414,7 +415,7 @@ function numberTurns(pi: ExtensionAPI): void {
   pi.registerCommand(TURNS_COMMAND, {
     description: "Cloud Agent's own: number the turns of this chat",
     handler: async (args, ctx) => {
-      const [action, entryId] = args.split(" ");
+      const [action, argument] = args.split(" ");
       const session = ctx.sessionManager;
       const entries = session.getEntries().map((entry) => ({
         id: entry.id,
@@ -426,14 +427,15 @@ function numberTurns(pi: ExtensionAPI): void {
       if (action === "new" || (action === "next" && turns > 0)) {
         write(turns + 1);
       } else if (action === "lost") {
-        lose(ctx);
+        if (argument === "new") write(0);
+        else lose(ctx);
       } else if (action === "list") {
         const report = { id: session.getSessionId(), leaf: session.getLeafId() };
         ctx.ui.notify(JSON.stringify({ [TURNS_COMMAND]: entries, ...report }));
       } else if (action === "fork") {
         hostForks = true;
         try {
-          await ctx.fork(entryId, { position: "at" });
+          await ctx.fork(argument, { position: "at" });
         } finally {
           hostForks = false;
         }

@@ -23,7 +23,7 @@ from cloud_agent_host.container.sandbox import ProcessBackend, SandboxSpec
 from cloud_agent_host.drivers import DriverError, LaunchContext, TurnInput
 from cloud_agent_host.runtimes import ExactBaseUrl, PiRuntime
 from cloud_agent_host.runtimes.live import get_driver
-from cloud_agent_host.runtimes.pi import adapter
+from cloud_agent_host.runtimes.pi import adapter, session as pi_session
 from cloud_agent_host.runtimes.pi.fork_point import TURNS_COMMAND
 
 if TYPE_CHECKING:
@@ -47,10 +47,16 @@ export default function (pi) {
   });
 }
 """
-#: A bridge that writes no number, as before turns were numbered, or fails at the second.
+#: Takes the prompt ``skip`` itself, so that pi saves no message of it.
+_TAKES_PROMPTS = """
+export default (pi) =>
+  pi.on("input", (event) => (event.text === "skip" ? { action: "handled" } : undefined));
+"""
+#: A bridge that writes no number, as before turns were numbered, or fails at one.
 _WRITES = 'if (action === "new" || (action === "next" && turns > 0)) {'
 _OLDER = "if (false) {"
 _FAILS = f'if (turns === 1) throw new Error("disk full");\n      {_WRITES}'
+_FAILS_AT_FIRST = f'if (action === "new") throw new Error("disk full");\n      {_WRITES}'
 
 
 def _package(root: Path) -> Path:
@@ -346,5 +352,26 @@ def test_a_turn_whose_number_fails_is_answered_and_costs_the_chat_its_forks(
         assert prompt in model.asked[-1]
 
     for turn_no in (2, 3):
+        with pytest.raises(DriverError, match="does not contain the requested fork turn"):
+            new_chat.fork(turn_no)
+
+
+@pytest.mark.parametrize("restarts", [False, True])
+def test_a_chat_whose_first_number_fails_is_not_forked_by_its_messages(
+    new_chat, model, monkeypatch, tmp_path, restarts
+):
+    plugin = tmp_path / "takes-prompts.ts"
+    plugin.write_text(_TAKES_PROMPTS)
+    new_chat.use(plugin)
+    _open_with_bridge(new_chat, monkeypatch, tmp_path, _FAILS_AT_FIRST)
+    monkeypatch.setattr(adapter, "PI_MCP_BRIDGE", str(tmp_path / "bridge.ts"))
+    for prompt in ("skip", "ALPHA", "BRAVO", "CHARLIE"):
+        new_chat.turn(prompt)
+    assert len(model.asked) == 3
+
+    if restarts:  # Only what pi has saved is left.
+        monkeypatch.setattr(pi_session, "_LOST_NUMBERS", {})
+        new_chat.open(new_chat.session.runtime.session_id)
+    for turn_no in (1, 2, 4):
         with pytest.raises(DriverError, match="does not contain the requested fork turn"):
             new_chat.fork(turn_no)

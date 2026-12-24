@@ -33,8 +33,10 @@ if TYPE_CHECKING:
 
 #: The host's own line in a turn's stream: pi let the turn's deadline pass.
 _OVERDUE = json.dumps({"type": "host_overdue"})
-#: Sessions of which a turn ran without its number, though pi may not have noted that.
-_LOST_NUMBERS: set[str | None] = set()
+#: What the bridge is told of a turn that ran without its number, and of a first one.
+_LOST, _LOST_NEW = "lost", "lost new"
+#: That, by session, though pi may not have noted it.
+_LOST_NUMBERS: dict[str | None, str] = {}
 #: The sources of commands that send a message to the model.
 _MESSAGES = ("skill", "prompt")
 #: How often a turn that waits for a line looks whether it was stopped meanwhile.
@@ -184,14 +186,12 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
             # pi runs a command before it reads its next line, so the number comes before all
             # that the turn adds. A turn that gets this far settles, or the chat ends with it.
             # The prompt waits for no answer: a number that fails costs the chat its Forks.
-            if self.runtime.session_id in _LOST_NUMBERS:
-                self._ask_turns("number", "lost")
-            else:
-                action = "new" if self._first_turn else "next"
-                self._number_request = self._ask_turns("number", action)
-            self._first_turn = False
+            lost = _LOST_NUMBERS.get(self.runtime.session_id)
+            action = "new" if self._first_turn else "next"
+            request_id = self._ask_turns("number", lost or action)
+            self._number_request = None if lost else request_id
         elif self._plugins:
-            _LOST_NUMBERS.add(self.runtime.session_id)
+            self._note_lost_number()
         if prompt.startswith(f"/{TURNS_COMMAND}"):
             prompt = f" {prompt}"  # Only the host runs it: for pi this is text.
         request_id = self._request_id("prompt")
@@ -220,6 +220,7 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         over = turn.observe(value)
         if over:
             self._lose_number()
+            self._first_turn = False
         if self._prompt_refused(value, turn):
             return True, True, False
         return over, over and turn.problem is not None, over
@@ -236,9 +237,14 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         """If pi has not written this turn's number, note that, here and in the session."""
         if self._number_request is not None:
             self._number_request = None
-            _LOST_NUMBERS.add(self.runtime.session_id)
+            lost = self._note_lost_number()
             with contextlib.suppress(DriverError):
-                self._ask_turns("number", "lost")
+                self._ask_turns("number", lost)
+
+    def _note_lost_number(self) -> str:
+        """Remember that the session lacks this turn's number; returns what the bridge is told."""
+        lost = _LOST_NEW if self._first_turn else _LOST
+        return _LOST_NUMBERS.setdefault(self.runtime.session_id, lost)
 
     @staticmethod
     def _prompt_refused(value: dict[str, Any], turn: JsonResidentTurn[PiRuntime]) -> bool:
@@ -403,12 +409,12 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         session = self._entries(operation_id) if self._numbers_turns else None
         # A plugin can have moved pi to a session of its own.
         if session is not None and session.get("id") == self.runtime.session_id:
+            lost = _LOST_NUMBERS.get(self.runtime.session_id)
             if has_numbers(session):
-                if self.runtime.session_id not in _LOST_NUMBERS:
-                    entry_id = end_of_turn(session, turn_no)
-            elif self._extension_commands(f"fork-commands-{operation_id}") == [
-                (TURNS_COMMAND, adapter.PI_MCP_BRIDGE)
-            ]:
+                entry_id = None if lost else end_of_turn(session, turn_no)
+            elif lost != _LOST_NEW and self._extension_commands(
+                f"fork-commands-{operation_id}"
+            ) == [(TURNS_COMMAND, adapter.PI_MCP_BRIDGE)]:
                 self._fork_at_message(operation_id, turn_no)
                 return
         if entry_id is None:

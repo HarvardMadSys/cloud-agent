@@ -34,7 +34,8 @@ into the session, where the model does not see it, and forks at that number. A
 chat that began before turns were numbered is forked by its messages, or
 refused if one of its plugins has such a command. The same holds for a chat
 whose pi 0.73.1 restarted before its first answer, since that version saves
-nothing until then.
+nothing until then. Counting messages can pick the wrong turn if a plugin
+takes prompts itself.
 
 After a Fork the histories diverge but the files do not. Parent and child can
 run turns at the same time on the one workspace, with no lock between them:
