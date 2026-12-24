@@ -13,6 +13,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _build_app,
     _create_job,
 )
+from tests.support.start_fences import fenced
 
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 
@@ -32,8 +33,8 @@ async def test_live_workspace_routes_use_the_job_sandbox_manager(store: FakeStor
         def __init__(self) -> None:
             self.calls: list[tuple] = []
 
-        def with_start_seq(self, _start_seq: int | None):
-            return self
+        def with_start_fence(self, count_start: Any):
+            return fenced(self, count_start)
 
         async def register_shared_sandbox(self, _sandbox: dict[str, Any]):
             return None
@@ -134,8 +135,8 @@ async def test_a_short_git_summary_counts_the_changes_it_leaves_out(
     asked: list[int | None] = []
 
     class SandboxManager:
-        def with_start_seq(self, _start_seq: int | None):
-            return self
+        def with_start_fence(self, count_start: Any):
+            return fenced(self, count_start)
 
         async def register_shared_sandbox(self, _sandbox: dict[str, Any]):
             return None

@@ -25,7 +25,7 @@ from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER
 from cloud_agent_shared.storable_text import storable_json
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable, Mapping
+    from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
     from contextlib import AbstractAsyncContextManager
 
 
@@ -175,7 +175,8 @@ class SandboxManagerClient:
         token: str,
         *,
         client: httpx.AsyncClient | None = None,
-        borrow: Callable[[], AbstractAsyncContextManager[httpx.AsyncClient]] | None = None,
+        borrow: Callable[[str | None, float], AbstractAsyncContextManager[httpx.AsyncClient]]
+        | None = None,
     ) -> None:
         """Address one sandbox manager with the pool's shared credential.
 
@@ -187,6 +188,7 @@ class SandboxManagerClient:
         self._headers = {"X-Agent-Workspace-Token": token, **IDENTITY_ENCODING_HEADERS}
         self._client = client
         self._borrow = borrow
+        self._count_start: Callable[[], Awaitable[int | None]] | None = None
 
     def with_start_seq(self, start_seq: int | None) -> SandboxManagerClient:
         """This client, naming the start fence its caller's request took.
@@ -199,11 +201,38 @@ class SandboxManagerClient:
         fenced._headers = {**self._headers, START_FENCE_HEADER: str(start_seq)}
         return fenced
 
+    def with_start_fence(
+        self, count_start: Callable[[], Awaitable[int | None]]
+    ) -> SandboxManagerClient:
+        """This client, whose next workspace request takes its start fence with ``count_start``.
+
+        It is taken when only the sending is left: a request that gave up waiting for its chat's
+        earlier ones must count no start, as the manager never hears of it. Any further request
+        names the same fence.
+        """
+        fenced = copy.copy(self)
+        fenced._count_start = count_start
+        return fenced
+
+    async def _take_start_fence(self) -> None:
+        """Count the start of a client from :meth:`with_start_fence`, once."""
+        if self._count_start is None:
+            return
+        count_start, self._count_start = self._count_start, None
+        start_seq = await count_start()
+        if start_seq is not None:
+            self._headers = {**self._headers, START_FENCE_HEADER: str(start_seq)}
+
     @asynccontextmanager
-    async def _http(self, timeout: float) -> AsyncIterator[httpx.AsyncClient]:
-        """Yield a client for one request-shaped call; a borrowed one is left open."""
+    async def _http(
+        self, timeout: float, places: str | None = None
+    ) -> AsyncIterator[httpx.AsyncClient]:
+        """Yield a client for one request-shaped call; a borrowed one is left open.
+
+        ``places`` names whose places an owner's request takes in the borrowed pool.
+        """
         if self._borrow is not None:
-            async with self._borrow() as client:
+            async with self._borrow(places, timeout) as client:
                 yield client
             return
         if self._client is not None:
@@ -243,28 +272,31 @@ class SandboxManagerClient:
         headers: Mapping[str, str] | None = None,
         limit: int | None = None,
         read_success: bool = True,
+        places: str | None = None,
+        may_start: bool = False,
         **request: Any,
     ) -> tuple[int, bytes | None]:
         """Send one request; return its status and its body read under ``limit``.
 
         ``limit`` defaults to the control cap. ``read_success=False`` leaves a success
-        body unread; an error's is always read.
+        body unread; an error's is always read. ``may_start`` is a workspace request, which
+        takes the client's start fence.
         """
-        async with (
-            self._http(timeout) as client,
-            client.stream(
+        async with self._http(timeout, places) as client:
+            if may_start:
+                await self._take_start_fence()
+            async with client.stream(
                 method,
                 f"{self._base_url}{path}",
-                headers=headers or self._headers,
+                headers={**self._headers, **(headers or {})},
                 timeout=timeout,
                 **request,
-            ) as response,
-        ):
-            if response.status_code < 400 and not read_success:
-                return response.status_code, b""
-            return response.status_code, await _read_capped(
-                response, limit or MAX_SANDBOX_MANAGER_CONTROL_BYTES
-            )
+            ) as response:
+                if response.status_code < 400 and not read_success:
+                    return response.status_code, b""
+                return response.status_code, await _read_capped(
+                    response, limit or MAX_SANDBOX_MANAGER_CONTROL_BYTES
+                )
 
     async def _call(
         self, method: str, path: str, *, route: str, words: _Words, **request: Any
@@ -298,6 +330,7 @@ class SandboxManagerClient:
         json: dict[str, Any] | None = None,
         timeout: float = 30,
         headers: Mapping[str, str] | None = None,
+        places: str | None = None,
     ) -> dict[str, Any]:
         return await self._call(
             method,
@@ -308,6 +341,8 @@ class SandboxManagerClient:
             json=json,
             timeout=timeout,
             headers=headers,
+            places=places,
+            may_start=True,
         )
 
     async def _shared_sandbox_request(
@@ -319,6 +354,7 @@ class SandboxManagerClient:
         params: dict[str, Any] | None = None,
         json: dict[str, Any] | None = None,
         timeout: float = SHARED_SANDBOX_TIMEOUT_S,
+        places: str | None = None,
     ) -> dict[str, Any]:
         """Call the private shared-live supervisor for one membership."""
         path = f"/shared-sandboxes/{quote(thread_id, safe='')}"
@@ -330,6 +366,7 @@ class SandboxManagerClient:
             params=params,
             json=json,
             timeout=timeout,
+            places=places,
         )
 
     async def require_reachable(self) -> None:
@@ -457,26 +494,40 @@ class SandboxManagerClient:
             "files",
             params={"path": path},
             headers=self._profiling_headers(profiling),
+            places=workspace_id,
         )
 
     async def file_image(self, workspace_id: str, path: str) -> dict[str, Any]:
         """Read one image file from a live workspace, under the image bound."""
-        return await self._request("GET", workspace_id, "files/image", params={"path": path})
+        return await self._request(
+            "GET", workspace_id, "files/image", params={"path": path}, places=workspace_id
+        )
 
     async def file_bytes(self, workspace_id: str, path: str) -> dict[str, Any]:
         """Read one file of any kind from a live workspace, under the image bound."""
-        return await self._request("GET", workspace_id, "files/bytes", params={"path": path})
+        return await self._request(
+            "GET", workspace_id, "files/bytes", params={"path": path}, places=workspace_id
+        )
 
     async def artifact_images(self, workspace_id: str, since: float) -> dict[str, Any]:
         """List the images saved under the workspace's artifacts directory since ``since``."""
         return await self._request(
-            "GET", workspace_id, "artifacts/images", params={"since": repr(float(since))}
+            "GET",
+            workspace_id,
+            "artifacts/images",
+            params={"since": repr(float(since))},
+            places=workspace_id,
         )
 
     async def write_file(self, workspace_id: str, path: str, content: str) -> dict[str, Any]:
         """Replace one UTF-8 file in a live workspace."""
         return await self._request(
-            "PUT", workspace_id, "files", params={"path": path}, json={"content": content}
+            "PUT",
+            workspace_id,
+            "files",
+            params={"path": path},
+            json={"content": content},
+            places=workspace_id,
         )
 
     async def create_terminal(
@@ -517,6 +568,7 @@ class SandboxManagerClient:
             headers=self._profiling_headers(profiling),
             # The host first runs what is left of the environment's scripts.
             timeout=ENVIRONMENT_PREPARATION_TIMEOUT_S if environment is not None else 30,
+            places=workspace_id,
         )
 
     async def new_sign_in(
@@ -532,6 +584,7 @@ class SandboxManagerClient:
             "new-sign-in",
             json={"runtime_id": runtime_id, "slot_id": slot_id, "give_back": give_back},
             timeout=60,
+            places=thread_id,
         )
 
     async def list_terminals(
@@ -613,6 +666,7 @@ class SandboxManagerClient:
 
         The manager answers only once the archive is complete, under its own deadline.
         """
+        await self._take_start_fence()
         client, response = await self._open_stream(
             f"/workspaces/{workspace_id}/archive", headers=self._headers
         )
@@ -627,27 +681,35 @@ class SandboxManagerClient:
         """Write base64-encoded bytes to an interactive terminal."""
         suffix = f"terminals/{quote(terminal_id, safe='')}/input"
         # A program may take a minute to read a large paste, and the manager then says how it ended.
-        return await self._request("POST", workspace_id, suffix, json={"data": data}, timeout=75)
+        return await self._request(
+            "POST", workspace_id, suffix, json={"data": data}, timeout=75, places=workspace_id
+        )
 
     async def resize_terminal(
         self, workspace_id: str, terminal_id: str, *, rows: int, cols: int
     ) -> dict[str, Any]:
         """Resize an interactive terminal."""
         suffix = f"terminals/{quote(terminal_id, safe='')}/resize"
-        return await self._request("POST", workspace_id, suffix, json={"rows": rows, "cols": cols})
+        return await self._request(
+            "POST", workspace_id, suffix, json={"rows": rows, "cols": cols}, places=workspace_id
+        )
 
     async def terminal_output(self, workspace_id: str, terminal_id: str) -> dict[str, Any]:
         """Read bounded private terminal output for a stored, redacted operation summary."""
         return storable_json(
             await self._request(
-                "GET", workspace_id, f"terminals/{quote(terminal_id, safe='')}/output"
+                "GET",
+                workspace_id,
+                f"terminals/{quote(terminal_id, safe='')}/output",
+                places=workspace_id,
             )
         )
 
     async def delete_terminal(self, workspace_id: str, terminal_id: str) -> dict[str, Any]:
         """Kill an interactive terminal; the private operation is idempotent."""
         suffix = f"terminals/{quote(terminal_id, safe='')}"
-        return await self._request("DELETE", workspace_id, suffix)
+        # Places of its own, as on the Sandbox Manager: a terminal closes while other requests wait.
+        return await self._request("DELETE", workspace_id, suffix, places=f"close {workspace_id}")
 
     async def git_metadata(
         self, workspace_id: str, base_sha: str | None = None, changes_limit: int | None = None

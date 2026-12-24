@@ -54,6 +54,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.observe.sandbox_resources import SandboxResourceCollector
     from cloud_agent_host.sandbox_incidents import SandboxIncidents
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
+    from cloud_agent_shared.owner_requests import WorkspaceGate
     from cloud_agent_shared.sandbox_manager_wire import SharedMember
 
 logger = get_logger("cloud_agent_host.sandbox_manager")
@@ -317,12 +318,18 @@ class ManagerContext:
     endpoint_calls: _EndpointLifecycleCalls
     command_pool: ThreadPoolExecutor
     command_slots: _CommandSlots
+    #: Owners' file and terminal requests. The programs of a sandbox decide how long one takes; on
+    #: the loop's default executor they would hold up turn starts, Stop and the health check.
+    owner_pool: ThreadPoolExecutor
+    owner_gate: WorkspaceGate
     #: Archive and restore calls. Each can wait minutes for the host's one capture slot; on the
     #: loop's default executor they would hold up turn starts and interrupts.
     archive_pool: ThreadPoolExecutor
-    #: Environment preparations. One can run its scripts for half an hour, and its cancel, turn
-    #: starts and interrupts use the loop's default executor.
+    #: Environment preparations, and the shorter steps that wait for a sandbox's own programs. A
+    #: preparation can run its scripts for half an hour, and its cancel, turn starts and
+    #: interrupts use the loop's default executor.
     preparation_pool: ThreadPoolExecutor
+    step_gate: WorkspaceGate
     #: Requested group stops. One can wait for the capture slot behind every restore; on
     #: ``archive_pool`` waiting stops would keep the restores someone waits for from asking for it.
     stop_pool: ThreadPoolExecutor
@@ -420,6 +427,29 @@ class ManagerContext:
             # Refused before the pool ran it; a second give-back changes nothing.
             give_back()
             raise
+
+    async def owner_request(
+        self, places: str, function: Callable[..., _Result], /, *args: Any, **kwargs: Any
+    ) -> _Result:
+        """Run an owner's file or terminal request on the owner pool.
+
+        ``places`` is the workspace, a few of whose requests run at once while the others wait.
+        """
+        async with self.owner_gate.enter(places):
+            return await self.endpoint_calls.run_on(self.owner_pool, function, *args, **kwargs)
+
+    async def ordered_step(
+        self, order: str, function: Callable[..., _Result], /, *args: Any, **kwargs: Any
+    ) -> _Result:
+        """Run a step that a sandbox takes one at a time anyway, on the preparation pool.
+
+        The next one of the same ``order`` waits for it without a thread. Turns wait for these
+        steps, so they stay out of the pool that owners' requests can fill.
+        """
+        async with self.step_gate.enter(order):
+            return await self.endpoint_calls.run_on(
+                self.preparation_pool, function, *args, **kwargs
+            )
 
     def terminal_scope(self, workspace_id: str) -> str:
         """Map any member onto the one terminal namespace for its group.

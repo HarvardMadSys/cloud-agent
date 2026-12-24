@@ -13,6 +13,8 @@ is why these are tests and not a comment.
 from __future__ import annotations
 
 import asyncio
+import re
+from contextlib import AsyncExitStack
 from unittest.mock import AsyncMock
 
 import asyncpg
@@ -256,6 +258,93 @@ async def test_idle_sweep_expires_missed_removals_but_keeps_active_requests(
         assert not active._client.is_closed
         assert set(sandbox_manager_routing._POOLS) == {"active"}
         assert not sandbox_manager_routing._PROBE_CACHE
+
+
+class _SilentReads:
+    """A sandbox manager on a loopback port whose file reads end only once ``answer`` is set."""
+
+    def __init__(self) -> None:
+        self.answer = asyncio.Event()
+        #: File reads open now.
+        self.reads = 0
+
+    async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            while True:
+                head = await reader.readuntil(b"\r\n\r\n")
+                length = re.search(rb"content-length: (\d+)", head, re.IGNORECASE)
+                await reader.readexactly(int(length[1]) if length else 0)
+                if b"/files" in head.split(b"\r\n", 1)[0]:
+                    self.reads += 1
+                    await self.answer.wait()
+                    self.reads -= 1
+                writer.write(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}")
+                await writer.drain()
+        except (asyncio.IncompleteReadError, ConnectionError):
+            return
+        finally:
+            writer.close()
+
+    async def reads_open(self, number: int) -> None:
+        async with asyncio.timeout(10):
+            while self.reads < number:
+                await asyncio.sleep(0.01)
+
+
+async def test_a_chats_waiting_reads_leave_connections_for_every_other_call(
+    sandbox_manager_pools,
+) -> None:
+    """A chat's sandbox decides how long its reads take, and a pool has a hundred connections."""
+    manager = _SilentReads()
+    async with await asyncio.start_server(manager.serve, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        client = sandbox_manager_routing._client_for(_row("host-a", f"http://127.0.0.1:{port}"))
+        count_start = AsyncMock(return_value=27)
+        reads = [
+            asyncio.create_task(client.with_start_fence(count_start).files("athr_one", ""))
+            for _ in range(120)
+        ]
+        try:
+            await manager.reads_open(8)
+            await client.health()
+            await client.stop_shared_turn("athr_two", owner="attempt:2")
+            await client.delete_terminal("athr_one", "term_a")
+            reads.append(asyncio.create_task(client.files("athr_two", "")))
+            await manager.reads_open(9)
+            assert manager.reads == 9, "one chat took more connections than its places"
+            # The manager never hears of a read that gives up while it waits here.
+            assert count_start.await_count == 8, "a read that was not sent counted a start"
+            # A read that its owner no longer waits for gives its place back.
+            for read in reads:
+                read.cancel()
+            await asyncio.gather(*reads, return_exceptions=True)
+            manager.answer.set()
+            assert await client.files("athr_one", "") == {}
+        finally:
+            manager.answer.set()
+            for read in reads:
+                read.cancel()
+            await sandbox_manager_routing.close_sandbox_manager_clients()
+
+
+async def test_owners_requests_wait_for_a_place_only_as_long_as_they_may(
+    sandbox_manager_pools,
+) -> None:
+    client = sandbox_manager_routing._client_for(_row("host-a", "http://manager:9000"))
+    lease = sandbox_manager_routing._POOL_LEASES[client._client]
+    async with AsyncExitStack() as held:
+        for chat in range(8):
+            for _ in range(8):
+                await held.enter_async_context(lease.borrow(f"athr_{chat}", 10))
+        for places in ("athr_0", "athr_new"):
+            with pytest.raises(httpx.PoolTimeout):
+                async with lease.borrow(places, 0.01):
+                    pytest.fail("more requests than places")
+        async with lease.borrow():
+            assert lease.active == 65
+    async with lease.borrow("athr_0", 10):
+        assert lease.active == 1
+    assert lease.active == 0
 
 
 @pytest.mark.parametrize(

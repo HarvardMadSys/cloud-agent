@@ -93,8 +93,13 @@ class WorkspaceRoutes:
                 active.set_operation("files.open")
             return body
 
-        return await context.endpoint_calls.run(
-            context.retained_operation, workspace_id, _read, call=call, start_seq=start_seq
+        return await context.owner_request(
+            workspace_id,
+            context.retained_operation,
+            workspace_id,
+            _read,
+            call=call,
+            start_seq=start_seq,
         )
 
     @route("GET", "/workspaces/{workspace_id}/files/image")
@@ -106,7 +111,8 @@ class WorkspaceRoutes:
     ) -> dict[str, Any]:
         """Open one image file under the image bound, which is larger than a preview's."""
         relative = _relative_path(path)
-        return await self._context.endpoint_calls.run(
+        return await self._context.owner_request(
+            workspace_id,
             self._context.retained_operation,
             workspace_id,
             lambda retained, _call: read_retained_image(retained, relative),
@@ -122,7 +128,8 @@ class WorkspaceRoutes:
     ) -> dict[str, Any]:
         """Open one file of any kind as base64, under the image bound."""
         relative = _relative_path(path)
-        return await self._context.endpoint_calls.run(
+        return await self._context.owner_request(
+            workspace_id,
             self._context.retained_operation,
             workspace_id,
             lambda retained, _call: read_retained_bytes(retained, relative),
@@ -137,7 +144,8 @@ class WorkspaceRoutes:
         since: float = Query(0.0, ge=0.0),
     ) -> dict[str, Any]:
         """The images saved under the artifacts directory since a Unix time, newest first."""
-        return await self._context.endpoint_calls.run(
+        return await self._context.owner_request(
+            workspace_id,
             self._context.retained_operation,
             workspace_id,
             lambda retained, _call: list_retained_images(retained, since=since),
@@ -155,7 +163,8 @@ class WorkspaceRoutes:
         """Replace one file's content."""
         settings = self._context.settings
         relative = _relative_path(path)
-        return await self._context.endpoint_calls.run(
+        return await self._context.owner_request(
+            workspace_id,
             self._context.retained_operation,
             workspace_id,
             lambda retained, _call: write_retained_file(
@@ -285,7 +294,7 @@ class WorkspaceRoutes:
             }
 
         try:
-            return await context.endpoint_calls.run(sync)
+            return await context.ordered_step(f"ssh {workspace_id}", sync)
         except RetainedWorkspaceError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
         except (SandboxError, ValueError) as exc:

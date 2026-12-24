@@ -30,6 +30,7 @@ from tests.support.process_state import (
     forget_measurement_deliveries,
     forget_profiling,
 )
+from tests.support.start_fences import fenced
 
 from cloud_agent.accounts.config import ENV_LOCAL_SESSION_SECRET
 from cloud_agent.accounts.session_cookie import LOCAL_SESSION_COOKIE, LOCAL_SESSION_COOKIE_INSECURE
@@ -153,8 +154,8 @@ class _SandboxManager:
             pass
         return call
 
-    def with_start_seq(self, _start_seq: int | None):
-        return self
+    def with_start_fence(self, count_start: Any):
+        return fenced(self, count_start)
 
     async def register_shared_sandbox(self, _sandbox: dict[str, Any]) -> None:
         """Accept the manifest re-registration a workspace request performs."""

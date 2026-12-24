@@ -103,8 +103,8 @@ class TerminalRoutes:
                     start_seq=start_seq,
                 )
             with call.stage("admission"):
-                token, descriptor = await endpoint_calls.run(
-                    owner.terminal_opened, workspace_id, start_seq=start_seq
+                token, descriptor = await context.owner_request(
+                    workspace_id, owner.terminal_opened, workspace_id, start_seq=start_seq
                 )
             terminal_token = token
             retained = await endpoint_calls.run(owner.backend, workspace_id)
@@ -117,7 +117,8 @@ class TerminalRoutes:
                 )
 
             with call.stage("pty_spawn"):
-                body_out = await endpoint_calls.run(
+                body_out = await context.owner_request(
+                    workspace_id,
                     context.terminals.create,
                     descriptor.origin_thread_id,
                     rows=body.rows,
@@ -157,25 +158,29 @@ class TerminalRoutes:
                 output["state"] = "paused"
             return output
 
-        return await context.endpoint_calls.run(read_output)
+        return await context.owner_request(workspace_id, read_output)
 
     @route("POST", "/workspaces/{workspace_id}/terminals/suspend")
     async def suspend_terminals(
         self, workspace_id: str, body: TerminalCoordinationRequest
     ) -> dict[str, Any]:
         """Freeze the group's terminals for one protected turn."""
-        endpoint_calls = self._context.endpoint_calls
-        scope = await endpoint_calls.run(self._context.terminal_scope, workspace_id)
-        return await endpoint_calls.run(self._context.terminals.suspend, scope, job_id=body.job_id)
+        context = self._context
+        scope = await context.endpoint_calls.run(context.terminal_scope, workspace_id)
+        return await context.ordered_step(
+            scope, context.terminals.suspend, scope, job_id=body.job_id
+        )
 
     @route("POST", "/workspaces/{workspace_id}/terminals/resume")
     async def resume_terminals(
         self, workspace_id: str, body: TerminalCoordinationRequest
     ) -> dict[str, Any]:
         """Release one turn's suspension, resuming the terminals after the last."""
-        endpoint_calls = self._context.endpoint_calls
-        scope = await endpoint_calls.run(self._context.terminal_scope, workspace_id)
-        return await endpoint_calls.run(self._context.terminals.resume, scope, job_id=body.job_id)
+        context = self._context
+        scope = await context.endpoint_calls.run(context.terminal_scope, workspace_id)
+        return await context.ordered_step(
+            scope, context.terminals.resume, scope, job_id=body.job_id
+        )
 
     @route("GET", "/workspaces/{workspace_id}/terminals")
     async def list_terminals(
@@ -257,7 +262,7 @@ class TerminalRoutes:
         session = await context.endpoint_calls.run(
             context.terminals.get_for_control, scope, terminal_id
         )
-        return await context.endpoint_calls.run(session.write, data, now=time.monotonic())
+        return await context.owner_request(workspace_id, session.write, data, now=time.monotonic())
 
     @route("POST", "/workspaces/{workspace_id}/terminals/{terminal_id}/resize")
     async def resize_terminal(
@@ -269,7 +274,8 @@ class TerminalRoutes:
         session = await context.endpoint_calls.run(
             context.terminals.get_for_control, scope, terminal_id
         )
-        return await context.endpoint_calls.run(
+        return await context.owner_request(
+            workspace_id,
             session.resize,
             rows=body.rows,
             cols=body.cols,
@@ -281,4 +287,7 @@ class TerminalRoutes:
         """Close one terminal."""
         context = self._context
         scope = await context.endpoint_calls.run(context.terminal_scope, workspace_id)
-        return await context.endpoint_calls.run(context.terminals.delete, scope, terminal_id)
+        # Places of its own: a terminal can be closed while the chat's other requests wait.
+        return await context.owner_request(
+            f"close {scope}", context.terminals.delete, scope, terminal_id
+        )

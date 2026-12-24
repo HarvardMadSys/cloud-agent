@@ -525,6 +525,40 @@ async def test_a_fenced_client_names_its_fence_on_every_workspace_request() -> N
 
 
 @pytest.mark.asyncio
+async def test_a_start_is_counted_by_the_first_workspace_request_that_is_sent(monkeypatch) -> None:
+    """A health check starts nothing, and a later request names the fence already taken."""
+    seen: list[tuple[str, str | None]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.path, request.headers.get(START_FENCE_HEADER)))
+        return httpx.Response(200, json={"ok": True})
+
+    def http() -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(answer))
+
+    monkeypatch.setattr(sandbox_manager_client, "_stream_client", http)
+    count_start = AsyncMock(side_effect=[27, 28])
+    async with http() as pool:
+        client = SandboxManagerClient("http://manager.test", "token", client=pool)
+
+        fenced = client.with_start_fence(count_start)
+        await fenced.require_reachable()
+        count_start.assert_not_awaited()
+        await fenced.files("athr_one", "", profiling={"operation": "files.list"})
+        await fenced.delete_terminal("athr_one", "term_a")
+        await (await client.with_start_fence(count_start).workspace_archive("athr_one")).aclose()
+        await client.git("athr_one")
+
+    assert seen == [
+        ("/health", None),
+        ("/workspaces/athr_one/files", "27"),
+        ("/workspaces/athr_one/terminals/term_a", "27"),
+        ("/workspaces/athr_one/archive", "28"),
+        ("/workspaces/athr_one/git", None),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_a_shared_chat_failure_names_the_chat_sandbox_not_the_host_process():
     """The owner reads these words after a Fork or a kept sign-in fails."""
 

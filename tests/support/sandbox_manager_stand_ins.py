@@ -294,7 +294,7 @@ class SharedSupervisor:
             raise SandboxError("unknown member")
         return [session_descriptor("athr_source"), session_descriptor("athr_child")]
 
-    def register_manifest(self, spec, members, *, expected_container_id=None):
+    def register_manifest(self, spec, members, *, expected_container_id=None, wait_until=None):
         self.calls.append(("manifest", spec, members, expected_container_id))
         self.threads.update(member.thread_id for member in members)
         return []

@@ -932,7 +932,7 @@ async def start_action(
         job_id=job_id, user=user, store=store, app_credentials=credentials, require_ready=True
     )
     bound = await store.environments.get_environment_binding(user["user_id"], run["binding_id"])
-    broker = await _fenced_sandbox_manager(store, job, broker)
+    broker = _fenced_sandbox_manager(store, job, broker)
     async with terminal_open_fence(
         store, str(user["user_id"]), broker, str(job["thread_id"])
     ) as opened:
@@ -1067,7 +1067,7 @@ async def retry_preparation(
         user["user_id"], job["environment_binding_id"]
     )
     # Preparation can start the stopped container.
-    broker = await _fenced_sandbox_manager(store, job, broker)
+    broker = _fenced_sandbox_manager(store, job, broker)
     receipt = await broker.prepare_environment(str(job["thread_id"]), bound)
     await store.environments.record_environment_preparation(
         user["user_id"], str(job["thread_id"]), receipt

@@ -9,6 +9,7 @@ vi.mock('@/lib/api/agents', () => ({
 }));
 
 import { getAgentJobImage, listAgentJobArtifactImages } from '@/lib/api/agents';
+import { stubNearView } from '@/lib/nearViewTestSupport';
 import { clearScreenshotListings, TurnScreenshots, turnImages } from './TurnScreenshots';
 
 const STARTED = '2026-11-05T10:00:00.000Z';
@@ -37,7 +38,10 @@ beforeEach(() => {
   URL.revokeObjectURL = vi.fn();
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe('turn images', () => {
   it('keeps the images written while the turn ran, oldest first', () => {
@@ -93,6 +97,28 @@ describe('turn screenshots', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('reads an image only once its thumbnail comes near the view', async () => {
+    const bringNear = stubNearView();
+    vi.mocked(listAgentJobArtifactImages).mockResolvedValue({
+      images: [
+        image('first.png', '2026-11-05T10:01:00.000Z'),
+        image('second.png', '2026-11-05T10:02:00.000Z'),
+      ],
+      truncated: false,
+    });
+    render(<TurnScreenshots job={JOB} />);
+    const second = await screen.findByRole('button', { name: 'Open second.png' });
+    expect(getAgentJobImage).not.toHaveBeenCalled();
+
+    bringNear(second);
+
+    await waitFor(() => expect(second).toBeEnabled());
+    expect(vi.mocked(getAgentJobImage).mock.calls.map(([, path]) => path)).toEqual([
+      '.cloud-agent-artifacts/playwright-mcp/second.png',
+    ]);
+    expect(screen.getByRole('button', { name: 'Open first.png' })).toBeDisabled();
   });
 
   it('asks once for every turn of a conversation', async () => {

@@ -15,6 +15,7 @@ from cloud_agent_host.manager_api.context import (
     fork_error_detail,
     shared_manifest,
     shared_spec,
+    supervised,
     supervisor_error,
     terminal_error_detail,
     workspace_error_detail,
@@ -120,20 +121,22 @@ class SharedSessionRoutes:
         self, thread_id: str, body: SharedSandboxIdentityRequest
     ) -> dict[str, Any]:
         """Restore DB-owned member aliases without waking the container."""
-        self._context.require_shared_supervisor()
+        # Each of an owner's workspace requests sends one first, and it waits while the group
+        # starts or stops. A further one waits for it, but no longer than it would alone.
+        wait_until = time.monotonic() + CONFLICT_WAIT_S
+        owner = self._context.require_shared_supervisor()
         if thread_id != body.origin_thread_id:
             raise HTTPException(status_code=422, detail="shared registration must name the origin")
-        # The control plane registers before an owner's workspace request, and passes this on.
-        descriptors = await self._context.supervisor_call(
-            lambda owner: owner.register_manifest(
+        # The control plane passes a failure on to the owner.
+        with supervised(SandboxError, ValueError, safe_detail=workspace_error_detail):
+            descriptors = await self._context.ordered_step(
+                f"register {body.sandbox_id}",
+                owner.register_manifest,
                 shared_spec(body),
                 shared_manifest(body.members),
                 expected_container_id=body.expected_container_id,
-            ),
-            SandboxError,
-            ValueError,
-            safe_detail=workspace_error_detail,
-        )
+                wait_until=wait_until,
+            )
         return {
             "ok": True,
             "sandbox_id": body.sandbox_id,
@@ -266,6 +269,7 @@ class SharedSessionRoutes:
             lambda owner: owner.kept_login(thread_id, body.token, mark=body.mark),
             SandboxError,
             ValueError,
+            executor=self._context.preparation_pool,
         )
         if copy is None:
             return {"changed": False}
@@ -284,17 +288,16 @@ class SharedSessionRoutes:
 
         The answer carries the owner's credential, for the control plane alone.
         """
-        copy = await self._context.supervisor_call(
-            lambda owner: owner.new_sign_in(
+        owner = self._context.require_shared_supervisor()
+        with supervised(SandboxError, ValueError, safe_detail=terminal_error_detail):
+            copy = await self._context.owner_request(
+                thread_id,
+                owner.new_sign_in,
                 thread_id,
                 runtime_id=body.runtime_id,
                 slot_id=body.slot_id,
                 give_back=body.give_back,
-            ),
-            SandboxError,
-            ValueError,
-            safe_detail=terminal_error_detail,
-        )
+            )
         if copy is None:
             return {"changed": False}
         return {"changed": True, "content": encode_login(copy.data), "digest": copy.digest}
@@ -305,7 +308,10 @@ class SharedSessionRoutes:
     ) -> dict[str, Any]:
         """Read the notes a leased member's CLI keeps in the sandbox, as the member."""
         notes = await self._context.supervisor_call(
-            lambda owner: owner.native_memories(thread_id, body.token), SandboxError, ValueError
+            lambda owner: owner.native_memories(thread_id, body.token),
+            SandboxError,
+            ValueError,
+            executor=self._context.preparation_pool,
         )
         return {"notes": [note.model_dump() for note in notes]}
 
@@ -370,6 +376,7 @@ class SharedSessionRoutes:
             ),
             *translated,
             safe_detail=hidden_detail,
+            executor=self._context.preparation_pool,
         )
         result = await self._context.supervisor_call(
             lambda owner: owner.fork_native(
@@ -385,6 +392,7 @@ class SharedSessionRoutes:
             ),
             *translated,
             safe_detail=hidden_detail,
+            executor=self._context.preparation_pool,
         )
         return asdict(result)
 

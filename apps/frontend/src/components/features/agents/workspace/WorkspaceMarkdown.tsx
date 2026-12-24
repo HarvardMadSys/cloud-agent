@@ -17,6 +17,7 @@ import { useT } from '@/components/providers';
 import { BoundedMarkdown } from '@/components/ui/BoundedMarkdown';
 import { MarkdownCode, MarkdownPre } from '@/components/ui/Markdown';
 import { REMARK_PLUGINS } from '@/components/ui/markdownBlocks';
+import { useNearView } from '@/lib/useNearView';
 import { workspaceLinkPath } from '@/lib/workspaceLink';
 
 import { looksLikeImage, useWorkspaceImage } from './WorkspaceImage';
@@ -223,7 +224,7 @@ function DocumentLink({ href, children, node: _node, ...attributes }: Props<'a'>
   );
 }
 
-/** A picture the repository holds, read through the workspace like any file. */
+/** A picture the repository holds, read through the workspace once it comes near the view. */
 function RepositoryImage({
   jobId,
   path,
@@ -238,14 +239,20 @@ function RepositoryImage({
   label: string;
 }) {
   const insideLink = useContext(InsideLinkContext);
-  const { url, failed } = useWorkspaceImage(jobId, path);
+  const place = useRef<HTMLSpanElement>(null);
+  const near = useNearView(place);
+  const { url, failed } = useWorkspaceImage(jobId, near ? path : null);
   if (url) {
     // A bounded authorized Blob of passive raster bytes, not a remote image.
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={url} alt={alt} className="inline-block max-w-full rounded align-middle" />;
   }
   if (failed && !insideLink) return <DocumentLink href={src}>{label}</DocumentLink>;
-  return <span className="text-secondary">{label}</span>;
+  return (
+    <span ref={place} className="text-secondary">
+      {label}
+    </span>
+  );
 }
 
 /**

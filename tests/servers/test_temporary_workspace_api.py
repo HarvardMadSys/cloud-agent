@@ -21,6 +21,7 @@ from tests.support.jobs import (
 )
 from tests.support.observers import open_streams
 from tests.support.owners import on_connection
+from tests.support.start_fences import fenced
 
 from cloud_agent.api import workspace
 from cloud_agent.api._stream_slots import DOWNLOAD_SLOTS
@@ -227,8 +228,8 @@ class _SandboxManager:
         self.archive = archive
         self.calls: list[tuple[str, str]] = []
 
-    def with_start_seq(self, _start_seq: int | None):
-        return self
+    def with_start_fence(self, count_start: Any):
+        return fenced(self, count_start)
 
     async def register_shared_sandbox(self, _sandbox: dict[str, Any]) -> None:
         return None

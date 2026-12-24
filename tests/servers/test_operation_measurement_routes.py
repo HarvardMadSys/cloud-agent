@@ -59,6 +59,7 @@ from tests.support.jobs import (
     _build_app,
     _create_job,
 )
+from tests.support.start_fences import fenced
 
 SANDBOX_MANAGER_URL = "http://sandbox_manager.test:8092"
 SANDBOX_MANAGER_HOST = "host-under-test"
@@ -258,8 +259,8 @@ class _RecordingClient:
             pass
         return call
 
-    def with_start_seq(self, _start_seq: int | None):
-        return self
+    def with_start_fence(self, count_start: Any):
+        return fenced(self, count_start)
 
     async def register_shared_sandbox(self, _sandbox: dict[str, Any]) -> None:
         """Accept the manifest re-registration a workspace request performs."""
@@ -752,7 +753,7 @@ def _http_for(http: Any):
     from contextlib import asynccontextmanager
 
     @asynccontextmanager
-    async def _open(_timeout: float):
+    async def _open(_timeout: float, _places: str | None):
         yield http
 
     return _open

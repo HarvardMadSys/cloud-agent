@@ -1,36 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
-import { scrollerOf } from '@/lib/geometry';
+import { useNearView } from '@/lib/useNearView';
 import type { AgentDiffFile } from '../types';
 import { CHANGE_INK } from '@/components/features/agents/changeInks';
-
-/** How far beyond the panel's visible part a file starts to be drawn. */
-const DRAW_AHEAD = '600px 0px';
-
-/**
- * Whether the node's place has come near the visible part of what it scrolls in; once near, it
- * stays so.
- */
-function useNearView(ref: RefObject<HTMLElement>): boolean {
-  const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined');
-  useEffect(() => {
-    const node = ref.current;
-    if (near || !node) return undefined;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) setNear(true);
-      },
-      { root: scrollerOf(node), rootMargin: DRAW_AHEAD },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [near, ref]);
-  return near;
-}
 
 /** Long enough for the files above to be drawn, and most of their reads to answer. */
 const SETTLE_MS = 1000;

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/api/agents', () => ({ getAgentJobImage: vi.fn() }));
 
 import { getAgentJobImage } from '@/lib/api/agents';
+import { stubNearView } from '@/lib/nearViewTestSupport';
 import {
   WorkspaceMarkdown,
   documentLinkPath,
@@ -36,6 +37,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   URL.createObjectURL = createObjectURL;
   URL.revokeObjectURL = revokeObjectURL;
   Element.prototype.scrollIntoView = scrollIntoView;
@@ -228,6 +230,21 @@ describe('workspace document', () => {
       'href',
       'https://img.shields.io/badge/ci-passing-green.png',
     );
+  });
+
+  it('reads a repository image only once its place comes near the view', async () => {
+    const bringNear = stubNearView();
+    vi.mocked(getAgentJobImage).mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
+    renderDocument('![Flow](images/flow.png)\n\n![Map](images/map.png)');
+    expect(getAgentJobImage).not.toHaveBeenCalled();
+
+    bringNear(screen.getByText('Image: Map'));
+
+    expect(await screen.findByRole('img', { name: 'Map' })).toBeInTheDocument();
+    expect(vi.mocked(getAgentJobImage).mock.calls.map(([, path]) => path)).toEqual([
+      'docs/images/map.png',
+    ]);
+    expect(screen.getByText('Image: Flow')).toBeInTheDocument();
   });
 
   it('offers to open a repository image that cannot be shown', async () => {

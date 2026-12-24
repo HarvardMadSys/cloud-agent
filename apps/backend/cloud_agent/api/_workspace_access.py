@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+from functools import partial
 from typing import TYPE_CHECKING, Protocol
 
 from cloud_agent.api.errors import typed_error
@@ -9,11 +11,15 @@ from cloud_agent.api.workspace_errors import (
     _sandbox_manager_http_error,
 )
 from cloud_agent.domain.execution import TERMINAL_STATES
-from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent.sandbox_manager.sandbox_manager_client import (
+    SHARED_SANDBOX_TIMEOUT_S,
+    SandboxManagerError,
+)
 from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     hydrate_shared_sandbox_manager,
     sandbox_manager_for_host,
 )
+from cloud_agent_shared.owner_requests import MAX_OWNER_REQUESTS_PER_WORKSPACE, WorkspaceGate
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -34,6 +40,10 @@ class _WorkspaceAccessStorage(Protocol):
 #: Groups held only by a checkpoint until a turn recreates them; a workspace request could
 #: register the group as new.
 _RESTORE_STATES = frozenset({"cold", "restoring"})
+
+#: The registrations under way. The server holds one, and so a connection to it, while the chat's
+#: sandbox starts or stops.
+_REGISTRATIONS = WorkspaceGate(MAX_OWNER_REQUESTS_PER_WORKSPACE)
 
 
 def _workspace_restoring() -> HTTPException:
@@ -134,18 +144,25 @@ async def _registered_sandbox_manager(
         raise _workspace_moved()
     manager = sandbox_manager_for_host(route.host)
     try:
-        return await hydrate_shared_sandbox_manager(job, manager)
+        async with (
+            asyncio.timeout(SHARED_SANDBOX_TIMEOUT_S),
+            _REGISTRATIONS.enter(sandbox["sandbox_id"]),
+        ):
+            return await hydrate_shared_sandbox_manager(job, manager)
+    except TimeoutError as exc:
+        message = "The chat's sandbox is not answering. Try again in a moment."
+        raise typed_error(503, "workspace_unavailable", message) from exc
     except SandboxManagerError as exc:
         raise _sandbox_manager_http_error(exc) from exc
 
 
-async def _fenced_sandbox_manager(
+def _fenced_sandbox_manager(
     store: _WorkspaceAccessStorage,
     job: JobRow,
     sandbox_manager: SandboxManagerClient,
 ) -> SandboxManagerClient:
     """``sandbox_manager`` for the next request, which may start the chat's container."""
-    return sandbox_manager.with_start_seq(await fence_workspace_start(store, job))
+    return sandbox_manager.with_start_fence(partial(fence_workspace_start, store, job))
 
 
 async def _sandbox_manager_for_job(
@@ -156,12 +173,13 @@ async def _sandbox_manager_for_job(
 
     The start is counted only after the manager answered the registration: a host that is down
     starts nothing, and its chat must keep the restore point another host can take it from. The
-    group may be taken while the manager answers, so the fence compares the host again.
+    group may be taken while the manager answers, or while the request waits for the chat's
+    earlier ones, so the fence is taken last and compares the host again.
     """
     sandbox_manager = await _registered_sandbox_manager(store, job)
     if sandbox_manager is None:
         return None
-    return await _fenced_sandbox_manager(store, job, sandbox_manager)
+    return _fenced_sandbox_manager(store, job, sandbox_manager)
 
 
 def _terminal_control_manager(route: TerminalControlRoute) -> SandboxManagerClient | None:

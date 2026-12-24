@@ -1001,6 +1001,21 @@ msgstr ""
 
 #: ../developer/code-structure.md:165
 msgid ""
+"The programs in a sandbox decide how long a call into it takes. An "
+"owner's file and terminal requests therefore go through "
+"`ManagerContext.owner_request`: they run on a pool of their own, at most "
+"eight of one chat at a time, and the others wait without a thread. Turn "
+"starts, Stop and the health check use the event loop's default executor. "
+"The control plane takes a place of the same kind before it takes a "
+"connection (`SandboxManagerPoolLease.borrow`), so these requests never "
+"hold all of its connections to a server."
+msgstr ""
+"对沙箱的一次调用要多久，由沙箱里的程序决定。因此，所有者的文件和终端请求都经由 "
+"`ManagerContext.owner_request`：它们在专用的线程池上运行，同一个对话同时最多八个，其余的在等待时不占用线程。轮次启动、停止和健康检查使用事件循环的默认执行器。"
+"控制平面在占用连接之前也先取得同样的名额（`SandboxManagerPoolLease.borrow`），因此这些请求不会占满它到一台服务器的全部连接。"
+
+#: ../developer/code-structure.md:165
+msgid ""
 "`runner.py` is the command line. The host service "
 "(`service/host_service.py`) enrolls the host, heartbeats, claims turns up"
 " to its limit and drains on SIGTERM; `service/host_capabilities.py` holds"
@@ -1321,14 +1336,14 @@ msgid "The sandbox network's rules, and the SSH servers a group may reach"
 msgstr "沙箱网络的规则，以及沙箱组可以访问的 SSH 服务器"
 
 #: ../developer/code-structure.md
-msgid "`host_settings`, `host_capacity`, `sandbox_manager_wire`"
+msgid "`host_settings`, `host_capacity`, `owner_requests`, `sandbox_manager_wire`"
 msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"Host settings and capacity, and a group's identity as the Sandbox "
-"Manager's callers send it"
-msgstr "主机设置和容量，以及 Sandbox Manager 的调用方发送的沙箱组身份"
+"Host settings and capacity, how many owners' requests a host takes at "
+"once, and a group's identity as the Sandbox Manager's callers send it"
+msgstr "主机设置和容量、一台主机同时处理多少个所有者的请求，以及 Sandbox Manager 的调用方发送的沙箱组身份"
 
 #: ../developer/code-structure.md
 msgid "`environment`, `environment_snapshots`, `plugins`, `sandbox_mcp`"

@@ -3,7 +3,7 @@
 // The images written under the workspace's artifacts directory, where browser tools save
 // screenshots, while the turn ran.
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { ModalLayer } from '@/components/ui/DialogFrame';
@@ -13,6 +13,7 @@ import {
   type AgentWorkspaceImageApi,
   type AgentWorkspaceImagesApi,
 } from '@/lib/api/agents';
+import { useNearView } from '@/lib/useNearView';
 import { basename, useWorkspaceImage } from '../workspace/WorkspaceImage';
 import { hasSettledTurn } from './recordedTurnOutputs';
 import type { AgentJob } from '../types';
@@ -140,9 +141,12 @@ function Thumbnail({
   onOpen: (url: string) => void;
 }) {
   const t = useT();
-  const { url, failed } = useWorkspaceImage(jobId, image.path);
+  const button = useRef<HTMLButtonElement>(null);
+  const near = useNearView(button);
+  const { url, failed } = useWorkspaceImage(jobId, near ? image.path : null);
   return (
     <button
+      ref={button}
       type="button"
       disabled={!url}
       onClick={() => url && onOpen(url)}

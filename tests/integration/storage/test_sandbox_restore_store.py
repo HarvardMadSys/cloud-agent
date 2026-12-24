@@ -721,9 +721,13 @@ class _HostManager:
         if not self._answers:
             raise SandboxManagerError(503, "The shared chat supervisor is temporarily unavailable.")
 
-    def with_start_seq(self, start_seq: int | None) -> Any:
-        self.start_seq = start_seq
+    def with_start_fence(self, count_start: Callable[[], Awaitable[int | None]]) -> Any:
+        self._count_start = count_start
         return self
+
+    async def request(self) -> None:
+        """A workspace request, which takes its fence as the real client's does."""
+        self.start_seq = await self._count_start()
 
 
 async def test_a_chat_opened_while_its_host_is_down_still_moves_to_another(
@@ -810,11 +814,13 @@ async def test_a_request_to_the_host_a_chat_just_left_starts_nothing_there(
         if taken_during == "registration":
             await _sandbox_manager_for_job(job_store, opened)
         else:
-            # Opening a terminal reads its environment between the two steps.
+            # Opening a terminal reads its environment between the two steps, and the request may
+            # wait for the chat's earlier ones.
             assert await _registered_sandbox_manager(job_store, opened) is manager
+            _fenced_sandbox_manager(job_store, opened, manager)  # type: ignore[arg-type]
             await taken()
             await count()
-            await _fenced_sandbox_manager(job_store, opened, manager)  # type: ignore[arg-type]
+        await manager.request()
     await count()
 
     assert refused.value.status_code == 409
@@ -836,6 +842,7 @@ async def test_a_run_whose_terminals_were_listed_is_covered_by_its_checkpoint(
     assert opened is not None
 
     assert await _sandbox_manager_for_job(job_store, opened) is manager
+    await manager.request()
     assert await _registered_sandbox_manager(job_store, opened) is manager
     assert manager.start_seq == group["start_seq"] + 1
 
