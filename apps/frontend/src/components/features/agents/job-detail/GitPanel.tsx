@@ -13,6 +13,7 @@ import { ChangedFilePreview } from '../workspace/ChangedFilePreview';
 import { DiffFileFacts } from '../workspace/DiffFileFacts';
 import { useChangeCount, type ShownChangeCount } from '../workspace/changeCount';
 import { diffDisplay } from '../workspace/diffDisplay';
+import { changedPicture, DiffImages } from '../workspace/DiffImages';
 import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
 import { knownTooLarge, loadWorkspaceGit } from '../workspace/workspaceGitCache';
 import { fullViewFiles } from '../workspace/workspaceGitMetadata';
@@ -39,15 +40,39 @@ const REPOSITORY_VIEWS: GitView[] = ['diff', 'review', 'commits'];
 const SCRATCH_VIEWS: GitView[] = ['preview', 'diff', 'commits'];
 
 /** About how tall a file's diff is drawn. */
-const diffHeight = (file: AgentDiffFile) =>
-  `${(Math.min(file.lines.length, MAX_DIFF_LINES) * 1.22).toFixed(2)}rem`;
+const diffHeight = (file: AgentDiffFile, pictures: boolean) => {
+  const lines = Math.min(file.lines.length, MAX_DIFF_LINES) * 1.22;
+  return `${(lines + (pictures && changedPicture(file) ? 19.5 : 0)).toFixed(2)}rem`;
+};
 const PREVIEW_HEIGHT = 'min(28rem, 60vh)';
 
-function DiffLinesView({ file }: { file: AgentDiffFile }) {
+/** What to read the pictures of a diff from. A diff kept without its workspace has no task. */
+function pictureSource(
+  job: Pick<AgentJob, 'id' | 'workspaceGitRevision'>,
+  live: AgentGitWorkspaceApi | null,
+  refreshKey: number,
+): { jobId: string | null; version: string } {
+  return {
+    jobId: live?.available ? job.id : null,
+    version: `${refreshKey}:${live?.revision ?? job.workspaceGitRevision ?? ''}`,
+  };
+}
+
+function DiffLinesView({
+  file,
+  jobId,
+  version,
+}: {
+  file: AgentDiffFile;
+  /** The task whose workspace holds the file, or null for a diff kept without its workspace. */
+  jobId: string | null;
+  version: string;
+}) {
   const { locale, t } = useLocale();
   const lang = LOCALE_HTML_LANG[locale];
   const region = useRef<HTMLPreElement>(null);
   const { lines, facts } = diffDisplay(file);
+  const picture = jobId === null ? null : changedPicture(file);
   // Rows the owner has asked to see. A new diff of the file starts again from its first rows.
   const [drawn, setDrawn] = useState({ file, rows: MAX_DIFF_LINES });
   const current = drawn.file === file;
@@ -59,7 +84,10 @@ function DiffLinesView({ file }: { file: AgentDiffFile }) {
   });
   return (
     <>
-      <DiffFileFacts facts={facts} empty={!lines.length} />
+      <DiffFileFacts facts={facts} empty={!lines.length && !picture} />
+      {picture && jobId !== null ? (
+        <DiffImages jobId={jobId} picture={picture} version={version} />
+      ) : null}
       {lines.length ? (
         <pre
           ref={region}
@@ -292,6 +320,7 @@ export function GitPanel({
     [files],
   );
 
+  const source = pictureSource(job, live, refreshKey);
   const read = { live, loading, failure: error };
   const changedFiles = useFileCount(files, { live, loading, changeCount });
 
@@ -410,7 +439,9 @@ export function GitPanel({
             label={changedFiles}
             reveal={reveal}
             onReveal={(path) => setReveal({ path })}
-            height={(file) => (view === 'preview' ? PREVIEW_HEIGHT : diffHeight(file))}
+            height={(file) =>
+              view === 'preview' ? PREVIEW_HEIGHT : diffHeight(file, source.jobId !== null)
+            }
           >
             {(file) =>
               view === 'preview' ? (
@@ -418,7 +449,7 @@ export function GitPanel({
                   jobId={job.id}
                   file={file}
                   active={active}
-                  version={`${refreshKey}:${live?.revision ?? job.workspaceGitRevision ?? ''}`}
+                  version={source.version}
                   onOpenFile={onOpenFile}
                   onShowDiff={() => {
                     setView('diff');
@@ -426,7 +457,7 @@ export function GitPanel({
                   }}
                 />
               ) : (
-                <DiffLines file={file} />
+                <DiffLines file={file} {...source} />
               )
             }
           </ChangedFilesStack>

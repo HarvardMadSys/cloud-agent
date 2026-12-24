@@ -89,9 +89,28 @@ export async function getAgentJobImage(
 export const FILE_DOWNLOAD_MAX_BYTES = 10 * 1024 * 1024;
 
 /** One file of any kind, past what a preview holds. */
-export async function downloadAgentJobFile(jobId: string, path: string): Promise<Blob> {
+export async function downloadAgentJobFile(
+  jobId: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<Blob> {
   const resp = await fetchWithAuth(
     withQuery(`/v1/agent/jobs/${encodeURIComponent(jobId)}/files/download`, { path }),
+    { signal },
+  );
+  await expectOk(resp);
+  return resp.blob();
+}
+
+/** One file as it was before the changes the Git view shows, with the same limit. */
+export async function downloadAgentJobBaseFile(
+  jobId: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const resp = await fetchWithAuth(
+    withQuery(`/v1/agent/jobs/${encodeURIComponent(jobId)}/git/file`, { path }),
+    { signal },
   );
   await expectOk(resp);
   return resp.blob();

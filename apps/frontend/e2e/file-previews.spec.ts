@@ -187,3 +187,71 @@ test('a PDF shows its pages with their fonts, and one past the limit is read who
     .toBeGreaterThan(0.01);
   expect(failures).toEqual([]);
 });
+
+test('a changed plot shows before and after in Diff, one above the other on a phone', async ({
+  page,
+}, info) => {
+  const { workspace, views } = await openFiles(page, {});
+  const title = await page.title();
+  const changed = [
+    'diff --git a/plot.png b/plot.png',
+    'index 1111111..2222222 100644',
+    'Binary files a/plot.png and b/plot.png differ',
+    'diff --git a/loss.svg b/loss.svg',
+    'index 1111111..2222222 100644',
+    '--- a/loss.svg',
+    '+++ b/loss.svg',
+    '@@ -1 +1 @@',
+    '-<svg>old</svg>',
+    '+<svg>new</svg>',
+  ].join('\n');
+  const changes = ['plot.png', 'loss.svg'].map((path) => ({ code: ' M', path }));
+  await page.route(/\/jobs\/source\/git(\/metadata)?(\?|$)/, (route) =>
+    route.fulfill({
+      json: {
+        available: true,
+        revision: 'b'.repeat(64),
+        branch: 'main',
+        changes,
+        change_count: changes.length,
+        patch: changed,
+        commits: [],
+      },
+    }),
+  );
+  const image = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  const file = (path: string | null) => (path === 'loss.svg' ? PLOT : image);
+  for (const pattern of [
+    '**/jobs/source/git/file?*',
+    '**/jobs/source/files/download?*',
+    '**/jobs/source/files/image?*',
+  ])
+    await page.route(pattern, (route) =>
+      route.fulfill({
+        body: file(new URL(route.request().url()).searchParams.get('path')),
+        contentType: pattern.includes('image') ? 'image/png' : 'application/octet-stream',
+      }),
+    );
+  await views.getByRole('tab', { name: /^Git/ }).click();
+  const git = workspace.getByLabel('Git workspace');
+  await git.getByRole('button', { name: 'Refresh' }).click();
+  for (const path of ['plot.png', 'loss.svg']) {
+    const before = git.getByRole('img', { name: `${path} before the change` });
+    const after = git.getByRole('img', { name: `${path} after the change` });
+    for (const side of [before, after])
+      await expect
+        .poll(() => side.evaluate((node: HTMLImageElement) => node.naturalWidth))
+        .toBeGreaterThan(0);
+    const [above, below] = [(await before.boundingBox())!, (await after.boundingBox())!];
+    expect(below.y).toBeGreaterThan(above.y + above.height);
+    expect(below.x + below.width).toBeLessThanOrEqual(390);
+  }
+  await expect(git.getByRole('region', { name: 'Diff for loss.svg' })).toContainText('new');
+  await expect(git.getByText('Binary files have no line diff.')).toHaveCount(0);
+  await git.getByRole('img', { name: 'loss.svg before the change' }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('diff.png') });
+  expect(await page.title()).toBe(title);
+});
