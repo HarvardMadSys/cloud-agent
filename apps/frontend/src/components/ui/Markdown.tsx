@@ -216,6 +216,8 @@ function MarkdownSectionView({
       {...markdownOptions(workspaceLinks)}
       remarkPlugins={blockPlugins(block)}
       text={block.source}
+      // A block has its tree from `outlineMarkdown`, which checks a text before it parses it.
+      checked={block.tree !== undefined}
     />
   );
 }

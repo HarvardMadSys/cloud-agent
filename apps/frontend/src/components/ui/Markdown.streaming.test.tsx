@@ -494,6 +494,21 @@ describe('what is parsed again', () => {
     expect(first.whole).toBe(true);
   });
 
+  it('renders a text whole once too many of its blocks have settled', () => {
+    const grow = (unit: string, units: number) => {
+      let outline = outlineMarkdown(null, unit);
+      for (let count = 50; count <= units; count += 50) {
+        outline = outlineMarkdown(outline, unit.repeat(count));
+      }
+      return outline;
+    };
+    expect(grow('a\n\n', 10_200).whole).toBe(true);
+    // `costsTooMuch` counts one of the two blocks here, so whole this text would be drawn at once.
+    const outline = grow('# a\nb\n\n', 5200);
+    expect(outline.settledBlocks).toBeGreaterThan(10_000);
+    expect(outline.whole).toBe(false);
+  });
+
   it('renders a text that defines references whole', () => {
     const defined = outlineMarkdown(outlineMarkdown(null, 'See [x].'), 'See [x].\n\n[x]: /x\n');
     expect(defined.whole).toBe(true);

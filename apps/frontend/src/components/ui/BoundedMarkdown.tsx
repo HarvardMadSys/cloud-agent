@@ -31,15 +31,17 @@ export class MarkdownBoundary extends Component<
 /**
  * Markdown from an agent or a repository. Text that nests too deeply or holds too much to render,
  * or that fails to, is shown as written, so it cannot freeze or take down the page around it.
+ * `checked` says that the text is known to be within the limits.
  */
 export function BoundedMarkdown({
   text,
+  checked = false,
   ...options
-}: Omit<Options, 'children'> & { text: string }) {
+}: Omit<Options, 'children'> & { text: string; checked?: boolean }) {
   // Once over a limit, a growing text stays over it, so it is not checked again for each piece.
   const refused = useRef<string | null>(null);
   if (refused.current === null || !text.startsWith(refused.current)) {
-    refused.current = nestsTooDeep(text) || costsTooMuch(text) ? text : null;
+    refused.current = !checked && (nestsTooDeep(text) || costsTooMuch(text)) ? text : null;
   }
   if (refused.current !== null) return <PlainText text={text} />;
   return (

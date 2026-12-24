@@ -10,7 +10,7 @@ import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified, type PluggableList, type Processor } from 'unified';
 
-import { costsTooMuch } from './markdownCost';
+import { costsTooMuch, MAX_BLOCKS } from './markdownCost';
 import { nestsTooDeep } from './markdownNesting';
 
 /** The remark plugins all Markdown renders with, blocks included. */
@@ -162,7 +162,9 @@ export function outlineMarkdown(
   if (!grew || previous.whole) return wholeText(text, grew);
   const offset = previous.settledLength;
   const tail = text.slice(offset);
-  if (tail.includes('\uFEFF') || nestsTooDeep(tail) || costsTooMuch(tail)) {
+  // What settled is not parsed again, but React goes over all these blocks for each piece.
+  const counted = previous.settledBlocks > MAX_BLOCKS ? text : tail;
+  if (tail.includes('\uFEFF') || nestsTooDeep(tail) || costsTooMuch(counted)) {
     return wholeText(text, true);
   }
   const tree = parser.parse(tail);
