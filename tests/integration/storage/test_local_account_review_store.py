@@ -11,11 +11,13 @@ from tests.support.local_accounts import (
     LOCAL_SECRET,
     PASSWORD,
     act,
+    finish_termination,
     make_account,
 )
 
 from cloud_agent.accounts import config, tokens
 from cloud_agent.accounts.passwords import hash_password
+from cloud_agent.accounts.policy import POLICY_ACTOR
 from cloud_agent.application.accounts import InvalidToken, LocalAccountFlows
 from cloud_agent.domain.accounts import AccountTransitionRefused, permissions_for
 
@@ -122,6 +124,30 @@ async def test_with_verification_off_a_listed_domain_waits_for_proof_of_its_mail
     await _reset(storage, recorder.flows, outcome.account.id, "Another1Horse")
     approved = await storage.local_accounts.get_account(outcome.account.id)
     assert approved is not None and approved.admission_status == "approved"
+
+
+@pytest.mark.parametrize(
+    ("admission", "decided"),
+    [
+        ("pending", ["reject"]),
+        ("approved", ["revoke"]),
+        ("approved", ["suspend", "restore"]),
+        ("approved", ["delete", "resume"]),
+    ],
+    ids=["rejected", "withdrawn", "suspended", "closed"],
+)
+async def test_the_policy_leaves_a_renewed_application_to_an_administrator(
+    storage, admission, decided
+):
+    accounts = storage.local_accounts
+    account_id = await make_account(storage, "member@lab.edu", admission=admission)
+    for action in decided:
+        await act(storage, account_id, action)
+        await finish_termination(storage, account_id)
+    await accounts.submit_application(account_id=account_id, purpose="again")
+    assert await accounts.approve_by_policy(account_id=account_id, actor_id=POLICY_ACTOR) is None
+    approved = await act(storage, account_id, "approve")
+    assert approved.account.admission_status == "approved"
 
 
 async def test_every_identity_records_what_verified_it(storage, pool):

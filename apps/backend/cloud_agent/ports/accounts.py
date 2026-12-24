@@ -690,7 +690,8 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
     ) -> tuple[AccountRecord, bool]:
         """Apply, or resubmit after a rejection or revocation; repeating pending is a no-op.
 
-        The flag says whether this call made the application pending.
+        Resubmitting keeps who decided before (``reviewed_by``). The flag says whether
+        this call made the application pending.
         """
         ...
 
@@ -718,7 +719,7 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
 
         The automatic counterpart of an administrator's approval, in its own
         audited transaction: refused (``None``) unless the account is active,
-        verified, not yet approved and has no open termination.
+        verified, never decided on before and has no open termination.
         """
         ...
 

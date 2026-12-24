@@ -580,7 +580,7 @@ class PostgresLocalAccountRepository(
                 """
                 UPDATE agent_local_admissions
                 SET status = 'pending', purpose = $2, review_reason = NULL,
-                    submitted_at = NOW(), reviewed_at = NULL, reviewed_by = NULL
+                    submitted_at = NOW(), reviewed_at = NULL
                 WHERE account_id = $1
                 """,
                 account_id,
@@ -640,6 +640,9 @@ class PostgresLocalAccountRepository(
                 current.status != "active"
                 or not current.identity_verified
                 or current.admission_status in ("approved", "rejected", "revoked")
+                # An earlier decision is an administrator's to change: applying again
+                # keeps who made it.
+                or current.reviewed_by is not None
             ):
                 return None
             try:
