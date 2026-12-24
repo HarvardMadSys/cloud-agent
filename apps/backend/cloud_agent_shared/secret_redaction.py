@@ -367,6 +367,7 @@ _TEXT_DATA_KEYS = frozenset(
         "raw",
         "stdout",
         "stderr",
+        "structured_output",
     }
 )
 
