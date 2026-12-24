@@ -157,6 +157,20 @@ async def test_a_successful_sign_in_counts_like_any_other_attempt(http, pool):
     assert await _hits(pool, "login_email", _EMAIL) == 5
 
 
+async def test_a_recognized_browser_counts_toward_the_accounts_own_window(http, pool, monkeypatch):
+    monkeypatch.setenv("AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN", "2")
+    body = {"identifier": _EMAIL, "password": PASSWORD}
+    headers = {"x-forwarded-for": _OWNER_ADDRESS}
+    statuses = [
+        (await http.post("/v1/auth/login", json=body, headers=headers)).status_code
+        for _ in range(5)
+    ]
+    # Two sign-ins count as the recognized browser's, the others like any browser's.
+    assert statuses == [200] * 4 + [429]
+    assert await _hits(pool, "login_devices", _EMAIL) == 4
+    assert await _hits(pool, "login_email", _EMAIL) == 3
+
+
 async def test_spellings_of_the_address_share_its_windows(http, pool):
     address = "198.51.100.9"
     spellings = [

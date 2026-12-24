@@ -427,8 +427,11 @@ def address_windows(
     return [(bucket, address, window_s, limit) for bucket, window_s, limit in windows]
 
 
-async def enforce_rate_limits(request: Request, rules: Iterable[RateRule]) -> None:
-    """Count one attempt in every rule's window; 429 if any is over, 503 if it cannot count."""
+async def rate_limit_wait(request: Request, rules: Iterable[RateRule]) -> float:
+    """Count one attempt in every rule's window; the longest wait of those over, else 0.
+
+    503 if it cannot count.
+    """
     accounts = local_accounts(request)
     wait = 0.0
     try:
@@ -456,6 +459,12 @@ async def enforce_rate_limits(request: Request, rules: Iterable[RateRule]) -> No
             "Sign-in is temporarily unavailable.",
             **{"Retry-After": str(RETRY_AFTER_SECONDS)},
         ) from None
+    return wait
+
+
+async def enforce_rate_limits(request: Request, rules: Iterable[RateRule]) -> None:
+    """Count one attempt in every rule's window; 429 if any is over, 503 if it cannot count."""
+    wait = await rate_limit_wait(request, rules)
     if wait > 0:
         raise typed_error(
             429,

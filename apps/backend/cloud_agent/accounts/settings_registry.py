@@ -127,6 +127,7 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         1,
         10000,
         env="AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN",
+        description="Browsers recognized by their device cookie share a window of this size.",
     ),
     Setting(
         "accounts.login_ip_per_hour",

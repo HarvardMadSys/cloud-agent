@@ -33,6 +33,7 @@ from cloud_agent.api._local_auth import (
     local_flows,
     local_session_user,
     mail_available,
+    rate_limit_wait,
     refusal_response,
     require_json,
     signup_enabled,
@@ -108,18 +109,22 @@ FAILURE_REASONS: dict[type[Exception], str] = {
 async def enforce_login_limits(request: Request, identifier: str) -> None:
     """Count one password attempt for an identifier; 429 if it is over.
 
-    A browser with a device-cookie entry for the identifier counts in its own window
-    alone, so nobody else can lock it out. Otherwise the per-address windows count first,
-    and only an attempt they let through counts in the account's own: guessing from one
+    A browser with a device-cookie entry for the identifier counts in the entry's own
+    window, so nobody without an entry can lock it out, and in one that all of the
+    identifier's entries share, which holds them to the account's limit together. Once
+    that one is full, the browser counts like any other: the per-address windows first,
+    and only an attempt they let through in the account's own, so guessing from one
     address does not lock the owner out elsewhere. A request whose address is a proxy's
     counts in one shared, wider window instead (``unresolved_windows``).
     """
     key = identifier_key(identifier)
     per_address = integer_setting("accounts.login_per_15min")
+    per_account = integer_setting("accounts.login_account_per_15min")
     device = recognized_device(request.cookies, key)
     if device is not None:
         await enforce_rate_limits(request, [("login_device", device, FIFTEEN_MIN, per_address)])
-        return
+        if not await rate_limit_wait(request, [("login_devices", key, FIFTEEN_MIN, per_account)]):
+            return
     address = client_bucket(request)
     per_address_hour = integer_setting("accounts.login_ip_per_hour")
     if address is not None:
@@ -132,10 +137,7 @@ async def enforce_login_limits(request: Request, identifier: str) -> None:
         )
     else:
         await enforce_rate_limits(request, unresolved_windows(("login_ip", HOUR, per_address_hour)))
-    await enforce_rate_limits(
-        request,
-        [("login_email", key, FIFTEEN_MIN, integer_setting("accounts.login_account_per_15min"))],
-    )
+    await enforce_rate_limits(request, [("login_email", key, FIFTEEN_MIN, per_account)])
 
 
 def mail_rules(request: Request, email: str) -> list[RateRule]:

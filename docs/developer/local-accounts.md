@@ -538,7 +538,8 @@ checked again in that transaction (`actor_not_admin`).
 - A browser that signed in to an account before carries a signed device
   cookie (`__Host-cloud_agent_device`) and has its own sign-in window, so
   others guessing that account's password from the same address cannot lock it
-  out there.
+  out there. All browsers recognized for an account also share one window. Once
+  that is full they are not refused, but count like any other browser.
 - A link proves a mailbox, not that whoever follows it chose the account's
   password, so `POST /v1/auth/verify-email` redeems a link only for the
   account's own: the browser that signed the account up or gave its password
@@ -606,7 +607,7 @@ replica and keyed by hashes of the normalized identifier:
 
 | Limit | Default |
 |---|---|
-| Sign-in (settings) | 5 per identifier and address, and 50 per identifier, in 15 minutes; 20 per address in an hour |
+| Sign-in (settings) | 5 per identifier and address, and 50 per identifier, in 15 minutes; 20 per address in an hour. For recognized browsers instead 5 each, and 50 per identifier, in 15 minutes |
 | Sign-up (settings) | 5 per address in an hour and 10 in a day; one shared budget for sign-ups whose address cannot be told |
 | Mail | 3 per email in an hour and 10 in a day; 10 per address in an hour |
 | Token redemption | 30 per address in 15 minutes |

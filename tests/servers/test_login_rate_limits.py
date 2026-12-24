@@ -8,8 +8,9 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 from starlette.requests import Request
+from starlette.responses import Response
 
-from cloud_agent.accounts import config
+from cloud_agent.accounts import config, device_cookie
 from cloud_agent.accounts.tokens import rate_limit_key
 from cloud_agent.api import auth, auth_phone
 
@@ -46,18 +47,26 @@ def counters(monkeypatch):
     return _Counters()
 
 
-def _request(counters: _Counters, address: str) -> Request:
+def _request(counters: _Counters, address: str, cookie: str = "") -> Request:
     app = SimpleNamespace(state=SimpleNamespace(storage=SimpleNamespace(local_accounts=counters)))
-    return Request({"type": "http", "headers": [], "client": (address, 40000), "app": app})
+    headers = [(b"cookie", cookie.encode())] if cookie else []
+    return Request({"type": "http", "headers": headers, "client": (address, 40000), "app": app})
 
 
-async def _attempt(counters: _Counters, email: str, address: str) -> int:
+async def _attempt(counters: _Counters, email: str, address: str, cookie: str = "") -> int:
     """The status the limits answer: 200 if the attempt goes on to the password check."""
     try:
-        await auth.enforce_login_limits(_request(counters, address), email)
+        await auth.enforce_login_limits(_request(counters, address, cookie), email)
     except HTTPException as refused:
         return refused.status_code
     return 200
+
+
+def _recognized(email: str) -> str:
+    """The cookie of a browser that has just signed in to ``email``."""
+    answer = Response()
+    device_cookie.remember_device(answer, [email], None)
+    return answer.headers["set-cookie"].split(";", 1)[0]
 
 
 async def test_unicode_spellings_of_one_mailbox_share_its_windows(counters):
@@ -98,6 +107,22 @@ async def test_an_address_that_cannot_be_counted_is_refused(counters):
     counters.fail_bucket = "login_email_ip"
     assert await _attempt(counters, _OWNER, "198.51.100.11") == 503
     assert counters.calls[-1] == "login_email_ip"
+
+
+async def test_a_recognized_browser_has_a_window_nobody_else_fills(counters):
+    address, cookie = "198.51.100.12", _recognized(_OWNER)
+    assert [await _attempt(counters, _OWNER, address) for _ in range(6)] == [200] * 5 + [429]
+    statuses = [await _attempt(counters, _OWNER, address, cookie) for _ in range(6)]
+    assert statuses == [200] * 5 + [429]
+
+
+async def test_an_accounts_recognized_browsers_share_one_window(counters, monkeypatch):
+    monkeypatch.setenv("AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN", "8")
+    browsers = [_recognized(_OWNER) for _ in range(15)]
+    statuses = [await _attempt(counters, _OWNER, "198.51.100.13", one) for one in browsers[:14]]
+    # Past the eight they share, they count like any other browser at their address.
+    assert statuses == [200] * (8 + 5) + [429]
+    assert await _attempt(counters, _OWNER, "198.51.100.14", browsers[14]) == 200
 
 
 # ── Sign-ups whose client address cannot be told (scope review G11) ──────

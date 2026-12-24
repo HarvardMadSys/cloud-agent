@@ -2,7 +2,7 @@
 
 OWASP's "Slow down online guessing attacks with device cookies": a sign-in from a recognized browser
 is counted in a rate-limit window of its own, so whoever knows an identifier cannot keep the account
-locked out from a shared address.
+locked out from a shared address. One more window counts all of an account's entries together.
 
 An entry is a random nonce, which keys that window, an expiry and the HMAC of both with each of the
 account's identifiers. It carries no other authority, since the password is checked as always, so
