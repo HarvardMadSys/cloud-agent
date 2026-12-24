@@ -464,12 +464,62 @@ def test_containers_there_was_no_time_to_ask_about_are_named_and_the_supervisor_
     assert any("too slow to be asked" in item.reason for item in unreadable)
 
 
+@pytest.mark.parametrize("count", [6, 7])
+def test_healthy_containers_behind_many_that_hang_return(monkeypatch, count):
+    """Those that hang come first in the listing and use up all the time there is to ask."""
+    host = _Host(monkeypatch, running=False)
+    everything = _with_more(host, 12)
+    hanging = {f"container-{index}" for index in range(count)}
+    _Slow(monkeypatch, host, hanging)
+
+    first = host.manager.list()
+    assert first.container_ids == everything
+    assert [item.container_id for item in first.readable] == ["container-11"]
+    # The first listing asked six. A seventh that hangs holds the healthy ones up once more.
+    for _ in range(count - 6):
+        host.now += 1
+        assert host.manager.list().container_ids == everything
+    for _ in range(3):
+        host.now += 1
+        listed = host.manager.list()
+        assert {item.container_id for item in listed.readable} == everything - hanging
+        assert {item.container_id for item in listed.unreadable} == hanging
+
+
+def test_a_listing_that_fails_remembers_what_it_asked(monkeypatch, caplog):
+    """No listing gets to a healthy container at once, but each one gets further."""
+    host = _Host(monkeypatch, running=False)
+    everything = _with_more(host, 12)
+    healthy = {"container-9", "container-10"}
+    _Slow(monkeypatch, host, everything - healthy)
+
+    with (
+        caplog.at_level(logging.ERROR),
+        pytest.raises(SandboxError, match="answers for none"),
+    ):
+        host.manager.list()
+    logged = [record for record in caplog.records if record.event == "chat_sandbox_unreadable"]
+    assert {record.container_id for record in logged} == everything
+
+    # Three that hang were not asked yet, and each listing asks one more of them.
+    for _ in range(3):
+        host.now += 1
+        with contextlib.suppress(SandboxError):
+            host.manager.list()
+    host.now += 1
+    listed = host.manager.list()
+    assert {item.container_id for item in listed.readable} == healthy
+    assert listed.container_ids == everything
+
+
 def test_a_docker_that_answers_for_no_container_fails_the_listing(monkeypatch):
     host = _Host(monkeypatch, running=False)
     _Slow(monkeypatch, host, _with_more(host, 20))
 
-    with pytest.raises(SandboxError, match="answers for none"):
-        host.manager.list()
+    for _ in range(3):
+        with pytest.raises(SandboxError, match="answers for none"):
+            host.manager.list()
+        host.now += 1
 
 
 def test_a_listing_beside_another_never_loses_a_container_the_other_one_read(monkeypatch):

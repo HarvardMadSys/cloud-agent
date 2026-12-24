@@ -143,7 +143,7 @@ class SandboxLister:
     def read(self) -> SandboxListing:
         """List them; raises only when Docker does not answer for the host as a whole."""
         rows = {row["id"]: row for row in self._rows()}
-        found, reasons = self._inspect(rows)
+        found, reasons, proved = self._inspect(rows)
         readable: list[ChatSandboxInspection] = []
         for ref, raw in found:
             try:
@@ -169,6 +169,8 @@ class SandboxLister:
             for ref, reason in reasons.items()
         )
         self._report(unreadable)
+        if not proved:
+            raise SandboxError("Docker answers for none of this host's sandboxes")
         return SandboxListing(readable=tuple(readable), unreadable=unreadable)
 
     def _owned(self, item: ChatSandboxInspection) -> bool:
@@ -237,10 +239,12 @@ class SandboxLister:
 
     def _inspect(
         self, rows: dict[str, dict[str, str]]
-    ) -> tuple[list[tuple[str, Any]], dict[str, str]]:
+    ) -> tuple[list[tuple[str, Any]], dict[str, str], bool]:
         """Inspect the listed containers: what Docker found, and why it could not read the rest.
 
-        One that went away since the listing is in neither.
+        One that went away since the listing is in neither. Last, whether this says anything about
+        the host: not if Docker answered for none and there was no time to ask about them all. What
+        was asked is remembered all the same, so the next listing goes on with the others.
         """
         with self._lock:
             self._failed = {ref: item for ref, item in self._failed.items() if ref in rows}
@@ -253,10 +257,18 @@ class SandboxLister:
         )
         found, singles, answered = self._inspect_batches([ref for ref in rows if ref not in before])
         first = self._inspect_singles(singles, SINGLES_BUDGET_S)
-        if first.unasked and not answered and not first.answered:
-            raise SandboxError("Docker answers for none of this host's sandboxes")
         again = self._inspect_singles(due, RETRIES_BUDGET_S)
-        found |= first.found | again.found
+        answered |= first.answered or again.answered
+        never_asked = first.unasked + [ref for ref in again.unasked if not before[ref].held_s]
+        last = _Singles()
+        if never_asked and not answered:
+            # The ones that hang may come first in the listing, and the healthy ones after them.
+            last = self._inspect_singles(never_asked[-1:], SINGLE_INSPECT_TIMEOUT_S)
+            answered = last.answered
+            first.unasked = [ref for ref in first.unasked if ref != never_asked[-1]]
+            again.unasked = [ref for ref in again.unasked if ref != never_asked[-1]]
+            never_asked.pop()
+        found |= first.found | again.found | last.found
         # From this listing's own answers and what it started from, never from what another one
         # running beside it notes meanwhile: a container in neither result is taken for gone.
         asked_again = set(due) - set(again.unasked)
@@ -264,12 +276,17 @@ class SandboxLister:
             {ref: item.reason for ref, item in before.items() if ref not in asked_again}
             | first.failed
             | again.failed
+            | last.failed
             | dict.fromkeys(first.unasked, "Docker was too slow to be asked about it")
         )
         self._note(
-            reasons, asked={*first.failed, *again.failed}, unasked=first.unasked, found=found
+            reasons,
+            asked={*first.failed, *again.failed, *last.failed},
+            unasked=first.unasked,
+            found=found,
         )
-        return [(ref, found[ref]) for ref in rows if ref in found], reasons
+        inspected = [(ref, found[ref]) for ref in rows if ref in found]
+        return inspected, reasons, answered or not never_asked
 
     def _inspect_batches(self, refs: list[str]) -> tuple[dict[str, Any], list[str], bool]:
         """What Docker found of ``refs``, the refs of each batch it failed, and if it answered."""
