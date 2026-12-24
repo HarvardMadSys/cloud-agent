@@ -620,6 +620,8 @@ def test_the_signer_is_the_attesting_step_of_this_repository_s_publish_workflow(
         step
         for step in workflow["jobs"]["artifacts"]["steps"]
         if "actions/attest-build-provenance@" in str(step.get("uses", ""))
+        # The release caches are signed as well, with statements of another type.
+        and "predicate-type" not in step["with"]
     )
     assert f"github.ref == '{SIGNER_REF}'" in attest["if"]
     assert (

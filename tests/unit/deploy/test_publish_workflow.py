@@ -6,6 +6,7 @@ CI cannot show any of this, because CI is what it governs.
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import os
 import re
@@ -347,9 +348,15 @@ def test_every_cell_pushes_by_digest_under_the_registry_prefix() -> None:
     assert "SHA=${{ needs.commit.outputs.sha }}" in naming
 
 
-def test_the_retry_is_the_only_step_allowed_to_fail_quietly() -> None:
+def test_only_the_first_build_and_the_cache_may_fail_quietly() -> None:
+    """The first build is retried, and a build without a cache only takes longer."""
     quiet = [s["name"] for s in steps("artifacts") if s.get("continue-on-error")]
-    assert quiet == ["Build ${{ matrix.artifact.name }} and push it by digest"]
+    assert quiet == [
+        "Take the release cache this workflow signed",
+        "Build ${{ matrix.artifact.name }} and push it by digest",
+        "Read the digest of the cache this build stored",
+        "Sign the cache this build stored",
+    ]
     retry = step("(retry)")
     assert retry["if"] == "steps.push.outcome == 'failure'"
     assert "continue-on-error" not in retry
@@ -489,7 +496,7 @@ def run_builder_step(tmp_path: Path, existing: list[str]) -> tuple[dict[str, str
 def test_each_cell_builds_through_a_fresh_builder_no_other_job_used(tmp_path: Path) -> None:
     """A release must not consume layer or cache-mount state another job left.
 
-    The only layers it reuses are the release cache's, from the registry.
+    The only layers it reuses are the signed cache's, from the registry.
     """
     outputs, calls = run_builder_step(tmp_path, existing=[])
     builder = "publish-harvardmadsys-cloud-agent-image-verify-x64-1-123-2-sandbox"
@@ -526,19 +533,45 @@ def test_the_cells_builder_is_removed_whatever_happened() -> None:
     )
 
 
-def test_both_builds_read_and_write_the_release_cache() -> None:
+def run_cache_step(tmp_path: Path, fragment: str, **env: str) -> dict[str, str]:
+    """Execute one of the sandbox cell's cache steps, and return what it exported or put out."""
+    script = str(step(fragment)["run"]).replace("${{ matrix.artifact.name }}", "sandbox")
+    written = tmp_path / "written"
+    written.write_text("")
+    subprocess.run(
+        ["bash", "--noprofile", "--norc", "-c", script],
+        env={
+            **os.environ,
+            "BASH_ENV": "/dev/null",
+            "GITHUB_ENV": str(written),
+            "GITHUB_OUTPUT": str(written),
+            "GITHUB_REPOSITORY": "HarvardMadSys/cloud-agent",
+            "GITHUB_SERVER_URL": "https://github.com",
+            "PUBLISH_REPOSITORY": "ghcr.io/harvardmadsys/cloud-agent-sandbox",
+            "RUNNER_TEMP": str(tmp_path),
+            **env,
+        },
+        check=True,
+    )
+    return dict(line.split("=", 1) for line in written.read_text().splitlines())
+
+
+def test_both_builds_take_the_signed_cache_and_store_a_new_one() -> None:
     """Every stage's layers, and a failed export never fails the release."""
     for fragment in (
         "Build ${{ matrix.artifact.name }} and push it by digest",
         "Build ${{ matrix.artifact.name }} and push it by digest (retry)",
     ):
         build = step(fragment)["with"]
-        assert build["cache-from"] == "type=registry,ref=${{ env.RELEASE_CACHE }}", fragment
+        assert build["cache-from"] == "${{ steps.cache.outputs.from }}", fragment
         assert build["cache-to"] == (
             "type=registry,ref=${{ env.RELEASE_CACHE }},mode=max,ignore-error=true"
         ), fragment
-    assert position("Name the release cache") < position(
-        "Build ${{ matrix.artifact.name }} and push it by digest"
+    assert step("Take the release cache")["id"] == "cache"
+    assert (
+        position("Name the release cache")
+        < position("Take the release cache")
+        < position("Build ${{ matrix.artifact.name }} and push it by digest")
     )
 
 
@@ -548,28 +581,115 @@ def test_the_release_cache_sits_in_the_cells_package_and_turns_over_weekly(
     """A week's name, so no reused layer holds packages older than a week.
 
     ISO year with ISO week: `%Y-w%V` would reuse January's cache in late
-    December.
+    December. A cache is signed as this cell's and this week's.
     """
-    script = str(step("Name the release cache")["run"]).replace(
-        "${{ matrix.artifact.name }}", "sandbox"
+    assert "date -u +%G-w%V" in str(step("Name the release cache")["run"])
+    named = run_cache_step(tmp_path, "Name the release cache")
+    cache = re.fullmatch(
+        r"ghcr\.io/harvardmadsys/cloud-agent-sandbox:(buildcache-sandbox-\d{4}-w\d{2})",
+        named.pop("RELEASE_CACHE"),
     )
-    assert "date -u +%G-w%V" in script
-    github_env = tmp_path / "github-env"
-    subprocess.run(
-        ["bash", "--noprofile", "--norc", "-c", script],
-        env={
-            **os.environ,
-            "BASH_ENV": "/dev/null",
-            "GITHUB_ENV": str(github_env),
-            "PUBLISH_REPOSITORY": "ghcr.io/harvardmadsys/cloud-agent-sandbox",
-        },
-        check=True,
+    assert cache
+    assert named == {"CACHE_STATEMENT": f"https://github.com/HarvardMadSys/cloud-agent/{cache[1]}"}
+
+
+@pytest.mark.parametrize(
+    ("stored", "signed"),
+    [
+        pytest.param(True, True, id="signed"),
+        pytest.param(True, False, id="not-signed"),
+        pytest.param(False, False, id="none-this-week"),
+    ],
+)
+def test_a_build_takes_only_a_cache_that_dev_s_workflow_signed(
+    stored: bool, signed: bool, tmp_path: Path
+) -> None:
+    """By the digest of the manifest that was checked. Without one it builds cold."""
+    named = run_cache_step(tmp_path, "Name the release cache")
+    manifest = tmp_path / "manifest"
+    if stored:
+        manifest.write_bytes(b'{"schemaVersion":2,"layers":[]}')
+    call = tmp_path / "gh-call"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in {
+        "docker": f"""[ "$*" = 'buildx imagetools inspect --raw {named["RELEASE_CACHE"]}' ] \\
+            && cat {manifest}""",
+        "gh": f"""printf '%s\\n' "$@" > {call}; exit {0 if signed else 1}""",
+    }.items():
+        (bin_dir / name).write_text(f"#!/bin/sh\n{body}\n")
+        (bin_dir / name).chmod(0o755)
+
+    taken = run_cache_step(
+        tmp_path,
+        "Take the release cache",
+        PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        **named,
     )
-    name, value = github_env.read_text().strip().split("=", 1)
-    assert name == "RELEASE_CACHE"
-    assert re.fullmatch(
-        r"ghcr\.io/harvardmadsys/cloud-agent-sandbox:buildcache-sandbox-\d{4}-w\d{2}", value
-    ), value
+
+    digest = hashlib.sha256(manifest.read_bytes()).hexdigest() if stored else ""
+    assert taken == (
+        {"from": f"type=registry,ref=ghcr.io/harvardmadsys/cloud-agent-sandbox@sha256:{digest}"}
+        if signed
+        else {}
+    )
+    if not stored:
+        assert not call.exists()
+        return
+    command, action, checked, *policy = call.read_text().splitlines()
+    assert (command, action) == ("attestation", "verify")
+    assert Path(checked).read_bytes() == manifest.read_bytes()
+    assert dict(zip(policy[::2], policy[1::2], strict=True)) == {
+        "--repo": "HarvardMadSys/cloud-agent",
+        "--signer-workflow": "HarvardMadSys/cloud-agent/.github/workflows/publish.yml",
+        "--source-ref": "refs/heads/dev",
+        "--predicate-type": named["CACHE_STATEMENT"],
+    }
+
+
+_CACHE_DIGEST = f"sha256:{'c' * 64}"
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="needs jq")
+@pytest.mark.parametrize(
+    ("described", "digest"),
+    [
+        pytest.param(json.dumps({"digest": _CACHE_DIGEST}), _CACHE_DIGEST, id="as-buildx-does"),
+        pytest.param({"digest": _CACHE_DIGEST}, _CACHE_DIGEST, id="as-an-object"),
+        pytest.param(None, None, id="export-failed"),
+    ],
+)
+def test_the_cache_to_sign_is_the_one_the_build_says_it_stored(
+    described: Any, digest: str | None, tmp_path: Path
+) -> None:
+    """Two releases can overlap, so the tag may name the other one's."""
+    metadata = {"containerimage.digest": f"sha256:{'1' * 64}"}
+    if described is not None:
+        metadata["cache.manifest"] = described
+    read = run_cache_step(tmp_path, "Read the digest of the cache", METADATA=json.dumps(metadata))
+    assert read == ({"digest": digest} if digest else {})
+
+
+def test_a_cache_is_signed_on_dev_with_a_statement_of_its_own() -> None:
+    """The one the next release asks for, and never the one a Host does."""
+    read = step("Read the digest of the cache")
+    assert read["id"] == "stored"
+    assert read["if"] == "github.ref == 'refs/heads/dev'"
+    assert read["env"]["METADATA"] == (
+        "${{ steps.push.outputs.metadata || steps.push_retry.outputs.metadata }}"
+    )
+    sign = step("Sign the cache")
+    assert sign["if"] == "steps.stored.outputs.digest != ''"
+    assert sign["uses"] == step("Attest the sandbox's build provenance")["uses"]
+    assert sign["with"] == {
+        "subject-name": "${{ env.PUBLISH_REPOSITORY }}",
+        "subject-digest": "${{ steps.stored.outputs.digest }}",
+        "predicate-type": "${{ env.CACHE_STATEMENT }}",
+        "predicate": '{"tag": "${{ env.RELEASE_CACHE }}"}',
+    }
+    # The two steps that ask GitHub: a slow answer must not use up the job's hour.
+    for asking in (step("Take the release cache"), sign):
+        assert asking["timeout-minutes"] == 3
 
 
 def test_no_other_workflow_touches_the_release_cache() -> None:
@@ -610,7 +730,7 @@ def test_every_uv_installed_here_is_ci_s_pinned_one_and_none_is_restored() -> No
 def test_write_permissions_sit_only_where_writing_happens() -> None:
     assert workflow()["permissions"] == {"contents": "read"}
     assert job("commit")["permissions"] == {"contents": "read", "actions": "read"}
-    # `id-token` and `attestations` are for signing the sandbox's provenance.
+    # `id-token` and `attestations` are for signing the caches and the sandbox's provenance.
     assert job("artifacts")["permissions"] == {
         "contents": "read",
         "packages": "write",

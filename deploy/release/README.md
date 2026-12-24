@@ -172,7 +172,8 @@ provenance with Sigstore: a Host is given a sandbox digest only when that
 attestation names it for the commit being deployed
 ([automatic setup](../../docs/developer/operations-compute.md#automatic-setup)).
 Tags such as `buildcache-sandbox-2026-w42` are the publication
-workflow's layer cache, a new one each ISO week; unchanged layers keep their
+workflow's layer cache, a new one each ISO week. The workflow signs each cache it
+stores on `dev`, and builds only from a signed one. Unchanged layers keep their
 digests, so a host on the previous release pulls only what changed. When
 moving images between registries, check that the copy keeps the original
 index digest: a recreated or converted index has a new digest and needs a
