@@ -37,17 +37,27 @@ class SessionUsage:
         )
         #: Whether a call was reported after the last result, by its own record.
         self._reported_since = False
+        #: Whether the next result may be of the last turn, which counted its calls already.
+        self._may_be_late = False
         self._last_result: str | None = None
 
     def start_turn(self) -> None:
-        """Forget the totals when the last turn already counted calls made after its result."""
+        """Note whether the last turn counted calls that no result has covered yet.
+
+        A Stop can end a turn before the result of the query it interrupts, for example while
+        Claude reports on a background agent. The next turn then reads that result first, before
+        the ``init`` of a query of its own.
+        """
         if self._reported_since:
             self._totals = None
+            self._may_be_late = True
         self._reported_since = False
 
     def count(self, record: dict[str, Any] | None, event: HarnessEvent) -> HarnessEvent:
         """The event of ``record``, with everything spent since the last result if it is one."""
         if record is None or record.get("type") != "result":
+            if record is not None and record.get("subtype") == "init":
+                self._may_be_late = False
             self._reported_since = self._reported_since or bool(event.payload.get("usage"))
             return event
         self._reported_since = False
@@ -55,6 +65,10 @@ class SessionUsage:
         if isinstance(native_id, str) and native_id == self._last_result:
             return replace(event, payload={**event.payload, "usage": None})
         self._last_result = native_id if isinstance(native_id, str) else None
+        if self._may_be_late:
+            self._may_be_late = False
+            self._totals = _totals(record.get("modelUsage"))
+            return replace(event, payload={**event.payload, "usage": None})
         reported = event.payload.get("usage")
         usage: dict[str, Any] = reported if isinstance(reported, dict) else {}
         if record.get("modelUsage") == {} and not any(map(usage.get, _COUNTERS.values())):

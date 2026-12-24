@@ -44,6 +44,7 @@ ASK: Counts = (100, 10, 5, 7)
 ANSWER: Counts = (200, 20, 6, 9)
 AGENT: Counts = (5000, 300, 40, 500)
 AFTER_AGENT: Counts = (300, 30, 7, 11)
+REPORT: Counts = (3000, 50, 8, 21)
 
 _CHILD_PROMPT = "Reply with inspected."
 
@@ -66,9 +67,11 @@ def _text(value: str, usage: Counts, *, hold: threading.Event | None = None) -> 
     }
 
 
-def _tool(name: str, arguments: dict[str, Any], usage: Counts) -> dict[str, Any]:
+def _tool(
+    name: str, arguments: dict[str, Any], usage: Counts, *, call_id: str = "toolu_1"
+) -> dict[str, Any]:
     return {
-        "block": {"type": "tool_use", "id": "toolu_1", "name": name, "input": {}},
+        "block": {"type": "tool_use", "id": call_id, "name": name, "input": {}},
         "delta": {"type": "input_json_delta", "partial_json": json.dumps(arguments)},
         "stop": "tool_use",
         "usage": usage,
@@ -76,14 +79,14 @@ def _tool(name: str, arguments: dict[str, Any], usage: Counts) -> dict[str, Any]
     }
 
 
-def _agent(*, background: bool) -> dict[str, Any]:
+def _agent(*, background: bool, number: int = 0) -> dict[str, Any]:
     arguments = {
         "description": "Inspect",
-        "prompt": _CHILD_PROMPT,
+        "prompt": f"You are agent {number}. {_CHILD_PROMPT}",
         "subagent_type": "general-purpose",
         "run_in_background": background,
     }
-    return _tool("Agent", arguments, ASK)
+    return _tool("Agent", arguments, ASK, call_id=f"toolu_agent_{number}")
 
 
 def _is_child(body: dict[str, Any]) -> bool:
@@ -327,6 +330,74 @@ def test_a_stopped_turn_and_the_one_after_it(chat):
     assert stopped[:3] == _sum([ASK, ANSWER])[:3]
     assert ASK[3] <= stopped[3] <= ASK[3] + ANSWER[3]
     assert talk.turn("again") == ANSWER
+
+
+@pytest.mark.parametrize(
+    ("agents", "then"), [(1, "another turn"), (2, "another turn"), (1, "a stop"), (1, "a resume")]
+)
+def test_a_stop_while_claude_reports_on_the_last_of_its_background_agents(chat, agents, then):
+    """The turn ends before the interrupted report's result, which the next turn reads.
+
+    The report has made one call by then, and its second is broken off.
+    """
+    released = [threading.Event() for _ in range(agents)]
+    hold, streaming, stopped = threading.Event(), threading.Event(), threading.Event()
+    again = threading.Event()
+    again.set()
+    started: list[int] = []
+    reported: list[int] = []
+
+    def script(_number, body):
+        if _is_child(body):
+            agent = next(n for n in range(agents) if f"agent {n}" in json.dumps(body["messages"]))
+            assert released[agent].wait(60)
+            return _text("inspected", AGENT)
+        if stopped.is_set():
+            return _text("ok", ANSWER, hold=None if again.is_set() else again)
+        if len(started) < agents:
+            started.append(len(started))
+            return _agent(background=True, number=started[-1])
+        last = json.dumps(body["messages"][-1])
+        if "toolu_report" in last:
+            streaming.set()
+            return _text("a broken off report", AFTER_AGENT, hold=hold)
+        if "task-notification" not in last:
+            return _text("waiting", ANSWER)
+        reported.append(len(reported))
+        if len(reported) < agents:
+            return _text("the first is done", AFTER_AGENT)
+        command = {"command": "true", "description": "x"}
+        return _tool("Bash", command, REPORT, call_id="toolu_report")
+
+    results: list[int] = []
+
+    def on_event(turn, event):
+        if event.payload.get("settles_turn") is False:
+            released[len(results)].set()
+            results.append(len(results))
+        if streaming.is_set() and not stopped.is_set() and "a broken" in json.dumps(event.payload):
+            stopped.set()
+            threading.Thread(target=turn.interrupt).start()
+
+    talk, _model = chat(script)
+    first = talk.turn("go", on_event)
+    hold.set()
+    assert len(results) == agents and stopped.is_set()
+    counted = [*[ASK] * agents, ANSWER, *[AGENT] * agents, *[AFTER_AGENT] * (agents - 1), REPORT]
+    assert first[:3] == _sum(counted)[:3]
+    if then == "a stop":
+        again.clear()
+
+        def stop(turn, event):
+            if event.event_type == "raw" and '"ok"' in json.dumps(event.payload):
+                threading.Thread(target=turn.interrupt).start()
+
+        cut = talk.turn("again", stop)
+        again.set()
+        assert cut[:3] in (ANSWER[:3], (0, 0, 0))
+    elif then == "a resume":
+        talk.resume()
+    assert (talk.turn("again"), talk.turn("once more")) == (ANSWER, ANSWER)
 
 
 def test_a_session_resumed_in_another_process(chat):

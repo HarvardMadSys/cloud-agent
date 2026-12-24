@@ -101,12 +101,17 @@ class _Chat:
         self.events: list[dict[str, Any]] = []
         self.attempts = 0
 
-    def turn(self, *records: dict[str, Any], stopped: bool = False) -> Counts:
-        """What a turn is counted for that reads ``records``, stopped at its result if asked."""
+    def turn(
+        self, *records: dict[str, Any], late: dict[str, Any] | None = None, stopped: bool = False
+    ) -> Counts:
+        """What a turn is counted for that reads ``records``, stopped at its result if asked.
+
+        ``late`` is a result of the turn before, which comes ahead of this turn's own query.
+        """
         self.attempts += 1
         attempt = self.attempts
         turn = _turn(SimpleNamespace(session=self.session), "go")
-        self.process.emit(_INIT, *records)
+        self.process.emit(*([late] if late else []), _INIT, *records)
 
         def read() -> None:
             for event in turn.iter_events():
@@ -119,7 +124,11 @@ class _Chat:
                         "payload": dict(event.payload),
                     }
                 )
-                if stopped and event.payload.get("usage_scope") == "attempt":
+                if (
+                    stopped
+                    and event.payload.get("usage_scope") == "attempt"
+                    and event.payload.get("usage")
+                ):
                     turn.interrupt()
                     self.process.emit(_INTERRUPTED)
 
@@ -243,6 +252,81 @@ def test_calls_counted_by_their_own_records_are_not_counted_again_by_the_next_re
     # The total is known again from here.
     third = talk.turn(_result((0, 0, 0, 0), {"m": _plus(MAIN, AGENT, LATER, MAIN)}))
     assert third == MAIN
+
+
+REPORT: Counts = (3000, 50, 8, 21)
+#: The call a Stop broke off: in the totals, with no record of its own.
+CUT: Counts = (100, 1, 1, 1)
+
+
+def _stopped_in_a_report(talk: _Chat, before: Counts = (0, 0, 0, 0)) -> dict[str, Any]:
+    """Stop a turn while Claude reports on a finished task; the report's result is yet to come."""
+    counted = talk.turn(
+        _running(("bash-1", "local_bash")),
+        _finished("bash-1"),
+        _running(),
+        _call("msg_1", MAIN),
+        _result(MAIN, {"m": _plus(before, MAIN)}),
+        _INIT,
+        _call("msg_2", REPORT),
+        stopped=True,
+    )
+    assert counted == _plus(MAIN, REPORT)
+    return _result(
+        REPORT,
+        {"m": _plus(before, MAIN, REPORT, CUT)},
+        subtype="error_during_execution",
+        is_error=True,
+        **NOTIFIED,
+    )
+
+
+def test_the_late_result_of_a_stopped_report_counts_nothing_again(chat):
+    talk = chat()
+    late = _stopped_in_a_report(talk)
+    spent = _plus(MAIN, REPORT, CUT, LATER, AGENT)
+    # The late result says how far the totals had come.
+    second = talk.turn(_call("msg_3", LATER), _result(LATER, {"m": spent}), late=late)
+    third = talk.turn(_call("msg_4", MAIN), _result(MAIN, {"m": _plus(spent, MAIN)}))
+    assert (second, third) == (_plus(LATER, AGENT), MAIN)
+
+
+def test_two_stopped_reports_in_a_row(chat):
+    talk = chat()
+    late = _stopped_in_a_report(talk)
+    spent = _plus(MAIN, REPORT, CUT)
+    second = talk.turn(
+        _running(("bash-2", "local_bash")),
+        _finished("bash-2"),
+        _running(),
+        _call("msg_3", MAIN),
+        _result(MAIN, {"m": _plus(spent, MAIN)}),
+        _INIT,
+        _call("msg_4", REPORT),
+        late=late,
+        stopped=True,
+    )
+    assert second == _plus(MAIN, REPORT)
+    spent = _plus(spent, MAIN, REPORT, CUT)
+    late = _result(
+        REPORT, {"m": spent}, subtype="error_during_execution", is_error=True, **NOTIFIED
+    )
+    third = talk.turn(_call("msg_5", LATER), _result(LATER, {"m": _plus(spent, LATER)}), late=late)
+    assert third == LATER
+
+
+@pytest.mark.parametrize("process", ["the-same", "another"])
+def test_a_stopped_report_whose_result_no_turn_reads(chat, process):
+    """It came between two turns, or the process ended before it."""
+    talk = chat()
+    _stopped_in_a_report(talk)
+    if process == "another":
+        talk = chat(resumes="ses-1")
+    spent = _plus(MAIN, REPORT, CUT, LATER)
+    after = talk.turn(_call("msg_3", LATER), _result(LATER, {"m": spent}))
+    # The total is known again from here.
+    third = talk.turn(_result((0, 0, 0, 0), {"m": _plus(spent, AGENT)}))
+    assert (after, third) == (LATER, AGENT)
 
 
 def test_two_attempts_of_one_turn_each_count_their_own_calls(chat):

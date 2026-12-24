@@ -936,7 +936,9 @@ Claude Code reports everything it spent as a total of the whole session, so a tu
 counts as the growth of that total. The first turn of a process that resumes a
 session, after an idle time, a model switch or a move to another host, has no
 total to start from and counts only the main conversation's calls. So does every
-turn of a Claude Code version that reports no such total.
+turn of a Claude Code version that reports no such total. Claude Code 2.1.220
+leaves the call of `/compact` out of the total, so that call is not counted;
+2.1.337 includes it.
 
 pi reports no usage for the model call that writes a compaction's summary, so that
 call is not counted.
