@@ -25,7 +25,8 @@ compose() {
   AGENT_MODEL_RELAY_PORT=${AGENT_MODEL_RELAY_PORT:-18002}
   export LOCAL_SANDBOX_IMAGE LOCAL_HOST_SLOTS AGENT_DEPLOYMENT_SHA AGENT_MODEL_RELAY_PORT
   # The browser's one origin: the production file's edge, which a profile turns on.
-  profiles=edge,$(env_file_value COMPOSE_PROFILES)
+  profiles=$(env_file_value COMPOSE_PROFILES)
+  profiles=edge${profiles:+,$profiles}
   # Intentional word splitting: COMPOSE is either one command or `docker compose`.
   # shellcheck disable=SC2086
   COMPOSE_PROFILES=$profiles $COMPOSE --env-file "$ENV_FILE" --project-name "$(local_project_name)" \

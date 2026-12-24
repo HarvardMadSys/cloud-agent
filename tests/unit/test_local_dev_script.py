@@ -15,6 +15,8 @@ import stat
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 
 _LOCAL_DEV_SCRIPT = Path(__file__).resolve().parents[2] / "deploy/local/dev.sh"
@@ -110,17 +112,24 @@ def test_an_env_file_without_the_model_relay_port_gets_the_local_one(tmp_path: P
     assert seen.read_text() == "18002"
 
 
-def test_the_browser_reaches_the_stack_through_the_production_edge(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("line", "profiles"),
+    [("", "edge"), ("COMPOSE_PROFILES=pgadmin\n", "edge,pgadmin")],
+    ids=["no-profile", "pgadmin"],
+)
+def test_the_browser_reaches_the_stack_through_the_production_edge(
+    tmp_path: Path, line: str, profiles: str
+) -> None:
     """A second edge would have to repeat every rule of the first."""
     script, fake_bin = _local_checkout(tmp_path)
-    (script.parent / ".env.local").write_text(_RETAINED_LOCAL_ENV + "COMPOSE_PROFILES=pgadmin\n")
+    (script.parent / ".env.local").write_text(_RETAINED_LOCAL_ENV + line)
     seen = tmp_path / "edge"
     (fake_bin / "docker-compose").write_text(
         "#!/bin/sh\n"
         f'printf "%s %s:%s" "$COMPOSE_PROFILES" "$AGENT_EDGE_BIND" "$AGENT_EDGE_PORT" >"{seen}"\n'
     )
     assert _local_config(script, fake_bin).returncode == 0
-    assert seen.read_text() == "edge,pgadmin 127.0.0.1:13002"
+    assert seen.read_text() == f"{profiles} 127.0.0.1:13002"
 
 
 def _local_config(script: Path, fake_bin: Path) -> subprocess.CompletedProcess:
