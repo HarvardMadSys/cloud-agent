@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any
+import contextlib
+import json
+import queue
+import time
+from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.bounded_output import OutputPump, pump_process
 from cloud_agent_host.drivers import (
     DriverError,
     JsonResidentSession,
@@ -12,7 +17,16 @@ from cloud_agent_host.drivers import (
 )
 from cloud_agent_host.harness_event import LINE, HarnessEvent
 from cloud_agent_host.runtimes import ERROR, LIFECYCLE, PiRuntime, cut_by_runner, one_of
-from cloud_agent_host.runtimes.unreadable import OPTIONAL_FLAG, OPTIONAL_TEXT, require, unreadable
+from cloud_agent_host.runtimes.pi.turn import PiTurn
+from cloud_agent_host.runtimes.unreadable import require, unreadable
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+#: The host's own line in a turn's stream: pi let the turn's deadline pass.
+_OVERDUE = json.dumps({"type": "host_overdue"})
+#: How often a turn that waits for a line looks whether it was stopped meanwhile.
+_POLL_S = 0.5
 
 
 class PiRpcSession(JsonResidentSession[PiRuntime]):
@@ -28,7 +42,16 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         data = response.get("data") if response.get("success") is True else None
         return response, data if isinstance(data, dict) else {}
 
+    #: A thread reads stdout, so that a turn can stop waiting for a line.
+    _stdout: OutputPump[str] | None = None
+    _stdout_ended = False
+    #: Whether pi has saved the session to its file, which it does from the first answer on.
+    saved = False
+
     def _initialize_protocol(self) -> None:
+        assert self._process is not None and self._lines is not None
+        self._stdout = pump_process(self._process, self._lines, name="pi-resident-output")
+        self._lines = self._pumped_lines(self._stdout)
         response, state = self._command("state", {"type": "get_state"})
         if response.get("success") is not True:
             raise DriverError(f"pi get_state failed: {response.get('error')}")
@@ -38,6 +61,63 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         if self._resume_session_id and session_id != self._resume_session_id:
             raise DriverError("pi resumed a different native session")
         self.runtime.session_id = str(session_id)
+        self.saved = self._resume_session_id is not None
+
+    def _pumped_lines(self, stdout: OutputPump[str]) -> Iterator[str]:
+        while not self._stdout_ended:
+            try:
+                line = stdout.get(_POLL_S)
+            except queue.Empty:
+                if not self._closed:
+                    continue
+                line = None
+            if line is None:
+                self._stdout_ended = True
+            else:
+                yield line
+
+    def _new_turn(self) -> PiTurn:
+        assert self._process is not None
+        return PiTurn(self, self._process)
+
+    def turn_lines(self, turn: JsonResidentTurn[PiRuntime]) -> Iterator[str]:
+        """The process's lines for ``turn``, then :data:`_OVERDUE` if it ends none in time."""
+        assert isinstance(turn, PiTurn)
+        while self._prefetched:
+            line = self._prefetched.popleft()
+            self._prefetched_held.release(line)
+            yield line
+        while (next_line := self._line_in_time(turn)) is not None:
+            yield next_line
+        yield _OVERDUE
+
+    def _line_in_time(self, turn: PiTurn) -> str | None:
+        """The next line, or ``None`` once the turn's deadline has passed without one."""
+        while self._stdout is not None and not self._stdout_ended and not self._closed:
+            # Looked at again and again: a Stop sets a deadline while this waits.
+            deadline = turn.deadline()
+            left = _POLL_S if deadline is None else deadline - time.monotonic()
+            if left <= 0:
+                return None
+            with contextlib.suppress(queue.Empty):
+                line = self._stdout.get(min(left, _POLL_S))
+                if line is not None:
+                    return line
+                self._stdout_ended = True
+        return self._next_line()
+
+    def ask_state(self, turn: PiTurn) -> None:
+        """Ask pi whether it is idle; ``turn`` reads the answer."""
+        self._write_from(turn, {"id": turn.state_request, "type": "get_state"})
+
+    def send_abort(self, turn: PiTurn) -> None:
+        """Tell pi to abort what ``turn`` is doing now."""
+        self._write_from(turn, {"id": self._request_id("abort"), "type": "abort"})
+
+    def _write_from(self, turn: PiTurn, command: dict[str, Any]) -> None:
+        # A process whose input is gone says so by the end of its output.
+        with contextlib.suppress(DriverError):
+            self._write_json(command, activation=turn, allow_ended_activation=True)
 
     def _start_protocol_turn(
         self, turn_input: TurnInput, turn: JsonResidentTurn[PiRuntime]
@@ -53,24 +133,20 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
     def line_settles_turn(
         self, line: str, turn: JsonResidentTurn[PiRuntime]
     ) -> tuple[bool, bool, bool]:
-        """Recognize Pi's response failure or terminal agent-end event."""
+        """Recognize a refused prompt, or pi's word that it is idle; see :class:`PiTurn`."""
+        assert isinstance(turn, PiTurn)
+        if line is _OVERDUE:
+            # The session pi saved outlives the process, and holds every message it finished.
+            self.retire_after_turn = self.saved
+            return True, turn.problem is not None, self.saved
         value = self.read_line(line)
         if value is None:
             return False, False, False
         require(value, "type", str)
-        if value.get("type") == "response":
-            require(value, "success", *OPTIONAL_FLAG)
-            if value.get("success") is False:
-                require(value, "id", *OPTIONAL_TEXT)  # Null as for ACP: it names none.
-        elif value.get("type") == "agent_end":
-            require(value, "willRetry", *OPTIONAL_FLAG)
+        over = turn.observe(value)
         if self._prompt_refused(value, turn):
             return True, True, False
-        # From 0.75.4 a transient failure ends the run with ``willRetry`` and pi runs it
-        # again; the turn ends with the run that is not retried.
-        if value.get("type") == "agent_end" and value.get("willRetry") is not True:
-            return True, self.runtime.agent_error(value) is not None, True
-        return False, False, False
+        return over, over and turn.problem is not None, over
 
     @staticmethod
     def _prompt_refused(value: dict[str, Any], turn: JsonResidentTurn[PiRuntime]) -> bool:
@@ -127,6 +203,9 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         self, line: str, turn: JsonResidentTurn[PiRuntime]
     ) -> list[HarnessEvent]:
         """Every event a line stands for: an assistant's ``message_end`` can stand for several."""
+        assert isinstance(turn, PiTurn)
+        if line is _OVERDUE:
+            return [turn.overdue_event(), turn.ending_event(line)]
         value = self.read_line(line)
         if value is not None and self._prompt_refused(value, turn):
             text = str(value.get("error") or "pi did not accept the prompt")
@@ -136,10 +215,18 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
             # reports no model, tools or system prompt here: the event carries no harness.
             started = {"phase": "init", "session_id": self.runtime.session_id}
             return [HarnessEvent(LIFECYCLE, started, raw_line=line)]
-        return [
+        if value is not None and value.get("id") == turn.state_request:
+            return [turn.ending_event(line) if turn.over else HarnessEvent(LINE, raw_line=line)]
+        if value is not None and one_of(value.get("command"), {"abort", "get_state"}):
+            return [HarnessEvent(LINE, raw_line=line)]  # Maybe an earlier turn's.
+        events = [
             HarnessEvent(event.event_type, event.payload, raw_line=line)
             for event in self.runtime.parse_events(line)
-        ] or [HarnessEvent(LINE, raw_line=line)]
+        ]
+        if value is not None and value.get("type") == "agent_end" and events:
+            # How the run ended comes last. It counts once pi does not go on.
+            events.pop()
+        return events or [HarnessEvent(LINE, raw_line=line)]
 
     def interrupt_turn(self, turn: JsonResidentTurn[PiRuntime]) -> None:
         """Abort the active Pi RPC turn without closing its session process."""
@@ -149,6 +236,15 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
             end_activation=True,
             allow_ended_activation=True,
         )
+        assert isinstance(turn, PiTurn)
+        # pi may have nothing to abort, and then says nothing more by itself.
+        self.ask_state(turn)
+
+    def close(self) -> None:
+        """End pi, and the thread that reads what it wrote last."""
+        super().close()
+        if self._stdout is not None:
+            self._stdout.close(drain=True)
 
     def fork_native(
         self,

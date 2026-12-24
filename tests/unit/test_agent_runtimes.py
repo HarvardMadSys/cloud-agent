@@ -1006,10 +1006,14 @@ def test_pi_a_run_it_retries_is_not_the_turns_outcome():
             }
         )
     )
-    assert notice.event_type == "raw"
+    # The event of Claude Code's retries, which Chat shows with the time to the next try.
+    assert notice.event_type == "lifecycle"
     assert notice.payload == {
-        "text": "pi retries (1 of 3, in 2000 ms): 500: transient",
-        "reason": "retrying",
+        "phase": "api_retry",
+        "attempt": 1,
+        "max_retries": 3,
+        "retry_delay_ms": 2000,
+        "text": "500: transient",
     }
     for kind in ("auto_retry_end", "entry_appended", "agent_settled"):
         assert runtime.parse_events(json.dumps({"type": kind})) == []

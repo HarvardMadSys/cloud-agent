@@ -31,7 +31,6 @@ from ..events import (
     context_payload,
     cut_by_runner,
     one_of,
-    raw_payload,
     reported_compaction,
 )
 from ..preview import ReplyPreview
@@ -187,15 +186,15 @@ class PiRuntime(AgentRuntime):
             self._message_no += 1
             return None
         if kind == "auto_retry_start":
-            # A diagnostic: the failed attempt leaves no other trace once a retry succeeds.
-            return NormalizedEvent(
-                RAW,
-                raw_payload(
-                    f"pi retries ({event.get('attempt')} of {event.get('maxAttempts')}, "
-                    f"in {event.get('delayMs')} ms): {event.get('errorMessage')}",
-                    reason="retrying",
-                ),
-            )
+            # As Claude Code's. The failed attempt leaves no other trace once a retry succeeds.
+            retry = {
+                "phase": "api_retry",
+                "attempt": event.get("attempt"),
+                "max_retries": event.get("maxAttempts"),
+                "retry_delay_ms": event.get("delayMs"),
+                "text": _payload_text(event.get("errorMessage")),
+            }
+            return NormalizedEvent(LIFECYCLE, cut_by_runner(retry, text=500))
         if one_of(kind, self._SILENT_KINDS):
             return None
         if one_of(kind, {"compaction_start", "compaction_end"}):

@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.support.model_urls import connection_url
+from tests.support.pi_process import PiProcess
 from tests.support.supervisor_stand_ins import StandInTransport, StandInTransportFactory
 from tests.unit.test_shared_session_supervisor import _launch, _Manager, _members, _spec
 
@@ -602,16 +603,7 @@ def test_codex_refuses_a_message_for_a_turn_that_is_over(tmp_path):
 
 
 def test_a_driver_without_the_seam_declines(tmp_path):
-    process = _LiveProcess()
-    process.feed = _lines(
-        {
-            "id": "state-1",
-            "type": "response",
-            "command": "get_state",
-            "success": True,
-            "data": {"sessionId": "pi-a", "sessionFile": "/agent-state/pi-a.jsonl"},
-        }
-    )
+    process = PiProcess()
     session = driver_for(PiRuntime()).launch_live(_context(process, tmp_path, "pi"))
     session.ensure_started(model="m", reasoning_effort=None)
     turn = session.start_turn(TurnInput(prompt="hello", model="m"))
