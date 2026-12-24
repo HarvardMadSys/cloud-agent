@@ -75,6 +75,21 @@ def test_clone_origin_never_sends_a_credential_over_plaintext(monkeypatch):
     assert repo_clone_base_url(clone_token="x") == "https://git.example.test"
 
 
+@pytest.mark.parametrize(
+    "base",
+    [
+        "https://mirror:made-up-login@git.example.test",
+        "https://made-up-login@git.example.test",
+        "mirror:made-up-login@git.example.test",
+    ],
+)
+def test_clone_origin_holds_no_login_and_a_refusal_does_not_repeat_it(monkeypatch, base):
+    monkeypatch.setenv("AGENT_REPO_CLONE_BASE_URL", base)
+    with pytest.raises(WorktreeError, match="AGENT_REPO_CLONE_BASE_URL must") as refused:
+        repo_clone_base_url()
+    assert "made-up-login" not in str(refused.value)
+
+
 @pytest.fixture()
 def remote(tmp_path: Path) -> tuple[str, str, str, str]:
     source = tmp_path / "source"
