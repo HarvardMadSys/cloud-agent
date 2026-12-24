@@ -216,6 +216,7 @@ def test_a_restored_chat_starts_on_its_new_host_with_its_files(docker_ready, cle
         reference,
         BASE,
         lambda output: output.write(stored.read_bytes()),
+        size_bytes=stored.stat().st_size,
         max_bytes=2 * 1024**3,
         deadline=time.monotonic() + 600,
     )
