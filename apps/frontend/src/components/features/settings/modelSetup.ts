@@ -21,8 +21,8 @@ export interface ModelSetup {
 
 interface Standing {
   setup: ModelSetup | null;
-  /** Why the last one ended with nothing saved. */
-  failure: { message: Message; focus: boolean } | null;
+  /** Why the last one ended with nothing saved, until a button to try again has said it. */
+  failure: { message: Message; focus: boolean; at: number } | null;
 }
 
 const NOTHING: Standing = { setup: null, failure: null };

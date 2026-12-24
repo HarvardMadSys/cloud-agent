@@ -8,16 +8,18 @@ import { setModelSetup, type ModelSetup } from './modelSetup';
 
 /** How long the finished setup is shown before it goes. */
 const DONE_MS = 1800;
-/** How often, and how long, another tab's setup is looked for. */
+/** How often a setup that does not report to this page is looked at, and for how long. */
 const LOOK_MS = 2500;
 const LOOK_FOR_MS = 120_000;
+/** No model joins this long after the last one: a check that gets no answer ends in a minute. */
+const QUIET_MS = 75_000;
 
 /** What a setup reports with: every page draws it, and reads the models again as each is saved. */
 function shown(createsAccount: boolean, focus: boolean) {
   const session = accountSession();
   const mine = () => session === accountSession();
   let setup: ModelSetup = { createsAccount, progress: { stage: 'key' }, done: false, focus };
-  let saved = 0;
+  let saved: string[] = [];
   const put = (next: Partial<ModelSetup>) => {
     if (!mine()) return;
     setup = { ...setup, ...next };
@@ -26,12 +28,26 @@ function shown(createsAccount: boolean, focus: boolean) {
   put({});
   return {
     mine,
-    anySaved: () => saved > 0,
+    saved: () => saved,
+    clear() {
+      if (mine()) setModelSetup({});
+    },
     tell(progress: SetupProgress) {
       put({ progress });
-      if (progress.stage !== 'models' || progress.saved.length <= saved || !mine()) return;
-      saved = progress.saved.length;
+      if (progress.stage !== 'models' || progress.saved.length <= saved.length) return;
+      if (!mine()) return;
+      saved = progress.saved;
       announceModelConnectionsChanged();
+    },
+    /** The connection lists `models` now. Of the others being checked, what was last known. */
+    found(models: string[]) {
+      const known = setup.progress.stage === 'models' ? setup.progress.models : [];
+      const checking = known.map(({ model, state }) => ({
+        model,
+        state: models.includes(model) ? ('checked' as const) : state,
+      }));
+      this.tell({ stage: 'models', models: checking, saved: models });
+      return checking.length > 0 && checking.every(({ state }) => state === 'checked');
     },
     finish() {
       put({ done: true });
@@ -44,70 +60,80 @@ function shown(createsAccount: boolean, focus: boolean) {
   };
 }
 
-/** Waits for the setup that another tab, or this one before a reload, has running. */
+/**
+ * Follows a setup that goes on at the server without telling this page: another tab's, one from
+ * before a reload, or one whose answer was lost. Its connection says which models it has.
+ */
 async function follow(
-  baseUrl: string,
-  mine: () => boolean,
-  tell: (progress: SetupProgress) => void,
-): Promise<boolean> {
-  tell({ stage: 'models', models: [], saved: [] });
-  const until = Date.now() + LOOK_FOR_MS;
-  while (Date.now() < until && mine()) {
+  show: ReturnType<typeof shown>,
+  baseUrl?: string,
+): Promise<'ready' | 'gone' | 'none'> {
+  let there = show.saved().length > 0;
+  let news = Date.now();
+  while (show.mine() && Date.now() - news < (there ? QUIET_MS : LOOK_FOR_MS)) {
     const list = await listModelConnections().catch(() => null);
-    const made = list?.connections.find((connection) => connection.base_url === baseUrl);
+    const made = list?.connections.find(
+      ({ base_url: url, models }) =>
+        url === baseUrl || models.some((model) => show.saved().includes(model)),
+    );
     if (made) {
-      tell({
-        stage: 'models',
-        models: made.models.map((model) => ({ model, state: 'checked' })),
-        saved: made.models,
-      });
-      return true;
+      const before = show.saved().length;
+      if (show.found(made.models)) return 'ready';
+      if (!there || show.saved().length > before) news = Date.now();
+      there = true;
+    } else if (list && there) {
+      return 'gone';
     }
     await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
   }
-  return false;
+  return there ? 'ready' : 'none';
 }
 
 /**
- * Runs `work`, showing how far it is. A setup whose answer is lost once a model is saved has
- * worked, and answers null.
+ * Runs `work`, showing how far it is. A setup whose answer is lost once a model is saved goes on
+ * without this page, and answers null at its end.
  */
 export async function showSetup(
   createsAccount: boolean,
   focus: boolean,
   work: (tell: (progress: SetupProgress) => void) => Promise<ModelSignInResult>,
+  baseUrl?: string,
 ): Promise<ModelSignInResult | null> {
   const show = shown(createsAccount, focus);
+  let result: ModelSignInResult | null = null;
   try {
-    const result = await work(show.tell);
-    show.finish();
-    return result;
+    result = await work(show.tell);
   } catch (cause) {
-    if (show.anySaved()) {
-      show.finish();
+    const running = cause instanceof APIError && cause.code === SETUP_RUNNING;
+    if (running) show.tell({ stage: 'models', models: [], saved: [] });
+    const end = running || show.saved().length ? await follow(show, baseUrl) : 'none';
+    if (end === 'none') {
+      show.clear();
+      throw cause;
+    }
+    if (end === 'gone') {
+      // The owner deleted it meanwhile.
+      show.clear();
+      if (show.mine()) announceModelConnectionsChanged();
       return null;
     }
-    if (show.mine()) setModelSetup({});
-    throw cause;
   }
+  show.finish();
+  return result;
 }
 
 /** One click: the provider at `baseUrl` makes the account. A failure is shown, and thrown. */
 export async function setUpModels(baseUrl: string, focus: boolean): Promise<void> {
-  const show = shown(true, focus);
+  const session = accountSession();
   try {
-    await createModelAccount(show.tell);
+    await showSetup(true, focus, createModelAccount, baseUrl);
   } catch (cause) {
-    const running = cause instanceof APIError && cause.code === SETUP_RUNNING;
-    const made = show.anySaved() || (running && (await follow(baseUrl, show.mine, show.tell)));
-    if (!made) {
-      if (show.mine()) {
-        setModelSetup({ failure: { message: failure(cause, 'modelSignIn.setUpFailed'), focus } });
-        // A failed answer may still have saved.
-        announceModelConnectionsChanged();
-      }
-      throw cause;
+    if (session === accountSession()) {
+      const message = failure(cause, 'modelSignIn.setUpFailed');
+      setModelSetup({ failure: { message, focus, at: Date.now() } });
+      // A failed answer may still have saved.
+      announceModelConnectionsChanged();
     }
+    throw cause;
   }
-  show.finish();
 }

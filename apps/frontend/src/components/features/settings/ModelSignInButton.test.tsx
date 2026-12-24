@@ -128,5 +128,11 @@ describe('ModelSignInCard', () => {
     expect(button).toHaveFocus();
     expect(button).toHaveAttribute('aria-disabled', 'false');
     expect(api.create).toHaveBeenCalledTimes(1);
+
+    // Said once: the next visit starts afresh.
+    cleanup();
+    render(<ModelSignInCard list={list(oneClick)} editing={false} />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Set up models' })).not.toHaveFocus();
   });
 });

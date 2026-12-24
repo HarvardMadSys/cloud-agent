@@ -37,14 +37,20 @@ export function ModelSignInButton({
 }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
-  const [ownError, setError] = useState<Message | null>(null);
+  const [error, setError] = useState<Message | null>(null);
   const mounted = useMountedRef();
   const button = useRef<HTMLButtonElement>(null);
-  // A setup that failed gives the button back: it says why, and has the focus it had.
+  // A setup that failed gives the button back: it says why, and has the focus it had. Said once:
+  // a later visit starts afresh.
   const { failure: failed } = useModelSetup();
-  const error = ownError ?? failed?.message ?? null;
   useEffect(() => {
-    if (failed?.focus && document.activeElement === document.body) button.current?.focus();
+    if (!failed) return;
+    setError(failed.message);
+    const justNow = Date.now() - failed.at < 1000;
+    if (failed.focus && justNow && document.activeElement === document.body) {
+      button.current?.focus();
+    }
+    setModelSetup({});
   }, [failed]);
   useLoadWhen(offer.creates_account, DeferredModelSetupProgress);
 
@@ -52,7 +58,6 @@ export function ModelSignInButton({
   async function press() {
     setBusy(true);
     setError(null);
-    if (failed) setModelSetup({});
     if (!page) return offer.creates_account ? setUp() : go();
     try {
       await page.whenRead('sign-in', async (list) => {

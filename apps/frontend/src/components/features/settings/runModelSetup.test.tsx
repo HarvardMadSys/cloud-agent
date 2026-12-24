@@ -93,34 +93,75 @@ it('says each step, lets the owner start with the first model, and goes once it 
   expect(screen.getByText('nothing')).toBeInTheDocument();
 });
 
-it('has worked when the answer is lost after a model was saved, and failed before', async () => {
-  const first = start();
-  first.tell({ stage: 'models', models: models('checked', 'checking'), saved: ['m1'] });
-  await first.answer.refuse(new APIError('NETWORK_ERROR', 'The answer ended early.'));
-  await expect(first.ended).resolves.toBeUndefined();
-  expect(screen.getByRole('status')).toHaveTextContent('Your models are ready');
-  cleanup();
-  act(() => setModelSetup({}));
-
-  const second = start();
-  await second.answer.refuse(new APIError('NETWORK_ERROR', 'The answer ended early.'));
-  await expect(second.ended).rejects.toThrow();
+it('fails when the answer is lost before anything is saved', async () => {
+  const { answer, ended } = start();
+  await answer.refuse(new APIError('NETWORK_ERROR', 'The answer ended early.'));
+  await expect(ended).rejects.toThrow();
   expect(screen.getByText('failed')).toBeInTheDocument();
 });
 
-it('waits for a setup that already runs instead of refusing', async () => {
-  vi.mocked(listModelConnections).mockResolvedValue(connectionList([]));
+const lists = (...saved: string[]) =>
+  vi
+    .mocked(listModelConnections)
+    .mockResolvedValue(
+      connectionList(saved.length ? [modelConnection({ base_url: URL, models: saved })] : []),
+    );
+
+it('follows a setup whose answer is lost after a model was saved, to its end', async () => {
+  lists('m1');
+  const { answer, ended, tell } = start();
+  tell({ stage: 'models', models: models('checked', 'checking', 'waiting'), saved: ['m1'] });
+  await answer.refuse(new APIError('NETWORK_ERROR', 'The answer ended early.'));
+  await wait(3000);
+  expect(screen.getByRole('status')).toHaveTextContent('You can start now');
+  expect(changed).toHaveBeenCalledTimes(1);
+
+  lists('m1', 'm2');
+  await wait(3000);
+  expect(changed).toHaveBeenCalledTimes(2);
+  expect(bar()).toHaveAttribute('aria-valuetext', 'Checking your models');
+
+  lists('m1', 'm2', 'm3');
+  await wait(3000);
+  await ended;
+  expect(screen.getByRole('status')).toHaveTextContent('Your models are ready');
+  expect(bar()).toHaveAttribute('aria-valuetext', '3 models added');
+});
+
+it('says nothing more of a connection that the owner deleted meanwhile', async () => {
+  lists();
+  const { answer, ended, tell } = start();
+  tell({ stage: 'models', models: models('checked', 'checking'), saved: ['m1'] });
+  await answer.refuse(new APIError('model_sign_in_connection_deleted', 'It was deleted.', 409));
+  await ended;
+  expect(screen.getByText('nothing')).toBeInTheDocument();
+});
+
+it('waits for a setup that already runs instead of refusing, until no more models come', async () => {
+  lists();
   const { answer, ended } = start();
   await answer.refuse(new APIError('model_sign_in_in_progress', 'Already being set up.', 409));
   expect(bar()).toHaveAttribute('aria-valuetext', 'Checking your models');
   await wait(3000);
-  vi.mocked(listModelConnections).mockResolvedValue(
-    connectionList([modelConnection({ base_url: URL, models: ['m1'] })]),
-  );
+  lists('m1');
   await wait(3000);
+  expect(screen.getByRole('status')).toHaveTextContent('You can start now');
+  await wait(60_000);
+  lists('m1', 'm2');
+  await wait(60_000);
+  expect(screen.getByRole('status')).toHaveTextContent('You can start now');
+  await wait(20_000);
   await ended;
-  expect(bar()).toHaveAttribute('aria-valuetext', '1 model added');
-  expect(changed).toHaveBeenCalled();
+  expect(changed).toHaveBeenCalledTimes(3);
+});
+
+it('gives up on a setup that never saves anything', async () => {
+  lists();
+  const { answer, ended } = start();
+  await answer.refuse(new APIError('model_sign_in_in_progress', 'Already being set up.', 409));
+  await wait(125_000);
+  await expect(ended).rejects.toThrow('Already being set up.');
+  expect(screen.getByText('failed')).toBeInTheDocument();
 });
 
 it('shows nothing of it to another account', async () => {

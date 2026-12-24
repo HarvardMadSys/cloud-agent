@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 from typing import Any
 
@@ -127,8 +128,57 @@ async def test_nothing_is_added_once_the_connection_is_deleted_or_has_another_ke
             model_checks={"a": _facts()},
         )
     gate.open("b")
-    assert (await setup).status_code == 201
+    response = await setup
+    if change == "deleted":
+        assert response.status_code == 409
+        assert response.json()["detail"]["error"]["type"] == "model_sign_in_connection_deleted"
+    else:
+        assert response.json()["connection"]["models"] == ["a"]
     assert repo.rows[connection]["models"] == ["a"]
+    assert repo.claimed == {}
+
+
+@pytest.mark.parametrize("change", ["deleted", "new key"])
+async def test_the_other_models_are_no_longer_checked_with_a_key_the_owner_took_away(
+    verifier,  # noqa: F811
+    change,
+):
+    _offer("a, b, asleep")
+    gate = verifier.during = Gate("b", "asleep")
+    store = _Store()
+    repo = store.model_connections
+    setup = asyncio.create_task(_set_up(store))
+    await _until(lambda: _models(store) == ["a"])
+    [(connection, row)] = repo.rows.items()
+    if change == "deleted":
+        await repo.delete_model_connection(user_id="owner-1", connection_id=connection)
+    else:
+        row["api_key_ciphertext"] = model_connection_cipher().encrypt("sk-another")
+        row["credential_revision"] += 1
+    gate.open("b")
+    async with asyncio.timeout(5):  # `asleep` never answers
+        await setup
+
+
+async def test_a_check_the_owner_ran_again_meanwhile_stands(verifier):  # noqa: F811
+    _offer("a, b")
+    gate = verifier.during = Gate("b")
+    store = _Store()
+    repo = store.model_connections
+    setup = asyncio.create_task(_set_up(store))
+    await _until(lambda: _models(store) == ["a"])
+    [(connection, row)] = repo.rows.items()
+    newer = {**_facts(), "checked_at": "2099-01-01T00:00:00Z"}
+    await repo.commit_verified_update(
+        user_id="owner-1",
+        connection_id=connection,
+        expected=copy.deepcopy(row),
+        changes={},
+        model_checks={"a": newer},
+    )
+    gate.open("b")
+    assert (await setup).json()["connection"]["models"] == ["a", "b"]
+    assert repo.rows[connection]["model_checks"]["a"]["checked_at"] == "2099-01-01T00:00:00Z"
 
 
 async def test_a_model_another_connection_took_is_left_to_it(verifier):  # noqa: F811

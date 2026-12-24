@@ -103,7 +103,7 @@ export function ModelSetupProgress({ setup }: { setup: ModelSetup }) {
               <Segment key={model} state={state} className="min-w-0 flex-1" />
             ))
           ) : (
-            <Segment state={keyed ? 'checking' : 'waiting'} className="flex-1" />
+            <Segment state={done ? 'checked' : keyed ? 'checking' : 'waiting'} className="flex-1" />
           )}
         </span>
       </div>

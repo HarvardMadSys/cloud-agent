@@ -30,6 +30,10 @@ if TYPE_CHECKING:
 _ATTEMPTS = 4
 
 
+class ConnectionDeleted(Exception):
+    """The owner deleted the connection while its models were being added."""
+
+
 class GrowingConnection:
     """One new connection, from nothing saved to every usable model listed."""
 
@@ -49,8 +53,10 @@ class GrowingConnection:
         self._models = models
         self._report = report
         self._checking: dict[str, Any] = {}
-        #: Models never to be added: put in before, or listed on another connection by now.
+        #: Models never to be added: listed here before, or on another connection by now.
         self._done: set[str] = set()
+        #: The facts this setup wrote, as stored. The owner may have checked a model again since.
+        self._written: dict[str, dict[str, Any]] = {}
         self._closed = False
         #: The connection as last written or read, once it is saved.
         self.row: dict[str, Any] | None = None
@@ -64,7 +70,7 @@ class GrowingConnection:
         """Verify every model, saving the usable ones as they are found; the connection as it ends.
 
         Raises as ``verify_endpoint`` does, and as creating a connection does, only while
-        nothing is saved.
+        nothing is saved, and ``ConnectionDeleted``.
         """
         entries: dict[str, dict[str, Any]] = {}
         news = asyncio.Event()
@@ -86,16 +92,19 @@ class GrowingConnection:
         verifying.add_done_callback(lambda _: news.set())
         try:
             await self._save_as_found(verifying, entries, news)
-            try:
-                entries.update(await verifying)
-            except (VerificationTimedOut, VerificationRefused):
-                if self.row is None:
-                    raise
-            await self._hold(entries)
+            if not self._closed:
+                try:
+                    entries.update(await verifying)
+                except (VerificationTimedOut, VerificationRefused):
+                    if self.row is None:
+                        raise
+                await self._hold(entries)
         finally:
             verifying.cancel()
             await asyncio.gather(verifying, return_exceptions=True)
         assert self.row is not None
+        if not await self._reread(self.row):
+            raise ConnectionDeleted
         return self.row
 
     async def _save_as_found(
@@ -104,8 +113,8 @@ class GrowingConnection:
         entries: dict[str, dict[str, Any]],
         news: asyncio.Event,
     ) -> None:
-        """Write what is usable at each change, until the verification ends."""
-        while True:
+        """Write what is usable at each change, until the verification ends or is no use."""
+        while not self._closed:
             await news.wait()
             news.clear()
             if verifying.done():
@@ -135,7 +144,7 @@ class GrowingConnection:
                 },
             )
             self._saved_at = time.monotonic()
-            self._done.update(usable)
+            self._note_written(usable)
         else:
             await self._add(usable, entries)
         if self.row is not before:
@@ -149,11 +158,18 @@ class GrowingConnection:
             if self._closed:
                 return
             listed = list(row["models"])
+            self._done.update(listed)
             added = [model for model in usable if model not in self._done and model not in listed]
             added = added[: max(0, MAX_MODELS - len(listed))]
             models = self._ordered([*listed, *added])
             kept = kept_checks(row, listed)
-            checks = {**kept, **{model: entries[model] for model in models if model in usable}}
+            mine = [
+                model
+                for model in usable
+                if model in added
+                or (model in self._written and kept.get(model) == self._written[model])
+            ]
+            checks = {**kept, **{model: entries[model] for model in mine if model in models}}
             if not added and checks == kept:
                 return
             try:
@@ -168,22 +184,29 @@ class GrowingConnection:
                 self._done.add(taken.model)
                 continue
             if written is not None:
-                self._done.update(added)
                 self.row = written
+                self._note_written(mine)
                 return
             await self._reread(row)
 
-    async def _reread(self, row: dict[str, Any]) -> None:
-        """Take up what the owner changed; nothing more is added to another key or endpoint."""
+    def _note_written(self, models: list[str]) -> None:
+        assert self.row is not None
+        self._done.update(self.row["models"])
+        self._written.update(kept_checks(self.row, models))
+
+    async def _reread(self, row: dict[str, Any]) -> bool:
+        """Take up what the owner changed; whether the connection is still there.
+
+        Nothing more is added to one that is gone, or that has another key or endpoint.
+        """
         now = await self._store.get_model_connection(user_id=self._user_id, connection_id=row["id"])
-        same = now is not None and all(
-            now.get(column) == row.get(column)
-            for column in ("base_url", "api_key_ciphertext", "deleted_at")
-        )
-        if now is None or not same:
+        if now is None or now.get("deleted_at") is not None:
             self._closed = True
-        else:
-            self.row = now
+            return False
+        if any(now.get(column) != row.get(column) for column in ("base_url", "api_key_ciphertext")):
+            self._closed = True
+        self.row = now
+        return True
 
     def _ordered(self, models: list[str]) -> list[str]:
         """``models`` in the operator's order, any the owner added after them."""

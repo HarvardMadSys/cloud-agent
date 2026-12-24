@@ -24,7 +24,7 @@ from urllib.parse import urlencode, urlsplit
 
 import httpx
 
-from cloud_agent.application.growing_connection import GrowingConnection
+from cloud_agent.application.growing_connection import ConnectionDeleted, GrowingConnection
 from cloud_agent.application.model_connection_check import (
     CHECKS_PER_HOUR,
     CheckStop,
@@ -383,6 +383,12 @@ async def _save_verified(
             "model_connection_model_taken",
             f"{taken.model} is already on your connection {taken.name}. "
             "Nothing was saved; try again.",
+        ) from None
+    except ConnectionDeleted:
+        raise Refused(
+            "conflict",
+            "model_sign_in_connection_deleted",
+            f"The {provider.name} connection was deleted while its models were being set up.",
         ) from None
     logger.info(
         "agent_model_sign_in_saved",
