@@ -1154,11 +1154,12 @@ class GroupLifecycleController:
                 if original is not None or replacement is not None:
                     raise RetainedChatLost("archived sandbox identity changed during deletion")
             forget_deleted_container_uploads(spec.container_name)
-            ActionReceipts().forget(spec.thread_id)
             self._archive.forget(spec.sandbox_id)
             with self._state.lock:
                 if check is not None:
                     self._state.require_lifecycle_check_locked(check)
+                # Together with the group, so that a late terminal DELETE adds none in between.
+                ActionReceipts().forget(spec.thread_id)
                 if group is not None:
                     self._forget_deleted_group_locked(spec, group)
                 self._state.condition.notify_all()

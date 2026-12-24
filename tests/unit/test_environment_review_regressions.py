@@ -207,6 +207,24 @@ def test_a_deleted_sandbox_leaves_no_action_receipt(tmp_path):
     assert set(tmp_path.iterdir()) == {kept, kept.with_suffix(".lock")}
 
 
+def test_a_result_written_while_its_sandbox_is_deleted_leaves_no_receipt(tmp_path, monkeypatch):
+    receipts = ActionReceipts(tmp_path)
+    receipts.reserve("w", "term_run", "bound", "deploy")
+    deletion = threading.Thread(target=receipts.forget, args=("w",))
+    save = receipts._save
+
+    def save_during_deletion(path, receipt):
+        deletion.start()
+        deletion.join(0.2)
+        save(path, receipt)
+
+    monkeypatch.setattr(receipts, "_save", save_during_deletion)
+    receipts.finish("w", "term_run", {"id": "term_run", "state": "exited"})
+    deletion.join(5)
+
+    assert list(tmp_path.iterdir()) == []
+
+
 class _RecordingSlowSpawner(_SlowSpawner):
     def __init__(self) -> None:
         super().__init__()

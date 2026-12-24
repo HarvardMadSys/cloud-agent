@@ -409,6 +409,60 @@ def test_a_deletion_drops_the_receipts_of_the_sandboxs_actions(
     assert list(receipts.root.iterdir()) == []
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("deletion", ["none", "running", "done"])
+async def test_a_terminal_closed_late_leaves_no_receipt_of_a_deleted_sandbox(
+    archive_setup, tmp_path, monkeypatch, deletion
+):
+    """The close found the sandbox, which was then deleted before it reached the terminals."""
+    manager, _supervisor, _service, identity, spec, _members = archive_setup
+    monkeypatch.setenv("AGENT_HOST_CREDENTIAL_FILE", str(tmp_path / "host" / "credential"))
+    spec = replace(spec, thread_id="athr_origin")
+    manager.current = replace(
+        manager.current, name=spec.container_name, labels=spec.docker_labels()
+    )
+    supervisor = hooked_supervisor(manager)
+    member = SharedMemberManifest(
+        thread_id=spec.thread_id, native_session_id="native-origin", resident_slot_id=0
+    )
+    supervisor.register_manifest(spec, [member], expected_container_id="container-1")
+    service = SandboxDeletionBackupService(supervisor, state_dir=tmp_path / "deletions")
+    app = create_app(
+        token="host-secret", backend=ProcessBackend(), shared_session_supervisor=supervisor
+    )
+    context = app.state.context
+    discard = replace(identity, thread_id=spec.thread_id, request_id="discard-1", archive_key="")
+    run = "term_00000000-0000-4000-8000-000000000001"
+    found = context.terminal_scope
+
+    def found_then_deleted(workspace_id):
+        scope = found(workspace_id)
+        if deletion != "none":
+            service.discard(discard, sandbox_id=spec.sandbox_id)
+        return scope
+
+    def close_while_deleting(_policy, _sandbox_id, *, before=None):
+        if deletion == "running":
+            held = supervisor.holding(spec.thread_id)
+            context.terminals.delete(spec.thread_id, run, sandbox_held=held)
+
+    monkeypatch.setattr(context, "terminal_scope", found_then_deleted)
+    monkeypatch.setattr(type(supervisor.archive_policy), "forget", close_while_deleting)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://sandbox-manager"
+    ) as http:
+        answer = await http.delete(
+            f"/workspaces/{spec.thread_id}/terminals/{run}",
+            headers={"X-Agent-Workspace-Token": "host-secret"},
+        )
+
+    assert (answer.status_code, answer.json()["state"]) == (200, "closed")
+    # While the sandbox exists, the receipt refuses a create request that arrives after this.
+    kept = ActionReceipts().read(spec.thread_id, run)
+    assert (kept is None) == (deletion != "none")
+    assert deletion == "none" or list(ActionReceipts().root.glob("*")) == []
+
+
 @pytest.mark.parametrize("replacement", [False, True])
 def test_discard_does_not_mistake_an_unregistered_container_for_absence(archive_setup, replacement):
     manager, _supervisor, service, identity, spec, _members = archive_setup

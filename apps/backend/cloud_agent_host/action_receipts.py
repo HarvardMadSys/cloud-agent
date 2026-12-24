@@ -55,6 +55,11 @@ class ActionReceipts:
 
     def forget(self, workspace_id: str) -> None:
         """Drop every receipt of a deleted sandbox, also a write that was cut short."""
+        for path in self.root.glob(f"{_key(workspace_id)}-*.lock"):
+            # A result being written is written first, or finds no receipt afterwards.
+            with path.open("a+") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                path.with_suffix(".json").unlink(missing_ok=True)
         for path in self.root.glob(f"*{_key(workspace_id)}-*"):
             path.unlink(missing_ok=True)
 

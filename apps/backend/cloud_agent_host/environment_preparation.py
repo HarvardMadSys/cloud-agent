@@ -420,7 +420,11 @@ class EnvironmentPreparation:
             )
         except SandboxError:
             # The script succeeded and the receipt says so. Failing here would only repeat it.
-            logger.warning("environment_setup_marker_not_written", exc_info=True)
+            logger.warning(
+                "environment_setup_marker_not_written",
+                exc_info=True,
+                extra={"binding_id": environment.binding_id, "container_id": container_id},
+            )
 
     def status(self, backend: RetainedChatBackend, binding_id: str) -> dict[str, Any]:
         """Read a masked receipt for this exact running container only."""

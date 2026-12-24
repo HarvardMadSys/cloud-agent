@@ -43,7 +43,7 @@ from cloud_agent_host.supervisor.shared_session_state import (
 
 if TYPE_CHECKING:
     import builtins
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef
     from cloud_agent_shared.operation_profiling import (
@@ -434,6 +434,13 @@ class GroupRegistration:
         """Whether this supervisor currently knows the membership alias."""
         with self._state.lock:
             return thread_id in self._state.members
+
+    @contextlib.contextmanager
+    def holding(self, origin_thread_id: str) -> Iterator[bool]:
+        """Whether this supervisor holds that chat's sandbox, whose deletion waits meanwhile."""
+        with self._state.lock:
+            groups = self._state.groups.values()
+            yield any(group.spec.thread_id == origin_thread_id for group in groups)
 
     def admin_deletion_target_absent(
         self,

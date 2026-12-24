@@ -123,6 +123,7 @@ class SharedChatSessionSupervisor:
         self.register_manifest = self._registration.register_manifest
         self.refuse_deleted = self._registration.refuse_deleted
         self.owns = self._registration.owns
+        self.holding = self._registration.holding
         self.admin_deletion_target_absent = self._registration.admin_deletion_target_absent
 
         self.stop_if_idle = self._lifecycle.stop_if_idle

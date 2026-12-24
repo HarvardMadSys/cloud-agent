@@ -287,7 +287,8 @@ class TerminalRoutes:
         """Close one terminal."""
         context = self._context
         scope = await context.endpoint_calls.run(context.terminal_scope, workspace_id)
+        held = context.require_shared_supervisor().holding(scope)
         # Places of its own: a terminal can be closed while the chat's other requests wait.
         return await context.owner_request(
-            f"close {scope}", context.terminals.delete, scope, terminal_id
+            f"close {scope}", context.terminals.delete, scope, terminal_id, sandbox_held=held
         )
