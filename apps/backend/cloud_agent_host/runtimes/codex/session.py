@@ -18,6 +18,7 @@ from cloud_agent_host.drivers import (
     PendingInput,
     TurnInput,
     question_choices,
+    user_message_event,
 )
 from cloud_agent_host.harness_event import LINE, STARTING_CALL, HarnessEvent
 from cloud_agent_host.runtimes import (
@@ -155,6 +156,24 @@ def _hook_event(note: _Notification) -> HarnessEvent | None:
     if note.method == "hook/started" and isinstance(run_id, str) and run_id.startswith(prefix):
         payload[STARTING_CALL] = run_id.removeprefix(prefix)
     return HarnessEvent(LINE, payload, raw_line=note.line)
+
+
+def _steered_message_event(
+    note: _Notification, turn: JsonResidentTurn[CodexRuntime]
+) -> HarnessEvent | None:
+    """A message sent into the turn, at the item that puts it in the model's history.
+
+    Codex holds an accepted message until the running command or answer ends, and drops it
+    when the turn is stopped before that: then no item comes. The item names the id the
+    message was sent under, which the turn's own prompt does not have. Its end repeats it.
+    """
+    message_id = note.item.get("clientId")
+    if note.item_type != "userMessage" or not isinstance(message_id, str):
+        return None
+    pending = turn.take_steer(message_id)
+    if pending is None:
+        return HarnessEvent(LINE, raw_line=note.line)
+    return user_message_event(pending, raw_line=note.line)
 
 
 def _tool_use_event(
@@ -581,9 +600,9 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             case "hook/started" | "hook/completed":
                 return _hook_event(note)
             case "item/started" | "item/updated":
-                return _tool_use_event(note, turn)
+                return _steered_message_event(note, turn) or _tool_use_event(note, turn)
             case "item/completed":
-                return _completed_item_event(note, turn)
+                return _steered_message_event(note, turn) or _completed_item_event(note, turn)
             case "turn/diff/updated" | "turn/diffUpdated":
                 return _diff_event(note)
             case "turn/completed":
@@ -638,8 +657,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         """Steer the running Codex turn: its next model request carries the text.
 
         ``turn/steer`` names the turn it expects, so a message never lands in another
-        one. The turn's stream reports it taken where the acceptance arrives, so an
-        answer that is slow to come is not a refusal.
+        one. The turn's stream reports it taken once the model has it, so an answer that is
+        slow to come is not a refusal.
         """
         request_id = self._request_id(STEER_REQUEST_PREFIX)
         reply = turn.expect_reply(request_id)
@@ -672,7 +691,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         """Write one steer; accepted means only that it was written."""
         if not turn.protocol_turn_id:
             return InputOutcome(False, INPUT_TURN_ENDED)
-        turn.expect_steer(request_id, pending)
+        turn.expect_steer(pending)
         try:
             self._write_json(
                 {
@@ -681,6 +700,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                     "params": {
                         "threadId": self.runtime.session_id,
                         "expectedTurnId": turn.protocol_turn_id,
+                        "clientUserMessageId": pending.message_id,
                         "input": [{"type": "text", "text": pending.text}],
                     },
                 },
