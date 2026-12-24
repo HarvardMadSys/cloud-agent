@@ -1,6 +1,6 @@
 // Limits what OpenCode puts into one summary, so that a chat too long to be summarized at
 // once can be summarized in pieces. `http-agent-live-bridge` asks for each piece and names
-// it in a file beside OpenCode's data. Without that file the plugin does nothing.
+// it in a file beside OpenCode's data. Without that file the plugin changes nothing.
 //
 // OpenCode 1.18.9 calls both hooks in `session/compaction.ts`, the second one with a copy
 // of the messages: the stored ones stay whole.
@@ -20,6 +20,8 @@ function withoutMiddle(text: string, most: number): string {
 }
 
 export const SummaryPieces = async () => {
+  // Tells the bridge that it can ask for pieces.
+  writeFileSync(`${file}.loaded`, "")
   // The other hook is also called for every request of the agent, without the session's id.
   const summarized = new Set<string>()
   return {

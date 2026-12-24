@@ -94,6 +94,9 @@ class OpenCode(Server):
     def __init__(self, *, slow: bool) -> None:
         super().__init__()
         self.ids = itertools.count(1)
+        #: What a bridge starts with. Whatever else it knows ends with it.
+        self.given = {"runtime", "session_id", "model", "request", "emit", "_start_context_read"}
+        self.given |= {"_events_connected", "_turn_lock", "_questions"}
         #: Whether an abort takes effect during the summary that follows, or after it.
         self.slow = slow
         self.aborting = False
@@ -101,8 +104,12 @@ class OpenCode(Server):
         self.status("idle")
         self.sent: list[str] = []
         self.window = WINDOW
-        #: Whether the plugin that limits a summary is loaded.
-        self.plugin = True
+        #: Whether the plugin that limits a summary is loaded, and whether its hooks are called.
+        self.plugin = self.hooks = True
+        #: Whether every summary is refused, whatever its length.
+        self.refusing = False
+        #: Whether each message meets a new bridge, as after a pause or another model.
+        self.renewed = False
         #: What the summaries of the last turn made in pieces were asked to take in.
         self.pieces: list[int] = []
         self.stopping: threading.Thread | None = None
@@ -112,14 +119,22 @@ class OpenCode(Server):
         self.summarized: set[str] = set()
 
     @property
-    def piece_file(self) -> Path:
+    def piece_file(self) -> Path | None:
         return BRIDGE_NAMES["PIECE_FILE"]
 
     def move(self, window: int) -> None:
         """Go on with another model, for which a new bridge resumes the session."""
         self.window = window
         self.bridge.model = f"model with {window}"
+        self.renew()
+
+    def renew(self) -> None:
+        """Have a new bridge resume the session, with nothing but what is stored."""
+        for name in self.bridge.__dict__.keys() - self.given:
+            delattr(self.bridge, name)
+        self.bridge._turn_id = None
         self.bridge._compaction_open = True
+        self.bridge._end_piece()
 
     def _request(self, method: str, path: str, payload: Any = None, *, timeout: float = 30) -> Any:
         if path.endswith("/abort"):
@@ -128,12 +143,13 @@ class OpenCode(Server):
         if path.endswith("/summarize"):
             self._summarize()
             return True
-        if method == "PATCH" and self.piece_file.exists():
+        writing = self.piece_file is not None and self.piece_file.exists()
+        if method == "PATCH" and writing:
             until = json.loads(self.piece_file.read_text())["until"]
             last = until == [m for m in self.history if _is_prompt(m)][-1]["info"]["id"]
             if self._faulty("boundary") or (last and self._faulty("last boundary")):
                 raise Killed
-        if method == "DELETE" and self.piece_file.exists() and self._faulty("deletion"):
+        if method == "DELETE" and writing and self._faulty("deletion"):
             super()._request(method, path)
             raise Killed
         goes_on = path.endswith("/prompt_async") and payload["parts"] == [BRIDGE["GO_ON"]]
@@ -162,6 +178,11 @@ class OpenCode(Server):
 
         The result is ``answered``, ``too long``, or the fault that ended the turn.
         """
+        if self.renewed:
+            self.renew()
+        if self.piece_file is not None:
+            loaded = self.piece_file.with_name("summary-piece.json.loaded")
+            loaded.touch() if self.plugin else loaded.unlink(missing_ok=True)
         self.sent.append(prompt)
         number = len(self.sent)
         command = {"id": f"turn-{number}", "type": "turn", "prompt": prompt}
@@ -194,11 +215,7 @@ class OpenCode(Server):
             self.stopping.join()
             self.stopping = None
         if self.kind == "killed":
-            # A new bridge resumes the session.
-            self.bridge._turn_id = None
-            self.bridge._compaction_open = True
-            self.bridge._no_pieces = False
-            self.bridge._end_piece()
+            self.renew()
             return "kill"
         assert self.bridge._turn_id is None
         if answered:
@@ -294,7 +311,7 @@ class OpenCode(Server):
         if fault is not None:
             info.update(self._failed(fault))
             return False
-        if _size(head[:tail_at], TOOL_OUTPUT) + TOOL_OUTPUT > self.window:
+        if self.refusing or _size(head[:tail_at], TOOL_OUTPUT) + TOOL_OUTPUT > self.window:
             info.update(finish="error", error=OVERFLOW)
             self.event("session.error", error=OVERFLOW)
             self.message(info["id"], summary=True, mode="compaction", finish="error")
@@ -324,7 +341,7 @@ class OpenCode(Server):
         info = summary["info"]
         self.message(info["id"], summary=True, mode="compaction")
         size = _size(taken, TOOL_OUTPUT)
-        if self.plugin:
+        if self.plugin and self.hooks:
             piece = json.loads(self.piece_file.read_text())
             ids = [message["info"]["id"] for message in taken]
             taken = taken[: ids.index(piece["until"]) if piece["until"] in ids else None]
@@ -337,7 +354,7 @@ class OpenCode(Server):
             raise Killed
         if fault == "error" or (fault == "stop" and self.slow):
             info.update(self._failed(fault))
-        elif size + TOOL_OUTPUT > self.window:
+        elif self.refusing or size + TOOL_OUTPUT > self.window:
             info.update(finish="error", error=OVERFLOW)
             self.event("session.error", error=OVERFLOW)
         else:
@@ -496,16 +513,33 @@ def _turns(rng: random.Random) -> Iterator[tuple[str, int, Any]]:
 
 @pytest.mark.parametrize("block", range(10))
 def test_a_chat_goes_on_after_any_turns(block: int) -> None:
+    bounded = 0
     for seed in range(block * 100, block * 100 + 100):
         rng = random.Random(seed)
         server = OpenCode(slow=rng.random() < 0.5)
-        end = "answered"
+        server.renewed = rng.random() < 0.5
+        server.hooks = rng.random() < 0.8
+        plugin, server.refusing = rng.choice([0.0, 0.5, 1.0, 1.0]), rng.random() < 0.2
+        if rng.random() < 0.5:
+            # Long messages, and then a model that does not even fit the request for a summary.
+            for number in range(rng.randint(3, 6)):
+                server.turn(_prompt(900 + number, rng.choice([30_000, 45_000, 60_000])))
+            server.move(WINDOW * rng.randint(3, 5) // 10)
+        end, unanswered = "answered", 0
         for prompt, output, fault in _turns(rng):
             if rng.random() < 0.1:
                 server.move(WINDOW * rng.randint(3, 10) // 10)
+            if server.renewed:
+                server.plugin = rng.random() < plugin
             end = server.turn(prompt, output=output, fault=fault)
+            unanswered = 0 if end == "answered" else unanswered + len(prompt)
             server.check(seed)
-        _goes_on(server, seed, end)
+        # There is no bound for more unanswered prompts, and none without any summary: tool
+        # results of earlier turns can then fill the window for good.
+        if not server.refusing and unanswered <= 4 * server.window:
+            _goes_on(server, seed, end)
+            bounded += 1
+    assert bounded > 30
 
 
 #: Conversations that fit the first model, and not even the request for their summary the next.
@@ -515,6 +549,64 @@ MANY = {
     "mixed": (5_000,) * 20 + (90_000, 300, 60_000) + (2_000,) * 20,
     "one long": (5_000,) * 10 + (200_000,) + (5_000,) * 10,
 }
+
+
+#: Windows that the first conversation of ``MESSAGES`` does not fit, and neither does a
+#: request for its summary.
+SMALLER = (120_000, 200_000)
+#: Conversations that can be made to fit by cutting messages.
+MESSAGES = ((45_000,) * 6, (90_000, 45_000, 90_000), (45_000,) * 3 + (150_000,))
+
+
+@pytest.mark.parametrize("window", SMALLER)
+@pytest.mark.parametrize("history", MESSAGES, ids=str)
+@pytest.mark.parametrize("renewed", [False, True], ids=["one bridge", "a new bridge each"])
+@pytest.mark.parametrize("refusing", [False, True], ids=["", "refused"])
+@pytest.mark.parametrize("plugin", ["loaded", "missing", "unused", "later"])
+def test_what_was_found_out_about_the_pieces_outlasts_the_bridge(
+    plugin, refusing, renewed, history, window
+) -> None:
+    """Every message can meet a new bridge, after a pause or a change of the model."""
+    server = _history(*history, slow=True)
+    server.move(window)
+    server.renewed, server.refusing = renewed, refusing
+    server.plugin, server.hooks = plugin in {"loaded", "unused"}, plugin != "unused"
+    ends = [server.turn("message 0")]
+    server.plugin = plugin != "missing"
+    ends += [server.turn(f"message {number}") for number in range(1, 6)]
+
+    # One more only where the pieces could be had for the first time.
+    failed = 0 if plugin == "loaded" and not refusing else 1 + (plugin == "later" and refusing)
+    assert ends == ["too long"] * failed + ["answered"] * (6 - failed)
+    server.check(None)
+
+
+def test_another_model_is_asked_for_pieces_again() -> None:
+    server = _history(*MANY["short"], slow=True)
+    server.move(120_000)
+    server.refusing = True
+    assert [server.turn(f"message {number}") for number in range(3)] == ["too long"] * 3
+    assert server.pieces == []
+
+    server.refusing = False
+    server.move(130_000)
+    assert server.turn("message 3") == "answered"
+    assert len(server.pieces) > 1
+    # The summary was made, so the first model is asked again as well.
+    assert BRIDGE["_in_vain_for"](server.history) <= {None}
+    server.check(None)
+
+
+@pytest.mark.parametrize("point", ["after pieces", "go on"])
+def test_a_prompt_stopped_behind_the_summaries_is_noted_once(point) -> None:
+    server = _history(*(45_000,) * 7, slow=True)
+    server.move(OVERHEAD + 80_000)
+    kind = "stop" if point == "after pieces" else "kill"
+    assert server.turn("do this", fault=(kind, point)) == kind
+    [prompt] = [m for m in server.history if BRIDGE["_texts"](m)[:1] == ["do this"]]
+    assert BRIDGE["_texts"](prompt)[1:] == [BRIDGE["STOPPED_NOTE"]] * (kind == "stop")
+    assert server.turn("the next message") == "answered"
+    server.check(None)
 
 
 def _told(server: OpenCode, kind: str) -> list[dict[str, Any]]:
@@ -682,14 +774,17 @@ def test_an_unforeseen_error_does_not_leave_the_turn_open() -> None:
     _goes_on(server, None)
 
 
-def test_without_the_plugin_a_chat_ends_as_if_there_were_no_pieces() -> None:
+@pytest.mark.parametrize("renewed", [False, True])
+@pytest.mark.parametrize("loaded", [False, True])
+def test_without_the_plugin_a_chat_ends_as_if_there_were_no_pieces(loaded, renewed) -> None:
     server = _history(*MANY["short"], slow=True)
-    server.plugin = False
+    server.plugin, server.hooks = loaded, False
+    server.renewed = renewed
     server.move(120_000)
     for number in range(4):
         assert server.turn(f"message {number}") == "too long"
-        # It is found out once.
-        assert len(server.pieces) == (number == 0)
+        # That the hooks are not called is found out once.
+        assert len(server.pieces) == (loaded and number == 0)
         assert [e["properties"]["error"] for e in _told(server, "session.error")] == [OVERFLOW]
         server.check(number)
 

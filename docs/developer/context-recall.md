@@ -185,23 +185,29 @@ answered and are together longer than about four windows. A window that does not
 hold the CLI's own instructions has no such bound, and neither has a chat longer
 than the window of a newly chosen model where OpenCode cannot summarize it in pieces.
 
-A chat can be so long that the request for its summary does not fit either, most
-often after a move to a model with a smaller window. Kilo then summarizes it in
-pieces by itself. For OpenCode the bridge does it, with the present model: each
-piece is summarized together with the summary so far, and a refused piece is halved.
-The prompt stays where it is, and a message of the bridge behind the last summary has
-the server go on with it. All of it belongs to the turn, and the chat shows one
-compaction. If the turn ends before the first piece is summarized, the next message
-joins the prompt and the pieces are asked for again, so nothing is cut. A message too long for a piece is summarized
-without its middle, and the chat says so. If pieces of 8,000 characters are still
-refused, the turn fails and asks for a model with a larger window. An error that is
-not about the length ends the pieces and is the turn's error.
+A chat can be so long that the request for its summary does not fit either, most often
+after a move to a model with a smaller window. Kilo then summarizes it in pieces by
+itself. For OpenCode the bridge does it, with the present model: each piece is
+summarized together with the summary so far, and a refused piece is halved. The prompt
+stays where it is, and a message of the bridge behind the last summary has the server
+go on with it. All of it belongs to the turn, and the chat shows one compaction. If
+the turn ends before the first piece is summarized, the next message joins the prompt
+and the pieces are asked for again, so nothing is cut. A message too long for a piece
+is summarized without its middle, and the chat says so. If pieces of 8,000 characters
+are still refused, the turn fails and asks for a model with a larger window. An error
+that is not about the length ends the pieces and is the turn's error.
+
+That a model refused even the smallest piece is noted on the prompt in the chat
+itself, before the turn fails. So the next message has earlier ones cut, in a new
+server process too, and the pieces are not asked for again until a summary was made or
+the model has changed.
 
 The limit of a piece is set by our plugin `opencode-summary-pieces.ts`. With a plugin,
 OpenCode does not start before it has installed `@opencode-ai/plugin` from npm, so
 the wrapper that starts it lists ours only where that is already installed, in any
 version. It is therefore missing while a chat is in its first server process, and in a
-sandbox that never had a network. In a chat too long for the model the bridge can then
+sandbox that never had a network. The plugin tells the bridge when it is loaded, so no
+message is spent on finding out. In a chat too long for the model the bridge can then
 only cut messages as described above. If that is not enough, every message fails with
 the provider's error until the owner goes back to a model that holds the chat.
 

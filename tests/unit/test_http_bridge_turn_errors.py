@@ -300,7 +300,7 @@ def test_a_provider_that_fails_during_a_summary_in_pieces_ends_the_turn(clock):
 
     errors.piece_ended = None
     with server.bridge._turn_lock:
-        server.bridge._end_pieces_locked("turn-a", summarized=False)
+        server.bridge._end_pieces_locked("turn-a", None)
     assert server.outcome == "failed"
     assert server.errors == []
 
