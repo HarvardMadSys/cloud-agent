@@ -9,6 +9,7 @@ import time
 
 import pytest
 from tests.support.file_activity import OTHER, OWNER, conversation
+from tests.support.plans import PLANNED_EVERY_RUN, read_on_one_connection
 
 from cloud_agent.file_activity.scan import scan_operations
 from cloud_agent.storage.repositories.file_activity import PostgresFileActivityQueries
@@ -796,6 +797,32 @@ async def test_the_rows_are_reduced_off_the_loop_after_the_connection_is_release
     refuse = True
     with pytest.raises(ValueError, match="refused"):
         await answer()
+
+
+async def test_files_is_planned_for_its_conversation_on_every_read(ledger_db, ledger_store):
+    jobs = await conversation(ledger_db, ledger_store, "fa_plans", turns=3)
+    for number, job in enumerate(jobs):
+        await events(
+            ledger_db,
+            job,
+            [call("Read", f"r{number}", file_path="/w/a.py"), result(f"r{number}")],
+        )
+    answers, plans, setting = await read_on_one_connection(
+        lambda pool: PostgresFileActivityQueries(pool).file_activity(
+            job_id=jobs[-1],
+            user_id=OWNER,
+            sort="active",
+            filter_key="all",
+            q="",
+            cursor=None,
+            limit=25,
+        ),
+        "file_activity_",
+    )
+    # The events statement is longer than asyncpg caches: each read prepares it anew.
+    assert plans == [PLANNED_EVERY_RUN] * 2
+    assert setting == "auto"
+    assert all(answer.totals == answers[0].totals for answer in answers)
 
 
 async def test_a_text_block_with_escaped_quotes_before_a_big_image_counts(ledger_db, ledger_store):
