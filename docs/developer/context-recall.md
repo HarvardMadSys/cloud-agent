@@ -188,6 +188,10 @@ model requests of a Task child session count too. Each repeat is reported as
 `api_retry`, with the reason and, where the server gives them, its number and
 the wait.
 
+An answer that reached the model's output limit, or whose response broke off,
+fails the turn with an error that says so. Only the turn's last answer counts,
+because both CLIs go on by themselves after a tool call that was cut off.
+
 Claude Code 2.1.220, the CLI pinned before 2.1.337, has a reproduced defect:
 on a later resume, a delayed `system/api_error` can bypass an assistant reply that
 succeeded on retry. So when the driver sees `system/api_retry`, it settles the

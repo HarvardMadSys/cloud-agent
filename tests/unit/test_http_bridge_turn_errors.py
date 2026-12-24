@@ -1059,3 +1059,108 @@ def test_a_repeated_model_request_is_shown_with_reason_number_and_wait(
         {"phase": "api_retry", "attempt": 3, "retry_delay_ms": 0, "message": "Overloaded"},
         {"phase": "api_retry", "message": "Cannot connect"},
     ]
+
+
+def _step(turn_id: str, message_id: str, reason: str, output: int = 10) -> dict[str, Any]:
+    tokens = {"input": output, "output": output, "reasoning": 0}
+    part = {"id": f"p-{message_id}-step", "messageID": message_id, "type": "step-finish"}
+    part.update(reason=reason, tokens=tokens)
+    return _event(turn_id, "message.part.updated", {"part": part})
+
+
+OUTPUT_LIMIT = "stopped: the answer reached the model's output limit."
+BROKE_OFF = "stopped: the model provider's response ended before the answer was complete."
+
+
+@pytest.mark.parametrize(
+    ("runtime", "reason", "output", "told"),
+    [
+        (OpencodeRuntime, "length", 10, f"OpenCode {OUTPUT_LIMIT}"),
+        (KiloRuntime, "length", 10, f"Kilo {OUTPUT_LIMIT}"),
+        # A stream that broke off has no finish reason and no token counts.
+        (OpencodeRuntime, "unknown", 0, f"OpenCode {BROKE_OFF}"),
+        (KiloRuntime, "other", 0, f"Kilo {BROKE_OFF}"),
+    ],
+)
+def test_an_answer_that_was_cut_off_fails_the_turn_with_the_reason(
+    tmp_path, runtime, reason, output, told
+):
+    process, turn, turn_id = _bridge_turn(tmp_path, runtime)
+    process.feed = _turn_lines(
+        _message(turn_id, "m-1"),
+        _part(turn_id, "m-1", "half an ans"),
+        _step(turn_id, "m-1", reason, output),
+        {"bridge": "settled", "turn_id": turn_id, "status": "completed"},
+    )
+    events = list(turn.iter_events())
+
+    assert [message["text"] for message in _of(events, "message")] == ["half an ans"]
+    assert [error["text"] for error in _of(events, "error")] == [told]
+    assert turn.wait().status == "failed"
+
+
+def test_kilos_own_notice_of_the_output_limit_is_not_the_agents_words(tmp_path):
+    process, turn, turn_id = _bridge_turn(tmp_path, KiloRuntime)
+    notice = {"id": "p-n", "messageID": "m-1", "type": "text", "text": "hit its output limit"}
+    process.feed = _turn_lines(
+        _message(turn_id, "m-1"),
+        _part(turn_id, "m-1", "half an ans"),
+        _step(turn_id, "m-1", "length"),
+        _event(turn_id, "message.part.updated", {"part": {**notice, "ignored": True}}),
+        {"bridge": "settled", "turn_id": turn_id, "status": "completed"},
+    )
+    events = list(turn.iter_events())
+
+    assert [message["text"] for message in _of(events, "message")] == ["half an ans"]
+    assert [error["text"] for error in _of(events, "error")] == [f"Kilo {OUTPUT_LIMIT}"]
+
+
+@BOTH
+@pytest.mark.parametrize("last", ["stop", "unknown", "other"])
+def test_only_the_last_answer_of_a_turn_can_be_cut_off(tmp_path, runtime, last):
+    """The CLIs go on by themselves after a cut tool call. A finish reason they do not
+    know is ``unknown`` or ``other`` too, but the response then has token counts."""
+    process, turn, turn_id = _bridge_turn(tmp_path, runtime)
+    process.feed = _turn_lines(
+        _message(turn_id, "m-1"),
+        _step(turn_id, "m-1", "length"),
+        _message(turn_id, "m-2"),
+        _part(turn_id, "m-2", "the answer"),
+        _step(turn_id, "m-2", last),
+        _message(turn_id, "m-summary", summary=True, mode="compaction"),
+        _step(turn_id, "m-summary", "length"),
+        {"bridge": "settled", "turn_id": turn_id, "status": "completed"},
+    )
+
+    assert _of(list(turn.iter_events()), "error") == []
+    assert turn.wait().status == "completed"
+
+
+@pytest.mark.parametrize(
+    "tokens", [{"reasoning": 5}, {"cache": {"read": 5, "write": 0}}, {"cache": {"write": 5}}]
+)
+def test_any_token_count_shows_that_the_response_came_to_its_end(tmp_path, tokens):
+    process, turn, turn_id = _bridge_turn(tmp_path, KiloRuntime)
+    step = _step(turn_id, "m-1", "other", 0)
+    step["event"]["properties"]["part"]["tokens"].update(tokens)
+    process.feed = _turn_lines(
+        _message(turn_id, "m-1"),
+        _part(turn_id, "m-1", "the answer"),
+        step,
+        {"bridge": "settled", "turn_id": turn_id, "status": "completed"},
+    )
+
+    assert _of(list(turn.iter_events()), "error") == []
+    assert turn.wait().status == "completed"
+
+
+def test_a_stopped_turn_is_not_reported_as_cut_off(tmp_path):
+    process, turn, turn_id = _bridge_turn(tmp_path, OpencodeRuntime)
+    process.feed = _turn_lines(
+        _message(turn_id, "m-1"),
+        _step(turn_id, "m-1", "unknown", 0),
+        _event(turn_id, "session.error", {"error": {"data": {"message": "Aborted"}}}),
+        {"bridge": "settled", "turn_id": turn_id, "status": "failed"},
+    )
+
+    assert [error["text"] for error in _of(list(turn.iter_events()), "error")] == ["Aborted"]

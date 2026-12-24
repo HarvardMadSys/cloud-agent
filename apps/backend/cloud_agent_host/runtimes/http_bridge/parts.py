@@ -83,6 +83,35 @@ def retry_event(status: Any, line: str) -> HarnessEvent | None:
     return HarnessEvent(LIFECYCLE, cut_by_runner(payload, message=500), raw_line=line)
 
 
+#: The CLIs' names in messages to the owner.
+_AGENTS = {"opencode": "OpenCode", "kilo": "Kilo"}
+#: Why the turn's last answer was cut off, for its owner, as ACP agents and pi say it.
+_OUTPUT_LIMIT = "{agent} stopped: the answer reached the model's output limit."
+_STREAM_ENDED = (
+    "{agent} stopped: the model provider's response ended before the answer was complete."
+)
+
+
+def cut_off(step: dict[str, Any], runtime: str) -> str | None:
+    """Why the answer whose ``step-finish`` part this is was cut off, if it was.
+
+    A response that broke off has no finish reason, which OpenCode calls ``unknown`` and
+    Kilo ``other``. Both use the same word for a reason they do not know, but such a
+    response came to its end and so to the provider's token counts.
+    """
+    if step.get("reason") == "length":
+        return _OUTPUT_LIMIT.format(agent=_AGENTS[runtime])
+    tokens = step.get("tokens")
+    tokens = tokens if isinstance(tokens, dict) else {}
+    cache = tokens.get("cache")
+    cache = cache if isinstance(cache, dict) else {}
+    counts = [tokens.get(kind) for kind in ("input", "output", "reasoning")]
+    counted = any([*counts, cache.get("read"), cache.get("write")])
+    if step.get("reason") in ("unknown", "other") and not counted:
+        return _STREAM_ENDED.format(agent=_AGENTS[runtime])
+    return None
+
+
 def answer_preview(
     turn: HttpAgentLiveTurn, part_id: str, *, ended: bool, line: str
 ) -> HarnessEvent:
