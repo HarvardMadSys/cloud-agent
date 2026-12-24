@@ -249,6 +249,8 @@ export const taskPageEn = english({
   'notebook.ran': 'Execution {number}',
   'notebook.showMore.one': 'Show {count} more cell',
   'notebook.showMore.other': 'Show {count} more cells',
+  'notebook.showMoreOutputs.one': 'Show {count} more output',
+  'notebook.showMoreOutputs.other': 'Show {count} more outputs',
 
   'terminal.region': 'Workspace terminal',
   'terminal.loadFailed': 'Could not load terminals',

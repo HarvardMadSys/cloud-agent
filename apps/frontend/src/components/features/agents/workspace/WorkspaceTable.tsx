@@ -29,7 +29,7 @@ export function WorkspaceTable({ name, table }: { name: string; table: Delimited
   const body = useRef<HTMLTableSectionElement>(null);
   const numeric = useMemo(() => numericColumns(table), [table]);
   const rows = useMemo(
-    () => sortedRows(table.rows, sort, sort !== null && numeric[sort.column]),
+    () => sortedRows(table, sort, sort !== null && numeric[sort.column]),
     [table, sort, numeric],
   );
   const count = (value: number) => value.toLocaleString(LOCALE_HTML_LANG[locale]);

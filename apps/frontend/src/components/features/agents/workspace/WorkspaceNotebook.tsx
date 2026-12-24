@@ -9,11 +9,12 @@ import { highlightFence } from '@/lib/codeHighlight';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 
 import type { Notebook, NotebookCell, NotebookOutput } from './notebook';
-import { TokenLine } from './WorkspaceCode';
+import { MAX_PREVIEW_LINES, PreviewLimit, TokenLine } from './WorkspaceCode';
 import { WorkspaceMarkdown } from './WorkspaceMarkdown';
 
-/** Cells drawn at a time. */
+/** Cells drawn at a time, and outputs of one cell. */
 const DRAWN_CELLS = 200;
+const DRAWN_OUTPUTS = 20;
 
 interface Place {
   jobId: string;
@@ -39,7 +40,8 @@ function OutputImage({ url, vector }: { url: string; vector: boolean }) {
 
 function Output({ output, place }: { output: NotebookOutput; place: Place }) {
   const t = useT();
-  if (output.kind === 'image') return <OutputImage url={output.url} vector={output.vector} />;
+  if (output.kind === 'image')
+    return <OutputImage key={output.url} url={output.url} vector={output.vector} />;
   if (output.kind === 'markdown')
     return <WorkspaceMarkdown {...place} text={output.text} className="" />;
   if (output.kind === 'hidden')
@@ -68,7 +70,10 @@ function CodeCell({
   language: string;
   place: Place;
 }) {
-  const t = useT();
+  const { locale, t } = useLocale();
+  const [drawn, setDrawn] = useState(DRAWN_OUTPUTS);
+  const outputs = useRef<HTMLDivElement>(null);
+  const more = Math.min(cell.outputs.length - drawn, DRAWN_OUTPUTS);
   const lines = useMemo(() => highlightFence(cell.source, language), [cell.source, language]);
   return (
     <div className="space-y-2">
@@ -89,7 +94,7 @@ function CodeCell({
             className="ui-focus-ring min-w-0 flex-1 overflow-x-auto px-2.5 py-2 -outline-offset-2"
           >
             <code>
-              {lines.map((tokens, index) => (
+              {lines.slice(0, MAX_PREVIEW_LINES).map((tokens, index) => (
                 <span key={index} className="block min-w-max">
                   {tokens.length ? <TokenLine tokens={tokens} /> : ' '}
                 </span>
@@ -98,9 +103,21 @@ function CodeCell({
           </pre>
         </div>
       ) : null}
-      {cell.outputs.map((output, index) => (
-        <Output key={index} output={output} place={place} />
-      ))}
+      {lines.length > MAX_PREVIEW_LINES ? <PreviewLimit /> : null}
+      <div ref={outputs} className="space-y-2">
+        {cell.outputs.slice(0, drawn).map((output, index) => (
+          <div key={index}>
+            <Output output={output} place={place} />
+          </div>
+        ))}
+      </div>
+      {more > 0 ? (
+        <ShowMore list={outputs} onClick={() => setDrawn(drawn + DRAWN_OUTPUTS)}>
+          {t(more === 1 ? 'notebook.showMoreOutputs.one' : 'notebook.showMoreOutputs.other', {
+            count: more.toLocaleString(LOCALE_HTML_LANG[locale]),
+          })}
+        </ShowMore>
+      ) : null}
     </div>
   );
 }
@@ -114,7 +131,14 @@ function CellView({
 }: Place & { cell: NotebookCell; language: string }) {
   const place = { jobId, path, onOpenFile };
   if (cell.kind === 'markdown')
-    return <WorkspaceMarkdown {...place} text={cell.source} className="" />;
+    return (
+      <WorkspaceMarkdown
+        {...place}
+        text={cell.source}
+        attachments={cell.attachments}
+        className=""
+      />
+    );
   if (cell.kind === 'raw')
     return (
       <div className="whitespace-pre-wrap break-words font-mono text-[12px] leading-[1.7] text-secondary">

@@ -23,6 +23,7 @@ describe('a delimited file', () => {
       ],
       rowCount: 2,
       columnCount: 2,
+      decimal: '.',
     });
   });
 
@@ -69,16 +70,29 @@ describe('a delimited file', () => {
 });
 
 describe('sorting a table', () => {
-  const column = (cells: string[], direction: 'asc' | 'desc') => {
+  const column = (cells: string[], direction: 'asc' | 'desc', decimal: '.' | ',' = '.') => {
     const rows = cells.map((cell) => [cell]);
-    const [numeric] = numericColumns({ header: ['x'], rows, rowCount: 0, columnCount: 1 });
-    return sortedRows(rows, { column: 0, direction }, numeric).map(([cell]) => cell);
+    const [numeric] = numericColumns({ header: ['x'], rows, decimal });
+    return sortedRows({ rows, decimal }, { column: 0, direction }, numeric).map(([cell]) => cell);
   };
 
   it('orders numbers by value, with missing ones last either way', () => {
     const cells = ['10', '-2', 'nan', '1e3', '', '1,200', '.5', '-inf'];
     expect(column(cells, 'asc')).toEqual(['-inf', '-2', '.5', '10', '1e3', '1,200', 'nan', '']);
     expect(column(cells, 'desc')).toEqual(['1,200', '1e3', '10', '.5', '-2', '-inf', 'nan', '']);
+  });
+
+  it('reads decimal commas where a file with semicolons has them', () => {
+    expect(parseDelimited('a;b\n1.200,5;x', 'a.csv')?.decimal).toBe(',');
+    expect(parseDelimited('a;b\n1.5;2', 'a.csv')?.decimal).toBe('.');
+    expect(parseDelimited('a,b\n"1,5",2', 'a.csv')?.decimal).toBe('.');
+    expect(column(['2', '1,5', '0,125', '1.200,5', '1,25'], 'asc', ',')).toEqual([
+      '0,125',
+      '1,25',
+      '1,5',
+      '2',
+      '1.200,5',
+    ]);
   });
 
   it('orders words as words, and the numbers within them by value', () => {
@@ -93,9 +107,10 @@ describe('sorting a table', () => {
 
   it('leaves the rows of the file as they were', () => {
     const rows = [['2'], ['1']];
-    sortedRows(rows, { column: 0, direction: 'asc' }, true);
+    const table = { rows, decimal: '.' as const };
+    sortedRows(table, { column: 0, direction: 'asc' }, true);
     expect(rows).toEqual([['2'], ['1']]);
-    expect(sortedRows(rows, null, false)).toBe(rows);
+    expect(sortedRows(table, null, false)).toBe(rows);
   });
 
   it('does not call a column of missing values, or of dates, numeric', () => {
@@ -103,7 +118,7 @@ describe('sorting a table', () => {
       ['', '2026-01-02', '5%'],
       ['NA', '2026-01-03', ''],
     ];
-    expect(numericColumns({ header: ['a', 'b', 'c'], rows, rowCount: 2, columnCount: 3 })).toEqual([
+    expect(numericColumns({ header: ['a', 'b', 'c'], rows, decimal: '.' })).toEqual([
       false,
       false,
       true,

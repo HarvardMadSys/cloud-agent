@@ -68,6 +68,48 @@ describe('a notebook', () => {
     expect(openFile).toHaveBeenCalledWith('work/rows.csv');
   });
 
+  it('shows a pasted picture, and only from its own cell', () => {
+    const attachments = { 'my shot.png': { 'image/png': 'aGk=' } };
+    show([
+      { cell_type: 'markdown', source: '![shot](attachment:my%20shot.png)', attachments },
+      { cell_type: 'markdown', source: '![other](attachment:my%20shot.png)' },
+    ]);
+    expect(screen.getAllByRole('img')).toHaveLength(1);
+    expect(screen.getByRole('img', { name: 'shot' })).toHaveAttribute(
+      'src',
+      'data:image/png;base64,aGk=',
+    );
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('leads a footnote to the note in its own cell', () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    const cell = (note: string) => ({ cell_type: 'markdown', source: `A[^1]\n\n[^1]: ${note}` });
+    show([cell('first'), cell('second')]);
+    fireEvent.click(screen.getAllByRole('link', { name: '1' })[1]);
+    expect(scrolled).toHaveLength(1);
+    expect(scrolled[0]).toHaveTextContent('second');
+  });
+
+  it('draws the outputs and the lines of one cell in parts', () => {
+    const output = { output_type: 'display_data', data: { 'text/plain': 'out' } };
+    show([
+      {
+        cell_type: 'code',
+        source: Array.from({ length: 4001 }, () => 'line').join('\n'),
+        outputs: Array.from({ length: 21 }, () => output),
+      },
+    ]);
+    expect(screen.getAllByText('line')).toHaveLength(4000);
+    expect(screen.getByText('Preview limited to the first 4,000 lines.')).toBeInTheDocument();
+    expect(screen.getAllByText('out')).toHaveLength(20);
+    fireEvent.click(screen.getByRole('button', { name: 'Show 1 more output' }));
+    expect(screen.getAllByText('out')).toHaveLength(21);
+  });
+
   it('draws a long one in parts, and says when there is nothing in it', () => {
     show(Array.from({ length: 201 }, () => ({ cell_type: 'raw', source: 'cell' })));
     expect(screen.getAllByText('cell')).toHaveLength(200);

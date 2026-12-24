@@ -239,6 +239,8 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'notebook.ran': '第 {number} 次执行',
   'notebook.showMore.one': '再显示 {count} 个单元格',
   'notebook.showMore.other': '再显示 {count} 个单元格',
+  'notebook.showMoreOutputs.one': '再显示 {count} 项输出',
+  'notebook.showMoreOutputs.other': '再显示 {count} 项输出',
 
   'terminal.region': '工作区终端',
   'terminal.loadFailed': '无法加载终端',

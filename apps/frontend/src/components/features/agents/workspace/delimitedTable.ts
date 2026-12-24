@@ -9,6 +9,8 @@ export interface DelimitedTable {
   rows: string[][];
   rowCount: number;
   columnCount: number;
+  /** The mark before a number's fraction. */
+  decimal: '.' | ',';
 }
 
 /** A `.csv` is often written with semicolons where the comma is the decimal mark. */
@@ -17,6 +19,14 @@ function delimiterOf(text: string, path: string): string {
   const first = text.slice(0, text.indexOf('\n') >>> 0).replace(/"[^"]*"/g, '');
   if (first.includes(',')) return ',';
   return [';', '\t'].find((mark) => first.includes(mark)) ?? ',';
+}
+
+const DECIMAL_COMMA = /^\s*[-+]?(?:\d{1,3}(?:\.\d{3})+|\d+)?,\d+%?\s*$/;
+
+/** A file with semicolons may still write its numbers with a point, so its cells decide. */
+function decimalOf(delimiter: string, rows: string[][]): '.' | ',' {
+  if (delimiter !== ';') return '.';
+  return rows.some((row) => row.some((cell) => DECIMAL_COMMA.test(cell))) ? ',' : '.';
 }
 
 /** Each record of the text, as RFC 4180 reads it. A quote inside a bare field is a character. */
@@ -57,9 +67,10 @@ export function parseDelimited(source: string, path: string): DelimitedTable | n
   const text = source.replace(/^\ufeff/, '');
   const rows: string[][] = [];
   let header: string[] | null = null;
+  const delimiter = delimiterOf(text, path);
   let rowCount = 0;
   let columnCount = 0;
-  for (const record of records(text, delimiterOf(text, path))) {
+  for (const record of records(text, delimiter)) {
     // A blank line is no row.
     if (record.length === 1 && record[0] === '') continue;
     columnCount = Math.max(columnCount, record.length);
@@ -76,15 +87,24 @@ export function parseDelimited(source: string, path: string): DelimitedTable | n
   const width = Math.min(columnCount, MAX_TABLE_COLUMNS);
   const padded = (cells: string[]) =>
     cells.length === width ? cells : [...cells, ...Array<string>(width - cells.length).fill('')];
-  return { header: padded(header), rows: rows.map(padded), rowCount, columnCount };
+  return {
+    header: padded(header),
+    rows: rows.map(padded),
+    rowCount,
+    columnCount,
+    decimal: decimalOf(delimiter, rows),
+  };
 }
 
 const NUMBER = /^[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d*)?(?:e[-+]?\d+)?%?$/i;
 const MISSING = /^(?:|nan|na|n\/a|null|none)$/i;
 const INFINITE = /^([-+]?)inf(?:inity)?$/i;
 
-function numberOf(cell: string): number | null {
-  const text = cell.trim();
+const SWAPPED: Record<string, string> = { ',': '.', '.': ',' };
+
+function numberOf(cell: string, decimal: '.' | ','): number | null {
+  const written = cell.trim();
+  const text = decimal === ',' ? written.replace(/[.,]/g, (mark) => SWAPPED[mark]) : written;
   const infinite = INFINITE.exec(text);
   if (infinite) return infinite[1] === '-' ? -Infinity : Infinity;
   if (!NUMBER.test(text) || !/\d/.test(text)) return null;
@@ -93,11 +113,15 @@ function numberOf(cell: string): number | null {
 }
 
 /** Which columns hold numbers and nothing else but missing values. */
-export function numericColumns({ header, rows }: DelimitedTable): boolean[] {
+export function numericColumns({
+  header,
+  rows,
+  decimal,
+}: Pick<DelimitedTable, 'header' | 'rows' | 'decimal'>): boolean[] {
   return header.map((_, column) => {
     let found = false;
     for (const row of rows) {
-      if (numberOf(row[column]) !== null) found = true;
+      if (numberOf(row[column], decimal) !== null) found = true;
       else if (!MISSING.test(row[column].trim())) return false;
     }
     return found;
@@ -110,12 +134,16 @@ export interface TableSort {
 }
 
 /** The rows in the sort's order; those with no value there come last in either direction. */
-export function sortedRows(rows: string[][], sort: TableSort | null, numeric: boolean): string[][] {
+export function sortedRows(
+  { rows, decimal }: Pick<DelimitedTable, 'rows' | 'decimal'>,
+  sort: TableSort | null,
+  numeric: boolean,
+): string[][] {
   if (!sort) return rows;
   const sign = sort.direction === 'asc' ? 1 : -1;
   const words = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
   const numbers = (a: string, b: string) => {
-    const [left, right] = [numberOf(a) ?? 0, numberOf(b) ?? 0];
+    const [left, right] = [numberOf(a, decimal) ?? 0, numberOf(b, decimal) ?? 0];
     return left === right ? 0 : left < right ? -1 : 1;
   };
   const compare = numeric ? numbers : words.compare;

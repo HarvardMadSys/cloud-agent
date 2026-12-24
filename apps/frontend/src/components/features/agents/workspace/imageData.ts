@@ -16,8 +16,11 @@ export function svgDataUrl(source: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`;
 }
 
-/** Whether the drawing gives a width of its own; one that does not takes the room there is. */
+/**
+ * Whether the drawing gives a width of its own; one that does not takes the room there is.
+ * The tag's pattern stops at the next `<`, so that a file of nothing but `<svg` is read once.
+ */
 export function svgHasWidth(source: string): boolean {
-  const root = /<svg\b[^>]*>/i.exec(source)?.[0] ?? '';
+  const root = /<svg\b[^<>]*>/i.exec(source)?.[0] ?? '';
   return /\swidth\s*=\s*["']\s*[\d.]+\s*(?:[a-z]+\s*)?["']/i.test(root);
 }
