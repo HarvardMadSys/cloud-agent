@@ -99,7 +99,9 @@ class _Host:
     async def inject_shared_input(
         self, _thread_id: str, *, owner: str, message_id: str, text: str
     ) -> dict[str, Any]:
-        await asyncio.sleep(0)
+        await asyncio.sleep(self.rng.choice([0, 0.01]))
+        if message_id in self.held.get(int(owner.removeprefix("attempt:")), {}):
+            return {"accepted": True, "reason": None}
         roll = self.rng.random()
         if roll < 0.2:
             return {"accepted": False, "reason": self.rng.choice(["turn_ended", "process_gone"])}
@@ -123,6 +125,10 @@ class _World:
         self.deleted: set[str] = set()
         #: The newest turn of each conversation the owner stopped, until they ask for more.
         self.stopped: dict[str, str] = {}
+        #: When each message was last sent into a turn, and those numbers in the order in which
+        #: each attempt's agent took the messages.
+        self.pressed: dict[str, int] = {}
+        self.taken: dict[int, list[int]] = {}
 
     def name(self, kind: str) -> str:
         self.names += 1
@@ -202,13 +208,26 @@ class _World:
 
     async def send_now(self) -> None:
         message = await self.message()
-        if message is None or (await self.latest(message["thread_id"]))["state"] == "queued":
+        if message is None:
+            return
+        await self._press(message)
+        if self.rng.random() < 0.4:
+            for another in (await self.api.queue(message["thread_id"]))["messages"]:
+                if another["state"] == "queued":
+                    await self._press(another | {"thread_id": message["thread_id"]})
+
+    async def _press(self, message: dict[str, Any]) -> None:
+        if (await self.latest(message["thread_id"]))["state"] == "queued":
             return  # The route waits for a host then; test_pending_message_send_now.py has that.
         response = await self.api.client.post(
             f"/v1/agent/threads/{message['thread_id']}/messages/{message['id']}/send-now",
             json={"revision": message["revision"]},
         )
-        self.answered(response, 404, 409)
+        if self.answered(response, 404, 409):
+            # With nothing running, it also ends the pause that a Stop left.
+            self.stopped.pop(message["thread_id"], None)
+            self.names += 1
+            self.pressed[message["id"]] = self.names
 
     async def resume(self) -> None:
         thread_id = await self.thread()
@@ -356,24 +375,28 @@ class _World:
             if self.rng.random() < 0.7:  # Or the host goes on, and answers late.
                 self.claims.pop(claim["job_id"], None)
 
-    async def _event(self, claim: dict[str, Any], kind: str, payload: dict[str, Any]) -> None:
+    async def _event(self, claim: dict[str, Any], kind: str, payload: dict[str, Any]) -> bool:
         claim["events"] = claim.get("events", 0) + 1
         event = {"event_type": kind, "event_seq": claim["events"], "payload": payload}
-        await self._worker(claim, "events:batch", {"events": [event]})
+        return await self._worker(claim, "events:batch", {"events": [event]})
 
     async def agent_takes(self) -> None:
         claim = self.claimed(admitted=True)
         if claim and (held := self.host.held.get(claim["attempt_id"])):
             message_id = next(iter(held))
             taken = {"text": held.pop(message_id), "pending_message_id": message_id}
-            await self._event(claim, "user_message", taken)
+            if await self._event(claim, "user_message", taken):
+                order = self.taken.setdefault(claim["attempt_id"], [])
+                order.append(self.pressed.get(message_id, 0))
 
     async def agent_reports(self) -> None:
         if claim := self.claimed(admitted=True):
-            outcome = self.rng.choice(["complete", "needs_input"])
-            report = f'{{"version":1,"outcome":"{outcome}","reason":"r"}}'
-            text = f"Done.\n```cloud-agent-goal-report\n{report}\n```"
-            await self._event(claim, "message", {"text": text})
+            await self._report(claim, self.rng.choice(["complete", "needs_input"]))
+
+    async def _report(self, claim: dict[str, Any], outcome: str) -> None:
+        report = f'{{"version":1,"outcome":"{outcome}","reason":"r"}}'
+        text = f"Done.\n```cloud-agent-goal-report\n{report}\n```"
+        await self._event(claim, "message", {"text": text})
 
     # -- the platform's own loops, whose waits are over
 
@@ -405,8 +428,10 @@ class _World:
 
     async def drain(self) -> None:
         """Let every host answer and every loop run until nothing moves."""
-        for _ in range(60):
+        for round_no in range(60):
             for claim in list(self.claims.values()):
+                if round_no >= 20 and claim["admitted"]:
+                    await self._report(claim, "complete")  # A goal may have no limit of rounds.
                 await self._finish(claim, "succeeded")
             await self.maintain()
             await self.claim()
@@ -443,6 +468,7 @@ class _World:
             assert [(t["thread_id"], t["text"]) for t in turns].count((thread_id, text)) == 1, text
         if in_order:
             assert all(numbers == sorted(numbers) for numbers in ran.values()), ran
+            assert all(order == sorted(order) for order in self.taken.values()), self.taken
 
     async def check_every_conversation_goes_on(self) -> None:
         for row in await self.api.pool.fetch("SELECT id FROM agent_threads"):
@@ -471,7 +497,7 @@ class _World:
 
 # One step at a time finds what a sequence breaks; several at once find what two writers break. The
 # seeds are few to keep this short: run more of them after a change to the queue, turns or goals.
-@pytest.mark.parametrize(("seed", "at_once"), [(1, 1), (2, 1), (35, 1), (56, 4)])
+@pytest.mark.parametrize(("seed", "at_once"), [(2, 1), (75, 1), (239, 1), (56, 4)])
 async def test_random_steps_keep_what_the_owner_was_promised(
     api: Api, monkeypatch, seed: int, at_once: int
 ):
@@ -482,6 +508,7 @@ async def test_random_steps_keep_what_the_owner_was_promised(
         return host
 
     monkeypatch.setattr(send_now_delivery, "sandbox_manager_for_attempt", reach_host)
+    monkeypatch.setattr(send_now_delivery, "_hand_overs", set())
     await api.store.host_pool.record_host_heartbeat(
         host=_HOST,
         capabilities=[SHARED_SANDBOX_CAPABILITY, mid_turn_input_capability("claude-code")],
@@ -494,7 +521,11 @@ async def test_random_steps_keep_what_the_owner_was_promised(
         print(*steps)
         await asyncio.gather(*(getattr(world, step)() for step in steps))
         if at_once == 1:
+            while handing_over := [t for t in send_now_delivery._hand_overs if not t.done()]:
+                await asyncio.gather(*handing_over)
             await world.check_step(steps[0])
     await world.drain()
     await world.check_deliveries(in_order=at_once == 1)
     await world.check_every_conversation_goes_on()
+    # Steps taken at once can leave one that waits for a host.
+    await send_now_delivery.close_send_now_handovers()

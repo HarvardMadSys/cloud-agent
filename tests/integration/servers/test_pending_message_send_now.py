@@ -520,6 +520,12 @@ async def test_recovery_requeues_a_target_that_never_acquired_a_host_with_status
     assert "did not acquire a host within ten minutes" in message["last_error"]
 
 
+async def _handed_over() -> None:
+    """What a request leaves to the background is done."""
+    while waiting := [task for task in send_now_delivery._hand_overs if not task.done()]:
+        await asyncio.wait_for(asyncio.gather(*waiting), 10)
+
+
 async def _sent_into_a_starting_turn(api: Api, prompt: str):
     """A claimed turn whose agent has not started, and a message waiting behind it."""
     first = await api.create()
@@ -556,6 +562,7 @@ async def test_a_turn_handed_back_takes_its_message_to_the_next_attempt(api, mon
     _route_input_to(monkeypatch, host)
     thread_id, turn, claim, waiting = await _sent_into_a_starting_turn(api, "mind the tests")
     assert (await _send_now(api, thread_id, waiting)).json()["pending"]["state"] == "sending"
+    await _handed_over()
     await _hand_back(api, claim, how)
     # No attempt runs the turn, so nothing can take the message yet.
     assert (await send_now_delivery.recover_handoffs(api.store))["claimed"] == 0
@@ -594,12 +601,139 @@ async def test_a_late_answer_for_the_attempt_before_does_not_count(api, monkeypa
     sent = await _send_now(api, thread_id, waiting)
 
     assert (sent.status_code, sent.json()["pending"]["state"]) == (200, "sending")
+    await _handed_over()
     running = await api.start(turn)
     host = _SandboxManager()
     _route_input_to(monkeypatch, host)
     recovered = await send_now_delivery.recover_handoffs(api.store)
     assert recovered == {"claimed": 1, "accepted": 1, "requeued": 0}
     assert [call[1] for call in host.calls] == [f"attempt:{running['attempt_id']}"]
+
+
+class _SlowerWithTheFirst(_SandboxManager):
+    """Records what arrives, "one" later than what is asked for after it."""
+
+    def __init__(self, lose: str = "") -> None:
+        super().__init__(during=self._work)
+        self.arrived: list[str] = []
+        self.lose = lose
+
+    async def _work(self) -> None:
+        text = self.calls[-1][3]
+        await asyncio.sleep(0.2 if text == "one" else 0)
+        self.arrived.append(text)
+        if text == self.lose:
+            self.lose = ""
+            raise SandboxManagerError(503, "answer lost")
+
+
+async def _press_both(api: Api, thread_id: str, *, gap: float = 0.05) -> None:
+    """Send "one" and then "two" into the turn, the second before the first is delivered."""
+    one = (await api.send(thread_id, "one")).json()["pending"]
+    two = (await api.send(thread_id, "two")).json()["pending"]
+    first = asyncio.create_task(_send_now(api, thread_id, one))
+    await asyncio.sleep(gap)
+    answers = [await _send_now(api, thread_id, two), await first]
+    assert [answer.json()["pending"]["state"] for answer in answers] == ["sending"] * 2
+
+
+@pytest.mark.parametrize("state", ["running", "waiting_for_a_host"])
+async def test_messages_sent_now_reach_the_turn_in_the_order_they_were_sent(
+    api, monkeypatch, state
+):
+    await _steerable(api)
+    host = _SlowerWithTheFirst()
+    _route_input_to(monkeypatch, host)
+    first = await api.create()
+    if state == "running":
+        await api.start(first)
+        await _press_both(api, first["thread_id"])
+    else:
+        await api.run(first)
+        turn = (await api.send(first["thread_id"], "next step")).json()["job"]
+        await _press_both(api, first["thread_id"])
+        await api.start(turn)
+    await _handed_over()
+
+    assert host.arrived == ["one", "two"]
+
+
+async def test_messages_of_a_turn_handed_back_keep_their_order(api, monkeypatch):
+    await _steerable(api)
+    host = _SlowerWithTheFirst()
+    _route_input_to(monkeypatch, host)
+    thread_id, turn, claim, _ = await _sent_into_a_starting_turn(api, "later")
+    await _press_both(api, thread_id)
+    await _handed_over()
+    await _hand_back(api, claim, "released")
+    await api.start(turn)
+
+    recovered = await send_now_delivery.recover_handoffs(api.store)
+
+    assert recovered == {"claimed": 2, "accepted": 2, "requeued": 0}
+    assert host.arrived == ["one", "two"] * 2
+
+
+async def test_a_message_waits_for_the_lost_answer_of_the_one_before(api, monkeypatch):
+    await _steerable(api)
+    host = _SlowerWithTheFirst(lose="one")
+    _route_input_to(monkeypatch, host)
+    first = await api.create()
+    await api.start(first)
+    await _press_both(api, first["thread_id"])
+    await _handed_over()
+    # Another process may still wait for that answer.
+    assert (await send_now_delivery.recover_handoffs(api.store))["claimed"] == 0
+    assert host.arrived == ["one"]
+
+    await api.pool.execute(
+        "UPDATE agent_pending_messages SET updated_at = NOW() - INTERVAL '2 minutes', "
+        "send_now_requested_at = send_now_requested_at - INTERVAL '3 minutes'"
+    )
+    recovered = await send_now_delivery.recover_handoffs(api.store)
+
+    assert recovered == {"claimed": 2, "accepted": 2, "requeued": 0}
+    assert host.arrived == ["one", "one", "two"]
+
+
+@pytest.mark.parametrize(
+    ("sent", "given_back", "why"),
+    [
+        (11, 0, None),
+        (30, 11, "did not acquire a host within ten minutes"),
+        (61, 1, "no host kept the target turn for an hour"),
+    ],
+)
+async def test_a_message_waits_for_the_next_host_from_when_the_last_gave_the_turn_back(
+    api, monkeypatch, sent, given_back, why
+):
+    await _steerable(api)
+    _route_input_to(monkeypatch, _SandboxManager())
+    thread_id, turn, claim, waiting = await _sent_into_a_starting_turn(api, "mind the tests")
+    assert (await _send_now(api, thread_id, waiting)).json()["pending"]["state"] == "sending"
+    await _handed_over()
+    await api.pool.execute(
+        "UPDATE agent_pending_messages SET send_now_requested_at = NOW() - $1 * INTERVAL '1 minute'",
+        sent,
+    )
+    await _hand_back(api, claim, "released")
+    await api.pool.execute(
+        "UPDATE agent_attempts SET finished_at = finished_at - $1 * INTERVAL '1 minute' "
+        "WHERE id = $2",
+        given_back,
+        claim["attempt_id"],
+    )
+
+    recovered = await send_now_delivery.recover_handoffs(api.store)
+
+    assert recovered == {"claimed": 0, "accepted": 0, "requeued": 1 if why else 0}
+    (message,) = (await api.queue(thread_id))["messages"]
+    assert message["state"] == ("queued" if why else "sending")
+    if why:
+        assert why in message["last_error"]
+        return
+    await api.start(turn)
+    assert (await send_now_delivery.recover_handoffs(api.store))["accepted"] == 1
 
 
 @pytest.mark.parametrize("operation", ["claim", "accept", "return"])
