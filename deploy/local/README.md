@@ -93,8 +93,8 @@ without building, using the same overrides for both commands:
 
 Re-run `build` after code changes. The proxy applies to build downloads only,
 not to sandboxes, and certificate and signature checks stay on. Python downloads allow 120 seconds of
-inactivity; raise `PIP_DEFAULT_TIMEOUT` and the runner's `UV_HTTP_TIMEOUT`
-build arguments on slow links. If a Debian mirror fails, pass
+inactivity; raise the `PIP_DEFAULT_TIMEOUT` and `UV_HTTP_TIMEOUT` build
+arguments on slow links. If a Debian mirror fails, pass
 `--build-arg DEBIAN_MIRROR=http://mirrors.aliyun.com` (default
 `http://deb.debian.org`); it changes only the mirror URLs, not the signed
 keyring.

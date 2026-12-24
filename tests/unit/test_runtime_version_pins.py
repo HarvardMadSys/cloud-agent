@@ -27,6 +27,7 @@ import os
 import re
 import shlex
 import subprocess
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -252,6 +253,47 @@ def test_the_runtime_install_refuses_a_version_that_is_not_exact(
     assert result.returncode != 0
     assert "is not an exact version" in result.stderr
     assert not npm_log.exists()
+
+
+def test_dependencies_are_resolved_as_of_one_instant(tmp_path: Path) -> None:
+    """Otherwise a rebuild installs what npm and PyPI serve that day, under the same labels.
+
+    Of a bare date npm takes the start and uv the end, hence a full UTC instant.
+    """
+    dockerfile = DOCKERFILE.read_text()
+    # An argument is known only in its own stage, after its line.
+    stage = dockerfile[dockerfile.rindex("\nFROM ") :]
+    before_installs = stage[: stage.index("/tmp/install-runtimes.sh claude-code")]
+    [as_of] = re.findall(r"^ARG DEPENDENCIES_AS_OF=(\S+)$", before_installs, re.MULTILINE)
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", as_of)
+    assert datetime.fromisoformat(as_of)
+
+    sdk = stage[stage.index("RUN python3 -m venv /opt/claude-agent-sdk") :]
+    sdk_install = sdk[: sdk.index('"claude-agent-sdk==')]
+    assert "uv pip install" in sdk_install
+    assert '--exclude-newer "${DEPENDENCIES_AS_OF}"' in sdk_install
+
+    npm = tmp_path / "npm"
+    npm.write_text('#!/bin/sh\nprintf "%s\\n" "$@" >> "$NPM_LOG"\nexit 1\n')
+    npm.chmod(0o755)
+    npm_log = tmp_path / "npm.log"
+    environment = {
+        **os.environ,
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "NPM_LOG": str(npm_log),
+    }
+    environment.pop("DEPENDENCIES_AS_OF", None)
+    install = ["bash", str(INSTALL_RUNTIMES), "pi", "@mariozechner/pi-coding-agent", "pi", "0.73.1"]
+
+    undated = subprocess.run(install, env=environment, capture_output=True, text=True, check=False)
+    assert undated.returncode != 0
+    assert "DEPENDENCIES_AS_OF" in undated.stderr
+    assert not npm_log.exists()
+
+    subprocess.run(install, env={**environment, "DEPENDENCIES_AS_OF": as_of}, check=False)
+    arguments = npm_log.read_text().splitlines()
+    assert arguments[arguments.index("--before") + 1] == as_of
+    assert arguments[-1] == "@mariozechner/pi-coding-agent@0.73.1"
 
 
 def _install_version_match() -> str:

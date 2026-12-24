@@ -11,7 +11,8 @@
 # Each version has its own prefix, so the runner selects one by prepending
 # /opt/runtimes/<runtime-id>/<version>/bin to PATH, and is checked against its
 # own binary, because everything downstream takes the image's version labels as
-# fact.
+# fact. What a version depends on is resolved as of DEPENDENCIES_AS_OF, a build
+# argument of the image.
 set -euo pipefail
 
 runtime_id="${1:?runtime id}"
@@ -84,7 +85,9 @@ for version in "${wanted[@]}"; do
         echo "${sum}  ${prefix}/bin/grok" | sha256sum -c -
         chmod 0755 "${prefix}/bin/grok"
     else
-        npm install -g --prefix "${prefix}" "${package}@${version}"
+        npm install -g --prefix "${prefix}" \
+            --before "${DEPENDENCIES_AS_OF:?the instant dependencies are resolved as of}" \
+            "${package}@${version}"
     fi
 
     got="$("${prefix}/bin/${binary}" --version 2>&1 | tail -1)"

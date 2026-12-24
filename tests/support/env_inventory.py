@@ -485,6 +485,7 @@ FAMILIES: tuple[Family, ...] = (
         names=(
             "CLAUDE_CODE_VERSION",
             "CODEX_VERSION",
+            "DEPENDENCIES_AS_OF",
             "GROK_VERSION",
             "KILO_VERSION",
             "OPENCODE_VERSION",
