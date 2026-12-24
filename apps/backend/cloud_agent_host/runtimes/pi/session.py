@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
 #: The host's own line in a turn's stream: pi let the turn's deadline pass.
 _OVERDUE = json.dumps({"type": "host_overdue"})
-#: Sessions in which a turn's number is missing, though pi may not have noted it.
+#: Sessions of which a turn ran without its number, though pi may not have noted that.
 _LOST_NUMBERS: set[str | None] = set()
 #: The sources of commands that send a message to the model.
 _MESSAGES = ("skill", "prompt")
@@ -190,8 +190,10 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
                 action = "new" if self._first_turn else "next"
                 self._number_request = self._ask_turns("number", action)
             self._first_turn = False
-            if prompt.startswith(f"/{TURNS_COMMAND}"):
-                prompt = f" {prompt}"  # Only the host runs it: for pi this is text.
+        elif self._plugins:
+            _LOST_NUMBERS.add(self.runtime.session_id)
+        if prompt.startswith(f"/{TURNS_COMMAND}"):
+            prompt = f" {prompt}"  # Only the host runs it: for pi this is text.
         request_id = self._request_id("prompt")
         turn.protocol_turn_id = request_id
         self._write_json(
@@ -398,13 +400,12 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         sends messages of its own, which pi does not report.
         """
         entry_id = None
-        session = None
-        if self._numbers_turns and self.runtime.session_id not in _LOST_NUMBERS:
-            session = self._entries(operation_id)
+        session = self._entries(operation_id) if self._numbers_turns else None
         # A plugin can have moved pi to a session of its own.
         if session is not None and session.get("id") == self.runtime.session_id:
             if has_numbers(session):
-                entry_id = end_of_turn(session, turn_no)
+                if self.runtime.session_id not in _LOST_NUMBERS:
+                    entry_id = end_of_turn(session, turn_no)
             elif self._extension_commands(f"fork-commands-{operation_id}") == [
                 (TURNS_COMMAND, adapter.PI_MCP_BRIDGE)
             ]:

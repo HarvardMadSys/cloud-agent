@@ -24,6 +24,7 @@ from cloud_agent_host.drivers import DriverError, LaunchContext, TurnInput
 from cloud_agent_host.runtimes import ExactBaseUrl, PiRuntime
 from cloud_agent_host.runtimes.live import get_driver
 from cloud_agent_host.runtimes.pi import adapter
+from cloud_agent_host.runtimes.pi.fork_point import TURNS_COMMAND
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -138,9 +139,15 @@ class _Chat:
         self._url = ExactBaseUrl(f"http://127.0.0.1:{port}/v1")
         self.session: Any = None
 
-    def use(self, plugin: Path) -> None:
-        """Load ``plugin`` alone from the next start on."""
-        self._env["AGENT_PLUGIN_PATHS"] = json.dumps([str(plugin)])
+    def use(self, *plugins: Path) -> None:
+        """Load ``plugins`` alone from the next start on; the host names none if there are none."""
+        self._env.pop("AGENT_PLUGIN_PATHS")
+        if plugins:
+            self._env["AGENT_PLUGIN_PATHS"] = json.dumps([str(plugin) for plugin in plugins])
+
+    def saved(self) -> str:
+        """All that pi has written to its sessions."""
+        return "".join(path.read_text() for path in (self._root / "sessions").rglob("*.jsonl"))
 
     def open(self, session_id: str | None = None) -> None:
         """Start pi, on a new session or on ``session_id``."""
@@ -289,6 +296,33 @@ def test_an_older_chat_whose_plugins_have_no_command_is_forked(
 
     messages = {name for name in ("ALPHA", "Say hello", "BRAVO") if name in model.asked[-1]}
     assert messages == held
+
+
+@pytest.mark.parametrize("package", [True, False], ids=["older-with-package", "no-plugins"])
+@pytest.mark.parametrize("second", [1, 3])
+def test_a_chat_without_numbers_is_forked_again(
+    new_chat, model, monkeypatch, tmp_path, package, second
+):
+    new_chat.use(*([_package(tmp_path / "words")] if package else []))
+    if package:
+        _open_with_bridge(new_chat, monkeypatch, tmp_path, _OLDER)
+    else:
+        new_chat.open()
+    source = new_chat.session.runtime.session_id
+    for prompt in ("ALPHA", "BRAVO"):
+        new_chat.turn(prompt)
+
+    new_chat.open(source)
+    new_chat.fork(1)
+    new_chat.open(source)
+    new_chat.turn("CHARLIE")
+    new_chat.open(new_chat.fork(second))
+    new_chat.turn("DELTA")
+
+    held = [name for name in ("ALPHA", "BRAVO", "CHARLIE") if name in model.asked[-1]]
+    assert held == ["ALPHA", "BRAVO", "CHARLIE"][:second]
+    assert '"DELTA' in new_chat.saved()
+    assert TURNS_COMMAND not in new_chat.saved()
 
 
 def test_an_older_chat_whose_plugin_has_a_command_is_refused(new_chat, monkeypatch, tmp_path):

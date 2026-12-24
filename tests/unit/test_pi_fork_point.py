@@ -85,6 +85,12 @@ def test_turns_after_a_plugin_left_the_session_are_refused(turn_no, end):
     assert end_of_turn(session, turn_no) == end
 
 
+@pytest.fixture(autouse=True)
+def _no_lost_numbers(monkeypatch):
+    """Sessions of one name in every test share nothing."""
+    monkeypatch.setattr(pi_session, "_LOST_NUMBERS", set())
+
+
 def _command(name: str, source: str, path: str) -> dict[str, Any]:
     """A command as pi 0.73.1 and 1.2.0 list it."""
     return {"name": name, "source": source, "sourceInfo": {"path": path, "source": "cli"}}
@@ -109,6 +115,7 @@ class _Pi:
         *,
         resumes: str | None = None,
         commands: tuple[dict[str, Any], ...] = (_REVIEW, _BRIDGE),
+        plugins: bool = True,
     ) -> None:
         self.process = PiProcess()
         self.process.before_reading = self._read
@@ -117,8 +124,9 @@ class _Pi:
         #: What pi writes when it is to number a turn, given the request's id.
         self.numbered = lambda request_id: [pi_answer("prompt", request_id)]
         context, _spawned = _protocol_context(self.process, tmp_path)
-        env = {**context.base_env, "AGENT_PLUGIN_PATHS": '["/plugins/one"]'}
-        context = replace(context, base_env=env)
+        if plugins:
+            env = {**context.base_env, "AGENT_PLUGIN_PATHS": '["/plugins/one"]'}
+            context = replace(context, base_env=env)
         driver = get_driver("pi")
         self.session: HarnessSession[Any] = (
             driver.launch_live(context)
@@ -206,6 +214,14 @@ def test_a_prompt_that_names_the_hosts_command_is_text(tmp_path):
     pi.turn(f"/{TURNS_COMMAND} new")
 
     assert pi.prompts == [f"/{TURNS_COMMAND} new", f" /{TURNS_COMMAND} new"]
+
+
+def test_a_prompt_that_names_the_hosts_command_is_text_in_a_chat_without_plugins(tmp_path):
+    pi = _Pi(tmp_path, plugins=False)
+
+    pi.turn(f"/{TURNS_COMMAND} fork e2")
+
+    assert pi.prompts == [f" /{TURNS_COMMAND} fork e2"]
 
 
 @pytest.mark.parametrize(("turn_no", "entry"), [(1, "e2"), (2, "e3"), (3, "e6")])
@@ -312,10 +328,7 @@ _THREW = {
         pytest.param(lambda _request_id: [], id="gives-no-answer"),
     ],
 )
-def test_a_turn_whose_number_fails_goes_on_and_the_session_notes_it(
-    tmp_path, numbered, monkeypatch
-):
-    monkeypatch.setattr(pi_session, "_LOST_NUMBERS", set())
+def test_a_turn_whose_number_fails_goes_on_and_the_session_notes_it(tmp_path, numbered):
     pi = _Pi(tmp_path)
     pi.numbered = numbered
 
@@ -330,8 +343,22 @@ def test_a_turn_whose_number_fails_goes_on_and_the_session_notes_it(
         resumed.fork(1)
 
 
+@pytest.mark.parametrize("listed", [[_REVIEW], None, ["review"]])
+def test_a_turn_that_ran_without_the_command_costs_a_numbered_chat_its_forks(tmp_path, listed):
+    without = _Pi(tmp_path, resumes="pi-a")
+    without.commands = listed
+    without.turn("four")
+    assert without.prompts == ["four"]
+
+    pi = _Pi(tmp_path, resumes="pi-a")
+    with pytest.raises(DriverError, match=_REFUSED):
+        pi.fork(3)
+    pi.turn("five")
+
+    assert pi.prompts[1:] == [f"/{TURNS_COMMAND} lost", "five"]
+
+
 def test_a_number_that_a_stopped_pi_never_read_is_lost(tmp_path, monkeypatch):
-    monkeypatch.setattr(pi_session, "_LOST_NUMBERS", set())
     monkeypatch.setattr(pi_turn, "PI_STOP_S", 0.05)
     pi = _Pi(tmp_path, resumes="pi-a")
     pi.session.ensure_started(model="m", reasoning_effort=None)

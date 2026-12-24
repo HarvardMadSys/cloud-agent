@@ -32,7 +32,9 @@ A command of a pi plugin can end a turn without leaving anything in pi's
 session. In a chat with plugins the host therefore writes each turn's number
 into the session, where the model does not see it, and forks at that number. A
 chat that began before turns were numbered is forked by its messages, or
-refused if one of its plugins has such a command.
+refused if one of its plugins has such a command. The same holds for a chat
+whose pi 0.73.1 restarted before its first answer, since that version saves
+nothing until then.
 
 After a Fork the histories diverge but the files do not. Parent and child can
 run turns at the same time on the one workspace, with no lock between them:

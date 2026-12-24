@@ -773,7 +773,9 @@ records still open, with less detail:
   server request whose server was removed by an earlier build lost its result,
   and reads *Outcome no longer recorded*.
 - **pi chats.** A Fork of an older pi chat is refused if one of its plugins has a
-  command that runs the plugin's own code.
+  command that runs the plugin's own code. If a server goes back to the previous
+  release and is upgraded again, a Fork of a pi chat with plugins that ran on it
+  in between can end at the wrong turn.
 
 ## When a change needs a note here
 

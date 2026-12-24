@@ -15,7 +15,11 @@
  * It also numbers the chat's turns in pi's session: see `numberTurns`.
  */
 
-import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+  SessionEntry,
+} from "@mariozechner/pi-coding-agent";
 
 /** The relay entry, as `{name: url}`. Written by the control plane. */
 const MCP_SERVERS_ENV = "AGENT_MCP_SERVERS";
@@ -386,18 +390,24 @@ function parametersOf(schema: unknown): Record<string, unknown> {
  *
  * - `new` before the first turn of a new session, and `next` before every later one. A
  *   session whose first turn was not numbered stays without numbers.
- * - `lost` when the host learns that a turn's number was not written.
+ * - `lost` when a turn has run without its number.
  * - `list` reports how the session's entries follow each other, for the host to choose from.
  * - `fork <entry>` moves pi to a new session that holds everything up to that entry.
  *
  * A plugin can move pi to another session too, and the turns there are missing from this
- * one if pi comes back to it. A 0 among the numbers says so, and that a number was lost.
+ * one if pi comes back to it. A 0 among the numbers says so, and that a number was lost. A
+ * session without numbers gets none: there the host counts messages, or refuses to fork.
  */
 function numberTurns(pi: ExtensionAPI): void {
   let hostForks = false;
+  const isNumber = (entry: SessionEntry) =>
+    entry.type === "custom" && entry.customType === TURNS_COMMAND;
   const write = (turn: number) => pi.appendEntry(TURNS_COMMAND, { turn });
-  const leave = () => {
-    if (!hostForks) write(0);
+  const lose = (ctx: ExtensionContext) => {
+    if (ctx.sessionManager.getEntries().some(isNumber)) write(0);
+  };
+  const leave = (_event: unknown, ctx: ExtensionContext) => {
+    if (!hostForks) lose(ctx);
   };
   pi.on("session_before_switch", leave);
   pi.on("session_before_fork", leave);
@@ -409,17 +419,14 @@ function numberTurns(pi: ExtensionAPI): void {
       const entries = session.getEntries().map((entry) => ({
         id: entry.id,
         parent: entry.parentId,
-        turn:
-          entry.type === "custom" && entry.customType === TURNS_COMMAND
-            ? (entry.data as { turn: number }).turn
-            : null,
+        turn: isNumber(entry) ? (entry as { data: { turn: number } }).data.turn : null,
         answer: entry.type === "message" && entry.message.role === "assistant",
       }));
       const turns = entries.filter((entry) => entry.turn !== null).length;
       if (action === "new" || (action === "next" && turns > 0)) {
         write(turns + 1);
       } else if (action === "lost") {
-        write(0);
+        lose(ctx);
       } else if (action === "list") {
         const report = { id: session.getSessionId(), leaf: session.getLeafId() };
         ctx.ui.notify(JSON.stringify({ [TURNS_COMMAND]: entries, ...report }));
