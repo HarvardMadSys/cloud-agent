@@ -429,6 +429,10 @@ def test_the_github_relay_s_probe_takes_any_answer_over_tls(tmp_path: Path) -> N
     class Refuses(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             self.send_response(421)
+            # As the relay does. Without it the answer ends with the connection, which this
+            # server closes without TLS's own goodbye, and some versions of curl call that an
+            # error (exit 56).
+            self.send_header("Content-Length", "0")
             self.end_headers()
 
         def log_message(self, *_args: object) -> None:
@@ -442,13 +446,18 @@ def test_the_github_relay_s_probe_takes_any_answer_over_tls(tmp_path: Path) -> N
         function = function[: function.index("\n}\n") + 3]
         url = f"https://127.0.0.1:{server.server_port}/"
         script = (
-            "log() { :; }; die() { exit 1; }; compose() { :; }; sleep() { SECONDS=9; }\n"
-            f"HEALTH_TIMEOUT=1 SHA=a PREVIOUS=b\n{function}\n"
+            "log() { :; }; die() { exit 1; }; compose() { :; }; sleep() { command sleep 0.2; }\n"
+            f"SHA=a PREVIOUS=b\n{function}\n"
         )
-        answered = subprocess.run(["bash", "-c", f"{script} wait_for relay {url} --insecure"])
-        refused = subprocess.run(["bash", "-c", f"{script} wait_for relay {url}"])
+        # Until it answers, so that a slow machine only takes longer.
+        answered = subprocess.run(
+            ["bash", "-c", f"{script} HEALTH_TIMEOUT=60 wait_for relay {url} --insecure"]
+        )
+        refused = subprocess.run(["bash", "-c", f"{script} HEALTH_TIMEOUT=1 wait_for relay {url}"])
+        curl = subprocess.run(["curl", "-sS", "--insecure", url], capture_output=True, text=True)
         server.shutdown()
-    assert (answered.returncode, refused.returncode) == (0, 1)
+    assert answered.returncode == 0, f"curl exits with {curl.returncode}: {curl.stderr}"
+    assert refused.returncode == 1
 
 
 def test_a_failed_readiness_probe_never_replaces_the_running_stack(
