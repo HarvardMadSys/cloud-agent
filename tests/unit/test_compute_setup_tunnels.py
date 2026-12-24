@@ -453,6 +453,14 @@ def test_a_policy_with_another_probe_interval_is_rewritten_and_reloaded(tmp_path
         ("Match User ca-m-test\n    ClientAliveCountMax 0\nMatch all\n", True),
         # Not in force for the localhost probe, but for a host at that address.
         ("Match Address 192.0.2.0/24\n    ClientAliveInterval 0m\nMatch all\n", True),
+        ("Match Address 192.0.2.0/24\n    ClientAliveInterval +0\nMatch all\n", True),
+        ("Match Address 192.0.2.0/24\n    ClientAliveCountMax -0\nMatch all\n", True),
+        # This Include does not read setup's own file: sshd's `*` stops at a slash.
+        (
+            "Include /etc/ssh/*.conf\n"
+            "Match Address 192.0.2.0/24\n    ClientAliveInterval 0\nMatch all\n",
+            True,
+        ),
         ("Match User ca-m-test\n    ClientAliveInterval 300\nMatch all\n", False),
         ("ClientAliveInterval 0\n", False),
     ],

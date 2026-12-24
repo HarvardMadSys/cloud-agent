@@ -247,14 +247,13 @@ def _validate_identity(setup_id: str, public_key: str) -> None:
 # accepts commands from stdin, prints subprocess diagnostics, or returns keys.
 _REMOTE_SCRIPT = r"""
 import fcntl
-import fnmatch
 import glob
 import grp
 import hashlib
 import ipaddress
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import pwd
 import re
 import shlex
@@ -505,7 +504,8 @@ def check_conditional_policy(username, groups, desired):
                     if not os.path.isabs(pattern):
                         pattern = '/etc/ssh/' + pattern
                     names = set(glob.glob(pattern))
-                    if fnmatch.fnmatch(own_file, pattern):
+                    # As sshd's glob, whose `*` stops at a slash.
+                    if PurePosixPath(own_file).match(pattern):
                         names.add(own_file)
                     for included in sorted(names):
                         if included == own_file:
@@ -515,8 +515,8 @@ def check_conditional_policy(username, groups, desired):
             elif context[0] and context[1]:
                 if keyword in admission or (keyword in desired and ' '.join(values) != desired[keyword]):
                     refuse('ssh_conditional_policy')
-                # Zero in any unit, as OpenSSH reads times.
-                if keyword in LIVENESS and not own_read and not ' '.join(values).strip('0smhdwSMHDW'):
+                # Zero in any unit and with either sign, as OpenSSH reads numbers.
+                if keyword in LIVENESS and not own_read and not ' '.join(values).strip('+-0smhdwSMHDW'):
                     refuse('ssh_probes_disabled')
 
     inspect(Path('/etc/ssh/sshd_config'))
