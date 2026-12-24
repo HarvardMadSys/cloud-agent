@@ -100,37 +100,36 @@ export type McpBindingApi = Sent<ApiSchemas['BindingResponse']>;
 
 type McpBindingsApi = Sent<ApiSchemas['BindingsResponse']>;
 
-export interface McpBindingRequest {
-  connection_id: number;
-  alias?: string;
+/**
+ * The schema types each policy as a plain string and leaves `enabled` optional; every change sends
+ * it.
+ */
+export type McpBindingRequest = Omit<
+  ApiSchemas['McpBindingInput'],
+  'enabled' | 'tools' | 'resources' | 'prompts'
+> & {
   enabled: boolean;
-  use_defaults?: boolean;
   tools: Record<string, McpPolicy>;
   resources: Record<string, McpPolicy>;
   prompts: Record<string, McpPolicy>;
-}
+};
 
-export interface CreateMcpConnectionRequest {
-  label: string;
+/** The schema leaves the kinds as plain strings and `launch` free-form. */
+export type CreateMcpConnectionRequest = Omit<
+  ApiSchemas['CreateConnectionRequest'],
+  'transport' | 'location' | 'auth_kind' | 'launch'
+> & {
   transport: McpTransport;
   location: McpLocation;
-  url?: string;
-  launch?: McpLaunchRequest;
   auth_kind: McpAuthKind;
-  template?: string;
-  secret?: string;
-  header_name?: string;
-  header_scheme?: string;
-  env_secrets?: Record<string, string>;
-}
+  launch?: McpLaunchRequest;
+};
 
-/** `env` values may reference `secret://NAME`. */
-interface McpLaunchRequest {
-  command: string;
-  args: string[];
+/** A template's program and its environment; `env` values may reference `secret://NAME`. */
+type McpLaunchRequest = ApiSchemas['TemplateLaunch'] & {
   env: Record<string, string>;
   cwd?: string | null;
-}
+};
 
 export async function listMcpConnections(): Promise<McpConnectionsApi> {
   return requestJson('/v1/agent/mcp/connections');

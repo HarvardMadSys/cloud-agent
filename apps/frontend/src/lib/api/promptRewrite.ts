@@ -1,19 +1,11 @@
 import type { TranslationKey } from '@/lib/i18n/translate';
+import type { ApiSchemas } from './generated';
 import { jsonRequest, requestJson } from './request';
 import { worded } from '@/lib/utils/errors';
 
-export interface PromptClarificationAnswer {
-  question: string;
-  answer: string;
-}
+export type PromptClarificationAnswer = ApiSchemas['PromptRewriteAnswer'];
 
-interface RewritePromptRequest {
-  prompt: string;
-  model: string;
-  model_connection_id: string;
-  clarify: boolean;
-  answers?: PromptClarificationAnswer[];
-}
+type RewritePromptRequest = ApiSchemas['PromptRewriteRequest'];
 
 export type RewritePromptResult =
   | { kind: 'questions'; questions: string[] }

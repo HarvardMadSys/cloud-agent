@@ -1,3 +1,4 @@
+import type { ApiSchemas } from '../generated';
 import { getJson, jsonRequest, requestJson, withQuery } from '../request';
 
 export interface AgentReadReceiptApi {
@@ -22,7 +23,7 @@ export async function listAgentReadReceipts(
 }
 
 export async function saveAgentReadReceipts(
-  receipts: Pick<AgentReadReceiptApi, 'job_id' | 'attempt_id'>[],
+  receipts: ApiSchemas['AgentReadReceiptInput'][],
   signal?: AbortSignal,
 ): Promise<AgentReadReceiptsResponse> {
   return requestJson(PATH, jsonRequest('POST', { receipts }, signal));
