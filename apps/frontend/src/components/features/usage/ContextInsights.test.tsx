@@ -11,6 +11,7 @@ import {
   type ConversationContext,
 } from '@/lib/api/ownerUsage';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { expectReady } from '@/test/heldRequest';
 import { deferred } from '@/test/deferred';
 
 import { ContextInsights, PROFILING_RETRY_MS } from './ContextInsights';
@@ -340,7 +341,7 @@ describe('ContextInsights', () => {
     expect(await screen.findByText('Conversation c')).toBeInTheDocument();
     await act(async () => first.resolve(page({ conversations: [row('new'), row('a')] })));
     expect(screen.getByText('Conversation c')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Show more' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Show more' }));
     // The next visit opens with the newer first page.
     expect(usageInsights.last('alice', 'all')?.conversations[0].thread_id).toBe('new');
   });

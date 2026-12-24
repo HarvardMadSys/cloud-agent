@@ -8,7 +8,7 @@ import type { CommandExecutionApi, ThreadCommandsApi } from '@/lib/api/agents';
 import { getEventContent, getThreadContextCommands } from '@/lib/api/agents';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { deferred } from '@/test/deferred';
-import { expectWaiting, press } from '@/test/heldRequest';
+import { expectReady, expectWaiting, press } from '@/test/heldRequest';
 import { LanguageMenu } from '@/test/locale';
 import { CommandExecutions } from './CommandExecutions';
 
@@ -526,7 +526,7 @@ describe('a refresh after Show more', () => {
     await act(() => vi.advanceTimersByTimeAsync(5_100));
     expect(mocked).toHaveBeenCalledTimes(2);
 
-    expect(await more()).toBeEnabled();
+    expectReady(await more());
     fireEvent.click(await more());
     expect(mocked.mock.calls[1][2]?.aborted).toBe(true);
     expect(query(2)).toMatchObject({ cursor: 'next' });

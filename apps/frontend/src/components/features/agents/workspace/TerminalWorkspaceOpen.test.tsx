@@ -19,7 +19,7 @@ import * as client from '@/lib/api/client';
 import { terminal, terminalListing } from '@/test/terminals';
 
 import { TerminalWorkspace } from './TerminalWorkspace';
-import { held } from '@/test/heldRequest';
+import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 import { resetXterm, xterm } from '@/test/xterm';
 
 // Opening a terminal through the real API client: only `fetchWithAuth` and xterm stand in.
@@ -145,7 +145,7 @@ async function openOne(view: ReactElement = <TerminalWorkspace jobId="job-1" act
 
 async function settled() {
   await waitFor(() => expect(listings()).toHaveLength(2));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'New terminal' })).toBeEnabled());
+  await waitFor(() => expectReady(screen.getByRole('button', { name: 'New terminal' })));
 }
 
 describe('opening a terminal', () => {
@@ -348,9 +348,9 @@ describe('an open that failed', () => {
 
     const view = render(<TerminalWorkspace jobId="job-1" active />);
     await screen.findByText('No open terminals');
-    fireEvent.click(screen.getByRole('button', { name: 'New terminal' }));
+    press(screen.getByRole('button', { name: 'New terminal' }));
     await waitFor(() => expect(listings()).toHaveLength(2));
-    expect(screen.getByRole('button', { name: 'New terminal' })).toBeDisabled();
+    expectWaiting(screen.getByRole('button', { name: 'New terminal' }));
     view.rerender(<TerminalWorkspace jobId="job-2" active />);
     await waitFor(() => expect(listings()).toHaveLength(3));
     await screen.findByText('No open terminals');
@@ -362,7 +362,7 @@ describe('an open that failed', () => {
 
     expect(screen.queryByRole('application')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'New terminal' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'New terminal' }));
     expect(streams()).toEqual([]);
   });
 });

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { expectReady, expectWaiting, press } from '@/test/heldRequest';
 import { SegmentedControl } from './SegmentedControl';
 
 afterEach(cleanup);
@@ -35,6 +36,29 @@ describe('SegmentedControl', () => {
     fireEvent.click(changes);
     expect(changes).toBeChecked();
     expect(screen.getByRole('radio', { name: 'All files' })).not.toBeChecked();
+  });
+
+  it.each(['radio', 'button'] as const)('takes no choice while held, with a %s', (role) => {
+    const onChange = vi.fn();
+    const control = (held: boolean) => (
+      <SegmentedControl
+        {...(role === 'radio' ? { kind: 'radio', name: 'list' } : { kind: 'pressed' })}
+        label="File list"
+        items={ITEMS}
+        value="files"
+        held={held}
+        onChange={onChange}
+      />
+    );
+    const { rerender } = render(control(true));
+    const changes = screen.getByRole(role, { name: 'Changes 2,464' });
+    press(changes);
+    expectWaiting(changes, onChange, 0);
+    rerender(control(false));
+    expect(changes).toHaveFocus();
+    expectReady(changes);
+    fireEvent.click(changes);
+    expect(onChange).toHaveBeenCalledWith('changes');
   });
 
   it('is a tablist for panels, with the arrow keys', () => {

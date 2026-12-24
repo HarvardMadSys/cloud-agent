@@ -172,6 +172,7 @@ function SettingForm({
         className="flex flex-wrap items-center gap-2 sm:justify-end"
         onSubmit={(event) => {
           event.preventDefault();
+          if (busy) return;
           const parsed = parseSettingInput(definition, amount, unit);
           if ('error' in parsed) {
             setError(parsed.error);
@@ -218,19 +219,26 @@ function SettingForm({
         ) : (
           <span aria-hidden className="hidden w-20 shrink-0 sm:block" />
         )}
-        <button type="submit" disabled={busy || !dirty} className={BUTTON_CLASS}>
+        <button
+          type="submit"
+          disabled={!dirty}
+          aria-disabled={busy}
+          className={`${BUTTON_CLASS} ui-button-held`}
+        >
           Save
         </button>
         <button
           type="button"
-          disabled={busy || saved === null}
+          disabled={saved === null}
+          aria-disabled={busy}
           aria-hidden={saved === null ? true : undefined}
           tabIndex={saved === null ? -1 : undefined}
           onClick={() => {
+            if (busy) return;
             setError(null);
             onChange(definition.key, null);
           }}
-          className={`${CLEAR_CLASS} ${saved === null ? 'hidden sm:inline-flex sm:invisible' : ''}`}
+          className={`${CLEAR_CLASS} ${saved === null ? 'hidden sm:inline-flex sm:invisible' : ''} ui-button-held`}
         >
           {clearLabel}
         </button>

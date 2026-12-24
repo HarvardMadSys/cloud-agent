@@ -48,9 +48,11 @@ export default function UnavailableServers({
             <span>{host.host} — disabled</span>
             <button
               type="button"
-              disabled={busy}
-              onClick={() => onForget(host.host)}
-              className={buttonClass}
+              aria-disabled={busy}
+              onClick={() => {
+                if (!busy) onForget(host.host);
+              }}
+              className={`${buttonClass} ui-button-held`}
             >
               Forget {host.host}
             </button>

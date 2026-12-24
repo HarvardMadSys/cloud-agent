@@ -3,7 +3,7 @@
 import type { RefObject } from 'react';
 import { useT } from '@/components/providers';
 import { StatusLine } from '@/components/ui/ErrorText';
-import { say, type Message } from '@/lib/i18n/translate';
+import type { Action } from '@/lib/useAction';
 
 /**
  * The environment dialog's last row: the status line with Save & test and
@@ -33,7 +33,7 @@ export function EnvironmentDialogFooter({
   confirmingClose: boolean;
   setConfirmingClose: (confirming: boolean) => void;
   onClose: () => void;
-  error: Message | null;
+  error: string | null;
   /** Whether the dialog holds changes not yet saved. */
   dirty: boolean;
   /** Whether the last request was a save that went through. */
@@ -47,9 +47,9 @@ export function EnvironmentDialogFooter({
   /** Whether a test is still running. */
   testing: boolean;
   testButton: RefObject<HTMLButtonElement>;
-  saveAndTest: () => Promise<void>;
+  saveAndTest: () => Promise<boolean>;
   save: () => Promise<unknown>;
-  perform: (action: () => Promise<unknown>) => Promise<void>;
+  perform: Action<never>['run'];
 }) {
   const t = useT();
   return (
@@ -75,7 +75,7 @@ export function EnvironmentDialogFooter({
             className="mr-auto min-w-0 whitespace-pre-wrap text-sm"
           >
             {error
-              ? say(t, error)
+              ? error
               : dirty
                 ? t('environment.unsaved')
                 : saved

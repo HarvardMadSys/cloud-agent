@@ -509,7 +509,8 @@ export function TerminalPane({
             label={t('terminal.new')}
             title={t(canCreate ? 'terminal.new' : 'terminal.maxSessions')}
             onClick={onNew}
-            disabled={!canCreate || busy}
+            disabled={!canCreate}
+            aria-disabled={busy}
             size="sm"
           >
             <PlusIcon />
@@ -518,7 +519,8 @@ export function TerminalPane({
             label={t('terminal.split')}
             title={t(canSplit ? 'terminal.split' : 'terminal.splitLimit')}
             onClick={onSplit}
-            disabled={!canSplit || busy}
+            disabled={!canSplit}
+            aria-disabled={busy}
             size="sm"
           >
             <SplitIcon />
@@ -527,7 +529,7 @@ export function TerminalPane({
             label={t('terminal.kill', { name: selectedLabel })}
             title={t('terminal.kill', { name: selectedLabel })}
             onClick={onKill}
-            disabled={busy}
+            aria-disabled={busy}
             size="sm"
             danger
           >

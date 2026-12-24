@@ -144,15 +144,8 @@ export function AgentsSidebar({
   const [sessionRefresh, setSessionRefresh] = useState(0);
   const [hiddenThreads, setHiddenThreads] = useState<Set<string>>(new Set());
   const actionState = useConversationActionState(userId);
-  const {
-    archiving,
-    pinning,
-    pendingDelete,
-    setPendingDelete,
-    deletingBusy,
-    deleteError,
-    actionError,
-  } = actionState;
+  const { archiving, pinning, pendingDelete, setPendingDelete, deletion, actionError } =
+    actionState;
   const searchState = useSearchState();
   const {
     searchOpen,
@@ -645,11 +638,11 @@ export function AgentsSidebar({
         <ArchiveDeleteDialog
           count={1}
           scope={t('archive.scopeSession', { title: pendingDelete.job.title })}
-          busy={deletingBusy}
+          busy={deletion.busy}
           scratchJobIds={scratchJobIds([pendingDelete.job])}
-          error={deleteError}
+          error={deletion.error}
           onCancel={() => setPendingDelete(null)}
-          onConfirm={() => void confirmDelete()}
+          onConfirm={() => void confirmDelete(pendingDelete)}
         />
       ) : null}
     </>

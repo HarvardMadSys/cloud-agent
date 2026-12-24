@@ -17,6 +17,7 @@ import {
   type ComposerCommand,
 } from '../composer/composerCommands';
 import { isComposingText } from '@/lib/keyboardShortcuts';
+import { useAction } from '@/lib/useAction';
 import { stepTarget } from '@/components/ui/listKeys';
 
 export interface ComposerAction {
@@ -88,7 +89,7 @@ export function useGoalCommand({
   const menuId = useId();
   const [activeIndex, setActiveIndex] = useState(0);
   const [dismissed, setDismissed] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const { busy, run } = useAction();
   const actionNames = ACTION_COMMANDS.filter((name) => actions?.[name]);
   // A string, so a new `actions` object with the same commands keeps the rows.
   const offered = ['goal', ...(onContext ? ['context'] : []), ...actionNames].join(' ');
@@ -188,17 +189,16 @@ export function useGoalCommand({
       return true;
     }
     const submitted = value;
-    setBusy(true);
-    try {
-      await onApply(command.objective);
-      // Only if the box still holds that command: the owner may have started the next message
-      // during the write. On failure the text stays as the retry.
-      setValue((current) => (current === submitted ? '' : current));
-    } catch (cause) {
-      onError(say(t, failure(cause, 'goal.commandFailed')));
-    } finally {
-      setBusy(false);
-    }
+    await run(async () => {
+      try {
+        await onApply(command.objective);
+        // Only if the box still holds that command: the owner may have started the next message
+        // during the write. On failure the text stays as the retry.
+        setValue((current) => (current === submitted ? '' : current));
+      } catch (cause) {
+        onError(say(t, failure(cause, 'goal.commandFailed')));
+      }
+    });
     return true;
   }
 

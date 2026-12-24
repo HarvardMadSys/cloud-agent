@@ -13,7 +13,7 @@ import {
   type ComputeOperation,
   type ComputeServerSnapshot,
 } from '@/lib/api/compute';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { useAction } from '@/lib/useAction';
 import { awaitsRead, startRead, usePoll } from '@/lib/usePoll';
 import { useDrawn } from '@/components/ui/BelowRead';
 import { RowMenu } from '@/components/ui/RowMenu';
@@ -140,11 +140,10 @@ export default function ComputeResources({
   const [panel, setPanel] = useState<OpenPanel>(null);
   const [serverTab, setServerTab] = useState<ServerTab>('overview');
   const [operationOrigin, setOperationOrigin] = useState<OpenPanel>({ kind: 'operations' });
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run, fail } = useAction();
   const [removalNotice, setRemovalNotice] = useState<string | null>(null);
   const [readAt, setReadAt] = useState<string | null>(kept.readAt);
   const [denied, setDenied] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
   const [resolveExternalId, setResolveExternalId] = useState('');
   const [showAllOperations, setShowAllOperations] = useState(false);
   const generation = useRef(0);
@@ -219,10 +218,10 @@ export default function ComputeResources({
     ]);
     if (superseded()) return;
     reading.current = null;
-    const failed = failures.find((cause) => cause !== null);
-    setError(failed === undefined ? null : getErrorMessage(failed));
-    if (failed === undefined) setReadAt(new Date().toISOString());
-  }, [account, deny, showInventory, showOperations]);
+    const failed = failures.find((cause) => cause !== null) ?? null;
+    fail(failed);
+    if (failed === null) setReadAt(new Date().toISOString());
+  }, [account, deny, fail, showInventory, showOperations]);
 
   useEffect(() => {
     mounted.current = true;
@@ -305,8 +304,8 @@ export default function ComputeResources({
         <button
           key={host}
           type="button"
-          className={buttonClass}
-          disabled={settingBusy}
+          className={`${buttonClass} ui-button-held`}
+          aria-disabled={settingBusy}
           onClick={() => onUseHost(host)}
         >
           Use for new sandboxes{ready.length > 1 ? ` · ${host}` : ''}
@@ -521,21 +520,15 @@ export default function ComputeResources({
           {currentOperation.allowed_actions.includes('resolve') && (
             <form
               className="mt-4 space-y-3"
-              onSubmit={async (event) => {
+              onSubmit={(event) => {
                 event.preventDefault();
-                setBusy(currentOperation.id);
-                setError(null);
-                try {
+                const { id } = currentOperation;
+                void run(async () => {
                   receiveOperation(
-                    (await resolveComputeOperation(currentOperation.id, resolveExternalId))
-                      .operation,
+                    (await resolveComputeOperation(id, resolveExternalId)).operation,
                   );
                   setResolveExternalId('');
-                } catch (error) {
-                  setError(getErrorMessage(error));
-                } finally {
-                  setBusy(null);
-                }
+                });
               }}
             >
               <p className="text-sm leading-6 text-secondary">
@@ -550,7 +543,11 @@ export default function ComputeResources({
                   onChange={(event) => setResolveExternalId(event.target.value)}
                 />
               </FormField>
-              <button className={buttonClass} type="submit" disabled={busy === currentOperation.id}>
+              <button
+                className={`${buttonClass} ui-button-held`}
+                type="submit"
+                aria-disabled={busy}
+              >
                 Adopt this experiment and continue
               </button>
             </form>

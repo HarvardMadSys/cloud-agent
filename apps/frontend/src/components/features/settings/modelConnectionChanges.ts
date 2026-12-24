@@ -1,8 +1,5 @@
-import type {
-  ModelConnection,
-  ModelConnectionInput,
-  ModelListRequest,
-} from '@/lib/api/modelConnections';
+import type { ModelListRequest } from '@/lib/api/modelConnectionEdits';
+import type { ModelConnection, ModelConnectionInput } from '@/lib/api/modelConnections';
 
 export interface ConnectionFields {
   name: string;

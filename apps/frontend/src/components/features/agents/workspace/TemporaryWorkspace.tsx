@@ -1,36 +1,23 @@
 'use client';
 
-import { useState } from 'react';
 import { useT } from '@/components/providers';
 import { downloadAgentWorkspace } from '@/lib/api/agents';
 import { saveFile } from '@/lib/saveFile';
-import { useMountedRef } from '@/lib/useMountedRef';
+import { useAction } from '@/lib/useAction';
 import { failureText } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { DownloadIcon } from '@/components/ui/icons';
 
 /** Downloads a workspace's files, one download at a time. */
 export function useWorkspaceDownload(jobId: string) {
-  const [downloading, setDownloading] = useState(false);
   // The error's own words: empty when it has none, null when nothing failed.
-  const [error, setError] = useState<string | null>(null);
-  const mounted = useMountedRef();
-
-  async function download() {
-    if (downloading) return;
-    setDownloading(true);
-    setError(null);
-    try {
+  const { busy, error, run } = useAction((cause) => failureText(cause, ''));
+  const download = () =>
+    run(async () => {
       const { blob, filename } = await downloadAgentWorkspace(jobId);
       saveFile(blob, filename);
-    } catch (cause: unknown) {
-      if (mounted.current) setError(failureText(cause, ''));
-    } finally {
-      if (mounted.current) setDownloading(false);
-    }
-  }
-
-  return { downloading, error, download };
+    });
+  return { downloading: busy, error, download };
 }
 
 export function DownloadError({
@@ -57,9 +44,9 @@ export function WorkspaceDownloadButton({ jobId }: { jobId: string }) {
       <button
         type="button"
         onClick={() => void download()}
-        disabled={downloading}
-        aria-busy={downloading || undefined}
-        className="ui-button ui-button-secondary text-[13px] disabled:cursor-wait disabled:opacity-70"
+        aria-disabled={downloading}
+        aria-busy={downloading}
+        className="ui-button ui-button-secondary ui-button-held text-[13px]"
       >
         <DownloadIcon size={14} />
         {t(downloading ? 'temporaryWorkspace.downloading' : 'temporaryWorkspace.download')}

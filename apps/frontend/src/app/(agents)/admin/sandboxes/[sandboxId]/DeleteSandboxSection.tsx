@@ -75,9 +75,10 @@ export function DeleteSandboxSection({
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          disabled={deleting || deleteBlocked !== null}
+          disabled={deleteBlocked !== null}
+          aria-disabled={deleting}
           onClick={() => void onDelete(false)}
-          className={DANGER_BUTTON}
+          className={`${DANGER_BUTTON} ui-button-held`}
         >
           {deleteLabel(sandbox, flags)}
         </button>

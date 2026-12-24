@@ -2,8 +2,7 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError, worded } from '@/lib/utils/errors';
 import type { ModelEffortOfferApi } from './agents/config';
 import { fetchWithAuth } from './client';
-import { fetchWithProgress } from './progressAnswer';
-import { getJson, jsonOrThrowKeeping, jsonRequest, requestJson, requestOk } from './request';
+import { getJson, jsonOrThrowKeeping, jsonRequest, requestJson } from './request';
 
 export type ModelProtocol = 'chat_completions' | 'responses' | 'anthropic_messages';
 
@@ -183,113 +182,26 @@ export function connectionJson<T>(resp: Response): Promise<T> {
   return jsonOrThrowKeeping<T, RefusalBody>(resp, refusalDetails);
 }
 
-const ROOT = '/v1/agent/model-connections';
-function path(id: string, suffix = '') {
-  return `${ROOT}/${encodeURIComponent(id)}${suffix}`;
+export const CONNECTIONS_ROOT = '/v1/agent/model-connections';
+export function connectionPath(id: string, suffix = '') {
+  return `${CONNECTIONS_ROOT}/${encodeURIComponent(id)}${suffix}`;
 }
 
 export async function listModelConnections(): Promise<ModelConnectionList> {
-  return getJson(ROOT);
-}
-
-/** `checked` says that the model's check ended, not what it found. */
-export type ModelCheckState = 'waiting' | 'checking' | 'checked';
-
-/** How far a save is with each model it verifies. */
-export type ModelChecks = Readonly<Record<string, ModelCheckState>>;
-
-const CHECK_STATES: readonly unknown[] = ['waiting', 'checking', 'checked'];
-
-function modelChecks(progress: Record<string, unknown>): ModelChecks {
-  const models = Array.isArray(progress.models) ? progress.models : [];
-  return Object.fromEntries(
-    models
-      .filter((item) => typeof item?.model === 'string' && CHECK_STATES.includes(item.state))
-      .map((item) => [item.model, item.state]),
-  );
-}
-
-/** Saves, telling `onChecks`, when given, the state of each model being verified. */
-async function save(
-  to: string,
-  init: RequestInit,
-  onChecks?: (checks: ModelChecks) => void,
-): Promise<ModelConnection> {
-  if (!onChecks) return connectionJson(await fetchWithAuth(to, init));
-  return connectionJson(
-    await fetchWithProgress(to, init, (progress) => onChecks(modelChecks(progress))),
-  );
-}
-
-/** Verifies every model first; a refusal stores nothing. */
-export async function createModelConnection(
-  input: ModelConnectionInput,
-  onChecks?: (checks: ModelChecks) => void,
-): Promise<ModelConnection> {
-  return save(ROOT, jsonRequest('POST', input), onChecks);
-}
-
-/**
- * A new key, Base URL or model is verified first; a refusal changes nothing. A new Base URL needs
- * `api_key` too: the server never sends the saved key to another URL.
- */
-export async function updateModelConnection(
-  id: string,
-  changes: Partial<ModelConnectionInput> & { enabled?: boolean },
-  onChecks?: (checks: ModelChecks) => void,
-): Promise<ModelConnection> {
-  return save(path(id), jsonRequest('PATCH', changes), onChecks);
-}
-
-/**
- * Uses one hourly check and runs no inference. Refused with `KEY_REFUSED`, `LISTING_UNUSABLE` or
- * `LISTING_UNAVAILABLE` when neither listing can be read.
- */
-export async function refreshModelConnectionEfforts(id: string): Promise<RefreshedConnection> {
-  return connectionJson(await fetchWithAuth(path(id, '/refresh-efforts'), { method: 'POST' }));
+  return getJson(CONNECTIONS_ROOT);
 }
 
 /** Runs no model, saves nothing and uses no hourly check. */
 export async function listKeptModels(signal?: AbortSignal): Promise<KeptModelOffer[]> {
-  return (await getJson<{ offers: KeptModelOffer[] }>(`${ROOT}/kept-models`, signal)).offers;
+  return (await getJson<{ offers: KeptModelOffer[] }>(`${CONNECTIONS_ROOT}/kept-models`, signal))
+    .offers;
 }
 
 /** Verified with the saved key first (one hourly check); a refusal changes nothing. */
 export async function addConnectionModel(id: string, model: string): Promise<ModelConnection> {
-  return connectionJson(await fetchWithAuth(path(id, '/models'), jsonRequest('POST', { model })));
-}
-
-/**
- * For a model whose checks could not finish (one hourly check). A model that no agent could use
- * then is refused and changes nothing.
- */
-export async function recheckConnectionModel(id: string, model: string): Promise<ModelConnection> {
-  return connectionJson(await fetchWithAuth(path(id, '/recheck'), jsonRequest('POST', { model })));
-}
-
-export async function deleteModelConnection(id: string): Promise<void> {
-  await requestOk(path(id), { method: 'DELETE' });
-}
-
-/**
- * The key just entered or, while the Base URL is unchanged, the saved connection's: the server
- * refuses a saved key for any other URL.
- */
-export type ModelListRequest =
-  | { base_url: string; api_key: string }
-  | { base_url: string; connection_id: string };
-
-/** Suggestions only: nothing is saved, and one hourly check is spent. */
-export async function discoverModels(
-  request: ModelListRequest,
-  signal?: AbortSignal,
-): Promise<string[]> {
-  return (
-    await requestJson<{ models: string[] }>(
-      `${ROOT}/discover-models`,
-      jsonRequest('POST', request, signal),
-    )
-  ).models;
+  return connectionJson(
+    await fetchWithAuth(connectionPath(id, '/models'), jsonRequest('POST', { model })),
+  );
 }
 
 const SIGN_IN = '/v1/agent/model-sign-in';

@@ -322,9 +322,9 @@ export function JobComposer({
                 </div>
                 <button
                   type="button"
-                  disabled={restoring}
+                  aria-disabled={restoring}
                   onClick={() => void unarchive()}
-                  className="ui-button ui-button-secondary shrink-0 text-[13px]"
+                  className="ui-button ui-button-secondary shrink-0 text-[13px] ui-button-held"
                 >
                   {t(
                     restoring

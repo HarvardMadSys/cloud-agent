@@ -8,6 +8,7 @@ import { getAgentAdminSettings, setAgentAdminSettings } from '@/lib/api/adminSet
 
 import ApplicationSettings from './ApplicationSettings';
 import { otherWebOrigin, webAppUrlWarning } from './webAppUrl';
+import { expectReady } from '@/test/heldRequest';
 
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: vi.fn(),
@@ -88,7 +89,7 @@ describe('the Web app URL compared with the address the console is open at', () 
     fireEvent.click(screen.getByRole('button', { name: /^Review .* changes$/ }));
     const review = screen.getByRole('dialog', { name: 'Review changes' });
     expect(review).toHaveTextContent('Sign-in callbacks and links in emails are built from');
-    expect(within(review).getByRole('button', { name: 'Apply changes' })).toBeEnabled();
+    expectReady(within(review).getByRole('button', { name: 'Apply changes' }));
     fireEvent.click(within(review).getByRole('button', { name: 'Apply changes' }));
     expect(vi.mocked(setAgentAdminSettings).mock.calls[0].slice(0, 2)).toEqual([
       { web_base_url: 'https://alias.example.org' },

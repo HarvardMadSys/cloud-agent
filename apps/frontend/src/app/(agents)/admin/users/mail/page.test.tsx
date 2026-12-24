@@ -5,9 +5,10 @@ import type { ReactElement } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import * as admin from '@/lib/api/accountAdmin';
-import type { MailEntry, MailRecipient } from '@/lib/api/accountAdmin';
+import type { MailEntry, MailPreview, MailRecipient } from '@/lib/api/accountAdmin';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { setBrowserLocale } from '@/test/browserLocale';
+import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 import { LanguageMenu } from '@/test/locale';
 import { inTimeZone } from '@/test/timeZone';
 import AccountMailPage from './page';
@@ -110,6 +111,21 @@ describe('mail to one account', () => {
     expect(await screen.findByText('Queued for 1 account.')).toBeInTheDocument();
   });
 
+  it('asks nothing for a press on Send while a preview is out', async () => {
+    await previewToOne();
+    const reading = held<MailPreview>();
+    vi.mocked(admin.previewMail).mockReturnValueOnce(reading.promise);
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    const send = screen.getByRole('button', { name: 'Send' });
+    press(send);
+    expectWaiting(send);
+    expect(screen.queryByText('Send this message to 1 account now?')).not.toBeInTheDocument();
+    await reading.answer({ recipient_count: 1, subject: 'Upgrade', html: '<p>Hi</p>', text: 'Hi' });
+    expectReady(send);
+    fireEvent.click(send);
+    expect(screen.getByText('Send this message to 1 account now?')).toBeInTheDocument();
+  });
+
   it('asks to schedule a message to one account in the singular', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 11, 1, 10, 0, 0));
@@ -159,6 +175,17 @@ describe('refreshing the messages', () => {
     expect(await screen.findByText('It was already sent.')).toBeInTheDocument();
     refresh();
     expect(screen.queryByText('It was already sent.')).not.toBeInTheDocument();
+  });
+
+  it('cancels a message once, however often its button is pressed', async () => {
+    const request = held<{ ok: boolean }>();
+    vi.mocked(admin.cancelMail).mockClear().mockReturnValue(request.promise);
+    render(<AccountMailPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    press(await screen.findByRole('button', { name: 'Cancel message' }));
+    expectWaiting(screen.getByRole('button', { name: 'Cancel message' }), admin.cancelMail);
+    await request.answer({ ok: true });
+    expect(screen.queryByRole('button', { name: 'Cancel message' })).not.toBeInTheDocument();
   });
 
   it('drops an error of the recipients once a read succeeds', async () => {

@@ -566,8 +566,9 @@ export function TerminalWorkspace({
               type="button"
               aria-label={t('terminal.new')}
               onClick={() => void create('new')}
-              disabled={!canCreate || busy}
-              className="ui-button ui-button-secondary mt-4 text-[13px]"
+              disabled={!canCreate}
+              aria-disabled={busy}
+              className="ui-button ui-button-secondary mt-4 text-[13px] ui-button-held"
             >
               <span aria-hidden="true" className="text-base leading-none">
                 +

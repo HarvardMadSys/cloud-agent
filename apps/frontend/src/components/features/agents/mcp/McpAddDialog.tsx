@@ -5,7 +5,7 @@ import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import { TabStrip } from '@/components/ui/TabStrip';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { McpImportStep } from './McpImportStep';
 import { McpCatalogBrowser } from './McpCatalogBrowser';
 import { McpServerIcon } from './McpServerIcon';
@@ -16,6 +16,7 @@ import {
   type McpConnectionApi,
   type McpTemplateApi,
 } from '@/lib/api/mcp';
+import { useAction } from '@/lib/useAction';
 import { failureText } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
 
@@ -35,29 +36,21 @@ export function McpAddDialog({
   onClose: () => void;
   onAdded: (connections: McpConnectionApi[]) => void;
 }) {
-  const submission = useRef(false);
   const [mode, setMode] = useState<McpAddMode>('servers');
   const [selected, setSelected] = useState<McpTemplateApi | null>(null);
   const [authKind, setAuthKind] = useState<McpAuthKind>('oauth');
   const [secret, setSecret] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run, clear } = useAction((cause) =>
+    failureText(cause, 'Could not add this server.'),
+  );
+  /** Another way to add a server is sending one. */
+  const [elsewhere, setElsewhere] = useState(false);
+  const saving = busy || elsewhere;
 
-  async function connect() {
-    if (!selected || submission.current) return;
-    submission.current = true;
-    setSaving(true);
-    setError(null);
-    try {
-      const connection = await createMcpConnection(connectionRequest(selected, authKind, secret));
-      setSecret('');
-      onAdded([connection]);
-    } catch (cause: unknown) {
-      setError(failureText(cause, 'Could not add this server.'));
-    } finally {
-      submission.current = false;
-      setSaving(false);
-    }
+  async function connect(template: McpTemplateApi) {
+    const connection = await createMcpConnection(connectionRequest(template, authKind, secret));
+    setSecret('');
+    onAdded([connection]);
   }
 
   // GitHub's own notes are for one way to sign in, and the steps or the sign-in line say them.
@@ -77,7 +70,7 @@ export function McpAddDialog({
               setSelected(template);
               setAuthKind(template.auth_kind);
               setSecret('');
-              setError(null);
+              clear();
             }}
             className={`rounded-xl border p-4 text-left transition-colors ${selected?.name === template.name ? 'border-gray-800 bg-gray-50 dark:border-gray-300 dark:bg-white/5' : 'border-gray-200 hover:bg-gray-50 dark:border-white/10 dark:hover:bg-white/5'}`}
           >
@@ -120,7 +113,7 @@ export function McpAddDialog({
                 onValueChange={(next) => {
                   setAuthKind(next);
                   setSecret('');
-                  setError(null);
+                  clear();
                 }}
                 className="ui-input w-full"
                 options={[
@@ -194,9 +187,11 @@ export function McpAddDialog({
           ) : null}
           <button
             type="button"
-            disabled={saving || (authKind === 'static' && !secret.trim())}
-            onClick={() => void connect()}
-            className="ui-button ui-button-primary mt-4"
+            disabled={authKind === 'static' && !secret.trim()}
+            aria-disabled={saving}
+            aria-busy={saving}
+            onClick={() => void run(() => connect(selected))}
+            className="ui-button ui-button-primary ui-button-held mt-4"
           >
             {saving
               ? 'Connecting…'
@@ -226,7 +221,7 @@ export function McpAddDialog({
           current={mode}
           onChange={(next) => {
             setMode(next);
-            setError(null);
+            clear();
           }}
           disabled={saving}
           className="px-6"
@@ -235,14 +230,14 @@ export function McpAddDialog({
     >
       <div className="pt-5">
         <div hidden={mode !== 'json'}>
-          <McpImportStep onAdded={onAdded} onBusyChange={setSaving} />
+          <McpImportStep onAdded={onAdded} onBusyChange={setElsewhere} />
         </div>
         {mode === 'servers' ? presetBrowser : null}
         {mode === 'directory' ? (
           <McpCatalogBrowser
             disabled={saving}
             onAdded={onAdded}
-            onBusyChange={setSaving}
+            onBusyChange={setElsewhere}
             fallback={presetBrowser}
           />
         ) : null}

@@ -36,6 +36,7 @@ import {
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { openAbout } from '../aboutTestFixtures';
+import { expectReady, expectWaiting, press } from '@/test/heldRequest';
 import { ADMIN_UNANSWERED_CHANGE_MS, adminSettingsQuery, forgetAdminReads } from '../adminReads';
 import AdminDatabasePage from './page';
 
@@ -221,14 +222,12 @@ describe('Admin Database', () => {
     );
     render(<AdminDatabasePage />);
     await screen.findByLabelText('Table');
-    fireEvent.click(screen.getByRole('button', { name: 'Run query' }));
-    expect(screen.getByRole('button', { name: 'Run query' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Run query' }));
-    expect(query).toHaveBeenCalledTimes(1);
+    press(screen.getByRole('button', { name: 'Run query' }));
+    expectWaiting(screen.getByRole('button', { name: 'Run query' }), query);
     const oldSignal = query.mock.calls[0][1];
     chooseOption(screen.getByLabelText('Table'), 'hosts');
     expect(oldSignal?.aborted).toBe(true);
-    expect(screen.getByRole('button', { name: 'Run query' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Run query' }));
     await act(async () => resolveOld(result));
     expect(screen.queryByText('job-one')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Run query' }));

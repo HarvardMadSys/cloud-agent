@@ -9,6 +9,7 @@ import { getAgentAdminSettings, type AgentAdminSettings } from '@/lib/api/adminS
 
 import ApplicationSettings from './ApplicationSettings';
 import { unlinkSentence } from './IssuerChangeImpact';
+import { expectReady } from '@/test/heldRequest';
 
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: vi.fn(),
@@ -118,7 +119,7 @@ describe('how many accounts an Issuer change unlinks', () => {
         'Unlinks 12 accounts, including 3 administrators (you are one).',
       ),
     ).toBeVisible();
-    expect(apply).toBeEnabled();
+    expectReady(apply);
     expect(links).toHaveBeenCalledExactlyOnceWith(ISSUER, expect.any(AbortSignal));
   });
   it('says when the count failed, and leaves Apply to the administrator', async () => {
@@ -132,7 +133,7 @@ describe('how many accounts an Issuer change unlinks', () => {
       ),
     ).toBeVisible();
     // The administrator has been told the count is missing.
-    expect(within(dialog).getByRole('button', { name: 'Apply changes' })).toBeEnabled();
+    expectReady(within(dialog).getByRole('button', { name: 'Apply changes' }));
   });
   it('counts again when the review is opened again', async () => {
     links.mockResolvedValue(counted({ accounts: 2 }));
@@ -148,7 +149,7 @@ describe('how many accounts an Issuer change unlinks', () => {
     expect(within(dialog).getByRole('button', { name: 'Apply changes' })).toBeDisabled();
     answer(counted({ accounts: 3 }));
     expect(await within(dialog).findByText('Unlinks 3 accounts.')).toBeVisible();
-    expect(within(dialog).getByRole('button', { name: 'Apply changes' })).toBeEnabled();
+    expectReady(within(dialog).getByRole('button', { name: 'Apply changes' }));
   });
   it('is not counted for another setting, a cleared Issuer, or one set for the first time', async () => {
     render(<ApplicationSettings />);
@@ -163,7 +164,7 @@ describe('how many accounts an Issuer change unlinks', () => {
     render(<ApplicationSettings />);
     dialog = await review('Issuer', ISSUER);
     expect(within(dialog).queryByRole('status')).not.toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Apply changes' })).toBeEnabled();
+    expectReady(within(dialog).getByRole('button', { name: 'Apply changes' }));
     expect(links).not.toHaveBeenCalled();
   });
 });

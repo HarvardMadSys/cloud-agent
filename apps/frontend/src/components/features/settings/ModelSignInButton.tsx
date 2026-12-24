@@ -100,7 +100,7 @@ export function ModelSignInButton({
       {/* aria-disabled, not disabled, so the button just pressed keeps focus. */}
       <button
         type="button"
-        className={`${className} inline-flex max-w-full items-center whitespace-normal aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+        className={`${className} inline-flex max-w-full items-center whitespace-normal ui-button-held`}
         aria-disabled={busy}
         aria-busy={busy}
         onClick={() => {

@@ -1,7 +1,5 @@
 'use client';
 
-import { useState } from 'react';
-
 import { useConfirm } from '@/components/ui/useConfirm';
 import {
   actOnComputeOperation,
@@ -9,7 +7,7 @@ import {
   type ComputeOperation,
   type LastCopyReason,
 } from '@/lib/api/compute';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { useAction } from '@/lib/useAction';
 
 import { Notice } from '../console';
 import { buttonClass } from './compute-ui';
@@ -33,22 +31,18 @@ export default function OperationActions({
   /** Read the operation again: it may no longer be what this page shows. */
   onRefused: () => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
   const { confirm, confirmation } = useConfirm({ cancelLabel: 'Keep the copy', lang: 'en' });
 
-  async function act(send: () => Promise<{ operation: ComputeOperation }>) {
-    setBusy(true);
-    setError(null);
-    try {
-      onOperation((await send()).operation);
-    } catch (caught) {
-      setError(getErrorMessage(caught));
-      onRefused();
-    } finally {
-      setBusy(false);
-    }
-  }
+  const act = (send: () => Promise<{ operation: ComputeOperation }>) =>
+    run(async () => {
+      try {
+        onOperation((await send()).operation);
+      } catch (cause) {
+        onRefused();
+        throw cause;
+      }
+    });
 
   async function cancel() {
     const { id, cancel_acknowledgement: reason } = operation;
@@ -67,7 +61,7 @@ export default function OperationActions({
         </>
       ),
     });
-    if (agreed) await act(() => cancelMoveAndDeleteCopy(id, reason));
+    return agreed && act(() => cancelMoveAndDeleteCopy(id, reason));
   }
 
   const allows = (action: string) => operation.allowed_actions.includes(action);
@@ -77,8 +71,8 @@ export default function OperationActions({
         {allows('retry') && (
           <button
             type="button"
-            className={buttonClass}
-            disabled={busy}
+            className={`${buttonClass} ui-button-held`}
+            aria-disabled={busy}
             onClick={() => void act(() => actOnComputeOperation(operation.id, 'retry'))}
           >
             Retry operation
@@ -87,9 +81,11 @@ export default function OperationActions({
         {allows('cancel') && (
           <button
             type="button"
-            className={buttonClass}
-            disabled={busy}
-            onClick={() => void cancel()}
+            className={`${buttonClass} ui-button-held`}
+            aria-disabled={busy}
+            onClick={() => {
+              if (!busy) void cancel();
+            }}
           >
             Cancel operation
           </button>

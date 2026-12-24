@@ -398,7 +398,7 @@ export default function AddComputeServer({
         void submit();
       }}
     >
-      <fieldset disabled={busy} className="m-0 flex min-w-0 flex-col gap-8 border-0 p-0">
+      <fieldset disabled={busy} className="m-0 mb-8 flex min-w-0 flex-col gap-8 border-0 p-0">
         <div>
           <fieldset className="min-w-0">
             <legend className={`float-left w-full border-b border-border pb-2 ${SECTION_HEADING}`}>
@@ -560,19 +560,22 @@ export default function AddComputeServer({
           </div>
         )}
         <ServerCheckNotice failed={failedCheck} />
-        <div className="flex flex-wrap items-center justify-end gap-4 border-t border-border pt-4">
-          {observeOnly && (
-            <p className={`mr-auto ${FINE_PRINT}`}>This resource cannot run sandboxes.</p>
-          )}
-          <button
-            className={primaryClass}
-            type="submit"
-            disabled={!provider || settingsMissing || (!observeOnly && !deploymentConfigured)}
-          >
-            {submitLabel({ busy, checking, observeOnly, mode })}
-          </button>
-        </div>
       </fieldset>
+      {/* Outside the fieldset: disabled with the fields, the button pressed would lose focus. */}
+      <div className="flex flex-wrap items-center justify-end gap-4 border-t border-border pt-4">
+        {observeOnly && (
+          <p className={`mr-auto ${FINE_PRINT}`}>This resource cannot run sandboxes.</p>
+        )}
+        <button
+          className={`${primaryClass} ui-button-held`}
+          type="submit"
+          disabled={!provider || settingsMissing || (!observeOnly && !deploymentConfigured)}
+          aria-disabled={busy}
+          aria-busy={busy}
+        >
+          {submitLabel({ busy, checking, observeOnly, mode })}
+        </button>
+      </div>
       <Notice error className="my-3">
         {error}
       </Notice>

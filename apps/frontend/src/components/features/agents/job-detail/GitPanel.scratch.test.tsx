@@ -10,6 +10,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { APIError } from '@/lib/utils/errors';
+import { expectReady } from '@/test/heldRequest';
 import { loadWorkspaceGit } from '../workspace/workspaceGitCache';
 import { GitPanel } from './GitPanel';
 
@@ -121,7 +122,7 @@ describe('the Changes panel of a conversation without a repository', () => {
       'Caches and installed packages, such as __pycache__, .venv and node_modules, are not listed.',
     );
     expect(within(git).queryByText('main')).not.toBeInTheDocument();
-    expect(within(git).getByRole('button', { name: 'Download workspace' })).toBeEnabled();
+    expectReady(within(git).getByRole('button', { name: 'Download workspace' }));
     expect(screen.queryByRole('region', { name: 'Diff for notes.md' })).not.toBeInTheDocument();
   });
 

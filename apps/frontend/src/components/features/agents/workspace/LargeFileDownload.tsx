@@ -1,12 +1,10 @@
 'use client';
 
-import { useState } from 'react';
-
 import { useT } from '@/components/providers';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { downloadAgentJobFile } from '@/lib/api/agents';
 import { saveFile } from '@/lib/saveFile';
-import { useMountedRef } from '@/lib/useMountedRef';
+import { useAction } from '@/lib/useAction';
 import { failureText } from '@/lib/utils/errors';
 
 import { basename } from './WorkspaceImage';
@@ -14,22 +12,8 @@ import { basename } from './WorkspaceImage';
 /** Reads a file past the preview limit only when it is asked for. */
 export function LargeFileDownload({ jobId, path }: { jobId: string; path: string }) {
   const t = useT();
-  const [reading, setReading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const mounted = useMountedRef();
-
-  async function download() {
-    if (reading) return;
-    setReading(true);
-    setError(null);
-    try {
-      saveFile(await downloadAgentJobFile(jobId, path), basename(path));
-    } catch (cause: unknown) {
-      if (mounted.current) setError(failureText(cause, ''));
-    } finally {
-      if (mounted.current) setReading(false);
-    }
-  }
+  const { busy, error, run } = useAction((cause) => failureText(cause, ''));
+  const download = async () => saveFile(await downloadAgentJobFile(jobId, path), basename(path));
 
   return (
     <>
@@ -40,11 +24,11 @@ export function LargeFileDownload({ jobId, path }: { jobId: string; path: string
       )}
       <button
         type="button"
-        onClick={() => void download()}
-        aria-disabled={reading}
-        className="ui-button ui-button-ghost ui-button-compact"
+        onClick={() => void run(download)}
+        aria-disabled={busy !== false}
+        className="ui-button ui-button-ghost ui-button-compact ui-button-held"
       >
-        {t(reading ? 'workspaceFiles.downloadingFile' : 'workspaceFiles.download')}
+        {t(busy ? 'workspaceFiles.downloadingFile' : 'workspaceFiles.download')}
       </button>
     </>
   );

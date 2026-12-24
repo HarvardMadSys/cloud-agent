@@ -32,3 +32,9 @@ export function expectWaiting(control: HTMLElement, request?: unknown, calls = 1
   fireEvent.click(control);
   if (request) expect(request).toHaveBeenCalledTimes(calls);
 }
+
+/** `control` can be pressed: it is not `disabled`, nor held while a request is out. */
+export function expectReady(control: HTMLElement) {
+  expect(control).toBeEnabled();
+  expect(control).not.toHaveAttribute('aria-disabled', 'true');
+}

@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { forgetKeptSignIn, type KeptSignIn } from '@/lib/api/subscriptionLogins';
+import { useAction } from '@/lib/useAction';
+import { useRefocus } from '@/lib/useRefocus';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
 import { keptSignIns } from './settingsReads';
 
@@ -20,8 +22,7 @@ export function KeptSignInsCard() {
   const t = useT();
   const account = useSignedInAccount();
   const [kept, setKept] = useState(() => listed(keptSignIns.last(account)));
-  const [forgetting, setForgetting] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const { busy, error, run } = useAction(() => t('subscription.keptForgetFailed'));
 
   /** A read sent before a sign-in was forgotten would bring it back. */
   const outdated = useRef(false);
@@ -38,37 +39,18 @@ export function KeptSignInsCard() {
     };
   }, [account]);
 
-  // Forget is aria-disabled, not disabled, so it keeps focus. Once its row is gone, focus moves to
-  // the `data-focus` named here, unless the owner moved it.
   const card = useRef<HTMLDivElement>(null);
-  const [refocus, setRefocus] = useState<string | null>(null);
-  useEffect(() => {
-    if (refocus === null) return;
-    setRefocus(null);
-    const active = document.activeElement;
-    if (active && active !== document.body) return;
-    const targets = card.current?.querySelectorAll<HTMLElement>('[data-focus]') ?? [];
-    [...targets].find((target) => target.dataset.focus === refocus)?.focus();
-  }, [refocus]);
+  const refocus = useRefocus(card);
 
   if (!kept) return null;
 
   const forget = async (runtime: string, next?: string) => {
-    if (forgetting !== null) return;
-    setForgetting(runtime);
-    setFailed(false);
-    try {
-      await forgetKeptSignIn(runtime);
-      outdated.current = true;
-      const without = (list: KeptSignIn[]) => list.filter((item) => item.runtime !== runtime);
-      setKept((current) => current && without(current));
-      keptSignIns.keep(account, without(keptSignIns.last(account) ?? kept));
-      setRefocus(next ? forgetOf(next) : NONE);
-    } catch {
-      setFailed(true);
-    } finally {
-      setForgetting(null);
-    }
+    await forgetKeptSignIn(runtime);
+    outdated.current = true;
+    const without = (list: KeptSignIn[]) => list.filter((item) => item.runtime !== runtime);
+    setKept((current) => current && without(current));
+    keptSignIns.keep(account, without(keptSignIns.last(account) ?? kept));
+    refocus(next ? forgetOf(next) : NONE);
   };
 
   return (
@@ -97,14 +79,16 @@ export function KeptSignInsCard() {
               <button
                 type="button"
                 data-focus={forgetOf(item.runtime)}
-                className="ui-button ui-button-secondary shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                aria-disabled={forgetting !== null}
+                className="ui-button ui-button-secondary ui-button-held shrink-0"
+                aria-disabled={busy}
                 aria-label={t('subscription.keptForgetLabel', {
                   agent: item.agent,
                   account: item.account,
                 })}
                 onClick={() =>
-                  void forget(item.runtime, (kept[index + 1] ?? kept[index - 1])?.runtime)
+                  void run(() =>
+                    forget(item.runtime, (kept[index + 1] ?? kept[index - 1])?.runtime),
+                  )
                 }
               >
                 {t('subscription.keptForget')}
@@ -112,9 +96,9 @@ export function KeptSignInsCard() {
             </SettingsRow>
           ))}
         </SettingsGroup>
-        {failed ? (
+        {error ? (
           <ErrorText role="alert" className="mt-3 text-[13px] leading-5">
-            {t('subscription.keptForgetFailed')}
+            {error}
           </ErrorText>
         ) : null}
       </div>
