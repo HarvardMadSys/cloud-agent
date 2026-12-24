@@ -34,25 +34,27 @@ def _asked(request_id: str, state: str, minutes_ago: float) -> dict:
 
 
 @pytest.mark.parametrize(
-    ("asked", "expected"),
+    ("asked", "nth"),
     [
-        ([], FIRST),
+        ([], 1),
         ([_asked(FIRST, "waiting", 60)], None),
         ([_asked(FIRST, "succeeded", 60)], None),
         ([_asked(FIRST, "blocked", 4)], None),
-        ([_asked(FIRST, "blocked", 5)], f"{FIRST}:2"),
+        ([_asked(FIRST, "blocked", 5)], 2),
         ([_asked(f"{FIRST}:2", "blocked", 9), _asked(FIRST, "blocked", 60)], None),
-        ([_asked(f"{FIRST}:2", "blocked", 10), _asked(FIRST, "blocked", 60)], f"{FIRST}:3"),
+        ([_asked(f"{FIRST}:2", "blocked", 10), _asked(FIRST, "blocked", 60)], 3),
         # An administrator retried the first one.
         ([_asked(f"{FIRST}:2", "blocked", 60), _asked(FIRST, "pending", 0)], None),
         # Saved settings, or another lease end, start again.
-        ([_asked(FIRST.removesuffix("3") + "2", "blocked", 1)], FIRST),
-        ([_asked("renew:allocation-a:1:3", "blocked", 1)], FIRST),
+        ([_asked(FIRST.removesuffix("3") + "2", "blocked", 1)], 1),
+        ([_asked("renew:allocation-a:1:3", "blocked", 1)], 1),
         # Revision 30 is no repetition of revision 3.
-        ([_asked(FIRST + "0", "blocked", 1)], FIRST),
+        ([_asked(FIRST + "0", "blocked", 1)], 1),
     ],
 )
-def test_a_refused_renewal_is_asked_for_again_after_a_growing_wait(asked, expected):
+def test_a_refused_renewal_is_asked_for_again_after_a_growing_wait(asked, nth):
+    """``nth`` is the request asked for, and no request id: test names must not hold the time."""
+    expected = {None: None, 1: FIRST}.get(nth, f"{FIRST}:{nth}")
     assert next_request(ROW, asked, NOW, END) == expected
 
 
