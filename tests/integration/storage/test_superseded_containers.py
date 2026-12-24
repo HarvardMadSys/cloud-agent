@@ -341,6 +341,7 @@ async def test_an_authorization_recorded_first_stands_once_the_group_is_lost(
         "removals": {},
         "deletions": {},
         "aborted": {},
+        "erased": {},
     }
     async with job_pool.acquire() as conn:
         row = await conn.fetchrow(

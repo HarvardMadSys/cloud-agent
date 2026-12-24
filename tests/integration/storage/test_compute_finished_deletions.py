@@ -6,10 +6,17 @@ compares the Host's receipts with the store's record.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from tests.support.admin_sandboxes import member, seed
 from tests.support.sandbox_deletions import request_delete, worker_fence
-from tests.unit.test_compute_host_bootstrap import INTENT, _host_archives, _run_inventory
+from tests.unit.test_compute_host_bootstrap import (
+    INTENT,
+    _host_archives,
+    _run_inventory,
+    _saved_checkpoint,
+)
 from tests.unit.test_sandbox_deletion_backup import _Manager, _upload
 
 from cloud_agent.sandbox_archive.sandbox_archive import (
@@ -31,9 +38,9 @@ HOST = INTENT.host
 SANDBOX = "asbx_release"
 
 
-async def _delete(db, store, archives, how) -> str:
+async def _delete(db, store, archives, how, *, host=HOST) -> str:
     """Delete one chat's sandbox at the store and on its Host; the chat's owner."""
-    origin = await seed(db, store, SANDBOX, state="stopped", host=HOST)
+    origin = await seed(db, store, SANDBOX, state="stopped", host=host)
     await member(db, SANDBOX, origin, 0)
     assert await request_delete(store, SANDBOX, discard=how == "discarded") == "accepted"
     claim = await store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600)
@@ -144,4 +151,36 @@ async def test_a_finished_deletion_is_still_known_once_its_account_is_erased(
     async with ledger_db.acquire() as conn:
         await conn.execute("UPDATE agent_admin_audit_outcomes SET outcome = 'cancelled'")
     assert await _deletions(ledger_store) == {}
+    assert await orphaned() is True
+
+
+async def test_a_server_an_erased_sandbox_had_moved_away_from_can_be_released(
+    ledger_db, ledger_store, tmp_path, monkeypatch, capsys
+):
+    """Its deletion names the other Host, and its checkpoints and removals are erased with it."""
+    archives = _host_archives(tmp_path)
+    _saved_checkpoint(archives, SANDBOX)
+    [receipt] = (archives / "checkpoints").iterdir()
+    receipt.write_text(json.dumps({**json.loads(receipt.read_text()), "generation": 1}))
+    owner = await _delete(
+        ledger_db, ledger_store, tmp_path / "other-archives", "discarded", host="other"
+    )
+
+    async def orphaned() -> bool:
+        recorded = await ledger_store.compute_resources.recorded_host_state(host=HOST)
+        return _run_inventory(tmp_path, monkeypatch, capsys, recorded)["orphan_state"]
+
+    # Its row still says where it was, and nothing says that its container was removed here.
+    assert await _deletions(ledger_store, "erased") == {}
+    assert await orphaned() is True
+
+    async with ledger_db.acquire() as conn, conn.transaction():
+        await erase_owner_rows(conn, owner)
+
+    assert await _deletions(ledger_store, "erased") == {SANDBOX: 1}
+    assert await orphaned() is False
+    # Without a finished deletion on record, a missing row proves nothing.
+    async with ledger_db.acquire() as conn:
+        await conn.execute("UPDATE agent_admin_audit_outcomes SET outcome = 'cancelled'")
+    assert await _deletions(ledger_store, "erased") == {}
     assert await orphaned() is True
