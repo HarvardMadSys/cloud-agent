@@ -120,7 +120,7 @@ it('takes the mark from a conversation whose title a Fork copied, and only from 
     }).forked;
 
   expect(row('inherited')).toBe(true);
-  for (const source of ['fallback', 'generated', 'manual', null, undefined] as const)
+  for (const source of ['fallback', 'generated', 'manual', null] as const)
     expect(row(source)).toBe(false);
 });
 

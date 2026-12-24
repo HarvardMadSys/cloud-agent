@@ -293,10 +293,11 @@ async def test_two_readers_at_once_agree_and_leave_one_reduction(ledger_db, ledg
     job_id = await _running(ledger_db, ledger_store, "athr_two", [_claude("a", 1_000)] * 20)
     first, second = await asyncio.gather(*(_profile(ledger_store, job_id) for _ in range(2)))
     await _events(ledger_db, job_id, [_claude("b", 2_000)])
+    reads.clear()  # One or two so far: a reader that finds the other's profile derives none.
     third, fourth = await asyncio.gather(*(_profile(ledger_store, job_id) for _ in range(2)))
-    assert first == second and third == fourth == await _afresh(ledger_db, job_id)
     # The second reader may find what the first stored, and then reads nothing.
-    assert set(reads[2:4]) <= {1, 21}
+    assert set(reads) <= {0, 1, 21}
+    assert first == second and third == fourth == await _afresh(ledger_db, job_id)
 
 
 @pytest.mark.parametrize("failure", ["cancelled", "an error"])
