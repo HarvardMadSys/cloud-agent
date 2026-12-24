@@ -168,7 +168,7 @@ describe('the agent package registry', () => {
 
     expect(
       await screen.findByText(
-        'Updates wait until every online server downloads from the saved agent package registry. Not yet: runner-a.',
+        'Updates wait until every online server uses the saved agent package registry. Not yet: runner-a.',
       ),
     ).toBeInTheDocument();
 

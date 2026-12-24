@@ -215,9 +215,6 @@ describe('sign-up', () => {
       </SiteConfigProvider>,
     );
     await agreeToTerms();
-    expect(
-      screen.getByText(/tell us how you plan to use Free Agent\. An administrator/),
-    ).toBeInTheDocument();
     expect(screen.getByLabelText('How will you use Free Agent?')).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent('Cloud Agent');
     fill('Email', 'ada@example.edu');

@@ -10,7 +10,7 @@ import type { TrajectoryStep } from './trajectorySteps';
 import { ToolPayloadTab } from './ToolPayloadTab';
 import { ToolResultTab } from './ToolResultTab';
 import { ToolSummaryTab } from './ToolSummaryTab';
-import { ToolTimingTab, type ToolCallTelemetry } from './ToolTimingTab';
+import { ToolTimingRows, type ToolCallTelemetry } from './ToolTimingTab';
 
 import type { ToolTab } from './trajectoryInspectorTabs';
 
@@ -60,7 +60,7 @@ export function ToolStepDetails({
   if (tab === 'timing') {
     return (
       <TabPanel idPrefix={idPrefix} tab="timing">
-        <ToolTimingTab step={step} telemetry={telemetry} exactTiming={exactTiming} />
+        <ToolTimingRows step={step} telemetry={telemetry} exactTiming={exactTiming} />
       </TabPanel>
     );
   }

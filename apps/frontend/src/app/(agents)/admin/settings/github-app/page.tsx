@@ -24,7 +24,7 @@ import { BackLink } from '@/components/ui/BackLink';
 import { readAdminSettings, settingsChanged } from '../../adminReads';
 import { AdminPage } from '../../AdminPage';
 import { DETAIL_COLUMN } from '../../console';
-import { SETTING_HELP, SETTING_LABEL, SETTING_ROW } from '../settingRows';
+import { FieldRow, SETTING_LABEL, SETTING_ROW } from '../settingRows';
 import { INTEGRATIONS_SETTINGS } from '../githubAppLinks';
 
 /** GitHub refuses a longer App name. */
@@ -36,7 +36,7 @@ interface Current {
   defaultName: string;
 }
 
-/** What a section says under its heading, before its rows or its actions. */
+/** What a section says before its actions. */
 const LEAD = 'text-sm leading-6 text-secondary';
 /** A section's buttons, under a hairline. */
 const ACTIONS = 'mt-2 flex flex-wrap gap-3 border-t border-border/60 pt-4';
@@ -118,19 +118,14 @@ function CreateForm() {
   return (
     <form onSubmit={(event) => void submit(event)}>
       <Section id="github-app-create-heading" title="Create the GitHub App">
-        <p className={LEAD}>
-          GitHub registers the App with the permissions and callback this deployment needs, then
-          sends you back here. Its ID, OAuth client, private key and installation link are saved
-          together; nothing is copied by hand.
-        </p>
-        <div className="mt-2">
+        <div>
           {configured && (
             <label className={SETTING_ROW}>
               <span className="min-w-0">
                 <span className={SETTING_LABEL}>Replace the current App</span>
                 <span className="mt-0.5 block text-xs leading-5 text-status-warning">
-                  This deployment already uses GitHub App {current.appId}. Creating another replaces
-                  it: every user connects GitHub and installs the new App again.
+                  This deployment uses GitHub App {current.appId}. After a replacement, every user
+                  connects GitHub and installs the new App again.
                 </span>
               </span>
               <span className="flex items-start sm:pt-1">
@@ -146,7 +141,8 @@ function CreateForm() {
           <FormField
             layout="setting"
             label="App name"
-            hint="Unique on GitHub. Users see it when they connect and in agents’ commits."
+            hint="Must be unique on GitHub."
+            about="Users see it when they connect GitHub, and in agents’ commits."
           >
             <input
               id="github-app-name"
@@ -193,23 +189,17 @@ function CreateForm() {
               </label>
             </div>
           </fieldset>
-          <label className={SETTING_ROW}>
-            <span className="min-w-0">
-              <span className={SETTING_LABEL}>Any GitHub account can install it</span>
-              <span className={`block ${SETTING_HELP}`}>
-                Needed for users to install it on their own accounts. Leave it off for an App used
-                only on the owner’s repositories.
-              </span>
-            </span>
-            <span className="flex items-start sm:pt-1">
-              <input
-                type="checkbox"
-                aria-label="Any GitHub account can install it"
-                checked={isPublic}
-                onChange={(event) => setIsPublic(event.target.checked)}
-              />
-            </span>
-          </label>
+          <FieldRow
+            label="Any GitHub account can install it"
+            about="Users need this to install the App on their own accounts. Without it, the App works only on its owner’s repositories."
+          >
+            <input
+              type="checkbox"
+              aria-label="Any GitHub account can install it"
+              checked={isPublic}
+              onChange={(event) => setIsPublic(event.target.checked)}
+            />
+          </FieldRow>
         </div>
         {error && (
           <ErrorText role="alert" className="mt-2 text-sm">
@@ -273,11 +263,8 @@ function Finish({ code, state }: { code: string; state: string }) {
     <Section id="github-app-result-heading" title={`${created.name} is set up`}>
       <p className={LEAD}>
         App {created.app_id}
-        {created.owner ? `, owned by ${created.owner},` : ''} is saved with its private key and
-        OAuth client. Users can now connect GitHub from Integrations.
-      </p>
-      <p className={`${LEAD} mt-2`}>
-        Next, install it on the accounts or organizations whose repositories agents should work on.
+        {created.owner ? `, owned by ${created.owner}` : ''}. Install it next on the accounts or
+        organizations whose repositories agents should work on.
       </p>
       <div className={ACTIONS}>
         <a
@@ -306,9 +293,7 @@ export default function GitHubAppSetupPage() {
   return (
     <AdminPage>
       <PageHeader
-        oneLine
         title="GitHub App"
-        description="Let users connect GitHub and agents work on their repositories."
         back={<BackLink href={INTEGRATIONS_SETTINGS}>Back to Integrations settings</BackLink>}
       />
       <div className={`${DETAIL_COLUMN} max-w-[720px]`}>

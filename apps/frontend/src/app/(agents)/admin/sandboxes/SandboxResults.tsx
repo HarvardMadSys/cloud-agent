@@ -182,7 +182,10 @@ export function SandboxResults({
   if (denied) return null;
   const actions = (
     <>
-      <label className="flex min-h-8 items-center gap-2 text-sm text-secondary [@media(pointer:coarse)]:min-h-11">
+      <label
+        title="Every 30 seconds"
+        className="flex min-h-8 items-center gap-2 text-sm text-secondary [@media(pointer:coarse)]:min-h-11"
+      >
         <input
           type="checkbox"
           checked={autoRefresh}
@@ -286,14 +289,6 @@ export function SandboxResults({
               servers={servers}
             />
           ))}
-        <p className={FINE_PRINT}>
-          Includes idle containers retained between turns. Choose All states to inspect stopped or
-          lost sandboxes.{' '}
-          {autoRefresh ? 'Refreshes every 30 seconds.' : 'Automatic refresh paused.'} A sandbox’s
-          name opens its stats, sessions and controls. Select rows or all visible sandboxes, then
-          choose an action to review their current details. Each sandbox is checked separately; busy
-          or changed sandboxes are skipped or refused.
-        </p>
       </Outlined>
     </div>
   );

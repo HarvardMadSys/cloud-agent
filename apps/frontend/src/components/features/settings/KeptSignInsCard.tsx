@@ -72,10 +72,7 @@ export function KeptSignInsCard() {
   };
 
   return (
-    <SettingsSection
-      title={t('subscription.keptTitle')}
-      description={kept.length ? t('subscription.keptDescription') : undefined}
-    >
+    <SettingsSection title={t('subscription.keptTitle')} about={t('subscription.keptDescription')}>
       <div ref={card}>
         <SettingsGroup as="ul" rows={kept.map((item) => item.runtime)}>
           {kept.length === 0 ? (

@@ -32,9 +32,9 @@ export default function CloudLabSettings(page: ProviderDefaultsProps) {
       {...page}
       provider="cloudlab"
       name="CloudLab"
-      description="Set up CloudLab once for every new CloudLab server: its project, template, node types and SSH user. Add server uses these and does not ask for them again; only the initial duration can change per server."
-      reviewDescription="New CloudLab servers start from these defaults. Servers already added keep theirs. Check the values before applying."
-      savedNotice="CloudLab defaults saved. New allocations use the preferred order immediately."
+      about="New CloudLab servers start from these. Only the initial duration can be changed as a server is added."
+      reviewDescription="Servers already added keep theirs."
+      savedNotice="CloudLab defaults saved."
       fields={FIELDS}
       read={getCloudLabDefaults}
       write={saveCloudLabDefaults}
@@ -46,16 +46,10 @@ export default function CloudLabSettings(page: ProviderDefaultsProps) {
     >
       {(editor) => (
         <>
-          <Section
-            level={3}
-            ruled={false}
-            title="Allocation defaults"
-            description="Choose the project, initial lifetime, and preferred hardware for new CloudLab servers."
-          >
+          <Section level={3} ruled={false} title="Allocation defaults">
             <DefaultField
               id="cloudlab-setting-project"
               label="CloudLab project"
-              hint="Project that will own new experiments."
               was={editor.was}
               maxLength={128}
               value={editor.draft.project}
@@ -77,20 +71,15 @@ export default function CloudLabSettings(page: ProviderDefaultsProps) {
               editor={editor}
               name={NODE_TYPES_LABEL}
               rows={6}
-              hint="New allocations try each type from top to bottom. Put one type per line, or separate with commas. The curated defaults favor newer general-purpose types with more than 20 nodes in total. Leave blank to use the profile’s hardware."
+              about="A new server takes the first type with a free node. One type per line. Leave blank to use the template’s hardware."
             />
           </Section>
 
-          <Section
-            level={3}
-            ruled={false}
-            title="Machine template and access"
-            description="Customize the machine template, and the user new servers are signed in as with the SSH key in Settings → Compute."
-          >
+          <Section level={3} ruled={false} title="Machine template and access">
             <DefaultField
               id="cloudlab-setting-profile_project"
               label="Template project"
-              hint="Project that publishes the CloudLab profile."
+              about="The project that publishes the CloudLab profile."
               was={editor.was}
               maxLength={128}
               value={editor.draft.profile_project}
@@ -99,7 +88,7 @@ export default function CloudLabSettings(page: ProviderDefaultsProps) {
             <DefaultField
               id="cloudlab-setting-profile_name"
               label="Template name"
-              hint="Name of the CloudLab profile to use."
+              about="The name of the CloudLab profile."
               was={editor.was}
               maxLength={128}
               value={editor.draft.profile_name}
@@ -107,7 +96,7 @@ export default function CloudLabSettings(page: ProviderDefaultsProps) {
             />
             <DefaultField
               label="Node type profile parameter"
-              hint="Profile parameter used to select hardware, usually phystype. An explicit value in an allocation’s profile parameters pins that type."
+              about="The profile parameter that selects the hardware, usually phystype."
               was={editor.was}
               maxLength={64}
               pattern="[A-Za-z][A-Za-z0-9_]{0,63}"

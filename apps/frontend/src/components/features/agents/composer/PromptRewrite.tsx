@@ -190,12 +190,9 @@ function RewriteQuestions({ rewrite, disabled }: { rewrite: Rewrite; disabled: b
         }
       }}
     >
-      <div>
-        <h3 id={`${id}-heading`} className="text-sm font-medium text-foreground">
-          {t('rewrite.questionsTitle')}
-        </h3>
-        <p className="mt-1 text-xs text-secondary">{t('rewrite.questionsHint')}</p>
-      </div>
+      <h3 id={`${id}-heading`} className="text-sm font-medium text-foreground">
+        {t('rewrite.questionsTitle')}
+      </h3>
       {rewrite.questions.map((question, index) => (
         <FormField key={`${index}-${question}`} label={question}>
           <textarea
@@ -253,20 +250,16 @@ function RewritePreview({ rewrite }: { rewrite: Rewrite }) {
         rewrite.keepMine();
       }}
     >
-      <div>
+      <div role="status">
         <h3 id={`${id}-heading`} className="text-sm font-medium text-foreground">
           {t('rewrite.previewTitle')}
         </h3>
-        <p id={`${id}-hint`} role="status" className="mt-1 text-xs text-secondary">
-          {t('rewrite.previewHint')}
-        </p>
       </div>
       <div
         ref={rewrite.preview}
         role="region"
         tabIndex={0}
         aria-labelledby={`${id}-heading`}
-        aria-describedby={`${id}-hint`}
         className="ui-focus-ring max-h-[40vh] overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-surface px-3 py-2 text-sm leading-6 text-foreground"
       >
         {rewrite.proposal}

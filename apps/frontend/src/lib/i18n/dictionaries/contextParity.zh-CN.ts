@@ -91,7 +91,6 @@ export const contextParityZhCN: Record<keyof typeof contextParityEn, string> = {
   'contextInsights.project.none': '空白项目',
   'contextInsights.project.count': '{name}（{count}）',
   'contextInsights.groupBy': '按项目分组',
-  'contextInsights.groups.note': '每个项目按整个范围和当前搜索汇总；点开一个项目列出它的任务。',
   'contextInsights.group.summary':
     '{conversations} 个任务 · {turns} 次运行 · {requests} 次请求 · {compactions} 次压缩',
   'contextInsights.group.peak': '最大的一次请求 {tokens}',
@@ -101,8 +100,7 @@ export const contextParityZhCN: Record<keyof typeof contextParityEn, string> = {
   'contextInsights.filters.clear': '清除筛选',
   'contextInsights.filters.matching': '有 {count} 个任务符合条件',
   'contextInsights.heatmap': '每日活动',
-  'contextInsights.heatmap.note':
-    '每格是一个 UTC 日，运行越多颜色越鲜明。选中某一天，列出那天有过运行的任务。',
+  'contextInsights.heatmap.note': '每格是一个 UTC 日。选中某一天，列出那天有过运行的任务。',
   'contextInsights.heatmap.cell':
     '{day}：{requests} 次请求共 {tokens} 输入 token，{conversations} 个任务共 {turns} 次运行，{compactions} 次压缩',
   'contextInsights.heatmap.cellTokens': '{tokens} 个 token',
@@ -115,7 +113,7 @@ export const contextParityZhCN: Record<keyof typeof contextParityEn, string> = {
   'contextInsights.composition': '构成',
   'contextInsights.composition.recorded': '记录的内容（估算）',
   'contextInsights.composition.recordedNote':
-    '存下的每一项内容只算一次：每次运行的提问、平台加入的内容、回答、推理、工具调用和结果、压缩摘要，以及 CLI 注入的文字。按字符数估算。CLI 的系统提示词和工具定义从来不会存下，所以没有对应的类别。这不是计费用量：服务商报告的 token 和缓存命中见上面的历史用量。',
+    '按字符数估算，存下的每一项内容只算一次。CLI 的系统提示词和工具定义不会存下，所以这里没有它们。agent 上报的 token 数见“历史用量”。',
   'contextInsights.composition.total': '共记录 {tokens} token',
   'contextInsights.composition.coverage': '{turns} 次运行中已读取 {profiled} 次',
   'contextInsights.composition.truncated': '{count} 次运行的记录被截短，估算偏少',

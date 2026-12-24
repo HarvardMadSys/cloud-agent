@@ -408,7 +408,7 @@ function ConnectionsSection({
           id={SECTION_ID}
           className="min-w-0 scroll-mt-4"
           title={title}
-          description={open ? t('connections.description') : undefined}
+          about={t('connections.description')}
         >
           <div id={BODY_ID} data-disclosure-body="" hidden={!open}>
             {drawn ? (

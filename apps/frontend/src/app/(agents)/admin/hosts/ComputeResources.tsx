@@ -373,8 +373,7 @@ export default function ComputeResources({
           message={error}
           detail={
             <>
-              Last updated <Time value={readAt} fallback="Not observed" />. Displayed data may be
-              stale.
+              Last updated <Time value={readAt} fallback="Not observed" />.
             </>
           }
           label="Refresh resource state"
@@ -453,7 +452,7 @@ export default function ComputeResources({
                 {renderHostControls?.(panel.hosts)}
               </div>
               <RemovalSection
-                hint="Stop the host agent first, then remove its records. The machine and its files stay intact."
+                hint="Stop the host agent first. The machine and its files stay intact."
                 onRemove={() => setServerTab('remove')}
               />
             </div>
@@ -540,9 +539,8 @@ export default function ComputeResources({
               }}
             >
               <p className="text-sm leading-6 text-secondary">
-                Check the provider portal for the resource created by this request. Enter its
-                identity to reconcile this existing operation; this does not request another
-                machine.
+                Enter the experiment the provider portal shows for this request. This does not
+                request another machine.
               </p>
               <FormField layout="setting" label="Existing experiment UUID">
                 <input

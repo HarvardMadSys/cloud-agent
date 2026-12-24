@@ -12,7 +12,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
 import { accountTeams } from '../reads/users';
-import { Notice } from '../console';
+import { HeadingAbout, Notice } from '../console';
 import { useAdminRead } from '../useAdminRead';
 
 function TeamRow({
@@ -117,7 +117,9 @@ export function OwnedTeams({
   if (!teams || teams.length === 0) return null;
   return (
     <div>
-      <p className="text-sm font-medium text-foreground">{t('adminAccounts.teams.title')}</p>
+      <HeadingAbout name={t('adminAccounts.teams.title')} about={t('adminAccounts.teams.about')}>
+        <p className="text-sm font-medium text-foreground">{t('adminAccounts.teams.title')}</p>
+      </HeadingAbout>
       <p className="text-xs leading-5 text-secondary">{t('adminAccounts.teams.explain')}</p>
       <ul className="mt-1 border-t border-border/60">
         {teams.map((team) => (

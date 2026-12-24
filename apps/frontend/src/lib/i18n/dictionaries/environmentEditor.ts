@@ -2,12 +2,11 @@ import { english } from '../english';
 
 export const environmentEditorEn = english({
   'environment.empty':
-    'No environments yet. Create one for a repository so new tasks install dependencies and start services on their own.',
+    'No environments yet. Create one to install a repository’s dependencies for new tasks.',
   'environment.everyProject': 'Every project',
   'environment.globalVariables': 'Personal global variables',
-  'environment.globalScope': 'Used in every project, Scratch included',
   'environment.globalDescription':
-    'Used in every project, Scratch included. A variable with the same name in an environment takes precedence.',
+    'Used in Scratch too. A variable with the same name in an environment takes precedence.',
   'environment.currentVersion': 'Current',
   'environment.edit': 'Edit',
   'environment.manageItem': 'More actions for {name}',
@@ -17,19 +16,16 @@ export const environmentEditorEn = english({
   'environment.ownerTeam': 'Team {team}',
   'environment.copyTo': 'Copy to',
   'environment.teamReadOnly':
-    'Shared by the team {team}. Only its owner and admins can change it; you can use it, test it, or copy it to make your own.',
-  'environment.teamShared':
-    'Shared with everyone in {team}. Changes apply to the members’ new tasks.',
-  'environment.teamNew':
-    'Everyone in {team} can choose it for their tasks. Only the owner and admins can change it.',
+    'Only the owner and admins of {team} can change this. Copy it to make your own.',
+  'environment.teamShared': 'Changes apply to new tasks of everyone in {team}.',
+  'environment.teamNew': 'Everyone in {team} can use it. Only the owner and admins can change it.',
   'environment.teamSecrets':
-    'Everyone in {team} can use this environment’s Secrets in their tasks, and the agent and commands in those tasks can read their values.',
+    'Everyone in {team} can use these Secrets, and the agent in their tasks can read them.',
   'environment.teamGlobals':
-    'Each member’s personal global variables apply only while their task runs, not during install; this environment’s own values win.',
+    'Each member’s personal global variables apply only while their task runs, not during install. This environment’s values win.',
   'environment.copy': 'Copy',
   'environment.copyName': '{name} copy',
-  'environment.copySecrets':
-    'The copy keeps the scripts, actions and Secrets, and is saved as a separate environment.',
+  'environment.copySecrets': 'The copy includes the Secrets.',
   'environment.makeDefault': 'Make default',
   'environment.remove': 'Remove',
   'environment.removeConfirm': 'Remove {name}? Tasks already using it keep their configuration.',
@@ -56,7 +52,7 @@ export const environmentEditorEn = english({
   'environment.keepEditing': 'Keep editing',
   'environment.discard': 'Discard',
   'environment.variablesHint':
-    'Variables are available to project code and the agent. A Secret is never shown again after it is saved.',
+    'Your code and the agent can read every variable. A Secret is not shown again after it is saved.',
   'environment.noVariablesYet': 'No variables yet.',
   'environment.variableName': 'Variable name',
   'environment.value': 'Value',
@@ -67,7 +63,7 @@ export const environmentEditorEn = english({
   'environment.phase': 'Available during',
   'environment.both': 'Install and runtime',
   'environment.phaseHelp':
-    'Install-only values are not given to the agent or the start script, and runtime-only values are not given to the install script.',
+    'Install-only values never reach the agent or the start script. Runtime-only values never reach the install script.',
   'environment.fromGlobal': 'From personal global variables',
   'environment.overrideHere': 'Override here',
   'environment.addVariable': 'Add variable',
@@ -79,23 +75,20 @@ export const environmentEditorEn = english({
   'environment.shortSecret':
     'Secrets must contain at least 8 characters. Mark non-sensitive flags such as DEBUG=1 as Plain.',
   'environment.importEnv': 'Import .env',
-  'environment.importHint':
-    'Paste the contents of a .env file. Values are imported as Secrets unless you mark them Plain.',
   'environment.dotenv': '.env contents',
   'environment.importSavesFirst': 'The environment is saved before the preview.',
   'environment.previewImport': 'Preview',
   'environment.importAdd': 'New',
   'environment.importReplace': 'Replaces saved value',
   'environment.installHelp':
-    'Runs once in each new workspace to install dependencies, for example npm ci. Skipped when the workspace starts from a saved installation. Up to 15 minutes.',
+    'Runs once in each new workspace, for example npm ci. Skipped when the workspace starts from a saved installation. Up to 15 minutes.',
   'environment.updateScript': 'Update script (optional)',
   'environment.updateHelp':
-    'Runs instead of the install script when a new workspace starts from a saved installation, for steps that follow the source such as code generation or migrations. A saved installation is used only while the lockfiles are unchanged. Up to 15 minutes.',
+    'Runs in place of the install script when a workspace starts from a saved installation, for steps such as code generation. A saved installation is used only while the lockfiles are unchanged. Up to 15 minutes.',
   'environment.startHelp':
-    'Runs after installation and whenever the container restarts. Start background services, wait until they are ready, then exit. Up to 2 minutes.',
+    'Runs after installation and whenever the container restarts. Start your services, wait until they are ready, then exit. Up to 2 minutes.',
   'environment.verifyScript': 'Verification command',
-  'environment.verifyHelp':
-    'Runs only when you test the environment, to check that it works, for example npm test. Up to 5 minutes.',
+  'environment.verifyHelp': 'Runs only in a test, for example npm test. Up to 5 minutes.',
   'environment.scriptTooLong': '{script}: {count} characters. The limit is {max}.',
   'environment.suggestScript': 'Suggest from lockfiles',
   'environment.useSuggestion': 'Use',
@@ -104,9 +97,9 @@ export const environmentEditorEn = english({
   'environment.platformInfo': 'About the platform environment',
   'environment.platformDescription':
     'Linux sandbox; image tools and resource limits are platform-managed. Public IPv4 TCP 80/443 and the named DNS resolver are available. Private networks and other outbound ports stay blocked. Installation: 15 min; startup: 2 min; verification: 5 min. Stopped containers lose running processes. Platform names such as CLAUDE_* and PATH are reserved.',
-  'environment.testHelp':
-    'Runs the install script, start script and verification command in a temporary container, without starting an agent. The scripts run for real and can affect external services.',
-  'environment.noTest': 'This environment has not been tested yet.',
+  'environment.noTest': 'Not tested yet.',
+  'environment.testEffects':
+    'A test runs the scripts for real, so they can affect outside services.',
   'environment.cancelTest': 'Cancel test',
   'environment.olderTest': 'This result is for an earlier version.',
   'environment.testedCommit': 'Commit {sha}',
@@ -120,5 +113,5 @@ export const environmentEditorEn = english({
   'environment.snapshot.deleteConfirm':
     'Delete the saved installation of {name}? New tasks install from scratch until it is prebuilt again.',
   'environment.snapshot.prebuildAfterTest':
-    'A passing test queues a prebuild of this installation. New tasks start from it while the lockfiles are unchanged.',
+    'New tasks start from this installation once it is prebuilt.',
 });

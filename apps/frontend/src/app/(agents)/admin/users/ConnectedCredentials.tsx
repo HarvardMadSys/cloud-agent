@@ -142,11 +142,8 @@ export function ConnectedCredentials({
     <Section
       id={headingId}
       title={t('adminAccounts.credentials.title')}
-      description={t('adminAccounts.credentials.description')}
+      about={t('adminAccounts.credentials.about')}
     >
-      <p className="text-sm leading-5 text-foreground">
-        {t('adminAccounts.credentials.lifecycle')}
-      </p>
       <ReadNotice translated error={error} stale={stale} onRetry={retry} className="mt-3" />
       {!credentials && !error && (
         <LoadingLine className="mt-3 text-sm">{t('adminAccounts.credentials.loading')}</LoadingLine>

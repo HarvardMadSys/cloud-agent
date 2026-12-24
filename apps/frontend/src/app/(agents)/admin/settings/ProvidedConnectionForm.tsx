@@ -17,6 +17,7 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { ErrorText } from '@/components/ui/ErrorText';
 
+import { HeadingAbout } from '../console';
 import {
   initialFields,
   isAccessDenied,
@@ -41,14 +42,16 @@ const PROBLEM_KEYS: Record<ProvidedField, TranslationKey> = {
   api_key: 'connections.invalid.key',
 };
 
-/** Moving the connection to another Base URL needs the key entered again. */
-function keyHint(connection: OperatorModelConnection | undefined, keyRequired: boolean) {
-  return connection && keyRequired ? 'adminModels.form.keyAgainHint' : 'adminModels.form.keyHint';
-}
-
 function actionLabel(busy: boolean, verify: boolean, t: Translate): string {
   if (busy) return t(verify ? 'connections.verifyingShort' : 'connections.busy');
   return t(verify ? 'connections.verifySave' : 'connections.save');
+}
+
+/** The form's name, and what saving it costs. */
+function formHeading(editing: boolean, t: Translate) {
+  return editing
+    ? { name: t('adminModels.form.editTitle'), about: t('adminModels.form.verifyNote') }
+    : { name: t('adminModels.form.addTitle'), about: t('adminModels.form.createNote') };
 }
 
 /** A key that is not required is one kept as it is. */
@@ -146,23 +149,24 @@ export function ProvidedConnectionForm({
     }
   }
 
+  const heading = formHeading(Boolean(connection), t);
   const incomplete = !current.name || !current.base_url || (keyRequired && !current.key);
 
   return (
     <form
       onSubmit={(event) => void save(event)}
       noValidate
-      aria-label={t(connection ? 'adminModels.form.editTitle' : 'adminModels.form.addTitle')}
+      aria-label={heading.name}
       className="mt-4 space-y-4 rounded-xl border border-border p-4"
     >
-      <fieldset disabled={busy} className="space-y-4">
-        <legend className="text-sm font-semibold">
-          {t(connection ? 'adminModels.form.editTitle' : 'adminModels.form.addTitle')}
-        </legend>
+      <HeadingAbout {...heading}>
+        <h3 className="text-sm font-semibold">{heading.name}</h3>
+      </HeadingAbout>
+      <fieldset disabled={busy} aria-label={heading.name} className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <FormField
             label={t('adminModels.form.name')}
-            hint={t('adminModels.form.nameHint')}
+            about={t('adminModels.form.nameHint')}
             error={problem('name')}
           >
             <input
@@ -188,7 +192,9 @@ export function ProvidedConnectionForm({
         </div>
         <FormField
           label={t('connections.key')}
-          hint={t(keyHint(connection, keyRequired))}
+          about={t('adminModels.form.keyHint')}
+          // Another Base URL needs the key entered again.
+          hint={connection && keyRequired ? t('adminModels.invalid.keyAgain') : undefined}
           error={problem('api_key')}
         >
           <PasswordInput
@@ -234,9 +240,6 @@ export function ProvidedConnectionForm({
           {t('connections.cancel')}
         </button>
       </div>
-      <p className="text-xs leading-5 text-secondary">
-        {t(connection ? 'adminModels.form.verifyNote' : 'adminModels.form.createNote')}
-      </p>
     </form>
   );
 }

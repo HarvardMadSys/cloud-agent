@@ -85,7 +85,6 @@ export function EnvironmentActions({
   const full = actions.length >= MAX_ACTIONS;
   return (
     <div className="space-y-3">
-      <p className="text-sm text-secondary">{t('environment.actionsHelp')}</p>
       <MovingRows as="ol" rows={actions.map((action) => action.id)} className="space-y-2">
         {actions.length === 0 ? (
           <EmptyState as="li" boxed>

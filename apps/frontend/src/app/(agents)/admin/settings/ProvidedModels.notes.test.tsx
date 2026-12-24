@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as api from '@/lib/api/adminOperatorModels';
 
+import { openAbout } from '../aboutTestFixtures';
 import ProvidedModelsSettings from './ProvidedModels';
 import {
   PROVIDED_ID,
@@ -55,7 +56,9 @@ describe('describing provided models for accounts', () => {
     });
     vi.mocked(api.setOperatorModelNotes).mockResolvedValue(answer);
     const form = await openNotes();
-    expect(within(form).getByText(/at most 60 characters/)).toBeVisible();
+    expect(openAbout('Describe models for accounts')).toHaveTextContent(
+      'Accounts see a description under the model’s name in the Model menu of New task',
+    );
     const fast = within(form).getByLabelText('Description of house-fast');
     const deep = within(form).getByLabelText('Description of house-deep');
     expect(fast).toHaveValue('');

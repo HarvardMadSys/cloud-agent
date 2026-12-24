@@ -274,10 +274,7 @@ export function LocalLogin({
   const others = useBrowserAccountCount();
   const canResetPassword = options?.email_delivery !== false;
   return (
-    <AuthFormFrame
-      title={adding ? t('login.addAccount') : t('account.login')}
-      description={adding ? t('login.addDescription') : t('account.loginDescription')}
-    >
+    <AuthFormFrame title={adding ? t('login.addAccount') : t('account.login')}>
       {options?.setup_required && (
         <AccountNotice>
           {t('login.setupRequired')}{' '}

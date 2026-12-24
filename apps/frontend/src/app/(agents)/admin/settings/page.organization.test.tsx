@@ -169,23 +169,18 @@ describe('settings categories', () => {
     expect(section('Host and worker signing key')).not.toHaveAttribute('open');
   });
 
-  it('heads the shown section once, says what it sets, and points to Servers from it', async () => {
+  it('heads the shown section once, with no explanation under it', async () => {
     open();
     await settingsRead();
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
       'General',
     ]);
-    expect(screen.getByText(/the addresses it is reached at/)).toBeVisible();
     expect(screen.getAllByRole('button', { name: 'Refresh settings' })).toHaveLength(1);
     expect(screen.queryByText('Changes require review')).not.toBeInTheDocument();
 
     for (const name of ['Compute', 'Sandbox']) {
       fireEvent.click(screen.getByRole('tab', { name }));
-      const header = screen.getByRole('heading', { name, level: 2 }).parentElement!;
-      expect(within(header).getByRole('link', { name: 'Servers' })).toHaveAttribute(
-        'href',
-        '/admin/hosts',
-      );
+      expect(screen.getByRole('heading', { name, level: 2 })).toBeVisible();
       expect(screen.queryByText(/apply to every sandbox server/)).not.toBeInTheDocument();
     }
   });

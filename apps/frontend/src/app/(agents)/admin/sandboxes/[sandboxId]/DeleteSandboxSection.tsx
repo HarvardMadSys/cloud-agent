@@ -16,7 +16,7 @@ import {
   discardSummary,
   sandboxActionButton,
 } from '../actionLabels';
-import { discardDescription, givesUpArchive } from '../sandboxActions';
+import { givesUpArchive } from '../sandboxActions';
 
 /** What the archive-and-delete button says for the sandbox's deletion state. */
 function deleteLabel(
@@ -67,14 +67,12 @@ export function DeleteSandboxSection({
   const discardHeld =
     discardBlocked !== null || (deletionRetryExhausted && !givesUpArchive(sandbox));
   return (
-    <Section id="sandbox-delete-heading" title="Archive and delete sandbox">
-      <p className={`max-w-3xl ${FINE_PRINT}`}>
-        Uploads and verifies workspace files and native session history in S3 before deleting the
-        retained container. Live native resume will no longer be available. A sandbox still recorded
-        as running is deleted only after the host proves that exact container is already stopped or
-        dead, and idle.
-      </p>
-      <div className="mt-3 flex flex-wrap gap-2">
+    <Section
+      id="sandbox-delete-heading"
+      title="Archive and delete sandbox"
+      about="Archiving uploads the workspace files and native session history to S3 and verifies them before the container is deleted. Without an archive they are lost. Either way, live native resume ends."
+    >
+      <div className="flex flex-wrap gap-2">
         <button
           type="button"
           disabled={deleting || deleteBlocked !== null}
@@ -95,12 +93,6 @@ export function DeleteSandboxSection({
             : 'Delete without archive'}
         </button>
       </div>
-      <p className={`mt-3 max-w-3xl ${FINE_PRINT}`}>
-        {discardDescription(
-          sandbox,
-          'Delete without archive destroys the host copy. It does not upload workspace files or native session history.',
-        )}
-      </p>
       {deleteBlocked && <p className={`mt-2 max-w-3xl ${FINE_PRINT}`}>{deleteBlocked}</p>}
       {typing && (
         <div className="mt-4 max-w-3xl">

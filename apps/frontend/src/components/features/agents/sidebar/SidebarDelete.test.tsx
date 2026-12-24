@@ -130,7 +130,7 @@ it('permanently deletes an unarchived conversation after confirmation', async ()
   await screen.findByText('Task a');
   chooseDelete('Task a');
   const dialog = await screen.findByRole('dialog', { name: 'Permanently delete this task?' });
-  expect(within(dialog).getByText(/view or restore this task,/)).toBeVisible();
+  expect(within(dialog).getByText(/^This cannot be undone/)).toBeVisible();
   expect(within(dialog).getByText('Task: Task a')).toBeVisible();
   expect(within(dialog).queryByText(/no repository/)).not.toBeInTheDocument();
   expect(within(dialog).queryByRole('button', { name: 'Download workspace' })).toBeNull();
@@ -156,9 +156,7 @@ it('warns that a task without a repository takes its files with it, and offers t
   await screen.findByText('Task s');
   chooseDelete('Task s');
   const dialog = await screen.findByRole('dialog', { name: 'Permanently delete this task?' });
-  expect(
-    within(dialog).getByText(/no repository, so its files are only in its workspace/),
-  ).toBeVisible();
+  expect(within(dialog).getByText(/no repository, so its files are lost/)).toBeVisible();
   expect(dialog).toHaveAccessibleDescription(expect.stringContaining('no repository'));
   expect(within(dialog).getByRole('button', { name: 'Download workspace' })).toBeEnabled();
   expect(api.deleteSessions).not.toHaveBeenCalled();

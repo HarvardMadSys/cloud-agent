@@ -106,7 +106,6 @@ it('offers the improved prompt beside the unchanged draft, and only Use this put
   const region = preview()!;
   expect(region.textContent).toBe(OPTIMIZED);
   expect(region).toHaveAttribute('tabindex', '0');
-  expect(region).toHaveAccessibleDescription('Your draft is unchanged until you choose Use this.');
   expect(region).toHaveFocus();
   expect(screen.getByRole('button', { name: 'Improve prompt' })).toBeDisabled();
   expect(onActiveChange.mock.calls.map(([active]) => active)).toEqual([false, true]);
@@ -118,9 +117,7 @@ it('offers the improved prompt beside the unchanged draft, and only Use this put
   expect(onSubmit).not.toHaveBeenCalled();
   expect(preview()).not.toBeInTheDocument();
   expect(onActiveChange).toHaveBeenLastCalledWith(false);
-  expect(screen.getByRole('status')).toHaveTextContent(
-    'Prompt improved. Review it before sending.',
-  );
+  expect(screen.getByRole('status')).toHaveTextContent('Prompt improved.');
   expect(screen.getByRole('button', { name: 'Revert' })).toBeEnabled();
 });
 
@@ -356,9 +353,7 @@ it('shows its progress inside the button, with Cancel beside it, and adds no lin
   const idle = screen.getByRole('button', { name: 'Improve prompt' });
   expect(idle).toBe(working);
   expect(idle).not.toHaveAttribute('aria-busy');
-  expect(screen.getByRole('status')).toHaveTextContent(
-    'Your draft is unchanged until you choose Use this.',
-  );
+  expect(screen.getByRole('status')).toHaveTextContent('Improved prompt');
   expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
 });
 
@@ -394,9 +389,7 @@ it('says it is preparing questions in the button, then shows the work in Generat
 
   await act(async () => generated.resolve({ kind: 'prompt', prompt: OPTIMIZED }));
   expect(preview()).toHaveTextContent('Build a dashboard for weekly revenue.');
-  expect(screen.getByRole('status')).toHaveTextContent(
-    'Your draft is unchanged until you choose Use this.',
-  );
+  expect(screen.getByRole('status')).toHaveTextContent('Improved prompt');
 });
 
 // Use this and Generate prompt were filled accent buttons, which competed with

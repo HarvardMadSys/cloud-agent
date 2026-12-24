@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { FormField, type FieldLayout } from './FormField';
@@ -19,6 +19,20 @@ describe('FormField', () => {
     expect(field).toHaveAccessibleDescription('Shown in lists.');
     expect(field).not.toHaveAttribute('aria-invalid');
     expect(screen.getByText('Changed')).toBeVisible();
+  });
+
+  it('keeps what a field is for behind an (i) that is no part of its name', () => {
+    render(
+      <FormField label="Name" about="Shown in lists.">
+        <input />
+      </FormField>,
+    );
+    expect(screen.getByRole('textbox', { name: 'Name' })).not.toHaveAccessibleDescription();
+    expect(screen.queryByText('Shown in lists.')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'About Name' }));
+    expect(screen.getByRole('dialog', { name: 'About Name' })).toHaveTextContent(
+      /^Shown in lists\.$/,
+    );
   });
 
   it('marks the control invalid and describes it by its error, then its hint', () => {

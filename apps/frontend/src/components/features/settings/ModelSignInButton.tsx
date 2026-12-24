@@ -136,10 +136,10 @@ export function ModelSignInCard({
   return (
     <SettingsGroup>
       <SettingsRow
-        description={
-          offer.creates_account
-            ? t('modelSignIn.setUpDescription')
-            : t('modelSignIn.description', { name: offer.name })
+        // One click needs no page of the provider, which is not named here.
+        title={offer.creates_account ? t('modelSignIn.setUpTitle') : offer.name}
+        about={
+          offer.creates_account ? undefined : t('modelSignIn.description', { name: offer.name })
         }
       >
         <ModelSignInButton

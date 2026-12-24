@@ -60,16 +60,8 @@ export function McpAddDialog({
     }
   }
 
-  let notes = selected?.notes ?? [];
-  if (selected?.name === 'github' && selected.auth_kind !== authKind) {
-    if (authKind === 'oauth') {
-      notes = ['Choose the GitHub account and repositories your agents can access.'];
-    } else {
-      notes = [
-        'Use a GitHub personal access token with access to the repositories your agents need.',
-      ];
-    }
-  }
+  // GitHub's own notes are for one way to sign in, and the steps or the sign-in line say them.
+  const notes = selected && selected.name !== 'github' ? selected.notes : [];
 
   const presetBrowser = (
     <div>
@@ -174,7 +166,6 @@ export function McpAddDialog({
                 type="password"
                 autoComplete="off"
                 spellCheck={false}
-                aria-describedby={selected.name === 'github' ? 'github-token-help' : undefined}
                 value={secret}
                 onChange={(event) => setSecret(event.target.value)}
                 disabled={saving}
@@ -188,13 +179,7 @@ export function McpAddDialog({
           )}
           {selected.name === 'github' && !selected.browser_sign_in_available ? (
             <p className="mt-2 text-xs text-secondary">
-              Browser sign-in is not available yet. You can use a token or ask the service
-              administrator to enable GitHub sign-in.
-            </p>
-          ) : null}
-          {selected.name === 'github' && authKind === 'static' ? (
-            <p id="github-token-help" className="mt-2 text-xs text-secondary">
-              We’ll check the connection and discover available tools after you connect.
+              Browser sign-in is not available yet. Ask the service administrator to enable it.
             </p>
           ) : null}
           {notes.map((note) => (
@@ -220,12 +205,7 @@ export function McpAddDialog({
                 : `Connect ${selected.label}`}
           </button>
         </div>
-      ) : (
-        <p className="mt-4 text-xs text-secondary">
-          Choose a service, browse the MCP directory, or paste a custom configuration in the JSON
-          tab.
-        </p>
-      )}
+      ) : null}
     </div>
   );
 
@@ -233,7 +213,6 @@ export function McpAddDialog({
     <DialogFrame
       size="2xl"
       title="Add MCP server"
-      description="Connect your tools and data to your agents."
       closeLabel="Close"
       onClose={onClose}
       busy={saving}
@@ -305,11 +284,11 @@ function connectionRequest(
 
 function signInHint(selected: McpTemplateApi, authKind: McpAuthKind): string {
   if (selected.location === 'sandbox') {
-    return 'Runs inside each task’s sandbox, next to the agent, where it can open the task’s own localhost app. Nothing to sign in to.';
+    return 'Runs inside each task’s sandbox. No sign-in is needed.';
   }
   if (authKind === 'none') return `${selected.label} needs no sign-in.`;
   if (selected.name === 'github') {
-    return 'We’ll open GitHub so you can sign in and review access, then bring you back here. No token or app setup needed.';
+    return 'GitHub asks you to sign in and choose the repositories, then brings you back here.';
   }
   return `Sign in to ${selected.label} to choose what your agents can access.`;
 }

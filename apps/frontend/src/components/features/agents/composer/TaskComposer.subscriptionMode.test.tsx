@@ -50,7 +50,7 @@ const CONNECTION = 'mconn_0123456789abcdef0123456789abcdef';
 /** The way back names the owner's one connection. */
 const LEAVE = 'Use My provider instead';
 /** How a task on a plan signs in, once the owner sends. */
-const HINT = 'You sign in to';
+const HINT = 'After you send, sign in to';
 /** A plan's state under its heading: Claude Code's sign-in is never kept. */
 const EACH =
   'Sign in to use: you sign in before Claude Code starts, in the task’s Terminal tab. Each task signs in on its own.';
@@ -212,9 +212,12 @@ describe('TaskComposer own-subscription mode', () => {
     expect(screen.getByText(new RegExp(HINT))).toBeVisible();
     expect(screen.getByRole('textbox')).toHaveAccessibleDescription(new RegExp(HINT));
     expect(screen.getByText(new RegExp(HINT))).toHaveTextContent(
-      'You sign in to Claude before Claude Code starts',
+      'After you send, sign in to Claude on the task’s Terminal tab.',
     );
-    expect(screen.getByText(new RegExp(HINT))).toHaveTextContent('Each task signs in on its own.');
+    fireEvent.click(screen.getByRole('button', { name: 'About Sign in to Claude' }));
+    expect(screen.getByRole('dialog', { name: 'About Sign in to Claude' })).toHaveTextContent(
+      'Each Claude Code task signs in on its own.',
+    );
     await waitFor(() => expect(savedDraft()).toMatchObject({ mode: 'subscription' }));
 
     choose('Agent', 'Grok Build');
@@ -247,14 +250,11 @@ describe('TaskComposer own-subscription mode', () => {
     await chooseRepository();
     choose('Agent', 'Grok Build');
     choose('Model', 'grok-4.7');
-    expect(
-      await screen.findByText(/Your Grok sign-in for Grok Build is kept for your tasks/),
-    ).toBeVisible();
+    expect(await screen.findByText('Signed in to Grok')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^About/ })).toBeNull();
     choose('Agent', 'Claude Code');
     choose('Model', 'opus');
-    expect(screen.getByText(new RegExp(HINT))).toHaveTextContent(
-      'You sign in to Claude before Claude Code starts',
-    );
+    expect(screen.getByText(new RegExp(HINT))).toHaveTextContent('sign in to Claude on');
     expect(listKeptSignIns).toHaveBeenCalledOnce();
   });
 
@@ -349,12 +349,12 @@ describe('TaskComposer own-subscription mode', () => {
     expect(screen.getByText('Your Claude plan')).toBeVisible();
   });
 
-  it('opens in the mode an owner’s default model runs in, names what the other mode runs on, and says a model connection where no one name does', async () => {
+  it('opens in the mode an owner’s default model runs in, and names what the way back runs on, or a model connection where no one name does', async () => {
     const onPlan = { default_model: 'opus', default_model_connection_id: 'sub_claude-code' };
     vi.mocked(getAgentConfig).mockResolvedValue(config(onPlan));
     const { unmount } = render(<TaskComposer />);
     expect(await screen.findByText('Your Claude plan')).toBeVisible();
-    expect(screen.getByText(new RegExp(HINT))).toHaveTextContent('not on My provider.');
+    expect(screen.getByText(new RegExp(HINT))).toBeVisible();
     expect(screen.getByRole('button', { name: LEAVE })).toBeVisible();
     await chooseRepository();
     expect(chosen('Model')).toHaveAccessibleName('opus');
@@ -366,9 +366,7 @@ describe('TaskComposer own-subscription mode', () => {
       config({ ...onPlan, model_connections: [mine, other] }),
     );
     render(<TaskComposer />);
-    expect(await screen.findByText(new RegExp(HINT))).toHaveTextContent(
-      'not on a model connection.',
-    );
+    expect(await screen.findByText(new RegExp(HINT))).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Use a model connection instead' }));
     expect(composerControl('Model')).toHaveFocus();
     close();
@@ -454,9 +452,11 @@ describe('TaskComposer own-subscription mode', () => {
     expect(screen.getByRole('group', { name: 'Your Grok plan' })).toHaveAccessibleDescription(once);
     close();
     expect(screen.getByRole('textbox')).toHaveAccessibleDescription(
-      new RegExp(
-        'You sign in to Grok before Grok Build starts: .* Your later tasks then start signed in.',
-      ),
+      new RegExp('After you send, sign in to Grok'),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'About Sign in to Grok' }));
+    expect(screen.getByRole('dialog', { name: 'About Sign in to Grok' })).toHaveTextContent(
+      'Your later tasks on Grok Build then start signed in.',
     );
     unmount();
 
@@ -477,7 +477,7 @@ describe('TaskComposer own-subscription mode', () => {
     expect(screen.getByRole('group', { name: 'Your Grok plan' })).toHaveAccessibleDescription(kept);
     close();
     expect(screen.getByRole('textbox')).toHaveAccessibleDescription(
-      new RegExp('Your Grok sign-in for Grok Build is kept for your tasks'),
+      new RegExp('Signed in to Grok'),
     );
     expect(screen.queryByText(new RegExp(HINT))).toBeNull();
   });

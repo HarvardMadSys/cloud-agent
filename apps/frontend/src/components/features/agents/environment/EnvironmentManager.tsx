@@ -251,7 +251,6 @@ export function EnvironmentManager() {
   return (
     <SettingsPage
       title={t('settings.environments')}
-      description={t('environment.description')}
       headingRef={heading}
       action={
         <button
@@ -268,7 +267,8 @@ export function EnvironmentManager() {
         <SettingsGroup>
           <SettingsRow
             title={t('environment.globalVariables')}
-            description={`${variableCount(t, globals.variables.length)} · ${t('environment.globalScope')}`}
+            about={t('environment.globalDescription')}
+            description={variableCount(t, globals.variables.length)}
           >
             <button
               type="button"

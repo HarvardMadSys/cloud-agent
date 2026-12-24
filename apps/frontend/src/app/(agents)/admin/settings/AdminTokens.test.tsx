@@ -98,20 +98,17 @@ describe('Admin tokens', () => {
     const expired = screen.getByRole('listitem', { name: 'nightly-read' });
     expect(within(expired).getByText('Expired', { selector: 'span' })).toBeInTheDocument();
     expect(within(expired).getByText('Never')).toBeInTheDocument();
-    expect(
-      within(expired).getByText(/Revoke it to free its name for a new token/),
-    ).toBeInTheDocument();
     expect(within(expired).getByRole('button', { name: 'Revoke nightly-read' })).toBeEnabled();
     const revoked = screen.getByRole('listitem', { name: 'old-servers' });
     expect(within(revoked).getByText('Revoked')).toBeInTheDocument();
-    expect(within(revoked).getByText(/Revoked Dec 10, 2026/)).toBeInTheDocument();
+    expect(within(revoked).getByText('Revoked Dec 10, 2026.')).toBeInTheDocument();
     expect(within(revoked).queryByRole('button', { name: /Revoke/ })).not.toBeInTheDocument();
     const orphan = screen.getByRole('listitem', { name: 'orphan' });
     expect(within(orphan).getByText('Owner is not an admin')).toBeInTheDocument();
     expect(within(orphan).getByRole('link', { name: 'grace, since closed' })).toBeInTheDocument();
     const rotated = screen.getByRole('listitem', { name: 'before-rotation' });
     expect(within(rotated).getByText('Ended: the session secret was rotated')).toBeInTheDocument();
-    expect(within(rotated).getByText(/its requests are refused/)).toBeInTheDocument();
+    expect(within(rotated).getByText(/^Its requests are refused\./)).toBeInTheDocument();
     expect(
       within(rotated)
         .getAllByRole('button')
@@ -127,7 +124,7 @@ describe('Admin tokens', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Revoke before-rotation?' });
     expect(dialog).toHaveTextContent(
-      'It ended when the session secret was rotated, so its requests are refused already.',
+      'Its requests are refused already. Revoking it frees its name for a new token.',
     );
   });
 
@@ -139,10 +136,6 @@ describe('Admin tokens', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     expect(await screen.findByText('No admin tokens yet.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Learn more about admin tokens/ })).toHaveAttribute(
-      'href',
-      expect.stringMatching(/local-accounts\.html#admin-tokens$/),
-    );
   });
 
   it('creates a token and shows its secret once, with a way to copy it', async () => {

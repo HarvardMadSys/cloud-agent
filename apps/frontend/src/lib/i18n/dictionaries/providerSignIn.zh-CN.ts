@@ -6,10 +6,8 @@ export const providerSignInZhCN: Record<keyof typeof providerSignInEn, string> =
   'providerSignIn.termsBefore': '使用 {name} 继续，即表示你同意',
   'providerSignIn.termsLink': '服务条款',
   'providerSignIn.termsAfter': '。',
-  'providerSignIn.existingHint':
-    '已有这里的账号？请先登录该账号，再到“账号”页面关联 {name}，以免出现第二个账号。',
+  'providerSignIn.existingHint': '已有这里的账号？请先登录该账号，再到“账号”页面关联 {name}。',
   'providerSignIn.startFailed': '无法开始使用 {name} 登录，请重试。',
-  'providerSignIn.signupDescription': '使用 {name} 继续即可创建账号。',
 
   'providerSignIn.finishing': '正在完成登录…',
   'providerSignIn.finishingLink': '正在关联账号…',
@@ -35,7 +33,7 @@ export const providerSignInZhCN: Record<keyof typeof providerSignInEn, string> =
   'providerSignIn.link': '关联',
   'providerSignIn.linkName': '关联 {name} 账号',
   'providerSignIn.linkExplain':
-    '先确认是你本人，然后前往 {name} 登录。你在那里登录的 {name} 账号会关联到此账号，之后可以用它登录此账号。',
+    '先确认是你本人，然后在 {name} 登录要关联的账号。之后可以用它登录此账号。',
   'providerSignIn.linkContinue': '前往 {name}',
   'providerSignIn.linkStartFailed': '无法开始关联，请重试。',
   'providerSignIn.linkedNotice': '已关联 {name}。现在可以使用 {name} 继续来登录。',

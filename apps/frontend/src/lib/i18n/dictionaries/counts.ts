@@ -35,18 +35,16 @@ export const countsEn = {
     'Delete every account’s sign-in records older than 1 day? This cannot be undone.',
   'adminAccounts.policy.deleteOlderOne': 'Delete the records older than 1 day',
   'adminAccounts.policy.deleteOlder': 'Delete the records older than {days} days',
-  'archive.deleteBodyOne':
-    'You will no longer be able to view or restore this task, and a run in progress is stopped. This cannot be undone. Forked tasks and pushed branches or pull requests are unaffected; a workspace shared with other tasks is kept.',
   'archive.deleteBody':
-    'You will no longer be able to view or restore these tasks, and a run in progress is stopped. This cannot be undone. Forked tasks and pushed branches or pull requests are unaffected; a workspace shared with other tasks is kept.',
+    'This cannot be undone, and a run in progress is stopped. Forked tasks, pushed branches and pull requests are kept.',
   'archive.deleteUnpushed':
-    'Changes that were not pushed to GitHub are only in the workspace and are deleted with it.',
+    'Changes not pushed to GitHub are deleted, unless another task shares the workspace.',
   'archive.deleteSkippedOne': '1 task preparing a fork is excluded.',
   'archive.deleteSkipped': '{count} tasks preparing a fork are excluded.',
   'archive.deleteScratchOne':
-    '1 of these tasks has no repository. Its files are only in its workspace and are deleted with it.',
+    '1 of these tasks has no repository, so its files are deleted with it.',
   'archive.deleteScratch':
-    '{count} of these tasks have no repository. Their files are only in their workspaces and are deleted with them.',
+    '{count} of these tasks have no repository, so their files are deleted with them.',
   'archive.andMoreOne': 'And 1 more task',
   'archive.andMore': 'And {count} more tasks',
   'dashboard.timing.executionsOne': '1 execution',

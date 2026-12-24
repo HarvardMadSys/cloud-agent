@@ -247,8 +247,7 @@ it('shows the run’s reported tokens in Context, named by its run, and not unde
 
   fireEvent.click(contextView());
   const usage = await screen.findByRole('region', { name: 'Usage' });
-  expect(usage).toHaveTextContent(
-    /^Run 2 usage48\.9K input tokens · 474 output tokensReported by agent\.$/,
-  );
+  expect(usage).toHaveTextContent(/^Run 2 usage48\.9K input tokens · 474 output tokens$/);
+  expect(within(usage).getByRole('button', { name: 'About Run 2 usage' })).toBeVisible();
   expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
 });

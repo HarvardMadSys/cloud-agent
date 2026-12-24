@@ -24,7 +24,6 @@ export function ModelsSettingsView() {
   return (
     <SettingsPage
       title={t('settings.models.title')}
-      description={t('settings.models.description')}
       action={<div ref={setActionSlot} className="contents" />}
     >
       {provided ? (

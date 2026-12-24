@@ -17,15 +17,13 @@ export function TaskListSettings() {
         <SettingsRow
           title={t('settings.taskList.foldOnStart')}
           titleId="settings-task-list-fold"
-          description={t('settings.taskList.foldOnStartHelp')}
-          descriptionId="settings-task-list-fold-help"
+          about={t('settings.taskList.foldOnStartHelp')}
         >
           <Switch
             checked={foldOnStart}
             onChange={setFoldOnStart}
             disabled={!userId}
             aria-labelledby="settings-task-list-fold"
-            aria-describedby="settings-task-list-fold-help"
           />
         </SettingsRow>
       </SettingsGroup>

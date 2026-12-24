@@ -15,7 +15,7 @@ import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
 import { attemptResources } from '../reads/activity';
 import { turnSummaryRows } from './presentTurnResources';
-import { EMPTY_VALUE, FINE_PRINT } from '../console';
+import { EMPTY_VALUE, FINE_PRINT, HeadingAbout } from '../console';
 import { CAVEAT, SECTION_TEXT } from './detail';
 import { countOf } from '../shared';
 import { useAdminRead } from '../useAdminRead';
@@ -118,7 +118,12 @@ function ResourceReadings({ resources }: { resources: AttemptResourcesApi }) {
   return (
     <>
       <div>
-        <h3 className={SECTION_HEADING}>Tool calls</h3>
+        <HeadingAbout
+          name="Tool calls"
+          about="CPU and I/O cover the processes a tool call started that have exited. Memory is the peak of its largest single process, not of all of them together."
+        >
+          <h3 className={SECTION_HEADING}>Tool calls</h3>
+        </HeadingAbout>
         <div className={`mb-2 space-y-1 ${FINE_PRINT}`}>
           {resources.process_observer ? (
             <p>
@@ -131,14 +136,9 @@ function ResourceReadings({ resources }: { resources: AttemptResourcesApi }) {
           )}
           {observerPartial && (
             <p className="text-status-warning">
-              Some processes were not fully observed. Attributed resource values may be lower
-              bounds.
+              Some processes were not fully observed, so the values may be lower bounds.
             </p>
           )}
-          <p>
-            Tool CPU and I/O cover attributable exited processes. Memory is the largest single
-            process peak, not the tool’s combined peak.
-          </p>
         </div>
         <ToolCalls tools={resources.tool_calls ?? []} />
         {resources.tool_calls_truncated && (
@@ -355,8 +355,7 @@ function WholeTurnSamples({ resources }: { resources: AttemptResourcesApi }) {
         </>
       ) : (
         <p className={FINE_PRINT}>
-          Unavailable — whole-sandbox totals were not collected for this turn. Tool and process
-          values cannot substitute for them.
+          Unavailable: whole-sandbox totals were not collected for this turn.
         </p>
       )}
     </div>

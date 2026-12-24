@@ -1000,7 +1000,7 @@ describe('sidebar navigation interactions', () => {
     fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
     const input = screen.getByRole('textbox', { name: 'Search tasks' });
     fireEvent.change(input, { target: { value: '<img>' } });
-    await screen.findByText('No matching tasks. Try another title or repository.');
+    await screen.findByText('No matching tasks.');
     fireEvent.click(screen.getByRole('button', { name: 'Include archived' }));
     const match = await screen.findByText('<img>');
     expect(match.tagName).toBe('MARK');
@@ -1189,7 +1189,7 @@ describe('sidebar navigation interactions', () => {
     await screen.findByRole('button', { name: 'Unarchive Task old' });
     fireEvent.click(screen.getByRole('button', { name: 'Search and filter tasks' }));
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Task old' } });
-    await screen.findByText('No matching tasks. Try another title or repository.');
+    await screen.findByText('No matching tasks.');
     const queriesBeforeRestore = api.projects.mock.calls.length;
     fireEvent.click(screen.getByRole('button', { name: 'Unarchive Task old' }));
     await screen.findByRole('link', { name: 'Task old · owner/repo' });

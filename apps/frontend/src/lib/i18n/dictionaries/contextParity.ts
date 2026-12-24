@@ -97,8 +97,6 @@ export const contextParityEn = english({
   'contextInsights.project.none': 'Scratch',
   'contextInsights.project.count': '{name} ({count})',
   'contextInsights.groupBy': 'Group by project',
-  'contextInsights.groups.note':
-    'Each project over the whole range and search; open one to list its tasks.',
   'contextInsights.group.summary':
     'Tasks {conversations} · Runs {turns} · Requests {requests} · Compactions {compactions}',
   'contextInsights.group.peak': 'largest request {tokens}',
@@ -109,7 +107,7 @@ export const contextParityEn = english({
   'contextInsights.filters.matching': 'Matching tasks: {count}',
   'contextInsights.heatmap': 'Activity by day',
   'contextInsights.heatmap.note':
-    'One cell per UTC day. A stronger color means more runs. Select a day to list the tasks with runs on it.',
+    'Each cell is one UTC day. Select one to list the tasks with runs on it.',
   'contextInsights.heatmap.cell':
     '{day}: input tokens {tokens} · requests {requests} · runs {turns} · tasks {conversations} · compactions {compactions}',
   'contextInsights.heatmap.cellTokens': '{tokens} tokens',
@@ -123,7 +121,7 @@ export const contextParityEn = english({
   'contextInsights.composition': 'Composition',
   'contextInsights.composition.recorded': 'Recorded content (estimate)',
   'contextInsights.composition.recordedNote':
-    'Every stored item counted once: run prompts, what the platform added, answers, reasoning, tool calls and results, compaction summaries and text the CLI injected. Estimated from characters. CLI system prompts and tool definitions are never stored, so no category stands for them. This is not billed usage: the tokens and cache hit providers reported are in History above.',
+    'Estimated from characters, with every stored item counted once. CLI system prompts and tool definitions are never stored, so they are missing here. For the tokens agents reported, see History.',
   'contextInsights.composition.total': '{tokens} tokens recorded',
   'contextInsights.composition.coverage': 'Runs read: {profiled} of {turns}',
   'contextInsights.composition.truncated':

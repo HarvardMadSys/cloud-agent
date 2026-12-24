@@ -55,8 +55,7 @@ export function Attention(reads: Reads) {
       ) : null}
       {unread.length > 0 && (
         <p className={`${FINE_PRINT} ${items.length > 0 ? 'mt-2' : ''}`}>
-          Not checked, because the read failed: {unread.map(([, name]) => name).join(', ')}. Retry
-          is below.
+          Not checked, because the read failed: {unread.map(([, name]) => name).join(', ')}.
         </p>
       )}
     </Section>

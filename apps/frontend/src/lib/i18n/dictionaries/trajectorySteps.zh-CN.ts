@@ -66,7 +66,7 @@ export const trajectoryStepsZhCN: Record<keyof typeof trajectoryStepsEn, string>
   'trajectory.task.status.completed': '已完成',
   'trajectory.task.status.deleted': '已移除',
   'trajectory.noSubagentSteps': '此子 Agent 没有记录任何步骤。',
-  'trajectory.noSteps': '还没有记录执行步骤。每次运行的运行时记录在“运行详情”中。',
+  'trajectory.noSteps': '还没有记录任何执行步骤。',
   'trajectory.noMatch': '没有与“{query}”匹配的步骤。',
   'trajectory.filter.errors': '错误',
   'trajectory.noFilterMatch': '没有符合此筛选条件的步骤。',

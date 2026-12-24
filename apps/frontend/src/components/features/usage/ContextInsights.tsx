@@ -30,7 +30,7 @@ import { INSIGHTS_PAGE, usageInsights } from './usageReads';
 import { Badge } from '@/components/ui/Badge';
 import { ShowMore } from '@/components/ui/ShowMore';
 import { CompositionOutline } from './UsageOutlines';
-import { FOOTNOTE, LIST_ROW, LoadError, MORE_ROW, RangeNote, errorKey } from './UsageParts';
+import { FOOTNOTE, LIST_ROW, LoadError, MORE_ROW, errorKey } from './UsageParts';
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
 import { compactCount } from '@/lib/metricFormat';
 import { cachedShare, formatShare, relativeTime } from './usagePresent';
@@ -198,7 +198,12 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
       id="usage-context-insights"
       formerId="settings-context-insights"
       title={t('contextInsights.title')}
-      description={t('contextInsights.description')}
+      about={
+        <>
+          <p>{t('contextInsights.semantics')}</p>
+          <p>{t('contextInsights.scope')}</p>
+        </>
+      }
     >
       <ContextInsightsFilterBar
         sort={controls}
@@ -256,13 +261,7 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
         )}
       </SettingsGroup>
       {/* Under a list whose length is not known until then. */}
-      {first ? null : (
-        <div className="mt-3 space-y-1">
-          <RangeNote period={page?.period} bars={false} />
-          <InsightsNotes page={page} />
-          <p className={FOOTNOTE}>{t('contextInsights.semantics')}</p>
-        </div>
-      )}
+      <InsightsNotes page={page} />
     </SettingsSection>
   );
 }
@@ -341,16 +340,11 @@ function InsightsTiles({ page, loading }: { page: ContextInsightsPage | null; lo
         value={count(summary?.main_requests)}
         note={subagents}
       />
-      <Stat
-        label={t('contextInsights.compactions')}
-        value={count(summary?.compactions)}
-        note={t('contextInsights.compactionsDetail')}
-      />
+      <Stat label={t('contextInsights.compactions')} value={count(summary?.compactions)} />
       <Stat
         label={t('contextInsights.peak')}
         value={unsized ? t('context.sizeNotReported') : compactCount(summary?.peak_prompt_tokens)}
         words={unsized}
-        note={t('contextInsights.peakDetail')}
       />
     </StatStrip>
   );
@@ -361,11 +355,12 @@ function InsightsNotes({ page }: { page: ContextInsightsPage | null }) {
   const { t, locale } = useLocale();
   if (!page) return null;
   const { profiling, summary } = page;
+  if (profiling.complete && summary.deleted_conversation_runs === 0) return null;
   const pendingKey = profiling.pending_capped
     ? 'contextInsights.pendingCapped'
     : 'contextInsights.pending';
   return (
-    <>
+    <div className="mt-3 space-y-1">
       {profiling.complete ? null : (
         <p role="status" className={FOOTNOTE}>
           {t(pendingKey, { count: profiling.pending_attempts.toLocaleString(locale) })}
@@ -378,7 +373,7 @@ function InsightsNotes({ page }: { page: ContextInsightsPage | null }) {
           })}
         </p>
       ) : null}
-    </>
+    </div>
   );
 }
 

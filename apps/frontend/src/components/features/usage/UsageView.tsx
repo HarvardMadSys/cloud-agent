@@ -7,7 +7,7 @@ import { UsageSections } from './UsageSections';
 export function UsageView() {
   const t = useT();
   return (
-    <SettingsPage title={t('usage.title')} description={t('usage.description')}>
+    <SettingsPage title={t('usage.title')}>
       <UsageSections />
     </SettingsPage>
   );

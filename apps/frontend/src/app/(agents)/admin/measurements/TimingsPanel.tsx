@@ -11,14 +11,9 @@ import { TableScroll } from '@/components/ui/TableScroll';
 import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
 import { profilingSummary } from '../reads/measurements';
-import { FILTER_ROW, FINE_PRINT } from '../console';
+import { FILTER_ROW } from '../console';
 import { INPUT, number } from '../shared';
-import {
-  LISTED_OPERATIONS,
-  MIN_PERCENTILE_SAMPLES,
-  timingRows,
-  type FormattedDuration,
-} from './present';
+import { LISTED_OPERATIONS, timingRows, type FormattedDuration } from './present';
 import { runLabel } from './runLabel';
 import { useAdminRead } from '../useAdminRead';
 
@@ -142,12 +137,6 @@ export function TimingsPanel({
                   </tbody>
                 </table>
               </TableScroll>
-            )}
-            {rows.some((row) => row.few) && (
-              <p className={FINE_PRINT}>
-                A row with fewer than {number(MIN_PERCENTILE_SAMPLES)} counted samples gives only a
-                rough figure.
-              </p>
             )}
           </>
         )

@@ -62,8 +62,7 @@ export const commandExecutionsEn = english({
   'executions.details.cwd': 'Recorded working directory',
   'executions.details.result': 'Result',
   'executions.details.noOutput': 'The result carried no text output.',
-  'executions.details.truncated':
-    'The stored text is clipped; shorter text was kept, so this is not all of it.',
+  'executions.details.truncated': 'The stored text is clipped.',
   'executions.details.loadFull': 'Load the full result',
   'executions.details.loadMore': 'Load more',
   'executions.details.loading': 'Loading…',
@@ -79,10 +78,8 @@ export const commandExecutionsEn = english({
   'executions.coverageAll': '{total} recorded executions.',
   'executions.coveragePartial':
     'Some results were not read within the bound, so a late outcome may be missing.',
-  'executions.coverageCopied':
-    'Runs copied by a fork hold another task’s commands and are not counted here. Runs copied: {count}.',
-  'executions.unsupported':
-    'Command format not recognized for: {runtimes}. Those executions are not shown.',
+  'executions.coverageCopied': 'Runs copied from the original task are not counted: {count}.',
+  'executions.unsupported': 'Not shown, as their command format is not recognized: {runtimes}.',
   'executions.page.showMore': 'Show more',
   'executions.page.range': 'Showing {from}–{to} of {total}.',
   'executions.page.more': '{count} more match.',

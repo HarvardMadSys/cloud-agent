@@ -1,8 +1,9 @@
 import type { CloudLabAutoscalingPolicy } from '@/lib/api/compute';
 import { Section } from '@/components/ui/Section';
 
+import { CheckRow } from '../console';
+import { useFieldsLocked } from '../settings/fieldsLocked';
 import { NumericField } from './autoscaling-ui';
-import { CHECK_ROW } from './compute-ui';
 
 /** How long pressure or idleness must last before the pool grows or shrinks. */
 export default function AutoscalingScaleTiming({
@@ -12,6 +13,7 @@ export default function AutoscalingScaleTiming({
   policy: CloudLabAutoscalingPolicy;
   changePolicy: (change: (policy: CloudLabAutoscalingPolicy) => CloudLabAutoscalingPolicy) => void;
 }) {
+  const locked = useFieldsLocked();
   return (
     <Section level={3} title="Scale timing">
       <>
@@ -41,26 +43,15 @@ export default function AutoscalingScaleTiming({
           }
         />
       </>
-      <label className={CHECK_ROW}>
-        <input
-          className="mt-1 h-4 w-4"
-          type="checkbox"
-          checked={policy.scale_down_enabled}
-          onChange={(event) =>
-            changePolicy((current) => ({
-              ...current,
-              scale_down_enabled: event.target.checked,
-            }))
-          }
-        />
-        <span>
-          <span className="block font-medium">Allow guarded scale-down</span>
-          <span className="block text-xs leading-5 text-secondary">
-            Only controller-owned, idle members that pass the normal retirement checks are eligible.
-            Manual servers are never selected.
-          </span>
-        </span>
-      </label>
+      <CheckRow
+        label="Allow guarded scale-down"
+        about="Only idle servers the pool added are removed, after the checks every server removal makes."
+        checked={policy.scale_down_enabled}
+        disabled={locked}
+        onChange={(event) =>
+          changePolicy((current) => ({ ...current, scale_down_enabled: event.target.checked }))
+        }
+      />
     </Section>
   );
 }

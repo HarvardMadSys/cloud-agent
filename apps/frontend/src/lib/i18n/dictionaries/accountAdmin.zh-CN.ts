@@ -1,12 +1,9 @@
 import type { accountAdminEn } from './accountAdmin';
 
 export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
-  'adminAccounts.description': '所有账号都在这里：审核申请、管理权限，并查看每个人所在的团队。',
   'adminAccounts.tools': '账号工具',
   'adminAccounts.tool.policy': '注册规则',
-  'adminAccounts.tool.policyHint': '按邮箱域名自动批准，清理旧的登录记录',
   'adminAccounts.tool.mail': '邮件公告',
-  'adminAccounts.tool.mailHint': '撰写邮件并定时发送给账号',
   'adminAccounts.views': '用户视图',
   'adminAccounts.view.people': '人员',
   'adminAccounts.view.teams': '团队',
@@ -81,7 +78,6 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.column.lastActive': '最近活动',
   'adminAccounts.lastActiveHint':
     '该账号最近一次登录、发送消息开始运行，或做出审计日志记录的更改的时间。目标自动开始的运行和仅浏览页面不计入。',
-  'adminAccounts.lastActiveNote': '最近活动：{hint}',
   'adminAccounts.neverActive': '从未活动',
   'adminAccounts.column.joined': '注册时间',
   'adminAccounts.fact.email': '邮箱',
@@ -111,16 +107,16 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.action.delete': '关闭账号',
   'adminAccounts.action.resume': '重新开启账号',
   'adminAccounts.explain.suspend':
-    '让该账号退出登录，撤销 Agent 权限并停止其工作。恢复账号不会自动恢复权限。',
-  'adminAccounts.explain.revoke': '停止该账号的 Agent 工作。用户仍可登录查看决定并重新申请。',
+    '让该账号退出登录，停止其工作并撤销 Agent 权限；恢复账号不会恢复该权限。',
+  'adminAccounts.explain.revoke': '停止该账号的 Agent 工作；用户仍可登录查看决定并重新申请。',
   'adminAccounts.explain.reject': '拒绝该申请；用户可以重新申请。',
   'adminAccounts.explain.revokeAdmin': '取消平台管理权限；Agent 使用权限保留。',
   'adminAccounts.explain.grantAdmin': '授予平台管理权限，包括审批账号和管理基础设施。',
   'adminAccounts.explain.delete':
-    '让该账号在所有设备上退出登录，从每个浏览器移除，并停止其工作。其数据会保留，账号可以重新开启，但之后 Agent 权限需要重新批准。关闭后再擦除才会永久删除其数据。',
-  'adminAccounts.explain.resume': '允许该账号重新登录。Agent 权限保持撤销，直到再次批准。',
+    '让该账号在所有设备上退出登录并停止其工作。其数据会保留；重新开启后，Agent 权限需要重新批准。',
+  'adminAccounts.explain.resume': '允许该账号重新登录；Agent 权限需要重新批准。',
   'adminAccounts.explain.listed':
-    '如果它的邮箱在“管理员邮箱地址”中（管理 → 设置 → 账号），此操作会被拒绝：请先从那里移除该地址，或者停用账号。',
+    '如果它的邮箱在“管理员邮箱地址”中（管理 → 设置 → 账号），此操作会被拒绝：请先从那里移除，或者停用账号。',
   'adminAccounts.heading.details': '详细信息',
   'adminAccounts.heading.decision': '处理',
   'adminAccounts.heading.notes': '备注',
@@ -139,7 +135,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
 
   'adminAccounts.erase.title': '彻底擦除',
   'adminAccounts.erase.explain':
-    '删除账号身份及其全部 Agent 数据。只有在其工作已停止、沙箱已删除、每台主机都已清理其环境运行、且其他成员仍在使用的每个团队都已有新 owner 之后才能擦除。此操作无法撤销，擦除后账号也不能再重新开启。',
+    '删除账号身份及其全部 Agent 数据，前提是其工作已停止、沙箱已删除，且其他成员仍在使用的每个团队都已有新 owner。',
   'adminAccounts.erase.confirm': '输入账号 ID 以确认',
   'adminAccounts.erase.button': '擦除账号',
   'adminAccounts.erase.unrecoverable': '擦除的数据无法恢复。',
@@ -151,8 +147,8 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.erase.snapshotList': '保留的环境快照',
 
   'adminAccounts.teams.title': '它拥有的团队',
-  'adminAccounts.teams.explain':
-    '擦除前，把其他成员仍在使用的每个团队交给其中一名成员。原 owner 在账号被擦除前仍是成员；团队中未使用的邀请会被关闭。',
+  'adminAccounts.teams.explain': '擦除前，把其他成员仍在使用的每个团队交给其中一名成员。',
+  'adminAccounts.teams.about': '原 owner 在账号被擦除前仍是成员。团队中未使用的邀请会被关闭。',
   'adminAccounts.teams.alone': '没有其他成员：账号被擦除时该团队会被删除。',
   'adminAccounts.teams.newOwner': '新 owner',
   'adminAccounts.teams.teamAdmin': '{label}（团队管理员）',
@@ -161,10 +157,8 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.teams.handOverTo': '将 {team} 移交给 {label}',
 
   'adminAccounts.credentials.title': '已连接的凭据',
-  'adminAccounts.credentials.description':
-    '该账号连接的内容。这里从不显示密钥本身，只显示能区分它们的信息。',
-  'adminAccounts.credentials.lifecycle':
-    '撤销权限、停用或关闭该账号会停止其工作，之后这些凭据都不会再被使用。它们会一直保存，直到账号被擦除；GitHub 和各服务商那里的授权不会被撤销。',
+  'adminAccounts.credentials.about':
+    '这里从不显示密钥本身。撤销权限、停用或关闭该账号后，这些凭据都不会再被使用，但会一直保存到账号被擦除；GitHub 和各服务商那里的授权不会被撤销。',
   'adminAccounts.credentials.loading': '正在加载已连接的凭据…',
   'adminAccounts.credentials.none':
     '没有连接任何内容：没有模型 API 密钥、保存的 agent 登录、GitHub 或 GitLab 连接、MCP 连接或 SSH 服务器。',
@@ -192,12 +186,13 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.notes.message': '停用账号登录时显示的消息',
   'adminAccounts.notes.save': '保存备注',
   'adminAccounts.runningTurns.label': '同时运行的轮次上限',
+  'adminAccounts.runningTurns.about':
+    '超出上限的轮次在队列中等待。调低上限不会停止正在运行的轮次。',
   'adminAccounts.runningTurns.default': '使用默认值（{limit}）',
   'adminAccounts.runningTurns.defaultUnlimited': '使用默认值（不限制）',
   'adminAccounts.runningTurns.unlimited': '不限制该账号',
   'adminAccounts.runningTurns.limited': '为该账号单独设置上限',
   'adminAccounts.runningTurns.limit': '上限',
-  'adminAccounts.runningTurns.hint': '超出上限的轮次在队列中等待。调低上限不会停止正在运行的轮次。',
   'adminAccounts.runningTurns.range': '请输入 1 到 {max} 之间的整数。',
   'adminAccounts.runningTurns.save': '保存上限',
   'adminAccounts.history.show': '显示登录记录',
@@ -226,28 +221,25 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.typed.prompt': '输入下方文字以确认',
   'adminAccounts.confirm.keep': '保留',
 
-  'adminAccounts.policy.description': '注册策略与登录记录。',
   'adminAccounts.policy.domains': '注册域名白名单',
-  'adminAccounts.policy.domainsEmpty':
-    '审批策略为“domains”且名单为空：每个已验证的账号都会被自动批准。',
-  'adminAccounts.policy.domainsListed':
-    '审批策略为“domains”：来自这些域名的已验证账号会被自动批准，其他账号等待审核。关闭邮箱验证期间接受的地址，只有在点击发到该地址的链接后才算数。',
+  'adminAccounts.policy.domainsAbout':
+    '来自这些域名的已验证账号会被自动批准，其他账号等待审核。关闭邮箱验证期间接受的地址，只有在点击发到该地址的链接后才算数。',
+  'adminAccounts.policy.domainsEmpty': '名单为空，所以每个已验证的账号都会被自动批准。',
   'adminAccounts.policy.manual':
-    '审批策略为“manual”：每个账号都等待审核。策略改为“domains”后此名单才生效（管理 → 设置 → 账号）。',
+    '未生效：审批策略为“manual”（管理 → 设置 → 账号），每个账号都等待审核。',
   'adminAccounts.policy.domainToAdd': '要添加的域名',
   'adminAccounts.policy.domainExample': 'example.edu 或 *.example.edu',
   'adminAccounts.policy.addDomain': '添加域名',
   'adminAccounts.policy.remove': '移除',
   'adminAccounts.policy.removeDomain': '移除 {domain}',
   'adminAccounts.policy.records': '登录记录',
-  'adminAccounts.policy.recordsExplain':
-    '每次登录尝试都会记录结果、地址和浏览器。可以删除早于指定天数的记录；单个账号的记录可在其审核面板中清除。',
+  'adminAccounts.policy.recordsAbout':
+    '每次登录尝试的结果、地址和浏览器都会保留，直到在这里或该账号的页面中删除。',
   'adminAccounts.policy.olderThan': '早于（天）',
   'adminAccounts.policy.purge': '清除',
   'adminAccounts.policy.purgeConfirm': '删除所有账号早于 {days} 天的登录记录？此操作无法撤销。',
   'adminAccounts.policy.typePrompt': '输入天数以确认',
 
-  'adminAccounts.mail.description': '按账号状态发送邮件：立即发送或在指定时间发送。',
   'adminAccounts.mail.new': '新邮件',
   'adminAccounts.mail.message': '邮件内容',
   'adminAccounts.mail.custom': '自定义（主题和 Markdown）',

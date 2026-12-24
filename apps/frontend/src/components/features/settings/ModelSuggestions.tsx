@@ -1,6 +1,5 @@
 'use client';
 
-import { useId } from 'react';
 import { useT } from '@/components/providers';
 import type { SuggestionProblem, Suggestions } from './useModelSuggestions';
 
@@ -75,30 +74,20 @@ export function ModelSuggestions({
   onPick: (model: string) => void;
 }) {
   const t = useT();
-  const id = useId();
   const loading = suggestions?.phase === 'loading';
   const full = models.length >= max;
   const listed = suggestions?.phase === 'loaded' ? matching(suggestions.models, models, draft) : [];
   const shown = listed.slice(0, SHOWN);
   return (
     <div className="mt-1.5">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <button
-          type="button"
-          onClick={onLoad}
-          disabled={disabled || loading || missing !== null}
-          aria-describedby={`${id}-hint`}
-          className="ui-focus-ring inline-flex min-h-8 items-center rounded text-[13px] font-medium text-foreground underline decoration-border-strong underline-offset-4 hover:decoration-foreground disabled:cursor-not-allowed disabled:text-muted disabled:no-underline [@media(pointer:coarse)]:min-h-11"
-        >
-          {t(loading ? 'connections.suggest.loadingShort' : 'connections.suggest.load')}
-        </button>
-        <p
-          id={`${id}-hint`}
-          className="min-w-0 flex-1 basis-56 text-[13px] leading-5 text-secondary"
-        >
-          {t('connections.suggest.hint')}
-        </p>
-      </div>
+      <button
+        type="button"
+        onClick={onLoad}
+        disabled={disabled || loading || missing !== null}
+        className="ui-focus-ring inline-flex min-h-8 items-center rounded text-[13px] font-medium text-foreground underline decoration-border-strong underline-offset-4 hover:decoration-foreground disabled:cursor-not-allowed disabled:text-muted disabled:no-underline [@media(pointer:coarse)]:min-h-11"
+      >
+        {t(loading ? 'connections.suggest.loadingShort' : 'connections.suggest.load')}
+      </button>
       <p
         role="status"
         aria-live="polite"

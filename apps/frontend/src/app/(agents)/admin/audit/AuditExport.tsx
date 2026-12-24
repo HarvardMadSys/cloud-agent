@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { AdminAuditLogQuery, HostSettingDefinition } from '@/lib/api/admin';
+import { About } from '@/components/ui/About';
 import { saveFile } from '@/lib/saveFile';
 import { getErrorMessage } from '@/lib/utils/errors';
 
@@ -41,7 +42,7 @@ function ExportStatus({ state }: { state: ExportState }) {
         Exported {rows(state.count)} to {state.filename}.
       </>
     );
-  return <>The rows these filters match, newest first, up to {number(EXPORT_LIMIT)}.</>;
+  return null;
 }
 
 export function AuditExport({
@@ -103,13 +104,16 @@ export function AuditExport({
             {reading && state.format === format ? 'Exporting…' : `Export ${format.toUpperCase()}`}
           </button>
         ))}
+        <About name="export">
+          The rows these filters match, newest first, up to {number(EXPORT_LIMIT)}.
+        </About>
         {reading && (
           <button type="button" className={BUTTON} onClick={cancel}>
             Cancel
           </button>
         )}
       </div>
-      <p role="status" className={`${FINE_PRINT} max-w-md sm:text-right`}>
+      <p role="status" className={`${FINE_PRINT} max-w-md empty:-mt-1 sm:text-right`}>
         <ExportStatus state={state} />
       </p>
     </div>

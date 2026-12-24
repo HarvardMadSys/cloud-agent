@@ -33,17 +33,18 @@ test('a sandbox stopped for inactivity keeps the box and says the next message w
 
   const box = page.getByRole('textbox', { name: 'Add a follow-up' });
   await expect(box).toBeEnabled();
-  const note = page.getByText(/Sandbox stopped after inactivity/);
-  await expect(box).toHaveAccessibleDescription(/Sandbox stopped after inactivity/);
+  const said = 'Sending restarts the sandbox with its files.';
+  const note = page.getByText(said);
+  await expect(box).toHaveAccessibleDescription(new RegExp(said));
   expect((await note.boundingBox())!.height).toBeLessThanOrEqual(1);
   const place = await box.boundingBox();
   await box.fill('Carry on');
-  // On a phone the visible line is the short one, under the box, which stays where it was.
-  const line = page.getByText('Sending restarts the sandbox with its files.');
+  // The visible line is under the box, which stays where it was.
+  const line = page.locator('.ui-sandbox-note').getByText(said);
   await expect(line).toBeInViewport({ ratio: 1 });
   expect(await box.boundingBox()).toEqual(place);
   expect((await line.boundingBox())!.y).toBeGreaterThan(place!.y + place!.height);
-  await expect(box).toHaveAccessibleDescription(/Sandbox stopped after inactivity/);
+  await expect(box).toHaveAccessibleDescription(new RegExp(said));
 });
 
 test('a lost task offers one link in place of the box, which fits a phone and keeps the repository', async ({

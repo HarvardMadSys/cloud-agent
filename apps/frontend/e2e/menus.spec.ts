@@ -221,12 +221,19 @@ for (const variant of variants) {
   });
 }
 
-test('a menu’s descriptions leave no word alone on their last line', async ({ page }) => {
+test('a menu’s text leaves no word alone on its last line', async ({ page }) => {
   await page.goto('/source');
-  await page.getByRole('button', { name: /^Activity: / }).click();
-  const description = page
-    .getByRole('menu')
-    .getByText('Only changes the display, not how the agent runs.');
+  await page.getByRole('button', { name: /^Task actions$/ }).click();
+  // The rows are short, so the test adds a line that wraps.
+  const text = 'Only changes the display, not how the agent runs.';
+  await page.getByRole('menu').evaluate((menu, line) => {
+    const element = document.createElement('div');
+    element.style.width = '254px';
+    element.style.fontSize = '12px';
+    element.textContent = line;
+    menu.append(element);
+  }, text);
+  const description = page.getByRole('menu').getByText(text);
   await expect(description).toBeVisible();
   const wordsOnLastLine = () =>
     description.evaluate((element) => {

@@ -34,17 +34,13 @@ export const countsZhCN: Record<keyof typeof countsEn, string> = {
   'adminAccounts.policy.purgeConfirmOne': '删除所有账号早于 1 天的登录记录？此操作无法撤销。',
   'adminAccounts.policy.deleteOlderOne': '删除早于 1 天的记录',
   'adminAccounts.policy.deleteOlder': '删除早于 {days} 天的记录',
-  'archive.deleteBodyOne':
-    '删除后你将无法再查看或恢复这个任务，正在进行的运行会被停止。此操作无法撤销。已 Fork 出的任务、已推送的分支和 PR 不受影响；与其他任务共用的工作区会保留。',
   'archive.deleteBody':
-    '删除后你将无法再查看或恢复这些任务，正在进行的运行会被停止。此操作无法撤销。已 Fork 出的任务、已推送的分支和 PR 不受影响；与其他任务共用的工作区会保留。',
-  'archive.deleteUnpushed': '没有推送到 GitHub 的更改只保存在工作区，会随工作区一起删除。',
+    '此操作无法撤销，正在进行的运行会被停止。已 Fork 出的任务、已推送的分支和 PR 会保留。',
+  'archive.deleteUnpushed': '没有推送到 GitHub 的更改会被删除，除非有其他任务共用该工作区。',
   'archive.deleteSkippedOne': '已排除 1 个正在准备 Fork 的任务。',
   'archive.deleteSkipped': '已排除 {count} 个正在准备 Fork 的任务。',
-  'archive.deleteScratchOne':
-    '其中 1 个任务没有关联仓库，它的文件只保存在工作区，会随任务一起删除。',
-  'archive.deleteScratch':
-    '其中 {count} 个任务没有关联仓库，它们的文件只保存在工作区，会随任务一起删除。',
+  'archive.deleteScratchOne': '其中 1 个任务没有关联仓库，它的文件会随任务一起删除。',
+  'archive.deleteScratch': '其中 {count} 个任务没有关联仓库，它们的文件会随任务一起删除。',
   'archive.andMoreOne': '另有 1 个任务',
   'archive.andMore': '另有 {count} 个任务',
   'dashboard.timing.executionsOne': '1 次执行',

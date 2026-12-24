@@ -80,11 +80,7 @@ export default function SshKeySetting({
       >
         <FieldRow
           label="SSH key"
-          hint={
-            keys.length
-              ? 'Add or generate keys under Accounts & SSH keys below.'
-              : 'Add or generate one under Accounts & SSH keys below, or let Server setup add one.'
-          }
+          hint={keys.length ? undefined : 'Add or generate one under Accounts & SSH keys below.'}
           was={changed ? nameOf(current) : null}
         >
           <Select
@@ -121,8 +117,7 @@ export default function SshKeySetting({
         )}
         {saved && (
           <p role="status" className="text-sm text-secondary">
-            New servers now sign in with {chosen?.name ?? 'this key'}. Servers already added keep
-            their key.
+            New servers now sign in with {chosen?.name ?? 'this key'}.
           </p>
         )}
         <div className="flex items-center justify-end">
@@ -131,12 +126,7 @@ export default function SshKeySetting({
           </button>
         </div>
       </form>
-      <OpenReview
-        review={review}
-        busy={busy}
-        description="New servers, and Server setup’s machine, sign in with this key. Check the change before applying."
-        save={save}
-      />
+      <OpenReview review={review} busy={busy} save={save} />
     </>
   );
 }

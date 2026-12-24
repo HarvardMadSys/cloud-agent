@@ -20,7 +20,7 @@ import { EventList, EventRow, historyTurnParts } from '../conversation/ChatMessa
 import { NoReplyNotice } from '../conversation/NoReplyNotice';
 import { ThreadTurn } from '../conversation/ThreadTurn';
 import { endedWithoutReply } from '../conversation/turnReply';
-import { hasLostContext, isSuccessfulState, ownerRunNote } from '../conversationJob';
+import { isSuccessfulState, ownerRunNote } from '../conversationJob';
 import { hasForkWorkspace, offersCurrentFork, offersFork } from '../fork/forkAvailability';
 import {
   eventBlockKey,
@@ -242,23 +242,15 @@ function placeUsage(
   return live || !hasReply ? { belowTurn: usageFooter } : { underReply: usageFooter };
 }
 
-/**
- * Where the shown turn's reply would be, when it completed without one. It says to try again only
- * while the reader can answer the turn here.
- */
+/** Where the shown turn's reply would be, when it completed without one. */
 function CurrentTurnNoReply({
-  job,
   turn,
   selectedAttemptIsCurrent,
-  laterTurn,
 }: {
-  job: AgentJob;
   turn: ConversationTurnDescription;
   selectedAttemptIsCurrent: boolean;
-  laterTurn: boolean;
 }) {
-  if (!selectedAttemptIsCurrent || !endedWithoutReply(turn)) return null;
-  return <NoReplyNotice followUp={!hasLostContext(job) && !job.archivedAt && !laterTurn} />;
+  return selectedAttemptIsCurrent && endedWithoutReply(turn) ? <NoReplyNotice /> : null;
 }
 
 export function JobTranscript({
@@ -468,7 +460,6 @@ export function JobTranscript({
                   ? ` · ${t('conversation.viewingExecution', { number: attemptNo })}`
                   : ''}
               </summary>
-              <p className="mt-2 text-secondary">{t('conversation.executionHistoryHint')}</p>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 {job.attempts.map((attempt) => (
                   <button
@@ -549,10 +540,8 @@ export function JobTranscript({
       underRows={
         <>
           <CurrentTurnNoReply
-            job={job}
             turn={currentTurn}
             selectedAttemptIsCurrent={selectedAttemptIsCurrent}
-            laterTurn={laterTurn}
           />
           <QueueWaitNotice
             jobId={job.id}

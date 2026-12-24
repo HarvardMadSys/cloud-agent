@@ -36,24 +36,22 @@ describe('ArchiveDeleteDialog', () => {
   it('speaks of the one session it deletes, and of several in the plural', () => {
     render(dialog(1));
     const one = screen.getByRole('dialog', { name: 'Permanently delete this task?' });
-    expect(one).toHaveTextContent('restore this task,');
-    expect(one).not.toHaveTextContent('these tasks');
+    expect(one).toHaveTextContent('This cannot be undone');
     cleanup();
     render(dialog(2));
     const two = screen.getByRole('dialog', { name: 'Permanently delete 2 tasks?' });
-    expect(two).toHaveTextContent('restore these tasks,');
+    expect(two).toHaveTextContent('This cannot be undone');
   });
 
   it('says so in Chinese too', async () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     render(<LocaleProvider>{dialog(1)}</LocaleProvider>);
     const one = await screen.findByRole('dialog', { name: '永久删除这个任务？' });
-    expect(one).toHaveTextContent('恢复这个任务，');
-    expect(one).not.toHaveTextContent('这些任务');
+    expect(one).toHaveTextContent('此操作无法撤销');
   });
 
   it('warns that changes never pushed go with a task that has a repository', () => {
-    const warning = /Changes that were not pushed to GitHub/;
+    const warning = /^Changes not pushed to GitHub are deleted/;
     render(dialog(1));
     expect(screen.getByText(warning)).toBeInTheDocument();
     cleanup();

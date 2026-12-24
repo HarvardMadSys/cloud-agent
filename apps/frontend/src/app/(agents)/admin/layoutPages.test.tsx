@@ -31,15 +31,15 @@ vi.mock('next/navigation', async (importOriginal) => ({
 
 const ADMIN: AgentAccessApi = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
 
-/** Each page, and a text it shows an administrator before any read has answered. */
-const PAGES: [string, ComponentType, string | RegExp][] = [
-  ['Activity', ActivityPage, 'Explore sandboxes, sessions, and turns across users.'],
-  ['a session', SessionPage, 'Inspect session activity, agent turns, and resource usage.'],
-  ['Servers', ServersPage, 'Manage compute resources, server capacity, and sandbox placement.'],
-  ['a turn', TurnPage, /^Inspect execution results/],
-  ['Sandboxes', SandboxesPage, /^Inspect retained environments/],
-  ['a sandbox', SandboxPage, 'Audit history'],
-  ['GitHub App setup', GitHubAppPage, /^Let users connect GitHub/],
+/** Each page, and the heading it shows an administrator before any read has answered. */
+const PAGES: [string, ComponentType, string][] = [
+  ['Activity', ActivityPage, 'Activity'],
+  ['a session', SessionPage, 'Session details'],
+  ['Servers', ServersPage, 'Servers'],
+  ['a turn', TurnPage, 'Turn details'],
+  ['Sandboxes', SandboxesPage, 'Sandboxes'],
+  ['a sandbox', SandboxPage, 'Sandbox'],
+  ['GitHub App setup', GitHubAppPage, 'GitHub App'],
 ];
 
 const read = vi.fn(() => new Promise<Response>(() => {}));
@@ -89,20 +89,20 @@ describe('an admin page under the admin layout', () => {
 
   it.each(PAGES)(
     'removes %s once access is withdrawn, and opens it anew once it returns',
-    async (_name, Page, text) => {
+    async (_name, Page, name) => {
       vi.mocked(getSessionUser).mockResolvedValue({ id: 'user-1', agent_access: ADMIN });
       serve(Page);
-      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { level: 1, name })).toBeInTheDocument();
       vi.mocked(getSessionUser).mockResolvedValue({
         id: 'user-1',
         agent_access: { allowed: true, permissions: ['agent.use'] },
       });
       fireEvent.click(screen.getByRole('button', { name: 'Refresh access' }));
       expect(await screen.findByRole('heading', { name: 'Admin access required' })).toBeVisible();
-      expect(screen.queryByText(text)).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { level: 1, name })).not.toBeInTheDocument();
       vi.mocked(getSessionUser).mockResolvedValue({ id: 'user-1', agent_access: ADMIN });
       fireEvent.click(screen.getByRole('button', { name: 'Refresh access' }));
-      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { level: 1, name })).toBeInTheDocument();
     },
   );
 });

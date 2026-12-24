@@ -33,7 +33,6 @@ function VerifyFields({
   const t = useT();
   return (
     <>
-      <p className="text-sm text-secondary">{t('account.verifyDescription')}</p>
       {needsPassword && (
         <FormField
           label={t('account.password')}

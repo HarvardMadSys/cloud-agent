@@ -75,19 +75,6 @@ function statusLine(status: string): string {
   return 'Measurement unavailable';
 }
 
-function noSwitchReason(status: string): string | null {
-  if (status === 'unmanaged') {
-    return (
-      'This deployment’s own configuration decides what is measured, so there is no switch ' +
-      'here. It may still be collecting.'
-    );
-  }
-  if (status === 'unavailable') {
-    return 'This deployment is not set up for Admin control, so there is nothing to switch here.';
-  }
-  return null;
-}
-
 function stopWords(reason: string | null): string | null {
   return !reason || reason === 'stopped' || reason === 'stopped_by_admin' ? null : reason;
 }
@@ -331,7 +318,6 @@ export function MeasurementControlPanel({
     : collecting
       ? 'Turn off'
       : 'Turn on';
-  const reason = control === null ? null : noSwitchReason(control.status);
   const tone: StatusTone = collecting
     ? 'success'
     : control?.status === 'off'
@@ -387,13 +373,8 @@ export function MeasurementControlPanel({
           <p className={WARNING}>Couldn’t refresh; showing the last successful read.</p>
         )}
 
-        {reason !== null && <p className={FINE_PRINT}>{reason}</p>}
-
-        {activeRun !== null && control?.stored_samples === 0 && (
-          <p className={FINE_PRINT}>
-            No samples yet. Use a sandbox, open a terminal or browse files, and they will appear
-            below.
-          </p>
+        {control?.status === 'unavailable' && (
+          <p className={FINE_PRINT}>This deployment is not set up to switch it on here.</p>
         )}
 
         {changed && control !== null && control.sync_note !== '' && (

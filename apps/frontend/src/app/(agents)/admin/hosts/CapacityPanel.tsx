@@ -149,8 +149,7 @@ export default function CapacityPanel({
 
       {stale && (
         <p className="mt-3 text-xs leading-5 text-status-warning">
-          The last observation is stale. Its last values remain visible, and the curve is not
-          extended to now.
+          The last observation is stale, so the curve stops before now.
         </p>
       )}
       {restarted && (

@@ -344,7 +344,7 @@ describe('the footer every turn ends with', () => {
       />,
     );
     const turn = screen.getByRole('region', { name: 'Run 2' });
-    const card = within(turn).getByText('Run stopped').parentElement!;
+    const card = within(turn).getByText('Run stopped').parentElement!.parentElement!;
     const footer = footerOf('newest-turn');
     expect(within(card).getByRole('button', { name: 'View changes' })).toBeInTheDocument();
     expect(within(turn).getAllByRole('button', { name: 'View changes' })).toHaveLength(1);

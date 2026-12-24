@@ -68,7 +68,6 @@ describe('a fork’s trajectory', () => {
     trajectory({ status: 'ready', steps: INHERITED });
     expect(divider()).toHaveTextContent('Forked from “Parent task”');
     expect(divider()).toHaveTextContent('at turn 3');
-    expect(divider()).toHaveTextContent('The steps above are that task’s, up to the fork.');
     expect(within(divider()).getByRole('link', { name: 'Open the original task' })).toHaveAttribute(
       'href',
       '/p-3',
@@ -109,9 +108,8 @@ describe('a fork’s trajectory', () => {
   it('says so when the earliest inherited steps are missing', () => {
     trajectory({ status: 'partial', steps: INHERITED });
     expect(divider()).toHaveTextContent(
-      'The earliest steps this fork continues from could not be loaded. The steps above are the rest, up to the fork.',
+      'The earliest steps this fork continues from could not be loaded.',
     );
-    expect(divider()).not.toHaveTextContent('The steps above are that task’s');
   });
 
   it('names no task and links nowhere when the task it came from was deleted', () => {

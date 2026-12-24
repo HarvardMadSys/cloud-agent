@@ -243,7 +243,6 @@ export default function AccountMailPage() {
       <PageHeader
         back={<BackLink href="/admin/users">{t('adminAccounts.back')}</BackLink>}
         title={t('adminAccounts.tool.mail')}
-        description={t('adminAccounts.mail.description')}
       />
       <div className={`${DETAIL_COLUMN} max-w-4xl`}>
         <MailComposer onSent={() => setReload((v) => v + 1)} />

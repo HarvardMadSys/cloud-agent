@@ -90,13 +90,8 @@ export function UsageSections() {
       <BelowRead ready={containersRead}>
         <UsageHistory
           range={range}
-          description={<span id="usage-range-note">{t('usage.range.scopeNote')}</span>}
           action={
-            <div
-              role="group"
-              aria-label={t('usage.range.scope')}
-              aria-describedby="usage-range-note"
-            >
+            <div role="group" aria-label={t('usage.range.scope')}>
               <RangeSelect id="usage-range" value={range} onChange={setRange} />
             </div>
           }
