@@ -91,7 +91,8 @@ def _known(step: str, **result) -> dict:
             "ssh_connection_failed",
             True,
         ),
-        ({"kind": "retire", "step": "checking_retention", "result": {}}, "result_unknown", False),
+        # Its first read of a server attached over SSH.
+        ({"kind": "retire", "step": "checking_retention"}, "ssh_connection_failed", True),
         (
             {"kind": "retire", "step": "releasing", "result": {"runners_stopping": True}},
             "result_unknown",
@@ -451,3 +452,138 @@ async def test_chameleon_offers_only_an_unreadable_read_for_another_try():
             await chameleon.acquired(adapter)
         assert (refused.value.code, refused.value.retryable) == ("invalid_response", False)
     assert methods == ["POST", "GET", "POST"]
+
+
+def _update(monkeypatch, answers: list) -> tuple:
+    """An update whose Host is offline from the first deployment on; each answer is one try's."""
+    h = harness(monkeypatch, identified=True)
+    release = _arm_upgrade(monkeypatch, h)
+    h.allocation["hosts"][0].update(status="online", capabilities=[])
+
+    async def deploy(*_args, **_kwargs):
+        h.allocation["hosts"][0]["status"] = "offline"
+        answer = answers.pop(0) if len(answers) > 1 else answers[0]
+        if isinstance(answer, Exception):
+            raise answer
+        if answer.ready:
+            h.allocation["hosts"][0].update(status="online")
+        return answer
+
+    h.bootstrap.deploy.side_effect = deploy
+    return h, release
+
+
+def _answer(ready: bool, advertising: bool | None = None) -> BootstrapResult:
+    reasons = () if ready else ("host_deployment_failed",)
+    return BootstrapResult(
+        ready=ready,
+        host="cl-test",
+        deployment_sha="c" * 40,
+        blocked_reasons=reasons,
+        advertising=advertising,
+    )
+
+
+@pytest.mark.asyncio
+async def test_an_update_whose_lost_deployment_failed_restores_the_host(monkeypatch, alerts):
+    """The Host is offline because of that deployment, so the update does not wait for it."""
+    h, release = _update(monkeypatch, [_lost_connection(), _answer(False, False), _answer(True)])
+    await _run(h, 2)
+    assert (h.operation["state"], h.operation["step"]) == ("blocked", "restored")
+    first, again, restore = h.bootstrap.deploy.await_args_list
+    assert [call.args[1].deployment_sha for call in (first, again)] == [release.sha] * 2
+    assert restore.args[1].deployment_sha == h.allocation["deployment_profile"]["deployment_sha"]
+    # Only the second one leaves alone what the first may have finished.
+    assert [call.kwargs.get("resume", False) for call in (first, again, restore)] == [
+        False,
+        True,
+        False,
+    ]
+    assert alerts == [("compute_operation_failing", "upgrade stopped: restored")]
+
+
+@pytest.mark.asyncio
+async def test_an_update_whose_lost_deployment_succeeded_restores_nothing(monkeypatch, alerts):
+    h, release = _update(monkeypatch, [_lost_connection(), _answer(True)])
+    await _run(h)
+    h.allocation["hosts"][0].update(
+        status="online", capabilities=[shared_deployment_capability(release.sha)]
+    )
+    await _run(h)
+    assert h.operation["state"] == "succeeded"
+    h.bootstrap.deploy.assert_awaited_once()
+    assert alerts == []
+
+
+@pytest.mark.asyncio
+async def test_an_update_that_never_reaches_its_offline_host_blocks_with_an_alert(
+    monkeypatch, alerts
+):
+    h, _ = _update(monkeypatch, [_lost_connection()])
+    await _run(h, 6)
+    assert h.operation["state"] == "blocked"
+    assert h.bootstrap.deploy.await_count == 6
+    assert alerts == [
+        ("compute_operation_failing", "upgrade failed 6 times: ssh_connection_failed")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_lost_readiness_check_is_answered_although_the_host_is_offline(monkeypatch, alerts):
+    h, _ = _update(monkeypatch, [_answer(True)])
+    failed = _answer(False)
+
+    async def readiness(*_args):
+        h.allocation["hosts"][0]["status"] = "offline"
+        if h.bootstrap.readiness.await_count == 1:
+            raise _lost_connection()
+        return failed
+
+    h.bootstrap.readiness.side_effect = readiness
+    await _run(h, 2)
+    assert h.operation["state"] == "blocked"
+    h.bootstrap.deploy.assert_awaited_once()
+    assert len(alerts) == 1
+
+
+@pytest.mark.parametrize("before", ["any deployment", "the old release was replaced"])
+@pytest.mark.asyncio
+async def test_an_update_waits_for_a_host_that_is_offline_for_another_reason(
+    monkeypatch, alerts, before
+):
+    h, _ = _update(monkeypatch, [_answer(False, True)])
+    if before == "any deployment":
+        h.allocation["hosts"][0]["status"] = "offline"
+    else:
+        # The deployment answered that the previous release still runs; then the Host went away.
+        await _run(h)
+    sent = h.bootstrap.deploy.await_count
+    await _run(h, 8)
+    assert (h.operation["state"], h.operation["step"]) == ("waiting", "waiting_for_heartbeat")
+    assert h.bootstrap.deploy.await_count == sent
+    assert alerts == []
+
+
+@pytest.mark.parametrize("machine", ["same", "another"])
+@pytest.mark.asyncio
+async def test_a_release_reads_a_server_attached_over_ssh_again(monkeypatch, alerts, machine):
+    """And checks that it is the same machine each time."""
+    h = harness(monkeypatch, kind="retire", identified=True)
+    h.bootstrap.inventory.return_value = HostInventory(complete=True)
+    changed = ProviderError("machine_identity_changed", "Machine identity changed")
+    h.provider.inspect.side_effect = [
+        _lost_connection(),
+        observed() if machine == "same" else changed,
+        *[observed()] * 3,
+    ]
+    await _run(h)
+    assert h.operation["state"] == "waiting"
+    h.repository.commit_release.assert_not_awaited()
+    await _run(h)
+    if machine == "same":
+        h.repository.commit_release.assert_awaited_once()
+    else:
+        assert h.operation["state"] == "blocked"
+        h.repository.commit_release.assert_not_awaited()
+        h.bootstrap.quiesce.assert_not_awaited()
+        h.provider.release.assert_not_awaited()

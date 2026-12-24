@@ -433,7 +433,7 @@ print(json.dumps({'machine_identity': hashlib.sha256(machine.encode()).hexdigest
 _DEPLOY = (
     _DAEMON_STORAGE_GUARD
     + r"""
-import fcntl, io, json, os, subprocess, sys, tarfile
+import fcntl, io, json, os, subprocess, sys, tarfile, uuid
 from pathlib import Path
 params = json.loads(sys.argv[1])
 root = Path(params['root'])
@@ -455,6 +455,15 @@ def blocked(step):
         body['advertising'] = advertises_generation()
     print(json.dumps(body))
     raise SystemExit(0)
+def finished():
+    # Whether an earlier run of this deployment put this release into service.
+    try:
+        if (root / '.deployed-sha').read_text().strip() != params['sha'] or (root / '.shared-live-ready').read_text().strip() != params['sha']:
+            return False
+    except OSError:
+        return False
+    environment = dict(os.environ, AGENT_DEPLOYMENT_SHA=params['sha'])
+    return subprocess.run(['bash', 'deploy/host/sandbox_host.sh', 'check'], cwd=root, env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 owned_storage = deployment_storage_owned({'root': str(root), 'identity': identity})
 def storage_available(base):
     try:
@@ -477,8 +486,17 @@ if root.is_symlink() or root.resolve() != root:
 lock_path = root.parent / ('.' + root.name + '.compute-lock')
 if lock_path.is_symlink():
     blocked('unsafe_deployment_path')
+# A deployment whose connection was lost goes on here. One that still waits for the lock when a
+# newer one arrives must not run after it: that one may put back an earlier release.
+latest = root.parent / ('.' + root.name + '.compute-latest')
+if latest.is_symlink():
+    blocked('unsafe_deployment_path')
+turn = uuid.uuid4().hex
+latest.write_text(turn)
 with open(lock_path, 'a') as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
+    if latest.read_text() != turn:
+        blocked('deployment_superseded')
     marker = root / '.compute-identity.json'
     # Capture ownership before this invocation can create its own marker.
     owned_storage = deployment_storage_owned({'root': str(root), 'identity': identity})
@@ -495,6 +513,9 @@ with open(lock_path, 'a') as lock:
         if not deployment_identity_matches(current_identity, identity):
             blocked('deployment_identity_conflict')
         advancing = current_identity.get('deployment_sha') != identity.get('deployment_sha')
+        if params.get('resume') and not advancing and finished():
+            print(json.dumps({'ready': True, 'blocked_reasons': []}))
+            raise SystemExit(0)
     root.mkdir(mode=0o700, exist_ok=True)
     root.chmod(0o700)
     def commit_identity():
@@ -759,6 +780,7 @@ _REMOTE_REASONS = frozenset(
         "host_deployment_failed",
         "host_readiness_failed",
         "deployment_identity_conflict",
+        "deployment_superseded",
         "unsafe_deployment_path",
         "invalid_deployment_archive",
         "host_stop_failed",
@@ -1058,21 +1080,27 @@ class SshHostBootstrap:
         *,
         prerequisites: bool | None = None,
         reenroll: bool = False,
+        resume: bool = False,
         bundle: bytes | None = None,
     ) -> BootstrapResult:
         """Install the trusted host recipe while retaining its existing safety gates.
 
         ``prerequisites=False`` skips package and Kata installation on a node staged
         earlier. ``reenroll`` discards the node's persisted Host credential so the
-        token enrolls it again. ``bundle`` replaces the profile's stored bundle and
+        token enrolls it again. ``resume`` follows a deployment of the same release whose
+        answer was lost: if that one put the release into service, nothing is started
+        again. ``bundle`` replaces the profile's stored bundle and
         must match the profile's digest.
         """
         if reenroll and enrollment_token is None:
             raise ProviderError("invalid_configuration", "Re-enrollment needs a fresh token")
+        params = self._params(
+            profile, intent, install=prerequisites, activate=True, reenroll=reenroll
+        )
         return await self._deploy(
             node,
             profile,
-            self._params(profile, intent, install=prerequisites, activate=True, reenroll=reenroll),
+            {**params, "resume": True} if resume else params,
             intent,
             enrollment_token,
             bundle=bundle,

@@ -10,8 +10,6 @@ from __future__ import annotations
 
 from typing import Any, Final
 
-from cloud_agent.application.release_inventory import RUNNERS_STOPPING
-
 #: So many runs in a row that end in such an error: about 15 minutes of tries.
 PASSING_TRIES: Final = 6
 #: The operation result that counts them. Any other end of a run starts the count again.
@@ -49,9 +47,9 @@ def passes(operation: dict[str, Any], code: str, *, retryable: bool) -> bool:
       a second run installs the same recipe for the same Host. The readiness check only reads.
       Before the resource is known, the first contact with a server is refused at once, so that a
       wrong address is reported while the administrator is still there.
-    - ``retire`` while it empties the node, before the release is committed. Stopping a stopped
-      runner and removing removed self-test sandboxes change nothing, and the inventory only
-      reads.
+    - ``retire`` until it asks the provider to release anything. It reads the server, whose
+      identity every run checks again, stops the runner, removes self-test sandboxes and takes the
+      inventory. Doing any of that twice changes nothing.
     - ``upgrade`` like the deployment of ``acquire``, until it restores the previous release.
     """
     if operation.get("kind") not in _KINDS:
@@ -68,7 +66,7 @@ def _repeats_over_ssh(operation: dict[str, Any]) -> bool:
         known = result.get("resource_ref") or result.get("resolved_external_id")
         return bool(known) and step not in _ACQUIRE_ELSEWHERE
     if kind == "retire":
-        return step == "checking_retention" and bool(result.get(RUNNERS_STOPPING))
+        return step == "checking_retention"
     return kind == "upgrade" and step != "restoring"
 
 

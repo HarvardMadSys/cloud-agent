@@ -81,6 +81,9 @@ _RELEASE_MUTATIONS = {"acquire", "import", "upgrade", "retire", "rotate", "disca
 _RELEASE_ACTIVE = {"pending", "running", "waiting", "unknown"}
 # Prepare can fail without draining. An administrator's retry clears the counter.
 _RELEASE_ATTEMPTS = 3
+# In an update's result while a deployment may have replaced the running Host and its outcome is
+# not known. Such an update goes on with the Host offline, which may be that deployment's doing.
+_ROLLOUT_UNANSWERED = "rollout_unanswered"
 # A deployment drain fence normally lasts one rollout. One kept this long on a Host
 # off the control plane's commit is reported: someone has to resume it.
 _RELEASE_FENCE_ALERT_AFTER = timedelta(minutes=30)
@@ -809,7 +812,8 @@ class ComputeReconciler:
         )
         advertises = shared_deployment_capability(release.sha) in (host.get("capabilities") or [])
         if not advertises:
-            if host.get("status") != "online":
+            unanswered = bool(operation.get("result", {}).get(_ROLLOUT_UNANSWERED))
+            if host.get("status") != "online" and not unanswered:
                 await self.steps.wait(
                     operation,
                     "waiting_for_heartbeat",
@@ -817,7 +821,7 @@ class ComputeReconciler:
                 )
                 return
             if not operation.get("result", {}).get("deployed"):
-                await self.steps.checkpoint(operation, "deploying")
+                await self.steps.checkpoint(operation, "deploying", {_ROLLOUT_UNANSWERED: True})
                 deployed = await self.bootstrap.deploy(
                     registered,
                     release_profile,
@@ -825,6 +829,7 @@ class ComputeReconciler:
                     None,
                     prerequisites=False,
                     reenroll=False,
+                    resume=unanswered,
                     bundle=release.bundle,
                 )
                 if not deployed.ready:
@@ -839,6 +844,7 @@ class ComputeReconciler:
                     operation, registered, profile, intent, readiness
                 )
                 return
+            await self.steps.checkpoint(operation, "verifying_host", {_ROLLOUT_UNANSWERED: None})
             host = await self.host_pool.get_host(host=intent.host)
             if (
                 host is None
@@ -892,7 +898,7 @@ class ComputeReconciler:
                         operation,
                         "deploying",
                         "The rollout stopped before replacing the running generation.",
-                        result={"release_attempts": attempts},
+                        result={"release_attempts": attempts, _ROLLOUT_UNANSWERED: None},
                         retry=300,
                     )
                     return
