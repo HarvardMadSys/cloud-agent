@@ -1,4 +1,4 @@
-"""Exercise the production normalizer and reaper with real Linux UIDs and processes.
+"""Exercise the production normalizer, reaper and CLI wrapper with real Linux UIDs and processes.
 
 Set AGENT_PERMISSION_TEST_IMAGE to a locally available Python image. Containers
 have no network or mounts, and both programs run without Linux capabilities.
@@ -15,12 +15,25 @@ from typing import Any
 
 import pytest
 
+from cloud_agent_host.container import chat_sandbox_members
 from cloud_agent_host.container.chat_sandbox import (
     MEMBER_UID_BASE,
     ChatSandboxManager,
     ChatSandboxSpec,
 )
+from cloud_agent_host.container.chat_sandbox_models import (
+    BROWSER_SERVICE_UID,
+    MCP_RUNNER_UID_BASE,
+    MEMBER_TMPFS_ROOT,
+)
 from cloud_agent_host.container.sandbox import ContainerBackend
+from cloud_agent_host.environment_process import ACTION_UIDS
+from cloud_agent_host.member_setup.member_homes import (
+    close_member_home_step,
+    member_home,
+    member_tmpdir,
+)
+from cloud_agent_host.resident_transport import MEMBER_CLI_UMASK
 
 pytestmark = pytest.mark.external
 
@@ -319,3 +332,126 @@ def test_a_closed_clis_commands_end_and_the_owners_sign_in_does_not(
         )
         for process in execs:
             process.communicate(timeout=30)
+
+
+#: Stands in for a CLI: it writes to the workspace, its home and its temporary directory, and says
+#: what its PID file's mode was.
+_WRITING_CLI = r"""
+import os, sys, tempfile
+from pathlib import Path
+
+Path("src").mkdir()
+Path("src/main.py").write_text("print()\n")
+Path.home().joinpath("login.json").write_text("login")
+Path(tempfile.gettempdir(), "output.log").write_text("output")
+print(oct(os.stat(sys.argv[1]).st_mode & 0o777), tempfile.gettempdir())
+"""
+
+#: Runs as each of the group's other users: uses the workspace, then tries what is the member's own.
+_NEIGHBOUR = r"""
+import os, sys
+from pathlib import Path
+
+workspace, *private = map(Path, sys.argv[1:])
+assert (workspace / "src/main.py").read_text().startswith("print()")
+with (workspace / "src/main.py").open("a") as edited:
+    edited.write(f"# {os.getuid()}\n")
+(workspace / f"src/{os.getuid()}.txt").touch()
+for path in private:
+    try:
+        path.read_bytes()
+    except PermissionError:
+        continue
+    raise SystemExit(f"{os.getuid()} read {path}")
+"""
+
+
+def test_the_group_uses_a_running_clis_files_and_reads_nothing_private(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The home starts as ``useradd`` leaves it: open to the group."""
+    image = os.environ.get("AGENT_PERMISSION_TEST_IMAGE")
+    if not image:
+        pytest.skip("set AGENT_PERMISSION_TEST_IMAGE to enable the Linux umask regression")
+    manager = ChatSandboxManager(ContainerBackend(image="unused"))
+    spec = ChatSandboxSpec(
+        thread_id="athr_umask",
+        sandbox_id="asbx_umask",
+        generation=1,
+        runtime_id="pi",
+        resident_slot_capacity=2,
+    )
+    gid = manager.backend.gid
+    member = MEMBER_UID_BASE + 1
+    home, temporary = member_home(1), member_tmpdir(1)
+    tmpfs = f"{MEMBER_TMPFS_ROOT}/1"
+    container = f"member-umask-test-{uuid.uuid4().hex}"
+    monkeypatch.setattr(
+        chat_sandbox_members,
+        "spawn_target",
+        lambda _manager, _spec, env, **_kwargs: (SimpleNamespace(container_id=container), env),
+    )
+
+    def run(uid: int, *argv: str) -> str:
+        answer = subprocess.run(
+            ["docker", "exec", f"--user={uid}:{gid}", container, *argv],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert answer.returncode == 0, answer.stderr
+        return answer.stdout
+
+    subprocess.run(
+        [
+            *("docker", "run", "--detach", "--rm", "--init", "--pull=never", f"--name={container}"),
+            *("--network=none", "--cap-drop=ALL", "--cap-add=CHOWN", "--cap-add=FOWNER"),
+            *("--security-opt=no-new-privileges", "--entrypoint=sleep", image, "300"),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    try:
+        prepared = (
+            f"mkdir -p /workspace {home} {tmpfs} && chmod 2770 /workspace && chmod 0755 {home} "
+            f"&& chmod 0700 {tmpfs} && chown {manager.backend.uid}:{gid} /workspace "
+            f"&& chown {member}:{gid} {home} {tmpfs}"
+        )
+        run(0, "sh", "-c", prepared)
+        run(member, *close_member_home_step(1).argv)
+        pidfile = f"{tmpfs}/resident-{'0' * 32}.pid"
+        process = manager.spawn(
+            spec,
+            ["python3", "-c", _WRITING_CLI, pidfile],
+            env={"HOME": home, "TMPDIR": temporary},
+            user_uid=member,
+            user_gid=gid,
+            process_pidfile=pidfile,
+            umask=MEMBER_CLI_UMASK,
+        )
+        said = "".join(process.lines())
+        assert process.wait() == 0, process.stderr_text()
+        assert said.split() == ["0o600", temporary]
+
+        neighbours = {
+            "terminal and views": manager.backend.uid,
+            "sibling": MEMBER_UID_BASE,
+            "browser": BROWSER_SERVICE_UID,
+            "MCP server": MCP_RUNNER_UID_BASE + 1,
+            "environment action": ACTION_UIDS[0],
+        }
+        for uid in neighbours.values():
+            run(
+                uid,
+                *("python3", "-c", _NEIGHBOUR, "/workspace"),
+                *(f"{home}/login.json", f"{temporary}/output.log"),
+            )
+    finally:
+        subprocess.run(
+            ["docker", "rm", "--force", "--volumes", container],
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )

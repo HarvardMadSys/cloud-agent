@@ -90,6 +90,27 @@ describe('workspace Git metadata projection', () => {
     ]);
   });
 
+  it('counts and names what the patch had to leave out', () => {
+    const status = fullViewStatus({
+      available: true,
+      branch: 'main',
+      changes: [],
+      patch: 'diff --git a/kept.ts b/kept.ts\n@@ -1 +1 @@\n-old\n+new',
+      left_out: [
+        { path: 'app/', reason: 'no_commit' },
+        { path: 'dev.key', reason: 'unreadable' },
+      ],
+      commits: [],
+    });
+
+    expect(status.change_count).toBe(3);
+    expect(workspaceGitProjection({ gitMetadata: status }).diffFiles).toEqual([
+      'kept.ts',
+      'app/',
+      'dev.key',
+    ]);
+  });
+
   it('combines patch and metadata deletions into unreadable live paths', () => {
     const deleted = deletedWorkspacePaths(
       [
