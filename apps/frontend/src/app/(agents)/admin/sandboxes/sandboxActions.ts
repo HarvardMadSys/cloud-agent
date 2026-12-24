@@ -52,12 +52,15 @@ export function withoutContainer(sandbox: AdminSandbox): boolean {
   );
 }
 
+const CLOSED_ACCOUNTS =
+  'Chats of a closed account do not count, so for a suspended owner, close the account.';
+
 /** Why a sandbox without a container may not be deleted while a chat waits for it. */
 function awaitedReason(sandbox: AdminSandbox): string | null {
   if (sandbox.awaited === 'restore')
-    return 'Its chats can still continue: their next message restores this sandbox from its checkpoint. To delete the sandbox, first have its chats deleted.';
+    return `Its chats can still continue: their next message can restore this sandbox from its checkpoint. To delete the sandbox, first have its chats deleted. ${CLOSED_ACCOUNTS}`;
   if (sandbox.awaited === 'turn')
-    return 'A message of one of its chats waits to run in this sandbox. To delete the sandbox, first have that message stopped or the chat deleted.';
+    return `A message of one of its chats waits to run in this sandbox. To delete the sandbox, first have that message stopped or the chat deleted. ${CLOSED_ACCOUNTS}`;
   return null;
 }
 
@@ -81,6 +84,8 @@ export function notStoppedReason(
   action: 'removing' | 'deleting',
   serverNow: number,
 ): string {
+  const awaited = sandbox && action === 'deleting' ? awaitedReason(sandbox) : null;
+  if (awaited) return awaited;
   if (
     sandbox &&
     action === 'deleting' &&

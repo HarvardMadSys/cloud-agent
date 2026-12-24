@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import errno
 import hashlib
 import io
 import json
@@ -1168,6 +1169,48 @@ def test_an_export_that_uses_up_the_disk_stops_and_gives_it_back(tmp_path, monke
     assert len(written) == 6
     assert not list(service._directory(identities[0]).iterdir())
     assert service._exporting == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wrapped", [False, True])
+@pytest.mark.parametrize(
+    ("code", "status"), [(errno.ENOSPC, 507), (errno.EDQUOT, 507), (errno.EIO, None)]
+)
+async def test_the_route_reports_a_disk_that_fills_up_while_it_is_written(
+    archive_setup, monkeypatch, code, status, wrapped
+):
+    """Another program can fill the disk between two checks of the free space."""
+    manager, supervisor, service, identity, *_ = archive_setup
+
+    def fail(_spec, **_kwargs):
+        try:
+            raise OSError(code, os.strerror(code))
+        except OSError as exc:
+            if wrapped:
+                raise SandboxError("export failed") from exc
+            raise
+
+    monkeypatch.setattr(manager, "export_stopped_archive", fail)
+    app = create_app(
+        token="host-secret", backend=ProcessBackend(), shared_session_supervisor=supervisor
+    )
+    app.state.context.deletion_backup = service
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://sandbox-manager") as http:
+        response = await http.post(
+            f"/shared-sandboxes/{identity.thread_id}/admin-delete/prepare",
+            headers={"X-Agent-Workspace-Token": "host-secret"},
+            json={
+                "request_id": identity.request_id,
+                "generation": identity.generation,
+                "expected_container_id": identity.expected_container_id,
+                "archive_key": identity.archive_key,
+            },
+        )
+    assert response.status_code == (status or (503 if wrapped else 500))
+    assert manager.exports == 0
+    # The same sandbox can be packed once there is room.
+    assert not (service._directory(identity) / "prepare.json").exists()
 
 
 def test_what_another_export_has_yet_to_write_is_not_free(tmp_path, monkeypatch):

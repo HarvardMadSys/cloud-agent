@@ -49,6 +49,11 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+#: How an administrator goes on where a chat's owner cannot stop its message or delete it.
+_CLOSED_ACCOUNTS = (
+    "Chats of a closed account do not count, so for a suspended owner, close the account."
+)
+
 
 class _AdminSandboxesStorage(Protocol):
     """The purpose-built inventory capability this route reaches for."""
@@ -563,13 +568,13 @@ async def delete_admin_sandbox(
         ),
         "restore_awaited": (
             409,
-            "Its chats can still continue: their next message restores this sandbox from its "
-            "checkpoint. To delete the sandbox, first have its chats deleted.",
+            "Its chats can still continue: their next message can restore this sandbox from its "
+            "checkpoint. To delete the sandbox, first have its chats deleted. " + _CLOSED_ACCOUNTS,
         ),
         "turn_awaited": (
             409,
             "A message of one of its chats waits to run in this sandbox. To delete the sandbox, "
-            "first have that message stopped or the chat deleted.",
+            "first have that message stopped or the chat deleted. " + _CLOSED_ACCOUNTS,
         ),
         "claimed": (
             409,

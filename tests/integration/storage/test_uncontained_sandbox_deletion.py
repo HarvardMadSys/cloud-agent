@@ -418,14 +418,19 @@ async def test_a_failed_restore_is_deleted_once_its_host_proves_the_absence(
         ]
 
 
+@pytest.mark.parametrize("context", ["active", "lost"])
 async def test_a_lost_sandbox_is_kept_while_a_message_waits_and_its_checkpoint_exists(
-    job_pool, job_store: Storage
+    job_pool, job_store: Storage, context: str
 ):
     """Whatever queued it, a message that waits says that its chat is wanted."""
     await _failed_restores(job_pool, job_store, INVALID_REPORTS_OF_ONE_HOST, invalid=True)
     group = await _group(job_pool, MOVED)
     seen = await _seen(job_store, MOVED)
     assert (seen.state, seen.restorable, seen.awaited) == ("lost", True, None)
+    if context == "lost":
+        await _execute(
+            job_pool, "UPDATE agent_thread_sandbox_memberships SET context_status = 'lost'"
+        )
     await _execute(
         job_pool,
         "UPDATE agent_jobs SET state = 'queued' WHERE id = (SELECT MAX(id) FROM agent_jobs)",
@@ -495,6 +500,29 @@ async def test_a_restore_nobody_asks_for_ends_with_its_chat(
     assert await _delete(job_store, group) == "accepted"
     assert await sandbox_deletion.delete_one_archived_sandbox(job_store)
     assert (await _group(job_pool, MOVED))["deletion_state"] == "deleted"
+
+
+@pytest.mark.parametrize(
+    "ended",
+    [
+        "UPDATE agent_thread_sandbox_memberships SET context_status = 'lost'",
+        "UPDATE agent_thread_sandbox_memberships SET native_state = 'lost'",
+        "UPDATE agent_runner_policy SET sandbox_archive_settings = "
+        "jsonb_set(sandbox_archive_settings, '{enabled}', 'false')",
+    ],
+)
+async def test_a_restore_that_no_host_can_try_again_keeps_nothing(
+    job_pool, job_store: Storage, ended: str
+):
+    """Its chats lost their context, or archives are off."""
+    await _failed_restores(job_pool, job_store, 1)
+    assert (await _seen(job_store, MOVED)).awaited == "restore"
+    await _execute(job_pool, ended)
+
+    assert await claim_on_host(job_store, "runner-b", ARCHIVE_HOST) is None
+    seen = await _seen(job_store, MOVED)
+    assert (seen.awaited, seen.restorable) == (None, True)
+    assert await _delete(job_store, await _group(job_pool, MOVED)) == "accepted"
 
 
 async def test_an_account_can_be_erased_with_a_failed_restore(

@@ -447,8 +447,16 @@ most 20 GiB, for the running sandboxes and their own archives. A smaller one
 leaves 1 GiB, so that a nearly full host can still remove small sandboxes. The
 host refuses to pack a sandbox that does not fit, and stops when the disk fills
 up meanwhile. The request then fails: free some disk space and make it again, or
-delete the sandbox without an archive. A request that finds four deletions'
-archives on its host already is tried again, like after an error of S3.
+delete the sandbox without an archive. For the sandbox of a deleted chat, the
+control plane makes the request again by itself while archives are enabled: an
+hour later at first, then after twice the wait each time, up to a day. It never
+deletes the sandbox without an archive by itself. If the host did not confirm
+that it dropped the archive it had begun, the control plane first asks for that
+again. A host from before
+[#2231](https://github.com/HarvardMadSys/cloud-agent/pull/2231) does not report a
+full disk as such, so this works for requests made after the host was updated. A
+request that finds four deletions' archives on its host already is tried again,
+like after an error of S3.
 
 The control plane has one archive packed and sent at a time, so an archive waits
 until the ones before it are stored. **Delete without archive**, the removal of a
@@ -848,18 +856,21 @@ made one, or its last restore failed. While one of its chats may still continue 
 it, the deletion is refused: the checkpoint can be tried again
 (`restore_awaited`), or a message waits to run (`turn_awaited`). Have the waiting
 message stopped or the chats deleted, then delete the sandbox. The chats of a
-deleted account do not count.
+closed account do not count, so close the account of an owner who is suspended.
+Chats that lost their context do not count either, and a checkpoint cannot be
+tried again while archives are disabled.
 
 Otherwise **Delete without archive** asks the host to prove that it holds no
-container. The host also records that it must not create one of this
-generation later, under `deleted-sandboxes/` in its archive state directory, and only then is the sandbox
-deleted (`container_absent`). Its chats cannot continue, and the files saved in a
-checkpoint are lost to them. If the host does hold a container, the request fails
-and nothing is deleted. The host's next report then adds the container. It does not
-for a `cold` sandbox, whose container is left from a failed restore: remove that
-container on the host and delete the sandbox again. A host removed from the pool is
-not asked, and its history record can be forgotten. The host must run this release
-or a later one; an older one fails the request.
+container. The host also records that it must not create one of this generation
+later, under `deleted-sandboxes/` in its archive state directory, and only then
+is the sandbox deleted (`container_absent`). Its chats cannot continue, and the
+files saved in a checkpoint are lost to them. If the host does hold a container,
+the request fails and nothing is deleted. The host's next report then adds the
+container. It does not for a `cold` sandbox, whose container is left from a
+failed restore: remove that container on the host, restart the host's sandbox
+manager, which counts it until then, and delete the sandbox again. A host
+removed from the pool is not asked, and its history record can be forgotten. The
+host must run this release or a later one; an older one fails the request.
 
 **Sandboxes of deleted chats are removed automatically.** When an owner
 permanently deletes the last chat in a sandbox on an online host, a sweep that
