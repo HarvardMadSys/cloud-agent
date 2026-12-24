@@ -280,6 +280,54 @@ def _inspect(
     return revision, shown
 
 
+#: Prints the size of the file at ``$FILE``, a commit and a path, and the file as base64, or its size
+#: alone when it is past ``$LIMIT``, or nothing when the commit has no such file. The blob is written
+#: as Git stores it, so no filter or text conversion the repository names is run.
+_BASE_FILE_SCRIPT = (
+    '[ "$(git cat-file -t "$FILE" 2>/dev/null)" = blob ] || exit 0; '
+    'size=$(git cat-file -s "$FILE") || exit 1; echo "$size"; '
+    '[ "$size" -le "$LIMIT" ] || exit 0; git cat-file blob "$FILE" | base64 -w 0'
+)
+
+
+def read_base_file(
+    backend: SandboxBackend,
+    workdir: Path | str,
+    base_sha: str | None,
+    relative: str,
+    *,
+    max_bytes: int,
+    timeout_s: float = DEFAULT_COMMAND_TIMEOUT_S,
+) -> dict[str, Any]:
+    """Read one file as the commit the changes are measured from has it."""
+    if base_sha and not COMMIT_SHA.fullmatch(base_sha):
+        raise HTTPException(status_code=400, detail="base SHA is not a commit hash")
+    exit_code, stdout, stderr = _run_sandbox(
+        backend,
+        workdir=workdir,
+        script=_BASE_FILE_SCRIPT,
+        env={
+            **GIT_VIEW_ENV,
+            "GIT_OPTIONAL_LOCKS": "0",
+            "GIT_NO_LAZY_FETCH": "1",
+            "FILE": f"{base_sha or 'HEAD'}:{relative}",
+            "LIMIT": str(max_bytes),
+        },
+        timeout_s=timeout_s,
+        max_output_bytes=4 * (max_bytes // 3 + 1) + 1024,
+    )
+    size, _, content = stdout.partition("\n")
+    if exit_code != 0 or not re.fullmatch(r"\d*", size):
+        log_command_failure(exit_code, stderr)
+        raise HTTPException(status_code=502, detail="git workspace inspection failed")
+    if not size:
+        raise HTTPException(status_code=404, detail="the base commit has no such file")
+    body: dict[str, Any] = {"path": relative, "kind": "file", "size": int(size)}
+    if int(size) > max_bytes:
+        return {**body, "omitted_reason": "too_large"}
+    return {**body, "content_base64": content}
+
+
 def run_git_metadata(
     backend: SandboxBackend,
     workdir: Path | str,

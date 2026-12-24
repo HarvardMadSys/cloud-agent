@@ -199,6 +199,7 @@ _STATE_CHANGING = [
     "/v1/agent/jobs/ajob_1/terminals/term_1/stream",
     "/v1/agent/jobs/ajob_1/git",
     "/v1/agent/jobs/ajob_1/git/metadata",
+    "/v1/agent/jobs/ajob_1/git/file",
     "/v1/agent/environment-action-runs/arun_1",
 ]
 

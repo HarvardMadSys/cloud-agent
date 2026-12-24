@@ -49,7 +49,7 @@ _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 STATE_CHANGING_GETS = re.compile(
     r"/v1/agent/(?:"
     r"jobs/[^/]+/(?:files|files/image|files/download|workspace/archive|artifacts/images|terminals"
-    r"|terminals/[^/]+/stream|git|git/metadata)"
+    r"|terminals/[^/]+/stream|git|git/metadata|git/file)"
     r"|environment-action-runs/[^/]+"
     r")"
 )

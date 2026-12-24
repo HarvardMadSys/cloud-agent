@@ -28,6 +28,7 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
 from cloud_agent_host.manager_api.routing import route
 from cloud_agent_host.operation_call import open_call
 from cloud_agent_host.retained_workspace import (
+    IMAGE_MAX_BYTES,
     RetainedWorkspaceError,
     list_retained_images,
     read_retained_bytes,
@@ -37,7 +38,7 @@ from cloud_agent_host.retained_workspace import (
 )
 from cloud_agent_host.ssh_access import apply_ssh_access
 from cloud_agent_host.workspace_download import write_workspace_download
-from cloud_agent_host.workspace_git import run_git, run_git_metadata
+from cloud_agent_host.workspace_git import read_base_file, run_git, run_git_metadata
 from cloud_agent_shared.workspace_browser import WorkspacePathError, normalize_workspace_path
 
 if TYPE_CHECKING:
@@ -317,6 +318,30 @@ class WorkspaceRoutes:
                 base_sha,
                 timeout_s=settings.workspace.command_timeout_s,
                 max_output_bytes=settings.workspace.command_output_bytes,
+            ),
+            start_seq=start_seq,
+        )
+
+    @route("GET", "/workspaces/{workspace_id}/git/file")
+    async def git_file(
+        self,
+        workspace_id: str,
+        start_seq: StartSeq,
+        path: str = Query(..., min_length=1, max_length=4096),
+        base_sha: str | None = Query(None, max_length=64),
+    ) -> dict[str, Any]:
+        """Open one file as ``base_sha`` has it, as base64, under the image bound."""
+        relative = _relative_path(path)
+        settings = self._context.settings
+        return await self._context.owner_command(
+            workspace_id,
+            lambda retained, _call: read_base_file(
+                retained,
+                "/workspace",
+                base_sha,
+                relative,
+                max_bytes=IMAGE_MAX_BYTES,
+                timeout_s=settings.workspace.command_timeout_s,
             ),
             start_seq=start_seq,
         )

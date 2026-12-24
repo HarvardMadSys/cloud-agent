@@ -572,6 +572,27 @@ def _attachment(filename: str, fallback: str) -> str:
     return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename, safe='')}"
 
 
+def _file_response(body: dict[str, Any], safe_path: str) -> Response:
+    """A file read's bytes as an attachment, or why there are none."""
+    if body.get("omitted_reason") == "too_large":
+        raise typed_error(413, "file_too_large", "This file is larger than the download limit.")
+    encoded = body.get("content_base64")
+    if not isinstance(encoded, str):
+        raise typed_error(415, "not_a_file", "Only a regular file can be downloaded.")
+    name = _UNSAFE_FILENAME.sub("-", safe_path.rsplit("/", 1)[-1])
+    return Response(
+        _decoded(encoded, "file"),
+        # Never the file's own type: a page or a drawing must not open in the app's origin.
+        media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": _attachment(name, "file"),
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )
+
+
 @router.get("/jobs/{job_id}/files/download")
 async def download_agent_job_workspace_file(
     job_id: str,
@@ -592,23 +613,7 @@ async def download_agent_job_workspace_file(
         body = await sandbox_manager.file_bytes(_workspace_id(job), safe_path)
     except SandboxManagerError as exc:
         raise _workspace_read_error(exc) from exc
-    if body.get("omitted_reason") == "too_large":
-        raise typed_error(413, "file_too_large", "This file is larger than the download limit.")
-    encoded = body.get("content_base64")
-    if not isinstance(encoded, str):
-        raise typed_error(415, "not_a_file", "Only a regular file can be downloaded.")
-    name = _UNSAFE_FILENAME.sub("-", safe_path.rsplit("/", 1)[-1])
-    return Response(
-        _decoded(encoded, "file"),
-        # Never the file's own type: a page or a drawing must not open in the app's origin.
-        media_type="application/octet-stream",
-        headers={
-            "Content-Disposition": _attachment(name, "file"),
-            "Cache-Control": "private, no-store",
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "default-src 'none'; sandbox",
-        },
-    )
+    return _file_response(body, safe_path)
 
 
 @router.get("/jobs/{job_id}/artifacts/images", response_model=AgentWorkspaceImagesResponse)
@@ -1237,3 +1242,26 @@ async def get_agent_job_git_workspace(
         read=lambda manager, workspace_id, base_sha: manager.git(workspace_id, base_sha=base_sha),
     )
     return AgentGitWorkspaceResponse.model_validate(result)
+
+
+@router.get("/jobs/{job_id}/git/file")
+async def download_agent_job_base_file(
+    job_id: str,
+    path: str = Query(..., min_length=1, max_length=4096),
+    user: dict[str, Any] = Depends(require_agent_owner),
+    store: _WorkspaceStorage | None = Depends(get_storage),
+    app_credentials: Any | None = Depends(get_agent_app_credentials),
+) -> Response:
+    """One file as it was before the changes the Git view shows, up to 10 MiB."""
+    job_store = require_store(store)
+    job = await _owned_job(job_store.conversation_queries, job_id, user)
+    try:
+        safe_path = normalize_workspace_path(path)
+    except WorkspacePathError as exc:
+        raise typed_error(400, "invalid_path", str(exc)) from exc
+    sandbox_manager = await _workspace_sandbox_manager(job_store, job, user, app_credentials)
+    try:
+        body = await sandbox_manager.git_file(_workspace_id(job), safe_path, job.get("base_sha"))
+    except SandboxManagerError as exc:
+        raise _workspace_read_error(exc) from exc
+    return _file_response(body, safe_path)
