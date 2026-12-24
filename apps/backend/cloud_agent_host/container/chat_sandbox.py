@@ -804,6 +804,12 @@ class ChatSandboxManager(
 
         ensure_kilo_runtime_once(self, spec, version)
 
+    def warm_first_launch(self, spec: ChatSandboxSpec, container_id: str) -> None:
+        """Do a just-proven Kata guest's once-per-container launch work ahead of its launch."""
+        from cloud_agent_host.member_setup.first_launch_warmup import warm_first_launch
+
+        warm_first_launch(self, spec, container_id)
+
     def ensure_downloaded_runtime(self, spec: ChatSandboxSpec, runtime: str, version: str) -> None:
         """Copy a version downloaded after the image was built into this chat."""
         from cloud_agent_host.member_setup.runtime_install import ensure_downloaded_runtime_once

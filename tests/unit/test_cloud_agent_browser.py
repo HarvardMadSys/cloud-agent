@@ -31,6 +31,7 @@ from tests.support.owners import launch_connection
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_models import BROWSER_SERVICE_UID
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.launch.side_steps import SideSteps
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
 from cloud_agent_host.sandbox_browser import LAUNCHER, ensure_browser_service
 
@@ -129,7 +130,7 @@ def test_a_service_that_cannot_start_never_blocks_the_member(outcome, caplog):
 
 
 @pytest.mark.parametrize("runtime_id", ["claude-code", "kilo"])
-def test_every_runtime_launch_starts_the_service_first(runtime_id):
+def test_every_runtime_launch_starts_the_service(runtime_id):
     events = []
     manager = SimpleNamespace(
         backend=SimpleNamespace(gid=10001, base_env=dict),
@@ -142,7 +143,7 @@ def test_every_runtime_launch_starts_the_service_first(runtime_id):
         ensure_kilo_mcp_runtime=lambda *args: events.append(("kilo",)),
         ensure_codex_mcp_policy=lambda *args: events.append(("codex",)),
         # A direct plan's member starts behind its request meter, which the
-        # host installs (found in place here) after the browser service.
+        # host installs (found in place here).
         exact=HELPER_IN_PLACE,
     )
     spec = ChatSandboxSpec(
@@ -167,12 +168,13 @@ def test_every_runtime_launch_starts_the_service_first(runtime_id):
     )
     factory = ResidentTransportFactory(manager)
 
-    factory._prepare_before_launch(spec, launch)
+    with SideSteps() as side:
+        factory._prepare_before_launch(spec, launch, side)
     context = factory._launch_context(spec, launch, credential="inference-grant")
     factory._prepare_runtime_helpers(spec, launch)  # at the first spawn
 
     # The service runs as its own user, in the agent group.
-    assert events[0] == ("exec", [LAUNCHER, "service", "start"], BROWSER_SERVICE_UID, 10001)
+    assert events.count(("exec", [LAUNCHER, "service", "start"], BROWSER_SERVICE_UID, 10001)) == 1
     # Not a member UID: no member's turn-end reap reaches the browser.
     assert not 11001 <= BROWSER_SERVICE_UID < 11001 + 128
     # The image names the shared browser's paths; a member gets none of its own.

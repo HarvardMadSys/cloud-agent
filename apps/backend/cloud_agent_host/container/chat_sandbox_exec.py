@@ -97,8 +97,10 @@ def install_once(
     if manager.exact.proven.holds_helper(proven, key):
         return
     with install_lock(spec.container_name):
-        install()
-    manager.exact.proven.note_helper(proven, key)
+        # Another launch, or the guest's warm-up, may have installed it while this one waited.
+        if not manager.exact.proven.holds_helper(proven, key):
+            install()
+            manager.exact.proven.note_helper(proven, key)
 
 
 def spawn_target(

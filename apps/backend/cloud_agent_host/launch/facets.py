@@ -19,9 +19,9 @@ if TYPE_CHECKING:
     from cloud_agent_host.launch.facet import LaunchFacet
     from cloud_agent_host.resident_transport import ResidentLaunch
 
-#: The trusted steps before a member's CLI is configured, since what they start
-#: decides what it is told, in the order they run: the sandbox MCP gateway must
-#: start before the slot's runner.
+#: The trusted steps begun before a member's CLI is configured. Admitting sandbox MCP
+#: servers decides what the CLI is told, so its configuration waits for that; the
+#: rest run beside the member's own steps, and end before any of its code runs.
 PREPARE_BEFORE_LAUNCH: tuple[type[LaunchFacet], ...] = (BrowserFacet, SandboxMcpFacet)
 #: The trusted steps at a member's first spawn, after its reap, in the order they run.
 PREPARE_AT_SPAWN: tuple[type[LaunchFacet], ...] = (RuntimeFacet, InferenceFacet)
