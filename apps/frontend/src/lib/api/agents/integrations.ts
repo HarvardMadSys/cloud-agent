@@ -1,19 +1,13 @@
+import type { ApiSchemas } from '../generated';
 import { jsonRequest, requestJson, requestOk } from '../request';
+import type { Sent } from '../sent';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { worded } from '@/lib/utils/errors';
 
-export interface CreateGitHubRepositoryRequest {
-  name: string;
-  description?: string;
-  private: boolean;
-}
+export type CreateGitHubRepositoryRequest = ApiSchemas['CreateGitHubRepositoryRequest'];
 
-export interface CreatedGitHubRepository {
-  repo: string;
-  web_url: string;
-  /** Whether the connected GitHub App can already use the repository. */
-  accessible: boolean;
-}
+/** `accessible`: whether the connected GitHub App can already use the repository. */
+export type CreatedGitHubRepository = ApiSchemas['CreateGitHubRepositoryResponse'];
 
 /** Never retried automatically: a failed response can follow a repository GitHub did create. */
 export async function createGitHubRepository(
@@ -22,41 +16,22 @@ export async function createGitHubRepository(
   return requestJson('/v1/agent/repositories', jsonRequest('POST', request));
 }
 
-export type AgentIntegrationProvider = 'github' | 'gitlab';
+export type AgentIntegrationProvider = ApiSchemas['SourceControlProviderResponse']['provider'];
 
 /** The deployment's side of a provider, not the user's connection to it. */
-export type SourceControlLoadStatus = 'unconfigured' | 'unavailable' | 'ready';
+export type SourceControlLoadStatus = ApiSchemas['SourceControlProviderResponse']['load_status'];
 
-export interface AgentIntegrationAccountApi {
-  id: string;
-  label: string;
-}
+export type AgentIntegrationAccountApi = Sent<ApiSchemas['SourceControlAccount']>;
 
-export interface AgentIntegrationProviderApi {
-  provider: AgentIntegrationProvider;
-  configured: boolean;
-  connected: boolean;
-  connect_url: string | null;
-  manage_url?: string | null;
-  capabilities: string[];
-  accounts: AgentIntegrationAccountApi[];
-  repositories: unknown[];
-  error?: string | null;
-  load_status?: SourceControlLoadStatus;
-}
+export type AgentIntegrationProviderApi = Sent<ApiSchemas['SourceControlProviderResponse']>;
 
-export interface AgentIntegrationsApi {
-  providers: AgentIntegrationProviderApi[];
-}
+export type AgentIntegrationsApi = Sent<ApiSchemas['SourceControlIntegrationsResponse']>;
 
 export async function getAgentIntegrations(): Promise<AgentIntegrationsApi> {
   return requestJson('/v1/agent/integrations');
 }
 
-export interface GitHubConnectionApi {
-  connections: unknown[];
-  install_url: string | null;
-}
+export type GitHubConnectionApi = Sent<ApiSchemas['GitHubConnectionResponse']>;
 
 /** Refusals said in the reader's language, by code (`_busy` in `api/source_control.py`). */
 const DISCONNECT_REFUSALS: Readonly<Record<string, TranslationKey>> = {
@@ -107,12 +82,8 @@ export async function disconnectAgentIntegration(
   ).catch(worded(DISCONNECT_REFUSALS));
 }
 
-export interface RepoBranchesApi {
-  default: string | null;
-  branches: string[];
-  /** The repository may have branches that `branches` leaves out. */
-  truncated?: boolean;
-}
+/** `truncated`: the repository may have branches that `branches` leaves out. */
+export type RepoBranchesApi = Sent<ApiSchemas['RepoBranchesResponse']>;
 
 export async function listRepoBranches(repo: string): Promise<RepoBranchesApi> {
   return requestJson(`/v1/agent/branches?repo=${encodeURIComponent(repo)}`);

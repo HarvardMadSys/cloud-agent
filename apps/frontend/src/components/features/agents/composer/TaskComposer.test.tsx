@@ -526,7 +526,11 @@ describe('TaskComposer source-control onboarding', () => {
     vi.mocked(getAgentConfig).mockReset().mockResolvedValue(config());
     vi.mocked(listAgentConversations).mockReset();
     vi.mocked(listRepoBranches).mockReset();
-    vi.mocked(listRepoBranches).mockResolvedValue({ default: 'dev', branches: ['dev', 'main'] });
+    vi.mocked(listRepoBranches).mockResolvedValue({
+      default: 'dev',
+      branches: ['dev', 'main'],
+      truncated: false,
+    });
   });
 
   afterEach(() => cleanup());
@@ -758,6 +762,7 @@ describe('TaskComposer source-control onboarding', () => {
         repo: 'owner/new-repo',
         web_url: 'https://github.com/owner/new-repo',
         accessible: true,
+        default_branch: 'main',
       });
       render(<TaskComposer />);
       const task = await screen.findByRole('textbox');
@@ -1674,7 +1679,7 @@ describe('TaskComposer source-control onboarding', () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config({ repos: ['owner/a', 'owner/b'] }));
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
     vi.mocked(listRepoBranches)
-      .mockResolvedValueOnce({ default: 'release', branches: ['release'] })
+      .mockResolvedValueOnce({ default: 'release', branches: ['release'], truncated: false })
       .mockReturnValueOnce(new Promise(() => {}));
 
     render(<TaskComposer />);
@@ -1757,7 +1762,7 @@ describe('durable new-task drafts', () => {
     vi.mocked(getAgentConfig).mockReset().mockResolvedValue(config());
     vi.mocked(listRepoBranches)
       .mockReset()
-      .mockResolvedValue({ default: 'dev', branches: ['dev', 'main'] });
+      .mockResolvedValue({ default: 'dev', branches: ['dev', 'main'], truncated: false });
     vi.mocked(listSkills).mockResolvedValue([]);
     vi.mocked(listMcpConnections).mockResolvedValue({ connections: [], templates: [] });
     vi.mocked(getMcpConnectionCapabilities).mockResolvedValue([]);
@@ -1904,7 +1909,7 @@ describe('TaskComposer plugins', () => {
       );
     vi.mocked(listRepoBranches)
       .mockReset()
-      .mockResolvedValue({ default: 'dev', branches: ['dev'] });
+      .mockResolvedValue({ default: 'dev', branches: ['dev'], truncated: false });
     vi.mocked(listSkills).mockResolvedValue([]);
     vi.mocked(listMcpConnections).mockResolvedValue({ connections: [], templates: [] });
     vi.mocked(getMcpConnectionCapabilities).mockResolvedValue([]);
@@ -2053,7 +2058,11 @@ describe('TaskComposer goal command', () => {
     vi.mocked(createAgentJob).mockReset();
     vi.mocked(getAgentConfig).mockReset();
     vi.mocked(listRepoBranches).mockReset();
-    vi.mocked(listRepoBranches).mockResolvedValue({ default: 'dev', branches: ['dev', 'main'] });
+    vi.mocked(listRepoBranches).mockResolvedValue({
+      default: 'dev',
+      branches: ['dev', 'main'],
+      truncated: false,
+    });
     vi.mocked(getAgentConfig).mockResolvedValue(config());
   });
 

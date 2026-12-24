@@ -109,7 +109,11 @@ beforeEach(() => {
   vi.mocked(listEnvironments).mockResolvedValue({ environments: [], globals: GLOBALS });
   vi.mocked(getGlobalEnvironment).mockResolvedValue(GLOBALS);
   vi.mocked(getAgentConfig).mockResolvedValue(config());
-  vi.mocked(listRepoBranches).mockResolvedValue({ default: 'main', branches: ['main'] });
+  vi.mocked(listRepoBranches).mockResolvedValue({
+    default: 'main',
+    branches: ['main'],
+    truncated: false,
+  });
 });
 afterEach(() => {
   cleanup();
@@ -150,7 +154,11 @@ describe('a second New task page', () => {
   });
 
   it('keeps the branch picked from the last answer when the read behind it fails', async () => {
-    vi.mocked(listRepoBranches).mockResolvedValue({ default: 'main', branches: ['main', 'dev'] });
+    vi.mocked(listRepoBranches).mockResolvedValue({
+      default: 'main',
+      branches: ['main', 'dev'],
+      truncated: false,
+    });
     const { now } = await revisit({ initialRepo: 'owner/a' });
     const branch = () => screen.findByRole('button', { name: 'Branch' });
     await waitFor(async () => expect(await branch()).toHaveTextContent('main'));
@@ -255,7 +263,9 @@ describe('a New task page opened after its task was run', () => {
     return {
       page,
       branchesRead: () =>
-        act(async () => branches.resolve({ default: 'main', branches: ['main', 'dev'] })),
+        act(async () =>
+          branches.resolve({ default: 'main', branches: ['main', 'dev'], truncated: false }),
+        ),
       taskCreated: () => act(async () => created.resolve({ id: 'job' } as AgentJobApi)),
     };
   }
@@ -337,7 +347,11 @@ describe('a New task page opened after its task was run', () => {
   });
 
   it('runs on the branch saved with the draft before the list is read again', async () => {
-    vi.mocked(listRepoBranches).mockResolvedValue({ default: 'main', branches: ['main', 'dev'] });
+    vi.mocked(listRepoBranches).mockResolvedValue({
+      default: 'main',
+      branches: ['main', 'dev'],
+      truncated: false,
+    });
     const page = render(<TaskComposer initialRepo="owner/a" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Branch' }));
     fireEvent.click(await screen.findByRole('option', { name: 'dev' }));
