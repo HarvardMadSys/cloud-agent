@@ -344,7 +344,8 @@ after each further try that fails for the same reason, up to every 10 minutes;
 `compute_operation_needs_attention` is logged once for each new reason. When a
 newer control-plane release replaces the one that queued an update, that
 update ends as cancelled (step `superseded`), keeping the reason it was still
-waiting, and the newer release queues its own.
+waiting, and the newer release queues its own. For a Host that is offline it waits
+until the Host is back, unless the unfinished update may have taken it down.
 
 A rollout waits while a Host carries a deployment drain fence. If the fence
 stays 30 minutes on a Host off the control plane's commit,

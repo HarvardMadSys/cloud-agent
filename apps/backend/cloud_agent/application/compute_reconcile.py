@@ -83,6 +83,7 @@ _RELEASE_ACTIVE = {"pending", "running", "waiting", "unknown"}
 _RELEASE_ATTEMPTS = 3
 # In an update's result while a deployment may have replaced the running Host and its outcome is
 # not known. Such an update goes on with the Host offline, which may be that deployment's doing.
+# In the parameters of the next release's update when it follows one that ended like that.
 _ROLLOUT_UNANSWERED = "rollout_unanswered"
 # A deployment drain fence normally lasts one rollout. One kept this long on a Host
 # off the control plane's commit is reported: someone has to resume it.
@@ -666,7 +667,8 @@ class ComputeReconciler:
         The exact-SHA claim fence keeps such a host from taking new chats until then. An
         observation-only import has no deployment profile and is never upgraded. One rollout
         per release: only a release the host left since, or an update cancelled as superseded,
-        is rolled out again, so a failed rollout never repeats itself.
+        is rolled out again, so a failed rollout never repeats itself. An offline Host waits
+        until it is back, unless its last update may be why it is offline.
         """
         if not row.get("external_id"):
             return
@@ -695,12 +697,19 @@ class ComputeReconciler:
                 return
             # A server returns to an earlier commit after a rollback: a request of its own.
             request_id = f"{request_id}:{last['id']}"
+        unanswered = bool(last and (last.get("result") or {}).get(_ROLLOUT_UNANSWERED))
         host = await self.host_pool.get_host(host=hosts[0]["host"])
-        if host is None or host.get("status") != "online" or not host.get("enrolled"):
+        if host is None or not host.get("enrolled"):
+            return
+        if host.get("status") != "online" and not unanswered:
             return
         if self._on_release(host, profile, release):
             return
-        parameters = {"allocation_id": row["id"], "deployment_sha": release.sha}
+        parameters = {
+            "allocation_id": row["id"],
+            "deployment_sha": release.sha,
+            **({_ROLLOUT_UNANSWERED: True} if unanswered else {}),
+        }
         await self.repository.create_operation(
             request_id=request_id,
             fingerprint=fingerprint("upgrade", parameters),
@@ -812,7 +821,12 @@ class ComputeReconciler:
         )
         advertises = shared_deployment_capability(release.sha) in (host.get("capabilities") or [])
         if not advertises:
-            unanswered = bool(operation.get("result", {}).get(_ROLLOUT_UNANSWERED))
+            unanswered = bool(
+                operation.get("result", {}).get(
+                    _ROLLOUT_UNANSWERED,
+                    (operation.get("parameters") or {}).get(_ROLLOUT_UNANSWERED),
+                )
+            )
             if host.get("status") != "online" and not unanswered:
                 await self.steps.wait(
                     operation,
@@ -921,7 +935,7 @@ class ComputeReconciler:
             "blocked",
             "restored",
             "The new release failed and the host is serving its previous release again.",
-            result={"restored": True},
+            result={"restored": True, _ROLLOUT_UNANSWERED: None},
         )
 
     async def require_fresh_host(self, host: dict[str, Any] | None) -> None:

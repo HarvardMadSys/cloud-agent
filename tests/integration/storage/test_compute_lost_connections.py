@@ -202,3 +202,57 @@ async def test_an_update_is_repeated_after_a_lost_connection_and_alerts_when_it_
     else:
         failing = ("compute_operation_failing", "upgrade failed 6 times: ssh_connection_failed")
         assert (upgrades[0]["state"], calls, alerts) == ("blocked", 6, [failing])
+
+
+@pytest.mark.parametrize("sent", [True, False])
+async def test_the_next_release_reaches_a_host_that_an_unfinished_update_left_offline(
+    sent, host_pool_db, host_pool_store, hosts, monkeypatch, alerts
+):
+    """A Host that no deployment took down is waited for, as before."""
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    assert (await run_next(r))["state"] == "succeeded"
+    release = SimpleNamespace(sha="c" * 40, digest="d" * 64, bundle=b"bundle", path="/release")
+    monkeypatch.setattr(
+        "cloud_agent.application.compute_reconcile.load_control_plane_host_release",
+        lambda *_: release,
+    )
+
+    async def host_is(status: str, commit: str) -> None:
+        async with host_pool_db.acquire() as conn:
+            await conn.execute(
+                """UPDATE agent_runner_hosts SET status=$1,
+                   capabilities=jsonb_build_array($2::text)""",
+                status,
+                f"shared-sandbox-deployment:{commit}",
+            )
+
+    deployed = []
+
+    async def deploy(_node, profile, intent, _token, **kwargs):
+        deployed.append((profile.deployment_sha[0], kwargs["resume"]))
+        if profile.deployment_sha == "c" * 40:
+            await host_is("offline", "b" * 40)
+            raise _lost_connection()
+        await host_is("online", profile.deployment_sha)
+        return BootstrapResult(ready=True, host=intent.host, deployment_sha=profile.deployment_sha)
+
+    r.bootstrap.deploy.side_effect = deploy
+    await host_is("online", "b" * 40)
+    await r.worker.reconciler.schedule()
+    if sent:
+        assert (await run_next(r))["step"] == "deploying"
+    else:
+        await host_is("offline", "b" * 40)
+        assert (await run_next(r))["step"] == "waiting_for_heartbeat"
+    # The control plane is replaced by the next release.
+    release.sha = "e" * 40
+    await _run_what_is_due(r, host_pool_db, 6)
+
+    upgrades = [op for op in await r.repo.list_operations() if op["kind"] == "upgrade"]
+    if sent:
+        assert [op["state"] for op in upgrades] == ["succeeded", "cancelled"]
+        assert deployed == [("c", False), ("e", True)]
+    else:
+        assert [op["state"] for op in upgrades] == ["cancelled"]
+        assert deployed == []
+    assert alerts == []

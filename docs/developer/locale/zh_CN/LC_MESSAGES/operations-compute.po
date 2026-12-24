@@ -948,7 +948,7 @@ msgstr ""
 "和源码包相同的已保存部署配置，连同使用它们的分配和自动扩缩容预留，会一起前进，所以之后的替换节点或新的池成员看到的都是同一个版本。部署的就绪检查不会等待这些主机；它们报告新"
 " commit 之后，就会重新接收新对话。如果滚动升级停掉了正在运行的那一代之后失败，会恢复之前保存的源码包。基于文件的部署配置永远不会被改写。"
 
-#: ../developer/operations-compute.md:338
+#: ../developer/operations-compute.md
 msgid ""
 "An update that has to wait, for example because the control plane cannot "
 "reach the Host's sandbox manager, tries again after 30 seconds and then "
@@ -957,13 +957,15 @@ msgid ""
 "for each new reason. When a newer control-plane release replaces the one "
 "that queued an update, that update ends as cancelled (step `superseded`),"
 " keeping the reason it was still waiting, and the newer release queues "
-"its own."
+"its own. For a Host that is offline it waits until the Host is back, "
+"unless the unfinished update may have taken it down."
 msgstr ""
 "需要等待的更新（例如控制平面无法连接到 Host 的 sandbox manager）会在 30 "
 "秒后重试；此后每次因同一原因失败，等待时间都会翻倍，最长每 10 "
 "分钟一次。每出现一个新原因，`compute_operation_needs_attention` "
 "只记录一次。如果更新的控制平面版本取代了排入这次更新的版本，这次更新会以已取消结束（步骤为 "
-"`superseded`），并保留它此前等待的原因，由新版本排入自己的更新。"
+"`superseded`），并保留它此前等待的原因，由新版本排入自己的更新。如果 Host "
+"离线，新版本会等它恢复后再排入，除非可能正是那次未完成的更新使它离线。"
 
 #: ../developer/operations-compute.md:346
 msgid ""
