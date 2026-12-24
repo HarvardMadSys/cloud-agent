@@ -331,7 +331,8 @@ def test_a_stopped_prompt_keeps_its_note_when_it_joins_an_earlier_one():
     first[2]["parts"].append({**marked["parts"][1], "id": "note", "messageID": "m-3"})
     request = _asked_to_compact("m-11", overflow=True)
     server = Server()
-    _next_turn(server, *first, marked, copy_of_first, request)
+    summary = _reply("m-8", "m-7", "stop", summary=True)
+    _next_turn(server, *first, marked, summary, copy_of_first, request)
 
     assert _texts(server.history)[1] == ["the long one", note, "a short one", note, "again"]
 
@@ -437,33 +438,94 @@ def test_a_prompt_that_fits_is_kept_whole_after_a_finished_compaction():
     long = _texts(history)[1]
     _next_turn(server, *history)
 
-    # The server's repetition of the prompt is enough: seen twice, it may not fit.
-    assert _texts(server.history) == [["first"], [""], [*long, "again"], [""]]
+    assert _texts(server.history) == [["first"], long, [""], [*long, "again"], [""]]
     assert server.asked["messageID"] == "m-9"
     assert "does not fit" not in str(server.errors)
 
 
-@pytest.mark.parametrize("asked_again", [True, False])
-def test_a_prompt_of_half_the_window_fits_once_its_copies_are_gone(asked_again):
-    """The server repeats the prompt behind a summary, and the model saw it twice."""
-    server = Server()
-    history = _compacted_twice()
-    prompt = history[6]
-    _next_turn(server, *history[:7], *(history[-2:] if asked_again else []))
+def _repeated_behind_a_summary(prompt: str, original: str) -> list[dict[str, Any]]:
+    """The server compacted for ``original``, wrote ``prompt`` again, and failed on it."""
+    return [
+        _asked_to_compact(f"{original}-c", overflow=True),
+        _reply(f"{original}-s", f"{original}-c", "stop", summary=True),
+        _user(f"{original}-r", prompt),
+        _reply(f"{original}-e", f"{original}-r", None, error={"name": "APIError"}),
+    ]
 
-    assert [m["info"]["id"] for m in server.history] == ["m-1", "m-2", "m-4", "m-5", "m-6", "m-7"]
-    assert server.history[-1] == prompt
+
+def _sends(prompt: str, *ends: str) -> list[dict[str, Any]]:
+    """The owner's first message, and then ``prompt`` once for each way that its turn ended."""
+    history = [_user("m-0", "first"), _reply("m-0a", "m-0", "stop")]
+    for n, end in enumerate(ends, 1):
+        history.append(_user(f"m-{n}", prompt))
+        if end == "answered":
+            history.append(_reply(f"m-{n}a", f"m-{n}", "stop"))
+        elif end == "failed after a step":
+            history.append(_reply(f"m-{n}a", f"m-{n}", "tool-calls"))
+            history.append(_reply(f"m-{n}b", f"m-{n}", error={"name": "APIError"}))
+        elif end == "failed":
+            history.append(_reply(f"m-{n}a", f"m-{n}", error={"name": "APIError"}))
+        elif end == "compacted":
+            history += _repeated_behind_a_summary(prompt, f"m-{n}")
+        else:
+            history += [_asked_to_compact(f"m-{n}-c", overflow=True), _stopped_in(f"m-{n}-c")]
+    return history
+
+
+@pytest.mark.parametrize(
+    "ends",
+    [
+        ("compacted",),
+        ("failed", "compacted"),
+        ("failed after a step", "compacted"),
+        ("answered", "compacted"),
+        ("failed", "failed", "compacted"),
+        ("answered", "failed", "compacted"),
+        ("compacted", "compacted"),
+        ("failed", "compacted", "compacted"),
+    ],
+    ids=" ".join,
+)
+def test_a_text_sent_again_stays_a_turn_of_its_own(ends):
+    """The owner may send the same text again, and only the server's repetition is no turn."""
+    server = Server()
+    sent = _sends("the same prompt", *ends)
+    _next_turn(server, *sent)
+
+    assert server.history == sent
     assert server.asked["parts"] == [{"type": "text", "text": "again"}]
+    history = [*sent, _user("m-x", "again"), _reply("m-xa", "m-x", "stop")]
+    turns = ["m-0", *(f"m-{n}" for n in range(1, len(ends) + 1)), "m-x"]
+    forks = [BRIDGE["fork_payload"](history, n) for n in range(1, len(turns) + 1)]
+    assert forks == [*({"messageID": each} for each in turns[1:]), {}]
+    with pytest.raises(BRIDGE["BridgeError"]):
+        BRIDGE["fork_payload"](history, len(turns) + 1)
 
 
-def test_an_equal_message_of_an_answered_turn_is_no_copy():
-    history = _compacted_twice()
-    answered = [*history[:7], _reply("m-8", "m-7", "stop")]
-    later = [_user("m-a", *_texts(history)[1]), *history[-2:]]
+@pytest.mark.parametrize(
+    "ends",
+    [
+        ("failed", "stopped"),
+        ("failed", "failed", "stopped"),
+        ("answered", "failed", "stopped"),
+        ("compacted", "stopped"),
+    ],
+    ids=" ".join,
+)
+def test_a_text_sent_again_is_counted_when_the_next_prompt_joins_it(ends):
+    """All prompts since the last answer or summary become one message, and still count."""
     server = Server()
-    _next_turn(server, *answered, *later)
+    _next_turn(server, *_sends("the same prompt", *ends))
+    history = [*server.history, _reply("m-s", server.asked["messageID"], "stop", summary=True)]
+    joined = next(m for m in history if m["parts"] and m["parts"][-1].get("text") == "again")
+    copy = {**joined, "info": {**joined["info"], "id": "m-r"}}
+    history += [copy, _reply("m-ra", "m-r", "stop"), _user("m-y", "last")]
 
-    assert server.history[:8] == answered
+    # The first message, the same text once for each end, "again" and "last".
+    turns = len(ends) + 3
+    assert BRIDGE["fork_payload"](history, turns) == {}
+    assert BRIDGE["fork_payload"](history, turns - 1) == {"messageID": "m-y"}
+    assert BRIDGE["fork_payload"](history, 1) == {"messageID": "m-1"}
 
 
 def test_a_prompt_that_joined_the_servers_copy_counts_once_for_a_fork():

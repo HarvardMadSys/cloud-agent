@@ -113,23 +113,16 @@ def _is_marked(part: Any, mark: str) -> bool:
     return isinstance(metadata, dict) and metadata.get(mark) is True
 
 
-def _folded_parts(first: dict[str, Any], later: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The parts of ``later`` prompts to add to ``first``, each with its note if it was stopped."""
-    held = _texts(first)
+def _folded_parts(later: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The parts of ``later`` prompts to add to the first, each with its note if it was stopped."""
     folded = []
-    copied = False
     for part in (part for message in later for part in message["parts"]):
         if part.get("synthetic"):
             continue
         plain = {k: v for k, v in part.items() if k not in {"id", "messageID", "sessionID"}}
         if part.get("type") == "text" and not _is_marked(part, STOPPED):
-            # The server's own copy of a prompt is not another one.
-            copied = part.get("text") in held
             plain["metadata"] = {**(part.get("metadata") or {}), FOLDED: True}
-        elif part.get("type") != "text":
-            copied = False
-        if not copied:
-            folded.append(plain)
+        folded.append(plain)
     return folded
 
 
@@ -141,11 +134,10 @@ class UnfinishedCompaction(NamedTuple):
     leftovers: list[dict[str, Any]]
     #: The unanswered prompts, oldest first: the last one is what the turn worked on.
     prompts: list[dict[str, Any]]
+    #: Those of them that the server wrote again behind a summary.
+    copies: list[dict[str, Any]]
     #: The prompts before those that the model still sees.
     earlier: list[dict[str, Any]]
-    #: What the first of the unanswered prompts is the server's repetition of. The
-    #: model may still see it too, so that a prompt of half the window never fits.
-    copies: list[dict[str, Any]]
     #: What the agent already did for the last prompt.
     steps: list[dict[str, Any]]
     #: Whether the conversation did not fit the window.
@@ -158,9 +150,7 @@ class UnfinishedCompaction(NamedTuple):
     @property
     def joins(self) -> bool:
         """Whether the next prompt has to join the unanswered ones to be answered."""
-        # Without its copies, a prompt with no steps yet may fit as it is.
-        fits = bool(self.copies) and not self.steps
-        return self.overflow and self.repeats and not self.too_long and not fits
+        return self.overflow and self.repeats and not self.too_long
 
 
 def _finished(info: dict[str, Any]) -> bool:
@@ -175,29 +165,6 @@ def _step_finished(info: dict[str, Any]) -> bool:
 
 def _is_user(message: dict[str, Any]) -> bool:
     return message["info"].get("role") == "user"
-
-
-def _copies(
-    rows: list[dict[str, Any]], prompts: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    """The messages of ``rows`` that the server repeated as the first of ``prompts``."""
-    texts = _texts(prompts[0]) if prompts else []
-    # A compaction that names a message as the first it keeps needs it.
-    kept = {(_compaction_part(m) or {}).get("tail_start_id") for m in rows}
-    copies: list[dict[str, Any]] = []
-    compacted = False
-    for message in reversed(rows):
-        info = message["info"]
-        own = _texts(message)
-        if _finished(info) and info.get("summary") is not True:
-            break
-        if _compaction_part(message) is not None:
-            compacted = True
-        elif not _is_user(message):
-            compacted = compacted and (info.get("summary") is True or not _step_finished(info))
-        elif compacted and own and texts[: len(own)] == own and info.get("id") not in kept:
-            copies.append(message)
-    return copies
 
 
 def _history(messages: Any) -> list[dict[str, Any]]:
@@ -234,15 +201,22 @@ def _unanswered(rows: list[dict[str, Any]]) -> tuple[int, list[dict[str, Any]]]:
     return first_at, steps
 
 
+def _copies(rows: list[dict[str, Any]], prompts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The ``prompts`` that directly follow a finished summary and repeat one before them.
+
+    An equal prompt anywhere else is the owner's, who may send the same text again.
+    """
+    copies = []
+    for i, message in enumerate(prompts):
+        before = rows[: rows.index(message)][-1:]
+        summary = any(m["info"].get("summary") is True and _finished(m["info"]) for m in before)
+        if summary and any(_texts(m) == _texts(message) for m in prompts[:i]):
+            copies.append(message)
+    return copies
+
+
 def _asked(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [m for m in rows if _is_user(m) and _compaction_part(m) is None]
-
-
-def repeated_prompts(messages: Any) -> list[dict[str, Any]]:
-    """The copies of the prompt that a turn left unanswered after a finished compaction."""
-    rows = _history(messages)
-    first_at, _ = _unanswered(rows)
-    return _copies(rows[:first_at], _asked(rows[first_at:]))
 
 
 def unfinished_compaction(messages: Any) -> UnfinishedCompaction | None:
@@ -258,11 +232,8 @@ def unfinished_compaction(messages: Any) -> UnfinishedCompaction | None:
         return None
     first_at, steps = _unanswered(rows[:at])
     prompts = [*_asked(rows[first_at:at]), *(m for m in after if _is_platform_user(m))]
-    copies = _copies(rows[:first_at], prompts)
     seen = {m["info"].get("id") for m in carried_messages(rows[:at])}
-    earlier = [
-        m for m in _asked(rows[:first_at]) if m["info"].get("id") in seen and m not in copies
-    ]
+    earlier = [m for m in _asked(rows[:first_at]) if m["info"].get("id") in seen]
     answered = any(
         _step_finished(m["info"]) and m["info"].get("summary") is not True
         for m in rows[_last_summary(rows[:at]) + 1 : first_at]
@@ -276,8 +247,8 @@ def unfinished_compaction(messages: Any) -> UnfinishedCompaction | None:
         request,
         [m for m in after if not _is_platform_user(m)],
         prompts,
+        _copies(rows, prompts),
         earlier,
-        copies,
         steps,
         part.get("overflow") is True or overflowed,
         overflowed and not answered,
@@ -1623,9 +1594,8 @@ class Bridge:
 
         Elsewhere the request is removed, and the server makes its own for the whole
         conversation: in Kilo, which compacts one of any size, and in OpenCode when
-        nothing comes before the unanswered prompt, or only the server's copy of it. If
-        that did not fit before, the agent's steps for the prompt are left out, or else
-        the prompt is shortened.
+        nothing comes before the unanswered prompt. If that did not fit before, the
+        agent's steps for the prompt are left out, or else the prompt is shortened.
         """
         deadline = time.monotonic() + REST_TIMEOUT_S
         while self._is_running() and time.monotonic() < deadline:
@@ -1636,9 +1606,6 @@ class Bridge:
                 self._delete(notice)
                 history.remove(notice)
         left = unfinished_compaction(history)
-        if self.runtime != "kilo":
-            for message in repeated_prompts(history) if left is None else left.copies:
-                self._delete(message)
         if left is None:
             self._compaction_open = False
             return body
@@ -1668,7 +1635,7 @@ class Bridge:
         """Add the prompt to the unanswered ones and have the same compaction made again."""
         first, *later = left.prompts
         folded = {**text, "metadata": {**text.get("metadata", {}), FOLDED: True}}
-        added = [*_folded_parts(first, later), folded]
+        added = [*_folded_parts([m for m in later if m not in left.copies]), folded]
         self.request(
             "POST",
             self._session_path("message"),
