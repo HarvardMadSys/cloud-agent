@@ -39,7 +39,6 @@ import {
 import { DeferredCreateRepositoryDialog } from './DeferredCreateRepositoryDialog';
 import { ComposerPlusMenu } from './ComposerPlusMenu';
 import { ComposerCommandMenu } from './ComposerCommandMenu';
-import { withGoalCommand } from './composerCommands';
 import { useContextCommandDialog } from '../context/ContextCommandDialog';
 import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import { useAttachments } from '../attachments/useAttachments';
@@ -190,7 +189,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     value: task,
     setValue: setTask,
     focusComposer: () => taskBox.current?.focus(),
-    onNeedsObjective: () => setGoalHint(t('goal.needsObjective')),
+    setHint: setGoalHint,
     onApply: applyGoalObjective,
     onError: setError,
     onContext: contextCommand.open,
@@ -359,12 +358,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       }
     }
     setRefreshing(false);
-  }
-
-  function insertGoalCommand() {
-    setGoalHint(null);
-    setTask(withGoalCommand);
-    taskBox.current?.focus();
   }
 
   function requestBody(prompt: string, goal?: GoalInputApi): CreateAgentJobRequest {
@@ -562,7 +555,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                         : String(selectedSkills.length)
                     }
                     goalSummary={t('commands.goalHint')}
-                    onOpenGoal={insertGoalCommand}
+                    onOpenGoal={goalCommand.insert}
                     mcp={mcp}
                     mcpBlockedReason={runtime ? mcpBlockedReason(config, runtime, t) : undefined}
                     ssh={ssh}

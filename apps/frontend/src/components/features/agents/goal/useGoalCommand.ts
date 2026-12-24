@@ -13,6 +13,7 @@ import {
   parseActionCommand,
   parseContextCommand,
   parseGoalCommand,
+  withGoalCommand,
   type ActionCommandName,
   type ComposerCommand,
 } from '../composer/composerCommands';
@@ -40,8 +41,8 @@ interface GoalCommandWiring {
    */
   setValue: Dispatch<SetStateAction<string>>;
   focusComposer: () => void;
-  /** The box held `/goal` and nothing else. */
-  onNeedsObjective: () => void;
+  /** Shows the hint under the box (the box held `/goal` and nothing else), or clears it. */
+  setHint: (hint: string | null) => void;
   onApply: (objective: string) => Promise<void>;
   onError: (message: string) => void;
   /** Runs `/context`; without it the command is not offered. */
@@ -67,6 +68,8 @@ export interface GoalCommandControls {
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
   /** Run the command the box holds. True when the box was a command at all. */
   submit: () => Promise<boolean>;
+  /** The plus menu's Goal row: make what was typed the goal command and return to the box. */
+  insert: () => void;
 }
 
 /**
@@ -77,7 +80,7 @@ export function useGoalCommand({
   value,
   setValue,
   focusComposer,
-  onNeedsObjective,
+  setHint,
   onApply,
   onError,
   onContext,
@@ -184,7 +187,7 @@ export function useGoalCommand({
     if (!command) return false;
     if (command.kind === 'empty') {
       // Not cleared: the token begins the sentence the owner is about to finish.
-      onNeedsObjective();
+      setHint(t('goal.needsObjective'));
       return true;
     }
     const submitted = value;
@@ -214,6 +217,11 @@ export function useGoalCommand({
     busy,
     onKeyDown,
     submit,
+    insert: () => {
+      setHint(null);
+      setValue(withGoalCommand);
+      focusComposer();
+    },
   };
 }
 
