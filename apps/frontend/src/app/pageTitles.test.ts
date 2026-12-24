@@ -19,7 +19,7 @@ const EXCEPTIONS: Record<string, string> = {
 // Wrappers that name only their own waiting and refusal states.
 const GATES = new Set(['LocalAccountGate']);
 
-const NAMES = /\buseDocumentTitle\(|<DocumentTitle\b/;
+const NAMES = /\b(?:useDocumentTitle|useAdminTitle)\(|<DocumentTitle\b/;
 
 function pages(dir = APP): string[] {
   return readdirSync(dir).flatMap((name) => {

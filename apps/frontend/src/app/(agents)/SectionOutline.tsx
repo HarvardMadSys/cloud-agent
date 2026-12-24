@@ -1,7 +1,6 @@
 'use client';
 
 import { useLayoutEffect, type ReactNode } from 'react';
-import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useLocale, useT } from '@/components/providers';
 import { adminSectionAt } from '@/components/features/admin/adminSections';
 import { ArchiveOutline } from '@/components/features/agents/sidebar/ArchiveOutline';
@@ -14,6 +13,7 @@ import { useSkeleton } from '@/lib/useSkeleton';
 import { Bone } from '@/components/ui/Bone';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { ADMIN_COLUMN } from './admin/adminColumn';
+import { useAdminTitle } from './admin/useAdminTitle';
 
 /** What a settings page's header says, and the action beside it where it has one. */
 interface SettingsHead {
@@ -122,7 +122,7 @@ function AdminOutline({ path }: { path: string }) {
   const { locale, t } = useLocale();
   const section = adminSectionAt(path);
   const key = section?.key ?? 'overview';
-  useDocumentTitle({ key: `pageTitle.admin.${key === 'runs' ? 'activity' : key}` });
+  useAdminTitle(key);
   // Users is the one page of the console whose own words are translated.
   const translated = key === 'users';
   return (
