@@ -1,5 +1,7 @@
 'use client';
 
+import { memo } from 'react';
+
 import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
@@ -227,8 +229,10 @@ function StepName({ step }: { step: TrajectoryStep }) {
 const ROW_HALF =
   'contents [@container(min-width:36rem)]:flex [@container(min-width:36rem)]:min-w-0 [@container(min-width:36rem)]:flex-1 [@container(min-width:36rem)]:items-baseline [@container(min-width:36rem)]:gap-3';
 
-export function TrajectoryStepRow({
-  row,
+function StepRowView({
+  step,
+  tone,
+  context,
   open,
   inspectorOpen,
   range,
@@ -237,8 +241,7 @@ export function TrajectoryStepRow({
   grouped = false,
   runStartedAt,
   onSelect,
-}: {
-  row: TrajectoryRow;
+}: Pick<TrajectoryRow, 'step' | 'tone' | 'context'> & {
   open: boolean;
   /** The inspector is open, for any step, and narrows the list. */
   inspectorOpen: boolean;
@@ -255,7 +258,6 @@ export function TrajectoryStepRow({
   onSelect: (key: string) => void;
 }) {
   const t = useT();
-  const { step } = row;
   const reading = stepReading(step);
   const showsResult = rowShowsResult(step, reading);
   const half = showsResult ? ROW_HALF : 'contents';
@@ -269,14 +271,14 @@ export function TrajectoryStepRow({
         type="button"
         data-list-row=""
         data-step-key={step.key}
-        data-context-row={row.context || undefined}
+        data-context-row={context || undefined}
         data-parent-key={step.parentKey}
         data-delegation-parent-key={step.delegationParentKey}
         onClick={() => onSelect(step.key)}
         aria-current={open ? 'true' : undefined}
-        className={`relative flex min-h-8 w-full scroll-mb-52 items-baseline gap-3 py-1.5 pl-3 pr-3 text-left text-[12px] transition-colors ${rowTone(step, open)} ${row.tone}`}
+        className={`relative flex min-h-8 w-full scroll-mb-52 items-baseline gap-3 py-1.5 pl-3 pr-3 text-left text-[12px] transition-colors ${rowTone(step, open)} ${tone}`}
       >
-        {row.context ? <span className="sr-only">{t('trajectory.contextRow')}</span> : null}
+        {context ? <span className="sr-only">{t('trajectory.contextRow')}</span> : null}
         <StepRole step={step} />
         <span className={half}>
           <StepName step={step} />
@@ -313,3 +315,9 @@ export function TrajectoryStepRow({
     </div>
   );
 }
+
+/**
+ * One step's row. Memoised: the list is drawn again for every streamed event, key press and search
+ * character, and most of its rows are as they were.
+ */
+export const TrajectoryStepRow = memo(StepRowView);

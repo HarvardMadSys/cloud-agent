@@ -1,6 +1,7 @@
 // A conversation's trajectory steps, built turn by turn and kept between reads, so a streamed event
 // builds only the turns whose events or row changed.
 
+import { sameValue } from '@/lib/record';
 import { isActiveJobState } from '../conversationJob';
 import { runOutcomeOf } from './runOutcome';
 import type { StoredEvent, TrajectoryStep, TurnContext } from './trajectorySteps';
@@ -31,6 +32,19 @@ interface Turn {
 
 /** A turn known only by its prompt: queued, or copied by a fork. */
 const NO_EVENTS: StoredEvent[] = [];
+
+/**
+ * `steps`, each as the object it was in `before` if it says the same. A running turn is built
+ * whole for every streamed event, which changes one of its steps, and what a step's row reads and
+ * draws is kept with the object.
+ */
+function keepUnchanged(before: TrajectoryStep[], steps: TrajectoryStep[]): TrajectoryStep[] {
+  const held = new Map(before.map((step) => [step.key, step]));
+  return steps.map((step) => {
+    const known = held.get(step.key);
+    return known && sameValue(known, step) ? known : step;
+  });
+}
 
 /** The attempts a turn's events name, kept with the events they were read from. */
 const attemptsOf = new WeakMap<StoredEvent[], number[]>();
@@ -102,15 +116,16 @@ export function createConversationStepsReader(build: BuildSteps): ConversationSt
       const signature = `${read.join(',')}\u0001${input ? `${input.at}\u0001${input.text}` : ''}`;
       let entry = built.get(turn.jobId);
       if (!entry || entry.events !== turn.events || entry.signature !== signature) {
+        const steps = build(turn.events, {
+          isAttemptActive: context.isAttemptActive,
+          attemptOutcome: context.attemptOutcome,
+          attemptReplaced: context.attemptReplaced,
+          inputs: turn.input ? [turn.input] : [],
+        });
         entry = {
           events: turn.events,
           signature,
-          steps: build(turn.events, {
-            isAttemptActive: context.isAttemptActive,
-            attemptOutcome: context.attemptOutcome,
-            attemptReplaced: context.attemptReplaced,
-            inputs: turn.input ? [turn.input] : [],
-          }),
+          steps: entry ? keepUnchanged(entry.steps, steps) : steps,
         };
       }
       next.set(turn.jobId, entry);

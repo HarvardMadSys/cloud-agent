@@ -6,7 +6,7 @@ import type {
   AgentThreadMessageApi,
 } from '@/lib/api/agents';
 import { promptTitle } from '@/lib/cutText';
-import { isRecord } from '@/lib/record';
+import { sameValue } from '@/lib/record';
 import type { AgentAttempt, AgentEvent, AgentHistoryTurn, AgentJob } from '../types';
 import {
   workspaceGitProjection,
@@ -167,24 +167,6 @@ function sameRow(left: AgentEvent, right: AgentEvent): boolean {
   }
   for (const key in rightRecord) if (Object.hasOwn(rightRecord, key)) fields -= 1;
   return fields === 0;
-}
-
-function sameValue(left: unknown, right: unknown): boolean {
-  if (left === right) return true;
-  if (Array.isArray(left) || Array.isArray(right)) {
-    return (
-      Array.isArray(left) &&
-      Array.isArray(right) &&
-      left.length === right.length &&
-      left.every((item, index) => sameValue(item, right[index]))
-    );
-  }
-  if (!isRecord(left) || !isRecord(right)) return false;
-  const keys = Object.keys(left);
-  return (
-    keys.length === Object.keys(right).length &&
-    keys.every((key) => Object.hasOwn(right, key) && sameValue(left[key], right[key]))
-  );
 }
 
 function liveFields({
