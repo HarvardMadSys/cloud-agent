@@ -586,7 +586,9 @@ class _Daemon:
         self.commands.append(list(argv))
         if argv[1:3] == ["container", "inspect"]:
             if self.container is None:
-                return SimpleNamespace(returncode=1, stdout="", stderr="Error: No such container")
+                return SimpleNamespace(
+                    returncode=1, stdout="", stderr=f"Error: No such container: {argv[-1]}"
+                )
             return SimpleNamespace(returncode=0, stdout=self.container, stderr="")
         if argv[1] == "create":
             assert self.created is not None

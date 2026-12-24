@@ -347,8 +347,10 @@ class FakeDocker:
         if command == ["container", "inspect"]:
             found = [self.container(ref) for ref in argv[3:]]
             payload = [self._container_json(container) for container in found if container]
-            if len(payload) != len(argv[3:]):
-                return subprocess.CompletedProcess(argv, 1, json.dumps(payload), "No such object")
+            missing = [ref for ref, container in zip(argv[3:], found, strict=True) if not container]
+            if missing:
+                errors = "\n".join(f"Error: No such container: {ref}" for ref in missing)
+                return subprocess.CompletedProcess(argv, 1, json.dumps(payload), errors)
             return self._ok(json.dumps(payload))
         if argv[1] == "create":
             return self._create_container(argv)

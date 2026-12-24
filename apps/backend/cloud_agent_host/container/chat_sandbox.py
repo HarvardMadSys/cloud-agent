@@ -269,15 +269,17 @@ class ChatSandboxManager(
     ) -> ChatSandboxInspection:
         """Adopt only the exact durable container; never recreate missing chat state.
 
-        One that Docker cannot read is not lost: that raises a plain :class:`SandboxError`, because
-        the caller gives up the context of a chat whose container is lost.
+        The caller gives up the context of a chat whose container is lost. One that Docker cannot
+        read is therefore not lost: that raises a plain :class:`SandboxError`. One that was read
+        and must not be used is.
         """
         if not container_id:
             raise ValueError("expected retained container id must be non-empty")
-        current = self.exact.inspect(spec.container_name)
+        current = self.exact.inspect(spec.container_name, verify_mounts=False)
         try:
             if current is None:
                 raise SandboxError("chat sandbox is missing")
+            self.exact.verify_mounts(current)
             self.exact.verify_identity(current, spec)
         except SandboxError as exc:
             raise RetainedChatLost("retained chat container is missing or invalid") from exc

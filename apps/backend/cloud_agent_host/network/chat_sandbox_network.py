@@ -17,7 +17,11 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
-from cloud_agent_host.container.chat_sandbox_inspect import containers_by_ref, inspect_each
+from cloud_agent_host.container.chat_sandbox_inspect import (
+    containers_by_ref,
+    inspect_each,
+    says_missing,
+)
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_GENERATION_LABEL,
     CHAT_NAMESPACE_LABEL,
@@ -209,8 +213,7 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
             [self.backend.docker_binary, "network", "inspect", network], timeout=30
         )
         if result.returncode != 0:
-            lowered = result.stderr.lower()
-            if "no such network" in lowered or "not found" in lowered:
+            if says_missing(result.stderr, "network", network):
                 return None
             raise SandboxError("Docker network inspect failed: " + result.stderr.strip()[:300])
         try:

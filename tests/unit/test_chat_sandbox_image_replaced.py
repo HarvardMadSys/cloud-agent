@@ -50,7 +50,9 @@ def _create_fails(monkeypatch, stderr: str) -> list[list[str]]:
     def fake_run(argv, **_kwargs):
         calls.append(list(argv))
         if argv[1:3] == ["container", "inspect"]:
-            return SimpleNamespace(returncode=1, stdout="", stderr="Error: No such container")
+            return SimpleNamespace(
+                returncode=1, stdout="", stderr=f"Error: No such container: {argv[-1]}"
+            )
         if argv[1] == "create":
             return SimpleNamespace(returncode=125, stdout="", stderr=stderr)
         raise AssertionError(argv)

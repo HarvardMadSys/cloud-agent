@@ -403,8 +403,8 @@ def test_the_listing_inspects_every_owned_container_in_one_process(monkeypatch):
 
     assert [item.container_id for item in listed.readable] == ["owned-0", "owned-1", "owned-2"]
     assert docker.inspections() == [
-        ["docker", "container", "inspect", "owned-0", "owned-1", "owned-2", "env-test"]
-    ], "ownership comes from ls: a foreign container or a probe is never inspected"
+        ["docker", "container", "inspect", "owned-0", "owned-1", "owned-2"]
+    ], "ownership comes from ls: a foreign container, a probe or a test is never inspected"
 
 
 @pytest.mark.parametrize("namespace", ["", _NAMESPACE, "sibling"])

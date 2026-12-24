@@ -11,6 +11,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_NAMESPACE_LABEL,
     CHAT_PROBE_LABEL,
     CHAT_SANDBOX_ID_LABEL,
+    ENVIRONMENT_TEST_LABEL,
 )
 
 if TYPE_CHECKING:
@@ -27,6 +28,7 @@ def listed_row(container_id: str, name: str, labels: Mapping[str, str]) -> str:
             "probe": labels.get(CHAT_PROBE_LABEL, ""),
             "sandbox_id": labels.get(CHAT_SANDBOX_ID_LABEL, ""),
             "generation": labels.get(CHAT_GENERATION_LABEL, ""),
+            "environment_test": labels.get(ENVIRONMENT_TEST_LABEL, ""),
         }
     )
 

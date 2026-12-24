@@ -12,7 +12,7 @@ import json
 import logging
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.container.chat_sandbox_inspect import (
@@ -44,17 +44,25 @@ logger = logging.getLogger("cloud_agent_host.chat_sandbox")
 #: How long one container that failed with others, or before, may take to answer on its own. A
 #: healthy one takes milliseconds; the caller, a heartbeat, waits ten seconds for the listing.
 SINGLE_INSPECT_TIMEOUT_S = 5.0
-#: How long one listing asks about containers one by one before it gives up. What it found out is
-#: kept, so the next listing gets further.
+#: How long one listing asks one by one about the containers of a batch that just failed.
 SINGLES_BUDGET_S = 30.0
-#: How long an unreadable container is not asked about again. One is, per listing, at a time.
-UNREADABLE_RETRY_S = 60.0
+#: How long one listing asks again about containers that failed before. A healthy one takes
+#: milliseconds, so after a stall of the daemon all of them return at once, and one that hangs ends
+#: the asking.
+RETRIES_BUDGET_S = 5.0
+#: How long after its first failure a container is asked about again; doubled for each further one
+#: up to the last value, so that one that hangs seldom holds a listing up.
+FIRST_RETRY_S = 5.0
+LAST_RETRY_S = 60.0
+#: How often an unreadable container is logged.
+REPORT_INTERVAL_S = 60.0
 
 _LISTED_LABELS = {
     "namespace": CHAT_NAMESPACE_LABEL,
     "probe": CHAT_PROBE_LABEL,
     "sandbox_id": CHAT_SANDBOX_ID_LABEL,
     "generation": CHAT_GENERATION_LABEL,
+    "environment_test": ENVIRONMENT_TEST_LABEL,
 }
 _LISTING_FORMAT = (
     '{"id":{{json .ID}},"name":{{json .Names}}'
@@ -101,6 +109,21 @@ class SandboxListing:
 class _Failed:
     reason: str
     retry_at: float
+    #: How long it was not asked about after this failure.
+    held_s: float
+
+
+@dataclass
+class _Singles:
+    """What Docker answered about containers asked about one by one."""
+
+    found: dict[str, Any] = field(default_factory=dict)
+    #: Why it could not read each of these.
+    failed: dict[str, str] = field(default_factory=dict)
+    #: Those the time did not suffice for.
+    unasked: list[str] = field(default_factory=list)
+    #: Whether the daemon answered for any of them, an error about it included.
+    answered: bool = False
 
 
 class SandboxLister:
@@ -162,7 +185,7 @@ class SandboxLister:
             self._reported = {
                 item.container_id: before[item.container_id]
                 for item in unreadable
-                if now - before.get(item.container_id, float("-inf")) < UNREADABLE_RETRY_S
+                if now - before.get(item.container_id, float("-inf")) < REPORT_INTERVAL_S
             }
             due = [item for item in unreadable if item.container_id not in self._reported]
             self._reported |= {item.container_id: now for item in due}
@@ -180,7 +203,11 @@ class SandboxLister:
             )
 
     def _rows(self) -> list[dict[str, str]]:
-        """What ``ls`` reports of each container of this deployment, probes left out."""
+        """What ``ls`` reports of each retained container of this deployment.
+
+        Probes and environment tests are left out: they belong to the process running them and are
+        never adopted.
+        """
         result = self._exact.run(
             [
                 self._exact.backend.docker_binary,
@@ -199,11 +226,13 @@ class SandboxLister:
             raise SandboxError("chat sandbox listing failed: " + result.stderr.strip()[:300])
         rows = [_listed_row(line) for line in result.stdout.splitlines()]
         # Ownership is read from ls before inspecting: a wedged foreign Kata shim can block even
-        # docker inspect. A probe belongs to the process running it and is never adopted.
+        # docker inspect.
         return [
             row
             for row in rows
-            if row["namespace"] == self._exact.backend.sandbox_namespace and not row["probe"]
+            if row["namespace"] == self._exact.backend.sandbox_namespace
+            and not row["probe"]
+            and not row["environment_test"]
         ]
 
     def _inspect(
@@ -213,36 +242,91 @@ class SandboxLister:
 
         One that went away since the listing is in neither.
         """
-        run, docker = self._exact.run, self._exact.backend.docker_binary
-        started = self._clock()
         with self._lock:
             self._failed = {ref: item for ref, item in self._failed.items() if ref in rows}
-            failed = dict(self._failed)
-        due = [ref for ref, item in failed.items() if item.retry_at <= started]
-        # The one that has waited longest. Several that hang would outlast the caller together.
-        singles = sorted(due, key=lambda ref: failed[ref].retry_at)[:1]
-        found: dict[str, Any] = {}
-        for batch in batches([ref for ref in rows if ref not in failed]):
-            try:
-                found |= inspect_containers(run, docker, batch, timeout=30)
-            except ContainerUnreadable:
-                singles += batch
-        asked_from = self._clock()
-        for ref in singles:
-            if self._clock() - asked_from > SINGLES_BUDGET_S:
-                raise SandboxError("Docker answers too slowly to list this host's sandboxes")
-            try:
-                found |= inspect_containers(run, docker, [ref], timeout=SINGLE_INSPECT_TIMEOUT_S)
-            except ContainerUnreadable as exc:
-                failed[ref] = _Failed(str(exc)[:300], self._clock() + UNREADABLE_RETRY_S)
-                with self._lock:
-                    self._failed[ref] = failed[ref]
-            else:
-                failed.pop(ref, None)
-                with self._lock:
-                    self._failed.pop(ref, None)
-        reasons = {ref: item.reason for ref, item in failed.items()}
+            before = dict(self._failed)
+        started = self._clock()
+        # The ones that failed least often first, and of those the one that has waited longest.
+        due = sorted(
+            (ref for ref, item in before.items() if item.retry_at <= started),
+            key=lambda ref: (before[ref].held_s, before[ref].retry_at),
+        )
+        found, singles, answered = self._inspect_batches([ref for ref in rows if ref not in before])
+        first = self._inspect_singles(singles, SINGLES_BUDGET_S)
+        if first.unasked and not answered and not first.answered:
+            raise SandboxError("Docker answers for none of this host's sandboxes")
+        again = self._inspect_singles(due, RETRIES_BUDGET_S)
+        found |= first.found | again.found
+        # From this listing's own answers and what it started from, never from what another one
+        # running beside it notes meanwhile: a container in neither result is taken for gone.
+        asked_again = set(due) - set(again.unasked)
+        reasons = (
+            {ref: item.reason for ref, item in before.items() if ref not in asked_again}
+            | first.failed
+            | again.failed
+            | dict.fromkeys(first.unasked, "Docker was too slow to be asked about it")
+        )
+        self._note(
+            reasons, asked={*first.failed, *again.failed}, unasked=first.unasked, found=found
+        )
         return [(ref, found[ref]) for ref in rows if ref in found], reasons
+
+    def _inspect_batches(self, refs: list[str]) -> tuple[dict[str, Any], list[str], bool]:
+        """What Docker found of ``refs``, the refs of each batch it failed, and if it answered."""
+        found: dict[str, Any] = {}
+        singles: list[str] = []
+        answered = False
+        for batch in batches(refs):
+            try:
+                found |= inspect_containers(
+                    self._exact.run, self._exact.backend.docker_binary, batch, timeout=30
+                )
+                answered = True
+            except ContainerUnreadable as exc:
+                singles += batch
+                answered |= exc.answered
+        return found, singles, answered
+
+    def _inspect_singles(self, refs: list[str], budget_s: float) -> _Singles:
+        """Ask about ``refs`` one by one until ``budget_s`` is used up."""
+        result = _Singles()
+        asked_from = self._clock()
+        for index, ref in enumerate(refs):
+            if self._clock() - asked_from >= budget_s:
+                result.unasked = refs[index:]
+                break
+            try:
+                result.found |= inspect_containers(
+                    self._exact.run,
+                    self._exact.backend.docker_binary,
+                    [ref],
+                    timeout=SINGLE_INSPECT_TIMEOUT_S,
+                )
+                result.answered = True
+            except ContainerUnreadable as exc:
+                result.failed[ref] = str(exc)[:300]
+                result.answered |= exc.answered
+        return result
+
+    def _note(
+        self,
+        reasons: dict[str, str],
+        *,
+        asked: set[str],
+        unasked: list[str],
+        found: dict[str, Any],
+    ) -> None:
+        """Keep each failure for the next listing, and when it is to ask again."""
+        now = self._clock()
+        with self._lock:
+            for ref in asked:
+                before = self._failed.get(ref)
+                held_s = min(max(FIRST_RETRY_S, 2 * before.held_s if before else 0.0), LAST_RETRY_S)
+                self._failed[ref] = _Failed(reasons[ref], now + held_s, held_s)
+            for ref in unasked:
+                self._failed[ref] = _Failed(reasons[ref], now, 0.0)
+            for ref in found:
+                self._failed.pop(ref, None)
 
 
 def _listed_row(line: str) -> dict[str, str]:

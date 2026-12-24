@@ -215,7 +215,9 @@ def test_dead_container_exports_and_removes_without_force(monkeypatch, tmp_path)
         calls.append(argv)
         if argv[1:3] == ["container", "inspect"]:
             if removed:
-                return SimpleNamespace(returncode=1, stdout="", stderr="No such container")
+                return SimpleNamespace(
+                    returncode=1, stdout="", stderr=f"Error: No such container: {argv[-1]}"
+                )
             return SimpleNamespace(
                 returncode=0,
                 stdout=_inspect_payload(spec, status="dead", labels=labels, networks=()),
@@ -913,11 +915,8 @@ def test_create_start_stop_retains_the_same_container(monkeypatch):
         calls.append(list(argv))
         if argv[1:3] == ["container", "inspect"]:
             if not state["exists"]:
-                return SimpleNamespace(
-                    returncode=1,
-                    stdout="",
-                    stderr="Error: No such container",
-                )
+                missing = f"Error: No such container: {argv[-1]}"
+                return SimpleNamespace(returncode=1, stdout="", stderr=missing)
             return SimpleNamespace(
                 returncode=0,
                 stdout=_inspect_payload(
