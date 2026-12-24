@@ -163,17 +163,9 @@ def _summary(events: list, *, attempt_id: int = 1) -> dict:
         job_id="job",
         payload=json.loads(json.dumps(attempt_rollup_payload(accumulator.finish()))),
     )
-    row = {
-        "attempt_id": attempt_id,
-        "attempt_no": 1,
-        "saw_usage": rollup.saw_usage,
-        "input_tokens": rollup.input_tokens,
-        "output_tokens": rollup.output_tokens,
-        "cache_read_tokens": rollup.cache_read_tokens,
-        "cache_write_tokens": rollup.cache_write_tokens,
-        "reasoning_tokens": rollup.reasoning_tokens,
-    }
-    usage = summarize_runtime_job({"runtime": "codex", "usage": [row]}, terminal=True)
+    usage = summarize_runtime_job(
+        {"runtime": "codex", "usage": [{"rollup": rollup}]}, terminal=True
+    )
     return {
         "status": usage.status,
         **(usage.totals.model_dump() if usage.totals else {}),

@@ -59,3 +59,25 @@ def rollups_from_events(events: Iterable[Mapping[str, Any]]) -> list[AttemptStat
         accumulator.extend(sorted(attempt_events, key=lambda event: int(event["seq"])))
         rollups.append(accumulator.finish())
     return rollups
+
+
+def attempt_row(
+    job_id: str, attempt_id: int, *reports: Mapping[str, int | None], attempt_no: int = 1
+) -> dict[str, Any]:
+    """An attempt as the usage reads return it, reduced from one report per model call."""
+    rollups = rollups_from_events(
+        {
+            "job_id": job_id,
+            "attempt_id": attempt_id,
+            "seq": seq,
+            "event_type": "usage",
+            "payload": report,
+        }
+        for seq, report in enumerate(reports, 1)
+    )
+    return {
+        "job_id": job_id,
+        "attempt_id": attempt_id,
+        "attempt_no": attempt_no,
+        "rollup": rollups[0] if rollups else None,
+    }

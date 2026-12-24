@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta, timezone
 
+from tests.support.usage import attempt_row
+
 from cloud_agent.usage.admin_usage import (
     BREAKDOWN_TOP_GROUPS,
     MAX_USAGE_WINDOW_DAYS,
@@ -48,15 +50,15 @@ def attempt(
     cache_write_tokens: int | None = 0,
 ) -> dict:
     """One attempt's rollup as the bounded usage read returns it."""
-    return {
-        "attempt_id": 100 + attempt_no,
-        "attempt_no": attempt_no,
-        "saw_usage": saw_usage,
-        "input_tokens": input_tokens if saw_usage else None,
-        "output_tokens": output_tokens if saw_usage else None,
-        "cache_read_tokens": cache_read_tokens if saw_usage else None,
-        "cache_write_tokens": cache_write_tokens if saw_usage else None,
+    counters = {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "cache_read_tokens": cache_read_tokens,
+        "cache_write_tokens": cache_write_tokens,
     }
+    return attempt_row(
+        "ajob", 100 + attempt_no, counters if saw_usage else {}, attempt_no=attempt_no
+    )
 
 
 def job(
@@ -122,6 +124,23 @@ def test_input_is_cache_inclusive_only_where_the_agent_establishes_it():
         assert summary.totals is not None and summary.totals.tokens_in is None
         assert summary.totals.tokens_out == 10
         assert summary.unknown_rows is not None and summary.unknown_rows.tokens_in == 1
+
+
+def test_a_call_without_its_cache_counters_leaves_the_turns_input_unknown():
+    """As on the turn's own Usage tab: another call's counters do not stand in for them."""
+    calls = (
+        {"input_tokens": 1000, "output_tokens": 10},
+        {
+            "input_tokens": 5,
+            "output_tokens": 9,
+            "cache_read_tokens": 1000,
+            "cache_write_tokens": 20,
+        },
+    )
+    summary = aggregate([job(usage=[attempt_row("ajob", 1, *calls)])])
+    assert summary.totals is not None and summary.totals.tokens_in is None
+    assert summary.unknown_rows is not None and summary.unknown_rows.tokens_in == 1
+    assert (summary.totals.tokens_out, summary.totals.cache_read) == (19, 1000)
 
 
 def test_reasoning_is_never_invented():

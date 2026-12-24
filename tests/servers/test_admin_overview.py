@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.owner_sums import owner_parts
+from tests.support.usage import attempt_row
 
 from cloud_agent.api import admin_overview
 from cloud_agent.domain.audit import ACTIONS, PEOPLE, SENSITIVE_ACTIONS, actions_in
@@ -105,6 +106,12 @@ class FakeUsage:
 def _turn(index: int, user_id: str, tokens: int) -> dict[str, Any]:
     """One finished Claude Code turn whose agent reported ``tokens`` input and 1 output."""
     job_id = f"ajob_{index:06d}"
+    counts = {
+        "input_tokens": tokens,
+        "output_tokens": 1,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+    }
     return {
         "id": job_id,
         "user_id": user_id,
@@ -114,19 +121,7 @@ def _turn(index: int, user_id: str, tokens: int) -> dict[str, Any]:
         "repo": None,
         "state": "succeeded",
         "created_at": datetime(2026, 12, 20, tzinfo=UTC) + timedelta(seconds=index),
-        "usage": [
-            {
-                "job_id": job_id,
-                "attempt_id": index,
-                "attempt_no": 1,
-                "saw_usage": True,
-                "input_tokens": tokens,
-                "output_tokens": 1,
-                "cache_read_tokens": 0,
-                "cache_write_tokens": 0,
-                "reasoning_tokens": None,
-            }
-        ],
+        "usage": [attempt_row(job_id, index, counts)],
     }
 
 

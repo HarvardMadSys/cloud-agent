@@ -306,8 +306,8 @@ class AdminUsageQueries(Protocol):
         is quietly computed from a subset of the runs that matched.
 
         Returns:
-            The cohort rows, and one row per attempt with ``job_id``,
-            ``attempt_id``, ``attempt_no``, ``saw_usage`` and its token counters.
+            The cohort rows, and one row per attempt with ``job_id``, ``attempt_id``,
+            ``attempt_no`` and ``rollup``, ``None`` for an attempt without events.
 
         Raises:
             UsageQueryTooLarge: If the selection exceeds any budget.

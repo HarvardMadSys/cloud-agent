@@ -128,13 +128,11 @@ def _counter_sql(name: str) -> str:
 
 
 #: What one reporting attempt adds to each metric, as ``summarize_runtime_job`` counts it:
-#: input is known only where the runtime's counters (``$4`` inclusive, ``$5`` disjoint) say.
+#: the input its runtime's convention (``$4`` inclusive, ``$5`` disjoint) establishes.
 _METRICS_SQL = {
     "tokens_in": f"""CASE
-                       WHEN j.runtime = ANY($4::text[]) THEN {_counter_sql("input_tokens")}
-                       WHEN j.runtime = ANY($5::text[]) THEN {_counter_sql("input_tokens")}
-                           + {_counter_sql("cache_read_tokens")}
-                           + {_counter_sql("cache_write_tokens")}
+                       WHEN j.runtime = ANY($4::text[]) THEN {_counter_sql("inclusive_input_tokens")}
+                       WHEN j.runtime = ANY($5::text[]) THEN {_counter_sql("disjoint_input_tokens")}
                    END""",
     "tokens_out": _counter_sql("output_tokens"),
     "cache_read": _counter_sql("cache_read_tokens"),
@@ -498,23 +496,9 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
 def _attempt_rows(
     attempts: list[dict[str, Any]], rollups: list[AttemptStatsRollup]
 ) -> list[dict[str, Any]]:
-    """Each attempt with its reported counters; one without events reported nothing."""
+    """Each attempt with its rollup, ``None`` for one without events."""
     by_attempt = {rollup.attempt_id: rollup for rollup in rollups}
-    rows = []
-    for attempt in attempts:
-        rollup = by_attempt.get(attempt["attempt_id"])
-        rows.append(
-            {
-                **attempt,
-                "saw_usage": bool(rollup and rollup.saw_usage),
-                "input_tokens": rollup.input_tokens if rollup else None,
-                "output_tokens": rollup.output_tokens if rollup else None,
-                "cache_read_tokens": rollup.cache_read_tokens if rollup else None,
-                "cache_write_tokens": rollup.cache_write_tokens if rollup else None,
-                "reasoning_tokens": rollup.reasoning_tokens if rollup else None,
-            }
-        )
-    return rows
+    return [{**attempt, "rollup": by_attempt.get(attempt["attempt_id"])} for attempt in attempts]
 
 
 def _owner_row(row: Any) -> dict[str, Any]:

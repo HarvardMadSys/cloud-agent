@@ -16,11 +16,13 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel
 
-from cloud_agent.domain.thread_stats import DISJOINT_INPUT_RUNTIMES, INCLUSIVE_INPUT_RUNTIMES
+from cloud_agent.domain.thread_stats import rollup_normalized_input_tokens
 from cloud_agent.usage.sums import USAGE_METRICS, UsageSums, UsageUnknownRows
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+    from cloud_agent.domain.thread_stats import AttemptStatsRollup
 
 
 RuntimeUsageStatus = Literal["pending", "available", "partial", "unavailable"]
@@ -34,34 +36,13 @@ class RuntimeJobUsage(BaseModel):
     unknown_rows: UsageUnknownRows | None = None
 
 
-def _count(value: Any) -> int | None:
-    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
-
-
-def cache_inclusive_input(runtime: str | None, attempt: Mapping[str, Any]) -> int | None:
-    """Every input token of one attempt, where the agent's counters establish it."""
-    uncached = _count(attempt.get("input_tokens"))
-    if runtime in INCLUSIVE_INPUT_RUNTIMES:
-        return uncached
-    if runtime in DISJOINT_INPUT_RUNTIMES:
-        parts = (
-            uncached,
-            _count(attempt.get("cache_read_tokens")),
-            _count(attempt.get("cache_write_tokens")),
-        )
-        if any(part is None for part in parts):
-            return None
-        return sum(part for part in parts if part is not None)
-    return None
-
-
-def _attempt_metrics(runtime: str | None, attempt: Mapping[str, Any]) -> dict[str, int | None]:
+def _attempt_metrics(runtime: str | None, rollup: AttemptStatsRollup) -> dict[str, int | None]:
     return {
-        "tokens_in": cache_inclusive_input(runtime, attempt),
-        "tokens_out": _count(attempt.get("output_tokens")),
-        "cache_read": _count(attempt.get("cache_read_tokens")),
-        "cache_write": _count(attempt.get("cache_write_tokens")),
-        "reasoning": _count(attempt.get("reasoning_tokens")),
+        "tokens_in": rollup_normalized_input_tokens(runtime=runtime, rollups=[rollup]),
+        "tokens_out": rollup.output_tokens,
+        "cache_read": rollup.cache_read_tokens,
+        "cache_write": rollup.cache_write_tokens,
+        "reasoning": rollup.reasoning_tokens,
     }
 
 
@@ -72,7 +53,8 @@ def summarize_runtime_job(job: Mapping[str, Any], *, terminal: bool) -> RuntimeJ
     """
     runtime = job.get("runtime")
     attempts = job.get("usage") or []
-    reported = [_attempt_metrics(runtime, row) for row in attempts if row.get("saw_usage")]
+    rollups = [row["rollup"] for row in attempts if row["rollup"] is not None]
+    reported = [_attempt_metrics(runtime, rollup) for rollup in rollups if rollup.saw_usage]
     if not reported:
         return RuntimeJobUsage(status="unavailable" if terminal else "pending")
     sums: dict[str, int | None] = {}
