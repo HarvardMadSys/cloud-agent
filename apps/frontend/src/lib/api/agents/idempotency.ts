@@ -1,4 +1,11 @@
+import { httpStatusToErrorCode } from '@/lib/utils/errors';
+
 import { jsonOrThrow } from '../client';
+import { pause, reconnectDelay } from '../reconnect';
+import { isAnswer } from '../serverReach';
+
+/** The ceilings of the waits before an unanswered request is sent again. */
+const RESEND_MS = [1_000, 2_000];
 
 async function responseErrorType(resp: Response): Promise<string | null> {
   try {
@@ -53,6 +60,22 @@ function clearPendingId(key: string, id: string): void {
 }
 
 /**
+ * Send again while the edge's own page says that the control plane is out of reach. The shared id
+ * makes that safe. An answer of the control plane is never repeated, nor is a timeout, whose
+ * request may still be running.
+ */
+async function sendUntilReached(send: () => Promise<Response>): Promise<Response> {
+  let resp = await send();
+  for (const ceiling of RESEND_MS) {
+    if (isAnswer(resp) || httpStatusToErrorCode(resp.status) !== 'SERVICE_UNAVAILABLE') break;
+    void resp.body?.cancel().catch(() => undefined);
+    await pause(reconnectDelay(ceiling));
+    resp = await send();
+  }
+  return resp;
+}
+
+/**
  * Send one user action under one id, however many times it is retried. `idempotency_conflict` means
  * that the id was used for different content, so it rotates and, unless that was the same action
  * (`earlier`), the request is sent once more. A refusal of type `retires` ends the submission; any
@@ -76,14 +99,14 @@ export async function submitOnce<T>(
   } = {},
 ): Promise<T> {
   let id = pendingId(key);
-  let resp = await send(id);
+  let resp = await sendUntilReached(() => send(id));
   let refusal = resp.ok ? null : await responseErrorType(resp);
   if (resp.status === 409 && refusal === 'idempotency_conflict') {
     const made = await earlier?.(resp);
     clearPendingId(key, id);
     if (made) return made();
     id = pendingId(key);
-    resp = await send(id);
+    resp = await sendUntilReached(() => send(id));
     refusal = resp.ok ? null : await responseErrorType(resp);
   }
   if (refusal !== null && refusal === retires) clearPendingId(key, id);

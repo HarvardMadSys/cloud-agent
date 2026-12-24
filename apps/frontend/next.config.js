@@ -62,6 +62,15 @@ const PDF_DATA_RULE = {
   type: 'asset/resource',
 };
 
+/**
+ * `lib/api/agents.ts` only passes on what the files under it export. Without this, a page that
+ * imports one name from it is sent all of them: New task had the terminals' connection.
+ */
+const AGENT_API_RULE = {
+  test: /[\\/]src[\\/]lib[\\/]api[\\/]agents\.ts$/,
+  sideEffects: false,
+};
+
 const nextConfig = {
   reactStrictMode: true,
   output: 'standalone',
@@ -78,6 +87,7 @@ const nextConfig = {
   typescript: { ignoreBuildErrors: skipBuildChecks },
   webpack(config, { dev, isServer }) {
     if (!dev && !isServer) sendShellOnce(config);
+    config.module.rules.push(AGENT_API_RULE);
     config.module.rules.push(PDF_DATA_RULE);
     // Only the server writes the links.
     if (isServer) config.module.rules.push(PRELOAD_NONCE_RULE);
