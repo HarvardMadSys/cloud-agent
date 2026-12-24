@@ -26,15 +26,31 @@ def parse_start_fence(value: str | None) -> int | None:
     return int(value)
 
 
-#: How long a cold group waits after each failed restore. Spread over more than
-#: half an hour, so a passing registry or S3 outage does not use them all up.
+#: How long a cold group waits after each failed restore; the last for every later one.
 RESTORE_RETRY_DELAYS_S: Final = (30.0, 300.0, 1800.0)
 
-#: Claims a cold group gets before it is marked lost.
-MAX_RESTORE_ATTEMPTS: Final = len(RESTORE_RETRY_DELAYS_S) + 1
+#: How much longer the host whose restore failed last waits, while another one is online. A host
+#: that fails at once is free again before any other, and would take every try.
+RESTORE_OTHER_HOSTS_FIRST_S: Final = 300.0
 
-#: The only release reason that counts as a failed restore.
+#: When reports that a checkpoint is invalid end its group (``checkpoint_given_up``). No other
+#: failure does. How long after one host's report another host's has to come: a store that answers
+#: "not found" for a short time would otherwise lose every chat messaged in that time.
+SECOND_HOST_CONFIRMS_AFTER_S: Final = 1800.0
+#: How many one host has to give while no other host is online to try it.
+INVALID_REPORTS_OF_ONE_HOST: Final = len(RESTORE_RETRY_DELAYS_S) + 1
+#: How many one host has to give, and over what time, while others are online and take no try.
+INVALID_REPORTS_WITHOUT_ANOTHER: Final = 8
+INVALID_REPORTS_WITHOUT_ANOTHER_S: Final = 4 * 3600.0
+
+#: The failed restores after which a waiting turn is reported to the operator: an outage long
+#: enough for the longest wait to begin.
+RESTORE_ALERT_FAILURES: Final = len(RESTORE_RETRY_DELAYS_S)
+
+#: The release reasons that count as a failed restore. The second says that the stored checkpoint
+#: is not what its record says.
 RESTORE_FAILED_RELEASE_REASON: Final = "sandbox_restore_failed"
+CHECKPOINT_INVALID_RELEASE_REASON: Final = "sandbox_checkpoint_invalid"
 
 #: A base image another host can fetch: a registry host with a dot, a repository
 #: and a digest. A locally built one has no such name. Also used as a PostgreSQL

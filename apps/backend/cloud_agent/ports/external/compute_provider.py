@@ -56,6 +56,7 @@ DiagnosticReason = Literal[
     "experiment_failed_no_provider_reason",
     "experiment_ready",
     "floating_ip_unavailable",
+    "host_not_answering",
     "http_rejected",
     "incomplete_resource_scope",
     "invalid_expiry_timestamp",

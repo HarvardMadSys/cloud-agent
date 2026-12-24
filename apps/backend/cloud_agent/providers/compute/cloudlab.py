@@ -384,6 +384,8 @@ class _Reply:
     too_large: bool
     request_id: str | None
     labels: dict[str, str]
+    #: Whether it answers a read, which may be sent again when nobody can read its answer.
+    read: bool
 
     def diagnostics(self, reason_code: DiagnosticReason) -> dict[str, str | int | bool]:
         return {
@@ -398,11 +400,12 @@ class _Reply:
         message: str,
         reason_code: DiagnosticReason = "invalid_response_shape",
         code: str = "invalid_response",
-        *,
-        retryable: bool = False,
     ) -> ProviderError:
         return ProviderError(
-            code, message, retryable=retryable, diagnostics=self.diagnostics(reason_code)
+            code,
+            message,
+            retryable=self.read and code == "invalid_response",
+            diagnostics=self.diagnostics(reason_code),
         )
 
     def error_body(self) -> dict[str, Any]:
@@ -596,7 +599,9 @@ class CloudLabProvider(ComputeProvider):
         request_id = None
         with suppress(ValueError):
             request_id = str(UUID(answer.headers.get("x-request-id", "")))
-        reply = _Reply(answer.status, answer.body, answer.too_large, request_id, labels)
+        reply = _Reply(
+            answer.status, answer.body, answer.too_large, request_id, labels, method == "GET"
+        )
         if reply.status >= 300:
             raise _refusal(reply, method)
         return reply
@@ -607,16 +612,12 @@ class CloudLabProvider(ComputeProvider):
         query: dict[str, str],
         credential_ref: str,
         labels: dict[str, str],
-        *,
-        retryable: bool = False,
     ) -> tuple[_Reply, list[Any]]:
         path = f"/{collection}/" + ("?" + urlencode(query) if query else "")
         reply = await self._call("GET", path, credential_ref, labels)
         listed = reply.json().get(collection)
         if not isinstance(listed, list):
-            raise reply.error(
-                f"CloudLab API endpoint did not return a list of {collection}", retryable=retryable
-            )
+            raise reply.error(f"CloudLab API endpoint did not return a list of {collection}")
         return reply, listed
 
     async def _require_profile(self, config: CloudLabConfig, labels: dict[str, str]) -> None:
@@ -862,7 +863,6 @@ class CloudLabProvider(ComputeProvider):
             {"project": config.project},
             config.credential_ref,
             _labels(config, intent=intent),
-            retryable=True,
         )
         key: list[str] = []
         if config.ssh_credential_ref:

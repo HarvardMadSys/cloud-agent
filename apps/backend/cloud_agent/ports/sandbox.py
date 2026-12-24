@@ -100,8 +100,15 @@ class SandboxRepository(Protocol):
         forgotten, or silent for ``SILENT_HOST_HANDOVER_SECONDS``), ``discard``
         deletes it at once without any host; until then it answers
         ``host_present``, and ``claimed`` when a host is claiming one of its
-        turns to restore it. Its ``container_id`` may be ``None``; any other
-        deletion without one answers ``no_container``.
+        turns to restore it.
+
+        A group that records no container (its first turn failed before there was one, or
+        its last restore failed) is deleted only by ``discard``, or without it while it has no
+        checkpoint. Its host first proves that it holds none, and refuses to create one later.
+        A host removed from the pool is not asked. ``container_id`` is then ``None``; any other
+        deletion without one answers ``no_container``. While a chat that is not deleted waits for
+        such a group, it answers ``restore_awaited`` (a checkpoint can be tried again) or
+        ``turn_awaited`` (a queued message would run in it).
 
         ``discard`` also takes over a pending request whose archive is not stored yet, and
         answers ``archiving`` while a worker has that request. A request for an archive answers
@@ -183,7 +190,7 @@ class SandboxRepository(Protocol):
         request_id: str,
         claim_token: str,
         generation: int,
-        container_id: str,
+        container_id: str | None,
         attempt_correlation_id: str | None = None,
         reclaimed_quiet_seconds: float | None = None,
     ) -> bool:
@@ -201,7 +208,10 @@ class SandboxRepository(Protocol):
     async def recover_reclaimed_admin_sandbox_discard(
         self, *, reclaimed_quiet_seconds: float
     ) -> bool:
-        """Finish one provider-confirmed discard without spending another host attempt.
+        """Finish one discard whose host is gone, without spending another attempt.
+
+        The host's machine is one its provider confirmed gone, or the group records no container
+        and its host was removed from the pool.
 
         The provider state and quiet-host interval are checked again under the
         sandbox row lock. This recovery remains available after automatic
@@ -217,7 +227,7 @@ class SandboxRepository(Protocol):
         request_id: str,
         claim_token: str,
         generation: int,
-        container_id: str,
+        container_id: str | None,
         error: str,
         retain_pending: bool = False,
         attempt_correlation_id: str | None = None,
@@ -236,7 +246,7 @@ class SandboxRepository(Protocol):
         request_id: str,
         claim_token: str,
         generation: int,
-        container_id: str,
+        container_id: str | None,
         ttl_seconds: float = 300,
         for_cleanup: bool = False,
         cleanup_archive_key: str | None = None,
@@ -298,6 +308,9 @@ class SandboxRepository(Protocol):
 
     async def sandboxes_of_deleted_sessions(self, *, limit: int = 20) -> list[dict[str, Any]]:
         """List live sandboxes on online hosts whose every chat was deleted.
+
+        Also those that never recorded a container, once unchanged for a while: their
+        ``container_id`` is ``None``.
 
         Read without locks. The stop and deletion requests that act on a row
         lock the group and check its own fence again.
@@ -627,8 +640,13 @@ class SandboxRepository(Protocol):
         lost: bool,
         detail: str | None,
         idle_timeout_seconds: float,
+        checkpoint_valid: bool | None = None,
     ) -> ThreadSandboxRow | None:
-        """Release a failed shared-member activation without replaying it."""
+        """Release a failed shared-member activation without replaying it.
+
+        ``checkpoint_valid`` is what a failed restore found out about the stored checkpoint:
+        whether it is what its record says, or ``None`` when it did not get that far.
+        """
         ...
 
     async def thread_sandbox(self, *, thread_id: str) -> ThreadSandboxRow | None:

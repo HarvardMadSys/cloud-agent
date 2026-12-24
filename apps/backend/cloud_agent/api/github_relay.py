@@ -821,6 +821,14 @@ async def _forward(
     if buffer:
         try:
             body = await answer.aread()
+        except httpx.HTTPError:
+            # The request arrived, so what it asked for may have been done.
+            return _refusal(
+                host,
+                502,
+                "GitHub's answer broke off, so the request may have been carried out. Before "
+                "creating a pull request again, list the open ones.",
+            )
         finally:
             await close()
         # Decoded by the read, so it no longer has the encoding or length GitHub sent.

@@ -7,7 +7,11 @@ from typing import TYPE_CHECKING, Any, override
 
 import asyncpg
 
-from cloud_agent.domain.model_connections import ModelConnectionConflict
+from cloud_agent.domain.model_connections import (
+    ModelConnectionConflict,
+    ModelConnectionModelTaken,
+    taken_model,
+)
 from cloud_agent.domain.operator_models import model_prices
 from cloud_agent.ports.operator_models import ChargeOutcomeUnknown, OperatorModelRepository
 from cloud_agent.storage._sql.accounts import local_access_ended
@@ -60,6 +64,27 @@ def _connection(row: Mapping[str, Any]) -> dict[str, Any]:
 
 def _placeholder(column: str, index: int) -> str:
     return f"${index}" + ("::text[]" if column in _ARRAY_COLUMNS else "")
+
+
+async def _refuse_taken_models(
+    conn: asyncpg.Connection, connection_id: str, models: list[str]
+) -> None:
+    """Refuse the row just written when another provided connection lists one of ``models``.
+
+    As for an owner's connections (``repositories/model_connections.py``): saves take turns, and
+    the lock ends with the caller's transaction, which spans no provider call.
+    """
+    await conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended('agent-operator-model-connections', 0))"
+    )
+    rows = await conn.fetch(
+        "SELECT id, name, models FROM agent_operator_model_connections "
+        "WHERE deleted_at IS NULL AND models && $1::text[] ORDER BY created_at, id",
+        models,
+    )
+    taken = taken_model(models, [dict(row) for row in rows], other_than=connection_id)
+    if taken is not None:
+        raise ModelConnectionModelTaken(*taken)
 
 
 async def read_operator_connection(conn: Any, connection_id: str) -> dict[str, Any] | None:
@@ -186,7 +211,7 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
         checks = {
             model: {**result, "revision": 1} for model, result in values["model_checks"].items()
         }
-        async with self._pool.acquire() as conn:
+        async with self._pool.acquire() as conn, conn.transaction():
             try:
                 row = await conn.fetchrow(
                     f"""
@@ -204,7 +229,8 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
                 )
             except asyncpg.UniqueViolationError as exc:
                 raise ModelConnectionConflict(values["name"]) from exc
-        assert row is not None
+            assert row is not None
+            await _refuse_taken_models(conn, row["id"], list(values["models"]))
         return _connection(row)
 
     @override
@@ -299,6 +325,9 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
                 raise ModelConnectionConflict(str(changes.get("name"))) from exc
             if row is not None and "models" in changes:
                 await _forget_removed_models(conn, connection_id, list(changes["models"]))
+                added = [m for m in changes["models"] if m not in expected["models"]]
+                if added:
+                    await _refuse_taken_models(conn, connection_id, added)
         return None if row is None else _connection(row)
 
     @override

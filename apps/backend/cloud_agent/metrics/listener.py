@@ -20,12 +20,14 @@ from uvicorn.protocols.http.h11_impl import H11Protocol
 
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.metrics.background_loops import BackgroundLoopMetrics
+from cloud_agent.metrics.certificate import register_certificate_end
 from cloud_agent.metrics.database_pool import POOL_WAIT, PoolGauges
 from cloud_agent.metrics.http import HTTP_DURATION, HTTP_REQUESTS, HttpMetrics
 from cloud_agent.metrics.turns import DeploymentMetrics
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterator
+    from datetime import datetime
 
     from fastapi import FastAPI
     from starlette.types import ASGIApp, Receive, Scope, Send
@@ -40,17 +42,22 @@ METRICS_PORT = 9464
 
 
 def build_registry(
-    source: MetricsQueries, loops: BackgroundLoopStates | None
+    source: MetricsQueries,
+    loops: BackgroundLoopStates | None,
+    certificate_end: datetime | None = None,
 ) -> tuple[CollectorRegistry, DeploymentMetrics | None]:
     """Everything a scrape answers, and the part of it to refresh before each one.
 
     A relay has no ``loops``: its requests and its connection pool alone, nothing to refresh.
+    Only one that serves TLS itself has a ``certificate_end``.
     """
     # Without each counter's and histogram's creation-time series.
     disable_created_metrics()
     registry = CollectorRegistry()
     for process_metric in (HTTP_REQUESTS, HTTP_DURATION, POOL_WAIT):
         registry.register(process_metric)
+    if certificate_end is not None:
+        register_certificate_end(certificate_end, registry)
     if loops is None:
         registry.register(PoolGauges(source))
         return registry, None
@@ -99,13 +106,18 @@ class _Server(uvicorn.Server):
 
 @asynccontextmanager
 async def serve_metrics(
-    source: MetricsQueries, loops: BackgroundLoopStates | None, *, host: str, port: int
+    source: MetricsQueries,
+    loops: BackgroundLoopStates | None,
+    *,
+    host: str,
+    port: int,
+    certificate_end: datetime | None = None,
 ) -> AsyncIterator[None]:
     """Serve ``/metrics`` on ``host`` and ``port`` for as long as the context is open.
 
     A port that cannot be opened is logged and leaves the application running without metrics.
     """
-    registry, deployment = build_registry(source, loops)
+    registry, deployment = build_registry(source, loops, certificate_end)
     try:
         listening = socket.create_server((host, port))
     except OSError:
@@ -166,6 +178,7 @@ def install_metrics(
                 app.state.background_loops if deployment_values else None,
                 host=host,
                 port=port,
+                certificate_end=getattr(app.state, "certificate_end", None),
             ),
         ):
             yield state

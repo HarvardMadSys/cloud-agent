@@ -13,6 +13,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
+from cloud_agent.application.detached_work import finishes_at_shutdown, under_way
 from cloud_agent.domain.execution import RUNNING, TERMINAL_STATES
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
@@ -199,11 +200,13 @@ async def wait_for_handoff(
                     reason=TARGET_ENDED,
                 )
             if job.get("state") == RUNNING and job.get("current_attempt_id") is not None:
-                return await deliver_handoff(
-                    store,
-                    message_id=str(message["id"]),
-                    revision=int(message["revision"]),
-                )
+                # Cut off once it is claimed, the message would wait until the lease is over.
+                with finishes_at_shutdown():
+                    return await deliver_handoff(
+                        store,
+                        message_id=str(message["id"]),
+                        revision=int(message["revision"]),
+                    )
             if signal is None or woken is None:
                 await asyncio.sleep(HAND_OVER_POLL_S)
             else:
@@ -224,6 +227,12 @@ async def wait_for_handoff(
 
 #: Hand-overs waiting for a host, kept so they are not collected mid-wait.
 _hand_overs: set[asyncio.Task[None]] = set()
+
+
+def stop_waiting_handovers() -> None:
+    """Cancel the handoffs whose turn has no host yet: nothing has claimed their message."""
+    for task in _hand_overs - under_way:
+        task.cancel()
 
 
 async def close_send_now_handovers() -> None:

@@ -8,7 +8,7 @@ import { jsonOrThrowKeeping, jsonRequest } from './request';
 import type { AgentJobApi } from './agents';
 import { submitOnce } from './agents/idempotency';
 import type { ApiSchemas } from './generated';
-import { APIError } from '@/lib/utils/errors';
+import { APIError, worded } from '@/lib/utils/errors';
 
 /**
  * `position` is the send order, assigned once; an edit never moves it. A `held` message is being
@@ -46,6 +46,8 @@ function messagePath(threadId: string, messageId: string): string {
   return `${threadPath(threadId)}/messages/${encodeURIComponent(messageId)}`;
 }
 
+const REFUSALS = { session_reset_refused: 'queue.sessionReset' } as const;
+
 /** The message as it is now, from a `409 revision_conflict`. */
 export function conflictCurrent(cause: unknown): PendingMessageApi | null {
   if (!(cause instanceof APIError)) return null;
@@ -57,7 +59,7 @@ function queueJson<T>(resp: Response): Promise<T> {
   return jsonOrThrowKeeping<T, { detail?: { error?: { current?: unknown } } }>(resp, (body) => {
     const current = body?.detail?.error?.current;
     return current ? { current } : undefined;
-  });
+  }).catch(worded(REFUSALS));
 }
 
 export async function submitThreadMessage(

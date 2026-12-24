@@ -335,8 +335,9 @@ advance together with the allocations and autoscaling reservations using them,
 so a later replacement or pool member sees one revision. The deployment's
 readiness check does not wait for these hosts; they take new chats again when
 they report the new commit. A rollout that took the running generation down and
-then failed restores the previous stored bundle. File-backed profiles are never
-rewritten.
+then failed restores the previous stored bundle. If the connection is lost
+meanwhile, the restore is repeated and the new release is not deployed again.
+File-backed profiles are never rewritten.
 
 An update that has to wait, for example because the control plane cannot reach
 the Host's sandbox manager, tries again after 30 seconds and then twice as long
@@ -344,7 +345,8 @@ after each further try that fails for the same reason, up to every 10 minutes;
 `compute_operation_needs_attention` is logged once for each new reason. When a
 newer control-plane release replaces the one that queued an update, that
 update ends as cancelled (step `superseded`), keeping the reason it was still
-waiting, and the newer release queues its own.
+waiting, and the newer release queues its own. For a Host that is offline it waits
+until the Host is back, unless the unfinished update may have taken it down.
 
 A rollout waits while a Host carries a deployment drain fence. If the fence
 stays 30 minutes on a Host off the control plane's commit,
@@ -770,7 +772,9 @@ gives the reason.
   runs does not count, nor does time the control plane itself was away.
 - **Servers that fail.** The pool releases a server that its provider cannot set
   up or does not make ready within two hours, or whose node does not register its
-  SSH host keys in time, and adds another. After three in a row it adds no more,
+  SSH host keys in time, and adds another. It does the same with a server whose
+  Host is installed but that the control plane does not reach within 30 minutes,
+  if the records show that the server never took work. After three in a row it adds no more,
   though it still releases idle servers; **Current status** says so and why the last
   one failed, and `compute_pool_failed_servers` alerts once. Check the account, the
   node types and the profile at the provider, then save a change to the pool's
@@ -784,6 +788,16 @@ gives the reason.
   the message of the server's operation, under **Current status** and in **Admin →
   Servers**, says which type CloudLab "could not place". A profile CloudLab cannot
   set up looks the same, so check the profile when this lasts.
+- **A release that its provider has not confirmed.** The server takes no work any
+  more, is not renewed, and the pool adds and releases others meanwhile. The same
+  holds for a server that failed and that the pool deletes. It may still exist, so
+  it counts toward the maximum until the release is confirmed or its lease has
+  ended. **Last decision** says how many such servers there are when they keep the
+  pool from growing. `compute_operation_failing` alerts for each one whose release
+  stopped. If the provider no longer shows a failed server, the alert names it: look
+  for it there, delete it if it is still there, then
+  [force its removal](operations.md#removing-a-server). A release that stops before
+  it is committed stops the pool, because its server may still hold chats.
 - **A server without a confirmed slot limit** that still reports delays growth for
   the same 15 minutes, then no longer does while another server has one. It keeps
   counting toward the minimum.
@@ -850,6 +864,11 @@ chosen under **SSH key**.
    [force its removal](operations.md#removing-a-server). One that the auto-scaling
    pool added is released instead, unless its Host was already installed: its
    operation ends as `failed` with that reason, and the pool can add another.
+   A Host that is installed but not reached for 30 minutes, for example because its
+   tunnel does not connect, stops as `blocked` with `host_not_answering`, and
+   `compute_operation_failing` alerts. Check its tunnel settings and its network,
+   then retry to wait 30 more minutes, or release the server. The pool
+   [releases its own](#when-the-auto-scaling-pool-grows) instead.
 5. Optionally select the ready Host as the **global sandbox location**.
    Readiness does not change the saved location.
 6. Before enabling renewal, review the allocation's full scope. Attached or
@@ -881,6 +900,21 @@ ends as `unknown` at the first such error, because its resource may exist. An
 `unknown` operation holds back every other operation of its server, reads and
 renewals included, until you retry or resolve it.
 
+A lost or timed-out SSH connection does not stop an acquisition, a release or an
+update of a server either, and an unreadable answer to a read of the provider,
+such as a maintenance page, stops none of them, nor the release of an abandoned
+replacement node. The operation repeats the step after the same waits. At the
+sixth run in a row that ends this way, after about 15 minutes, it ends as
+`blocked` for you to retry. While a create is not settled, or a deletion has
+begun, it goes on instead, because a server at the provider may still be paid
+for. Two cases are not repeated: the first contact with a server that you add,
+and the copy to a replacement node. An
+update whose deployment lost its connection goes on even while its Host is
+offline, because the deployment may be the reason: it finishes when the Host runs
+the new release, and restores the previous one when the deployment failed. The
+answer to a request that creates or deletes something never leads to a second
+request on its own.
+
 An internal error in the steps of a node replacement stops it at once, or after
 the takeover repeats only the cleanup, as
 [Automatic CloudLab node replacement](#automatic-cloudlab-node-replacement)
@@ -893,19 +927,26 @@ The alert `compute_operation_failing` is sent once when another operation ends i
 one of these ways, at a read's sixth error, when a replacement cannot be stopped
 after six errors, when a release has read the server nine times in a row without
 its whole node list or failed six times in a row to stop a node's runner, and
-when the release of an abandoned replacement node stops for any reason. It names
-the Host or server and the kind of operation; the control plane's log has the
-type of an internal error under `compute_operation_failed`.
+when the release of an abandoned replacement node stops for any reason. It is
+also sent at the sixth lost connection or unreadable answer in a row, when an
+acquisition or a release of a server of the auto-scaling pool stops for any
+reason, because the pool then adds no server until that is settled, unless the
+server [is only waiting to be deleted](#when-the-auto-scaling-pool-grows), and
+when an update stops for any reason, because its Host takes no new chats. A release that stops after it is
+committed alerts for every server, because the server may cost money until its
+provider deletes it: the alert gives its name and ID there, to look for and delete.
+The alert names the Host or server and the kind of operation; the control plane's
+log has the type of an internal error under `compute_operation_failed`.
 
 | Result | Recovery |
 | --- | --- |
 | CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the **CloudLab API URL** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries after 30 seconds, then waits twice as long after each further failure, up to 10 minutes; **Check** on the account (`POST /admin/agent/compute-connections/{connection_id}/validate`) checks at once. |
-| CloudLab rejected the API token | CloudLab answers `401` for a revoked token and for one whose CloudLab user was removed or deactivated; the second says that CloudLab no longer has the token's user, although the token has not expired. The operation is `blocked` and the account is marked `rejected`, which renaming it does not clear. Until the account works again it is refused for new and imported servers, its servers say so, their renewals and node replacements wait, and they are read only hourly. A refusal that has passed is cleared by a read that CloudLab answers or, for an account without servers, by pressing **Check**. Otherwise, sign in to CloudLab as an active user, create a Portal API token, and save it with **Edit account** under the server's **Accounts & SSH keys**, which checks its servers again; then press **Check**. |
+| CloudLab rejected the API token | CloudLab answers `401` for a revoked token and for one whose CloudLab user was removed or deactivated; the second says that CloudLab no longer has the token's user, although the token has not expired. The operation is `blocked` and the account is marked `rejected`, which renaming it does not clear. Until the account works again it is refused for new and imported servers, its servers say so, their renewals and node replacements wait, and they are read only hourly, near the end of their lease after at most half the time left, but no more often than every 5 minutes. A refusal that has passed is cleared by a read that CloudLab answers or, for an account without servers, by pressing **Check**. Otherwise, sign in to CloudLab as an active user, create a Portal API token, and save it with **Edit account** under the server's **Accounts & SSH keys**, which checks its servers again; then press **Check**. |
 | SSH key or identity refused | Fix the machine or key, update the connection and retry the same operation. Host-key checks stay on. |
 | Cloud create unanswered, no UUID saved | On CloudLab the operation waits (`create_unconfirmed`) and reads the project's experiments. The one with the server's name, profile and SSH key, created after the server was added, is adopted. If none has appeared 15 minutes after the create was sent, it is sent again under the same name, which CloudLab refuses while an experiment holds it, so a late create can never make a second one. Two such experiments, one that appears only after the create was sent again (its node holds an older registration token), a missing create sent within an hour of a node type being skipped (its name carries the type, so one sent again could carry another), or a create under an experiment name set in the server's configuration (only a name made from the server's ID proves ownership) stop the operation as `unknown`; other providers stop as `unknown` at once. For an `unknown` one, find the experiment in the account and project and resolve it explicitly. If the portal has none, **Nothing was created** cancels the operation for good, and the server can be removed once a queued `discard` has freed what the acquisition had set aside, normally within seconds. That is your statement, not checked with the provider, so check the portal first. It is refused once anything names an experiment: a registered node, a saved UUID, node or Host, or a provider diagnostic. Autoscaled acquisitions cancel on their own. |
 | UUID saved, later observation failed | Repair access and resume. Releasing the server deletes that experiment by its UUID. |
 | Installation or readiness failed | Check the deployment checks, fix the prerequisites or profile and retry; the resource is not destroyed. |
-| Extension pending or unknown | Check the real expiry. Retries keep the fixed target; a shorter extension is not success, and the provider may refuse or limit it. An expiry unchanged ten minutes after the request blocks as `extension_unconfirmed`, so other operations and a replacement can proceed; retry sends the same target. |
+| Extension pending or unknown | Check the real expiry. Retries keep the fixed target; a shorter extension is not success, and the provider may refuse or limit it. An expiry unchanged ten minutes after the request blocks as `extension_unconfirmed`, so other operations and a replacement can proceed; retry sends the same target. With less than twenty minutes left, a request whose answer was lost is sent again with the same target after half the time left, once a read shows the expiry unchanged. |
 | Retained state remains | Keep the resource available or manage its chat lifecycle; stopped containers and archived chats count. |
 | Release committed, response unknown | Keep admission closed and confirm the exact resource ID; cancellation cannot undo a release. |
 
@@ -926,25 +967,32 @@ transaction enforces the last known lease cutoff even if the resource worker
 stops.
 
 An automatic renewal that the provider refuses or does not confirm ends as
-`blocked`. The control plane asks again after 5 minutes, then waits twice as long
-after each further refusal, up to an hour but never more than half the time left,
-until the lease is extended or ends. The last request goes out within 5 minutes of
-the end. A provider that is busy or gives no usable answer does not end the
-renewal: it stays open and is tried again at least every 10 minutes.
-`compute_operation_failing` is sent once for each lease end, at the first refusal
-or after 15 minutes without an answer; a restart of the control plane may repeat
-it. Each new request reads the lease first and asks for the current policy's
-horizon from the time it is made. It asks for nothing when the lease already ends
-later, when renewal was turned off meanwhile, or when the policy now allows less.
-Nothing is asked for a server whose release is committed, nor while the provider
-refuses the account's credential.
+`blocked`. The control plane asks again after 5 minutes, then waits twice as
+long after each further refusal, up to an hour but never more than half the time
+left, until the lease is extended or ends. The last request goes out within 5
+minutes of the end. A provider that is busy or gives no usable answer does not
+end the renewal: it stays open and is tried again at least every 10 minutes, and
+near the end after at most half the time left. `compute_operation_failing` is
+sent for each lease end at the first refusal, or after 15 minutes without an
+answer, or half the time the lease had left if that is shorter. It is sent once
+more when a renewal in trouble is still not granted 30 minutes before the end,
+or when half the renewal window is left if that is shorter, also while the
+provider refuses the account's credential. That alert names the cause, and when
+the server and everything that is only on it will be gone unless the lease is
+extended first. Trouble that begins that late sends only this one. A restart of
+the control plane may repeat either. Each new request reads the lease first and
+asks for the current policy's horizon from the time it is made. It asks for
+nothing when the lease already ends later, when renewal was turned off
+meanwhile, or when the policy now allows less. Nothing is asked for a server
+whose release is committed, nor while the provider refuses the account's
+credential.
 
 | Action | Effect |
 | --- | --- |
 | `Remove from pool` | Revokes the Host credential and leaves the machine intact. If another Host can take its sandboxes, the Host first moves them out as [before a lease ends](#moving-sandboxes-out-before-a-lease-ends): it shows `removing`, takes no new work, stops each idle sandbox into a checkpoint for handover, and is revoked once none is left and its turns have finished. Stopped sandboxes covered by a checkpoint move when it is revoked. Before leaving any sandbox behind, because no Host can take it or it can never move, the page asks; removing anyway leaves it on the Host until the Host returns. |
 | `Cancel removal` | Returns a `removing` Host to work; moved sandboxes stay where they are. |
 | `Remove now` | Revokes a `removing` Host at once. Its running turns are requeued once, or marked lost if they may already have run; unmoved sandboxes stay on it. |
-| `Forget` | Removes an eligible history record. A `cold` sandbox, waiting in its checkpoint for any Host, does not block it. |
+| `Forget` | Removes an eligible history record. A `cold` sandbox, waiting in its checkpoint for any Host, does not block it, and neither does one that never had a container. |
 | `Retire/release` | Releases the whole allocation (for CloudLab, the experiment) and cancels any acquisition or queued upgrade still waiting on it. An autoscaled server's profile returns to the pool once the release is confirmed. Existing SSH has no cloud-destruction capability. |
 | `Remove server` | Deletes the server's records once its resource is released, was never created, or (attached without release) its Hosts are disabled; it calls no provider. An operation still running, confirming a provider call or `unknown` keeps them ([Removing a server](operations.md#removing-a-server)). For a machine its provider cannot confirm gone, force removal ends the server on the administrator's word, releasing nothing, then removes its records. A server whose lease has run out is removed on its own once its provider confirms it gone; one released before its lease end, an hour after that. |
 

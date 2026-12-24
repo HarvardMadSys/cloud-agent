@@ -389,6 +389,10 @@ class WorkerSandboxAbandonRequest(BaseModel):
     sandbox_generation: DbBigint = Field(..., ge=1)
     activation_generation: DbBigint = Field(..., ge=1)
     lost: bool
+    checkpoint_valid: bool | None = Field(
+        None,
+        description="Whether the stored checkpoint is what its record says, as far as a failed restore got.",
+    )
     detail: ReportedText | None = Field(None, max_length=ABANDON_DETAIL_MAX_CHARS)
     idle_timeout_seconds: float = Field(1800.0, gt=0, le=7 * 24 * 60 * 60)
 

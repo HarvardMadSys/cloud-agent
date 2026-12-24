@@ -200,6 +200,17 @@ def test_claude_writes_at_once_while_a_tool_is_running(tmp_path):
     assert process.sent[-1] == ClaudeCodeRuntime().user_message_line("also check the docs")
 
 
+@pytest.mark.parametrize("text", ["/clear", "/new", "/reset the counter"])
+def test_claude_never_gets_a_command_that_drops_its_session(tmp_path, text):
+    """Behind a space the CLI reads it as text, as the prompt and in a running turn."""
+    process, _, turn, events = _claude_turn(tmp_path)
+    _read(process, events, _assistant(_tool_use("toolu_1")))
+    assert turn.inject(text, message_id="apmsg_1").accepted
+    assert _written(process) == [f" {text}"]
+    (taken,) = _read(process, events, _echo(f" {text}"))
+    assert taken.payload == {"text": text, "pending_message_id": "apmsg_1"}
+
+
 def test_claude_counts_every_parallel_tool_call_not_only_the_first(tmp_path):
     process, _, turn, events = _claude_turn(tmp_path)
     _read(process, events, _assistant(_tool_use("toolu_a"), _tool_use("toolu_b")))
@@ -722,6 +733,9 @@ class _Supervisor:
     def __init__(self, outcome: InputOutcome) -> None:
         self.outcome = outcome
         self.calls: list[tuple[str, str, str, str]] = []
+
+    def refuse_deleted(self, _deleted) -> None:
+        """No sandbox is deleted here."""
 
     def inject_input(
         self, thread_id: str, *, owner: str, message_id: str, text: str

@@ -78,6 +78,9 @@ class _StopSupervisor:
         self.interrupted = interrupted
         self.calls: list[tuple[str, str]] = []
 
+    def refuse_deleted(self, _deleted) -> None:
+        """No sandbox is deleted here."""
+
     def stop_turn(self, thread_id: str, *, owner: str) -> bool:
         self.calls.append((thread_id, owner))
         return self.interrupted

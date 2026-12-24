@@ -14,7 +14,9 @@ import { TableOutline } from '../outlines';
 import { HostName } from '../serverNames';
 import { BUTTON } from '../shared';
 import type { SandboxSort, SandboxSortKey } from './inventory';
-import { finiteMetric, formatBytes, formatCpu, type SandboxObservation } from './present';
+import { finiteMetric } from '@/lib/metricFormat';
+
+import { formatBytes, formatCpu, type SandboxObservation } from './present';
 import { SandboxIncidentBadge } from './SandboxIncidentBadge';
 import {
   LiveSandboxManagement,

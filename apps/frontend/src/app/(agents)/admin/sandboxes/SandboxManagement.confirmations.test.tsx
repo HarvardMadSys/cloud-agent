@@ -87,7 +87,7 @@ const FORCE_DISCARD_TAIL =
 const DISCARD_TAIL =
   'Workspace files and native session history on the host are destroyed and cannot be restored. Chat history remains.';
 const COLD_DISCARD_TAIL =
-  'Only its checkpoint in S3 holds this sandbox, so it is deleted at once. Its chats’ queued messages fail. Chat history remains, and the checkpoint stays in S3 under the bucket’s lifecycle rules.';
+  'Only its checkpoint in S3 holds this sandbox, so it is deleted at once. The files saved in its checkpoint are lost to its chats, and the chats cannot continue. Their queued messages fail. Chat history remains, and the checkpoint stays in S3 under the bucket’s lifecycle rules.';
 const STALE_REMOVAL_TAIL =
   'No container or file is deleted, and nothing is archived to S3. The entry returns when the host reports the sandbox running or new work resumes.';
 const STOPPED_REMOVAL_TAIL =

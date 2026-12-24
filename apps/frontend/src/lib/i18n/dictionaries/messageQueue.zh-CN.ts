@@ -34,6 +34,7 @@ export const messageQueueZhCN: Record<keyof typeof messageQueueEn, string> = {
   'queue.cancelEdit': '取消',
   'queue.editHint': '编辑时暂停发送，后面的消息也会等它 · 回车保存 · Esc 取消',
   'queue.emptyPrompt': '消息不能为空。',
+  'queue.sessionReset': '/clear、/new 和 /reset 在任务中不可用。要重新开始，请打开「新建任务」。',
   'queue.conflict': '这条消息已在另一个标签页被修改，卡片显示的是最新内容；你的文字保留在这里。',
   'queue.gone': '这条消息已发送或已删除；你的文字保留在这里。',
   'queue.latest': '最新版本：',

@@ -182,6 +182,23 @@ describe('pending messages api', () => {
     );
   });
 
+  it('gives a refused session reset words of its own, sent or saved', async () => {
+    const refusal = () =>
+      jsonResponse(
+        { detail: { error: { type: 'session_reset_refused', message: 'The service says no' } } },
+        400,
+      );
+    fetchWithAuth.mockImplementation(async () => refusal());
+
+    const wording = { code: 'session_reset_refused', wording: 'queue.sessionReset' };
+    await expect(submitThreadMessage('athr_reset', { prompt: '/clear' })).rejects.toMatchObject(
+      wording,
+    );
+    await expect(
+      editPendingMessage('athr_reset', 'apmsg_1', 1, { state: 'queued', prompt: '/new' }),
+    ).rejects.toMatchObject(wording);
+  });
+
   it('does not rotate a caller-owned key after an idempotency conflict', async () => {
     fetchWithAuth
       .mockResolvedValueOnce(

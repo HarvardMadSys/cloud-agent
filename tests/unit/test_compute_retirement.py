@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from tests.unit.test_compute_reconcile import NOW, REF, TARGET, harness, observed
 
-from cloud_agent.application import compute_reconcile
+from cloud_agent.application import compute_extension
 from cloud_agent.domain.compute import public_operation
 from cloud_agent.ports.external.compute_provider import (
     ProviderError,
@@ -269,7 +269,7 @@ async def test_a_sent_extension_is_settled_although_the_node_list_is_incomplete(
     if granted:
         h.provider.inspect.return_value = unlisted.model_copy(update={"expires_at": TARGET})
     else:
-        monkeypatch.setattr(compute_reconcile, "_now", lambda: NOW + timedelta(minutes=11))
+        monkeypatch.setattr(compute_extension, "_now", lambda: NOW + timedelta(minutes=11))
     await h.reconciler.execute(h.operation)
 
     assert (h.operation["state"], h.operation["step"]) == (
@@ -577,7 +577,7 @@ async def test_a_release_that_never_stops_the_runner_alerts_once_and_goes_on(mon
     h = harness(monkeypatch, kind="retire", identified=True)
     h.bootstrap.inventory.return_value = HostInventory(complete=True)
     failed = ProviderError("host_quiesce_failed", "Start Docker there", retryable=True)
-    unreachable = ProviderError("ssh_connection_failed", "No answer", retryable=True)
+    unreachable = ProviderError("ssh_connection_failed", "No answer")
     told = ("compute_operation_failing", "retire waits: host_quiesce_failed")
 
     async def runs(error: ProviderError, times: int) -> None:

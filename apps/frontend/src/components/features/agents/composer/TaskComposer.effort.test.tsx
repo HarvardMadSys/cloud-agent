@@ -149,7 +149,7 @@ beforeEach(() => {
   });
   vi.mocked(listRepoBranches)
     .mockReset()
-    .mockResolvedValue({ default: 'dev', branches: ['dev'] });
+    .mockResolvedValue({ default: 'dev', branches: ['dev'], truncated: false });
   vi.mocked(createAgentJob)
     .mockReset()
     .mockResolvedValue({ id: 'ajob_1' } as never);

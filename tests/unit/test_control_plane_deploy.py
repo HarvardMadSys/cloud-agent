@@ -25,7 +25,10 @@ import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -35,6 +38,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 COMPOSE_PATH = REPO_ROOT / "deploy" / "control-plane" / "docker-compose.yml"
 DOCKERFILE_PATH = REPO_ROOT / "deploy" / "control-plane" / "Dockerfile"
 DEPLOY_SCRIPT_PATH = REPO_ROOT / "deploy" / "control-plane" / "deploy.sh"
+CERTS_SCRIPT_PATH = REPO_ROOT / "deploy" / "control-plane" / "github-relay-certs.sh"
 
 #: Signing and encryption keys. Each must be `:?` — required — rather than
 #: `:-` — defaulted.
@@ -281,6 +285,7 @@ def _run_control_deploy(
     failed_health_match: str = "",
     deploy_protocol: bool | str = True,
     running_edge_config: str | None = None,
+    services: tuple[str, ...] = (),
 ) -> tuple[subprocess.CompletedProcess[str], str]:
     """Run the real deploy script against a minimal local git source."""
     source = tmp_path / "source"
@@ -326,7 +331,8 @@ def _run_control_deploy(
         "  *' ps --status running -q mcp-relay')\n"
         '    [ "${MCP_RUNNING}" = "1" ] && printf "%s\\n" existing-mcp ; exit 0 ;;\n'
         "  *' config --services')\n"
-        '    [ -n "${RUNNING_EDGE_CONFIG:-}" ] && printf "%s\\n" edge ; exit 0 ;;\n'
+        '    [ -n "${RUNNING_EDGE_CONFIG:-}" ] && printf "%s\\n" edge\n'
+        '    printf "%s\\n" ${COMPOSE_SERVICES} ; exit 0 ;;\n'
         "  *' exec -T edge cat '*)\n"
         '    printf "%s\\n" "${RUNNING_EDGE_CONFIG:-}" ; exit 0 ;;\n'
         "  *' run --rm --no-deps control-plane python -m cloud_agent.deployment.deploy_readiness '*)\n"
@@ -371,12 +377,87 @@ def _run_control_deploy(
             "MCP_RUNNING": "1" if mcp_running else "0",
             "FAILED_HEALTH_MATCH": failed_health_match,
             "RUNNING_EDGE_CONFIG": running_edge_config or "",
+            "COMPOSE_SERVICES": " ".join(services),
         },
         capture_output=True,
         text=True,
         check=False,
     )
     return result, docker_log.read_text() if docker_log.exists() else ""
+
+
+@pytest.mark.parametrize(
+    ("service", "dotenv", "probe"),
+    [
+        ("model-relay", "", "http://127.0.0.1:8002/healthz"),
+        ("model-relay", "AGENT_MODEL_RELAY_PORT=9002\n", "http://127.0.0.1:9002/healthz"),
+        ("model-relay", "AGENT_MODEL_RELAY_BIND=10.0.0.5\n", "http://10.0.0.5:8002/healthz"),
+        ("github-relay", "", "https://127.0.0.1:8443/"),
+        ("github-relay", "AGENT_GITHUB_RELAY_BIND=0.0.0.0\n", "https://127.0.0.1:8443/"),
+    ],
+)
+def test_a_release_fails_when_a_relay_it_replaced_does_not_answer(
+    tmp_path: Path, service: str, dotenv: str, probe: str
+) -> None:
+    result, _ = _run_control_deploy(
+        tmp_path,
+        readiness_exit=0,
+        dotenv=dotenv,
+        failed_health_match=probe,
+        services=("control-plane", service),
+    )
+
+    assert result.returncode != 0
+    assert "relay health check timed out" in result.stderr
+    assert not (tmp_path / "deployed/.deployed-sha").exists()
+
+
+def test_a_deployment_without_the_optional_relays_is_not_asked_about_them(tmp_path: Path) -> None:
+    result, _ = _run_control_deploy(
+        tmp_path, readiness_exit=0, failed_health_match=":8443", services=("model-relay",)
+    )
+    assert result.returncode == 0, result.stderr
+    assert "GitHub relay" not in result.stdout
+
+
+def test_the_github_relay_s_probe_takes_any_answer_over_tls(tmp_path: Path) -> None:
+    """The relay answers 421 to a request for this host, with a certificate for github.com."""
+    subprocess.run(["bash", CERTS_SCRIPT_PATH, tmp_path], check=True, capture_output=True)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(tmp_path / "relay.pem", tmp_path / "relay.key")
+
+    class Refuses(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(421)
+            # As the relay does. Without it the answer ends with the connection, which this
+            # server closes without TLS's own goodbye, and some versions of curl call that an
+            # error (exit 56).
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *_args: object) -> None:
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Refuses) as server:
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        deploy = DEPLOY_SCRIPT_PATH.read_text()
+        function = deploy[deploy.index("wait_for() {") :]
+        function = function[: function.index("\n}\n") + 3]
+        url = f"https://127.0.0.1:{server.server_port}/"
+        script = (
+            "log() { :; }; die() { exit 1; }; compose() { :; }; sleep() { command sleep 0.2; }\n"
+            f"SHA=a PREVIOUS=b\n{function}\n"
+        )
+        # Until it answers, so that a slow machine only takes longer.
+        answered = subprocess.run(
+            ["bash", "-c", f"{script} HEALTH_TIMEOUT=60 wait_for relay {url} --insecure"]
+        )
+        refused = subprocess.run(["bash", "-c", f"{script} HEALTH_TIMEOUT=1 wait_for relay {url}"])
+        curl = subprocess.run(["curl", "-sS", "--insecure", url], capture_output=True, text=True)
+        server.shutdown()
+    assert answered.returncode == 0, f"curl exits with {curl.returncode}: {curl.stderr}"
+    assert refused.returncode == 1
 
 
 def test_a_failed_readiness_probe_never_replaces_the_running_stack(

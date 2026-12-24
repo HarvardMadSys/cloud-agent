@@ -626,7 +626,8 @@ class SandboxManagerClient:
     ) -> dict[str, Any]:
         """Write base64-encoded bytes to an interactive terminal."""
         suffix = f"terminals/{quote(terminal_id, safe='')}/input"
-        return await self._request("POST", workspace_id, suffix, json={"data": data})
+        # A program may take a minute to read a large paste, and the manager then says how it ended.
+        return await self._request("POST", workspace_id, suffix, json={"data": data}, timeout=75)
 
     async def resize_terminal(
         self, workspace_id: str, terminal_id: str, *, rows: int, cols: int
@@ -725,6 +726,17 @@ class SandboxManagerClient:
         """Remove a stopped container without exporting or uploading an archive."""
         return await self._shared_sandbox_request(
             "POST", thread_id, "admin-delete/discard", json=payload, timeout=120
+        )
+
+    async def discard_absent_sandbox(
+        self, thread_id: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Have the host prove it holds no container of a sandbox and never create one.
+
+        A host too old for this answers 404: it could not refuse a late creation.
+        """
+        return await self._shared_sandbox_request(
+            "POST", thread_id, "admin-delete/discard-absent", json=payload, timeout=120
         )
 
     async def register_shared_sandbox(self, sandbox: dict[str, Any]) -> dict[str, Any]:

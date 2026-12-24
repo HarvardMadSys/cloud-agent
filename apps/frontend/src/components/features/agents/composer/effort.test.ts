@@ -82,6 +82,7 @@ describe('offered reasoning levels', () => {
               antigravity: {
                 status: 'supported',
                 levels: ['low', 'high'],
+                reason: '',
               },
             },
           },
@@ -128,12 +129,15 @@ describe('reasoning levels on a model the deployment provides', () => {
         },
         model_efforts: {
           'house-thinker': {
-            'claude-code': { status: 'supported', levels: ['low', 'high'] },
+            'claude-code': { status: 'supported', levels: ['low', 'high'], reason: '' },
             pi: { status: 'unknown', levels: [], reason: 'not_declared' },
           },
-          'deepseek-like': { 'claude-code': { status: 'supported', levels: ['low'] } },
+          'deepseek-like': { 'claude-code': { status: 'supported', levels: ['low'], reason: '' } },
           'house-plain': { pi: { status: 'unknown', levels: [], reason: 'not_read' } },
         },
+        model_prices: {},
+        model_context_lengths: {},
+        model_notes: {},
       },
     ],
   } as AgentConfigApi;

@@ -62,7 +62,7 @@ import { useKeyboardShortcuts } from '@/components/features/settings/keyboardSho
 import { DEFAULT_KEYBOARD_SHORTCUTS } from '@/lib/keyboardShortcuts';
 import { onPlatform } from '@/lib/platformTestSupport';
 import { listThreadQuestions } from '@/lib/api/questions';
-import { attemptTelemetry, jobRow, threadFields } from '@/test/agentJobs';
+import { attemptTelemetry, goalResponse, jobRow, threadFields } from '@/test/agentJobs';
 import { expectReady, expectWaiting, press } from '@/test/heldRequest';
 
 import { installSideChatLocks } from './conversation/sideChatTestSupport';
@@ -1024,9 +1024,7 @@ describe('JobDetail', () => {
 
   it('manages the goal through its conversation, not through the turn on screen', async () => {
     // A goal belongs to the conversation: its newest turn may be deleted.
-    vi.mocked(pauseAgentGoal).mockResolvedValue({
-      revision: 2,
-    });
+    vi.mocked(pauseAgentGoal).mockResolvedValue(goalResponse(2));
     render(
       <JobDetail
         job={makeJob({
@@ -1242,7 +1240,7 @@ describe('JobDetail', () => {
 
   it('renames persistently while preserving the prompt and keeps failures editable', async () => {
     vi.mocked(renameAgentJob).mockRejectedValueOnce(new Error('Rename unavailable'));
-    vi.mocked(renameAgentJob).mockResolvedValueOnce({ title: 'New title' });
+    vi.mocked(renameAgentJob).mockResolvedValueOnce({ thread_id: 'thread-1', title: 'New title' });
     render(<JobDetail job={makeJob()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Task actions' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
@@ -1416,6 +1414,8 @@ describe('JobDetail', () => {
     });
     vi.mocked(restoreAgentJob).mockResolvedValue({
       thread_id: 'thread-1',
+      archived: false,
+      archived_at: null,
     });
     const { rerender } = render(<JobDetail job={archived} onReload={onReload} />);
     expect(screen.getByText('I found the', { exact: false })).toBeInTheDocument();
@@ -3380,9 +3380,7 @@ describe('JobDetail', () => {
     }
 
     it('sets the conversation goal from /goal <objective>, without sending a message', async () => {
-      vi.mocked(setAgentGoal).mockResolvedValue({
-        revision: 5,
-      });
+      vi.mocked(setAgentGoal).mockResolvedValue(goalResponse(5));
       const box = await composer();
       fireEvent.change(box, { target: { value: `/goal ${OBJECTIVE}` } });
       fireEvent.keyDown(box, { key: 'Enter' });
@@ -3401,10 +3399,8 @@ describe('JobDetail', () => {
     });
 
     it('reads the revision first when the conversation has no goal yet', async () => {
-      vi.mocked(getAgentGoal).mockResolvedValue({ revision: 7 });
-      vi.mocked(setAgentGoal).mockResolvedValue({
-        revision: 8,
-      });
+      vi.mocked(getAgentGoal).mockResolvedValue(goalResponse(7));
+      vi.mocked(setAgentGoal).mockResolvedValue(goalResponse(8));
       render(<JobDetail job={makeJob({ threadId: 'thread_9' })} />);
       const box = await screen.findByLabelText('Add a follow-up');
       fireEvent.change(box, { target: { value: `/goal ${OBJECTIVE}` } });

@@ -16,17 +16,21 @@ from pydantic import SecretStr
 from cloud_agent.application.compute_clock import moment as _moment, now as _now
 from cloud_agent.application.compute_creation_progress import (
     BOOT_TIMEOUT,
+    HOST_NOT_ANSWERING,
     boot_look,
     boot_overdue,
     boot_retried,
     boot_wait_begins,
     booting_message,
+    host_look,
+    host_overdue,
     provider_name,
 )
 from cloud_agent.application.compute_diagnostic_values import (
     provider_receipt_diagnostic_result,
 )
 from cloud_agent.application.compute_release import acknowledged_release
+from cloud_agent.application.compute_steps import name_at_provider, server_name
 from cloud_agent.application.host_commands import HostCommands
 from cloud_agent.domain.compute import OBSERVATION_FRESH_SECONDS, observation_error_blocks
 from cloud_agent.domain.host_pool import hash_secret
@@ -97,6 +101,12 @@ def _provider_observation_is_fresh(observation: ResourceObservation) -> bool:
 REGISTRATION_EXPIRED: Final = "registration_expired"
 
 
+#: In the result once the Host passed every check and its hold is about to end.
+_HOST_OPENED = "host_opened"
+#: What a release impact says of a server whose Host was not read. No work is behind them.
+_UNREAD_REASONS = frozenset({"inventory_unverified", "host_observation_stale"})
+
+
 def _pool_gives_up(operation: dict[str, Any], allocation: dict[str, Any]) -> bool:
     """Whether this is the auto-scaling pool's server, on which no Host was deployed yet."""
     deployed = (operation.get("result") or {}).get("deployed")
@@ -144,6 +154,16 @@ def unplaced_types(operation: dict[str, Any], now: datetime) -> list[dict[str, s
         if at is not None and now - at < _UNPLACED_TYPE_SKIP:
             recent.append(entry)
     return recent
+
+
+def deletes_failed_server(operations: list[dict[str, Any]]) -> bool:
+    """Whether a server's failed acquisition deletes it, or could not confirm that it did."""
+    return any(
+        op["kind"] == "acquire"
+        and op.get("step") == "releasing_failed"
+        and op["state"] not in {"succeeded", "failed", "cancelled"}
+        for op in operations
+    )
 
 
 class ComputeAcquisition:
@@ -201,6 +221,7 @@ class ComputeAcquisition:
             return
         profile = DeploymentProfile.model_validate(allocation["deployment_profile"])
         intent = self.reconciler.bootstrap_intent(operation, allocation, node)
+        await self._note_opened_host(operation, allocation)
         if operation.get("parameters", {}).get("rotation_operation_id"):
             # A replacement node: staged and filled with a copy, never started here.
             await self.reconciler.rotation.stage_candidate(
@@ -221,8 +242,10 @@ class ComputeAcquisition:
                 diagnostics=self._diagnostics(allocation, observation, "experiment_ready"),
             )
             return
-        if not await self._host_answers(operation, intent):
+        if not await self._host_answers(operation, allocation, observation, intent):
             return
+        # From here chats may reach the Host, whether or not this run gets to its end.
+        await self.steps.checkpoint(operation, operation["step"], {_HOST_OPENED: True})
         if not await self.repository.clear_bootstrap_hold(
             node_id=node["id"], host=intent.host, **self.steps.fence(operation)
         ):
@@ -251,7 +274,10 @@ class ComputeAcquisition:
                 # the end. The provider may no longer show it, so it is not read again.
                 await self.release_failed_acquisition(operation, allocation)
                 raise self._released_error(operation, allocation, acknowledged)
-            observation = await provider.inspect(ref)
+            if operation.get("step") == "releasing_failed":
+                observation = await self._inspect_deleted(operation, allocation, ref)
+            else:
+                observation = await provider.inspect(ref)
         elif operation.get("result", {}).get("resource_ref"):
             ref = ResourceRef.model_validate(operation["result"]["resource_ref"])
             if operation.get("step") == "releasing_unplaced":
@@ -448,14 +474,9 @@ class ComputeAcquisition:
     ) -> ProviderError:
         """Why an acquisition ended whose resource was released again."""
         gave_up = str((operation.get("result") or {}).get("gave_up") or "")
-        ended = {
-            BOOT_TIMEOUT: f"{provider_name(allocation.get('provider_id'))} did not make this "
-            "server ready within 2 hours",
-            REGISTRATION_EXPIRED: "This server did not register its SSH host keys in time",
-        }.get(gave_up, "The provider could not set up this resource")
         return ProviderError(
             "resource_failed",
-            f"{ended}; it was released",
+            f"{self._why_released(operation, allocation)}; it was released",
             # A stored reason the vocabulary lacks is dropped before it is saved.
             diagnostics=self._diagnostics(
                 allocation,
@@ -463,6 +484,17 @@ class ComputeAcquisition:
                 cast("DiagnosticReason", gave_up or "experiment_failed_no_provider_reason"),
             ),
         )
+
+    @staticmethod
+    def _why_released(operation: dict[str, Any], allocation: dict[str, Any]) -> str:
+        gave_up = str((operation.get("result") or {}).get("gave_up") or "")
+        return {
+            BOOT_TIMEOUT: f"{provider_name(allocation.get('provider_id'))} did not make this "
+            "server ready within 2 hours",
+            REGISTRATION_EXPIRED: "This server did not register its SSH host keys in time",
+            HOST_NOT_ANSWERING: "The control plane did not reach this server's Host within 30 "
+            "minutes of its deployment",
+        }.get(gave_up, "The provider could not set up this resource")
 
     async def _confirmed_resource(
         self, operation: dict[str, Any], allocation: dict[str, Any], provider: ComputeProvider
@@ -554,19 +586,105 @@ class ComputeAcquisition:
         await self.steps.checkpoint(operation, "verifying_host", {"deployed": True})
         return None
 
-    async def _host_answers(self, operation: dict[str, Any], intent: BootstrapIntent) -> bool:
-        """Whether the Host is online and its sandbox manager answers; False while waiting for it."""
+    async def _host_answers(
+        self,
+        operation: dict[str, Any],
+        allocation: dict[str, Any],
+        observation: ResourceObservation,
+        intent: BootstrapIntent,
+    ) -> bool:
+        """Whether the Host is online and its sandbox manager answers; False while waiting for it.
+
+        Raises once it was waited for as long as ``HOST_LIMIT``.
+        """
         host = await self.host_pool.get_host(host=intent.host)
-        if host is None or host.get("status") != "online" or not host.get("enrolled"):
-            await self.steps.wait(
-                operation,
-                "waiting_for_heartbeat",
-                "Waiting for the deployed Host to register and heartbeat.",
-                retry=15,
-            )
+        refusal: ProviderError | None = None
+        if host is not None and host.get("status") == "online" and host.get("enrolled"):
+            try:
+                await self.reconciler.require_fresh_host(host)
+                return True
+            except ProviderError as exc:
+                refusal = exc
+        await self.steps.checkpoint(operation, operation["step"], host_look(operation, _now()))
+        if host_overdue(operation):
+            await self._give_up_host(operation, allocation, observation)
+        if refusal is not None:
+            raise refusal
+        await self.steps.wait(
+            operation,
+            "waiting_for_heartbeat",
+            "Waiting for the deployed Host to register and heartbeat.",
+            retry=15,
+        )
+        return False
+
+    async def _give_up_host(
+        self,
+        operation: dict[str, Any],
+        allocation: dict[str, Any],
+        observation: ResourceObservation,
+    ) -> None:
+        """Stop waiting for a deployed Host that the control plane does not reach; always raises.
+
+        The auto-scaling pool's server is released, so that the pool can add another, if it is
+        shown to hold no chat. Any other stops for its administrator, with an alert.
+        """
+        if allocation.get("autoscaling_owned") and await self._never_had_a_chat(
+            operation, allocation["id"]
+        ):
+            await self._give_up(operation, allocation, observation, HOST_NOT_ANSWERING)
+        await self.steps.alert(
+            operation,
+            "compute_operation_failing",
+            host=server_name(allocation),
+            reason=f"{operation['kind']} stopped: {HOST_NOT_ANSWERING}",
+            mark=f"compute_operation_failing:{HOST_NOT_ANSWERING}",
+        )
+        raise ProviderError(
+            HOST_NOT_ANSWERING,
+            "The Host is installed, but the control plane has not reached it for 30 minutes. "
+            "Check its tunnel settings and the network between the two. Retry to wait 30 more "
+            "minutes, or release the server.",
+            diagnostics=self._diagnostics(allocation, observation, HOST_NOT_ANSWERING),
+        )
+
+    async def _note_opened_host(
+        self, operation: dict[str, Any], allocation: dict[str, Any]
+    ) -> None:
+        """Record that the auto-scaling pool's Host, bound by an earlier run, is not held any more.
+
+        Read before this run binds the Host again, because that puts the hold back.
+        """
+        if not allocation.get("autoscaling_owned"):
+            return
+        held = {
+            hold["host"]
+            for hold in allocation.get("holds") or []
+            if hold["purpose"] == "bootstrap"
+            and hold["source_id"] == operation["id"]
+            and hold["scope"] == "all_claims"
+        }
+        if any(host["host"] not in held for host in allocation.get("hosts") or []):
+            await self.steps.checkpoint(operation, operation["step"], {_HOST_OPENED: True})
+
+    async def _never_had_a_chat(self, operation: dict[str, Any], allocation_id: str) -> bool:
+        """Whether the records show that no work ever reached this acquisition's server.
+
+        Its Host is held from all work from before it first registered until this acquisition
+        opens it, and nothing else ends that hold. ``_HOST_OPENED`` says whether it ever ended. The
+        records must show none of the Host's own work either: no chat, turn, copy or environment
+        run may name it.
+        """
+        if (operation.get("result") or {}).get(_HOST_OPENED):
             return False
-        await self.reconciler.require_fresh_host(host)
-        return True
+        impact = await self.repository.retirement_impact(allocation_id)
+        return (
+            bool(impact["hosts"])
+            and all(
+                not host["slots_used"] and not host["retained_groups"] for host in impact["hosts"]
+            )
+            and set(impact["blocked_reasons"]) <= _UNREAD_REASONS
+        )
 
     async def advance(
         self,
@@ -739,30 +857,27 @@ class ComputeAcquisition:
         """Delete an experiment the provider failed before placing it; then try the next type.
 
         Once the provider no longer shows it after a DELETE it is gone. A DELETE
-        rejected meanwhile is sent again.
+        rejected meanwhile is sent again, after a read that still shows the experiment.
         """
         provider = self.commands.registry.get(allocation["provider_id"]).provider
-        await self.steps.checkpoint(operation, "releasing_unplaced", {"external_pending": True})
-        try:
-            receipt = await provider.release(
-                ref, self.reconciler.operation_intent(operation, allocation)
-            )
-        except ProviderError as exc:
-            if exc.code != "request_rejected":
-                raise
-            receipt = None
-        gone = (
-            receipt is not None
-            and receipt.observation is not None
-            and receipt.observation.state == "terminated"
+        gone = operation.get("step") == "releasing_unplaced" and await self._no_longer_shown(
+            provider, ref
         )
         if not gone:
+            await self.steps.checkpoint(operation, "releasing_unplaced", {"external_pending": True})
             try:
-                gone = (await provider.inspect(ref)).state == "terminated"
+                receipt = await provider.release(
+                    ref, self.reconciler.operation_intent(operation, allocation)
+                )
             except ProviderError as exc:
-                if exc.code != "resource_visibility_unknown":
+                if exc.code != "request_rejected":
                     raise
-                gone = True
+                receipt = None
+            gone = (
+                receipt is not None
+                and receipt.observation is not None
+                and receipt.observation.state == "terminated"
+            ) or await self._no_longer_shown(provider, ref)
         if not gone:
             raise ProviderError(
                 "release_pending",
@@ -796,10 +911,20 @@ class ComputeAcquisition:
             retry=_NEXT_TYPE_SECONDS,
         )
 
+    @staticmethod
+    async def _no_longer_shown(provider: ComputeProvider, ref: ResourceRef) -> bool:
+        """Whether the provider shows an experiment it never placed as ended, or not at all."""
+        try:
+            return (await provider.inspect(ref)).state == "terminated"
+        except ProviderError as exc:
+            if exc.code != "resource_visibility_unknown":
+                raise
+            return True
+
     async def release_failed_acquisition(
         self, operation: dict[str, Any], allocation: dict[str, Any]
     ) -> None:
-        """Delete a resource the provider failed to set up, on which no Host ever ran."""
+        """Delete a resource that was never set up, on which no Host ever took work."""
         if allocation["mode"] != "provision" or allocation.get("management_mode") != "manage":
             return
         provider = self.commands.registry.get(allocation["provider_id"]).provider
@@ -810,12 +935,26 @@ class ComputeAcquisition:
         ref = self.reconciler.resource_ref(allocation)
         observation = acknowledged_release(operation, ref)
         if observation is None:
-            await self.steps.checkpoint(operation, "releasing_failed", {"external_pending": True})
+            await self.steps.checkpoint(
+                operation,
+                "releasing_failed",
+                {
+                    "external_pending": True,
+                    # The auto-scaling pool counts the failure from here, once.
+                    "server_failed": (operation.get("result") or {}).get("server_failed")
+                    or {
+                        "at": _now().isoformat(),
+                        "reason": self._why_released(operation, allocation),
+                    },
+                },
+            )
             receipt = await provider.release(
                 ref, self.reconciler.operation_intent(operation, allocation)
             )
             await self.reconciler.release.keep_receipt(operation, ref, receipt)
-            observation = receipt.observation or await provider.inspect(ref)
+            observation = receipt.observation or await self._inspect_deleted(
+                operation, allocation, ref
+            )
         await self.reconciler.save_observation(operation, allocation, observation)
         if observation.state != "terminated":
             raise ProviderError(
@@ -826,6 +965,40 @@ class ComputeAcquisition:
         await self.steps.checkpoint(
             operation, "failed_resource_released", {"external_pending": False}
         )
+
+    async def _inspect_deleted(
+        self, operation: dict[str, Any], allocation: dict[str, Any], ref: ResourceRef
+    ) -> ResourceObservation:
+        """Read a failed server after its DELETE; stop with an alert if it is not found.
+
+        Not found does not prove it gone: what the account sees can change. The server keeps its
+        place in the auto-scaling pool's maximum until its lease has ended or an administrator
+        says that it is gone.
+        """
+        try:
+            return await self.commands.registry.get(allocation["provider_id"]).provider.inspect(ref)
+        except ProviderError as exc:
+            if exc.code != "resource_visibility_unknown":
+                raise
+            provider = provider_name(allocation.get("provider_id"))
+            if not (operation.get("parameters") or {}).get("rotation_operation_id"):
+                # The move that asked for a replacement node has its own alert.
+                await self.steps.alert(
+                    operation,
+                    "compute_operation_failing",
+                    host=server_name(allocation),
+                    reason=f"acquire stopped: {exc.code}. Look for {name_at_provider(allocation)}, "
+                    "and delete it if it is still there: it may cost money until then",
+                    mark=f"compute_operation_failing:{exc.code}",
+                )
+            raise ProviderError(
+                exc.code,
+                f"This server failed. {provider} did not confirm that it deleted it, and does not "
+                f"show it now. Look for {name_at_provider(allocation)}, and delete it if it is "
+                "still there. Then choose Remove server and Force removal here. Until then, or until its "
+                "lease ends, it counts as a server.",
+                diagnostics=exc.diagnostics,
+            ) from None
 
     async def _submitting(self, operation: dict[str, Any]) -> None:
         """Record, before a create is sent, when it went and that it is unresolved.

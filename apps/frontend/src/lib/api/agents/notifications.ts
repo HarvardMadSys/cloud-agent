@@ -1,36 +1,12 @@
+import type { ApiSchemas } from '../generated';
+import type { Sent } from '../sent';
 import { requestJson, withQuery } from '../request';
 
-export interface AgentNotificationJobApi {
-  id: string;
-  thread_id: string;
-  title: string;
-  thread_revision: number;
-  repo: string | null;
-  state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
-  current_attempt_id: number | null;
-  turn_no: number;
-  revision: number;
-  cancel_requested: boolean;
-  finished_at: string | null;
-  updated_at: string | null;
-}
+export type AgentNotificationJobApi = Sent<ApiSchemas['AgentNotificationJob']>;
 
-export interface AgentNotificationThreadApi {
-  id: string;
-  title: string;
-  revision: number;
-}
+export type AgentNotificationThreadApi = Sent<ApiSchemas['AgentNotificationThread']>;
 
-export interface AgentNotificationStateApi {
-  jobs: AgentNotificationJobApi[];
-  threads: AgentNotificationThreadApi[];
-  deleted_job_ids: string[];
-  deleted_thread_ids: string[];
-  observed_at: string;
-  next_cursor: string | null;
-  change_cursor: string | null;
-  reset_required: boolean;
-}
+export type AgentNotificationStateApi = Sent<ApiSchemas['AgentNotificationStateResponse']>;
 
 export async function getAgentNotificationState(
   cursor?: string,

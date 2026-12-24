@@ -112,6 +112,8 @@ PRUNED_OUTPUT = "[Old tool result content cleared]"
 #: late is dropped.
 CONTEXT_READ_MAX_BYTES = 8 * 1024 * 1024
 CONTEXT_READ_TIMEOUT_S = 5.0
+#: As ``cloud_agent_shared.sandbox_mcp.SANDBOX_TOOLS_LIMIT_S``.
+SANDBOX_TOOLS_LIMIT_S = 180
 #: The server may list the turn's prompt a moment after accepting it.
 CONTEXT_PROMPT_POLLS = 10
 CONTEXT_PROMPT_POLL_S = 0.2
@@ -860,7 +862,11 @@ class Bridge:
         self._permission_sessions = {str(self.session_id)}
         endpoints = json.loads(os.environ.get("AGENT_MCP_SERVERS") or "{}")
         if endpoints:
-            statuses = self.request("GET", "/mcp", timeout=35)
+            # Answered once every server is connected. The sandbox's own gateway waits for a
+            # package to install (INSTALL_WAIT_S in cloud-agent-mcp).
+            statuses = self.request(
+                "GET", "/mcp", timeout=SANDBOX_TOOLS_LIMIT_S if "sandbox" in endpoints else 35
+            )
             if not isinstance(statuses, dict) or any(
                 not isinstance(statuses.get(name), dict)
                 or statuses[name].get("status") != "connected"

@@ -30,7 +30,9 @@ def _app(signal: WorkSignal, runs: list[dict[str, Any] | None]) -> tuple[FastAPI
     )
     # The run's owner has lost access, so its preflight fails after the claim.
     owners = SimpleNamespace(
-        agent_access=AsyncMock(return_value={"user_id": "alice", "allowed": False})
+        agent_access=AsyncMock(
+            return_value={"user_id": "alice", "allowed": False, "permissions": []}
+        )
     )
     app = FastAPI()
     app.include_router(worker.router)
@@ -81,7 +83,9 @@ async def test_an_idle_host_hears_of_a_run_in_its_wait_and_the_claim_that_takes_
         # The claim that takes it closes it, though the run's preflight then fails.
         assert (await http.post(CLAIM, json=CLAIM_BODY)).status_code == 503
         assert signal.environment_token() == first["environment"]
-    repository.fail_environment_preflight.assert_awaited_once_with("erun_1", HOST, 1)
+    repository.fail_environment_preflight.assert_awaited_once_with(
+        "erun_1", HOST, 1, detail="Agent access has not been granted for this account."
+    )
 
 
 async def test_a_host_whose_claim_took_a_run_is_not_woken_for_the_next():

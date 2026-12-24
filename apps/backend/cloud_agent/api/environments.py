@@ -28,12 +28,19 @@ from cloud_agent.api.errors import typed_error
 from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.environments.environments import (
+    EnvironmentAccessRevoked,
     EnvironmentConflict,
     EnvironmentForbidden,
     EnvironmentNotFound,
 )
+from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
-from cloud_agent.source_control.entitlement import RepoNotAllowed, require_entitled_repo
+from cloud_agent.source_control.entitlement import (
+    RepoAccessUnavailable,
+    RepoNotAllowed,
+    RepoRenamed,
+    require_entitled_repo,
+)
 from cloud_agent.workers.work_signal import WorkSignal  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent_shared.environment import (
     MAX_IMPORT_BYTES,
@@ -50,6 +57,9 @@ from cloud_agent_shared.storable_text import storable_json
 
 if TYPE_CHECKING:
     from cloud_agent.domain.execution import JobRow
+
+
+logger = get_logger(__name__)
 
 
 class _HostRoute(EnvironmentSensitiveRoute, HostBodyLimitRoute):
@@ -186,6 +196,8 @@ async def _entitled(store: Any, user_id: str, repo: str, credentials: Any) -> No
         await require_entitled_repo(
             repo, user_id, store=store.source_control, app_credentials=credentials
         )
+    except RepoRenamed as exc:
+        raise HTTPException(403, str(exc)) from None
     except RepoNotAllowed:
         raise HTTPException(403, "Repository is not available to this owner") from None
 
@@ -634,6 +646,40 @@ async def orphan_tests(
     return {"runs": await require_store(store).environments.list_environment_orphans(host["host"])}
 
 
+_CLAIM_UNAVAILABLE = "Environment credentials or repository access are unavailable"
+
+
+async def _return_claim(store: Any, run: dict[str, Any], host: str, exc: Exception) -> None:
+    """End a claimed run that was refused. One nobody could decide on goes back to the queue."""
+    detail = _CLAIM_UNAVAILABLE
+    refused = isinstance(
+        exc, EnvironmentAccessRevoked | EnvironmentForbidden | EnvironmentNotFound
+    ) or (isinstance(exc, HTTPException) and exc.status_code < 500)
+    if isinstance(exc, HTTPException):
+        detail = str(exc.detail)
+    elif refused or isinstance(exc, RepoAccessUnavailable):
+        detail = str(exc)
+    if not refused:
+        logger.warning(
+            "environment run could not be prepared at its claim",
+            extra={
+                "event": "environment_run_claim_unavailable",
+                "run_id": run["id"],
+                "claims": run["lease_generation"],
+                "error_type": type(exc).__name__,
+            },
+        )
+        if await store.environments.requeue_environment_run(
+            run["id"], host, run["lease_generation"]
+        ):
+            return
+    await store.environments.fail_environment_preflight(
+        run["id"], host, run["lease_generation"], detail=detail
+    )
+    if (snapshots := _snapshots(store)) is not None:
+        await snapshots.fail_capture(run_id=run["id"], detail=detail)
+
+
 @_host_router.post("/worker/environment-runs/claim")
 async def claim_environment_test(
     body: ClaimTestInput,
@@ -661,19 +707,13 @@ async def claim_environment_test(
         from cloud_agent.environments.environment_source import read_repository_token
 
         clone_token = await read_repository_token(run["repo"], credentials)
-    except Exception:
-        await store.environments.fail_environment_preflight(
-            run["id"], host["host"], run["lease_generation"]
+        snapshots = _snapshots(store)
+        snapshot = (
+            await snapshots.capture_target(run, host["host"]) if snapshots is not None else None
         )
-        if (snapshots := _snapshots(store)) is not None:
-            await snapshots.fail_capture(
-                run_id=run["id"], detail="Repository access was unavailable"
-            )
-        raise HTTPException(
-            503, "Environment credentials or repository access are unavailable"
-        ) from None
-    snapshots = _snapshots(store)
-    snapshot = await snapshots.capture_target(run, host["host"]) if snapshots is not None else None
+    except Exception as exc:
+        await _return_claim(store, run, host["host"], exc)
+        raise HTTPException(503, _CLAIM_UNAVAILABLE) from None
     if run.get("purpose") == "prebuild" and snapshot is None:
         # Its snapshot was deleted after the claim query chose it.
         await store.environments.fail_environment_preflight(

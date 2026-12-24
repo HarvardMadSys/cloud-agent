@@ -17,6 +17,7 @@ from tests.support.saved_settings import adopt_settings
 from cloud_agent.application import (
     compute_acquisition,
     compute_diagnostic_values,
+    compute_extension,
     compute_reconcile,
     compute_retirement,
     compute_steps,
@@ -95,7 +96,12 @@ def observed(*, state="ready", expires=NOW + timedelta(hours=4)):
 def harness(monkeypatch, *, kind="acquire", identified=False):
     # Fixture timestamps and readiness checks share a clock even when a full
     # suite reaches these tests long after module collection.
-    for module in (compute_reconcile, compute_acquisition, compute_diagnostic_values):
+    for module in (
+        compute_reconcile,
+        compute_acquisition,
+        compute_extension,
+        compute_diagnostic_values,
+    ):
         monkeypatch.setattr(module, "_now", lambda: NOW)
     operation = {
         "id": "operation-a",
@@ -114,6 +120,7 @@ def harness(monkeypatch, *, kind="acquire", identified=False):
     }
     allocation = {
         "id": "allocation-a",
+        "name": "Server A",
         "provider_id": "cloudlab",
         "mode": "provision",
         "external_id": REF.external_id if identified else None,
@@ -502,10 +509,10 @@ async def test_an_extension_never_applied_stops_holding_the_allocation(
         h.provider.extend.return_value = ProviderReceipt(outcome="unknown", resource=REF)
     await h.reconciler.execute(h.operation)
     assert (h.operation["state"], h.operation["result"]["external_pending"]) == ("waiting", True)
-    monkeypatch.setattr(compute_reconcile, "_now", lambda: NOW + timedelta(minutes=9))
+    monkeypatch.setattr(compute_extension, "_now", lambda: NOW + timedelta(minutes=9))
     await h.reconciler.execute(h.operation)
     assert (h.operation["state"], h.operation["result"]["external_pending"]) == ("waiting", True)
-    monkeypatch.setattr(compute_reconcile, "_now", lambda: NOW + timedelta(minutes=11))
+    monkeypatch.setattr(compute_extension, "_now", lambda: NOW + timedelta(minutes=11))
     await h.reconciler.execute(h.operation)
     assert (h.operation["state"], h.operation["step"]) == ("blocked", "extension_unconfirmed")
     assert h.operation["result"]["external_pending"] is False
@@ -1120,7 +1127,12 @@ async def test_upgrade_deploys_the_release_then_records_it(monkeypatch, mode, ma
     # The release's own bytes go out; the profile still names its stored bundle.
     assert deployed.args[1].source_bundle == PROFILE.source_bundle
     assert deployed.args[3] is None
-    assert deployed.kwargs == {"prerequisites": False, "reenroll": False, "bundle": release.bundle}
+    assert deployed.kwargs == {
+        "prerequisites": False,
+        "reenroll": False,
+        "resume": False,
+        "bundle": release.bundle,
+    }
     h.repository.advance_host_release.assert_awaited_once_with(
         allocation_id=h.allocation["id"],
         previous_sha=PROFILE.deployment_sha,
@@ -1227,7 +1239,7 @@ async def test_a_still_advertising_rollout_retries_before_it_blocks(monkeypatch)
     await h.reconciler.execute(h.operation)
     finished = h.repository.finish_operation.await_args.kwargs
     assert finished["state"] == "waiting"
-    assert finished["result"] == {"release_attempts": 1}
+    assert finished["result"] == {"release_attempts": 1, "rollout_unanswered": None}
     assert finished["retry_after_seconds"] == 300
     h.bootstrap.deploy.assert_awaited_once()
 
