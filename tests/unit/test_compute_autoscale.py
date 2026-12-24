@@ -40,7 +40,6 @@ def policy(**changes: Any) -> dict[str, Any]:
         "deployment_profiles": ["profile-a", "profile-b", "rotation-spare"],
         "sandbox_storage_path": None,
         "renewal_policy": {"enabled": False},
-        "slot_policy": {"formula_version": 1},
         "scale_up_sustain_seconds": 120,
         "scale_down_idle_seconds": 600,
         "cooldown_seconds": 300,

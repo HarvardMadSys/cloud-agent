@@ -39,7 +39,6 @@ def _policy(enabled: bool) -> dict[str, Any]:
         "deployment_profiles": ["one-key-route"],
         "sandbox_storage_path": None,
         "renewal_policy": {},
-        "slot_policy": {},
         "scale_up_sustain_seconds": 120,
         "scale_down_idle_seconds": 3600,
         "cooldown_seconds": 600,

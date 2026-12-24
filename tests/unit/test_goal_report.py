@@ -204,16 +204,14 @@ def test_evidence_that_is_not_a_list_is_refused():
 def test_the_envelope_carries_what_was_read_and_nothing_on_a_refusal():
     """The finish request's shape: the report, or the reason there is none."""
     source = report(reason="pytest: 42 passed", evidence=["pytest -q"])
-    envelope = GoalReportEnvelope.from_parsed(parse_goal_report(source), source_digest="abc123")
+    envelope = GoalReportEnvelope.from_parsed(parse_goal_report(source))
     assert (envelope.parse_result, envelope.outcome, envelope.reason) == (
         "valid",
         "complete",
         "pytest: 42 passed",
     )
-    assert envelope.evidence == ["pytest -q"]
-    assert envelope.source_digest == "abc123"
 
-    refused_envelope = GoalReportEnvelope.from_parsed(invalid("malformed_json"), source_digest=None)
+    refused_envelope = GoalReportEnvelope.from_parsed(invalid("malformed_json"))
     assert (refused_envelope.parse_result, refused_envelope.detail) == (
         "invalid",
         "malformed_json",

@@ -84,7 +84,6 @@ async def test_rotation_cannot_cross_autoscale_assertion_to_provider_resolution(
         "deployment_profiles": ["race-route"],
         "sandbox_storage_path": None,
         "renewal_policy": {},
-        "slot_policy": {},
         "scale_up_sustain_seconds": 120,
         "scale_down_idle_seconds": 3600,
         "cooldown_seconds": 600,

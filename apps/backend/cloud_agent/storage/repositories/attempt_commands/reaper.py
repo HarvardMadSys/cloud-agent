@@ -214,8 +214,7 @@ async def _write_outcome(conn: Any, job_id: str, outcome: _Outcome) -> None:
             "UPDATE agent_jobs SET state = 'queued', "
             "goal_report_parse = NULL, goal_report_outcome = NULL, "
             "goal_report_reason = NULL, goal_report_detail = NULL, "
-            "goal_report_evidence = NULL, "
-            "goal_report_digest = NULL, updated_at = NOW() "
+            "updated_at = NOW() "
             "WHERE id = $1",
             job_id,
         )

@@ -54,7 +54,6 @@ class MemoryResources:
                 "deployment_profiles": [],
                 "sandbox_storage_path": None,
                 "renewal_policy": {},
-                "slot_policy": {},
                 "scale_up_sustain_seconds": 120,
                 "scale_down_idle_seconds": 3600,
                 "cooldown_seconds": 600,
@@ -532,15 +531,6 @@ async def test_cloudlab_autoscaling_revision_zero_is_safe_and_defaulted(compute_
     # Autoscaled servers sign in with the one key in Settings; the policy names none.
     assert "ssh_connection_id" not in body["policy"]
     assert body["policy"]["deployment_profiles"] == []
-    assert body["policy"]["slot_policy"] == {
-        "formula_version": 1,
-        "cpu_reservation_fraction": 0.75,
-        "cpu_per_slot": 2,
-        "memory_reserve_gib": 8,
-        "memory_per_slot_gib": 4,
-        "min_slots": 2,
-        "max_slots": 128,
-    }
     assert "created_at" not in body["policy"]
     assert body["runtime"]["last_decision"] == {}
     assert body["members"] == []

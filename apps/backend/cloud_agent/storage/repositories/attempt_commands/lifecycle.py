@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING, Any, override
 
 import asyncpg
@@ -119,7 +118,6 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
                     UPDATE agent_jobs
                     SET goal_report_parse = $2, goal_report_outcome = $3,
                         goal_report_reason = $4, goal_report_detail = $5,
-                        goal_report_evidence = $6, goal_report_digest = $7,
                         updated_at = NOW()
                     WHERE id = $1
                     """,
@@ -128,11 +126,6 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
                     goal_envelope.outcome,
                     goal_envelope.reason,
                     goal_envelope.detail,
-                    # No JSONB codec is registered on this pool.
-                    json.dumps(goal_envelope.evidence)
-                    if goal_envelope.evidence is not None
-                    else None,
-                    goal_envelope.source_digest,
                 )
             if to_state in TERMINAL_STATES:
                 # A turn that ends while its attempt was recreating the group admitted

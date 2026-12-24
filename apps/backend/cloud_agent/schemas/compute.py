@@ -156,18 +156,6 @@ class RenewalPolicy(ComputeRequest):
         return self
 
 
-class CloudLabAutoscalingSlotPolicy(ComputeRequest):
-    """Versioned slot-sizing formula applied to fresh Host capacity telemetry."""
-
-    formula_version: Literal[1] = 1
-    cpu_reservation_fraction: float = Field(default=0.75, ge=0.75, le=0.75)
-    cpu_per_slot: Literal[2] = 2
-    memory_reserve_gib: Literal[8] = 8
-    memory_per_slot_gib: Literal[4] = 4
-    min_slots: Literal[2] = 2
-    max_slots: Literal[128] = 128
-
-
 class CloudLabAutoscalingPolicy(ComputeRequest):
     """Desired singleton policy; provider secrets remain connection references."""
 
@@ -182,9 +170,6 @@ class CloudLabAutoscalingPolicy(ComputeRequest):
     )
     sandbox_storage_path: str | None = Field(default=None, max_length=4096)
     renewal_policy: RenewalPolicy = Field(default_factory=RenewalPolicy)
-    slot_policy: CloudLabAutoscalingSlotPolicy = Field(
-        default_factory=CloudLabAutoscalingSlotPolicy
-    )
     scale_up_sustain_seconds: int = Field(default=120, ge=0, le=86400)
     scale_down_idle_seconds: int = Field(default=3600, ge=60, le=604800)
     cooldown_seconds: int = Field(default=600, ge=0, le=86400)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from cloud_agent_shared.storable_text import storable_json, storable_text
+from cloud_agent_shared.storable_text import storable_text
 
 #: The longest refusal detail its column takes.
 _MAX_DETAIL_CHARS = 500
@@ -66,16 +66,10 @@ class GoalReportEnvelope:
     parse_result: GoalReportParse
     outcome: GoalReportOutcome | None = None
     reason: str | None = None
-    #: A list: the JSONB column's driver does not encode a tuple.
-    evidence: list[str] | None = None
     detail: str | None = None
-    #: Which final message this was read from, for the audit trail.
-    source_digest: str | None = None
 
     @classmethod
-    def from_parsed(
-        cls, parsed: ParsedGoalReport, *, source_digest: str | None
-    ) -> GoalReportEnvelope:
+    def from_parsed(cls, parsed: ParsedGoalReport) -> GoalReportEnvelope:
         """The envelope for one parsed final message.
 
         The report's JSON escapes can spell characters Postgres does not keep, and a
@@ -87,13 +81,11 @@ class GoalReportEnvelope:
             parse_result=parsed.result,
             outcome=report.outcome if report is not None else None,
             reason=storable_text(report.reason) if report is not None else None,
-            evidence=storable_json(list(report.evidence)) if report is not None else None,
             detail=(
                 storable_text(parsed.detail)[:_MAX_DETAIL_CHARS]
                 if parsed.detail is not None
                 else None
             ),
-            source_digest=source_digest,
         )
 
 

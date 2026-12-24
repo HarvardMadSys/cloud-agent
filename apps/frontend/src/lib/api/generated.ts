@@ -1972,17 +1972,6 @@ export interface ApiSchemas {
     scale_down_enabled?: boolean;
     scale_down_idle_seconds?: number;
     scale_up_sustain_seconds?: number;
-    slot_policy?: ApiSchemas['CloudLabAutoscalingSlotPolicy'];
-  };
-  /** Versioned slot-sizing formula applied to fresh Host capacity telemetry. */
-  CloudLabAutoscalingSlotPolicy: {
-    cpu_per_slot?: 2;
-    cpu_reservation_fraction?: number;
-    formula_version?: 1;
-    max_slots?: 128;
-    memory_per_slot_gib?: 4;
-    memory_reserve_gib?: 8;
-    min_slots?: 2;
   };
   /** Non-secret defaults applied to new CloudLab server requests. */
   CloudLabDefaults: {

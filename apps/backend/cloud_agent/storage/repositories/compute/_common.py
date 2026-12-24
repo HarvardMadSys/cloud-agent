@@ -27,7 +27,6 @@ _JSON_FIELDS = {
     "result",
     "connection",
     "renewal_policy",
-    "slot_policy",
     "profile_snapshot",
     "last_decision",
 }

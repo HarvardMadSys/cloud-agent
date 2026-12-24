@@ -377,7 +377,6 @@ export default function CloudLabAutoscaling({
         >
           <AutoscalingStatus
             snapshot={snapshot}
-            slotPolicy={policy.slot_policy}
             counts={counts}
             slots={slots}
             blockedReasons={blockedReasons}

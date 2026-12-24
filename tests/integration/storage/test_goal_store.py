@@ -873,9 +873,7 @@ async def test_a_finished_round_commits_its_report_and_its_wakeup(job_store, job
             parse_result="valid",
             outcome="complete",
             reason="pytest: 42 passed",
-            evidence=["pytest -q, exit 0"],
             detail=None,
-            source_digest="sha256:abcdef",
         ),
     )
 
@@ -885,12 +883,6 @@ async def test_a_finished_round_commits_its_report_and_its_wakeup(job_store, job
         saved["goal_report_outcome"],
         saved["goal_report_reason"],
     ) == ("valid", "complete", "pytest: 42 passed")
-    async with job_pool.acquire() as conn:
-        stored = await conn.fetchrow(
-            "SELECT goal_report_evidence, goal_report_digest FROM agent_jobs WHERE id = $1",
-            round_job["id"],
-        )
-    assert stored["goal_report_digest"] == "sha256:abcdef"
     # The obligation the finish owed is in the same commit, keyed by the turn.
     wakeup = await _pending_wakeup(job_pool, job["thread_id"])
     assert (wakeup["trigger"], wakeup["trigger_ref"]) == ("finish", f"job:{round_job['id']}")
@@ -908,9 +900,7 @@ async def test_a_report_is_fenced_to_the_live_lease(job_store, job_pool):
         parse_result="valid",
         outcome="needs_input",
         reason="which region should I deploy to?",
-        evidence=None,
         detail=None,
-        source_digest="sha256:abcdef",
     )
     # ``cancelled`` needs no native settlement, and still produced a report that must not complete the goal.
     assert await job_store.attempt_commands.transition(
@@ -940,9 +930,7 @@ async def test_a_report_is_fenced_to_the_live_lease(job_store, job_pool):
             parse_result="valid",
             outcome="complete",
             reason="should not land",
-            evidence=None,
             detail=None,
-            source_digest=None,
         ),
     )
     after = await job_store.conversation_queries.get_job(round_job["id"])
