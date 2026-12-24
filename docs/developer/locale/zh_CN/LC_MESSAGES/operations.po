@@ -1075,6 +1075,16 @@ msgstr ""
 "](local-accounts.md)）。按账号和按号码的时间窗口、设备 cookie 和验证码仍然适用；控制平面看到这类地址时只记录一次 "
 "`agent_client_addresses_collapsed`。"
 
+#: ../developer/operations.md:377
+msgid ""
+"A listener also logs the requests it sends itself, such as those to "
+"GitHub, a model provider, an MCP server or the alert webhook. Such a line"
+" names the method, the scheme and host, and the status of the answer. The"
+" path and the query are left out, because they can hold a credential."
+msgstr ""
+"监听器也会记录它自己发出的请求，例如发往 GitHub、模型服务商、MCP 服务器或告警 webhook "
+"的请求。这样的一行写明方法、协议和主机，以及响应的状态码。路径和查询参数可能含有凭据，因此不写入日志。"
+
 #: ../developer/operations.md:373
 msgid ""
 "Docker keeps each service's log in json-file files of at most 100 MB, "

@@ -7,6 +7,7 @@ import json
 import logging
 from contextlib import contextmanager
 
+import httpx
 import pytest
 
 from cloud_agent import logging_utils, settings
@@ -69,6 +70,21 @@ def test_saved_changes_update_output_level_and_format_without_adding_handlers(pr
         assert not isinstance(handler.formatter, logging_utils.JsonLogFormatter)
         settings.apply_settings(1, {"log_level": "DEBUG", "log_format": "json"})
         assert root.level == logging.ERROR
+
+
+def test_a_sent_request_is_logged_with_its_host_and_status(pristine_logging, monkeypatch):
+    """HTTPX logs each request's URL at INFO, and its path or query can be a credential."""
+    monkeypatch.setattr(logging.getLogger("httpx"), "filters", [])
+    answer = httpx.MockTransport(lambda request: httpx.Response(204))
+    with pristine_logging() as root, httpx.Client(transport=answer) as client:
+        logging_utils.configure_process_logging(level="INFO", log_format="text")
+        stream = io.StringIO()
+        root.handlers[0].setStream(stream)
+        client.post("https://hooks.example:8443/made-up-path?key=made-up-key")
+    _, line = stream.getvalue().split(" - ", 1)
+    assert line == (
+        'httpx - INFO - HTTP Request: POST https://hooks.example:8443 "HTTP/1.1 204 No Content"\n'
+    )
 
 
 def test_existing_embedding_handlers_retain_their_formatter_and_threshold(pristine_logging):

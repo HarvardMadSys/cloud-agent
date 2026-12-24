@@ -374,6 +374,11 @@ its client's own address:
   windows, device cookies and the captcha still apply, and the control plane
   logs `agent_client_addresses_collapsed` once when it sees such an address.
 
+A listener also logs the requests it sends itself, such as those to GitHub, a
+model provider, an MCP server or the alert webhook. Such a line names the method,
+the scheme and host, and the status of the answer. The path and the query are
+left out, because they can hold a credential.
+
 Docker keeps each service's log in json-file files of at most 100 MB, five per
 service, and deletes the oldest. `docker compose logs` shows only what is still
 kept, so ship the logs elsewhere to keep them longer. A service's own `logging`
