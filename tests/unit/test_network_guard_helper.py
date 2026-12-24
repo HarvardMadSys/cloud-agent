@@ -1172,11 +1172,15 @@ def test_a_container_left_created_is_removed_by_later_steps_until_it_has_settled
     assert steps.events.count(("removed", late.name)) == 3, "removed again, or never forgotten"
 
 
+def _make_due(guard: HostNetworkGuard, name: str) -> None:
+    """Make the next removal of ``name`` due now, so that no test waits for the clock."""
+    guard._long_lived._running.leftovers[name].due = 0.0
+
+
 def test_a_helper_not_shown_removed_is_removed_again_by_later_steps_which_go_ahead(
-    monkeypatch, quick, long_lived
+    quick, long_lived
 ) -> None:
     """Only the step it failed fails; a later step tries the removal again once it is due."""
-    monkeypatch.setattr(network_guard_helper, "BACKOFF_S", 0.3)
     works = False
     _nft, steps, guard, started = long_lived(_for_relays(_stuck), removable=lambda _timeout: works)
     guard.ensure()
@@ -1187,7 +1191,7 @@ def test_a_helper_not_shown_removed_is_removed_again_by_later_steps_which_go_ahe
     assert steps.events[-1] == ("disposable", "")
     assert not started[0].removed
     works = True
-    time.sleep(0.35)
+    _make_due(guard, started[0].name)
     guard.sync_relays(_X, set())
 
     assert started[0].removed, "a later step did not remove it once it could"
@@ -1195,10 +1199,9 @@ def test_a_helper_not_shown_removed_is_removed_again_by_later_steps_which_go_ahe
 
 
 def test_a_name_not_shown_removed_costs_later_steps_nothing_until_it_is_due(
-    monkeypatch, quick, long_lived
+    quick, long_lived
 ) -> None:
     """A removal that never comes off, for an ``nft`` in uninterruptible sleep, say."""
-    monkeypatch.setattr(network_guard_helper, "BACKOFF_S", 0.5)
 
     def stuck(timeout: float) -> bool:
         time.sleep(min(timeout, 0.5))  # each try costs its step half a second
@@ -1218,7 +1221,7 @@ def test_a_name_not_shown_removed_costs_later_steps_nothing_until_it_is_due(
         took.append(time.monotonic() - began)
     assert steps.events.count(removal) == tried, "tried again before it was due"
     assert max(took) < 0.3, took
-    time.sleep(0.5)
+    _make_due(guard, started[0].name)
     relay_endpoints(guard, _X)
     relay_endpoints(guard, _X)
 
