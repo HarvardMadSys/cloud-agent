@@ -927,10 +927,10 @@ beside it. No agent reports a cost or a request count, so those are always null.
 
 **What is not counted.** Codex reports each model call with its thread's running
 total. A call counts toward a turn only when the notification names that running
-turn, or comes from a subagent spawned during it. Calls from a subagent after its
-turn ended, or spawned in an earlier turn or process, calls reported again when the
-next turn compacts the chat, and malformed reports count nowhere, so a provider can
-bill more than the totals show. The pages say so where the numbers appear.
+turn, or comes from a subagent spawned during it. A call that Codex reports again
+when the next turn compacts the chat counts once. Calls from a subagent after its
+turn ended, or spawned in an earlier turn or process, and malformed reports count
+nowhere, so a provider can bill more than the totals show. The pages say so.
 
 ### The admin Usage page
 
