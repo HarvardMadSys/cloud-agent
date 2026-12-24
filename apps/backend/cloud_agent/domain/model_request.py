@@ -15,14 +15,16 @@ from cloud_agent.domain.model_usage import estimated_prompt_tokens
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-#: Body fields with which a routing gateway serves another model than ``model``: OpenRouter's
-#: ``models`` and ``route``, and LiteLLM proxy's fallbacks, ``router_settings_override``,
-#: ``user_config`` and ``extra_body``, which it writes over the fields it sends the provider.
-#: No agent CLI sends them; gateways read them only at the top level.
+#: Body fields, case-folded, with which a routing gateway serves another model than ``model``:
+#: OpenRouter's ``models`` and ``route``, Vercel AI Gateway's ``providerOptions``, and LiteLLM
+#: proxy's fallbacks, ``router_settings_override``, ``user_config`` and ``extra_body``, which it
+#: writes over the fields it sends the provider. No agent CLI sends them; gateways read them only
+#: at the top level.
 MODEL_ROUTING_FIELDS = frozenset(
     {
         "models",
         "route",
+        "provideroptions",
         "fallbacks",
         "context_window_fallbacks",
         "content_policy_fallbacks",
@@ -33,7 +35,7 @@ MODEL_ROUTING_FIELDS = frozenset(
 )
 
 #: What describes a function to the model; a parameter in it may well be called ``model``.
-_FUNCTION_SCHEMAS = frozenset({"function", "input_schema", "output_schema", "input_examples"})
+_FUNCTION_SCHEMAS = frozenset({"input_schema", "output_schema", "input_examples"})
 
 
 @dataclass(frozen=True)
@@ -111,7 +113,7 @@ def _models_named(declared: list[Any]) -> Iterator[Any]:
             yield value
         elif isinstance(value, dict) and value:
             for key, setting in _settings(value):
-                if key.endswith(("model", "models")) and not isinstance(setting, dict):
+                if key.endswith(("model", "models")):
                     yield from setting if isinstance(setting, list) else [setting]
                 pending.append(setting)
 
@@ -119,11 +121,12 @@ def _models_named(declared: list[Any]) -> Iterator[Any]:
 def _settings(tool: dict[str, Any]) -> list[tuple[str, Any]]:
     """The fields of a tool, or of a part of one, except those that describe a function.
 
-    ``parameters`` do so in a function; in a tool that the provider runs they are its settings.
+    ``function`` and ``parameters`` do so in a function; in a tool that the provider runs they
+    are its settings.
     """
     fields = [(key.casefold(), value) for key, value in tool.items()]
     is_function = [value for key, value in fields if key == "type"] == ["function"]
-    described = _FUNCTION_SCHEMAS | {"parameters"} if is_function else _FUNCTION_SCHEMAS
+    described = _FUNCTION_SCHEMAS | {"function", "parameters"} if is_function else _FUNCTION_SCHEMAS
     return [field for field in fields if field[0] not in described]
 
 

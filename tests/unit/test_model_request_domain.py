@@ -49,6 +49,8 @@ _FUNCTION = {"type": "function", "name": "spawn", "parameters": _SCHEMA, "output
             ]
         },
         {"tools": [{**_ADVISOR, "type": "function", "Type": "openrouter:advisor"}]},
+        {"tools": [{"type": "advisor", "function": {"model": "m2"}}]},
+        {"tools": [{"type": "advisor", "model": {"id": "m2"}}]},
         {"plugins": [{"id": "switchyard-router", "judge_model": "m2"}]},
         {"input": [{"type": "additional_tools", "tools": [_IMAGE]}]},
         {"input": [{"type": "configuration_update", "tools": {"add": [_IMAGE]}}]},
@@ -60,6 +62,8 @@ _FUNCTION = {"type": "function", "name": "spawn", "parameters": _SCHEMA, "output
         "list-of-models",
         "tool-of-a-tool",
         "type-in-two-cases",
+        "function-of-another-type",
+        "model-in-an-object",
         "plugin",
         "input-item",
         "input-change-of-tools",
