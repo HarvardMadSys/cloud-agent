@@ -29,6 +29,7 @@ import { integrationsZhCN } from './integrations.zh-CN';
 import { composerZhCN } from './composer.zh-CN';
 import { attachmentsZhCN } from './attachments.zh-CN';
 import { modelConnectionsZhCN } from './modelConnections.zh-CN';
+import { modelSetupZhCN } from './modelSetup.zh-CN';
 import { modelSignInZhCN } from './modelSignIn.zh-CN';
 import { modelSourcesZhCN } from './modelSources.zh-CN';
 import { providedModelsZhCN } from './providedModels.zh-CN';
@@ -106,6 +107,7 @@ export const zhCN: Record<TranslationKey, string> = {
   ...composerZhCN,
   ...attachmentsZhCN,
   ...modelConnectionsZhCN,
+  ...modelSetupZhCN,
   ...modelSignInZhCN,
   ...modelSourcesZhCN,
   ...providedModelsZhCN,

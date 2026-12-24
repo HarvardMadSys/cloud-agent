@@ -491,7 +491,7 @@ describe('JobDetail', () => {
       />,
     );
     openWorkspace();
-    const git = screen.getByLabelText('Git workspace');
+    const git = await screen.findByLabelText('Git workspace');
     fireEvent.click(within(git).getByRole('tab', { name: 'review' }));
     const review = within(git).getByRole('button', { name: 'Review' });
     expect(review).toBeEnabled();
@@ -548,7 +548,7 @@ describe('JobDetail', () => {
         />,
       );
       openWorkspace();
-      const git = screen.getByLabelText('Git workspace');
+      const git = await screen.findByLabelText('Git workspace');
       fireEvent.click(within(git).getByRole('tab', { name: 'review' }));
       const watch = within(git).getByRole('button', { name: 'Watch PR and merge' });
       await act(async () => undefined);
@@ -908,11 +908,11 @@ describe('JobDetail', () => {
     );
   });
 
-  it('omits PR watching in both outcome and Git actions when there is no published PR', () => {
+  it('omits PR watching in both outcome and Git actions when there is no published PR', async () => {
     render(<JobDetail job={makeJob({ state: 'done' })} userId="alice" />);
     expect(screen.queryByRole('button', { name: 'Watch PR and merge' })).not.toBeInTheDocument();
     openWorkspace();
-    const git = screen.getByLabelText('Git workspace');
+    const git = await screen.findByLabelText('Git workspace');
     fireEvent.click(within(git).getByRole('tab', { name: 'review' }));
     expect(screen.queryByRole('button', { name: 'Watch PR and merge' })).not.toBeInTheDocument();
   });
@@ -1787,7 +1787,7 @@ describe('JobDetail', () => {
     expect(screen.queryByRole('dialog', { name: 'Run details' })).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Task workspace' })).toBeInTheDocument();
     await waitFor(() => expect(getAgentJobGit).toHaveBeenCalledWith('ajob_1'));
-    const git = screen.getByLabelText('Git workspace');
+    const git = await screen.findByLabelText('Git workspace');
     await waitFor(() => expectReady(within(git).getByRole('button', { name: 'Refresh' })));
     expect(git).toHaveTextContent('agent/ajob_1');
     expect(git).not.toHaveTextContent('Live workspace');
@@ -2935,7 +2935,7 @@ describe('JobDetail', () => {
     render(<JobDetail job={makeJob({ state: 'done' })} />);
     openWorkspace();
 
-    const git = screen.getByLabelText('Git workspace');
+    const git = await screen.findByLabelText('Git workspace');
     await waitFor(() => expect(within(git).getByText('-plain text')).toBeInTheDocument());
     expect(optionNames(within(git).getByRole('combobox', { name: 'Jump to a file' }))).toEqual([
       'config.yml (+1 −1)',
@@ -3019,7 +3019,7 @@ describe('JobDetail', () => {
     render(<JobDetail job={makeJob({ state: 'done' })} />);
     openWorkspace();
 
-    const git = screen.getByLabelText('Git workspace');
+    const git = await screen.findByLabelText('Git workspace');
     expect(within(git).getByText('Refreshing…')).toHaveAttribute('aria-disabled', 'true');
     expect(git).not.toHaveTextContent('Loading');
     expect(git).not.toHaveTextContent('Unavailable');

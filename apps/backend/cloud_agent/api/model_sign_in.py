@@ -6,12 +6,13 @@ The code, the state, the handle and the key are never answered or logged.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._progress_answer import answer_with_progress
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.api.model_connections import (
@@ -34,6 +35,9 @@ from cloud_agent.application.model_sign_in import (
     sign_in_provider,
     start_sign_in,
 )
+
+if TYPE_CHECKING:
+    from cloud_agent.application.model_connection_check import ReportProgress
 
 router = APIRouter(
     prefix="/v1/agent/model-sign-in", tags=["model-connections"], route_class=_ConnectionRoute
@@ -61,6 +65,23 @@ class ModelSignInSaved(BaseModel):
     connection: ModelConnectionView
     #: Already on another of the owner's connections, or usable by no agent with this key.
     skipped_models: list[str]
+
+
+#: For the two routes that set the models up (``answer_with_progress``).
+_SET_UP_RESPONSES: dict[int | str, dict[str, Any]] = {
+    200: {
+        "description": (
+            "The progress and then the answer, for a client that accepts `text/event-stream`. "
+            'A `progress` event is `{"stage": "key"}` while the provider is asked for the key, '
+            'then `{"stage": "models", "models": [{"model", "state"}], "saved": [...]}` at each '
+            "change, with the state `waiting`, `checking` or `checked`. The connection is there "
+            "from the first model in `saved` on. One `answer` event ends it, with the `status` "
+            "and `body` of the plain answer."
+        ),
+        "content": {"text/event-stream": {"schema": {"type": "string"}}},
+    },
+    **_VERIFY_RESPONSES,
+}
 
 
 @router.post(
@@ -92,17 +113,27 @@ def _provider_name() -> str:
 
 
 @router.post(
-    "/finish", response_model=ModelSignInSaved, status_code=201, responses=_VERIFY_RESPONSES
+    "/finish", response_model=ModelSignInSaved, status_code=201, responses=_SET_UP_RESPONSES
 )
 async def finish_model_sign_in(
     body: ModelSignInFinish,
+    request: Request,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: SignInStorage | None = Depends(get_storage),
-) -> ModelSignInSaved:
+) -> ModelSignInSaved | Response:
     """Exchange the provider's code for the owner's key and save the verified connection."""
+    live = require_store(store)
+    return await answer_with_progress(
+        request, lambda report: _finished(live, user["user_id"], body, report), status_code=201
+    )
+
+
+async def _finished(
+    store: SignInStorage, user_id: str, body: ModelSignInFinish, report: ReportProgress | None
+) -> ModelSignInSaved:
     try:
         saved = await finish_sign_in(
-            require_store(store), user_id=user["user_id"], code=body.code, state=body.state
+            store, user_id=user_id, code=body.code, state=body.state, report=report
         )
     except CheckLimitReached:
         raise typed_error(
@@ -132,17 +163,27 @@ async def finish_model_sign_in(
     response_model=ModelSignInSaved,
     status_code=201,
     responses={
-        **_VERIFY_RESPONSES,
+        **_SET_UP_RESPONSES,
         409: {"description": "Already connected, or a setup of the owner's is still running."},
     },
 )
 async def create_model_account(
+    request: Request,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: SignInStorage | None = Depends(get_storage),
-) -> ModelSignInSaved:
+) -> ModelSignInSaved | Response:
     """Have the provider make the owner's account there, and save the verified connection."""
+    live = require_store(store)
+    return await answer_with_progress(
+        request, lambda report: _account_made(live, user["user_id"], report), status_code=201
+    )
+
+
+async def _account_made(
+    store: SignInStorage, user_id: str, report: ReportProgress | None
+) -> ModelSignInSaved:
     try:
-        saved = await create_account(require_store(store), user_id=user["user_id"])
+        saved = await create_account(store, user_id=user_id, report=report)
     except CheckLimitReached:
         raise typed_error(
             429,

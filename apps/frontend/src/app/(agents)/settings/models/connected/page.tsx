@@ -5,15 +5,19 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { useDocumentTitle } from '@/components/DocumentTitle';
-import { announceModelConnectionsChanged } from '@/components/features/agents/composer/modelConnectionEvents';
 import {
   callbackAlreadyUsed,
   markCallbackUsed,
   takeReturnPath,
 } from '@/components/features/agents/githubReturn';
 import { SETTINGS_PATHS } from '@/components/features/settings/navigation';
-import { finishModelSignIn, type ModelSignInResult } from '@/lib/api/modelConnections';
+import { useModelSetup } from '@/components/features/settings/modelSetup';
+import { ModelSetupProgress } from '@/components/features/settings/ModelSetupProgress';
+import { showSetup } from '@/components/features/settings/runModelSetup';
+import type { ModelSignInResult } from '@/lib/api/modelConnections';
+import { finishModelSignIn } from '@/lib/api/modelSetup';
 import { failure, say, type Message } from '@/lib/i18n/translate';
+import { useMountedRef } from '@/lib/useMountedRef';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { ScreenMessage } from '@/components/ui/ScreenMessage';
 
@@ -47,6 +51,9 @@ function ConnectedInner() {
   const code = params?.get('code') ?? '';
   const state = params?.get('state') ?? '';
   const problem = callbackProblem(params);
+  const { setup } = useModelSetup();
+  const usable = setup?.progress.stage === 'models' && setup.progress.saved.length > 0;
+  const mounted = useMountedRef();
 
   useEffect(() => {
     // Strict Mode replays effects in development, and a state works once.
@@ -61,15 +68,21 @@ function ConnectedInner() {
       back();
       return;
     }
-    finishModelSignIn(code, state)
+    showSetup(false, false, (tell) =>
+      finishModelSignIn(code, state, (progress) => {
+        if (progress.stage === 'models' && progress.saved.length) markCallbackUsed(state);
+        tell(progress);
+      }),
+    )
       .then((result) => {
         markCallbackUsed(state);
-        announceModelConnectionsChanged();
-        if (result.skipped_models.length) setSaved(result);
+        // An owner who went on with the first model is not taken from where they are.
+        if (!mounted.current) return;
+        if (result?.skipped_models.length) setSaved(result);
         else back();
       })
       .catch((cause: unknown) => setError(failure(cause, 'modelSignIn.finishFailed')));
-  }, [code, problem, router, state]);
+  }, [code, mounted, problem, router, state]);
 
   if (error) {
     return (
@@ -108,7 +121,25 @@ function ConnectedInner() {
 
   return (
     <div className="flex h-full items-center justify-center p-4">
-      <LoadingLine>{t('modelSignIn.finishing')}</LoadingLine>
+      {setup ? (
+        <div className="w-full max-w-sm">
+          <ModelSetupProgress setup={setup} />
+          {/* Its room is kept, so nothing moves when it can be pressed. */}
+          <div className="mt-5 h-10">
+            {usable ? (
+              <button
+                type="button"
+                className="ui-button ui-button-primary ui-enter"
+                onClick={() => router.replace(takeReturnPath() ?? SETTINGS_PATHS.models)}
+              >
+                {t('modelSignIn.continue')}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : (
+        <LoadingLine>{t('modelSignIn.finishing')}</LoadingLine>
+      )}
     </div>
   );
 }

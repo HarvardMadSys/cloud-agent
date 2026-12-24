@@ -68,11 +68,19 @@ owner can fix.
    provider's Base URL, the configured models not already on another connection, and the owner's
    hourly checks, reserved.
 4. The request above, then verification and save as for a sign-in. The claim is given back
-   however the setup ends.
+   however the setup ends. A model that is asleep at the provider holds its check for a minute,
+   so the connection is saved with the first model an agent can use and the others join it as
+   they pass (`application.growing_connection`). Nothing is listed before its own checks pass.
 5. The whole setup ends within seven minutes (`SETUP_SECONDS`), before its claim does: the
    request takes a minute at most and verification four, so no setup still running can be issued
    a key after a second one took over. The claim carries its own end, and the release names it,
    so a setup gives back only its own claim and never a later one's.
+
+Both this and the sign-in's `finish` can answer as a stream (`Accept: text/event-stream`): a
+`progress` event for each stage, `{"stage": "key"}` and then `{"stage": "models"}` with each
+model's state and the models saved so far, and the plain answer last. The web app shows them in
+place of the button. A second press, or another tab, that is refused with
+`model_sign_in_in_progress` follows the first setup by reading the connections.
 
 The offer (`ModelSignInOffer.creates_account`) tells the web app to show **Set up models**
 instead of **Create or link a *provider* account**. Neither the button nor its text names the
@@ -109,8 +117,8 @@ A change that breaks one of these is a § 5 change and needs its own review.
   provider's account stays, known to the provider only by that handle, with at most one live key
   that nothing here holds any more.
 - **A key can be orphaned until the next setup.** If verification fails or times out after the
-  provider issued a key, nothing is saved; the key stays live at the provider until the owner's
-  next setup revokes it.
+  provider issued a key and before any model passed, nothing is saved; the key stays live at the
+  provider until the owner's next setup revokes it.
 
 ## Deployment
 

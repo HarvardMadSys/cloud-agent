@@ -985,6 +985,51 @@
     }
   }
 
+  /*
+   * A part of the bar that says how far a setup is (`ModelSetupProgress`): it fills from the left
+   * once over, and a light passes along it meanwhile. Only transforms and opacity move.
+   */
+  .ui-setup-segment {
+    @apply relative block h-1 overflow-hidden rounded-full bg-border;
+  }
+
+  .ui-setup-segment::before,
+  .ui-setup-segment::after {
+    @apply absolute inset-0 rounded-full;
+    content: '';
+  }
+
+  .ui-setup-segment::before {
+    @apply bg-foreground;
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform var(--ui-duration-gentle) var(--ui-spring-gentle);
+  }
+
+  .ui-setup-segment[data-state='checked']::before {
+    transform: none;
+  }
+
+  .ui-setup-segment::after {
+    background: linear-gradient(90deg, transparent, rgb(var(--ui-border-strong)), transparent);
+    opacity: 0;
+    transition: opacity var(--ui-duration-enter) var(--ui-ease);
+  }
+
+  .ui-setup-segment[data-state='checking']::after {
+    opacity: 1;
+    animation: ui-setup-light 1.6s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+
+  @keyframes ui-setup-light {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(100%);
+    }
+  }
+
   .ui-pulse {
     animation: ui-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
   }

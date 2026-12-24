@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAccountResources } from '@/components/features/profile/accountResource';
 import * as edits from '@/lib/api/modelConnectionEdits';
 import * as api from '@/lib/api/modelConnections';
+import { createModelAccount } from '@/lib/api/modelSetup';
 import { APIError } from '@/lib/utils/errors';
 import { held } from '@/test/heldRequest';
 import { connectionList, modelConnection } from '@/test/modelConnections';
@@ -21,9 +22,9 @@ vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
   listModelConnections: vi.fn(),
   listKeptModels: vi.fn(),
-  createModelAccount: vi.fn(),
   startModelSignIn: vi.fn(),
 }));
+vi.mock('@/lib/api/modelSetup', () => ({ createModelAccount: vi.fn(), SETUP_RUNNING: 'running' }));
 vi.mock('@/lib/api/modelConnectionEdits', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnectionEdits')>()),
   updateModelConnection: vi.fn(),
@@ -205,13 +206,13 @@ describe('the provider’s offer, pressed before its page is left', () => {
     });
 
   it('sets the models up, or says that it could not', async () => {
-    vi.mocked(api.createModelAccount).mockRejectedValue(new APIError('SERVER_ERROR', 'down', 502));
+    vi.mocked(createModelAccount).mockRejectedValue(new APIError('SERVER_ERROR', 'down', 502));
     const { read, page } = await revisit(offering(true));
     fireEvent.click(button('Set up models'));
     page.unmount();
-    expect(api.createModelAccount).not.toHaveBeenCalled();
+    expect(createModelAccount).not.toHaveBeenCalled();
     await read.answer(offering(true));
-    expect(api.createModelAccount).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(createModelAccount).toHaveBeenCalledTimes(1));
     expect(toasts()).toEqual(['Could not set up models. Try again.']);
   });
 
