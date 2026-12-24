@@ -34,6 +34,17 @@ describe('groupAttachments', () => {
     expect(groups.map((group) => group.label)).toEqual(['specs/', 'specs/huge.bin']);
   });
 
+  it('shows the files of a folder rejected for one reason as one chip', () => {
+    const rejected = (key: number, error: string) =>
+      entry({ key: String(key), path: `app/${key}.ts`, status: 'rejected', error });
+    const many = Array.from({ length: 300 }, (_, key) => rejected(key, 'over 50 files'));
+    render(<AttachmentStrip entries={[...many, rejected(300, 'empty')]} onRemove={() => {}} />);
+    expect(screen.getAllByRole('listitem').map((chip) => chip.textContent)).toEqual([
+      'app/300 files · over 50 files',
+      'app/300.tsempty',
+    ]);
+  });
+
   it('preserves the order files were picked in', () => {
     const groups = groupAttachments([
       entry({ key: '1', path: 'b.txt' }),
