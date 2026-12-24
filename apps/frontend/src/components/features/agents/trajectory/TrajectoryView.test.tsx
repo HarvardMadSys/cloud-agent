@@ -136,13 +136,12 @@ describe('TrajectoryView', () => {
     expect(screen.getByText('1 of 4')).toBeInTheDocument();
   });
 
-  it('keeps a runtime-only attempt out of the steps and says where its records are', () => {
+  it('keeps a runtime-only attempt out of the steps', () => {
     render(
       <Harness events={[event({ id: 1, event_type: 'usage', payload: { input_tokens: 3 } })]} />,
     );
     expect(screen.getByText('0 steps')).toBeInTheDocument();
     expect(screen.getByText(/No execution steps recorded yet/)).toBeInTheDocument();
-    expect(screen.getByText(/Runtime records for a run are in Run details/)).toBeInTheDocument();
     expect(screen.queryByText(/input_tokens/)).not.toBeInTheDocument();
   });
 

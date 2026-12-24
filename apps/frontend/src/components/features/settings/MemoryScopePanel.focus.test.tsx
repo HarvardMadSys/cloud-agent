@@ -133,6 +133,17 @@ describe('memory controls keep focus where the owner was', () => {
     expect(screen.getByRole('textbox', { name: 'New memory' })).toHaveFocus();
   });
 
+  it('on the memory that takes a deleted one’s place while it is being edited', async () => {
+    await shown();
+    fireEvent.click(within(row(second.content)).getByRole('button', { name: 'Edit' }));
+    press(within(row(first.content)).getByRole('button', { name: 'Delete' }));
+    vi.mocked(deleteMemory).mockResolvedValueOnce(undefined);
+    vi.mocked(getMemories).mockResolvedValue({ ...scope, memories: [second] });
+    press(within(row(first.content)).getByRole('button', { name: 'Yes, delete' }));
+    await waitFor(() => expect(screen.queryByText(first.content)).toBeNull());
+    expect(screen.getByRole('textbox', { name: 'Memory text' })).toHaveFocus();
+  });
+
   it('on Clear, once its confirmation closes', async () => {
     const clearing = held<void>();
     vi.mocked(clearMemories).mockReturnValueOnce(clearing.promise);

@@ -14,12 +14,13 @@ import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { FINE_PRINT } from '../console';
+import { HeadingAbout } from '../console';
 import { providerSettingsSection } from '../hosts/ComputeCredentials';
 import { parseStringList } from '../hosts/compute-ui';
 import { accessDenied } from '../shared';
 import type { ReviewOutcome } from './ReviewChangesDialog';
 import { CardHeading, OpenReview, ReviewFooter, useReview } from './ReviewedEditing';
+import { FieldsLocked, useFieldsLocked } from './fieldsLocked';
 import { changedRows, type ReviewField } from './reviewRows';
 import { FieldRow, NOTICE, NOTICE_MUTED, SETTING_GROUP, SETTINGS_VIEW } from './settingRows';
 
@@ -45,7 +46,7 @@ export interface DefaultsEditor<Defaults> {
 export function ProviderDefaults<Defaults extends { duration: number; node_types: string[] }>({
   provider,
   name,
-  description,
+  about,
   reviewDescription,
   savedNotice,
   fields,
@@ -58,7 +59,7 @@ export function ProviderDefaults<Defaults extends { duration: number; node_types
 }: ProviderDefaultsProps & {
   provider: string;
   name: string;
-  description: string;
+  about: string;
   reviewDescription: string;
   savedNotice: string;
   /** In the order the card shows them. */
@@ -72,13 +73,13 @@ export function ProviderDefaults<Defaults extends { duration: number; node_types
   const [saved, setSaved] = useState<Defaults | null>(null);
   const [draft, setDraft] = useState<Defaults | null>(null);
   const [nodeTypes, setNodeTypes] = useState('');
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const editButton = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const review = useReview<Defaults>();
+  const busy = review.applying;
 
   const fail = useCallback(
     (cause: unknown) => {
@@ -132,7 +133,6 @@ export function ProviderDefaults<Defaults extends { duration: number; node_types
   }
 
   async function save(defaults: Defaults): Promise<ReviewOutcome> {
-    setBusy(true);
     setError(null);
     setNotice(null);
     try {
@@ -145,8 +145,6 @@ export function ProviderDefaults<Defaults extends { duration: number; node_types
       return accessDenied(cause)
         ? { saved: false }
         : { saved: false, refusal: getErrorMessage(cause) };
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -163,9 +161,10 @@ export function ProviderDefaults<Defaults extends { duration: number; node_types
           requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('input')?.focus());
         }}
       >
-        <h2 className={SECTION_HEADING}>{title}</h2>
+        <HeadingAbout name={title} about={about}>
+          <h2 className={SECTION_HEADING}>{title}</h2>
+        </HeadingAbout>
       </CardHeading>
-      <p className={`pt-2 ${FINE_PRINT}`}>{description}</p>
       {error && (
         <RetryNotice
           className={NOTICE}
@@ -189,8 +188,8 @@ export function ProviderDefaults<Defaults extends { duration: number; node_types
             prepare();
           }}
         >
-          <fieldset
-            disabled={busy || !editing}
+          <FieldsLocked
+            when={busy || !editing}
             className={`space-y-6 ${editing ? '' : SETTINGS_VIEW}`}
           >
             {children({
@@ -203,7 +202,7 @@ export function ProviderDefaults<Defaults extends { duration: number; node_types
                 setDraft((current) => current && { ...current, node_types: parseStringList(text) });
               },
             })}
-          </fieldset>
+          </FieldsLocked>
           {editing && (
             <ReviewFooter
               subject={title}
@@ -219,7 +218,6 @@ export function ProviderDefaults<Defaults extends { duration: number; node_types
       )}
       <OpenReview
         review={review}
-        busy={busy}
         description={reviewDescription}
         save={save}
         onSaved={() => setEditing(false)}
@@ -232,19 +230,25 @@ export function ProviderDefaults<Defaults extends { duration: number; node_types
 /** One text or number field of a card. */
 export function DefaultField({
   label,
-  hint,
+  about,
   was,
   onValue,
   ...input
 }: {
   label: string;
-  hint?: ReactNode;
+  about?: ReactNode;
   was: DefaultsEditor<never>['was'];
   onValue: (value: string) => void;
-} & InputHTMLAttributes<HTMLInputElement>) {
+} & Omit<InputHTMLAttributes<HTMLInputElement>, 'about'>) {
+  const locked = useFieldsLocked();
   return (
-    <FieldRow label={label} hint={hint} was={was(label)}>
-      <input className={INPUT} onChange={(event) => onValue(event.target.value)} {...input} />
+    <FieldRow label={label} about={about} was={was(label)}>
+      <input
+        className={INPUT}
+        disabled={locked}
+        onChange={(event) => onValue(event.target.value)}
+        {...input}
+      />
     </FieldRow>
   );
 }
@@ -255,21 +259,23 @@ export function NodeTypesField<Defaults>({
   editor,
   name,
   rows,
-  hint,
+  about,
 }: {
   editor: DefaultsEditor<Defaults>;
   /** The field's accessible name. */
   name: string;
   rows: number;
-  hint: string;
+  about: string;
 }) {
+  const locked = useFieldsLocked();
   return (
-    <FieldRow label={NODE_TYPES_LABEL} hint={hint} was={editor.was(NODE_TYPES_LABEL)}>
+    <FieldRow label={NODE_TYPES_LABEL} about={about} was={editor.was(NODE_TYPES_LABEL)}>
       <textarea
         aria-label={name}
         className={`${INPUT} font-mono`}
         rows={rows}
         spellCheck={false}
+        disabled={locked}
         value={editor.nodeTypes}
         onChange={(event) => editor.editNodeTypes(event.target.value)}
       />

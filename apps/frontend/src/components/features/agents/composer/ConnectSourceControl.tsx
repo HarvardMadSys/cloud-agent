@@ -50,7 +50,14 @@ export function ConnectSourceControl({
         <p className="mt-0.5 text-[13px] leading-relaxed text-secondary">{body}</p>
       </div>
       {unavailable ? null : onAction ? (
-        <button type="button" onClick={onAction} disabled={pending} className={actionClass}>
+        <button
+          type="button"
+          onClick={() => {
+            if (!pending) onAction();
+          }}
+          aria-disabled={pending}
+          className={`${actionClass} ui-button-held`}
+        >
           {actionLabel}
           {arrow}
         </button>

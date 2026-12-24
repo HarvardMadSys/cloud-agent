@@ -131,7 +131,7 @@ export default function ServerCheckNotice({ failed }: { failed: FailedServerChec
         path={path}
         address={address}
       />
-      <p>Fix the server, then press Add server again: it checks again first.</p>
+      <p>Fix the server, then press Add server again.</p>
     </div>
   );
 }

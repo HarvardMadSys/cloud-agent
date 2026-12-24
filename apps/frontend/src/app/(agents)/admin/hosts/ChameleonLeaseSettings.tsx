@@ -2,8 +2,9 @@ import { FormField } from '@/components/ui/FormField';
 import type { CloudLabAutoscalingConfiguration, ComputeCatalog } from '@/lib/api/compute';
 import { Section } from '@/components/ui/Section';
 
+import { useFieldsLocked } from '../settings/fieldsLocked';
 import { fieldDefault, NodeTypesField, NumericField, RegisteredHostKeys } from './autoscaling-ui';
-import { FORM_ROW, inputClass } from './compute-ui';
+import { inputClass } from './compute-ui';
 
 type TextKey = 'image' | 'flavor' | 'network' | 'public_network' | 'ssh_username';
 
@@ -41,13 +42,10 @@ export default function ChameleonLeaseSettings({
   ) => void;
   onNodeTypes: (value: string) => void;
 }) {
+  const locked = useFieldsLocked();
   const durationDefault = fieldDefault(catalog, 'chameleon', 'duration');
   return (
     <Section level={3} title="Chameleon lease">
-      <p className={`${FORM_ROW} text-xs leading-5 text-secondary`}>
-        Each Host is a one-node bare-metal lease with a reserved floating IP. Leave a field blank to
-        use the default shown.
-      </p>
       <>
         <NumericField
           label="Initial duration (hours)"
@@ -66,6 +64,7 @@ export default function ChameleonLeaseSettings({
                 className={inputClass}
                 maxLength={maxLength}
                 pattern={pattern}
+                disabled={locked}
                 autoComplete="off"
                 placeholder={typeof placeholder === 'string' ? placeholder : undefined}
                 value={configuration[key] ?? ''}
@@ -78,10 +77,6 @@ export default function ChameleonLeaseSettings({
         })}
       </>
       <NodeTypesField value={nodeTypes} onChange={onNodeTypes} />
-      <p className={`${FORM_ROW} text-xs leading-5 text-secondary`}>
-        Leases try each node type from top to bottom until one has a free node. Enter one type per
-        line, or separate with commas.
-      </p>
       <RegisteredHostKeys />
     </Section>
   );

@@ -62,6 +62,7 @@ import { listMeasurements } from '@/lib/api/adminMeasurements';
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { deferred } from '@/test/deferred';
+import { openAbout } from '../aboutTestFixtures';
 import AdminRunPage from './[jobId]/page';
 
 function run(overrides: Partial<AdminRun> = {}): AdminRun {
@@ -151,6 +152,7 @@ function resources(override: Partial<AttemptResourcesApi> = {}): AgentAttemptTel
     attempt_no: 1,
     continuity_mode: 'hot',
     context_status: 'live',
+    started_at: null,
     duration_ms: 120000,
     resources: {
       turn_summary: turnSummary(),
@@ -184,6 +186,7 @@ function resources(override: Partial<AttemptResourcesApi> = {}): AgentAttemptTel
           cpu_usec_shared: null,
           mem_peak_exclusive_bytes: null,
           mem_peak_shared_bytes: null,
+          process_count: 1,
           process_cpu_usec: 200000,
           process_mem_peak_bytes: 1024,
           process_io_read_bytes: null,
@@ -203,10 +206,18 @@ function resources(override: Partial<AttemptResourcesApi> = {}): AgentAttemptTel
           cpu_usec_shared: null,
           mem_peak_exclusive_bytes: null,
           mem_peak_shared_bytes: null,
+          process_count: 0,
           process_cpu_usec: null,
+          process_mem_peak_bytes: null,
+          process_io_read_bytes: null,
+          process_io_write_bytes: null,
+          process_resources_partial: false,
         },
       ],
+      tool_time_ms: null,
+      tool_calls_truncated: false,
       processes: [],
+      processes_truncated: false,
     },
   };
 }
@@ -364,7 +375,7 @@ describe('admin run observation', () => {
     expect(screen.getByText(/whole-sandbox totals were not collected/)).toBeInTheDocument();
     expect(screen.queryByText('16m 39s')).not.toBeInTheDocument();
     expect(screen.getByText(/2 events lost/)).toBeInTheDocument();
-    expect(screen.getByText(/largest single process peak/)).toBeInTheDocument();
+    expect(openAbout('Tool calls')).toHaveTextContent(/peak of its largest single process/);
 
     // A concise resource summary with independent missing values.
     const panel = await screen.findByRole('group', { name: 'Resource summary' });
@@ -443,11 +454,6 @@ describe('admin run observation', () => {
       'href',
       expect.stringMatching(/^\/admin\/sessions\/thread-1/),
     );
-    expect(
-      screen.getByText(
-        'Inspect execution results, inference requests, and resource usage for this turn.',
-      ),
-    ).toBeInTheDocument();
     expect(screen.getAllByText('job-1')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Copy turn ID' })).toBeInTheDocument();
     cleanup();
@@ -571,9 +577,10 @@ describe('admin run observation', () => {
         'The agent exited before it finished the turn. It exited with code 137: the system killed it, often for running out of memory.',
       ),
     ).toBeVisible();
-    expect(
-      failure.getByText(/do not show the failure message or the agent’s last output/),
-    ).toBeVisible();
+    fireEvent.click(failure.getByRole('button', { name: 'More information' }));
+    expect(screen.getByRole('dialog', { name: 'More information' })).toHaveTextContent(
+      'The failure message and the agent’s last output are not shown here',
+    );
     // Nothing measured reads as one line each, not a column of gaps.
     const statistics = within(screen.getByRole('region', { name: 'Turn statistics' }));
     expect(

@@ -12,6 +12,7 @@ import type {
   ServerCheck,
 } from '@/lib/api/compute';
 import { passingCheck } from '@/test/compute';
+import { expectReady } from '@/test/heldRequest';
 
 import AddComputeServer from './AddComputeServer';
 
@@ -120,14 +121,17 @@ describe('adding an existing SSH server', () => {
     fillSshForm(' /mnt/custom-data/ ');
     add();
     // It says it is checking the server while the check runs, and creates nothing yet.
-    expect(await screen.findByRole('button', { name: 'Checking server…' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Checking server…' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     expect(api.createComputeServer).not.toHaveBeenCalled();
     finish({ check: passingCheck() });
     await waitFor(() => expect(receive).toHaveBeenCalledWith(next, true));
-    expect(await screen.findByRole('button', { name: 'Add server' })).toBeEnabled();
+    expectReady(await screen.findByRole('button', { name: 'Add server' }));
     // It names no key: the machine must hold the one key every server signs in with.
     expect(screen.getByRole('region', { name: 'SSH key' })).toHaveTextContent(
-      'Lab keySHA256:labKeyEvery server signs in with this key. Add its public key to the SSH user’s ~/.ssh/authorized_keys here.',
+      'Lab keySHA256:labKeyAdd its public key to ~/.ssh/authorized_keys on the server first.',
     );
     expect(screen.queryByRole('combobox', { name: /SSH key/ })).not.toBeInTheDocument();
     const checked = {
@@ -355,7 +359,7 @@ describe('adding a CloudLab server', () => {
     }
     // The one key Settings names: no SSH key is chosen here.
     expect(screen.getByRole('region', { name: 'SSH key' })).toHaveTextContent(
-      'Lab keySHA256:labKeyEvery server signs in with this key.',
+      'Lab keySHA256:labKey',
     );
     expect(screen.getByRole('link', { name: 'Change the SSH key' })).toHaveAttribute(
       'href',
@@ -395,7 +399,7 @@ describe('adding a CloudLab server', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Connect existing' }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Only track this resource/ }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Import resource' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Import resource' }));
   });
 
   it('warns when new nodes check host keys the sign-in SSH key does not hold', () => {
@@ -427,7 +431,7 @@ describe('adding a CloudLab server', () => {
     // An existing experiment needs no template.
     fireEvent.click(screen.getByRole('radio', { name: 'Connect existing' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add server' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Add server' }));
   });
 });
 

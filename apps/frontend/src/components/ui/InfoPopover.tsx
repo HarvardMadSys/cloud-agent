@@ -7,9 +7,17 @@ import { pageLanguage, popoverContainer, useAnchoredPopover } from './anchoredPo
 import { useDismissOutside } from './useDismissOutside';
 import { useTopLayerEscape } from './useTopLayerEscape';
 
+/** The link that Tab goes to next in `panel`: none past the last, or with Shift past the first. */
+function nextLink(panel: HTMLElement, back: boolean): HTMLElement | undefined {
+  const links = Array.from(panel.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)'));
+  const at = links.findIndex((link) => link === document.activeElement);
+  if (back) return at > 0 ? links[at - 1] : undefined;
+  return links[at + 1];
+}
+
 /**
- * An (i) button that opens text-only notes in a non-modal dialog, so mouse, keyboard and touch all
- * reach them.
+ * An (i) button that opens notes in a non-modal dialog, so mouse, keyboard and touch all reach
+ * them, and the links in them.
  */
 export function InfoPopover({ label, children }: { label: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -65,8 +73,9 @@ export function InfoPopover({ label, children }: { label: string; children: Reac
             onKeyDown={(event) => {
               if (event.key !== 'Tab') return;
               event.preventDefault();
-              setOpen(false);
-              trigger.current?.focus();
+              const next = nextLink(event.currentTarget, event.shiftKey);
+              if (!next) setOpen(false);
+              (next ?? trigger.current)?.focus();
             }}
             className={`z-[110] rounded-lg border border-border bg-surface-raised p-3 text-xs leading-5 text-foreground shadow-lg outline-none ${SCROLL_AREA}`}
           >

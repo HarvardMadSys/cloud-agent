@@ -15,6 +15,7 @@ import {
   type AdminSandboxDetail,
 } from '@/lib/api/adminSandboxes';
 import { answerConfirmations, sayNo, sayYesTwice } from '@/test/dialogs';
+import { expectReady } from '@/test/heldRequest';
 import { fakePollTimers } from '@/test/pollTimers';
 
 vi.mock('@/lib/api/adminSandboxes', () => ({
@@ -78,17 +79,17 @@ interface Case {
 }
 
 const STOP_TAIL =
-  'This stops the container for every member and retains its workspace files. New work is blocked until the host confirms the stop.';
+  'Its workspace files are kept. New work is blocked until the host confirms the stop.';
 const FORCE_DISCARD_TAIL =
-  'The server refuses if that exact container is still running or has activity; this action does not stop a running container. Workspace files and native session history on the host will be destroyed and will not be uploaded. Live native resume will no longer be available. Chat history remains.';
+  'The server first verifies that its container is stopped or dead, and idle; it does not stop a running one. Workspace files and native session history on the host are destroyed and cannot be restored. Chat history remains.';
 const DISCARD_TAIL =
-  'Workspace files and native session history on the host will be destroyed and cannot be restored. Live native resume will no longer be available. Chat history remains.';
+  'Workspace files and native session history on the host are destroyed and cannot be restored. Chat history remains.';
 const COLD_DISCARD_TAIL =
-  'Only its checkpoint in S3 holds this sandbox and its host is gone, so it is deleted at once and no host is asked. Its chats’ queued messages fail, and live native resume will no longer be available. Chat history remains. The checkpoint stays in S3 under the bucket’s lifecycle rules.';
+  'Only its checkpoint in S3 holds this sandbox, so it is deleted at once. Its chats’ queued messages fail. Chat history remains, and the checkpoint stays in S3 under the bucket’s lifecycle rules.';
 const STALE_REMOVAL_TAIL =
-  'This removes only the inventory entry. It does not delete any retained container or files and creates no S3 archive. Chat history and recorded native state are retained. If the host reports the sandbox running or new work resumes, the entry returns to the inventory. You can also restore it using Include removed.';
+  'No container or file is deleted, and nothing is archived to S3. The entry returns when the host reports the sandbox running or new work resumes.';
 const STOPPED_REMOVAL_TAIL =
-  'Workspace files, native sessions, and chat history are retained. Resuming a session returns the sandbox to the inventory. You can also restore it using Include removed.';
+  'Workspace files, native sessions and chat history are kept. The entry returns when one of its sessions resumes.';
 
 const coldHostGone: Partial<AdminSandbox> = {
   state: 'cold',
@@ -109,13 +110,13 @@ const CASES: Case[] = [
     sandbox: { state: 'stopped', deletion_state: 'pending', deletion_retry_exhausted_at: longAgo },
     button: 'Resume deletion',
     confirmation:
-      'Resume the existing deletion request for sandbox sandbox-one, shared by 2 sessions? Its original archive/discard choice and any verified archive receipt will be retained.',
+      'Resume the existing deletion request for sandbox sandbox-one, shared by 2 sessions? It keeps its first choice to archive or not, and any archive already verified.',
   },
   {
     name: 'discard a sandbox still recorded as running',
     sandbox: {},
     button: 'Delete without archive',
-    confirmation: `Verify the exact retained container shared by 2 sessions is stopped or dead, and idle, then delete it without an S3 archive? ${FORCE_DISCARD_TAIL}`,
+    confirmation: `Permanently delete the sandbox shared by 2 sessions without uploading it to S3? ${FORCE_DISCARD_TAIL}`,
   },
   {
     name: 'discard a stopped sandbox',
@@ -185,7 +186,7 @@ describe('what the administrator confirms before each sandbox action', () => {
       />,
     );
     const control = await screen.findByRole('button', { name: button });
-    expect(control).toBeEnabled();
+    expectReady(control);
     fireEvent.click(control);
     if (button === 'Delete without archive') {
       // The files are lost for good: the phrase typed out comes first, and
@@ -338,6 +339,6 @@ describe('the phrase typed for Delete without archive', () => {
     await expectPhraseKept();
     // The fresh details enable the red button again, with the phrase still typed.
     await waitFor(() => expect(getAdminSandbox).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(within(panel).getByRole('button', remove)).toBeEnabled());
+    await waitFor(() => expectReady(within(panel).getByRole('button', remove)));
   });
 });

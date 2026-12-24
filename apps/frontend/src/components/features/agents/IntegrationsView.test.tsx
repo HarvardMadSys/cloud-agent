@@ -392,7 +392,6 @@ describe('IntegrationsView', () => {
     expect(within(section).getByRole('switch', { name: '启用记忆' })).toBeChecked();
     expect(within(section).queryByRole('heading', { name: '建议' })).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: '项目记忆' })).toBeInTheDocument();
-    expect(screen.getByText('管理你的个人资料和通知。')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: '键盘快捷键' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '导航' })).toBeInTheDocument();
   });

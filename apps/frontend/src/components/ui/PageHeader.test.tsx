@@ -21,42 +21,16 @@ afterEach(() => {
   localStorage.clear();
 });
 
-/** Lays the description out wider than its line. */
-function overflowing() {
-  vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(900);
-  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(600);
-}
-
-describe('a header with a one-line description', () => {
-  it('says what the page is for on one line, with no (i) when the line holds all of it', () => {
-    render(<PageHeader oneLine title="Servers" description="Manage compute resources." />);
-    expect(screen.getByText('Manage compute resources.')).toHaveClass('truncate');
-    expect(screen.queryByRole('button', { name: 'About Servers' })).not.toBeInTheDocument();
-  });
-
-  it('opens what a page says beyond its one line from an (i)', () => {
-    render(
-      <PageHeader
-        oneLine
-        title="Usage"
-        description="Review the token usage agents reported."
-        details="Providers may bill more."
-      />,
-    );
+describe('what a page header opens from its (i)', () => {
+  it('has no (i) without anything to say, and opens it beside the title, outside its name', () => {
+    const { rerender } = render(<PageHeader title="Usage" />);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    rerender(<PageHeader title="Usage" about="Providers may bill more." />);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveAccessibleName('Usage');
+    expect(screen.queryByText('Providers may bill more.')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'About Usage' }));
     expect(screen.getByRole('dialog', { name: 'About Usage' })).toHaveTextContent(
       /^Providers may bill more\.$/,
-    );
-  });
-
-  it('opens a description cut at the end of its line in full', () => {
-    overflowing();
-    render(
-      <PageHeader oneLine title="Overview" description="Applications waiting and failed turns." />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'About Overview' }));
-    expect(screen.getByRole('dialog', { name: 'About Overview' })).toHaveTextContent(
-      /^Applications waiting and failed turns\.$/,
     );
   });
 
@@ -65,12 +39,7 @@ describe('a header with a one-line description', () => {
     render(
       <LocaleProvider>
         <div lang="en">
-          <PageHeader
-            oneLine
-            title="Usage"
-            description="Review the token usage agents reported."
-            details="Providers may bill more."
-          />
+          <PageHeader title="Usage" about="Providers may bill more." />
         </div>
       </LocaleProvider>,
     );
@@ -88,7 +57,6 @@ describe('a page header', () => {
   it('names the page in its h1, with the mark beside it and the lines under it in order', () => {
     render(
       <PageHeader
-        oneLine
         back={<BackLink href="/admin/users">Back to Users</BackLink>}
         title="Grace Hopper"
         mark="Admin"
@@ -106,13 +74,6 @@ describe('a page header', () => {
     expect(screen.getByRole('banner')).toHaveTextContent(
       /^Back to Users.*Grace Hopper Admin.*Active.*One account\..*Suspend$/,
     );
-  });
-
-  it('shows its description in full, however long, unless asked for one line', () => {
-    overflowing();
-    render(<PageHeader title="Usage" description="What your tasks used." />);
-    expect(screen.getByText('What your tasks used.')).not.toHaveClass('truncate');
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('can take the focus only where the page asks for its heading', () => {

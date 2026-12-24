@@ -18,12 +18,12 @@ import {
   type RenewalPolicy,
   type RetirementImpact,
 } from '@/lib/api/compute';
-import { getErrorMessage } from '@/lib/utils/errors';
 import { LiveText } from '@/lib/liveClock';
+import { useAction } from '@/lib/useAction';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { Section } from '@/components/ui/Section';
 
-import { EMPTY_VALUE, FINE_PRINT, Notice } from '../console';
+import { CheckRow, EMPTY_VALUE, Notice } from '../console';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
 import { Time, countOf } from '../shared';
 import {
@@ -58,8 +58,7 @@ export default function ComputeResourcePanel({
   const [target, setTarget] = useState('');
   const [reason, setReason] = useState('');
   const [impact, setImpact] = useState<RetirementImpact | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run, clear } = useAction();
   const [notice, setNotice] = useState<string | null>(null);
   const requestIds = useRef<{ extend?: string; retire?: string; rotate?: string }>({});
   const allows = (action: string) => allocation.allowed_actions.includes(action);
@@ -67,9 +66,6 @@ export default function ComputeResourcePanel({
     allocation.management_mode === 'observe' && !allocation.nodes.some((node) => node.hosts.length);
 
   async function intent(kind: 'extend' | 'retire' | 'rotate') {
-    if (busy) return;
-    setBusy(kind);
-    setError(null);
     const requestId = requestIds.current[kind] ?? crypto.randomUUID();
     requestIds.current[kind] = requestId;
     try {
@@ -103,10 +99,23 @@ export default function ComputeResourcePanel({
       } catch {
         /* Preserve the same intent ID when the result is not yet known. */
       }
-      setError(getErrorMessage(error));
-    } finally {
-      setBusy(null);
+      throw error;
     }
+  }
+
+  async function savePolicy() {
+    setNotice(null);
+    const { allocation: saved } = await setComputePolicy(
+      allocation.id,
+      policy,
+      revision,
+      adoptManagement ? 'manage' : undefined,
+    );
+    setRevision(saved.revision);
+    setPolicy(saved.policy);
+    setNodeTypes(saved.policy.node_types.join(', '));
+    onSaved(saved);
+    setNotice('Policy saved. The expiry updates after the provider confirms an extension.');
   }
 
   return (
@@ -127,13 +136,9 @@ export default function ComputeResourcePanel({
         <Section
           level={3}
           title="Resource"
-          description={
-            allocation.check_interval_seconds != null && (
-              <>
-                Periodic provider checks: about {everyInterval(allocation.check_interval_seconds)}.
-                Pending operations can delay a check.
-              </>
-            )
+          about={
+            allocation.check_interval_seconds != null &&
+            `Read from the provider about ${everyInterval(allocation.check_interval_seconds)}. A pending operation can delay it.`
           }
         >
           <Reasons reasons={allocation.blocked_reasons} />
@@ -175,31 +180,9 @@ export default function ComputeResourcePanel({
       )}
       {(section === 'all' || section === 'lease') && allows('policy') && (
         <form
-          onSubmit={async (event) => {
+          onSubmit={(event) => {
             event.preventDefault();
-            if (busy) return;
-            setBusy('policy');
-            setError(null);
-            setNotice(null);
-            try {
-              const result = await setComputePolicy(
-                allocation.id,
-                policy,
-                revision,
-                adoptManagement ? 'manage' : undefined,
-              );
-              setRevision(result.allocation.revision);
-              setPolicy(result.allocation.policy);
-              setNodeTypes(result.allocation.policy.node_types.join(', '));
-              onSaved(result.allocation);
-              setNotice(
-                'Policy saved. The expiry updates after the provider confirms an extension.',
-              );
-            } catch (error) {
-              setError(getErrorMessage(error));
-            } finally {
-              setBusy(null);
-            }
+            void run(savePolicy);
           }}
         >
           <Section level={3} title="Automatic renewal">
@@ -232,14 +215,19 @@ export default function ComputeResourcePanel({
             </label>
             {(
               [
-                ['renew_before_seconds', 'Request before expiry (minutes)'],
-                ['extend_to_horizon_seconds', 'Extend ahead of now (minutes)'],
+                ['renew_before_seconds', 'Request before expiry (minutes)', undefined],
+                [
+                  'extend_to_horizon_seconds',
+                  'Extend ahead of now (minutes)',
+                  'More than Request before expiry.',
+                ],
               ] as const
-            ).map(([key, label]) => (
+            ).map(([key, label, hint]) => (
               <PolicyNumber
                 key={key}
                 field={key}
                 label={label}
+                hint={hint}
                 policy={policy}
                 onChange={setPolicy}
               />
@@ -253,27 +241,24 @@ export default function ComputeResourcePanel({
                 onChange={(event) => setPolicy({ ...policy, reason: event.target.value })}
               />
             </FormField>
-            <label className={CHECK_ROW}>
-              <input
-                type="checkbox"
-                className="mt-1"
-                checked={policy.rotation_enabled}
-                disabled={!policy.enabled}
-                onChange={(event) =>
-                  setPolicy({
-                    ...policy,
-                    rotation_enabled: event.target.checked,
-                    renew_before_seconds: event.target.checked
-                      ? Math.max(policy.renew_before_seconds, 3 * 3600)
-                      : policy.renew_before_seconds,
-                    extend_to_horizon_seconds: event.target.checked
-                      ? Math.max(policy.extend_to_horizon_seconds, 4 * 3600)
-                      : policy.extend_to_horizon_seconds,
-                  })
-                }
-              />
-              Move to a new node when renewal is refused or the node gets old
-            </label>
+            <CheckRow
+              label="Move to a new node when renewal is refused or the node gets old"
+              about="Renewal is tried first. Sessions and sandboxes move together, and new work queues until running turns finish and the server has moved."
+              checked={policy.rotation_enabled}
+              disabled={!policy.enabled}
+              onChange={(event) =>
+                setPolicy({
+                  ...policy,
+                  rotation_enabled: event.target.checked,
+                  renew_before_seconds: event.target.checked
+                    ? Math.max(policy.renew_before_seconds, 3 * 3600)
+                    : policy.renew_before_seconds,
+                  extend_to_horizon_seconds: event.target.checked
+                    ? Math.max(policy.extend_to_horizon_seconds, 4 * 3600)
+                    : policy.extend_to_horizon_seconds,
+                })
+              }
+            />
             {policy.rotation_enabled && (
               <>
                 <FormField layout="setting" label="Replace a node after (days)">
@@ -310,12 +295,6 @@ export default function ComputeResourcePanel({
                 </FormField>
               </>
             )}
-            {policy.rotation_enabled && (
-              <p className={`pb-3 ${FINE_PRINT}`}>
-                Renewal is tried first. Sessions and sandboxes move together if a replacement is
-                needed. New work queues while running turns finish and the server moves.
-              </p>
-            )}
             <fieldset className="min-w-0 border-t border-border/60">
               <legend className={`float-left w-full pb-2 ${SUBGROUP_HEADING}`}>
                 Expiry timing and provider parameter
@@ -324,12 +303,14 @@ export default function ComputeResourcePanel({
                 <PolicyNumber
                   field="stop_new_groups_before_seconds"
                   label="Stop new sandboxes before expiry (minutes)"
+                  hint="Less than Request before expiry."
                   policy={policy}
                   onChange={setPolicy}
                 />
                 <PolicyNumber
                   field="stop_claims_before_seconds"
                   label="Stop all new turns before expiry (minutes)"
+                  hint="No more than Stop new sandboxes before expiry."
                   policy={policy}
                   onChange={setPolicy}
                 />
@@ -365,10 +346,6 @@ export default function ComputeResourcePanel({
                   />
                 </FormField>
               </div>
-              <p className={FINE_PRINT}>
-                Renewal starts before sandbox admission closes. The extension horizon must exceed
-                the renewal lead time.
-              </p>
             </fieldset>
             {allocation.policy.enabled && !policy.enabled && (
               <p className="mt-3 text-xs leading-5 text-status-warning">
@@ -385,7 +362,7 @@ export default function ComputeResourcePanel({
                     setRevision(allocation.revision);
                     setPolicy(allocation.policy);
                     setNodeTypes(allocation.policy.node_types.join(', '));
-                    setError(null);
+                    clear();
                   }}
                 >
                   Discard edits and load current policy
@@ -393,7 +370,12 @@ export default function ComputeResourcePanel({
               </div>
             )}
             <div className="mt-4 flex justify-end">
-              <button className={primaryClass} disabled={busy !== null} type="submit">
+              <button
+                className={`${primaryClass} ui-button-held`}
+                aria-disabled={busy}
+                aria-busy={busy}
+                type="submit"
+              >
                 Save renewal policy
               </button>
             </div>
@@ -411,7 +393,7 @@ export default function ComputeResourcePanel({
             className="mt-2"
             onSubmit={(event) => {
               event.preventDefault();
-              void intent('extend');
+              void run(() => intent('extend'));
             }}
           >
             <FormField layout="setting" label="Requested expiry (your local time)">
@@ -439,7 +421,11 @@ export default function ComputeResourcePanel({
               />
             </FormField>
             <div className="mt-3 flex justify-end">
-              <button className={buttonClass} type="submit" disabled={busy !== null}>
+              <button
+                className={`${buttonClass} ui-button-held`}
+                type="submit"
+                aria-disabled={busy}
+              >
                 Request extension
               </button>
             </div>
@@ -455,15 +441,14 @@ export default function ComputeResourcePanel({
         >
           <div className="mt-3 space-y-3">
             <p className="text-sm leading-6 text-secondary">
-              Moves this server’s Host, with every session and sandbox, to a newly allocated node of
-              the first available type, then releases this node. New work queues while running turns
-              finish and the server moves.
+              Moves every session and sandbox to a new node of the first available type, then
+              releases this node. New work queues until the server has moved.
             </p>
             <button
               type="button"
-              className={buttonClass}
-              disabled={busy !== null}
-              onClick={() => void intent('rotate')}
+              className={`${buttonClass} ui-button-held`}
+              aria-disabled={busy}
+              onClick={() => void run(() => intent('rotate'))}
             >
               Start replacement
             </button>
@@ -493,20 +478,14 @@ export default function ComputeResourcePanel({
             <BlockedMove rotation={allocation.rotation} />
             <button
               type="button"
-              className={buttonClass}
-              disabled={busy !== null}
-              onClick={async () => {
-                setBusy('preview');
-                setError(null);
-                try {
+              className={`${buttonClass} ui-button-held`}
+              aria-disabled={busy}
+              onClick={() =>
+                void run(async () => {
                   setImpact(await getRetirementImpact(allocation.id));
                   delete requestIds.current.retire;
-                } catch (error) {
-                  setError(getErrorMessage(error));
-                } finally {
-                  setBusy(null);
-                }
-              }}
+                })
+              }
             >
               Preview retirement impact
             </button>
@@ -529,15 +508,13 @@ export default function ComputeResourcePanel({
                   <p>Global sandbox location refers to {impact.global_active_host}.</p>
                 )}
                 <Reasons reasons={impact.blocked_reasons} />
-                <p>
-                  Admission closes when retirement starts. The server rechecks dependencies before
-                  release.
-                </p>
+                <p>The server takes no new sandboxes once this starts.</p>
                 <button
-                  className={confirmDangerClass}
+                  className={`${confirmDangerClass} ui-button-held`}
                   type="button"
-                  disabled={busy !== null || !impact.allowed_actions.includes('retire')}
-                  onClick={() => void intent('retire')}
+                  disabled={!impact.allowed_actions.includes('retire')}
+                  aria-disabled={busy}
+                  onClick={() => void run(() => intent('retire'))}
                 >
                   Start retirement for entire resource
                 </button>
@@ -586,12 +563,11 @@ function BlockedMove({ rotation }: { rotation?: ComputeRotation }) {
   if (rotation?.last?.state !== 'blocked') return null;
   return (
     <p className="text-sm leading-6 text-secondary">
-      The move of this server’s Host to a replacement node is blocked. Retry the move first if you
-      can. Once the release has started on this node, it cannot be taken back, and the move can no
-      longer be retried. When the release has finished, cancel the move in Activity: the replacement
-      then stays as a server of its own. The move may have stopped Docker on this node. The release
-      then waits until you start Docker there. It needs an empty node, so save the files you need
-      and remove the sandboxes.
+      The move of this server’s Host to a replacement node is blocked: retry it first if you can.
+      Once the release has started, the move cannot be retried. Cancel it in Activity after the
+      release, and the replacement stays as a server of its own. The release needs an empty node: if
+      the move stopped Docker here, start it again, save the files you need and remove the
+      sandboxes.
     </p>
   );
 }
@@ -624,6 +600,7 @@ function RotationSummary({ rotation }: { rotation: ComputeRotation }) {
 function PolicyNumber({
   field,
   label,
+  hint,
   policy,
   onChange,
 }: {
@@ -633,11 +610,12 @@ function PolicyNumber({
     | 'stop_new_groups_before_seconds'
     | 'stop_claims_before_seconds';
   label: string;
+  hint?: string;
   policy: RenewalPolicy;
   onChange: (policy: RenewalPolicy) => void;
 }) {
   return (
-    <FormField layout="setting" label={label}>
+    <FormField layout="setting" label={label} hint={hint}>
       <input
         className={inputClass}
         type="number"

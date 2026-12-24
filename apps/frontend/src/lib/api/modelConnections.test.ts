@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { expectRequestsMatchContract } from './__tests__/contract';
 import { fetchWithAuth } from './client';
-import { recheckConnectionModel, type ModelConnection } from './modelConnections';
+import { recheckConnectionModel } from './modelConnectionEdits';
+import { type ModelConnection } from './modelConnections';
 
 vi.mock('./client', async (original) => ({
   ...(await original<typeof import('./client')>()),

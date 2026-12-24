@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { About } from '@/components/ui/About';
 
 export interface SubscriptionSignInTarget {
   account: string;
@@ -40,23 +41,32 @@ export function SubscriptionSignIn({
 }) {
   const t = useT();
   if (!signIn) return null;
-  const steps = SIGN_IN_STEPS[signIn.runtime];
+  const label = t('subscription.signIn', { account: signIn.account });
   return (
     <div className="mb-2 shrink-0 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 px-3 py-2 text-xs leading-5 text-gray-600 dark:text-gray-300">
       <p>
-        {t(signIn.kept ? 'subscription.signInHintKept' : 'subscription.signInHint', {
-          agent: signIn.agent,
-          account: signIn.account,
-        })}
+        {t(SIGN_IN_STEPS[signIn.runtime] ?? 'subscription.signInOther')}{' '}
+        {signIn.kept ? `${t('subscription.signInKept')} ` : null}
+        <About name={label}>
+          <p>
+            {t(signIn.kept ? 'subscription.signInHintKept' : 'subscription.signInHint', {
+              agent: signIn.agent,
+              account: signIn.account,
+            })}
+          </p>
+        </About>
       </p>
-      {steps ? <p>{t(steps)}</p> : null}
       <button
         type="button"
-        onClick={onSignIn}
-        disabled={!canCreate || busy}
-        className="ui-button ui-button-primary mt-2 text-[13px]"
+        onClick={() => {
+          if (!busy) onSignIn();
+        }}
+        disabled={!canCreate}
+        aria-disabled={busy}
+        aria-busy={busy}
+        className="ui-button ui-button-primary mt-2 text-[13px] ui-button-held"
       >
-        {t('subscription.signIn', { account: signIn.account })}
+        {label}
       </button>
     </div>
   );

@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAccountResources } from '@/components/features/profile/accountResource';
+import * as edits from '@/lib/api/modelConnectionEdits';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 import { held } from '@/test/heldRequest';
@@ -20,10 +21,13 @@ vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
   listModelConnections: vi.fn(),
   listKeptModels: vi.fn(),
-  updateModelConnection: vi.fn(),
-  deleteModelConnection: vi.fn(),
   createModelAccount: vi.fn(),
   startModelSignIn: vi.fn(),
+}));
+vi.mock('@/lib/api/modelConnectionEdits', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/modelConnectionEdits')>()),
+  updateModelConnection: vi.fn(),
+  deleteModelConnection: vi.fn(),
 }));
 vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/providers/AuthProvider')>()),
@@ -71,14 +75,14 @@ beforeEach(() => {
   clearAccountResources();
   failed = vi.spyOn(toast, 'error').mockImplementation(() => '');
   vi.mocked(api.listKeptModels).mockResolvedValue([]);
-  vi.mocked(api.updateModelConnection).mockResolvedValue({ ...one, updated_at: 'saved' });
+  vi.mocked(edits.updateModelConnection).mockResolvedValue({ ...one, updated_at: 'saved' });
 });
 afterEach(cleanup);
 
 describe('a change that waits when its page is left', () => {
   it.each([
-    ['a confirmed Delete', confirmDelete, api.deleteModelConnection, [one.id]],
-    ['a Save', rename, api.updateModelConnection, [one.id, { name: 'Mine' }, undefined]],
+    ['a confirmed Delete', confirmDelete, edits.deleteModelConnection, [one.id]],
+    ['a Save', rename, edits.updateModelConnection, [one.id, { name: 'Mine' }, undefined]],
   ])('is sent once the list is read: %s', async (_, change, sent, request) => {
     const { read, page } = await revisit();
     change();
@@ -97,7 +101,7 @@ describe('a change that waits when its page is left', () => {
     vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([newer, two]));
     await read.answer(connectionList([one, two]));
     expect(api.listModelConnections).toHaveBeenCalledTimes(2);
-    expect(api.deleteModelConnection).not.toHaveBeenCalled();
+    expect(edits.deleteModelConnection).not.toHaveBeenCalled();
     expect(toasts()).toEqual([
       'One: The connection has changed since, so nothing was done. Check it, then try again.',
     ]);
@@ -115,8 +119,8 @@ describe('a change that waits when its page is left', () => {
     change();
     page.unmount();
     await read.refuse(new APIError('NETWORK_ERROR', 'offline'));
-    expect(api.deleteModelConnection).not.toHaveBeenCalled();
-    expect(api.updateModelConnection).not.toHaveBeenCalled();
+    expect(edits.deleteModelConnection).not.toHaveBeenCalled();
+    expect(edits.updateModelConnection).not.toHaveBeenCalled();
     expect(toasts()).toEqual([said]);
   });
 
@@ -125,11 +129,11 @@ describe('a change that waits when its page is left', () => {
     confirmDelete();
     page.unmount();
     await read.answer(connectionList([two]));
-    expect(api.deleteModelConnection).not.toHaveBeenCalled();
+    expect(edits.deleteModelConnection).not.toHaveBeenCalled();
     expect(toasts()).toEqual(['One has been deleted.']);
 
     failed.mockClear();
-    vi.mocked(api.updateModelConnection).mockRejectedValue(
+    vi.mocked(edits.updateModelConnection).mockRejectedValue(
       new APIError('model_connection_name_taken', 'taken', 409),
     );
     ({ read, page } = await revisit());
@@ -152,7 +156,7 @@ describe('a change that waits when its page is left', () => {
     confirmDelete();
     page.unmount();
     await read.refuse(new APIError('account_switched', 'another account', 409));
-    expect(api.deleteModelConnection).not.toHaveBeenCalled();
+    expect(edits.deleteModelConnection).not.toHaveBeenCalled();
     expect(toasts()).toEqual([]);
   });
 
@@ -162,8 +166,8 @@ describe('a change that waits when its page is left', () => {
     confirmDelete();
     page.unmount();
     await read.answer(connectionList([one, two]));
-    expect(api.updateModelConnection).toHaveBeenCalledTimes(1);
-    expect(api.deleteModelConnection).not.toHaveBeenCalled();
+    expect(edits.updateModelConnection).toHaveBeenCalledTimes(1);
+    expect(edits.deleteModelConnection).not.toHaveBeenCalled();
     expect(toasts()).toEqual([
       'One: The connection has changed since, so nothing was done. Check it, then try again.',
     ]);
@@ -176,15 +180,15 @@ describe('a change that waits when its page is left', () => {
     const second = visit();
     confirmDelete();
     const deleting = held<void>();
-    vi.mocked(api.deleteModelConnection).mockReturnValue(deleting.promise);
+    vi.mocked(edits.deleteModelConnection).mockReturnValue(deleting.promise);
     await second.read.answer(connectionList([one, two]));
-    expect(api.deleteModelConnection).not.toHaveBeenCalled();
+    expect(edits.deleteModelConnection).not.toHaveBeenCalled();
     await first.read.answer(connectionList([one, two]));
-    expect(api.deleteModelConnection).toHaveBeenCalledTimes(1);
+    expect(edits.deleteModelConnection).toHaveBeenCalledTimes(1);
 
     vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([two]));
     await deleting.answer();
-    expect(api.deleteModelConnection).toHaveBeenCalledTimes(1);
+    expect(edits.deleteModelConnection).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('article', { name: 'One' })).not.toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('One has been deleted.');
   });

@@ -111,10 +111,10 @@ describe('a named SSH key', () => {
   });
 
   it('is how the autoscaling form names the key every server signs in with', () => {
-    const { container } = render(<OneSshKeyNote sshKey={key()} who="Autoscaled servers" />);
+    const { container } = render(<OneSshKeyNote sshKey={key()} />);
 
     expect(container).toHaveTextContent(
-      'SSH keyNode keySHA256:nodeKeyAdded 2h agoAutoscaled servers sign in with this key, as every server does. Change it under SSH key',
+      'SSH keyNode keySHA256:nodeKeyAdded 2h agoChange it under SSH key',
     );
   });
 });

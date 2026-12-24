@@ -10,6 +10,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { APIError } from '@/lib/utils/errors';
+import { expectReady } from '@/test/heldRequest';
 import { loadWorkspaceGit } from '../workspace/workspaceGitCache';
 import { GitPanel } from './GitPanel';
 
@@ -112,14 +113,16 @@ describe('the Changes panel of a conversation without a repository', () => {
     ]);
     const git = screen.getByLabelText('Git workspace');
     expect(git).toHaveTextContent('Scratch');
-    expect(git).toHaveTextContent(
+    fireEvent.click(within(git).getByRole('button', { name: 'About Scratch' }));
+    const about = screen.getByRole('dialog', { name: 'About Scratch' });
+    expect(about).toHaveTextContent(
       'Files stay in this task’s workspace and are not saved to GitHub.',
     );
-    expect(git).toHaveTextContent(
+    expect(about).toHaveTextContent(
       'Caches and installed packages, such as __pycache__, .venv and node_modules, are not listed.',
     );
     expect(within(git).queryByText('main')).not.toBeInTheDocument();
-    expect(within(git).getByRole('button', { name: 'Download workspace' })).toBeEnabled();
+    expectReady(within(git).getByRole('button', { name: 'Download workspace' }));
     expect(screen.queryByRole('region', { name: 'Diff for notes.md' })).not.toBeInTheDocument();
   });
 
@@ -271,8 +274,9 @@ describe('in Chinese', () => {
     ).toEqual(['预览', '差异', '提交']);
     expect(await screen.findByRole('region', { name: 'notes.md 的预览' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '下载工作区' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^关于/ }));
     expect(
-      screen.getByText(/不会列出 __pycache__、\.venv、node_modules 等缓存和已安装的依赖。/),
+      screen.getByText('不会列出 __pycache__、.venv、node_modules 等缓存和已安装的依赖。'),
     ).toBeInTheDocument();
   });
 });

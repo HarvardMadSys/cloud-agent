@@ -56,6 +56,7 @@ function turns(ms: number): AgentJobApi[] {
           duration_ms: ms,
           continuity_mode: null,
           context_status: null,
+          started_at: null,
         },
       ],
     }),

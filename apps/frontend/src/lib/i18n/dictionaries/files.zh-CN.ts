@@ -22,7 +22,7 @@ export const filesZhCN: Record<keyof typeof filesEn, string> = {
   'files.sort.path': '按路径',
   'files.sort.name': '按文件名',
   'files.searchPlaceholder': '按路径筛选…',
-  'files.loadError': '无法读取文件活动。任务本身没有变化。',
+  'files.loadError': '无法读取文件活动。',
   'files.loadMore': '显示更多文件',
   'files.moreError': '无法读取列表的其余部分。',
   'files.loadingMore': '加载中…',

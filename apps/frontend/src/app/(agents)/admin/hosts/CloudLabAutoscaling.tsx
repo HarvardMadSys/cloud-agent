@@ -17,7 +17,8 @@ import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { FINE_PRINT } from '../console';
+import { HeadingAbout } from '../console';
+import { FieldsLocked } from '../settings/fieldsLocked';
 import { ReviewChangesDialog, type ReviewOutcome } from '../settings/ReviewChangesDialog';
 import { SETTINGS_VIEW } from '../settings/settingRows';
 import { EditButton, EditingBadge, useReview } from '../settings/ReviewedEditing';
@@ -39,7 +40,6 @@ import AutoscalingLeaseRenewal, { type RenewalLeadField } from './AutoscalingLea
 import AutoscalingPoolSize from './AutoscalingPoolSize';
 import AutoscalingSaveControls from './AutoscalingSaveControls';
 import AutoscalingScaleTiming from './AutoscalingScaleTiming';
-import AutoscalingSlotSizing from './AutoscalingSlotSizing';
 import AutoscalingStatus from './AutoscalingStatus';
 import ChameleonLeaseSettings from './ChameleonLeaseSettings';
 import CloudLabExperimentSettings from './CloudLabExperimentSettings';
@@ -57,16 +57,15 @@ function AutoscalingHeader({
   onEdit: () => void;
 }) {
   return (
-    <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2.5">
+    <div className="flex items-center justify-between gap-4 border-b border-border pb-3">
+      <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+        <HeadingAbout
+          name="Auto-scaling"
+          about="Adds and removes cloud servers with demand. It never touches servers you add yourself. Turning it off stops new decisions and releases no server."
+        >
           <h2 className={SECTION_HEADING}>Auto-scaling</h2>
-          {editing && <EditingBadge />}
-        </div>
-        <p className={FINE_PRINT}>
-          Grow and shrink a pool of cloud servers with demand, using a verified account from
-          Accounts & SSH keys and the SSH key above.
-        </p>
+        </HeadingAbout>
+        {editing && <EditingBadge />}
       </div>
       {canEdit && (
         <EditButton
@@ -94,7 +93,6 @@ export default function CloudLabAutoscaling({
   const [snapshot, setSnapshot] = useState<CloudLabAutoscalingSnapshot | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [conflict, setConflict] = useState(false);
@@ -107,6 +105,7 @@ export default function CloudLabAutoscaling({
   const form = useRef<HTMLFormElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
   const review = useReview<AutoscalingRequest>();
+  const saving = review.applying;
   const loadGeneration = useRef(0);
   /** The load in flight. */
   const reading = useRef<AbortController | null>(null);
@@ -243,10 +242,12 @@ export default function CloudLabAutoscaling({
       onEdit={() => {
         setEditing(true);
         setSaved(false);
-        // The fieldset enables its fields once this render commits.
+        // The fields take edits once this render commits.
         requestAnimationFrame(() =>
           form.current
-            ?.querySelector<HTMLElement>('input:enabled, textarea:enabled, button:enabled')
+            ?.querySelector<HTMLElement>(
+              'input:enabled, textarea:enabled, button:enabled:not([aria-haspopup="dialog"])',
+            )
             ?.focus(),
         );
       }}
@@ -332,7 +333,6 @@ export default function CloudLabAutoscaling({
     savingRef.current = true;
     loadGeneration.current += 1;
     reading.current?.abort();
-    setSaving(true);
     setError(null);
     try {
       const next = await updateCloudLabAutoscaling(request);
@@ -349,7 +349,6 @@ export default function CloudLabAutoscaling({
       return { saved: false, refusal: message };
     } finally {
       savingRef.current = false;
-      if (mounted.current) setSaving(false);
     }
   }
 
@@ -372,25 +371,13 @@ export default function CloudLabAutoscaling({
         }}
       >
         {/* Read-only until Edit: the fields show the saved policy. */}
-        <fieldset
-          className={`m-0 flex min-w-0 flex-col gap-8 border-0 p-0 ${editing ? '' : SETTINGS_VIEW}`}
-          disabled={saving || !editing}
+        <FieldsLocked
+          className={`flex min-w-0 flex-col gap-8 pt-4 ${editing ? '' : SETTINGS_VIEW}`}
+          when={saving || !editing}
         >
-          <div className="text-xs leading-5 text-secondary">
-            <p>
-              Manual servers stay independent from this pool. Turning auto-scaling off only pauses
-              new decisions; it does not release experiments or leases, or change manually allocated
-              servers.
-            </p>
-            <p className="mt-2">
-              Auto-scaled CloudLab and Chameleon nodes use first-boot host-key registration. Each
-              concurrent Host needs its own deployment profile. Lease rotation is not available for
-              auto-scaled members in this version.
-            </p>
-          </div>
-
           <AutoscalingStatus
             snapshot={snapshot}
+            slotPolicy={policy.slot_policy}
             counts={counts}
             slots={slots}
             blockedReasons={blockedReasons}
@@ -444,16 +431,12 @@ export default function CloudLabAutoscaling({
 
           <AutoscalingLeaseRenewal
             policy={policy}
-            providerId={providerId}
-            providerLabel={providerLabel}
             renewalError={renewalError}
             changeRenewalPolicy={changeRenewalPolicy}
             changeRenewalMinutes={changeRenewalMinutes}
           />
 
           <AutoscalingScaleTiming policy={policy} changePolicy={changePolicy} />
-
-          <AutoscalingSlotSizing policy={policy} />
 
           <AutoscalingSaveControls
             revision={policy.revision}
@@ -472,14 +455,14 @@ export default function CloudLabAutoscaling({
             }}
             load={load}
           />
-        </fieldset>
+        </FieldsLocked>
       </form>
       {review.review && (
         <ReviewChangesDialog
           rows={review.review.rows}
-          busy={saving || review.applying}
+          busy={saving}
           refusal={review.refusal}
-          description="The pool follows the new settings from its next decision. Servers it already added keep running. Check the values before applying."
+          description="Servers it already added keep running."
           onClose={review.close}
           onConfirm={() =>
             void review.apply(apply, {

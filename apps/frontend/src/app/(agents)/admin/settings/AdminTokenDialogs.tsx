@@ -4,6 +4,7 @@
 
 import { useState, type FormEvent, type RefObject } from 'react';
 
+import { About } from '@/components/ui/About';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { DialogFrame } from '@/components/ui/DialogFrame';
@@ -15,7 +16,7 @@ import {
   type AdminTokenScope,
   type CreatedAdminToken,
 } from '@/lib/api/adminTokens';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { useAction } from '@/lib/useAction';
 
 import {
   daysLabel,
@@ -45,8 +46,9 @@ function ScopeChoice({
 }) {
   return (
     <fieldset className="mt-4">
-      <legend className="text-sm font-medium text-foreground">Scope</legend>
-      <div className="mt-2 space-y-2">
+      <legend className="float-left mr-1 text-sm font-medium text-foreground">Scope</legend>
+      <About name="Scope">{OUT_OF_REACH}</About>
+      <div className="clear-both space-y-2 pt-2">
         {SCOPES.map((scope) => (
           <label
             key={scope.value}
@@ -67,7 +69,6 @@ function ScopeChoice({
           </label>
         ))}
       </div>
-      <p className="mt-2 text-xs leading-5 text-secondary">{OUT_OF_REACH}</p>
     </fieldset>
   );
 }
@@ -89,24 +90,18 @@ export function CreateAdminTokenDialog({
   const [purpose, setPurpose] = useState('');
   const [scope, setScope] = useState<AdminTokenScope>('read');
   const [days, setDays] = useState(defaultDays);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
   const nameInvalid = name !== '' && !NAME_RULE.test(name);
   const ready = NAME_RULE.test(name) && purpose.trim() !== '';
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
-    if (!ready || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
+    if (!ready) return;
+    void run(async () =>
       onCreated(
         await createAdminToken({ name, purpose: purpose.trim(), scope, expires_in_days: days }),
-      );
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-      setBusy(false);
-    }
+      ),
+    );
   }
 
   return (
@@ -115,12 +110,11 @@ export function CreateAdminTokenDialog({
       lang="en"
       closeLabel="Close"
       title="Create admin token"
-      description="For automation that calls the admin API. You will own it, and the Audit log names it with you."
       busy={busy}
       initialFocus="#admin-token-name"
       returnFocus={returnFocus}
       onClose={onClose}
-      onSubmit={(event) => void submit(event)}
+      onSubmit={submit}
       noValidate
       // The scope and the expiry are choices too, and a press outside would drop them.
       closeOnScrim={false}
@@ -129,7 +123,13 @@ export function CreateAdminTokenDialog({
           <button type="button" className={SECONDARY} disabled={busy} onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="ui-button ui-button-primary" disabled={!ready || busy}>
+          <button
+            type="submit"
+            className="ui-button ui-button-primary ui-button-held"
+            disabled={!ready}
+            aria-disabled={busy}
+            aria-busy={busy}
+          >
             {busy ? 'Creating…' : 'Create token'}
           </button>
         </>
@@ -162,15 +162,7 @@ export function CreateAdminTokenDialog({
         />
       </FormField>
       <ScopeChoice value={scope} onChange={setScope} />
-      <FormField
-        label="Expires after"
-        hint={
-          <>
-            On {expiresOn(days)}. The longest is {daysLabel(maxDays)}.
-          </>
-        }
-        className="mt-4"
-      >
+      <FormField label="Expires after" hint={`On ${expiresOn(days)}.`} className="mt-4">
         <Select
           id="admin-token-expiry"
           className={INPUT}
@@ -210,8 +202,7 @@ export function AdminTokenSecretDialog({
       description={
         <>
           Anyone who has this token can call the admin API with the {created.token.scope} scope
-          until it expires on {day(created.token.expires_at)} or is revoked. Store it where your
-          automation reads secrets.
+          until {day(created.token.expires_at)}.
         </>
       }
       initialFocus="[data-copy]"
@@ -223,8 +214,7 @@ export function AdminTokenSecretDialog({
       }
     >
       <Callout as="p" role="note" className="text-sm leading-6">
-        This is the only time it is shown. The server keeps only a hash of it, so it cannot be shown
-        again: if it is lost, revoke it and create another.
+        This is the only time it is shown. If it is lost, revoke it and create another.
       </Callout>
       <div className="mt-4 flex min-w-0 items-start gap-2">
         <code
@@ -251,14 +241,9 @@ export function AdminTokenSecretDialog({
 }
 
 function revokeDescription(token: AdminToken): string {
-  const listed = 'The token stays listed as revoked.';
-  if (token.state === 'expired') {
-    return `It has expired, so its requests are refused already. Revoking it frees its name for a new token. ${listed}`;
-  }
-  if (token.state === 'key_rotated') {
-    return `It ended when the session secret was rotated, so its requests are refused already. Revoking it frees its name for a new token. ${listed}`;
-  }
-  return `Its next request is refused, and it cannot be used again. To give the automation access again, create a new token. ${listed}`;
+  return token.state === 'expired' || token.state === 'key_rotated'
+    ? 'Its requests are refused already. Revoking it frees its name for a new token.'
+    : 'Its next request is refused, and it cannot be used again.';
 }
 
 export function RevokeAdminTokenDialog({
@@ -272,7 +257,7 @@ export function RevokeAdminTokenDialog({
   busy: boolean;
   error: string | null;
   onClose: () => void;
-  onConfirm: () => void;
+  onConfirm: (token: AdminToken) => void;
 }) {
   return (
     <ConfirmDialog
@@ -284,7 +269,7 @@ export function RevokeAdminTokenDialog({
       busy={busy}
       error={error}
       onCancel={onClose}
-      onConfirm={onConfirm}
+      onConfirm={() => onConfirm(token)}
     >
       {revokeDescription(token)}
     </ConfirmDialog>

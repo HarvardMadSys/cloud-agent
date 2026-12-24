@@ -130,7 +130,10 @@ describe('Improve prompt in the new-task composer', () => {
     await readyToRun();
 
     optimize();
-    expect(screen.getByRole('button', { name: 'Improving…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Improving…' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     expect(screen.getByText('Improving…', { selector: '[role="status"]' })).toBeInTheDocument();
     expect(runButton()).toBeEnabled();
     const signal = vi.mocked(rewritePrompt).mock.calls[0][1];

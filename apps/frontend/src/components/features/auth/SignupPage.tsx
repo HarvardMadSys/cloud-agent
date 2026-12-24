@@ -3,7 +3,7 @@
 // phone number and code. The use case becomes the Agent application; signing up never grants Agent
 // use.
 import Link from 'next/link';
-import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useMemo, useState, type FormEvent } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
@@ -15,17 +15,19 @@ import {
   type SignInProvider,
   type SignupDetails,
 } from '@/lib/api/accounts';
-import { getErrorMessage } from '@/lib/utils/errors';
+import type { TranslationKey } from '@/lib/i18n/translate';
+import { useAction } from '@/lib/useAction';
+import { Refusal } from '@/lib/utils/errors';
 import { AccountNotice, AccountSteps, BackToLogin } from './AccountFrame';
 import { AuthFormFrame } from './AuthFormFrame';
 import { EmailCodeForm } from './EmailCodeForm';
 import { NewPasswordFields } from './NewPasswordFields';
+import { checkNewPassword } from './passwordPolicy';
 import { PhoneCodeFields } from './PhoneCodeFields';
 import { ProviderSignInChoice } from './ProviderSignIn';
 import { TermsConsent, useTermsConsent } from './TermsConsent';
 import { shownTerms } from './termsContent';
 import { TurnstileWidget } from './TurnstileWidget';
-import { validNewPassword } from './passwordPolicy';
 import { useAuthOptionsState } from './useAuthOptions';
 
 type SignupMethod = 'email' | 'phone';
@@ -102,10 +104,7 @@ function HaveAccount() {
 function ProviderOnlySignup({ provider }: { provider: SignInProvider }) {
   const t = useT();
   return (
-    <AuthFormFrame
-      title={t('account.signup')}
-      description={t('providerSignIn.signupDescription', { name: provider.name })}
-    >
+    <AuthFormFrame title={t('account.signup')}>
       <ProviderSignInChoice provider={provider} alone />
       <HaveAccount />
     </AuthFormFrame>
@@ -301,11 +300,9 @@ function ActiveSignupForm({
   const [confirm, setConfirm] = useState('');
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run, fail } = useAction();
   const [captcha, setCaptcha] = useState<string | null>(null);
   const [captchaReset, setCaptchaReset] = useState(0);
-  const submitting = useRef(false);
   const onToken = useCallback((token: string | null) => setCaptcha(token), []);
   const resetCaptcha = useCallback(() => {
     setCaptcha(null);
@@ -315,57 +312,33 @@ function ActiveSignupForm({
   const details = signupDetails(userName, useCase, accepted, captcha);
 
   async function submitEmail() {
-    if (!validNewPassword(password)) {
-      setError(t('account.passwordRules'));
-      return;
-    }
-    if (password !== confirm) {
-      setError(t('account.passwordMismatch'));
-      return;
-    }
-    submitting.current = true;
-    setBusy(true);
-    setError(null);
+    checkNewPassword(password, confirm);
     try {
       await signupAccount(email.trim(), password, details);
-      setPassword('');
-      setConfirm('');
-      onDone('email', false, email.trim());
-    } catch (cause) {
-      setError(getErrorMessage(cause));
     } finally {
-      submitting.current = false;
-      setBusy(false);
       if (needsCaptcha) resetCaptcha();
     }
+    setPassword('');
+    setConfirm('');
+    onDone('email', false, email.trim());
   }
 
   async function submitPhone() {
-    submitting.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await signupPhone({
-        phone: phone.trim(),
-        code,
-        user_name: details.user_name,
-        use_case: details.use_case,
-        accepted_tos: details.accepted_tos,
-      });
-      onDone('phone', res.requires_approval);
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-    } finally {
-      submitting.current = false;
-      setBusy(false);
-    }
+    const res = await signupPhone({
+      phone: phone.trim(),
+      code,
+      user_name: details.user_name,
+      use_case: details.use_case,
+      accepted_tos: details.accepted_tos,
+    });
+    onDone('phone', res.requires_approval);
   }
 
   /** Why this form cannot be sent yet. The button waits too; this holds for any submit. */
-  function submitProblem(): string | null {
-    if (!consent.agreed) return t('signup.termsRequired');
-    if (chosen === 'email' && needsCaptcha && !captcha) return t('signup.captchaRequired');
-    if (chosen === 'phone' && code.length !== 6) return t('signup.codeRequired');
+  function submitProblem(): TranslationKey | null {
+    if (!consent.agreed) return 'signup.termsRequired';
+    if (chosen === 'email' && needsCaptcha && !captcha) return 'signup.captchaRequired';
+    if (chosen === 'phone' && code.length !== 6) return 'signup.codeRequired';
     return null;
   }
 
@@ -373,13 +346,12 @@ function ActiveSignupForm({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (submitting.current) return;
-    if (problem) {
-      setError(problem);
+    if (busy) return;
+    if (!problem) void run(chosen === 'email' ? submitEmail : submitPhone);
+    else {
+      fail(new Refusal(problem));
       if (!consent.agreed) consent.show();
-      return;
     }
-    void (chosen === 'email' ? submitEmail() : submitPhone());
   }
 
   return (
@@ -389,7 +361,7 @@ function ActiveSignupForm({
           method={chosen}
           onMethod={(next) => {
             onMethod(next);
-            setError(null);
+            fail(null);
           }}
         />
       )}
@@ -414,7 +386,7 @@ function ActiveSignupForm({
               code={code}
               onPhone={setPhone}
               onCode={setCode}
-              onError={setError}
+              onError={fail}
               defaultCountryCode={options.phone.default_country_code}
               siteKey={options.turnstile_site_key}
               captchaToken={details.turnstile_token ?? null}
@@ -438,10 +410,11 @@ function ActiveSignupForm({
             resetKey={captchaReset}
           />
         )}
-        {!error && problem && <p className="text-xs text-secondary">{problem}</p>}
+        {!error && problem && <p className="text-xs text-secondary">{t(problem)}</p>}
         <button
-          className="ui-button ui-button-primary w-full"
-          disabled={busy || Boolean(problem)}
+          className="ui-button ui-button-primary ui-button-held w-full"
+          disabled={!busy && Boolean(problem)}
+          aria-disabled={busy}
           aria-busy={busy}
         >
           {busy ? t('account.saving') : t('account.signup')}
@@ -453,7 +426,6 @@ function ActiveSignupForm({
 
 export function SignupPage() {
   const t = useT();
-  const { branding } = useSiteConfig();
   const { options, loading } = useAuthOptionsState();
   const [method, setMethod] = useState<SignupMethod>('email');
   const [done, setDone] = useState<SignupMethod | null>(null);
@@ -481,7 +453,6 @@ export function SignupPage() {
   return (
     <AuthFormFrame
       title={t(titleKey)}
-      description={done ? undefined : t('signup.description', { app_name: branding.appName })}
       longForm={!done}
       steps={
         <SignupSteps

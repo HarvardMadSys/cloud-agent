@@ -5,8 +5,6 @@ export interface SettingsTab {
   label: string;
   /** Where it is not the page's English. */
   lang?: string;
-  /** Where it is not English. */
-  description?: string;
 }
 
 /**

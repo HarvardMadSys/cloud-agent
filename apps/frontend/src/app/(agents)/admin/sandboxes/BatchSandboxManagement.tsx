@@ -78,22 +78,21 @@ function blockedReason(item: ReviewedSandbox, kind: SandboxAction, nowMs: number
 
 function consequence(kind: SandboxAction, items: ReviewedSandbox[]): string {
   if (kind === 'stop')
-    return 'This stops each idle container for every member and retains its workspace files. New work is blocked until the host confirms the stop.';
+    return 'Workspace files are kept. New work is blocked until the host confirms the stop.';
   if (kind === 'archive')
-    return 'Only inventory entries are hidden. Retained containers, workspace files, native sessions, and chat history are kept. Offline entries can return when their host reports or new work resumes.';
-  if (kind === 'restore')
-    return 'This makes the selected entries visible in the admin inventory again.';
+    return 'Containers, workspace files, native sessions and chat history are kept. An entry returns when its host reports it running or new work resumes.';
+  if (kind === 'restore') return '';
   const running = items.some((item) => item.detail?.sandbox.state === 'running');
   const verification = running
-    ? 'For entries recorded as running, the server must verify that the exact container is already stopped or dead, and idle. This does not stop a running container. '
+    ? 'Where one is recorded as running, the server first verifies that its container is stopped or dead, and idle; it does not stop a running one. '
     : '';
   if (kind === 'delete')
-    return `${verification}Workspace files and native session history will be uploaded to S3 and verified before deletion. Live native resume will no longer be available. Chat history remains.`;
+    return `${verification}Workspace files and native session history are uploaded to S3 and verified first. Live native resume ends. Chat history remains.`;
   const cold = items.filter((item) => item.detail?.sandbox.state === 'cold').length;
   const coldNote = cold
-    ? ` ${cold} of them exist only as a checkpoint in S3 and their hosts are gone: they are deleted at once, with no host asked, their chats’ queued messages fail, and the checkpoints stay in S3 under the bucket’s lifecycle rules.`
+    ? ` ${cold} of them exist only as a checkpoint in S3: they are deleted at once, their chats’ queued messages fail, and the checkpoints stay in S3 under the bucket’s lifecycle rules.`
     : '';
-  return `${verification}Workspace files and native session history on the host will be permanently destroyed without uploading an S3 archive and cannot be restored. Live native resume will no longer be available. Chat history remains.${coldNote}`;
+  return `${verification}Workspace files and native session history on the host are destroyed without an S3 archive and cannot be restored. Chat history remains.${coldNote}`;
 }
 
 function confirmation(kind: SandboxAction, items: ReviewedSandbox[], skipped: number): string {
@@ -103,7 +102,7 @@ function confirmation(kind: SandboxAction, items: ReviewedSandbox[], skipped: nu
   const skipping = skipped
     ? `${skipped} other selected ${skipped === 1 ? 'sandbox is' : 'sandboxes are'} skipped; the review lists why. `
     : '';
-  return scope + skipping + consequence(kind, items);
+  return (scope + skipping + consequence(kind, items)).trimEnd();
 }
 
 /** Each reviewed sandbox's starting result: skipped, with why, or queued. */
@@ -199,8 +198,9 @@ function BatchApply({
   return (
     <button
       type="button"
-      className={`self-start ${DESTRUCTIVE.has(kind) ? DANGER_BUTTON : BUTTON}`}
-      disabled={disabled || eligible.length === 0}
+      className={`self-start ${DESTRUCTIVE.has(kind) ? DANGER_BUTTON : BUTTON} ui-button-held`}
+      disabled={eligible.length === 0}
+      aria-disabled={disabled}
       onClick={onApply}
     >
       {label}
@@ -364,9 +364,9 @@ export function BatchSandboxManagement({
             <button
               key={value}
               type="button"
-              className={BUTTON}
+              className={`${BUTTON} ui-button-held`}
               aria-pressed={kind === value}
-              disabled={busy !== null}
+              aria-disabled={busy !== null}
               onClick={() => void reviewSelected(value)}
             >
               {label}

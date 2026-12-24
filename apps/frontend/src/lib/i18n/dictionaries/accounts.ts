@@ -1,5 +1,7 @@
 export const accountsEn = {
   'common.loading': 'Loading…',
+  'common.about': 'About {name}',
+  'common.moreInformation': 'More information',
   'common.retry': 'Retry',
   'common.opensInNewTab': '(opens in a new tab)',
   'common.refreshFailed': 'Refresh failed — showing the last successful read.',
@@ -21,7 +23,6 @@ export const accountsEn = {
   'signup.stepAccount': 'Account',
   'signup.stepVerify': 'Verify email',
   'signup.stepAccess': 'Get access',
-  'account.loginDescription': 'Continue to your workspace.',
   'account.signup': 'Create account',
   'account.email': 'Email',
   'account.password': 'Password',
@@ -51,7 +52,6 @@ export const accountsEn = {
     'This deployment cannot send email, so it cannot send this link. Ask the service administrator for help.',
   'account.resetPassword': 'Reset password',
   'account.verifyEmail': 'Verify email',
-  'account.verifyDescription': 'Confirm this email address to finish creating your account.',
   'account.verifyDone': 'Email verified. Sign in to apply for {app_name} access.',
   'account.verifyNeedsPassword':
     'Enter the password you chose for this account, or open the link in the email in the browser you signed up or signed in with. Forgot the password? Reset it by email: the reset link works in any browser and verifies this address too.',
@@ -75,20 +75,16 @@ export const accountsEn = {
     'This deployment does not currently offer local account registration.',
   'account.signout': 'Sign out',
   'waitlist.title': '{app_name} access',
-  'waitlist.description': 'Your account is ready. Agent access is reviewed separately.',
   'waitlist.status.not_applied': 'Apply for access',
   'waitlist.status.pending': 'Waiting for review',
   'waitlist.status.approved': 'Access approved',
   'waitlist.status.rejected': 'Application declined',
   'waitlist.status.revoked': 'Access withdrawn',
-  'waitlist.body.not_applied':
-    'Tell us how you plan to use {app_name}. An administrator will review your application.',
-  'waitlist.body.pending':
-    'Your application has been received. You can sign in here to check its status.',
-  'waitlist.body.approved': 'You can now use {app_name}. Configure your model connection to begin.',
+  'waitlist.body.not_applied': 'An administrator reviews each application.',
+  'waitlist.body.pending': 'You can sign in here to check its status.',
+  'waitlist.body.approved': 'Connect a model to begin.',
   'waitlist.body.rejected': 'You can update your use case and submit a new application.',
-  'waitlist.body.revoked':
-    'New Agent work is blocked. You can submit a new application for review.',
+  'waitlist.body.revoked': 'You cannot start tasks until a new application is approved.',
   'waitlist.purpose': 'How will you use {app_name}?',
   'waitlist.purposeHint': 'Optional · up to 2,000 characters. Do not include secrets.',
   'waitlist.apply': 'Submit application',

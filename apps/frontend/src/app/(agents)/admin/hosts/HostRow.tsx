@@ -36,7 +36,7 @@ interface HostRowProps {
   computeInventory: ComputeServerSnapshot | null;
   busy: boolean;
   onToggle: () => void;
-  onSlots: (host: string, slots: number) => Promise<void>;
+  onSlots: (host: string, slots: number) => void;
   onUndrain: () => void;
   onRemove: () => void;
 }
@@ -170,7 +170,7 @@ function SlotsCell({
   facts: HostGroupCapacity;
   computeInventory: ComputeServerSnapshot | null;
   busy: boolean;
-  onSlots: (host: string, slots: number) => Promise<void>;
+  onSlots: (host: string, slots: number) => void;
 }) {
   const concurrency = concurrencyFacts(host);
   const allocationId = computeInventory?.hosts.find(
@@ -204,9 +204,7 @@ function SlotsCell({
               field: the number is the host's number, and an
               operator who wants a different one types it. */}
         {autoscalingManaged ? (
-          <p className="mt-2 text-xs text-secondary">
-            Slots are managed from fresh capacity by auto-scaling.
-          </p>
+          <p className="mt-2 text-xs text-secondary">Set by auto-scaling</p>
         ) : (
           <form
             className="mt-2 flex min-w-0 max-w-full flex-wrap items-center gap-2"
@@ -216,7 +214,7 @@ function SlotsCell({
               if (!Number.isInteger(value) || value < MIN_HOST_SLOTS || value > MAX_HOST_SLOTS) {
                 return;
               }
-              void onSlots(host.host, value);
+              onSlots(host.host, value);
             }}
           >
             <input
@@ -233,8 +231,8 @@ function SlotsCell({
             />
             <button
               type="submit"
-              disabled={busy}
-              className="ui-button ui-button-secondary px-3 py-1.5 text-xs"
+              aria-disabled={busy}
+              className="ui-button ui-button-secondary px-3 py-1.5 text-xs ui-button-held"
             >
               Apply
             </button>
@@ -296,18 +294,20 @@ function ActionsCell({
         {host.status === 'draining' && !host.drain_fence_active && (
           <button
             type="button"
-            disabled={busy}
+            aria-disabled={busy}
             onClick={onUndrain}
-            className="ui-button ui-button-secondary px-3 py-1.5 text-xs"
+            className="ui-button ui-button-secondary px-3 py-1.5 text-xs ui-button-held"
           >
             {host.removal_pending ? 'Cancel removal' : 'Resume new work'}
           </button>
         )}
         <button
           type="button"
-          disabled={busy}
-          onClick={onRemove}
-          className="ui-button ui-button-secondary text-xs text-status-error"
+          aria-disabled={busy}
+          onClick={() => {
+            if (!busy) onRemove();
+          }}
+          className="ui-button ui-button-secondary text-xs text-status-error ui-button-held"
         >
           {host.removal_pending ? 'Remove now' : 'Remove from pool'}
         </button>

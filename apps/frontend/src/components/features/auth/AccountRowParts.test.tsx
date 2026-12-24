@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AccountIdentity } from '@/lib/api/accounts';
 import { OwnerForm } from './AccountRowParts';
-import { held, press } from '@/test/heldRequest';
+import { expectReady, held, press } from '@/test/heldRequest';
 
 function fillPassword() {
   fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'secret' } });
@@ -75,6 +75,6 @@ describe('an Account form while its request is out', () => {
   it('still disables its submit button while the form is not ready to send', () => {
     render(<Form send={vi.fn()} ready={false} />);
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Cancel' }));
   });
 });

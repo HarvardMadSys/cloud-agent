@@ -68,6 +68,7 @@ function sensitive(id: number, over: Partial<AdminAuditLogEntry> = {}): AdminAud
     actor_label: 'Ada',
     actor_deleted: false,
     actor_erased: false,
+    actor_token: null,
     admin_ip: '203.0.113.9',
     target_user_id: 'acct-probe-1',
     subject_label: 'probe@example.com',
@@ -90,6 +91,7 @@ function sensitive(id: number, over: Partial<AdminAuditLogEntry> = {}): AdminAud
 
 function overview(over: Partial<AdminOverview> = {}): AdminOverview {
   return {
+    generated_at: iso(NOW),
     pending_applications: { count: 3, oldest_submitted_at: iso(NOW - 10 * 24 * HOUR) },
     failed_turns: { count: 4, since: iso(NOW - 24 * HOUR), until: iso(NOW) },
     sensitive_events: [
@@ -241,6 +243,7 @@ function topUsers(
   until: number = NOW,
 ): AdminOverviewTopUsers {
   return {
+    generated_at: iso(until),
     since: iso(until - 7 * DAY),
     until: iso(until),
     summary: aggregate(12, 1_200_000, {
@@ -505,9 +508,7 @@ describe('the admin Overview', () => {
     render(<AdminOverviewPage />);
     const attention = card('Needs attention');
     expect(
-      await within(attention).findByText(
-        'Not checked, because the read failed: servers. Retry is below.',
-      ),
+      await within(attention).findByText('Not checked, because the read failed: servers.'),
     ).toBeInTheDocument();
     expect(within(attention).queryByText('Nothing needs attention.')).toBeNull();
     const strip = screen.getByLabelText('Headline figures');

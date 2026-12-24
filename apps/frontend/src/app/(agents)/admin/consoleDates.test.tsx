@@ -114,6 +114,15 @@ describe('an English page', () => {
     render(
       <AutoscalingStatus
         snapshot={snapshot}
+        slotPolicy={{
+          formula_version: 1,
+          cpu_reservation_fraction: 0.8,
+          cpu_per_slot: 4,
+          memory_reserve_gib: 8,
+          memory_per_slot_gib: 8,
+          min_slots: 1,
+          max_slots: 16,
+        }}
         counts={{ ready: 1, provisioning: 0, retiring: 0 }}
         slots={2}
         blockedReasons={[]}

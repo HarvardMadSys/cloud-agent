@@ -273,8 +273,7 @@ export function RepositoryPicker({
               <p className={`${MENU_EMPTY_START} !py-3 leading-relaxed`}>
                 {needle
                   ? t('composer.repositoryNoMatch', { query: query.trim() })
-                  : t('composer.repositoryEmpty')}
-                {disconnected ? null : <> {t('composer.repositoryMissing')}</>}
+                  : t('composer.repositoryMissing')}
               </p>
             ) : null}
           </div>
@@ -346,8 +345,8 @@ export function RepositoryPicker({
               <button
                 type="button"
                 onClick={onRefresh}
-                disabled={refreshing}
-                className={`${MENU_FOOTER_ACTION} flex-none disabled:cursor-wait disabled:opacity-60`}
+                aria-disabled={refreshing}
+                className={`${MENU_FOOTER_ACTION} ui-button-held flex-none`}
               >
                 {refreshing ? t('composer.repositoryRefreshing') : t('composer.repositoryRefresh')}
               </button>

@@ -8,6 +8,7 @@ import type { ConnectedCredential } from '@/lib/api/accountAdmin';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { LanguageMenu } from '@/test/locale';
+import { openAbout } from '../aboutTestFixtures';
 import { ConnectedCredentials } from './ConnectedCredentials';
 
 vi.mock('@/lib/api/accountAdmin', () => ({ listAccountCredentials: vi.fn() }));
@@ -94,8 +95,8 @@ describe("an account's connected credentials", () => {
     expect(within(region).queryByText(/^GitLab/)).toBeNull();
 
     // What withdrawing, suspending or deleting the account does to them.
-    expect(region).toHaveTextContent(
-      'Withdrawing access, suspending or closing this account stops its work, and none of these is used after that. They stay stored until the account is erased',
+    expect(openAbout('Connected credentials')).toHaveTextContent(
+      'Withdrawing access, suspending or closing the account ends all use of them, but they stay stored until it is erased',
     );
 
     const key = entry('Lab key');
@@ -171,6 +172,7 @@ describe("an account's connected credentials", () => {
     expect(entry('Codex')).toHaveTextContent('ChatGPT 套餐');
     expect(within(entry('Lab key')).getByText('2026/12/20')).toBeInTheDocument();
     expect(entry('octo')).toHaveTextContent('未记录');
-    expect(region).toHaveTextContent('撤销权限、停用或关闭该账号会停止其工作');
+    fireEvent.click(within(region).getByRole('button', { name: '关于已连接的凭据' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('撤销权限、停用或关闭该账号后');
   });
 });

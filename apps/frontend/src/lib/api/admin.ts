@@ -2,6 +2,7 @@
 // drain changes other hosts too, so a page that patched one row would show a pool that never
 // existed.
 
+import type { ApiSchemas } from './generated';
 import { jsonRequest, requestJson, withQuery } from './request';
 
 const HOSTS = '/admin/agent/runner-hosts';
@@ -10,179 +11,45 @@ const HOST_SETTINGS = '/admin/agent/host-settings';
 
 const hostPath = (host: string, suffix = '') => `${HOSTS}/${encodeURIComponent(host)}${suffix}`;
 
-type AgentHostStatus = 'enrolling' | 'online' | 'draining' | 'disabled' | 'offline';
-
-type CpuMissingReason = 'warming_up' | 'counter_reset' | 'source_unavailable' | 'invalid_sample';
-
-type MemoryMissingReason = 'source_unavailable' | 'invalid_sample';
-
-/**
- * `unverified`: nobody has proven that the measured disk is the one sandboxes write to.
- * `not_reported`: the runner never sent a storage figure.
- */
-type StorageMissingReason =
-  | 'not_reported'
-  | 'disabled'
-  | 'unsupported'
-  | 'unverified'
-  | 'source_unavailable'
-  | 'invalid_sample';
-
-export type CapacityInventoryStatus = 'available' | 'partial' | 'unavailable';
-
 /** Counts containers, not conversations: a fork adds a member to an existing container. */
-export interface AgentHostCapacityInventory {
-  namespace: string | null;
-  status: CapacityInventoryStatus;
-  running: number | null;
-  stopped: number | null;
-  other_states: Record<string, number | null> | null;
-  reason: string | null;
-  duplicate_sandbox_id: boolean;
-}
+export type AgentHostCapacityInventory = Required<ApiSchemas['HostCapacityInventory']>;
 
-/** A null figure is not measured, never zero. */
-export interface AgentHostCapacity {
-  schema_version: number;
-  source: string;
-  sample_id: string;
-  linux_boot_id: string | null;
-  cpu_percent: number | null;
-  cpu_logical_count: number | null;
-  cpu_window_seconds: number | null;
-  cpu_missing_reason: CpuMissingReason | null;
-  memory_total_bytes: number | null;
-  memory_available_bytes: number | null;
-  memory_used_bytes: number | null;
-  memory_used_percent: number | null;
-  memory_missing_reason: MemoryMissingReason | null;
-  /** The filesystem that holds the sandboxes' writable layers, as `df` reads it. */
-  storage_total_bytes: number | null;
-  /** Includes the blocks reserved for root, so used is never `total - available`. */
-  storage_free_bytes: number | null;
-  /** Excludes the reserved blocks. */
-  storage_available_bytes: number | null;
-  /** `total - free`: used plus available need not add up to the total. */
-  storage_used_bytes: number | null;
-  /** `100 × used / (used + available)`, as `df` prints it. */
-  storage_used_percent: number | null;
-  storage_source: string | null;
-  storage_target: string | null;
-  storage_missing_reason: StorageMissingReason | null;
+export type CapacityInventoryStatus = AgentHostCapacityInventory['status'];
+
+/** Every field is sent; a null figure is not measured, never zero. */
+export type AgentHostCapacity = Omit<Required<ApiSchemas['AgentHostCapacity']>, 'inventory'> & {
   inventory: AgentHostCapacityInventory;
-  received_at: string;
-  sampled_at: string;
-  sample_age_seconds: number;
-  freshness: 'fresh' | 'stale';
-}
+};
 
-export interface AgentRunnerHost {
-  host: string;
-  active: boolean;
-  first_seen_at: string;
-  last_seen_at: string;
-  /** By the server's clock; its row's age while it has sent no heartbeat. */
-  seconds_since_seen: number;
-  status: AgentHostStatus;
-  drain_fence_active?: boolean;
-  removal_pending?: boolean;
-  /** The Remove also moves this host's sandboxes to other hosts. */
-  removal_moves_out?: boolean;
-  /** Sandboxes this host can still move out while it is being removed. */
-  sandboxes_left?: number | null;
-  /** Sandboxes on it that can never move. */
-  sandboxes_unmovable?: number | null;
-  removal_leaves_unmoved?: boolean;
-  /** False when the name is only a scheduling label, not an enrolled identity. */
-  enrolled: boolean;
-  labels: Record<string, unknown>;
-  slots_total: number | null;
-  slots_used: number;
-  /**
-   * The operator's limit, or null for the host's own; the scheduler admits against the lower of
-   * this and `slots_total` until the host takes it up.
-   */
-  slots_desired: number | null;
-  /** Why the host claims nothing despite having room; empty is healthy, null is not reported. */
-  launch_error: string | null;
-  runner_version: string | null;
-  last_heartbeat_at: string | null;
-  /** `''` is shared-kernel runc; null means that the host has never said. */
-  sandbox_runtime: string | null;
-  runtime_versions: Record<string, string> | null;
-  /** Every CLI version in this host's image, by runtime, default first. */
-  runtime_versions_available: Record<string, string[]> | null;
-  /** Rotated by re-enrollment, so that a curve of the machine this one replaced is dropped. */
-  capacity_epoch: string | null;
-  /** Null when no observation has ever arrived, which is not an idle machine. */
+/** Every field is sent, null where the host has not reported it. */
+export type AgentRunnerHost = Omit<Required<ApiSchemas['AgentRunnerHost']>, 'capacity'> & {
   capacity: AgentHostCapacity | null;
-  /** Values set for this server; they win over the global ones. */
-  settings_desired: HostSettingValues;
-  /** Null until the host has reported them. */
-  settings_applied: HostSettingValues | null;
-  /** The host's own `.env` or built-in values, used where no admin value is set. */
-  settings_local: HostSettingValues | null;
-  sandbox_archive_settings_applied_revision: number | null;
-  /** Can be given untrusted (Kata) work but reports no container disk quota. */
-  untrusted_without_disk_quota: boolean;
-}
+};
 
-type HostSettingUnit = 'seconds' | 'MiB' | 'KiB' | 'count' | 'millicores';
-
-export interface HostSettingDefinition {
-  key: string;
-  env: string;
-  label: string;
-  description: string;
-  /** `page.md#section`. */
-  guide?: string;
-  unit: HostSettingUnit;
-  default: number;
-  minimum: number;
-  maximum: number;
-  scope: 'runner' | 'sandbox_manager' | 'both';
-}
+export type HostSettingDefinition = ApiSchemas['HostSettingDefinition'];
 
 export type HostSettingValues = Record<string, number>;
 
-export interface AgentRunnerHostPool {
-  execution_profile: string;
+/** Every field is sent. */
+export type AgentRunnerHostPool = Omit<
+  Required<ApiSchemas['ListAgentRunnerHostsResponse']>,
+  'hosts'
+> & {
   hosts: AgentRunnerHost[];
-  active_host: string | null;
-  /** A runtime absent here runs the claiming host's image default. */
-  runtime_versions: Record<string, string>;
-  host_settings: HostSettingValues;
-  host_setting_definitions: HostSettingDefinition[];
-  /** The server's clock when read; ages are measured from it, not from the browser's. */
-  observed_at: string | null;
-}
+};
 
 export type CapacityRange = '1h' | '6h' | '24h';
 
 /** One minute of history; nulls mark a minute nobody observed, never zero. */
-export interface AgentHostCapacityPoint {
-  bucket_at: string;
-  sampled_at: string | null;
-  linux_boot_id: string | null;
-  cpu_percent: number | null;
-  cpu_logical_count: number | null;
-  cpu_window_seconds: number | null;
-  cpu_missing_reason: CpuMissingReason | null;
-  memory_total_bytes: number | null;
-  memory_available_bytes: number | null;
-  memory_used_bytes: number | null;
-  memory_used_percent: number | null;
-  memory_missing_reason: MemoryMissingReason | null;
-}
+export type AgentHostCapacityPoint = Required<ApiSchemas['AgentHostCapacityPoint']>;
 
-export interface AgentHostCapacityHistory {
-  host: string;
-  capacity_epoch: string | null;
-  since: string;
-  until: string;
-  resolution_seconds: number;
+/** Every field is sent. */
+export type AgentHostCapacityHistory = Omit<
+  Required<ApiSchemas['AgentHostCapacityHistoryResponse']>,
+  'points'
+> & {
   points: AgentHostCapacityPoint[];
-}
+};
 
 export async function getAgentRunnerHosts(signal?: AbortSignal): Promise<AgentRunnerHostPool> {
   return requestJson(HOSTS, { signal });
@@ -267,89 +134,29 @@ export async function removeAgentRunnerHost(
   return requestJson(path, { method: 'POST' });
 }
 
-export type AdminAuditCategory =
-  | 'accounts'
-  | 'settings'
-  | 'servers'
-  | 'sandboxes'
-  | 'measurements'
-  | 'sensitive_access'
-  | 'access_control'
-  | 'admin_access';
+/** Every field is sent, null where it does not apply. */
+export type AdminAuditLogEntry = Omit<Required<ApiSchemas['AdminAuditLogEntry']>, 'actor_token'> & {
+  actor_token: Required<ApiSchemas['AuditActorToken']> | null;
+};
 
-/** `break_glass` belongs to no account: `ADMIN_TOKEN`, first-run setup or the bootstrap command. */
-type AdminAuditActorType =
-  | 'admin'
-  | 'named_token'
-  | 'break_glass'
-  | 'service'
-  | 'system'
-  | 'user'
-  | 'anonymous';
+/** Null for an action this release does not know. */
+export type AdminAuditCategory = NonNullable<AdminAuditLogEntry['category']>;
 
-interface AdminAuditActorToken {
-  id: string;
-  name: string | null;
-  owner_account_id: string | null;
-}
-
-/** `requested` runs later and reports a `result`. */
-type AdminAuditOutcome = 'applied' | 'requested' | 'refused' | 'failed' | 'replayed';
-
-export interface AdminAuditLogEntry {
-  id: number;
-  action: string;
-  /** Null for an action this release does not know. */
-  category: AdminAuditCategory | null;
-  kind: 'change' | 'access' | 'self_service' | null;
-  /** `admin:<account id>`, `token:<token id>`, `admin-token` or a worker's name. */
-  actor_id: string | null;
-  actor_type: AdminAuditActorType;
-  actor_account_id: string | null;
-  /** The name when the row was written; a named token's owner's. */
-  actor_label: string | null;
-  /** The account, or a named token's owner, was closed or erased since. */
-  actor_deleted: boolean;
-  actor_erased: boolean;
-  actor_token?: AdminAuditActorToken | null;
-  admin_ip: string;
-  /** The account acted on, or the owner of what was. */
-  target_user_id: string | null;
-  subject_label: string | null;
-  subject_deleted: boolean;
-  subject_erased: boolean;
-  target_type: string;
-  target_id: string;
-  target_label: string | null;
-  details: Record<string, unknown> | null;
-  success: boolean;
-  outcome: AdminAuditOutcome;
-  /** Null while a `requested` row still runs; `unrecorded` when what came of it was not kept. */
-  result: 'applied' | 'failed' | 'cancelled' | 'unrecorded' | null;
-  result_at: string | null;
-  progress_at: string | null;
-  reason: string | null;
-  created_at: string;
-}
-
+/** A compute connection's `added_by` sends no `actor_token`. */
 export type AdminAuditActor = Pick<
   AdminAuditLogEntry,
-  | 'actor_id'
-  | 'actor_type'
-  | 'actor_account_id'
-  | 'actor_label'
-  | 'actor_deleted'
-  | 'actor_erased'
-  | 'actor_token'
->;
+  'actor_id' | 'actor_type' | 'actor_account_id' | 'actor_label' | 'actor_deleted' | 'actor_erased'
+> &
+  Partial<Pick<AdminAuditLogEntry, 'actor_token'>>;
 
-export interface AdminAuditLogResponse {
+/** Every field is sent. */
+export type AdminAuditLogResponse = Omit<
+  Required<ApiSchemas['AdminAuditLogResponse']>,
+  'entries' | 'write_failures'
+> & {
   entries: AdminAuditLogEntry[];
-  /** `before` of the next, older page. */
-  next_before: number | null;
-  /** Audit writes that failed in the last seven days; the actions themselves went ahead. */
-  write_failures: { count: number; latest_at: string | null };
-}
+  write_failures: Required<ApiSchemas['AuditWriteFailures']>;
+};
 
 export interface AdminAuditLogQuery {
   category?: AdminAuditCategory | null;

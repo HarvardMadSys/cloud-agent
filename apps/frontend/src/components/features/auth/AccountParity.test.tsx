@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/accounts';
 import * as self from '@/lib/api/accountSelf';
@@ -16,7 +16,7 @@ import { AccountSecurity } from './AccountSecurity';
 import { FirstRunSetup } from './FirstRunSetup';
 import { composerDraftStorageKey } from '@/components/features/agents/composer/useComposerDraft';
 import { sideChatDraftKey } from '@/components/features/agents/conversation/sideChatDraft';
-import { held } from '@/test/heldRequest';
+import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 import { accountIdentity, phoneAuthOptions } from '@/test/accounts';
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
@@ -142,7 +142,12 @@ describe('sign-up', () => {
     await waitFor(() =>
       expect(api.sendPhoneCode).toHaveBeenCalledWith('13800138000', 'signup', undefined),
     );
-    expect(await screen.findByRole('button', { name: 'Send again in 60s' })).toBeDisabled();
+    // Held, not disabled: it is the button just pressed, and it keeps focus.
+    const again = await screen.findByRole('button', { name: 'Send again in 60s' });
+    expect(again).toBeEnabled();
+    expect(again).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(again);
+    expect(api.sendPhoneCode).toHaveBeenCalledOnce();
     fill('Verification code', '123456');
     fireEvent.submit(screen.getByRole('button', { name: 'Create account' }).closest('form')!);
     expect(await screen.findByText(/waits for an administrator/)).toBeInTheDocument();
@@ -196,7 +201,7 @@ describe('sign-up', () => {
     fill('Code from the email', '123456');
     fireEvent.submit(screen.getByRole('button', { name: 'Verify email' }).closest('form')!);
     await screen.findByText('Email verified. Sign in to apply for Cloud Agent access.');
-    expect(api.verifyAccountEmailCode).toHaveBeenCalledWith('ada@example.edu', '123456');
+    expect(api.verifyAccountEmailCode).toHaveBeenCalledWith('ada@example.edu', '123456', undefined);
     expect(currentStep()).toBe('Get access');
     expect(screen.queryByText(/is on its way/)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Resend verification email' })).toBeNull();
@@ -215,9 +220,6 @@ describe('sign-up', () => {
       </SiteConfigProvider>,
     );
     await agreeToTerms();
-    expect(
-      screen.getByText(/tell us how you plan to use Free Agent\. An administrator/),
-    ).toBeInTheDocument();
     expect(screen.getByLabelText('How will you use Free Agent?')).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent('Cloud Agent');
     fill('Email', 'ada@example.edu');
@@ -296,9 +298,15 @@ describe('the accounts on this browser', () => {
     render(<BrowserAccounts />);
     expect(await screen.findByText('Signed in · no Agent access')).toBeInTheDocument();
     expect(screen.getByText('Signed out')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
-    await waitFor(() => expect(api.switchAccount).toHaveBeenCalledWith('b'));
-    expect(assign).toHaveBeenCalledWith('/');
+    const button = screen.getByRole('button', { name: 'Switch' });
+    press(button);
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/'));
+    expect(api.switchAccount).toHaveBeenCalledWith('b');
+    // Until this page has gone, a second press switches nothing.
+    await act(async () => {});
+    expectWaiting(button, api.switchAccount);
+    await act(async () => window.dispatchEvent(new Event('pageshow')));
+    expectReady(button);
   });
   it('forgets the unsent drafts of an account only once it left this browser', async () => {
     const entry = { user_name: null, active: false, signed_in: true, agent_access: true };
@@ -642,7 +650,7 @@ describe('first-run setup', () => {
       'web_base_url must be an http(s) URL',
     );
     expect(assign).not.toHaveBeenCalled();
-    expect(saveButton()).toBeEnabled();
+    expectReady(saveButton());
   });
   it('cannot save before the saved settings are read, so a slow read keeps a saved address', async () => {
     const answer = held<ReturnType<typeof settingsSnapshot>>();

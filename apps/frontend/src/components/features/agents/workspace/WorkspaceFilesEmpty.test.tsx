@@ -11,6 +11,7 @@ import { loadDictionary } from '@/lib/i18n/translate';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import type { AgentJob } from '../types';
 import { WorkspaceFiles } from './WorkspaceFiles';
+import { expectReady } from '@/test/heldRequest';
 
 vi.mock('@/lib/api/agents', () => ({ getAgentJobFiles: vi.fn(), getAgentJobImage: vi.fn() }));
 
@@ -52,11 +53,7 @@ describe('an empty workspace', () => {
     const pane = screen.getByRole('region', { name: 'Workspace files' });
 
     expect(await within(pane).findByText('No files yet')).toBeVisible();
-    expect(
-      within(pane).getByText(
-        'Files the agent writes in this workspace appear here. You can also add files from a terminal, then refresh.',
-      ),
-    ).toBeVisible();
+    expect(within(pane).getByRole('button', { name: 'Refresh files' })).toBeVisible();
     expect(within(pane).queryByRole('tablist', { name: 'File list' })).not.toBeInTheDocument();
     expect(within(pane).queryByText('Select a file to preview it here.')).not.toBeInTheDocument();
     expect(within(pane).getByText('No file open')).toBeVisible();
@@ -195,7 +192,7 @@ describe('in Chinese', () => {
 
     expect(await screen.findByText('还没有文件')).toBeVisible();
     expect(screen.getByText('未打开文件')).toBeVisible();
-    expect(screen.getByRole('button', { name: '刷新文件' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: '刷新文件' }));
 
     serve({ '': [{ path: 'a.txt', name: 'a.txt', kind: 'file' }] });
     view.rerender(

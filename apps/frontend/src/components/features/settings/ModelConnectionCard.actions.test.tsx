@@ -4,15 +4,19 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import * as edits from '@/lib/api/modelConnectionEdits';
 import * as api from '@/lib/api/modelConnections';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
-import { held } from '@/test/heldRequest';
+import { expectReady, held } from '@/test/heldRequest';
 import { connectionList, modelConnection, readyModel } from '@/test/modelConnections';
 
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
   listModelConnections: vi.fn(),
   listKeptModels: vi.fn(),
+}));
+vi.mock('@/lib/api/modelConnectionEdits', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/modelConnectionEdits')>()),
   updateModelConnection: vi.fn(),
   deleteModelConnection: vi.fn(),
   refreshModelConnectionEfforts: vi.fn(),
@@ -94,7 +98,7 @@ describe('the More menu', () => {
   });
 
   it('keeps Delete’s confirmation: choosing it sends nothing until Confirm', async () => {
-    vi.mocked(api.deleteModelConnection).mockResolvedValue();
+    vi.mocked(edits.deleteModelConnection).mockResolvedValue();
     show(first, second);
     await screen.findByRole('article', { name: second.name });
 
@@ -102,17 +106,17 @@ describe('the More menu', () => {
     fireEvent.click(within(card(first.name)).getByRole('menuitem', { name: 'Delete' }));
 
     const confirm = within(card(first.name)).getByRole('alertdialog');
-    expect(confirm).toHaveTextContent(/does not revoke the key at your provider/);
-    expect(api.deleteModelConnection).not.toHaveBeenCalled();
+    expect(confirm).toHaveTextContent(/The key is not revoked at your provider/);
+    expect(edits.deleteModelConnection).not.toHaveBeenCalled();
     expect(within(card(second.name)).queryByRole('alertdialog')).toBeNull();
     fireEvent.click(within(confirm).getByRole('button', { name: 'Confirm' }));
-    await waitFor(() => expect(api.deleteModelConnection).toHaveBeenCalledWith(first.id));
+    await waitFor(() => expect(edits.deleteModelConnection).toHaveBeenCalledWith(first.id));
     await waitFor(() => expect(screen.queryByRole('article', { name: first.name })).toBeNull());
   });
 
   it('waits while another action on the card runs', async () => {
     const answer = held<api.ModelConnection>();
-    vi.mocked(api.updateModelConnection).mockReturnValue(answer.promise);
+    vi.mocked(edits.updateModelConnection).mockReturnValue(answer.promise);
     show(first);
     await screen.findByRole('article', { name: first.name });
     choose(first.name, 'Disable');
@@ -171,7 +175,7 @@ describe('a model’s row', () => {
     expect(row).toHaveTextContent('Codex only');
     expect(within(row).getByText('Claude Code')).toBeVisible();
     expect(within(row).getByText(/^Responses check: /)).toHaveClass('text-status-warning');
-    expect(within(row).getByRole('button', { name: 'Re-check a-model' })).toBeEnabled();
+    expectReady(within(row).getByRole('button', { name: 'Re-check a-model' }));
     expect(within(card(first.name)).getByText('b-model').closest('li')).toHaveTextContent(
       'All agents',
     );
@@ -179,7 +183,7 @@ describe('a model’s row', () => {
   });
 
   it('stays open on the card drawn for a refresh’s answer, and each card’s is its own', async () => {
-    vi.mocked(api.refreshModelConnectionEfforts).mockResolvedValue({
+    vi.mocked(edits.refreshModelConnectionEfforts).mockResolvedValue({
       ...first,
       updated_at: 'refreshed',
     });

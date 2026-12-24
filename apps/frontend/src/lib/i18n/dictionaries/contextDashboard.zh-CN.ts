@@ -172,17 +172,16 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.browser.next': '下一次请求',
   'dashboard.browser.request': '第 {index} 次请求 · 第 {turn} 次运行',
   'dashboard.browser.platform':
-    '其中 {tokens} 是平台在运行的提示词外加上的文字（附件、记忆、技能、SSH 服务器、沙箱提示、目标），按每次运行开始时这些文字的大小估算。这些文字本身不保存，所以这里没有对应条目。',
+    '其中 {tokens} 是平台加到运行提示词中的文本，例如附加的文件和技能；这些文本不会保存。',
   'dashboard.browser.dna': '这次请求的条目（按顺序）',
   'dashboard.browser.dnaTip': '这次请求带上的每一项存储内容，按顺序排列（记录估算）。',
   'dashboard.browser.added': '与比较的请求相比新增 {count} 项',
   'dashboard.browser.new': '新增',
   'dashboard.browser.prefix.measuredTip':
     '按请求发出时的字符数估算，位于消息内容之前；原文不会保存。',
-  'dashboard.browser.prefix.systemMeasured': '共 {chars} 个字符，分 {parts} 段，在请求发出时测量。',
-  'dashboard.browser.prefix.systemMeasuredOne': '共 {chars} 个字符，只有一段，在请求发出时测量。',
-  'dashboard.browser.prefix.systemNoText':
-    '平台只记录系统提示词的大小，从不保存原文，因此这里无法显示原文。',
+  'dashboard.browser.prefix.systemMeasured': '{chars} 个字符，分为 {parts} 段。文本不会保存。',
+  'dashboard.browser.prefix.systemMeasuredOne': '{chars} 个字符，共 1 段。文本不会保存。',
+  'dashboard.browser.prefix.systemNoText': '文本不会保存。',
   'dashboard.browser.prefix.tools': '{count} 个工具',
   'dashboard.browser.prefix.toolList': '各工具定义的大小',
   'dashboard.browser.prefix.omitted': '另有 {count} 个较小的工具没有列出。',

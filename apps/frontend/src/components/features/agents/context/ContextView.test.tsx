@@ -58,6 +58,9 @@ function point(
     model: null,
     delta_tokens: null,
     after_compaction: false,
+    categories: null,
+    step_ms: null,
+    usage_id: null,
     ...overrides,
   };
 }
@@ -70,15 +73,20 @@ function view(overrides: Partial<ThreadContextApi> = {}): ThreadContextApi {
     point(3, 2_010, { delta_tokens: -6_000 }),
   ];
   return {
+    thread_id: 't1',
     generated_at: '2026-10-15T12:00:00Z',
     latest: { point: requests[3], compacted_after: false, turn_active: false },
     peak: requests[1],
     turns: [
       {
+        job_id: 'j1',
+        turn_no: 1,
         state: 'succeeded',
         requests: 2,
       },
       {
+        job_id: 'j2',
+        turn_no: 2,
         state: 'succeeded',
         requests: 2,
       },
@@ -174,6 +182,8 @@ function composition(
     },
     native_relation: { requests_before: 1, compacted_since: true },
     native_status: 'ok',
+    prefix: null,
+    platform: [],
     reconstructed: {
       categories: [
         { key: 'user_messages', entries: 1, chars: 8, tokens: 6, truncated_entries: 0 },
@@ -186,6 +196,7 @@ function composition(
           event_id: 777,
           job_id: 'j2',
           turn_no: 2,
+          chars: 4000,
           tokens: 1000,
           truncated: true,
           preview: 'line line line',
@@ -196,6 +207,7 @@ function composition(
           event_id: null,
           job_id: 'j2',
           turn_no: 2,
+          chars: 8,
           tokens: 6,
           preview: '继续 continue',
           truncated: false,
@@ -223,6 +235,7 @@ beforeEach(() => {
   vi.mocked(getThreadContextTiming).mockResolvedValue(null);
   vi.mocked(getThreadContextDna).mockResolvedValue(null);
   vi.mocked(getThreadContextCommands).mockResolvedValue({
+    generated_at: '2026-10-30T09:00:00Z',
     slow_cutoff_ms: 10_000,
     summary: {
       total: 0,
@@ -232,6 +245,9 @@ beforeEach(() => {
       cumulative_ms: 0,
       durations_known: 0,
       durations_missing: 0,
+      running: 0,
+      unknown: 0,
+      duration_basis: 'recorded',
       background: 0,
     },
     coverage: {
@@ -279,6 +295,9 @@ function strip(): HTMLElement {
   return screen.getByRole('group', { name: 'Request details' });
 }
 
+/** The (i) beside the heading of what the CLI listed. */
+const ABOUT_ACCOUNT = 'About The CLI’s own account';
+
 describe('ContextView', () => {
   it('reads top to bottom: window, counts, trend and browser, tokens and time, Diagnostics', async () => {
     show();
@@ -318,19 +337,20 @@ describe('ContextView', () => {
     expect(within(largest).getByText('Run 1')).toBeInTheDocument();
 
     expect(await screen.findByText(/Reported input: 2K/)).toBeInTheDocument();
-    expect(screen.getByText(/not more content/)).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        /^Named by Claude Code when run \d+ started\..*the platform does not ask\.$/,
-      ),
-    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: ABOUT_ACCOUNT }));
+    expect(screen.getByRole('dialog', { name: ABOUT_ACCOUNT })).toHaveTextContent(
+      /^Named by Claude Code when run \d+ started\..*the platform does not ask for them\.$/,
+    );
     expect(screen.getByText('MCP servers: github (connected)')).toBeInTheDocument();
     expect(screen.getByText('2 named')).toBeInTheDocument();
     // Named by the CLI as not exposed, and listed by the browser as not recorded.
     expect(screen.getAllByText('System prompt')).toHaveLength(2);
     expect(screen.getByText('Not exposed by this CLI')).toBeInTheDocument();
     expect(screen.queryByText(/in context, per the CLI/)).not.toBeInTheDocument();
-    expect(screen.getByText(/It is not the assembled request/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'About Context browser' }));
+    expect(screen.getByRole('dialog', { name: 'About Context browser' })).toHaveTextContent(
+      /What the CLI adds itself, such as its instructions, is not here/,
+    );
     expect(screen.getByText('Starts after the compaction in run 2.')).toBeInTheDocument();
     expect(screen.getByText('Before the compaction: 6')).toBeInTheDocument();
     expect(screen.getByText('In subagents’ own contexts: 1')).toBeInTheDocument();
@@ -545,6 +565,9 @@ describe('ContextView', () => {
 
   it('filters the reconstruction by category, expands an item into its stored text and opens its step or turn', async () => {
     vi.mocked(getEventContent).mockResolvedValue({
+      event_id: 777,
+      event_type: 'tool_result',
+      phase: null,
       offset: 0,
       text: '中文 output',
       total_chars: 9,
@@ -576,10 +599,10 @@ describe('ContextView', () => {
       composition(eventId, { native: null, native_relation: null, native_status: 'not_collected' }),
     );
     show();
-    expect(await screen.findByText(/the read did not finish during the run/)).toBeInTheDocument();
+    expect(await screen.findByText('Not read for this run.')).toBeInTheDocument();
     for (const [status, text] of [
-      ['not_settled', /retried, failed or was cancelled before the read arrived/],
-      ['pending', /read as the run starts; the read has not arrived yet/],
+      ['not_settled', /retried, failed or was cancelled first/],
+      ['pending', 'Not read yet.'],
     ] as const) {
       vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) =>
         composition(eventId, { native: null, native_relation: null, native_status: status }),
@@ -599,20 +622,7 @@ describe('ContextView', () => {
     cleanup();
     show();
     expect(
-      await screen.findByText(/codex offers no supported way to read its context/),
-    ).toBeInTheDocument();
-    vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) =>
-      composition(eventId, {
-        runtime: 'pi',
-        native: null,
-        native_relation: null,
-        native_status: 'not_offered',
-      }),
-    );
-    cleanup();
-    show();
-    expect(
-      await screen.findByText(/so the platform does not ask and a run never waits for it/),
+      await screen.findByText('codex does not let the platform read its context.'),
     ).toBeInTheDocument();
   });
 
@@ -635,8 +645,9 @@ describe('ContextView', () => {
       );
     read({ requests_before: 0, compacted_since: false });
     show();
+    fireEvent.click(await screen.findByRole('button', { name: ABOUT_ACCOUNT }));
     expect(
-      await screen.findByText(
+      screen.getByText(
         /^Read when run \d+ started: what this request was sent with, as the CLI’s server listed it\. Sizes estimated from the text the CLI listed\.$/,
       ),
     ).toBeInTheDocument();
@@ -644,8 +655,9 @@ describe('ContextView', () => {
     read({ requests_before: 2, compacted_since: true });
     cleanup();
     show();
+    fireEvent.click(await screen.findByRole('button', { name: ABOUT_ACCOUNT }));
     expect(
-      await screen.findByText(
+      screen.getByText(
         /before this request\. Requests of this run since then: 2; what they added is not in it\. A compaction later in this run replaced part of what is listed here\./,
       ),
     ).toBeInTheDocument();

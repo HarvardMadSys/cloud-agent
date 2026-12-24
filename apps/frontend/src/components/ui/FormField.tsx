@@ -1,5 +1,6 @@
 import { cloneElement, useId, type ReactElement, type ReactNode } from 'react';
 
+import { About } from './About';
 import { ErrorText } from './ErrorText';
 
 export const FIELD_LABEL = 'text-sm font-medium text-foreground';
@@ -40,12 +41,14 @@ function FieldName({
   id,
   label,
   mark,
+  about,
   action,
   className,
 }: {
   id: string;
   label: ReactNode;
   mark?: ReactNode;
+  about?: ReactNode;
   action?: ReactNode;
   className: string;
 }) {
@@ -55,6 +58,7 @@ function FieldName({
         {label}
       </label>
       {mark}
+      {about ? <About name={label}>{about}</About> : null}
     </>
   );
   if (!action) return name;
@@ -67,13 +71,15 @@ function FieldName({
 }
 
 /**
- * A control with its label, and its hint and error where it has them. The control is the child, or
- * what the child returns where it has company: a button beside it, a list over it. A child's own
- * `id`, `aria-describedby` and `aria-invalid` are kept.
+ * A control with its label, and its hint and error where it has them. A `hint` is a rule to type
+ * by, such as a length; what the field is for goes in `about`, behind an (i). The control is the
+ * child, or what the child returns where it has company: a button beside it, a list over it. A
+ * child's own `id`, `aria-describedby` and `aria-invalid` are kept.
  */
 export function FormField({
   label,
   mark,
+  about,
   action,
   hint,
   error,
@@ -85,6 +91,8 @@ export function FormField({
   label: ReactNode;
   /** A word after the label that is not in the field's name, such as "Changed" or "Optional". */
   mark?: ReactNode;
+  /** What the (i) beside the label opens. */
+  about?: ReactNode;
   /** A link or a button at the far end of the label's line. */
   action?: ReactNode;
   hint?: ReactNode;
@@ -123,7 +131,7 @@ export function FormField({
       {hint}
     </div>
   ) : null;
-  const name = { id, label, mark, action };
+  const name = { id, label, mark, about, action };
 
   if (layout === 'row' || layout === 'setting')
     return (

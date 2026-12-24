@@ -100,7 +100,7 @@ export function ModelSignInButton({
       {/* aria-disabled, not disabled, so the button just pressed keeps focus. */}
       <button
         type="button"
-        className={`${className} inline-flex max-w-full items-center whitespace-normal aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+        className={`${className} inline-flex max-w-full items-center whitespace-normal ui-button-held`}
         aria-disabled={busy}
         aria-busy={busy}
         onClick={() => {
@@ -136,10 +136,10 @@ export function ModelSignInCard({
   return (
     <SettingsGroup>
       <SettingsRow
-        description={
-          offer.creates_account
-            ? t('modelSignIn.setUpDescription')
-            : t('modelSignIn.description', { name: offer.name })
+        // One click needs no page of the provider, which is not named here.
+        title={offer.creates_account ? t('modelSignIn.setUpTitle') : offer.name}
+        about={
+          offer.creates_account ? undefined : t('modelSignIn.description', { name: offer.name })
         }
       >
         <ModelSignInButton

@@ -31,6 +31,7 @@ beforeEach(() => {
     attempt_no: 1,
     continuity_mode: null,
     context_status: null,
+    started_at: null,
     duration_ms: null,
     resources: null,
   });
@@ -141,6 +142,12 @@ function measuredCall(durationMs: number) {
     cpu_usec_shared: null,
     mem_peak_exclusive_bytes: null,
     mem_peak_shared_bytes: null,
+    process_count: 0,
+    process_cpu_usec: null,
+    process_mem_peak_bytes: null,
+    process_io_read_bytes: null,
+    process_io_write_bytes: null,
+    process_resources_partial: false,
   };
 }
 
@@ -150,6 +157,7 @@ function attemptTelemetry(toolCalls: Array<ReturnType<typeof measuredCall>>) {
     attempt_no: 1,
     continuity_mode: null,
     context_status: null,
+    started_at: null,
     duration_ms: null,
     resources: {
       cpu_usec: null,
@@ -162,7 +170,15 @@ function attemptTelemetry(toolCalls: Array<ReturnType<typeof measuredCall>>) {
       sample_count: 0,
       coverage: 1,
       sampler_version: null,
+      tool_time_ms: null,
       tool_calls: toolCalls,
+      tool_calls_truncated: false,
+      process_observer: null,
+      process_observation_complete: false,
+      process_events_lost: 0,
+      processes_truncated: false,
+      processes: [],
+      turn_summary: null,
     },
   };
 }
@@ -387,7 +403,10 @@ describe('TrajectoryInspector', () => {
     await waitFor(() => expect(screen.getAllByText('Not recorded').length).toBeGreaterThan(1));
     expect(screen.getByText('Duration').nextElementSibling).toHaveTextContent('Not recorded');
     expect(screen.queryByText('350ms')).not.toBeInTheDocument();
-    expect(screen.getByText(/records for this call disagree/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'About Timing source' }));
+    expect(screen.getByRole('dialog', { name: 'About Timing source' })).toHaveTextContent(
+      /records for this call disagree/,
+    );
   });
 
   it('keeps unrecorded assistant usage empty rather than zero', () => {
@@ -532,6 +551,7 @@ describe('TrajectoryInspector', () => {
             attempt_no: 1,
             continuity_mode: null,
             context_status: null,
+            started_at: null,
             duration_ms: null,
           },
         ],
@@ -579,7 +599,7 @@ describe('TrajectoryInspector', () => {
       'aria-selected',
       'true',
     );
-    expect(screen.getByText(/builds its system prompt inside the CLI/)).toBeInTheDocument();
+    expect(screen.getByText('The runtime does not report its system prompt.')).toBeInTheDocument();
     expect(screen.getByText('2.1.220')).toBeInTheDocument();
     expect(screen.getByText('bypassPermissions')).toBeInTheDocument();
 
@@ -587,7 +607,11 @@ describe('TrajectoryInspector', () => {
     expect(screen.getByText('Bash')).toBeInTheDocument();
     expect(screen.getByText('mcp__relay__search')).toBeInTheDocument();
     expect(screen.getByText('connected')).toBeInTheDocument();
-    expect(screen.getByText(/does not report what each tool accepts/)).toBeInTheDocument();
+    const listed = 'About Names the CLI listed (3)';
+    fireEvent.click(screen.getByRole('button', { name: listed }));
+    expect(screen.getByRole('dialog', { name: listed })).toHaveTextContent(
+      /does not report what each tool accepts/,
+    );
   });
 
   it('says when the platform kept only part of the reported tool list', () => {
@@ -601,7 +625,7 @@ describe('TrajectoryInspector', () => {
     const key = buildTrajectorySteps(events)[0].key;
     render(<Harness events={events} initial={{ kind: 'step', stepKey: key, tab: 'tools' }} />);
 
-    expect(screen.getByText(/stored the first 1 tool name\./)).toBeInTheDocument();
+    expect(screen.getByText('Only the first 1 tool name was stored.')).toBeInTheDocument();
   });
 
   it('opens no harness view for a report the platform truncated to text', () => {
@@ -631,7 +655,7 @@ describe('TrajectoryInspector', () => {
     render(<Harness events={events} initial={{ kind: 'step', stepKey: key, tab: 'summary' }} />);
 
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Summary', 'Raw']);
-    expect(screen.getByText(/reported no system prompt and no tool list/)).toBeInTheDocument();
+    expect(screen.getByText(/reported no system prompt or tool list/)).toBeInTheDocument();
   });
 });
 

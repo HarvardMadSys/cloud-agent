@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentConfigApi } from '@/lib/api/agents';
+import { expectReady } from '@/test/heldRequest';
 import { agentConfig, providedSource } from '@/test/connectionConfig';
 
 import { leaveFor } from '../githubAccess';
@@ -75,7 +76,6 @@ describe('ModelConnectionNotice', () => {
     expect(notice).toHaveTextContent(
       'House models, which this deployment provides, has no model this account can use right now.',
     );
-    expect(notice).toHaveTextContent('add a connection of your own');
     expect(screen.getByRole('link', { name: 'Set up a model connection' })).toBeInTheDocument();
   });
 
@@ -231,7 +231,7 @@ describe('ModelConnectionNotice', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Your models are already being set up.',
     );
-    expect(screen.getByRole('button', { name: 'Set up models' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Set up models' }));
   });
 
   it('offers no sign-in where model connections are switched off', () => {

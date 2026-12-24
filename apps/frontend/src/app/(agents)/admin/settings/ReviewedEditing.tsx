@@ -185,7 +185,7 @@ export type Review<Payload> = ReturnType<typeof useReview<Payload>>;
 /** Once saved, `onSaved` runs and focus goes to `focusAfter`, the card's Edit. */
 export function OpenReview<Payload>({
   review,
-  busy,
+  busy = false,
   description,
   stale = null,
   save,
@@ -193,8 +193,9 @@ export function OpenReview<Payload>({
   focusAfter,
 }: {
   review: Review<Payload>;
-  busy: boolean;
-  description: string;
+  /** Another change of the page is being saved. */
+  busy?: boolean;
+  description?: string;
   /** Why the review can no longer be applied, when it cannot. */
   stale?: string | false | null;
   save: (payload: Payload) => Promise<ReviewOutcome>;

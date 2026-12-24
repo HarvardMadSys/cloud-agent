@@ -17,7 +17,9 @@ import type {
   EnvironmentTeam,
   VariableEdit,
 } from '@/lib/api/environments';
-import { failure, type Message, type TranslationKey } from '@/lib/i18n/translate';
+import { failure, say, type TranslationKey } from '@/lib/i18n/translate';
+import { useAction } from '@/lib/useAction';
+import { Refusal } from '@/lib/utils/errors';
 import { ACTIVE_STATES } from './EnvironmentStatus';
 import { keepTyped, savedForm } from './keepTyped';
 import { actionProblem, EnvironmentActions } from './EnvironmentActions';
@@ -73,9 +75,12 @@ export function EnvironmentDialog({
   const form = useRef({ value, variables });
   const asked = useRef(form.current);
   const [tab, setTab] = useState<Tab>('variables');
-  const [busy, setBusy] = useState(false);
-  // Said as it is shown: the effects that set it need no `t`.
-  const [error, setError] = useState<Message | null>(null);
+  const {
+    busy,
+    error,
+    run: send,
+    fail,
+  } = useAction((cause) => say(t, failure(cause, 'common.failed')));
   const [saved, setSaved] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [confirmingClose, setConfirmingClose] = useState(false);
@@ -127,13 +132,13 @@ export function EnvironmentDialog({
         if (active) setHistory(result.versions);
       })
       .catch((cause) => {
-        if (active) setError(failure(cause, 'common.failed'));
+        if (active) fail(cause);
       });
     return () => {
       active = false;
     };
-  }, [tab, history, value.id, global]);
-  useEnvironmentTestRun(run, setRun, setError);
+  }, [tab, history, value.id, global, fail]);
+  useEnvironmentTestRun(run, setRun, fail);
 
   function change(next: EnvironmentConfig) {
     form.current = { ...form.current, value: next };
@@ -161,8 +166,8 @@ export function EnvironmentDialog({
   }
   async function save() {
     if (!global) {
-      if (!value.name.trim()) throw new Error(t('environment.nameRequired'));
-      if (!value.repo) throw new Error(t('environment.repositoryRequired'));
+      if (!value.name.trim()) throw new Refusal('environment.nameRequired');
+      if (!value.repo) throw new Refusal('environment.repositoryRequired');
       const script = scriptProblem(t, value);
       if (script) {
         setTab('scripts');
@@ -182,22 +187,12 @@ export function EnvironmentDialog({
   }
   // An unchanged environment is already the version a test or an import should use.
   const ensureSaved = async () => (dirty || !value.id ? save() : value);
-  // While one request is out, the controls that send another are aria-disabled, not disabled, so a
-  // keyboard user keeps their place.
-  async function perform(action: () => Promise<unknown>) {
-    if (busy) return;
-    asked.current = form.current;
-    setBusy(true);
-    setError(null);
-    setSaved(false);
-    try {
-      await action();
-    } catch (cause) {
-      setError(failure(cause, 'common.failed'));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const perform = (action: () => Promise<unknown>) =>
+    send(() => {
+      asked.current = form.current;
+      setSaved(false);
+      return action();
+    });
   const saveAndTest = () =>
     perform(async () => {
       const current = await ensureSaved();

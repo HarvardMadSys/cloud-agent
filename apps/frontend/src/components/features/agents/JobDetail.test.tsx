@@ -62,7 +62,8 @@ import { useKeyboardShortcuts } from '@/components/features/settings/keyboardSho
 import { DEFAULT_KEYBOARD_SHORTCUTS } from '@/lib/keyboardShortcuts';
 import { onPlatform } from '@/lib/platformTestSupport';
 import { listThreadQuestions } from '@/lib/api/questions';
-import { jobRow, threadFields } from '@/test/agentJobs';
+import { attemptTelemetry, jobRow, threadFields } from '@/test/agentJobs';
+import { expectReady, expectWaiting, press } from '@/test/heldRequest';
 
 import { installSideChatLocks } from './conversation/sideChatTestSupport';
 import { FirstRunProvider } from './firstRun';
@@ -1347,15 +1348,14 @@ describe('JobDetail', () => {
     try {
       render(<JobDetail job={makeJob({ threadId: 'thread-1' })} />);
       fireEvent.click(screen.getByRole('button', { name: 'Task actions' }));
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Download log' }));
-      expect(screen.getByRole('menuitem', { name: 'Downloading…' })).toBeDisabled();
+      press(screen.getByRole('menuitem', { name: 'Download log' }));
+      expectWaiting(screen.getByRole('menuitem', { name: 'Downloading…' }));
       expect(listAllAgentThreadEvents).toHaveBeenCalledWith('ajob_1', {
         signal: expect.any(AbortSignal),
       });
       await act(async () => held.resolve(stored));
       await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
-      expect(saved).toHaveLength(1);
-      expect(saved[0].name).toBe('task-log-thread-1.ndjson');
+      expect(saved.map(({ name }) => name)).toEqual(['task-log-thread-1.ndjson']);
       expect(saved[0].blob.type).toBe('application/x-ndjson');
       expect((await saved[0].blob.text()).split('\n').map((line) => JSON.parse(line))).toEqual(
         stored,
@@ -1379,7 +1379,7 @@ describe('JobDetail', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Task actions' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Download log' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('job not found');
-    expect(screen.getByRole('menuitem', { name: 'Download log' })).toBeEnabled();
+    expectReady(screen.getByRole('menuitem', { name: 'Download log' }));
   });
 
   it('says a session log failed even after its menu was dismissed, and leaves focus alone', async () => {
@@ -1448,7 +1448,7 @@ describe('JobDetail', () => {
     vi.mocked(restoreAgentJob).mockRejectedValue(new Error(detail));
     const onReload = vi.fn();
     render(<JobDetail job={makeJob({ archivedAt: '2026-09-10T00:00:00Z' })} onReload={onReload} />);
-    expect(screen.getByText(/Archiving does not stop it/)).toBeInTheDocument();
+    expect(screen.getByText(/archiving does not stop it/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Unarchive and continue' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
     expect(onReload).not.toHaveBeenCalled();
@@ -1464,7 +1464,7 @@ describe('JobDetail', () => {
     });
     const { rerender } = render(<JobDetail job={archived} />);
     expect(screen.getByRole('button', { name: 'Unarchive' })).toBeInTheDocument();
-    expect(screen.getByText(/but it can’t take more messages/)).toBeInTheDocument();
+    expect(screen.getByText(/^It can’t take more messages/)).toBeInTheDocument();
     rerender(<JobDetail job={{ ...archived, archivedAt: null }} />);
     expect(screen.queryByRole('textbox', { name: 'Add a follow-up' })).toBeNull();
   });
@@ -1817,7 +1817,7 @@ describe('JobDetail', () => {
     expect(screen.getByRole('region', { name: 'Task workspace' })).toBeInTheDocument();
     await waitFor(() => expect(getAgentJobGit).toHaveBeenCalledWith('ajob_1'));
     const git = screen.getByLabelText('Git workspace');
-    await waitFor(() => expect(within(git).getByRole('button', { name: 'Refresh' })).toBeEnabled());
+    await waitFor(() => expectReady(within(git).getByRole('button', { name: 'Refresh' })));
     expect(git).toHaveTextContent('agent/ajob_1');
     expect(git).not.toHaveTextContent('Live workspace');
     expect(git).not.toHaveTextContent('Shared workspace');
@@ -1850,7 +1850,7 @@ describe('JobDetail', () => {
     inApp(makeJob({ state: 'done', prUrl }));
 
     expect(await screen.findByText('Your first pull request is ready')).toBeInTheDocument();
-    expect(screen.getByText(/ask the agent to push them to the PR/)).toBeInTheDocument();
+    expect(screen.getByText(/reply below to ask for changes/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open PR' })).toHaveAttribute('href', prUrl);
     expect(screen.getByRole('button', { name: 'Review' })).toBeInTheDocument();
     const watch = screen.getByRole('button', { name: 'Watch PR and merge' });
@@ -1943,13 +1943,12 @@ describe('JobDetail', () => {
     const job = makeJob({ state: 'cancelled' });
     const { rerender } = render(<JobDetail job={job} />);
     const outcome = screen.getByRole('region', { name: 'Task progress' });
-    expect(within(outcome).getByText(/Send a follow-up to continue/)).toBeInTheDocument();
+    expect(within(outcome).queryByText(/session was lost/)).not.toBeInTheDocument();
     expect(screen.getByText(/restores any saved changes/i)).toBeInTheDocument();
     expect(within(outcome).queryByRole('link', { name: 'New task' })).not.toBeInTheDocument();
     rerender(<JobDetail job={{ ...job, nativeState: 'lost' }} />);
     expect(within(outcome).getByText(/session was lost, so this task can’t/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Continue in a new task' })).toBeInTheDocument();
-    expect(within(outcome).queryByText(/Send a follow-up to continue/)).not.toBeInTheDocument();
   });
 
   it('keeps the failed turn, its failure reason and recovery guidance in the conversation', () => {
@@ -1963,7 +1962,7 @@ describe('JobDetail', () => {
     expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
   });
 
-  it('does not suggest a follow-up when the repository is over the import limit', () => {
+  it('sends the owner to an admin when the repository is over the import limit', () => {
     render(
       <JobDetail
         job={makeJob({
@@ -1976,8 +1975,7 @@ describe('JobDetail', () => {
     );
     const outcome = screen.getByRole('region', { name: 'Task progress' });
     expect(within(outcome).getByText(/larger than this server allows/)).toBeInTheDocument();
-    expect(within(outcome).getByText(/A follow-up would fail the same way/)).toBeInTheDocument();
-    expect(screen.queryByText(/send a follow-up to try again/)).not.toBeInTheDocument();
+    expect(within(outcome).getByText(/^Ask an admin to raise/)).toBeInTheDocument();
   });
 
   it('shows a site misconfiguration as an alert that sends the owner to an admin', () => {
@@ -2002,14 +2000,12 @@ describe('JobDetail', () => {
       ),
     ).toBeInTheDocument();
     expect(within(outcome).queryByText('Run failed')).not.toBeInTheDocument();
-    expect(screen.queryByText(/send a follow-up to try again/)).not.toBeInTheDocument();
   });
 
-  it('keeps failure guidance and the usage note visible when no assistant reply was recorded', async () => {
+  it('keeps the failure and the usage note visible when no assistant reply was recorded', async () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue({ ...measuredUsage(), source: 'provided' });
     render(<JobDetail job={makeJob({ state: 'failed', events: [], stateNote: undefined })} />);
     expect(screen.getByText(/No failure details were recorded/)).toBeInTheDocument();
-    expect(screen.getByText(/send a follow-up to try again/)).toBeInTheDocument();
     expect(await screen.findByRole('region', { name: 'Usage' })).toHaveTextContent(PROVIDED);
   });
 
@@ -2092,14 +2088,7 @@ describe('JobDetail', () => {
 
     function transcriptInspectorFixture() {
       showStandardActivity();
-      vi.mocked(getAgentAttemptTelemetry).mockResolvedValue({
-        attempt_id: 1,
-        attempt_no: 1,
-        continuity_mode: null,
-        context_status: null,
-        duration_ms: null,
-        resources: null,
-      });
+      vi.mocked(getAgentAttemptTelemetry).mockResolvedValue(attemptTelemetry());
       return {
         job: makeJob({
           state: 'done',
@@ -3060,7 +3049,7 @@ describe('JobDetail', () => {
     openWorkspace();
 
     const git = screen.getByLabelText('Git workspace');
-    expect(within(git).getByRole('button', { name: 'Refreshing…' })).toBeDisabled();
+    expect(within(git).getByText('Refreshing…')).toHaveAttribute('aria-disabled', 'true');
     expect(git).not.toHaveTextContent('Loading');
     expect(git).not.toHaveTextContent('Unavailable');
 
@@ -3074,7 +3063,7 @@ describe('JobDetail', () => {
       });
     });
 
-    expect(within(git).getByRole('button', { name: 'Refresh' })).toBeEnabled();
+    expectReady(within(git).getByRole('button', { name: 'Refresh' }));
     expect(git).toHaveTextContent('agent/ajob_1');
     expect(git).not.toHaveTextContent('Unavailable');
   });
@@ -3141,7 +3130,7 @@ describe('JobDetail', () => {
     expect(terminal).not.toHaveTextContent('2 passed');
     expect(terminal).not.toHaveTextContent('Terminal input is available after the agent finishes');
     expect(within(terminal).queryByRole('note')).not.toBeInTheDocument();
-    expect(within(terminal).getByRole('button', { name: 'New terminal' })).toBeEnabled();
+    expectReady(within(terminal).getByRole('button', { name: 'New terminal' }));
     expect(listAgentTerminals).toHaveBeenCalledTimes(1);
 
     view.rerender(
@@ -3170,7 +3159,7 @@ describe('JobDetail', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Terminal' }));
 
     await waitFor(() => expect(listAgentTerminals).toHaveBeenCalledWith('ajob_1'));
-    expect(screen.getByRole('button', { name: 'New terminal' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'New terminal' }));
   });
 
   it('opens a changed text file and handles nullable file metadata', async () => {

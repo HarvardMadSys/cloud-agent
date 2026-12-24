@@ -22,15 +22,29 @@ export default function AdminDatabasePage() {
   return denied ? <AdminRequired /> : <DatabaseView onDenied={onDenied} />;
 }
 
+const DATABASE_ABOUT = (
+  <>
+    <p>Queries only read, and leave out sensitive content and credentials.</p>
+    <p>
+      A backup holds every account, conversation and setting: keep it as safe as the database
+      itself. Saved secrets stay encrypted under the settings root key, which it does not include.
+      Restore it with pg_restore 17 or newer. Each download is recorded in the audit log.
+    </p>
+    <p>
+      pgAdmin asks for your pgAdmin account, and its database connections for your PostgreSQL
+      credentials.
+    </p>
+  </>
+);
+
 function DatabaseView({ onDenied }: { onDenied: () => void }) {
   const backup = useDatabaseBackup(onDenied);
   const pgAdmin = usePgAdmin(onDenied);
   return (
     <AdminPage section="database">
       <PageHeader
-        oneLine
         title="Database"
-        description="Inspect stored records and manage database administration tools."
+        about={DATABASE_ABOUT}
         actions={
           // On a narrow screen the buttons have a row of their own: it is there before they are,
           // and they come together.

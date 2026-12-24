@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { Fact, Facts } from '@/components/ui/Facts';
 import {
@@ -11,6 +11,7 @@ import {
   type McpLocation,
   type McpConnectionApi,
 } from '@/lib/api/mcp';
+import { useAction } from '@/lib/useAction';
 import { failureText } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { LoadingLine } from '@/components/ui/LoadingLine';
@@ -81,15 +82,19 @@ export function McpImportStep({
   initialText?: string;
 }) {
   const inputId = useId();
-  const submission = useRef(false);
   const [text, setText] = useState(initialText);
   const [preview, setPreview] = useState<McpImportPreviewApi | null>(null);
   // Where each draft runs, as its preview placed it. Saving keeps what the owner saw.
   const [locations, setLocations] = useState<Record<string, McpLocation>>({});
   const [secrets, setSecrets] = useState<Record<string, Record<string, string>>>({});
   const [checking, setChecking] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    busy: saving,
+    error,
+    run,
+    fail,
+    clear,
+  } = useAction((cause) => failureText(cause, 'Could not save this configuration.'));
 
   useEffect(() => {
     if (!text.trim()) return;
@@ -105,7 +110,7 @@ export function McpImportStep({
           );
         })
         .catch((cause: unknown) => {
-          if (!cancelled) setError(failureText(cause, 'Could not read this configuration.'));
+          if (!cancelled) fail(new Error(failureText(cause, 'Could not read this configuration.')));
         })
         .finally(() => {
           if (!cancelled) setChecking(false);
@@ -115,13 +120,13 @@ export function McpImportStep({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [text]);
+  }, [text, fail]);
 
   function edit(value: string) {
     if (value === text) return;
     setText(value);
     setPreview(null);
-    setError(null);
+    clear();
     setChecking(false);
     setSecrets({});
   }
@@ -134,43 +139,24 @@ export function McpImportStep({
     ) ?? [];
 
   async function save() {
-    if (!preview?.drafts.length || submission.current) return;
-    submission.current = true;
-    setSaving(true);
     onBusyChange?.(true);
-    setError(null);
     try {
       const result = await saveMcpImport(text, locations, secrets);
       if (!result.saved.length) {
-        setError(
+        throw new Error(
           result.rejected.map((entry) => `${shownName(entry.name)}: ${entry.reason}`).join(' ') ||
             'No servers were added.',
         );
-        return;
       }
       onAdded(result.saved);
-    } catch (cause: unknown) {
-      setError(failureText(cause, 'Could not save this configuration.'));
     } finally {
-      submission.current = false;
-      setSaving(false);
       onBusyChange?.(false);
     }
   }
 
   return (
     <div>
-      <p className="text-sm text-gray-600 dark:text-gray-400">
-        {initialText ? (
-          'Review the configuration below. You can edit it before adding the server.'
-        ) : (
-          <>
-            Paste your <code className="text-xs">mcpServers</code> configuration to connect your
-            tools and data. You can add several servers at once.
-          </>
-        )}
-      </p>
-      <div className="mt-4 overflow-hidden rounded-xl border border-gray-200 dark:border-white/10">
+      <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-white/10">
         <div className="flex items-center justify-between gap-3 border-b border-gray-200 bg-gray-50 px-3 py-2 dark:border-white/10 dark:bg-white/5">
           <label htmlFor={inputId} className="font-mono text-xs text-gray-600 dark:text-gray-300">
             mcp.json
@@ -208,9 +194,7 @@ export function McpImportStep({
           className="block w-full resize-y bg-transparent p-4 font-mono text-xs leading-6 text-gray-900 outline-none focus:ring-2 focus:ring-inset focus:ring-focus dark:text-gray-100"
         />
       </div>
-      <p className="mt-2 text-xs text-secondary">
-        Supports JSON and TOML configurations. Adding servers keeps your existing connections.
-      </p>
+      <p className="mt-2 text-xs text-secondary">JSON or TOML, with one or more servers.</p>
       {checking ? (
         <LoadingLine className="mt-3 text-xs">Checking configuration…</LoadingLine>
       ) : null}
@@ -275,12 +259,13 @@ export function McpImportStep({
           <button
             type="button"
             disabled={
-              saving ||
               !preview.drafts.length ||
               missingSecrets.some(({ server, name }) => !secrets[server]?.[name]?.trim())
             }
-            onClick={() => void save()}
-            className="ui-button ui-button-primary mt-4"
+            aria-disabled={saving}
+            aria-busy={saving}
+            onClick={() => void run(save)}
+            className="ui-button ui-button-primary ui-button-held mt-4"
           >
             {saving
               ? 'Adding servers…'

@@ -117,15 +117,24 @@ function ServerDetails({
       {connection.status !== 'disabled' ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {connection.auth_kind === 'oauth' && connection.has_credential ? (
-            <button type="button" disabled={busy} onClick={onSignIn} className={QUIET}>
+            <button
+              type="button"
+              aria-disabled={busy}
+              onClick={() => {
+                if (!busy) onSignIn();
+              }}
+              className={`${QUIET} ui-button-held`}
+            >
               Sign in again
             </button>
           ) : null}
           <button
             type="button"
-            disabled={busy}
-            onClick={onDisconnect}
-            className={`${QUIET} text-status-error`}
+            aria-disabled={busy}
+            onClick={() => {
+              if (!busy) onDisconnect();
+            }}
+            className={`${QUIET} ui-button-held text-status-error`}
           >
             Disconnect
           </button>
@@ -371,7 +380,7 @@ export function McpConnectionsSection({
       <SettingsSection
         id="mcp-servers-heading"
         title="MCP servers"
-        description="Connect once. Enabled servers are available automatically in your tasks."
+        about="Enabled servers are available in every task. The agent calls their tools without asking."
         action={
           <button
             type="button"
@@ -407,17 +416,7 @@ export function McpConnectionsSection({
             <SettingsRow as="li" description={<span role="status">Loading servers…</span>} />
           ) : null}
           {!loading && !connections.length ? (
-            <SettingsRow
-              as="li"
-              description={
-                <>
-                  <span className="block">Your tools, in every task</span>
-                  <span className="block">
-                    Browse MCP servers or paste an MCP JSON configuration to get started.
-                  </span>
-                </>
-              }
-            />
+            <SettingsRow as="li" description="No MCP servers yet." />
           ) : null}
           {connections.map((connection) => {
             const working = busy.has(connection.id);
@@ -474,6 +473,7 @@ export function McpConnectionsSection({
                           className="max-w-lg"
                           onSubmit={(event) => {
                             event.preventDefault();
+                            if (busy.size > 0) return;
                             void authorize(connection, clientId.trim(), clientSecret || undefined);
                           }}
                         >
@@ -518,8 +518,9 @@ export function McpConnectionsSection({
                           </FormField>
                           <button
                             type="submit"
-                            disabled={!clientId.trim() || busy.size > 0}
-                            className={`mt-3 ${BUTTON}`}
+                            disabled={!clientId.trim()}
+                            aria-disabled={busy.size > 0}
+                            className={`mt-3 ${BUTTON} ui-button-held`}
                           >
                             Continue
                           </button>
@@ -539,8 +540,6 @@ export function McpConnectionsSection({
                 }
               >
                 <StatusText tone={tone}>{state}</StatusText>
-                {/* This button and the switch are aria-disabled while a server is checked or
-                    switched, not disabled, so the one just pressed keeps focus. */}
                 {enabled && connection.status !== 'disabled' ? (
                   <button
                     type="button"
@@ -549,7 +548,7 @@ export function McpConnectionsSection({
                       if (busy.size > 0) return;
                       void (signIn ? authorize(connection) : check([connection]));
                     }}
-                    className={`${BUTTON} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+                    className={`${BUTTON} ui-button-held`}
                   >
                     {working
                       ? 'Connecting…'

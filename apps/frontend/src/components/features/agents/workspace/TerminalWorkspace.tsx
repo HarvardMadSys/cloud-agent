@@ -553,9 +553,6 @@ export function TerminalWorkspace({
           <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
             {t(loading || awaitingInitialLoad ? 'terminal.loading' : 'terminal.none')}
           </p>
-          <p className="mt-1 max-w-sm text-xs leading-5 text-secondary">
-            {t('terminal.emptyNote')}
-          </p>
           {loadFailed ? (
             <button
               type="button"
@@ -569,8 +566,9 @@ export function TerminalWorkspace({
               type="button"
               aria-label={t('terminal.new')}
               onClick={() => void create('new')}
-              disabled={!canCreate || busy}
-              className="ui-button ui-button-secondary mt-4 text-[13px]"
+              disabled={!canCreate}
+              aria-disabled={busy}
+              className="ui-button ui-button-secondary mt-4 text-[13px] ui-button-held"
             >
               <span aria-hidden="true" className="text-base leading-none">
                 +
@@ -580,11 +578,6 @@ export function TerminalWorkspace({
           )}
         </div>
       )}
-      {visible.length ? (
-        <p className="mt-2 shrink-0 px-1 text-[12px] leading-4 text-secondary">
-          {t('terminal.note')}
-        </p>
-      ) : null}
     </section>
   );
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 
 import { FormField } from '@/components/ui/FormField';
 import { PasswordInput } from '@/components/features/auth/PasswordInput';
@@ -14,9 +14,12 @@ import {
 } from '@/lib/api/adminOperatorModels';
 import { refusedModels, type ModelStatus } from '@/lib/api/modelConnections';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import { useAction } from '@/lib/useAction';
 import { useMountedRef } from '@/lib/useMountedRef';
+import { Refusal } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
 
+import { HeadingAbout } from '../console';
 import {
   initialFields,
   isAccessDenied,
@@ -41,14 +44,16 @@ const PROBLEM_KEYS: Record<ProvidedField, TranslationKey> = {
   api_key: 'connections.invalid.key',
 };
 
-/** Moving the connection to another Base URL needs the key entered again. */
-function keyHint(connection: OperatorModelConnection | undefined, keyRequired: boolean) {
-  return connection && keyRequired ? 'adminModels.form.keyAgainHint' : 'adminModels.form.keyHint';
-}
-
 function actionLabel(busy: boolean, verify: boolean, t: Translate): string {
   if (busy) return t(verify ? 'connections.verifyingShort' : 'connections.busy');
   return t(verify ? 'connections.verifySave' : 'connections.save');
+}
+
+/** The form's name, and what saving it costs. */
+function formHeading(editing: boolean, t: Translate) {
+  return editing
+    ? { name: t('adminModels.form.editTitle'), about: t('adminModels.form.verifyNote') }
+    : { name: t('adminModels.form.addTitle'), about: t('adminModels.form.createNote') };
 }
 
 /** A key that is not required is one kept as it is. */
@@ -88,8 +93,7 @@ export function ProvidedConnectionForm({
   // list has read since.
   const [connection] = useState(edited);
   const [fields, setFields] = useState<ProvidedFields>(() => initialFields(connection));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const { busy, error, run, clear } = useAction((cause) => providedFailure(cause, t));
   const [problems, setProblems] = useState<Problems>({});
   const [results, setResults] = useState<ModelStatus[]>([]);
   const mounted = useMountedRef();
@@ -116,53 +120,48 @@ export function ProvidedConnectionForm({
     setFields((value) => ({ ...value, ...change }));
     setResults([]);
     setProblems({});
-    setError('');
+    clear();
   }
 
-  function failed(cause: unknown) {
-    if (isAccessDenied(cause)) onAccessDenied?.(cause);
-    setResults(refusedModels(cause) ?? []);
-    setProblems(refusedFields(cause));
-    setError(providedFailure(cause, t));
-  }
-
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    if (busy) return;
+  async function save() {
     const found = providedFieldProblems(current, keyRequired);
-    const invalid = Object.keys(found).length > 0;
     setProblems(found);
     setResults([]);
-    setError(invalid ? t('connections.invalid') : '');
-    if (invalid) return;
-    setBusy(true);
+    if (Object.keys(found).length > 0) throw new Refusal('connections.invalid');
     try {
       const saved = await submit(connection, current);
       if (mounted.current) onSaved(saved);
     } catch (cause) {
-      if (mounted.current) failed(cause);
-    } finally {
-      if (mounted.current) setBusy(false);
+      if (mounted.current) {
+        if (isAccessDenied(cause)) onAccessDenied?.(cause);
+        setResults(refusedModels(cause) ?? []);
+        setProblems(refusedFields(cause));
+      }
+      throw cause;
     }
   }
 
+  const heading = formHeading(Boolean(connection), t);
   const incomplete = !current.name || !current.base_url || (keyRequired && !current.key);
 
   return (
     <form
-      onSubmit={(event) => void save(event)}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void run(save);
+      }}
       noValidate
-      aria-label={t(connection ? 'adminModels.form.editTitle' : 'adminModels.form.addTitle')}
+      aria-label={heading.name}
       className="mt-4 space-y-4 rounded-xl border border-border p-4"
     >
-      <fieldset disabled={busy} className="space-y-4">
-        <legend className="text-sm font-semibold">
-          {t(connection ? 'adminModels.form.editTitle' : 'adminModels.form.addTitle')}
-        </legend>
+      <HeadingAbout {...heading}>
+        <h3 className="text-sm font-semibold">{heading.name}</h3>
+      </HeadingAbout>
+      <fieldset disabled={busy} aria-label={heading.name} className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <FormField
             label={t('adminModels.form.name')}
-            hint={t('adminModels.form.nameHint')}
+            about={t('adminModels.form.nameHint')}
             error={problem('name')}
           >
             <input
@@ -188,7 +187,9 @@ export function ProvidedConnectionForm({
         </div>
         <FormField
           label={t('connections.key')}
-          hint={t(keyHint(connection, keyRequired))}
+          about={t('adminModels.form.keyHint')}
+          // Another Base URL needs the key entered again.
+          hint={connection && keyRequired ? t('adminModels.invalid.keyAgain') : undefined}
           error={problem('api_key')}
         >
           <PasswordInput
@@ -219,9 +220,10 @@ export function ProvidedConnectionForm({
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="submit"
-          disabled={busy || incomplete}
-          aria-busy={busy || undefined}
-          className="ui-button ui-button-primary"
+          disabled={incomplete}
+          aria-disabled={busy}
+          aria-busy={busy}
+          className="ui-button ui-button-primary ui-button-held"
         >
           {actionLabel(busy, verify, t)}
         </button>
@@ -234,9 +236,6 @@ export function ProvidedConnectionForm({
           {t('connections.cancel')}
         </button>
       </div>
-      <p className="text-xs leading-5 text-secondary">
-        {t(connection ? 'adminModels.form.verifyNote' : 'adminModels.form.createNote')}
-      </p>
     </form>
   );
 }

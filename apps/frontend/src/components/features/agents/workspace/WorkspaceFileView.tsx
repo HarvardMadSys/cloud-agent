@@ -2,21 +2,20 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
-import { useLocale, useT } from '@/components/providers';
+import { useT } from '@/components/providers';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { AgentJobFileApi, AgentJobFileStatus } from '@/lib/api/agents';
-import { highlightCode, TOKEN_CLASS, type CodeToken } from '@/lib/codeHighlight';
-import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 
+import { filePreviewOf, type FilePreview } from './filePreview';
+import { CodeView, MAX_PREVIEW_LINES, PreviewLimit } from './WorkspaceCode';
 import { basename, FittedImage, LargeFilePreview } from './WorkspaceImage';
 import { WorkspaceMarkdown } from './WorkspaceMarkdown';
+import { WorkspaceNotebook } from './WorkspaceNotebook';
+import { WorkspaceTable } from './WorkspaceTable';
 import { CHANGE_INK } from '@/components/features/agents/changeInks';
 import { formatFileSize } from '@/lib/metricFormat';
-
-/** Rows rendered at once; the API already caps a preview at 512 KB. */
-const MAX_PREVIEW_LINES = 4000;
 
 export function statusClass(status?: AgentJobFileStatus | null): string {
   if (status === 'added') return CHANGE_INK.added;
@@ -24,87 +23,8 @@ export function statusClass(status?: AgentJobFileStatus | null): string {
   return CHANGE_INK.modified;
 }
 
-export type MarkdownView = 'preview' | 'source';
-
-const MARKDOWN_NAME = /\.(?:md|markdown|mdown|mkdn?)$/i;
-
-/** By its name, as GitHub does. */
-function isMarkdownPath(path: string): boolean {
-  return MARKDOWN_NAME.test(path);
-}
-
-/** The first `limit` lines of `text`, and whether that left any out. */
-function firstLines(text: string, limit: number): { text: string; cut: boolean } {
-  let end = -1;
-  for (let line = 0; line < limit; line += 1) {
-    end = text.indexOf('\n', end + 1);
-    if (end < 0) return { text, cut: false };
-  }
-  return { text: text.slice(0, end), cut: end < text.length - 1 };
-}
-
-function PreviewLimit() {
-  const { locale, t } = useLocale();
-  return (
-    <p className="px-4 py-3 text-[12px] text-secondary">
-      {t('workspaceFiles.previewLimited', {
-        count: MAX_PREVIEW_LINES.toLocaleString(LOCALE_HTML_LANG[locale]),
-      })}
-    </p>
-  );
-}
-
-/** Plain runs stay bare text so lines read as one string. */
-function TokenLine({ tokens }: { tokens: CodeToken[] }) {
-  return (
-    <>
-      {tokens.map((token, index) =>
-        token.kind === 'plain' ? (
-          token.text
-        ) : (
-          <span key={index} className={TOKEN_CLASS[token.kind]}>
-            {token.text}
-          </span>
-        ),
-      )}
-    </>
-  );
-}
-
-function CodeView({ path, content }: { path: string; content: string }) {
-  const lines = useMemo(
-    () =>
-      highlightCode(content, path).map((tokens) => ({
-        tokens,
-        // A token too long to fit has to break mid-token, or the browser breaks at the indent and
-        // leaves the row visibly empty.
-        breakAnywhere: /\S{60,}/.test(tokens.map((token) => token.text).join('')),
-      })),
-    [content, path],
-  );
-  const shown = lines.slice(0, MAX_PREVIEW_LINES);
-
-  return (
-    <div className="py-2 font-mono text-[12px] leading-[1.7]">
-      {shown.map(({ tokens, breakAnywhere }, index) => (
-        <div key={index} className="flex hover:bg-gray-50 dark:hover:bg-white/5">
-          <span aria-hidden="true" className="w-12 shrink-0 select-none pr-4 text-right text-muted">
-            {index + 1}
-          </span>
-          {/* Wrapped continuations hang under the line, as an editor would. */}
-          <span
-            className={`min-w-0 flex-1 whitespace-pre-wrap pl-6 pr-4 -indent-6 text-gray-700 dark:text-gray-300 ${
-              breakAnywhere ? 'break-all' : 'break-words'
-            }`}
-          >
-            {tokens.length ? <TokenLine tokens={tokens} /> : ' '}
-          </span>
-        </div>
-      ))}
-      {lines.length > shown.length ? <PreviewLimit /> : null}
-    </div>
-  );
-}
+/** What the reader chose for every file that can be shown both ways. */
+export type FileViewMode = 'preview' | 'source';
 
 export function PaneMessage({ children }: { children: React.ReactNode }) {
   return (
@@ -167,7 +87,15 @@ function useFileAssets(file: AgentJobFileApi | null) {
 
 type FileAssets = ReturnType<typeof useFileAssets>;
 
-function ImagePreview({ path, url }: { path: string; url: string }) {
+function ImagePreview({
+  path,
+  url,
+  drawing,
+}: {
+  path: string;
+  url: string;
+  drawing?: { fill: boolean };
+}) {
   const t = useT();
   const [failed, setFailed] = useState(false);
   return failed ? (
@@ -177,6 +105,7 @@ function ImagePreview({ path, url }: { path: string; url: string }) {
       src={url}
       alt={t('workspaceFiles.previewAlt', { name: basename(path) })}
       onError={() => setFailed(true)}
+      drawing={drawing}
     />
   );
 }
@@ -191,19 +120,21 @@ export function NotCopied({ className }: { className: string }) {
   );
 }
 
-function MarkdownViewToggle({
+function ViewToggle({
+  kind,
   view,
   onChange,
 }: {
-  view: MarkdownView;
-  onChange: (view: MarkdownView) => void;
+  kind: FilePreview['kind'];
+  view: FileViewMode;
+  onChange: (view: FileViewMode) => void;
 }) {
   const t = useT();
   return (
     <SegmentedControl
       kind="pressed"
       size="sm"
-      label={t('workspaceFiles.markdownView')}
+      label={t(kind === 'markdown' ? 'workspaceFiles.markdownView' : 'workspaceFiles.fileView')}
       items={[
         { value: 'preview', label: t('workspaceFiles.preview') },
         { value: 'source', label: t('workspaceFiles.source') },
@@ -217,13 +148,15 @@ function MarkdownViewToggle({
 function FileMeta({
   file,
   assets,
-  markdownView,
-  onMarkdownView,
+  preview,
+  view,
+  onView,
 }: {
   file: AgentJobFileApi;
   assets: FileAssets;
-  markdownView: MarkdownView | null;
-  onMarkdownView: (view: MarkdownView) => void;
+  preview: FilePreview | null;
+  view: FileViewMode;
+  onView: (view: FileViewMode) => void;
 }) {
   const t = useT();
   const [notCopied, setNotCopied] = useState<AgentJobFileApi | null>(null);
@@ -236,7 +169,7 @@ function FileMeta({
       ) : null}
       {file.truncated ? <span>{t('workspaceFiles.truncated')}</span> : null}
       <span className="ml-auto flex flex-wrap items-center justify-end gap-1">
-        {markdownView ? <MarkdownViewToggle view={markdownView} onChange={onMarkdownView} /> : null}
+        {preview ? <ViewToggle kind={preview.kind} view={view} onChange={onView} /> : null}
         {contents !== null ? (
           <CopyButton
             key={file.path}
@@ -263,6 +196,16 @@ function FileMeta({
   );
 }
 
+/** The first `limit` lines of `text`, and whether that left any out. */
+function firstLines(text: string, limit: number): { text: string; cut: boolean } {
+  let end = -1;
+  for (let line = 0; line < limit; line += 1) {
+    end = text.indexOf('\n', end + 1);
+    if (end < 0) return { text, cut: false };
+  }
+  return { text: text.slice(0, end), cut: end < text.length - 1 };
+}
+
 function MarkdownPreview({
   jobId,
   path,
@@ -284,23 +227,68 @@ function MarkdownPreview({
 }
 
 /** Keeps in step with the cases `FileBody` takes first. */
-function fillsPane(file: AgentJobFileApi, assets: FileAssets): boolean {
+function fillsPane(
+  file: AgentJobFileApi,
+  assets: FileAssets,
+  preview: FilePreview | null,
+): boolean {
   return (
-    (file.truncated && file.content == null) || Boolean(assets?.preview) || Boolean(file.binary)
+    (file.truncated && file.content == null) ||
+    Boolean(assets?.preview) ||
+    Boolean(file.binary) ||
+    preview?.kind === 'svg' ||
+    preview?.kind === 'table'
   );
+}
+
+/** Whether the file is shown in a space of a given height, rather than as tall as it runs. */
+export function needsHeight(file: AgentJobFileApi, view: FileViewMode): boolean {
+  if (file.binary || file.content == null) return true;
+  return view === 'preview' && fillsPane(file, null, filePreviewOf(file));
+}
+
+function PreviewBody({
+  jobId,
+  path,
+  content,
+  preview,
+  onOpenFile,
+}: {
+  jobId: string;
+  path: string;
+  content: string;
+  preview: FilePreview;
+  onOpenFile: (path: string) => void;
+}) {
+  if (preview.kind === 'svg')
+    return <ImagePreview key={preview.url} path={path} url={preview.url} drawing={preview} />;
+  if (preview.kind === 'table')
+    return <WorkspaceTable key={path} name={basename(path)} table={preview.table} />;
+  if (preview.kind === 'notebook')
+    return (
+      <WorkspaceNotebook
+        key={path}
+        jobId={jobId}
+        path={path}
+        notebook={preview.notebook}
+        onOpenFile={onOpenFile}
+      />
+    );
+  return <MarkdownPreview jobId={jobId} path={path} content={content} onOpenFile={onOpenFile} />;
 }
 
 function FileBody({
   jobId,
   file,
   assets,
-  markdownView,
+  preview,
   onOpenFile,
 }: {
   jobId: string;
   file: AgentJobFileApi;
   assets: FileAssets;
-  markdownView: MarkdownView | null;
+  /** Null shows the file's text. */
+  preview: FilePreview | null;
   onOpenFile: (path: string) => void;
 }) {
   const t = useT();
@@ -323,49 +311,39 @@ function FileBody({
       </PaneMessage>
     );
   }
-  if (markdownView === 'preview') {
-    return (
-      <MarkdownPreview
-        jobId={jobId}
-        path={file.path}
-        content={file.content ?? ''}
-        onOpenFile={onOpenFile}
-      />
-    );
-  }
-  return <CodeView path={file.path} content={file.content ?? ''} />;
+  const content = file.content ?? '';
+  if (!preview) return <CodeView path={file.path} content={content} />;
+  return (
+    <PreviewBody
+      jobId={jobId}
+      path={file.path}
+      content={content}
+      preview={preview}
+      onOpenFile={onOpenFile}
+    />
+  );
 }
 
 export function FileView({
   jobId,
   file,
-  markdownView,
-  onMarkdownView,
+  view,
+  onView,
   onOpenFile,
 }: {
   jobId: string;
   file: AgentJobFileApi;
-  markdownView: MarkdownView;
-  onMarkdownView: (view: MarkdownView) => void;
+  view: FileViewMode;
+  onView: (view: FileViewMode) => void;
   onOpenFile: (path: string) => void;
 }) {
   const assets = useFileAssets(file);
-  const markdown = !file.binary && file.content != null && isMarkdownPath(file.path);
+  const preview = useMemo(() => filePreviewOf(file), [file]);
+  const shown = view === 'preview' ? preview : null;
   return (
-    <div className={fillsPane(file, assets) ? 'flex h-full flex-col' : undefined}>
-      <FileMeta
-        file={file}
-        assets={assets}
-        markdownView={markdown ? markdownView : null}
-        onMarkdownView={onMarkdownView}
-      />
-      <FileBody
-        jobId={jobId}
-        file={file}
-        assets={assets}
-        markdownView={markdown ? markdownView : null}
-        onOpenFile={onOpenFile}
-      />
+    <div className={fillsPane(file, assets, shown) ? 'flex h-full flex-col' : undefined}>
+      <FileMeta file={file} assets={assets} preview={preview} view={view} onView={onView} />
+      <FileBody jobId={jobId} file={file} assets={assets} preview={shown} onOpenFile={onOpenFile} />
     </div>
   );
 }

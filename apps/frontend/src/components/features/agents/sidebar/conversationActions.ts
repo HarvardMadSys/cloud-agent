@@ -7,6 +7,7 @@ import {
   type SetStateAction,
 } from 'react';
 import toast from 'react-hot-toast';
+import { useT } from '@/components/providers';
 import { showActionToast, type ActionToastOptions } from '@/components/ui/ActionToast';
 import {
   archiveAgentJob,
@@ -16,6 +17,7 @@ import {
   unpinAgentJob,
 } from '@/lib/api/agents';
 import { failure, say, type Message, type Translator } from '@/lib/i18n/translate';
+import { useAction } from '@/lib/useAction';
 import { APIError } from '@/lib/utils/errors';
 import { SESSION_ERROR_KEYS } from './ArchiveControls';
 import type { SidebarPinUpdate } from './SidebarRows';
@@ -48,13 +50,21 @@ function accountToasts() {
 }
 
 export function useConversationActionState(userId: string | undefined) {
+  const t = useT();
   const { toasts } = useMemo(() => ({ userId, toasts: accountToasts() }), [userId]);
   useEffect(() => toasts.attend(), [toasts]);
   const [archiving, setArchiving] = useState<string | null>(null);
   const [pinning, setPinning] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<SidebarConversation | null>(null);
-  const [deletingBusy, setDeletingBusy] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const deletion = useAction((cause) => {
+    const code = cause instanceof APIError ? cause.code : undefined;
+    // Own entries only: a code of `__proto__` must not find Object.prototype's.
+    const reason =
+      code && Object.hasOwn(SESSION_ERROR_KEYS, code)
+        ? SESSION_ERROR_KEYS[code as keyof typeof SESSION_ERROR_KEYS]
+        : undefined;
+    return reason ? t(reason) : say(t, failure(cause, 'archive.deleteFailed'));
+  });
   const [actionError, setActionError] = useState<Message | null>(null);
   return {
     archiving,
@@ -63,10 +73,7 @@ export function useConversationActionState(userId: string | undefined) {
     setPinning,
     pendingDelete,
     setPendingDelete,
-    deletingBusy,
-    setDeletingBusy,
-    deleteError,
-    setDeleteError,
+    deletion,
     actionError,
     setActionError,
     showToast: toasts.show,
@@ -99,12 +106,10 @@ function focusRowBeside(): () => void {
 /** Archive, pin and delete for the sidebar's rows, over the rows of the render that built them. */
 export function conversationActions(
   {
-    pendingDelete,
     setArchiving,
     setPinning,
     setPendingDelete,
-    setDeletingBusy,
-    setDeleteError,
+    deletion,
     setActionError,
     showToast,
   }: ReturnType<typeof useConversationActionState>,
@@ -196,33 +201,18 @@ export function conversationActions(
     }
   }
   function requestDelete(row: SidebarConversation) {
-    setDeleteError(null);
+    deletion.clear();
     setPendingDelete(row);
   }
-  async function confirmDelete() {
-    if (!pendingDelete) return;
-    const { key } = pendingDelete;
-    setDeletingBusy(true);
-    setDeleteError(null);
-    try {
+  const confirmDelete = ({ key }: SidebarConversation) =>
+    deletion.run(async () => {
       await deleteAgentSessions([key]);
       setHiddenThreads((old) => new Set(old).add(key));
       setPendingDelete(null);
       reload();
       reloadProjects();
       if (activeKey === key) router.replace('/');
-    } catch (cause) {
-      const code = cause instanceof APIError ? cause.code : undefined;
-      // Own entries only: a code of `__proto__` must not find Object.prototype's.
-      const reason =
-        code && Object.hasOwn(SESSION_ERROR_KEYS, code)
-          ? SESSION_ERROR_KEYS[code as keyof typeof SESSION_ERROR_KEYS]
-          : undefined;
-      setDeleteError(reason ? t(reason) : say(t, failure(cause, 'archive.deleteFailed')));
-    } finally {
-      setDeletingBusy(false);
-    }
-  }
+    });
   async function setConversationPinned(key: string, jobId: string, pinned: boolean) {
     setPinning(key);
     setActionError(null);

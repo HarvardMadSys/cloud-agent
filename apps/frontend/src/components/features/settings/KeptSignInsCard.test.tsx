@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { forgetKeptSignIn, listKeptSignIns, type KeptSignIn } from '@/lib/api/subscriptionLogins';
 
+import { expectReady } from '@/test/heldRequest';
 import { deferred } from '@/test/deferred';
 import { KeptSignInsCard } from './KeptSignInsCard';
 import { keptSignIns } from './settingsReads';
@@ -43,7 +44,12 @@ describe('the sign-ins kept for an owner’s chats, in Settings', () => {
     render(<KeptSignInsCard />);
 
     const card = await screen.findByRole('region', { name: 'Sign-ins kept for your tasks' });
-    expect(card).toHaveTextContent(/encrypted/);
+    fireEvent.click(
+      within(card).getByRole('button', { name: 'About Sign-ins kept for your tasks' }),
+    );
+    expect(
+      screen.getByRole('dialog', { name: 'About Sign-ins kept for your tasks' }),
+    ).toHaveTextContent(/encrypted/);
     expect(within(card).getByText('Codex · your ChatGPT plan')).toBeInTheDocument();
     fireEvent.click(
       within(card).getByRole('button', { name: 'Forget your ChatGPT sign-in for Codex' }),
@@ -69,7 +75,7 @@ describe('the sign-ins kept for an owner’s chats, in Settings', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('could not be forgotten');
     expect(screen.getByText('Codex · your ChatGPT plan')).toBeInTheDocument();
-    expect(forget).toBeEnabled();
+    expectReady(forget);
   });
 
   it('forgets one from the list as it is by then', async () => {

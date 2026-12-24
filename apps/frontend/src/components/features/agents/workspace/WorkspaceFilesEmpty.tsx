@@ -64,15 +64,12 @@ export function WorkspaceFilesEmpty({
       <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
         {t('workspaceFiles.emptyTitle')}
       </p>
-      <p className="mt-1 max-w-sm text-xs leading-5 text-secondary">
-        {t('workspaceFiles.emptyNote')}
-      </p>
       {/* Not `disabled` while it reads: Chromium would move focus off the button. */}
       <button
         type="button"
         onClick={refreshing ? undefined : onRefresh}
         aria-disabled={refreshing}
-        className="ui-button ui-button-secondary mt-4 text-[13px] aria-disabled:opacity-50"
+        className="ui-button ui-button-secondary mt-4 text-[13px] ui-button-held"
       >
         {t('workspaceFiles.refresh')}
       </button>

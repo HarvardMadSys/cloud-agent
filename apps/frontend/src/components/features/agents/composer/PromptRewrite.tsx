@@ -75,11 +75,14 @@ function RewriteControls({ rewrite, disabled }: { rewrite: Rewrite; disabled: bo
       <button
         ref={rewrite.trigger}
         type="button"
-        disabled={!rewrite.ready || rewrite.active}
+        disabled={!rewrite.ready}
+        aria-disabled={rewrite.active}
         aria-busy={asking || undefined}
         title={t('rewrite.hint')}
-        onClick={() => void rewrite.rewrite()}
-        className="ui-focus-ring inline-flex min-h-7 items-center rounded-lg px-2 py-1 text-xs font-medium text-secondary ui-press-wide hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-wait aria-busy:opacity-100 [@media(pointer:coarse)]:min-h-11"
+        onClick={() => {
+          if (!rewrite.active) void rewrite.rewrite();
+        }}
+        className="ui-focus-ring inline-flex min-h-7 items-center rounded-lg px-2 py-1 text-xs font-medium text-secondary ui-press-wide hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-wait aria-busy:opacity-100 [@media(pointer:coarse)]:min-h-11 ui-button-held"
       >
         <Faces
           shown={asking ? working : 'rewrite.button'}
@@ -190,12 +193,9 @@ function RewriteQuestions({ rewrite, disabled }: { rewrite: Rewrite; disabled: b
         }
       }}
     >
-      <div>
-        <h3 id={`${id}-heading`} className="text-sm font-medium text-foreground">
-          {t('rewrite.questionsTitle')}
-        </h3>
-        <p className="mt-1 text-xs text-secondary">{t('rewrite.questionsHint')}</p>
-      </div>
+      <h3 id={`${id}-heading`} className="text-sm font-medium text-foreground">
+        {t('rewrite.questionsTitle')}
+      </h3>
       {rewrite.questions.map((question, index) => (
         <FormField key={`${index}-${question}`} label={question}>
           <textarea
@@ -219,10 +219,11 @@ function RewriteQuestions({ rewrite, disabled }: { rewrite: Rewrite; disabled: b
         </button>
         <button
           type="button"
-          disabled={locked || !complete}
+          disabled={disabled || !complete}
+          aria-disabled={rewrite.pending}
           aria-busy={rewrite.pending || undefined}
           onClick={() => void rewrite.generate()}
-          className="ui-button ui-button-secondary text-[13px] aria-busy:cursor-wait aria-busy:opacity-100"
+          className="ui-button ui-button-secondary ui-button-held text-[13px] aria-busy:cursor-wait aria-busy:opacity-100"
         >
           <Faces
             shown={rewrite.pending ? 'rewrite.generating' : 'rewrite.generate'}
@@ -253,20 +254,16 @@ function RewritePreview({ rewrite }: { rewrite: Rewrite }) {
         rewrite.keepMine();
       }}
     >
-      <div>
+      <div role="status">
         <h3 id={`${id}-heading`} className="text-sm font-medium text-foreground">
           {t('rewrite.previewTitle')}
         </h3>
-        <p id={`${id}-hint`} role="status" className="mt-1 text-xs text-secondary">
-          {t('rewrite.previewHint')}
-        </p>
       </div>
       <div
         ref={rewrite.preview}
         role="region"
         tabIndex={0}
         aria-labelledby={`${id}-heading`}
-        aria-describedby={`${id}-hint`}
         className="ui-focus-ring max-h-[40vh] overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-surface px-3 py-2 text-sm leading-6 text-foreground"
       >
         {rewrite.proposal}

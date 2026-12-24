@@ -172,8 +172,8 @@ export function JoinTeamView() {
           {request.state === 'pending' ? (
             <button
               type="button"
-              className={secondary}
-              disabled={busy}
+              className={`${secondary} ui-button-held`}
+              aria-disabled={busy}
               onClick={() => void checkAgain()}
             >
               {busy ? t('teams.join.checking') : t('teams.join.checkAgain')}
@@ -219,7 +219,13 @@ export function JoinTeamView() {
     body = (
       <>
         <p className="text-sm leading-6 text-secondary">{t('teams.join.explain')}</p>
-        <button type="button" className={primary} disabled={busy} onClick={() => void claim()}>
+        <button
+          type="button"
+          className={`${primary} ui-button-held`}
+          aria-disabled={busy}
+          aria-busy={busy}
+          onClick={() => void claim()}
+        >
           {busy ? t('teams.join.requesting') : t('teams.join.request')}
         </button>
       </>
@@ -263,11 +269,6 @@ export function JoinTeamView() {
             ) : null}
           </div>
         </section>
-        {request?.state === 'pending' ? (
-          <p className="mt-5 text-center text-xs leading-5 text-secondary">
-            {t('teams.join.closeHint')}
-          </p>
-        ) : null}
       </div>
     </main>
   );

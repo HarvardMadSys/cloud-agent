@@ -21,7 +21,7 @@ import { SECTION_HEADING, Section } from '@/components/ui/Section';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
 
-import { FINE_PRINT } from '../console';
+import { HeadingAbout } from '../console';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
 
 import {
@@ -81,20 +81,16 @@ function settingGroup(key: string): string {
 const SECTIONS = [
   {
     title: 'Session resources',
-    description: 'Container resources and limits for running sessions.',
     groups: ['Container resources', 'Session limits', 'Other settings'],
     advanced: false,
   },
   {
     title: 'Terminal and storage limits',
-    description: 'Terminal, workspace and storage admission limits.',
     groups: ['Terminal limits', 'Workspace limits', 'Storage admission'],
     advanced: true,
   },
   {
     title: 'Turn handoff',
-    description:
-      'How long a claimed turn waits for its server’s renewal before another server may take it.',
     groups: ['Leases'],
     advanced: true,
   },
@@ -176,6 +172,7 @@ function SettingForm({
         className="flex flex-wrap items-center gap-2 sm:justify-end"
         onSubmit={(event) => {
           event.preventDefault();
+          if (busy) return;
           const parsed = parseSettingInput(definition, amount, unit);
           if ('error' in parsed) {
             setError(parsed.error);
@@ -222,19 +219,26 @@ function SettingForm({
         ) : (
           <span aria-hidden className="hidden w-20 shrink-0 sm:block" />
         )}
-        <button type="submit" disabled={busy || !dirty} className={BUTTON_CLASS}>
+        <button
+          type="submit"
+          disabled={!dirty}
+          aria-disabled={busy}
+          className={`${BUTTON_CLASS} ui-button-held`}
+        >
           Save
         </button>
         <button
           type="button"
-          disabled={busy || saved === null}
+          disabled={saved === null}
+          aria-disabled={busy}
           aria-hidden={saved === null ? true : undefined}
           tabIndex={saved === null ? -1 : undefined}
           onClick={() => {
+            if (busy) return;
             setError(null);
             onChange(definition.key, null);
           }}
-          className={`${CLEAR_CLASS} ${saved === null ? 'hidden sm:inline-flex sm:invisible' : ''}`}
+          className={`${CLEAR_CLASS} ${saved === null ? 'hidden sm:inline-flex sm:invisible' : ''} ui-button-held`}
         >
           {clearLabel}
         </button>
@@ -294,17 +298,22 @@ export function ServerSettingsPanel({
 }) {
   return (
     <section aria-label={`Sandbox settings for ${name}`} className="mt-8 min-w-0">
-      <h3 className={`border-b border-border pb-2 ${SECTION_HEADING}`}>Sandbox</h3>
-      <p className={`mt-2 ${FINE_PRINT}`}>
-        Values set here override the defaults for every server in{' '}
-        <Link
-          href="/admin/settings?tab=sandbox"
-          className="ui-focus-ring rounded text-accent underline underline-offset-2 hover:text-accent-hover"
+      <div className="border-b border-border pb-2">
+        <HeadingAbout
+          name="Sandbox"
+          about={
+            <>
+              Values set here override the defaults for every server in{' '}
+              <Link href="/admin/settings?tab=sandbox" className={SETTINGS_LINK_CLASS}>
+                Settings › Sandbox
+              </Link>
+              .
+            </>
+          }
         >
-          Settings › Sandbox
-        </Link>
-        .
-      </p>
+          <h3 className={SECTION_HEADING}>Sandbox</h3>
+        </HeadingAbout>
+      </div>
       <div className="mt-4 min-w-0" role="region" aria-label={`Sandbox settings table for ${name}`}>
         {organizeSettings(definitions).map((section) => (
           <Section
@@ -313,7 +322,6 @@ export function ServerSettingsPanel({
             className="mt-4"
             key={section.title}
             title={section.title}
-            description={section.description}
           >
             {section.groups.map((group) => (
               <div key={group.title} className="mt-5 first:mt-0">

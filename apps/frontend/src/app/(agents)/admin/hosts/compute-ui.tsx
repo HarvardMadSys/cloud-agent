@@ -15,6 +15,7 @@ import { DialogFrame } from '@/components/ui/DialogFrame';
 import { Select } from '@/components/ui/Select';
 import { BackLink } from '@/components/ui/BackLink';
 
+import { Notice } from '../console';
 import { Time } from '../shared';
 
 /** A line a form or a panel says about itself, in the warning ink: the console's. */
@@ -194,7 +195,7 @@ export function ProviderFields({
             layout="setting"
             key={field.key}
             label={field.label}
-            hint={field.description}
+            about={field.description}
             error={errors[field.key]}
             announceError
           >
@@ -224,6 +225,53 @@ export function ProviderFields({
           </FormField>
         );
       })}
+    </>
+  );
+}
+
+/**
+ * The end of a credential's form, after its fieldset: disabled with the fields, the button just
+ * pressed would lose focus.
+ */
+export function FormEnd({
+  busy,
+  error,
+  children,
+  className = '',
+  onCancel,
+}: {
+  /** What the button says while the form is sent. */
+  busy: string | false;
+  error: string | null;
+  children: string;
+  className?: string;
+  onCancel?: () => void;
+}) {
+  return (
+    <>
+      <Notice error className="my-3">
+        {error}
+      </Notice>
+      <div className={`flex flex-wrap gap-2 pt-2 ${className}`}>
+        <button
+          className={`${primaryClass} ui-button-held`}
+          type="submit"
+          aria-disabled={busy !== false}
+          aria-busy={busy !== false}
+        >
+          {busy || children}
+        </button>
+        {onCancel && (
+          <button
+            className={buttonClass}
+            type="button"
+            disabled={busy !== false}
+            onClick={onCancel}
+          >
+            Cancel
+          </button>
+        )}
+      </div>
     </>
   );
 }
@@ -313,9 +361,6 @@ export function OperationDetails({ operation }: { operation: ComputeOperation })
       <Reasons reasons={operation.blocked_reasons} />
       <p className="text-xs text-muted">
         Last update: <Time value={operation.updated_at} fallback="Not observed" />
-      </p>
-      <p className="border-t border-border pt-3 text-xs text-secondary">
-        You can close this panel. The operation will continue.
       </p>
     </div>
   );

@@ -16,7 +16,7 @@ export default function LoginPageClient({
   const t = useT();
   if (!config)
     return (
-      <AuthFormFrame title={t('account.login')} description={t('account.loginDescription')}>
+      <AuthFormFrame title={t('account.login')}>
         {error ? (
           <>
             <AccountNotice error>{error}</AccountNotice>

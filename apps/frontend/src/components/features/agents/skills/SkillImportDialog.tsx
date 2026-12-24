@@ -1,10 +1,9 @@
 'use client';
 
 import { TabStrip } from '@/components/ui/TabStrip';
+import { About } from '@/components/ui/About';
 import { FormField } from '@/components/ui/FormField';
 import { formatFileSize } from '@/lib/metricFormat';
-
-import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useState } from 'react';
 import {
@@ -15,12 +14,12 @@ import {
   type SkillImportPreviewApi,
 } from '@/lib/api/skills';
 import { MAX_SKILL_BYTES } from '@/lib/skillLimits';
+import { useAction } from '@/lib/useAction';
 import { useSkillLimits } from './useSkillLimits';
 import {
   SkillDefault,
   SkillDialog,
   SkillErrorMessage,
-  SKILL_BUSY,
   SKILL_BUTTON,
   SKILL_PRIMARY,
 } from './SkillDialog';
@@ -66,74 +65,39 @@ export function SkillImportDialog({
   const [preview, setPreview] = useState<SkillImportPreviewApi | null>(null);
   const [name, setName] = useState('');
   const [defaultEnabled, setDefaultEnabled] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run, clear } = useAction();
 
   async function review() {
-    if (busy) return;
-    setError(null);
-    setBusy(true);
-    try {
-      let input: { url: string } | { content: string };
-      if (mode === 'github') {
-        if (!url.trim()) throw new Error('Enter a GitHub URL.');
-        input = { url: url.trim() };
-      } else {
-        if (!file) throw new Error('Choose a SKILL.md file.');
-        // Checked before reading the file; without /config, the API's own cap applies.
-        const maxBytes = limits?.max_skill_bytes ?? MAX_SKILL_BYTES;
-        if (file.size > maxBytes)
-          throw new Error(`SKILL.md must be no larger than ${formatFileSize(maxBytes)}.`);
-        input = { content: await skillText(file) };
-      }
-      const result = await previewSkillImport(input);
-      setPreview(result);
-      setName(result.name);
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-    } finally {
-      setBusy(false);
+    let input: { url: string } | { content: string };
+    if (mode === 'github') {
+      if (!url.trim()) throw new Error('Enter a GitHub URL.');
+      input = { url: url.trim() };
+    } else {
+      if (!file) throw new Error('Choose a SKILL.md file.');
+      // Checked before reading the file; without /config, the API's own cap applies.
+      const maxBytes = limits?.max_skill_bytes ?? MAX_SKILL_BYTES;
+      if (file.size > maxBytes)
+        throw new Error(`SKILL.md must be no larger than ${formatFileSize(maxBytes)}.`);
+      input = { content: await skillText(file) };
     }
+    const result = await previewSkillImport(input);
+    setPreview(result);
+    setName(result.name);
   }
 
-  async function confirm() {
-    if (!preview || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      let result: SkillApi;
-      if (preview.source === 'github' && preview.source_url && preview.content_digest) {
-        result = await importGitHubSkill({
-          url: preview.source_url,
-          content_digest: preview.content_digest,
-          name: name.trim(),
-          default_enabled: defaultEnabled,
-        });
-      } else {
-        result = await createSkill({
-          name: name.trim(),
-          description: preview.description,
-          instructions: preview.instructions,
-          source: 'uploaded',
-          default_enabled: defaultEnabled,
-        });
-      }
-      onSaved(result);
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-    } finally {
-      setBusy(false);
+  async function confirm(reviewed: SkillImportPreviewApi) {
+    const chosen = { name: name.trim(), default_enabled: defaultEnabled };
+    if (reviewed.source === 'github' && reviewed.source_url && reviewed.content_digest) {
+      const { source_url: url, content_digest } = reviewed;
+      return onSaved(await importGitHubSkill({ url, content_digest, ...chosen }));
     }
+    const { description, instructions } = reviewed;
+    return onSaved(await createSkill({ description, instructions, source: 'uploaded', ...chosen }));
   }
 
   return (
     <SkillDialog
       title={preview ? 'Review skill' : 'Import skill'}
-      description={
-        preview
-          ? 'Review the instructions before adding this skill.'
-          : 'Add instructions from GitHub or a SKILL.md file.'
-      }
       busy={busy}
       onClose={onClose}
       footer={
@@ -144,7 +108,7 @@ export function SkillImportDialog({
               disabled={busy}
               onClick={() => {
                 setPreview(null);
-                setError(null);
+                clear();
               }}
               className={`${SKILL_BUTTON} mr-auto`}
             >
@@ -158,8 +122,9 @@ export function SkillImportDialog({
             type="button"
             disabled={!busy && !!preview && !name.trim()}
             aria-disabled={busy}
-            onClick={() => void (preview ? confirm() : review())}
-            className={`${SKILL_PRIMARY} ${SKILL_BUSY}`}
+            aria-busy={busy}
+            onClick={() => void run(preview ? () => confirm(preview) : review)}
+            className={`${SKILL_PRIMARY} ui-button-held`}
           >
             {busy
               ? preview
@@ -195,7 +160,13 @@ export function SkillImportDialog({
             </a>
           ) : null}
           <div className="mt-5 flex justify-between text-xs text-secondary">
-            <span>SKILL.md</span>
+            <span className="inline-flex items-center gap-1">
+              SKILL.md
+              <About name="SKILL.md">
+                Only the instructions in this file are imported. Files and scripts it refers to are
+                not included.
+              </About>
+            </span>
             {preview.source_revision ? (
               <span>Revision {preview.source_revision.slice(0, 7)}</span>
             ) : null}
@@ -203,9 +174,6 @@ export function SkillImportDialog({
           <CodeBox label="SKILL.md" className="mt-2">
             {preview.instructions}
           </CodeBox>
-          <p className="mt-3 text-xs text-secondary">
-            Imports the instructions in SKILL.md. Referenced files and scripts are not included.
-          </p>
           <SkillDefault checked={defaultEnabled} onChange={setDefaultEnabled} disabled={busy} />
         </>
       ) : (
@@ -217,7 +185,7 @@ export function SkillImportDialog({
             current={mode}
             onChange={(next) => {
               setMode(next);
-              setError(null);
+              clear();
             }}
             disabled={busy}
             className="mb-5"
@@ -225,7 +193,7 @@ export function SkillImportDialog({
           {mode === 'github' ? (
             <FormField
               label="GitHub URL"
-              hint="Link to a skill folder or SKILL.md. Private repositories need access through your connected GitHub account."
+              hint="A skill folder or its SKILL.md. A private repository is read with your connected GitHub account."
             >
               <input
                 type="url"
@@ -241,8 +209,8 @@ export function SkillImportDialog({
               label="Skill file"
               hint={
                 <>
-                  {limits ? `Up to ${formatFileSize(limits.max_skill_bytes)}. ` : ''}Include YAML
-                  frontmatter with name and description, followed by Markdown instructions.
+                  {limits ? `Up to ${formatFileSize(limits.max_skill_bytes)}. ` : ''}Starts with
+                  YAML frontmatter that has a name and a description.
                 </>
               }
             >

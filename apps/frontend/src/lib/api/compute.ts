@@ -47,27 +47,11 @@ export interface ComputeCatalog {
   ssh_connection_id?: string | null;
 }
 
-export interface CloudLabDefaults {
-  project: string;
-  duration: number;
-  profile_project: string;
-  profile_name: string;
-  ssh_username: string;
-  /** In the order they are tried. */
-  node_types: string[];
-  node_type_binding: string;
-}
+/** The read sends every field, and a save sends them all back. */
+export type CloudLabDefaults = Required<ApiSchemas['CloudLabDefaults']>;
 
-export interface ChameleonDefaults {
-  duration: number;
-  /** In the order they are tried; empty takes any node. */
-  node_types: string[];
-  image: string;
-  flavor: string;
-  network: string;
-  public_network: string;
-  ssh_username: string;
-}
+/** The read sends every field, and a save sends them all back. */
+export type ChameleonDefaults = Required<ApiSchemas['ChameleonDefaults']>;
 
 export interface ComputeHostKey {
   /** The known_hosts patterns: `203.0.113.7`, or `[203.0.113.7]:2222` off port 22. */
@@ -97,22 +81,8 @@ export interface ComputeConnection {
   added_by?: AdminAuditActor | null;
 }
 
-export interface RenewalPolicy {
-  enabled: boolean;
-  renew_before_seconds: number;
-  extend_to_horizon_seconds: number;
-  stop_new_groups_before_seconds: number;
-  stop_claims_before_seconds: number;
-  /** Seconds before the lease ends when sandboxes start moving out; 0 never. */
-  move_out_before_seconds: number;
-  reason: string;
-  /** Move to a new node when an extension is refused or the node is old. */
-  rotation_enabled: boolean;
-  max_node_age_seconds: number;
-  node_types: string[];
-  /** The provider profile parameter that selects the hardware. */
-  node_type_binding: string;
-}
+/** A server's and the pool's policy are read with every field, and saved whole. */
+export type RenewalPolicy = Required<ApiSchemas['RenewalPolicy']>;
 
 export interface ComputeRotation {
   enabled: boolean;
@@ -184,30 +154,16 @@ export interface ComputeOperation {
   result?: Record<string, unknown> | null;
 }
 
-export interface ServerRequest {
-  request_id: string;
-  name: string;
+/** The provider id is the catalog's string, and the form always sends a configuration. */
+export type ServerRequest = Omit<
+  ApiSchemas['AddServerRequest'],
+  'provider_id' | 'configuration'
+> & {
   provider_id: string;
-  mode: 'attach' | 'provision';
-  /** A CloudLab or Chameleon account; an existing SSH server names none. */
-  connection_id?: string;
   configuration: Record<string, unknown>;
-  deployment_profile?: string;
-  sandbox_storage_path?: string;
-}
+};
 
-interface DeploymentProfileRequest {
-  id: string;
-  label: string;
-  deployment_sha: string;
-  deploy_root: string;
-  environment: string;
-  files: Record<string, string>;
-  source_bundle_base64: string;
-  install_prerequisites: boolean;
-  timeout_seconds: number;
-  data_mount?: string;
-}
+type DeploymentProfileRequest = ApiSchemas['AddDeploymentProfile'];
 
 export interface AutomaticComputeSetupStatus {
   available: boolean;
@@ -220,14 +176,8 @@ export interface AutomaticComputeSetupStatus {
   pending_request_id?: string | null;
 }
 
-export interface AutomaticComputeSetupRequest {
-  request_id: string;
-  control: { connection_id?: string; address: string; port: number; username: string };
-  chat_network_pool: string;
-  dns_server: string;
-  protected_cidrs: string[];
-  slots: number;
-}
+export type AutomaticComputeSetupRequest = ApiSchemas['AutomaticDeploymentSetup'];
+
 export interface RetirementImpact {
   allocation_id: string;
   revision: number;
@@ -371,26 +321,17 @@ export const setComputePolicy = (
     },
     'PATCH',
   );
-export const extendComputeAllocation = (
-  id: string,
-  body: { request_id: string; target_expires_at: string; reason: string },
-) =>
+export const extendComputeAllocation = (id: string, body: ApiSchemas['ExtendComputeRequest']) =>
   write<{ operation: ComputeOperation }>(
     `/compute-allocations/${encodeURIComponent(id)}/extend`,
     body,
   );
-export const retireComputeAllocation = (
-  id: string,
-  body: { request_id: string; expected_revision: number },
-) =>
+export const retireComputeAllocation = (id: string, body: ApiSchemas['RetireComputeRequest']) =>
   write<{ operation: ComputeOperation }>(
     `/compute-allocations/${encodeURIComponent(id)}/retire`,
     body,
   );
-export const rotateComputeAllocation = (
-  id: string,
-  body: { request_id: string; expected_revision: number },
-) =>
+export const rotateComputeAllocation = (id: string, body: ApiSchemas['RotateComputeRequest']) =>
   write<{ operation: ComputeOperation }>(
     `/compute-allocations/${encodeURIComponent(id)}/rotate`,
     body,

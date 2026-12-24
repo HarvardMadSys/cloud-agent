@@ -19,7 +19,7 @@ import {
 import { terminal, terminalListing, openedTerminal } from '@/test/terminals';
 
 import { TerminalWorkspace } from './TerminalWorkspace';
-import { held } from '@/test/heldRequest';
+import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 
 vi.mock('@xterm/xterm', () => import('@/test/xterm'));
 
@@ -65,10 +65,12 @@ describe('TerminalWorkspace sign-in', () => {
       />,
     );
     const signIn = await screen.findByRole('button', { name: 'Sign in to Claude' });
-    expect(screen.getByText(/this service never receives it/)).toBeInTheDocument();
-    expect(screen.getByText(/after the sandbox stops, sign in here again/)).toBeInTheDocument();
-    expect(screen.getByText(/paste the code Claude shows/)).toBeInTheDocument();
-    await waitFor(() => expect(signIn).toBeEnabled());
+    expect(screen.getByText(/paste the code Claude gives you/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'About Sign in to Claude' }));
+    const about = screen.getByRole('dialog', { name: 'About Sign in to Claude' });
+    expect(about).toHaveTextContent(/this service never receives it/);
+    expect(about).toHaveTextContent(/lasts until the sandbox stops/);
+    await waitFor(() => expectReady(signIn));
     fireEvent.click(signIn);
     await screen.findByRole('application', { name: 'Terminal 1 terminal' });
     expect(openAgentTerminal).toHaveBeenCalledWith('job-1', expect.anything(), {
@@ -97,7 +99,7 @@ describe('TerminalWorkspace sign-in', () => {
       />,
     );
     expect(await screen.findByRole('button', { name: 'Sign in to Grok' })).toBeInTheDocument();
-    expect(screen.getByText(/sign in to Grok, and enter the code it shows/)).toBeInTheDocument();
+    expect(screen.getByText(/sign in to Grok, and enter the code/)).toBeInTheDocument();
   });
 
   it('tells a chat whose sign-in is kept that the owner’s other chats start signed in', async () => {
@@ -109,12 +111,12 @@ describe('TerminalWorkspace sign-in', () => {
       />,
     );
     expect(await screen.findByRole('button', { name: 'Sign in to ChatGPT' })).toBeInTheDocument();
-    expect(
-      screen.getByText(/keeps the sign-in, encrypted, for your other tasks/),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/forget it under Settings → Models/)).toBeInTheDocument();
-    expect(screen.queryByText(/this service never receives it/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/after the sandbox stops/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'About Sign in to ChatGPT' }));
+    const about = screen.getByRole('dialog', { name: 'About Sign in to ChatGPT' });
+    expect(about).toHaveTextContent(/forget it under Settings → Models/);
+    expect(screen.getByText(/The sign-in is kept, encrypted, for your other tasks/)).toBeVisible();
+    expect(about).not.toHaveTextContent(/this service never receives it/);
+    expect(about).not.toHaveTextContent(/until the sandbox stops/);
   });
 
   it('offers no sign-in to a chat on a model connection', async () => {
@@ -155,7 +157,7 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
 
   async function pressSignIn() {
     const signIn = await screen.findByRole('button', { name: 'Sign in to ChatGPT' });
-    await waitFor(() => expect(signIn).toBeEnabled());
+    await waitFor(() => expectReady(signIn));
     fireEvent.click(signIn);
   }
 
@@ -227,7 +229,7 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
     const view = render(asked(1));
     await waitFor(() => expect(streams.has('sign-in-1')).toBe(true));
     const shell = screen.getByRole('button', { name: 'New terminal' });
-    await waitFor(() => expect(shell).toBeEnabled());
+    await waitFor(() => expectReady(shell));
     fireEvent.click(shell);
     expect(await screen.findByRole('tab', { name: 'Terminal 2 · zsh' })).toHaveAttribute(
       'aria-selected',
@@ -249,6 +251,31 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
       signIn: true,
     });
     expect(handled).toHaveBeenLastCalledWith(3);
+  });
+
+  it('goes to no terminal while another is being opened', async () => {
+    heldLogins();
+    vi.mocked(openAgentTerminal)
+      .mockResolvedValueOnce(openedTerminal(terminal('sign-in-1')))
+      .mockResolvedValueOnce(openedTerminal(terminal('shell')))
+      .mockReturnValueOnce(held<Awaited<ReturnType<typeof openAgentTerminal>>>().promise);
+    render(panel());
+    await pressSignIn();
+    const addTerminal = async () => {
+      await waitFor(() => expectReady(screen.getByRole('button', { name: 'New terminal' })));
+      fireEvent.click(screen.getByRole('button', { name: 'New terminal' }));
+    };
+    await screen.findByRole('tab', { name: 'Terminal 1 · zsh' });
+    await addTerminal();
+    await screen.findByRole('tab', { name: 'Terminal 2 · zsh' });
+    await addTerminal();
+    const signIn = screen.getByRole('button', { name: 'Sign in to ChatGPT' });
+    press(signIn);
+    expectWaiting(signIn);
+    expect(screen.getByRole('tab', { name: 'Terminal 2 · zsh' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
   });
 
   it('keeps the request while every slot is taken, and starts it once one frees', async () => {
@@ -327,7 +354,7 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
 
   it('starts nothing in a chat that offers no sign-in', async () => {
     render(<TerminalWorkspace jobId="job-1" active signInRequest={1} />);
-    expect(await screen.findByRole('button', { name: 'New terminal' })).toBeEnabled();
+    expectReady(await screen.findByRole('button', { name: 'New terminal' }));
     expect(openAgentTerminal).not.toHaveBeenCalled();
   });
 
@@ -386,7 +413,7 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
     render(panel());
 
     const shell = await screen.findByRole('button', { name: 'New terminal' });
-    await waitFor(() => expect(shell).toBeEnabled());
+    await waitFor(() => expectReady(shell));
     fireEvent.click(shell);
     await waitFor(() => expect(deleteAgentTerminal).toHaveBeenCalledWith('job-1', 'shell'));
 

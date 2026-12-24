@@ -2,7 +2,6 @@ import type { accountParityEn } from './accountParity';
 
 export const accountParityZhCN: Record<keyof typeof accountParityEn, string> = {
   'accounts.title': '本浏览器上的账号',
-  'accounts.description': '在已登录的账号之间切换；只要账号仍处于登录状态，就无需再输入密码。',
   'accounts.active': '正在使用',
   'accounts.ready': '已登录',
   'accounts.noAccess': '已登录 · 无 Agent 权限',
@@ -14,9 +13,6 @@ export const accountParityZhCN: Record<keyof typeof accountParityEn, string> = {
   'accounts.signOutAll': '退出所有账号',
 
   'login.addAccount': '添加其他账号',
-  'login.addDescription': '在此浏览器上登录另一个账号。',
-  'auth.artworkTitle': '从一句指令到一个拉取请求',
-  'auth.artworkDescription': '让编码 Agent 在你的代码仓库中工作。',
   'login.newAccount': '还没有账号？',
   'login.method': '登录方式',
   'login.withPassword': '密码',
@@ -37,7 +33,6 @@ export const accountParityZhCN: Record<keyof typeof accountParityEn, string> = {
   'phone.resendIn': '{seconds} 秒后可重新发送',
   'phone.sentHint': '如果该号码可以使用验证码，它已在发送中。',
 
-  'signup.description': '创建账号，并告诉我们你打算如何使用 {app_name}。使用权限由管理员审核。',
   'signup.credentials': '登录资料',
   'signup.application': '权限申请',
   'signup.name': '名称',
@@ -52,7 +47,7 @@ export const accountParityZhCN: Record<keyof typeof accountParityEn, string> = {
   'account.resetReclaimed':
     '该地址是在关闭邮箱验证期间注册的，任何人都可能用它注册过。注册时填写的内容（姓名、服务条款确认、语言和申请）已被清除，账号上的手机号和关联的登录服务已移除，为该账号的任务保存的 agent 登录也已忘记。如需 Agent 使用权限，请在等候名单中重新申请；如果账号中有不属于你的工作，请联系管理员。',
   'setup.title': '创建第一个管理员',
-  'setup.description': '使用控制平面启动日志中的一次性设置码。管理员使用用户名登录，无需邮箱。',
+  'setup.description': '使用控制平面启动日志中的一次性设置码。',
   'setup.code': '设置码',
   'setup.loginName': '用户名',
   'setup.create': '创建管理员',
@@ -61,10 +56,11 @@ export const accountParityZhCN: Record<keyof typeof accountParityEn, string> = {
   'setup.stepSite': '站点地址',
   'setup.stepServer': '第一台服务器',
   'setup.siteTitle': '确认站点地址',
-  'setup.siteDescription':
-    '账号邮件中的链接指向此地址，登录和连接回调也必须来自此地址。请填写用户打开本站时输入的地址。',
+  'setup.siteDescription': '请填写用户打开本站时输入的地址。',
   'setup.siteUrl': 'Web 应用地址',
-  'setup.siteHint': '例如 https://agent.example.edu。之后可在“管理后台 → Settings”中修改。',
+  'setup.siteAbout':
+    '账号邮件中的链接指向这个地址，登录和连接的回调也必须来自它。之后可以在“管理后台 → Settings”中修改。',
+  'setup.siteHint': '例如 https://agent.example.edu',
   'setup.siteSaved': '此地址已保存。仅当用户通过其他地址访问本站时才需修改。',
   'setup.siteSave': '保存并继续',
   'setup.siteSkip': '暂时跳过',

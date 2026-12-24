@@ -20,12 +20,13 @@ export type Notice =
 /** Says what the last action did, over the list it changed, with a way back. */
 export function ArchiveNotice({
   notice,
-  disabled,
+  held,
   onUndo,
   onDismiss,
 }: {
   notice: Notice;
-  disabled: boolean;
+  /** While the list is read or changed. */
+  held: boolean;
   onUndo: () => void;
   onDismiss: () => void;
 }) {
@@ -57,12 +58,20 @@ export function ArchiveNotice({
           <Link href={notice.href} className={TEXT_BUTTON}>
             {t('archive.view')}
           </Link>
-          <button type="button" disabled={disabled} onClick={onUndo} className={TEXT_BUTTON}>
+          <button
+            type="button"
+            data-focus="undo"
+            aria-disabled={held}
+            onClick={() => {
+              if (!held) onUndo();
+            }}
+            className={`${TEXT_BUTTON} ui-button-held`}
+          >
             {t('archive.undo')}
           </button>
         </>
       ) : null}
-      <IconButton label={t('archive.dismiss')} disabled={disabled} onClick={onDismiss} size="sm">
+      <IconButton label={t('archive.dismiss')} data-focus="dismiss" onClick={onDismiss} size="sm">
         <CloseIcon />
       </IconButton>
     </div>
@@ -81,7 +90,6 @@ export function ArchiveEmpty({ filtered, onClear }: { filtered: boolean; onClear
         <h2 className="text-sm font-medium text-foreground">
           {t(filtered ? 'archive.noResults' : 'archive.empty')}
         </h2>
-        <p className="mt-2">{t(filtered ? 'archive.noResultsHint' : 'archive.emptyHint')}</p>
         {filtered ? (
           <button type="button" onClick={onClear} className={`mt-3 ${TEXT_BUTTON}`}>
             {t('archive.clearFilters')}

@@ -4,6 +4,7 @@
 // usage. CLI system prompts and tool definitions are never stored.
 
 import { useLocale } from '@/components/providers';
+import { About } from '@/components/ui/About';
 import type { ContextComposition } from '@/lib/api/ownerUsage';
 import { compactCount } from '@/lib/metricFormat';
 import { CATEGORY_COLOR, categoryLabel } from '../agents/context/requestPresent';
@@ -23,9 +24,14 @@ export function ContextCompositionChart({ composition }: { composition: ContextC
   });
   return (
     <section aria-label={t('contextInsights.composition')} className="bg-surface px-4 py-4">
-      <h3 className="text-sm font-medium leading-5 text-foreground">
-        {t('contextInsights.composition')}
-      </h3>
+      <div className="flex items-center gap-1">
+        <h3 className="text-sm font-medium leading-5 text-foreground">
+          {t('contextInsights.composition')}
+        </h3>
+        <About name={t('contextInsights.composition')}>
+          {t('contextInsights.composition.recordedNote')}
+        </About>
+      </div>
       {recorded.total_tokens === 0 ? (
         <p className="mt-0.5 text-[13px] leading-5 text-secondary">
           {t('contextInsights.composition.none')}
@@ -49,9 +55,6 @@ export function ContextCompositionChart({ composition }: { composition: ContextC
               turns: recorded.turns.toLocaleString(locale),
             })}
             {recorded.turns_truncated > 0 ? ` · ${truncated}` : ''}
-          </p>
-          <p className="mt-1 max-w-2xl text-pretty text-[12px] leading-[1.125rem] text-secondary">
-            {t('contextInsights.composition.recordedNote')}
           </p>
         </div>
       )}

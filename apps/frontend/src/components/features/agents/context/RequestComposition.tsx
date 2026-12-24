@@ -21,6 +21,7 @@ import {
 } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
+import { CardInfo } from './CardInfo';
 import type { OpenPoint, OpenTurn } from './ContextSections';
 import { ForkParentLink } from '../fork/ForkParent';
 import {
@@ -81,31 +82,29 @@ export function ProviderInput({ request }: { request: ContextPointApi }) {
 
 export function NativeSection({ composition }: { composition: RequestCompositionApi }) {
   const { t } = useLocale();
-  const { native: snapshot, native_status: status } = composition;
+  const { native: snapshot, native_status: status, request, native_relation } = composition;
+  const read = snapshot?.status === 'ok' ? snapshot : null;
   let body: React.ReactNode;
-  if (snapshot?.status === 'ok')
-    body = (
-      <NativeSnapshot
-        snapshot={snapshot}
-        turn={composition.request.turn_no}
-        relation={composition.native_relation}
-      />
-    );
+  if (read) body = <NativeSnapshot snapshot={read} />;
   else if (status === 'not_collected' || status === 'not_settled' || status === 'pending')
     body = <Note>{t(`contextRequest.native.${status}`)}</Note>;
   else if (status === 'not_offered')
     body = (
-      <Note>
-        {composition.runtime === 'pi'
-          ? t('contextRequest.native.not_offered.pi')
-          : t('contextRequest.native.not_offered', { runtime: composition.runtime ?? '—' })}
-      </Note>
+      <Note>{t('contextRequest.native.not_offered', { runtime: composition.runtime ?? '—' })}</Note>
     );
   else
     body = <Note>{t('contextRequest.native.failed', { status: snapshot?.status ?? status })}</Note>;
   return (
     <div className="mt-4">
-      <h4 className="text-xs font-semibold text-foreground">{t('contextRequest.native')}</h4>
+      <div className="flex items-center gap-1">
+        <h4 className="text-xs font-semibold text-foreground">{t('contextRequest.native')}</h4>
+        {read ? (
+          <CardInfo
+            card={t('contextRequest.native')}
+            notes={[{ text: readNote(t, read, request.turn_no, native_relation) }]}
+          />
+        ) : null}
+      </div>
       {body}
     </div>
   );
@@ -114,9 +113,11 @@ export function NativeSection({ composition }: { composition: RequestComposition
 /** When the read was made relative to this request; it is never live occupancy. */
 function readNote(
   t: Translator,
+  snapshot: NativeSnapshotApi,
   turn: number,
   relation: RequestCompositionApi['native_relation'],
 ): string {
+  if (snapshot.token_basis === 'names_only') return t('contextRequest.native.namesOnly', { turn });
   const before = relation?.requests_before ?? 0;
   const read =
     before > 0
@@ -128,15 +129,7 @@ function readNote(
   return `${read}${compacted} ${t('contextRequest.native.estimate')}`;
 }
 
-function NativeSnapshot({
-  snapshot,
-  turn,
-  relation,
-}: {
-  snapshot: NativeSnapshotApi;
-  turn: number;
-  relation: RequestCompositionApi['native_relation'];
-}) {
+function NativeSnapshot({ snapshot }: { snapshot: NativeSnapshotApi }) {
   const { t } = useLocale();
   const { sized, hidden } = nativeCategories(snapshot);
   const namesOnly = snapshot.token_basis === 'names_only';
@@ -145,9 +138,6 @@ function NativeSnapshot({
     .join(', ');
   return (
     <>
-      <Note>
-        {namesOnly ? t('contextRequest.native.namesOnly', { turn }) : readNote(t, turn, relation)}
-      </Note>
       {namesOnly && servers ? (
         <Note>{t('contextRequest.native.mcpServers', { servers })}</Note>
       ) : null}

@@ -2,16 +2,8 @@
 
 import { useT } from '@/components/providers';
 
-/**
- * Where a completed turn's reply would be, when it ended without one (`endedWithoutReply`).
- * `followUp` adds the way on, for a turn the reader can still answer.
- */
-export function NoReplyNotice({ followUp }: { followUp: boolean }) {
+/** Where a completed turn's reply would be, when it ended without one (`endedWithoutReply`). */
+export function NoReplyNotice() {
   const t = useT();
-  return (
-    <p className="my-2 text-xs text-secondary">
-      {t('transcript.noReply')}
-      {followUp ? ` ${t('transcript.noReplyFollowUp')}` : null}
-    </p>
-  );
+  return <p className="my-2 text-xs text-secondary">{t('transcript.noReply')}</p>;
 }

@@ -50,13 +50,14 @@ export function RemovalSection({
   release,
   onRemove,
 }: {
-  hint: string;
+  /** What has to happen first, where something does. */
+  hint?: string;
   release?: ServerRelease;
   onRemove: () => void;
 }) {
   return (
     <Section level={3} title="Remove from inventory">
-      <p className="py-2 text-sm leading-6 text-secondary">{hint}</p>
+      {hint && <p className="py-2 text-sm leading-6 text-secondary">{hint}</p>}
       <div className="flex flex-wrap gap-2">
         {release && (
           <button type="button" className={buttonClass} onClick={release.onSelect}>
@@ -89,14 +90,17 @@ function moveHoldsRelease(allocation: ComputeAllocation): boolean {
   );
 }
 
-function removalHint(allocation: ComputeAllocation, release: ServerRelease | undefined): string {
+function removalHint(
+  allocation: ComputeAllocation,
+  release: ServerRelease | undefined,
+): string | undefined {
   if (!release && moveHoldsRelease(allocation)) {
-    return 'This server cannot be released while the move of its Host to a replacement node is blocked. Retry or cancel the move in Activity first. If the creation of the replacement is not confirmed, resolve that acquisition before you cancel the move.';
+    return 'This server cannot be released while the move of its Host to a replacement node is blocked. Retry or cancel the move in Activity first. If the replacement’s creation is not confirmed, resolve that before you cancel.';
   }
-  if (!release) return 'Delete this server and its records from the inventory.';
+  if (!release) return undefined;
   return allocation.provider_id === 'existing_ssh'
-    ? 'Disconnect the server first, then remove its records. The machine and its files stay intact.'
-    : 'Release the cloud resource first, then remove its records.';
+    ? 'Disconnect the server first. The machine and its files stay intact.'
+    : 'Release the cloud resource first.';
 }
 
 export default function ServerDetail({
@@ -181,18 +185,10 @@ export default function ServerDetail({
             </Section>
           )}
           {catalog && (
-            <Section
-              level={3}
-              title="Access"
-              actions={
-                <button type="button" className={buttonClass} onClick={() => onTab('access')}>
-                  Access settings
-                </button>
-              }
-            >
-              <p className="py-2 text-sm leading-6 text-secondary">
-                The account and SSH key this server uses.
-              </p>
+            <Section level={3} title="Access">
+              <button type="button" className={buttonClass} onClick={() => onTab('access')}>
+                Access settings
+              </button>
             </Section>
           )}
           <RemovalSection

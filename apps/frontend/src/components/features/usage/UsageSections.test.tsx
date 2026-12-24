@@ -198,6 +198,12 @@ function section() {
   );
 }
 
+/** Opens the (i) beside History, which says what its figures cover. */
+function aboutHistory() {
+  fireEvent.click(screen.getByRole('button', { name: 'About History' }));
+  return screen.getByRole('dialog', { name: 'About History' });
+}
+
 beforeEach(() => {
   vi.spyOn(Date, 'now').mockReturnValue(NOW);
   vi.mocked(getOwnerContainers).mockResolvedValue(list());
@@ -233,9 +239,10 @@ describe('UsageSections', () => {
     expect(within(row).getByText('Last used 3 hours ago')).toBeInTheDocument();
 
     await waitFor(async () => expect(await tile('Model cost')).toBe('Your provider'));
-    expect(screen.getByText(/bills and limits its use/)).toBeInTheDocument();
     expect(screen.queryByText(/\$/)).toBeNull();
-    expect(screen.getByText(/^Days start at 00:00 UTC/)).toBeInTheDocument();
+    const about = aboutHistory();
+    expect(about).toHaveTextContent('so your provider may bill more');
+    expect(about).toHaveTextContent('Days start at 00:00 UTC');
     expect(screen.queryByText(/daily limit/)).toBeNull();
     expect(await tile('Tokens')).toBe('150K');
     expect(screen.getByText('120K in · 30K out')).toBeInTheDocument();
@@ -360,9 +367,8 @@ describe('UsageSections', () => {
     vi.mocked(getOwnerTokens).mockResolvedValue(usage);
     section();
     await waitFor(async () => expect(await tile('Reasoning tokens')).toBe('5,000'));
-    expect(
-      screen.getByText('Some calls did not report it · included in output tokens'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Some calls missing')).toBeInTheDocument();
+    expect(aboutHistory()).toHaveTextContent('reasoning tokens are part of output tokens');
     expect(await tile('Tokens')).toBe('150K');
   });
 
@@ -377,11 +383,11 @@ describe('UsageSections', () => {
     vi.mocked(getOwnerTokens).mockResolvedValue({ ...tokens(), period: all });
     vi.mocked(getOwnerResources).mockResolvedValue({ ...resources(), period: all });
     section();
-    expect(
-      await screen.findByText(
-        'Everything since Mar 9, 2024, the first UTC day with a run or container. One bar per week, Monday to Sunday.',
-      ),
-    ).toBeInTheDocument();
+    await screen.findByRole('region', { name: 'History' });
+    await waitFor(async () => expect(await tile('Tokens')).toBe('150K'));
+    expect(aboutHistory()).toHaveTextContent(
+      'Everything since Mar 9, 2024, the first UTC day with a run or container. One bar per week, Monday to Sunday.',
+    );
   });
 
   it.each([
@@ -461,10 +467,12 @@ describe('UsageSections', () => {
     expect(await screen.findByText('由服务商计费')).toBeInTheDocument();
     expect(await tile('缓存命中率')).toBe('0%');
     expect(await tile('推理 Token')).toBe('—');
-    expect(screen.getByText('仅 Codex 上报此项')).toBeInTheDocument();
-    expect(await screen.findByText(/^每天从 UTC 零点开始算/)).toBeInTheDocument();
+    expect(screen.getByText('仅 Codex 上报')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '关于历史用量' }));
+    const about = screen.getByRole('dialog', { name: '关于历史用量' });
+    expect(about).toHaveTextContent('每天从 UTC 零点开始算');
     // Attributable reports only, and the provider may bill more.
-    expect(screen.getByText(/部分调用不计入.*Codex 子智能体/)).toBeInTheDocument();
+    expect(about).toHaveTextContent(/部分 Codex 子 agent 的调用.*不计入/);
   });
 });
 
@@ -558,16 +566,13 @@ describe('UsageSections: one range for History and Context insights', () => {
     expect(control).toHaveTextContent('Last 7 days');
     const group = screen.getByRole('group', { name: 'Range for History and Context insights' });
     expect(group).toContainElement(control);
-    expect(group).toHaveAccessibleDescription(
-      'This range also applies to Context insights below. Containers above are live and not limited to it.',
-    );
     const containers = screen.getByRole('region', { name: 'Containers' });
     const history = screen.getByRole('region', { name: 'History' });
     const insightsCard = screen.getByRole('region', { name: 'Context insights' });
     expect(history).toContainElement(group);
-    expect(
-      within(history).getByText(/This range also applies to Context insights below/),
-    ).toBeInTheDocument();
+    expect(aboutHistory()).toHaveTextContent(
+      'The range also applies to Context insights. Containers are live.',
+    );
     for (const card of [containers, insightsCard]) {
       expect(card).not.toContainElement(control);
     }

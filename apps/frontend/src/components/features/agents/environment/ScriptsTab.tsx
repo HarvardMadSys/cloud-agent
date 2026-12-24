@@ -1,11 +1,12 @@
 'use client';
 
 import { Disclosure } from '@/components/ui/Disclosure';
-import { FIELD_HINT, FormField } from '@/components/ui/FormField';
+import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers';
 import { suggestEnvironmentScript } from '@/lib/api/environments';
 import type { EnvironmentConfig } from '@/lib/api/environments';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
+import type { Action } from '@/lib/useAction';
 
 /** In the order they run. */
 export const SCRIPTS = [
@@ -57,7 +58,7 @@ export function ScriptsTab({
   suggestions: ScriptSuggestion[] | null;
   setSuggestions: (suggestions: ScriptSuggestion[] | null) => void;
   change: (next: EnvironmentConfig) => void;
-  perform: (action: () => Promise<unknown>) => Promise<void>;
+  perform: Action<never>['run'];
 }) {
   const t = useT();
   return (
@@ -66,6 +67,7 @@ export function ScriptsTab({
         <section key={key}>
           <FormField
             label={t(label)}
+            about={t(help)}
             error={tooLong(t, label, value[key])}
             action={
               key === 'setup_script' ? (
@@ -87,10 +89,6 @@ export function ScriptsTab({
           >
             {(control) => (
               <>
-                {/* Over the box, by its label: the box is tall, and grows. */}
-                <p id={`${control.id}-help`} className={FIELD_HINT}>
-                  {t(help)}
-                </p>
                 {key === 'setup_script' && suggestions ? (
                   suggestions.length ? (
                     <ul className="divide-y divide-border rounded-md border border-border text-sm">
@@ -117,9 +115,6 @@ export function ScriptsTab({
                 ) : null}
                 <textarea
                   {...control}
-                  aria-describedby={[control['aria-describedby'], `${control.id}-help`]
-                    .filter(Boolean)
-                    .join(' ')}
                   className="ui-input min-h-24 w-full font-mono text-xs"
                   value={value[key] ?? ''}
                   spellCheck={false}

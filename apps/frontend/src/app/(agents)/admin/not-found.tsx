@@ -9,7 +9,7 @@ export default function AdminNotFound() {
   const t = useT();
   return (
     <AdminPage section="notFound" translated>
-      <PageHeader oneLine title={t('notFound.title')} description={t('notFound.body')} />
+      <PageHeader title={t('notFound.title')} description={t('notFound.body')} />
     </AdminPage>
   );
 }

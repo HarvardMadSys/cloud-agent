@@ -8,7 +8,7 @@ import { Select } from '@/components/ui/Select';
 import type { AgentRunnerHost } from '@/lib/api/admin';
 import type { ComputeServerSnapshot } from '@/lib/api/compute';
 
-import { FINE_PRINT } from '../console';
+import { HeadingAbout } from '../console';
 import { placementLabel, UNAVAILABLE_PLACEMENT } from './format';
 
 interface PlacementControlProps {
@@ -24,7 +24,7 @@ interface PlacementControlProps {
   /** Every server by its physical name, for the option labels. */
   servers: { name: string; members: { host: string }[] }[];
   computeInventory: ComputeServerSnapshot | null;
-  onPin: (host: string | null) => Promise<void>;
+  onPin: (host: string | null) => void;
 }
 
 export default function PlacementControl({
@@ -39,14 +39,19 @@ export default function PlacementControl({
 }: PlacementControlProps) {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-      <label htmlFor="server-placement" className={FIELD_LABEL}>
-        New sandbox location
-      </label>
+      <HeadingAbout
+        name="New sandbox location"
+        about="Every new sandbox goes there. Existing sandboxes stay on their server."
+      >
+        <label htmlFor="server-placement" className={FIELD_LABEL}>
+          New sandbox location
+        </label>
+      </HeadingAbout>
       <Select
         id="server-placement"
         disabled={busy || !loaded}
         value={activeHost ? (selectionUnavailable ? '__unavailable__' : activeHost) : ''}
-        onValueChange={(next) => void onPin(next || null)}
+        onValueChange={(next) => onPin(next || null)}
         className="ui-input w-full sm:w-auto sm:min-w-56"
         options={[
           { value: '', label: 'Automatic — available servers' },
@@ -57,17 +62,14 @@ export default function PlacementControl({
           })),
         ]}
       />
-      <p className={FINE_PRINT}>
-        All new sandboxes use this location. Existing sandboxes stay on their current server.
-      </p>
       {selectionUnavailable && (
         <div role="alert" className="basis-full text-sm text-status-warning">
           The selected server cannot accept new chats.
           <button
             type="button"
-            disabled={busy}
-            onClick={() => void onPin(null)}
-            className="ml-2 underline"
+            aria-disabled={busy}
+            onClick={() => onPin(null)}
+            className="ml-2 underline ui-button-held"
           >
             Clear unavailable selection
           </button>

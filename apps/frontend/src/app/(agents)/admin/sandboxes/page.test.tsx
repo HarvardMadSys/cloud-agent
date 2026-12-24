@@ -53,6 +53,7 @@ import { getComputeServers } from '@/lib/api/compute';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
 import { answerConfirmations } from '@/test/dialogs';
+import { expectReady } from '@/test/heldRequest';
 import { fakePollTimers } from '@/test/pollTimers';
 
 type InventoryPage = Awaited<ReturnType<typeof getAdminSandboxes>>;
@@ -206,9 +207,7 @@ describe('running sandbox inventory', () => {
     expect(screen.getByRole('checkbox', { name: 'Select sandbox target-two' })).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Stop idle sandboxes' }));
     await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Stop 2 idle sandboxes owned by owner-one' }),
-      ).toBeEnabled(),
+      expectReady(screen.getByRole('button', { name: 'Stop 2 idle sandboxes owned by owner-one' })),
     );
     expect(getAdminSandbox).toHaveBeenCalledTimes(2);
     expect(
@@ -290,9 +289,7 @@ describe('running sandbox inventory', () => {
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all visible sandboxes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Stop idle sandboxes' }));
     await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Stop 2 idle sandboxes owned by owner-one' }),
-      ).toBeEnabled(),
+      expectReady(screen.getByRole('button', { name: 'Stop 2 idle sandboxes owned by owner-one' })),
     );
     fireEvent.click(
       screen.getByRole('button', { name: 'Stop 2 idle sandboxes owned by owner-one' }),
@@ -333,9 +330,7 @@ describe('running sandbox inventory', () => {
     expect(statValue('Running sandboxes')).toHaveTextContent('0');
     // #1722: the cards count running sandboxes only, and say so beside a list that holds others.
     expect(
-      screen.getByText(
-        'These figures count running sandboxes only; the list below also shows 1 sandbox that is not running.',
-      ),
+      screen.getByText('Running sandboxes only; the list also shows 1 not running.'),
     ).toBeInTheDocument();
   });
 
@@ -365,9 +360,7 @@ describe('running sandbox inventory', () => {
     answerConfirmations();
     render(<AdminSandboxesPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show details for Fix login' }));
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Stop idle sandbox' })).toBeEnabled(),
-    );
+    await waitFor(() => expectReady(screen.getByRole('button', { name: 'Stop idle sandbox' })));
     fireEvent.click(screen.getByRole('button', { name: 'Stop idle sandbox' }));
     expect(await screen.findByText(/Stop requested\. Waiting for the host/)).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Sandbox state' })).toHaveTextContent('All states');
@@ -395,9 +388,7 @@ describe('running sandbox inventory', () => {
     answerConfirmations();
     render(<AdminSandboxesPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show details for Fix login' }));
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Stop idle sandbox' })).toBeEnabled(),
-    );
+    await waitFor(() => expectReady(screen.getByRole('button', { name: 'Stop idle sandbox' })));
     fireEvent.click(screen.getByRole('button', { name: 'Stop idle sandbox' }));
     await waitFor(() => expect(getAdminSandboxes).toHaveBeenCalledTimes(2));
     await act(async () => {});
@@ -426,9 +417,7 @@ describe('running sandbox inventory', () => {
     answerConfirmations();
     render(<AdminSandboxesPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show details for Fix login' }));
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Stop idle sandbox' })).toBeEnabled(),
-    );
+    await waitFor(() => expectReady(screen.getByRole('button', { name: 'Stop idle sandbox' })));
     fireEvent.click(refreshButton());
     await waitFor(() => expect(getAdminSandboxes).toHaveBeenCalledTimes(2));
     const oldSignal = vi.mocked(getAdminSandboxes).mock.calls[1][1];

@@ -132,6 +132,7 @@ export function NewTaskFrame({
   );
 }
 
+/** What a task becomes is said on a first visit alone, for a task on a repository. */
 export function NewTaskHeading({
   avatar,
   temporary,
@@ -153,15 +154,11 @@ export function NewTaskHeading({
       <h1 className="mt-3 text-balance text-[1.75rem] font-semibold leading-8 tracking-[-0.026em] text-foreground sm:text-[2.125rem] sm:leading-[39px] [@media(min-height:800px)]:mt-5">
         {t('composer.heading')}
       </h1>
-      <p className="mt-2.5 max-w-md text-balance text-[15px] leading-[22px] text-secondary">
-        {t(
-          firstVisit
-            ? temporary
-              ? 'composer.subheadingTemporary'
-              : 'composer.subheadingFirstVisit'
-            : 'composer.subheading',
-        )}
-      </p>
+      {firstVisit && !temporary ? (
+        <p className="mt-2.5 max-w-md text-balance text-[15px] leading-[22px] text-secondary">
+          {t('composer.subheadingFirstVisit')}
+        </p>
+      ) : null}
     </div>
   );
 }

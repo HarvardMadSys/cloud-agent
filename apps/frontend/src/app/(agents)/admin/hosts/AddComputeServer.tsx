@@ -108,6 +108,13 @@ function parseSandboxStoragePath(value: string): string {
   return normalized;
 }
 
+/** What a machine that is not created for this server has to have already. */
+function machineNeeds(cloud: boolean): string | undefined {
+  return cloud
+    ? undefined
+    : 'The server needs Ubuntu 22.04, 24.04 or 26.04 on x86-64 with KVM, and the SSH user needs passwordless sudo.';
+}
+
 /**
  * Where the server keeps sandboxes, workspaces and session data: asked, or
  * shown when the node prepares it itself at first boot.
@@ -117,22 +124,23 @@ function SandboxStorage({
   value,
   onChange,
   error,
-  hint,
+  about,
 }: {
   prepared: string | null;
   value: string;
   onChange: (value: string) => void;
   error?: string;
-  hint: string;
+  /** Where this provider's own template mounts its data disk. */
+  about: string;
 }) {
   if (prepared) {
     return (
-      <Section level={3} title="Sandbox storage">
-        <p className={`pt-2.5 ${FINE_PRINT}`}>
-          Sandboxes, workspaces, and session data are stored at{' '}
-          <code className="font-mono">{prepared}</code> on the node’s own disk. The node prepares it
-          when it first boots, so there is nothing to set.
-        </p>
+      <Section
+        level={3}
+        title="Sandbox storage"
+        about="Where the node keeps sandboxes, workspaces and session data, on its own disk. It prepares the directory when it first boots."
+      >
+        <p className="pt-2.5 font-mono text-sm leading-6 text-foreground">{prepared}</p>
       </Section>
     );
   }
@@ -141,12 +149,11 @@ function SandboxStorage({
       <FormField
         layout="setting"
         label="Sandbox storage path"
-        hint={
+        hint="An absolute path to a mount point on this server."
+        about={
           <>
-            Absolute path to a mount point on this server, such as a mounted data disk. Sandboxes,
-            workspaces, and session data are stored there. On a machine with one disk, bind a folder
-            onto itself in /etc/fstab.
-            {hint}
+            Sandboxes, workspaces and session data are stored there. On a machine with one disk,
+            bind a folder onto itself in /etc/fstab.{about}
           </>
         }
         error={error}
@@ -391,7 +398,7 @@ export default function AddComputeServer({
         void submit();
       }}
     >
-      <fieldset disabled={busy} className="m-0 flex min-w-0 flex-col gap-8 border-0 p-0">
+      <fieldset disabled={busy} className="m-0 mb-8 flex min-w-0 flex-col gap-8 border-0 p-0">
         <div>
           <fieldset className="min-w-0">
             <legend className={`float-left w-full border-b border-border pb-2 ${SECTION_HEADING}`}>
@@ -417,16 +424,7 @@ export default function AddComputeServer({
                       setAccount(initialCredential(item, connections));
                     }}
                   />
-                  <span className="min-w-0">
-                    <span className="block text-sm font-medium text-foreground">{item.label}</span>
-                    <span className="block text-xs leading-5 text-secondary">
-                      {item.id === 'existing_ssh'
-                        ? 'Connect a machine you already have'
-                        : item.modes.includes('provision')
-                          ? 'Create or connect a cloud server'
-                          : 'Connect a cloud server'}
-                    </span>
-                  </span>
+                  <span className="min-w-0 text-sm font-medium text-foreground">{item.label}</span>
                 </label>
               ))}
             </div>
@@ -453,7 +451,7 @@ export default function AddComputeServer({
               ))}
             </fieldset>
           )}
-          <FormField layout="setting" label="Server name" hint="Name shown in your server list.">
+          <FormField layout="setting" label="Server name">
             <input
               className={inputClass}
               required
@@ -506,34 +504,25 @@ export default function AddComputeServer({
             value={sandboxStoragePath}
             onChange={setSandboxStorageInput}
             error={fieldErrors.sandbox_storage_path}
-            hint={
+            about={
               providerId === 'cloudlab' && mode === 'provision'
-                ? ` CloudLab’s small-lan profile mounts its data disk at ${CLOUDLAB_DATA_MOUNT}; change this if your template mounts it elsewhere.`
+                ? ` CloudLab’s small-lan profile mounts its data disk at ${CLOUDLAB_DATA_MOUNT}.`
                 : ''
             }
           />
         )}
         {!observeOnly && provider && (!cloud || accessFields.length > 0) && (
-          <Section level={3} title="SSH access">
+          <Section level={3} title="SSH access" about={machineNeeds(cloud)}>
             <ProviderFields
               fields={accessFields}
               values={values}
               onChange={setValues}
               errors={fieldErrors}
             />
-            {!cloud && (
-              <>
-                <p className={`pt-2.5 ${FINE_PRINT}`}>
-                  The server needs Ubuntu 22.04, 24.04 or 26.04 on x86-64 with KVM, and the SSH user
-                  needs passwordless sudo. Add server checks the machine first and adds nothing
-                  until it passes.
-                </p>
-                {accountError && (
-                  <ErrorText role="alert" className="mt-2 text-sm leading-6">
-                    {accountError}
-                  </ErrorText>
-                )}
-              </>
+            {!cloud && accountError && (
+              <ErrorText role="alert" className="mt-2 text-sm leading-6">
+                {accountError}
+              </ErrorText>
             )}
           </Section>
         )}
@@ -571,21 +560,22 @@ export default function AddComputeServer({
           </div>
         )}
         <ServerCheckNotice failed={failedCheck} />
-        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border pt-4">
-          <p className={FINE_PRINT}>
-            {observeOnly
-              ? 'Tracks status only. This resource cannot run sandboxes.'
-              : 'Access checks and setup run automatically.'}
-          </p>
-          <button
-            className={primaryClass}
-            type="submit"
-            disabled={!provider || settingsMissing || (!observeOnly && !deploymentConfigured)}
-          >
-            {submitLabel({ busy, checking, observeOnly, mode })}
-          </button>
-        </div>
       </fieldset>
+      {/* Outside the fieldset: disabled with the fields, the button pressed would lose focus. */}
+      <div className="flex flex-wrap items-center justify-end gap-4 border-t border-border pt-4">
+        {observeOnly && (
+          <p className={`mr-auto ${FINE_PRINT}`}>This resource cannot run sandboxes.</p>
+        )}
+        <button
+          className={`${primaryClass} ui-button-held`}
+          type="submit"
+          disabled={!provider || settingsMissing || (!observeOnly && !deploymentConfigured)}
+          aria-disabled={busy}
+          aria-busy={busy}
+        >
+          {submitLabel({ busy, checking, observeOnly, mode })}
+        </button>
+      </div>
       <Notice error className="my-3">
         {error}
       </Notice>

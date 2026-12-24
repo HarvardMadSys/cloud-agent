@@ -90,7 +90,7 @@ test('a draft is rewritten on the selected connection after its questions are an
   await page.getByRole('button', { name: 'Use this' }).click();
   await expect(draft).toHaveValue(rewritten);
   await expect(draft).toBeFocused();
-  await expect(page.getByText('Prompt improved. Review it before sending.')).toBeVisible();
+  await expect(page.getByText('Prompt improved.')).toBeVisible();
   await page.getByRole('button', { name: 'Revert' }).click();
   await expect(draft).toHaveValue('add export');
   await expect(page.getByRole('button', { name: 'Revert' })).toHaveCount(0);

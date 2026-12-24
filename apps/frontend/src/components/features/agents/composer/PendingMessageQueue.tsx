@@ -141,7 +141,7 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
 /** A narrow queue leaves the action's word to its icon and tooltip. */
 const ACTION_WORD = 'hidden [@container(min-width:30rem)]:inline';
 const ACTION_BUTTON =
-  'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-secondary ui-press enabled:hover:bg-gray-200/70 enabled:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 dark:enabled:hover:bg-white/10';
+  'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-secondary ui-press enabled:hover:bg-gray-200/70 enabled:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 dark:enabled:hover:bg-white/10 ui-button-held';
 const TEXT_BUTTON = 'ui-button ui-button-ghost ui-button-compact';
 const PRIMARY_BUTTON = 'ui-button ui-button-primary ui-button-compact';
 const OUTLINE_BUTTON = 'ui-button ui-button-secondary ui-button-compact';
@@ -157,6 +157,7 @@ function ActionButton({
   label,
   title,
   word,
+  busy,
   disabled,
   onClick,
 }: {
@@ -164,6 +165,8 @@ function ActionButton({
   label: string;
   title: string;
   word: string;
+  /** While a change to this message is sent. */
+  busy: boolean;
   disabled: boolean;
   onClick: () => void;
 }) {
@@ -174,7 +177,10 @@ function ActionButton({
       aria-label={label}
       title={title}
       disabled={disabled}
-      onClick={onClick}
+      aria-disabled={busy}
+      onClick={() => {
+        if (!busy) onClick();
+      }}
       className={ACTION_BUTTON}
     >
       {ACTION_ICONS[action]}
@@ -266,7 +272,7 @@ export function PendingMessageQueue({
   const settle = useCallback(
     async (message: PendingMessageApi, prompt: string | null) => {
       const editor = editors[message.id];
-      if (!editor) return;
+      if (!editor || editor.saving) return;
       if (prompt !== null && !prompt.trim()) {
         setEditors((current) => ({
           ...current,
@@ -416,9 +422,12 @@ export function PendingMessageQueue({
               type="button"
               data-action="resume"
               aria-label={t('queue.resumeLabel')}
-              disabled={queue.resuming || disabled}
-              onClick={() => void resume()}
-              className={`shrink-0 ${OUTLINE_BUTTON}`}
+              disabled={disabled}
+              aria-disabled={queue.resuming}
+              onClick={() => {
+                if (!queue.resuming) void resume();
+              }}
+              className={`shrink-0 ${OUTLINE_BUTTON} ui-button-held`}
             >
               {t('queue.resume')}
             </button>
@@ -489,18 +498,19 @@ export function PendingMessageQueue({
                     <button
                       type="button"
                       data-action="cancel"
-                      disabled={editor.saving}
+                      aria-disabled={editor.saving}
                       onClick={() => void settle(message, null)}
-                      className={TEXT_BUTTON}
+                      className={`${TEXT_BUTTON} ui-button-held`}
                     >
                       {t('queue.cancelEdit')}
                     </button>
                     <button
                       type="button"
                       data-action="save"
-                      disabled={editor.saving}
+                      aria-disabled={editor.saving}
+                      aria-busy={editor.saving}
                       onClick={() => void settle(message, editor.draft)}
-                      className={PRIMARY_BUTTON}
+                      className={`${PRIMARY_BUTTON} ui-button-held`}
                     >
                       {editor.saving ? t('queue.saving') : t('queue.save')}
                     </button>
@@ -567,7 +577,8 @@ export function PendingMessageQueue({
                     label={t('queue.editLabel')}
                     title={t('queue.edit')}
                     word={t('queue.edit')}
-                    disabled={locked || busy}
+                    busy={busy}
+                    disabled={locked}
                     onClick={() => void openEditor(message)}
                   />
                   <ActionButton
@@ -575,7 +586,8 @@ export function PendingMessageQueue({
                     label={t('queue.deleteLabel')}
                     title={t('queue.delete')}
                     word={t('queue.delete')}
-                    disabled={locked || busy}
+                    busy={busy}
+                    disabled={locked}
                     onClick={() => void remove(message)}
                   />
                   {queue.canSendNow ? (
@@ -584,9 +596,9 @@ export function PendingMessageQueue({
                       label={t('queue.sendNowLabel')}
                       title={sendNowTitle(message, files, liveTurn, t)}
                       word={t('queue.sendNow')}
+                      busy={busy}
                       disabled={
                         locked ||
-                        busy ||
                         message.state !== 'queued' ||
                         Boolean(files) ||
                         choosesOtherModel(message, liveTurn)

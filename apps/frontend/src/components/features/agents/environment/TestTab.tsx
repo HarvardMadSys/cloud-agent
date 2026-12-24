@@ -4,7 +4,9 @@ import type { RefObject } from 'react';
 import { useT } from '@/components/providers';
 import { cancelEnvironmentRun } from '@/lib/api/environments';
 import type { EnvironmentConfig, EnvironmentRun } from '@/lib/api/environments';
+import type { Action } from '@/lib/useAction';
 import { EnvironmentSteps, StateBadge } from './EnvironmentStatus';
+import { About } from '@/components/ui/About';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorText } from '@/components/ui/ErrorText';
 
@@ -31,7 +33,7 @@ export function TestTab({
   /** The dialog's button that starts a test, which takes focus once one is cancelled. */
   testButton: RefObject<HTMLButtonElement>;
   setRun: (run: EnvironmentRun) => void;
-  perform: (action: () => Promise<unknown>) => Promise<void>;
+  perform: Action<never>['run'];
 }) {
   const t = useT();
   const testIsOlder =
@@ -41,11 +43,11 @@ export function TestTab({
         (runVersion.revision !== value.revision || runVersion.global !== globals.revision)));
   return (
     <div className="space-y-4">
-      <p className="text-sm text-secondary">{t('environment.testHelp')}</p>
       {run ? (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <StateBadge state={run.state} />
+            <About name={t('environment.runTest')}>{t('environment.testEffects')}</About>
             {run.base_sha ? (
               <span className="font-mono text-xs text-muted">
                 {t('environment.testedCommit', { sha: run.base_sha.slice(0, 8) })}
@@ -77,7 +79,9 @@ export function TestTab({
           ) : null}
         </div>
       ) : (
-        <EmptyState boxed>{t('environment.noTest')}</EmptyState>
+        <EmptyState boxed>
+          {t('environment.noTest')} {t('environment.testEffects')}
+        </EmptyState>
       )}
     </div>
   );

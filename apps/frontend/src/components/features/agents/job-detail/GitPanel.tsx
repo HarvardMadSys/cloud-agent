@@ -1,14 +1,16 @@
 'use client';
 
 import { useLocale, useT } from '@/components/providers';
+import { About } from '@/components/ui/About';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { ShowMore } from '@/components/ui/ShowMore';
 import type { AgentGitWorkspaceApi } from '@/lib/api/agents';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
+import { useLoadWhen } from '@/lib/onDemand';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { AgentDiffFile, AgentJob } from '../types';
-import { ChangedFilePreview } from '../workspace/ChangedFilePreview';
+import { DeferredChangedFilePreview } from '../workspace/DeferredChangedFilePreview';
 import { DiffFileFacts } from '../workspace/DiffFileFacts';
 import { useChangeCount, type ShownChangeCount } from '../workspace/changeCount';
 import { diffDisplay } from '../workspace/diffDisplay';
@@ -124,14 +126,15 @@ function GitHeading({
   if (isTemporaryWorkspace(job.repo)) {
     return (
       <>
-        <div className="min-w-0 flex-1 basis-60">
+        <div className="flex min-w-0 flex-1 items-center gap-1">
           <p className="truncate text-sm font-medium text-gray-800 dark:text-gray-200">
             {t('temporaryWorkspace.name')}
           </p>
-          {/* The host's Git leaves these out, as a repository's .gitignore would. */}
-          <p className="mt-0.5 text-xs leading-5 text-secondary">
-            {t('gitPanel.scratchFiles')} {t('gitPanel.scratchIgnored')}
-          </p>
+          <About name={t('temporaryWorkspace.name')}>
+            <p>{t('gitPanel.scratchFiles')}</p>
+            {/* The host's Git leaves these out, as a repository's .gitignore would. */}
+            <p>{t('gitPanel.scratchIgnored')}</p>
+          </About>
         </div>
         <WorkspaceDownloadButton jobId={job.id} />
       </>
@@ -199,7 +202,9 @@ export function GitPanel({
   onShowFiles?: () => void;
 }) {
   const t = useT();
-  const views = isTemporaryWorkspace(job.repo) ? SCRATCH_VIEWS : REPOSITORY_VIEWS;
+  const scratch = isTemporaryWorkspace(job.repo);
+  const views = scratch ? SCRATCH_VIEWS : REPOSITORY_VIEWS;
+  useLoadWhen(scratch, DeferredChangedFilePreview);
   const [view, setView] = useState<GitView>(views[0]);
   const gitId = useId();
   const [live, setLive] = useState<AgentGitWorkspaceApi | null>(null);
@@ -300,9 +305,11 @@ export function GitPanel({
         <GitReadChip read={read} />
         <button
           type="button"
-          onClick={() => setRefreshKey((value) => value + 1)}
-          disabled={loading}
-          className="ui-focus-ring ml-auto min-h-8 rounded-md px-2.5 text-xs font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          onClick={() => {
+            if (!loading) setRefreshKey((value) => value + 1);
+          }}
+          aria-disabled={loading}
+          className="ui-focus-ring ml-auto min-h-8 rounded-md px-2.5 text-xs font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11 ui-button-held"
         >
           {t(loading ? 'gitPanel.refreshing' : 'gitPanel.refresh')}
         </button>
@@ -325,11 +332,7 @@ export function GitPanel({
         ) : null}
       </div>
 
-      <GitReadNotice
-        failure={error}
-        scratch={isTemporaryWorkspace(job.repo)}
-        onShowFiles={onShowFiles}
-      />
+      <GitReadNotice failure={error} scratch={scratch} onShowFiles={onShowFiles} />
 
       <div id={`${gitId}-panel`} role="tabpanel" aria-labelledby={`${gitId}-tab-${view}`}>
         {view === 'review' ? (
@@ -412,7 +415,7 @@ export function GitPanel({
           >
             {(file) =>
               view === 'preview' ? (
-                <ChangedFilePreview
+                <DeferredChangedFilePreview
                   jobId={job.id}
                   file={file}
                   active={active}

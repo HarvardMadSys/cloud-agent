@@ -1,9 +1,10 @@
 'use client';
 
-import type { ComponentProps } from 'react';
+import { useMemo, type ComponentProps } from 'react';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { changedFileCount, knownChangeCount } from '../workspace/workspaceGitMetadata';
 import { useT } from '@/components/providers';
+import { About } from '@/components/ui/About';
 import { Callout } from '@/components/ui/Callout';
 import { CheckIcon } from '@/components/ui/icons';
 import type { TranslationKey } from '@/lib/i18n/translate';
@@ -26,6 +27,7 @@ import {
 import type { AgentEvent, AgentJob } from '../types';
 import type { RunRecovery } from './runRecovery';
 import { RunRecoveryActions } from './RunRecoveryActions';
+import { savedEdits, type SavedEdits } from './savedEdits';
 import { SavedEditsNote } from './SavedEditsNote';
 import { TurnDownloadAction } from './TurnDownloadAction';
 
@@ -70,19 +72,8 @@ function RunGuidance({
   if (job.state === 'cancelled' && !started) {
     return <p className="mt-1 text-xs text-secondary">{t('outcome.stoppedBeforeStart')}</p>;
   }
-  if (job.state === 'cancelled') {
-    return <p className="mt-1 text-xs text-secondary">{t('outcome.stoppedFollowUp')}</p>;
-  }
-  if (job.state === 'failed') {
-    return (
-      <p className="mt-1 text-xs text-secondary">
-        {t(
-          job.failureCause === 'repository_too_large'
-            ? 'outcome.repositoryLimit'
-            : 'outcome.failedFollowUp',
-        )}
-      </p>
-    );
+  if (job.state === 'failed' && job.failureCause === 'repository_too_large') {
+    return <p className="mt-1 text-xs text-secondary">{t('outcome.repositoryLimit')}</p>;
   }
   return null;
 }
@@ -335,6 +326,28 @@ function mayKeepEdits(job: AgentJob, laterTurn: boolean): boolean {
   return !laterTurn && !lostContextCause(job, laterTurn) && knownChangeCount(job) !== 0;
 }
 
+const NO_EDITS: SavedEdits = { count: 0, paths: [] };
+
+/** What the card's line about saved edits and its View changes leave out. */
+function CardAbout({
+  name,
+  edits,
+  changes,
+}: {
+  name: string;
+  edits: SavedEdits;
+  changes: boolean;
+}) {
+  const t = useT();
+  if (edits.count === 0 && !changes) return null;
+  return (
+    <About name={name}>
+      {edits.count > 0 ? <p>{t('outcome.commandsMayEdit')}</p> : null}
+      {changes ? <p>{t('outcome.wholeWorkspace')}</p> : null}
+    </About>
+  );
+}
+
 /**
  * A turn that failed or was stopped: why, what it left by its own records, and what the owner can
  * do next. It never says what was not done: nothing records that.
@@ -353,25 +366,30 @@ function StoppedCard({
   onOpenDiff: () => void;
 }) {
   const t = useT();
+  const title = t(job.state === 'failed' ? 'outcome.failed' : 'outcome.stopped');
   const runNote = ownerRunNote(job, t('runDetails.failureMissing'));
   const commands = useBackgroundCommands(job.state, left?.events ?? NO_EVENTS);
   const changes = offersChanges(job, laterTurn);
+  const kept = mayKeepEdits(job, laterTurn);
+  const events = left?.events;
+  const edits = useMemo(() => (kept && events ? savedEdits(events) : NO_EDITS), [kept, events]);
   const terminal = commands.length > 0 ? left?.onOpenTerminal : undefined;
   // A recorded call proves that the turn ran, whatever became of its sandbox.
   const started =
     workspaceStarted(job) || Boolean(left?.events.some((event) => event.kind === 'tool_use'));
   return (
     <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3 [container-type:inline-size]">
-      <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
-        {t(job.state === 'failed' ? 'outcome.failed' : 'outcome.stopped')}
-      </p>
+      <div className="flex items-center gap-1">
+        <p className="text-sm font-medium text-gray-900 dark:text-gray-50">{title}</p>
+        <CardAbout name={title} edits={edits} changes={changes} />
+      </div>
       {runNote ? (
         <p className="mt-0.5 text-xs whitespace-pre-wrap text-secondary [overflow-wrap:anywhere]">
           {runNote}
         </p>
       ) : null}
       <RunGuidance job={job} laterTurn={laterTurn} started={started} />
-      {left && mayKeepEdits(job, laterTurn) ? <SavedEditsNote events={left.events} /> : null}
+      <SavedEditsNote edits={edits} />
       <BackgroundCommandList job={job} commands={commands} look="part" />
       <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden">
         {recovery ? <RunRecoveryActions recovery={recovery} /> : null}
@@ -385,10 +403,6 @@ function StoppedCard({
           </div>
         ) : null}
       </div>
-      {/* An earlier turn has no View changes to explain. */}
-      {changes ? (
-        <p className="mt-2 text-xs text-secondary">{t('outcome.wholeWorkspace')}</p>
-      ) : null}
     </div>
   );
 }

@@ -62,15 +62,15 @@ export default function ThisNodeFields({
               <span className="font-medium text-foreground">
                 {address}
                 {control.port !== '22' && control.port ? ` port ${control.port}` : ''}
-              </span>{' '}
-              over SSH, and servers reach it at that address.
+              </span>
+              .
             </>
           ) : (
             'This deployment does not name an SSH address for this node: enter it below.'
           )}
         </p>
       )}
-      <FormField layout="setting" label="SSH username">
+      <FormField layout="setting" label="SSH username" hint="Needs passwordless sudo.">
         <input
           className={inputClass}
           required
@@ -87,12 +87,9 @@ export default function ThisNodeFields({
             {keyName ?? (addingKey ? 'A new key, added below' : 'None chosen yet')}
           </p>
         )}
-        <p className="text-xs leading-5 text-secondary">
-          Every server signs in with this key.{' '}
-          <a className={TEXT_LINK} href={`#${SSH_KEY_SECTION}`}>
-            Change it under SSH key
-          </a>
-        </p>
+        <a className={`text-xs leading-5 ${TEXT_LINK}`} href={`#${SSH_KEY_SECTION}`}>
+          Change it under SSH key
+        </a>
       </div>
       {addingKey && sshProvider && (
         <CredentialFields
@@ -109,9 +106,6 @@ export default function ThisNodeFields({
         summary="Different SSH address or port"
         summaryClassName="text-sm text-foreground"
       >
-        <p className="mt-2 text-xs leading-5 text-secondary">
-          For when servers reach this node by another name than the deployment gave.
-        </p>
         <div className="mt-1">
           <FormField layout="setting" label="SSH address">
             <input

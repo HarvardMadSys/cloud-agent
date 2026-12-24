@@ -1,11 +1,12 @@
 'use client';
 
+import { About } from '@/components/ui/About';
 import { Switch } from '@/components/ui/Switch';
 import { Disclosure } from '@/components/ui/Disclosure';
 import { EmptyState } from '@/components/ui/EmptyState';
 import Link from 'next/link';
 import { McpNoToolsYet, McpProgramTools } from './McpProgramTools';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import {
   getMcpThreadBindings,
   updateMcpThreadBinding,
@@ -15,6 +16,7 @@ import {
   type McpCapabilityKind,
   type McpPolicy,
 } from '@/lib/api/mcp';
+import { useAction } from '@/lib/useAction';
 import { failureText } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
@@ -118,10 +120,12 @@ function uniqueBindingAliases(bindings: McpBindingApi[]): McpBindingApi[] {
 function PolicyControl({
   name,
   value,
+  held,
   onChange,
 }: {
   name: string;
   value: McpPolicy;
+  held: boolean;
   onChange: (policy: McpPolicy) => void;
 }) {
   return (
@@ -132,6 +136,7 @@ function PolicyControl({
       label={`Policy for ${name}`}
       items={POLICIES}
       value={value}
+      held={held}
       onChange={onChange}
       className="shrink-0"
     />
@@ -141,10 +146,12 @@ function PolicyControl({
 function CapabilityList({
   capabilities,
   selection,
+  held,
   onPolicy,
 }: {
   capabilities: McpCapabilityApi[];
   selection: Selection;
+  held: boolean;
   onPolicy: (kind: McpCapabilityKind, name: string, policy: McpPolicy) => void;
 }) {
   return (
@@ -174,6 +181,7 @@ function CapabilityList({
                 <PolicyControl
                   name={capability.name}
                   value={selection[key][capability.name] ?? 'deny'}
+                  held={held}
                   onChange={(policy) => onPolicy(capability.kind, capability.name, policy)}
                 />
               </div>
@@ -198,43 +206,36 @@ export function McpSessionPanel(props: McpSessionPanelProps) {
 function McpSessionPanelContent({ threadId }: McpSessionPanelProps) {
   const [bindings, setBindings] = useState<McpBindingApi[]>([]);
   const [selections, setSelections] = useState<Record<number, Selection>>({});
-  const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // A read and a save take turns, and no permission changes under either.
+  const { busy, error, run } = useAction<'load' | 'save'>((cause, key) =>
+    failureText(
+      cause,
+      key === 'load' ? 'Could not load MCP settings.' : 'Could not save server settings.',
+    ),
+  );
+  const loading = busy === 'load';
   const [notice, setNotice] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const selectionOperation = useRef(false);
   const load = useCallback(async () => {
-    if (selectionOperation.current) return;
-    selectionOperation.current = true;
-    setLoading(true);
-    setError(null);
-    try {
-      const bindingResponse = await getMcpThreadBindings(threadId);
-      const uniqueBindings = uniqueBindingAliases(bindingResponse.bindings);
-      setBindings(uniqueBindings);
-      setSelections(draftSelections(uniqueBindings));
-      if (
-        uniqueBindings.some(
-          (binding, index) => binding.alias !== bindingResponse.bindings[index].alias,
-        )
-      ) {
-        setNotice(
-          'Duplicate connection aliases were adjusted. Save permissions to apply these names.',
-        );
-      }
-      setLoaded(true);
-    } catch (cause: unknown) {
-      setError(failureText(cause, 'Could not load MCP settings.'));
-    } finally {
-      selectionOperation.current = false;
-      setLoading(false);
+    const bindingResponse = await getMcpThreadBindings(threadId);
+    const uniqueBindings = uniqueBindingAliases(bindingResponse.bindings);
+    setBindings(uniqueBindings);
+    setSelections(draftSelections(uniqueBindings));
+    if (
+      uniqueBindings.some(
+        (binding, index) => binding.alias !== bindingResponse.bindings[index].alias,
+      )
+    ) {
+      setNotice(
+        'Duplicate connection aliases were adjusted. Save permissions to apply these names.',
+      );
     }
+    setLoaded(true);
   }, [threadId]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void run(load, 'load');
+  }, [run, load]);
 
   function setPolicy(
     connectionId: number,
@@ -242,7 +243,6 @@ function McpSessionPanelContent({ threadId }: McpSessionPanelProps) {
     name: string,
     policy: McpPolicy,
   ) {
-    if (selectionOperation.current) return;
     setSelections((current) => {
       const selection = current[connectionId];
       if (!selection) return current;
@@ -256,37 +256,26 @@ function McpSessionPanelContent({ threadId }: McpSessionPanelProps) {
   }
 
   async function persist(binding: McpBindingApi, message: string) {
-    if (selectionOperation.current) return;
-    selectionOperation.current = true;
-    setSaving(true);
-    setError(null);
     setNotice(null);
-    try {
-      const payload: McpBindingRequest = {
-        connection_id: binding.connection_id,
-        alias: binding.alias,
-        enabled: binding.enabled,
-        use_defaults: binding.selection_pending,
-        tools: binding.tools,
-        resources: binding.resources,
-        prompts: binding.prompts,
-      };
-      const response = await updateMcpThreadBinding(threadId, payload);
-      setBindings(response.bindings);
-      // Keep unsaved edits to every other server.
-      const saved = response.bindings.find((item) => item.connection_id === binding.connection_id);
-      setSelections((drafts) => ({
-        ...draftSelections(response.bindings),
-        ...drafts,
-        ...(saved ? { [saved.connection_id]: draftSelection(saved) } : {}),
-      }));
-      setNotice(message);
-    } catch (cause: unknown) {
-      setError(failureText(cause, 'Could not save server settings.'));
-    } finally {
-      selectionOperation.current = false;
-      setSaving(false);
-    }
+    const payload: McpBindingRequest = {
+      connection_id: binding.connection_id,
+      alias: binding.alias,
+      enabled: binding.enabled,
+      use_defaults: binding.selection_pending,
+      tools: binding.tools,
+      resources: binding.resources,
+      prompts: binding.prompts,
+    };
+    const response = await updateMcpThreadBinding(threadId, payload);
+    setBindings(response.bindings);
+    // Keep unsaved edits to every other server.
+    const saved = response.bindings.find((item) => item.connection_id === binding.connection_id);
+    setSelections((drafts) => ({
+      ...draftSelections(response.bindings),
+      ...drafts,
+      ...(saved ? { [saved.connection_id]: draftSelection(saved) } : {}),
+    }));
+    setNotice(message);
   }
 
   function toggle(binding: McpBindingApi) {
@@ -300,12 +289,10 @@ function McpSessionPanelContent({ threadId }: McpSessionPanelProps) {
       enabled && !hasAllowedTools && !binding.selection_pending
         ? { ...binding, enabled, selection_pending: true, tools: {}, resources: {}, prompts: {} }
         : { ...binding, enabled };
-    void persist(
-      next,
-      enabled
-        ? `${binding.connection_label} will be available with your next message.`
-        : `${binding.connection_label} is off for this conversation.`,
-    );
+    const message = enabled
+      ? `${binding.connection_label} will be available with your next message.`
+      : `${binding.connection_label} is off for this conversation.`;
+    void run(() => persist(next, message), 'save');
   }
 
   function savePermissions(binding: McpBindingApi, reset = false) {
@@ -313,43 +300,39 @@ function McpSessionPanelContent({ threadId }: McpSessionPanelProps) {
     const next = reset
       ? { ...binding, selection_pending: true, tools: {}, resources: {}, prompts: {} }
       : { ...binding, ...selection };
-    void persist(
-      next,
-      reset
-        ? 'Permissions reset. Every tool is allowed.'
-        : 'Permissions saved. Restrictions apply immediately; newly available tools appear with your next message.',
-    );
+    const message = reset
+      ? 'Permissions reset. Every tool is allowed.'
+      : 'Permissions saved. Restrictions apply immediately; newly available tools appear with your next message.';
+    void run(() => persist(next, message), 'save');
   }
 
   return (
     <div>
-      <fieldset
-        aria-labelledby="mcp-selection"
-        className="mt-6 min-w-0"
-        disabled={loading || saving}
-      >
-        <div className="flex items-center justify-between gap-3">
+      <div className="mt-6 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-1">
           <h3 id="mcp-selection" className="text-sm font-semibold text-gray-900 dark:text-gray-100">
             MCP servers
           </h3>
-          <div className="flex gap-3 text-xs text-secondary">
-            <Link href="/settings/plugins" className="hover:underline">
-              Manage servers
-            </Link>
-            <button
-              type="button"
-              onClick={() => void load()}
-              disabled={loading}
-              className="hover:underline disabled:opacity-60"
-            >
-              {loading ? 'Refreshing…' : 'Refresh'}
-            </button>
-          </div>
+          <About name="MCP servers">
+            The agent calls the tools of these servers without asking. Deny a tool to keep the agent
+            from calling it.
+          </About>
         </div>
-        <p className="mt-2 text-xs leading-5 text-secondary">
-          Connected servers are available automatically. Your agent calls their tools without
-          asking, unless you deny a tool below.
-        </p>
+        <div className="flex gap-3 text-xs text-secondary">
+          <Link href="/settings/plugins" className="hover:underline">
+            Manage servers
+          </Link>
+          <button
+            type="button"
+            onClick={() => void run(load, 'load')}
+            aria-disabled={busy !== false}
+            className="ui-button-held hover:underline"
+          >
+            {loading ? 'Refreshing…' : 'Refresh'}
+          </button>
+        </div>
+      </div>
+      <fieldset aria-labelledby="mcp-selection" className="min-w-0" aria-busy={busy !== false}>
         {notice ? (
           <p role="status" className="mt-3 text-sm text-status-success">
             {notice}
@@ -365,7 +348,7 @@ function McpSessionPanelContent({ threadId }: McpSessionPanelProps) {
         ) : null}
         {loaded && bindings.length === 0 ? (
           <EmptyState as="div" boxed className="mt-4 text-sm">
-            <p>Connect a server to give your agent access to your tools and data.</p>
+            <p>No MCP servers yet.</p>
             <Link href="/settings/plugins" className="ui-link mt-3 inline-block font-medium">
               Add MCP server
             </Link>
@@ -394,6 +377,7 @@ function McpSessionPanelContent({ threadId }: McpSessionPanelProps) {
                 <Switch
                   aria-label={`Use ${binding.connection_label} in this task`}
                   checked={binding.enabled}
+                  busy={busy !== false}
                   onChange={() => toggle(binding)}
                 />
               </div>
@@ -416,6 +400,7 @@ function McpSessionPanelContent({ threadId }: McpSessionPanelProps) {
                   <CapabilityList
                     capabilities={binding.capabilities}
                     selection={selection}
+                    held={busy !== false}
                     onPolicy={(kind, name, policy) =>
                       setPolicy(binding.connection_id, kind, name, policy)
                     }
@@ -423,15 +408,18 @@ function McpSessionPanelContent({ threadId }: McpSessionPanelProps) {
                   <div className="mt-3 flex flex-wrap gap-3">
                     <button
                       type="button"
+                      aria-disabled={busy !== false}
+                      aria-busy={busy === 'save'}
                       onClick={() => savePermissions(binding)}
-                      className="ui-button ui-button-primary text-[13px]"
+                      className="ui-button ui-button-primary ui-button-held text-[13px]"
                     >
                       Save permissions
                     </button>
                     <button
                       type="button"
+                      aria-disabled={busy !== false}
                       onClick={() => savePermissions(binding, true)}
-                      className="text-xs text-secondary hover:underline"
+                      className="ui-button-held text-xs text-secondary hover:underline"
                     >
                       Reset to allow every tool
                     </button>

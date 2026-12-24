@@ -4,6 +4,7 @@ import { Switch } from '@/components/ui/Switch';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { Disclosing, DisclosingSlot } from '@/components/ui/Disclosing';
 import { MovingRows } from '@/components/ui/MovingRows';
+import { About } from '@/components/ui/About';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { ShowMore } from '@/components/ui/ShowMore';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
@@ -22,10 +23,11 @@ import {
   type AgentMemory,
   type AgentMemoryScope,
 } from '@/lib/api/agentMemory';
+import { useRefocus } from '@/lib/useRefocus';
 import { APIError } from '@/lib/utils/errors';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
 import { memoryScope } from './settingsReads';
-import { AddMemoryForm, BUSY, ClearConfirm, MemoryRow, ScopeUnread } from './MemoryScopeParts';
+import { AddMemoryForm, ClearConfirm, MemoryRow, ScopeUnread } from './MemoryScopeParts';
 
 const PROBLEMS = {
   error: 'settings.memory.error',
@@ -135,33 +137,16 @@ export function MemoryScopePanel({
     };
   }, [run, account, repo]);
 
-  // The `data-focus` of the control to focus once the one pressed has gone ('add': the new-memory
-  // field; 'clear': the Clear button, which may be outside the panel). Focus moved elsewhere
-  // meanwhile stays.
   const panel = useRef<HTMLDivElement>(null);
+  const refocus = useRefocus(panel);
+  // No name finds Clear, which may be drawn outside the panel.
   const clearButton = useRef<HTMLButtonElement>(null);
-  const [refocus, setRefocus] = useState<string | null>(null);
-  useEffect(() => {
-    if (refocus === null) return;
-    setRefocus(null);
-    const active = document.activeElement;
-    if (active && active !== document.body) return;
-    if (refocus === 'add') {
-      document.getElementById(addId)?.focus();
-      return;
-    }
-    if (refocus === 'clear') {
-      clearButton.current?.focus();
-      return;
-    }
-    const controls = panel.current?.querySelectorAll<HTMLElement>('[data-focus]') ?? [];
-    [...controls].find((control) => control.dataset.focus === refocus)?.focus();
-  }, [addId, refocus]);
+  const refocusClear = useRefocus(panel, clearButton);
 
   /** One change made from a row; once it is stored, focus goes to `target`. */
   const change = async (send: Change, target: string) => {
     if (pending) return;
-    if (await run(send)) setRefocus(target);
+    if (await run(send)) refocus(target);
   };
 
   const loadArchives = async () => {
@@ -174,7 +159,7 @@ export function MemoryScopePanel({
       return { ...page, archived: [...previous, ...page.archived] };
     }, true);
     // Show more stays while there are more and keeps focus, so this moves nothing.
-    if (loaded && added.first) setRefocus(`restore:${added.first}`);
+    if (loaded && added.first) refocus(`restore:${added.first}`);
   };
 
   const formatDate = (value: string) =>
@@ -202,7 +187,7 @@ export function MemoryScopePanel({
   ];
   const closeClear = () => {
     setConfirmClear(false);
-    setRefocus('clear');
+    refocusClear([]);
   };
 
   return (
@@ -221,7 +206,7 @@ export function MemoryScopePanel({
               }}
               // Marked, not disabled: focus comes back here once the scope is cleared.
               aria-disabled={pending || nothingToClear}
-              className={`ui-button ui-button-ghost ui-ghost-end aria-expanded:bg-surface-hover aria-expanded:text-foreground ${BUSY}`}
+              className="ui-button ui-button-ghost ui-ghost-end aria-expanded:bg-surface-hover aria-expanded:text-foreground ui-button-held"
             >
               {t('settings.memory.clear')}
             </button>
@@ -295,7 +280,7 @@ export function MemoryScopePanel({
                 onEdit={(text) => {
                   if (pending) return;
                   setEditing(text === null ? null : { id: memory.id, text });
-                  if (text === null) setRefocus(`edit:${memory.id}`);
+                  if (text === null) refocus(`edit:${memory.id}`);
                 }}
                 onSave={async () => {
                   if (!editing || pending) return;
@@ -303,12 +288,12 @@ export function MemoryScopePanel({
                   if (!(await run((signal) => updateMemory(memory, text, memory.repo, signal))))
                     return;
                   setEditing(null);
-                  setRefocus(`edit:${memory.id}`);
+                  refocus(`edit:${memory.id}`);
                 }}
                 onRemove={(confirming) => {
                   if (pending) return;
                   setRemoving(confirming ? memory.id : null);
-                  if (!confirming) setRefocus(`remove:${memory.id}`);
+                  if (!confirming) refocus(`remove:${memory.id}`);
                 }}
                 onConfirmRemove={async () => {
                   if (pending) return;
@@ -316,7 +301,7 @@ export function MemoryScopePanel({
                   const next = scope.memories[index + 1] ?? scope.memories[index - 1];
                   if (!(await run((signal) => deleteMemory(memory, signal)))) return;
                   setRemoving(null);
-                  setRefocus(next ? `edit:${next.id}` : 'add');
+                  refocus(next ? `edit:${next.id}` : 'add');
                 }}
               />
             ))}
@@ -376,7 +361,6 @@ function ScopeSwitches({
   const enabledTitleId = useId();
   const pausedId = useId();
   const importTitleId = useId();
-  const importHintId = useId();
   return (
     <>
       <SettingsRow
@@ -398,15 +382,13 @@ function ScopeSwitches({
         <SettingsRow
           title={t('settings.memory.nativeImport')}
           titleId={importTitleId}
-          description={t('settings.memory.nativeImportHint')}
-          descriptionId={importHintId}
+          about={t('settings.memory.nativeImportHint')}
         >
           <Switch
             checked={scope.native_import ?? false}
             busy={pending}
             onChange={(enabled) => onChange((signal) => setNativeImport(repo, enabled, signal))}
             aria-labelledby={importTitleId}
-            aria-describedby={importHintId}
           />
         </SettingsRow>
       ) : null}
@@ -447,7 +429,7 @@ function PendingSection({
                 type="button"
                 onClick={() => change((signal) => deleteMemory(memory, signal), target)}
                 aria-disabled={pending}
-                className={`ui-button ui-button-ghost ${BUSY}`}
+                className="ui-button ui-button-ghost ui-button-held"
               >
                 {t('settings.memory.discard')}
               </button>
@@ -456,7 +438,7 @@ function PendingSection({
                 data-focus={`approve:${memory.id}`}
                 onClick={() => change((signal) => approveMemory(memory, signal), target)}
                 aria-disabled={pending}
-                className={`ui-button ui-button-secondary ${BUSY}`}
+                className="ui-button ui-button-secondary ui-button-held"
               >
                 {t('settings.memory.approve')}
               </button>
@@ -485,29 +467,23 @@ function ArchivedSection({
   const { archived } = scope;
   if (archived.length === 0) return null;
   const more = scope.archived_next_cursor ? '+' : '';
+  const label = t('settings.memory.archived', { count: `${archived.length}${more}` });
   const shown = open ? archived : [];
   return (
     <Disclosing open={open}>
       <SettingsSection>
         <SettingsGroup as="ul" rows={open ? archived.map((memory) => memory.id) : null}>
-          <li className="bg-surface">
+          <li className="flex items-center bg-surface pr-4">
             <button
               type="button"
               aria-expanded={open}
               onClick={() => setOpen((current) => !current)}
-              className="ui-focus-ring flex min-h-[3.25rem] w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 text-foreground -outline-offset-2 ui-press-wide hover:bg-surface-hover"
+              className="ui-focus-ring flex min-h-[3.25rem] min-w-0 flex-1 items-center justify-between gap-3 py-2.5 pl-4 pr-3 text-left text-sm font-medium leading-5 text-foreground -outline-offset-2 ui-press-wide hover:bg-surface-hover"
             >
-              {t('settings.memory.archived', { count: `${archived.length}${more}` })}
+              {label}
               <DisclosureChevron open={open} className="text-muted" />
             </button>
-            {open ? (
-              <p
-                data-disclosure-body=""
-                className="max-w-lg text-pretty px-4 pb-3 pt-1 text-[13px] leading-5 text-secondary"
-              >
-                {t('settings.memory.archivedHint')}
-              </p>
-            ) : null}
+            <About name={label}>{t('settings.memory.archivedHint')}</About>
           </li>
           {shown.map((memory, index) => {
             // The next archived memory to restore, else the one restored.
@@ -526,7 +502,7 @@ function ArchivedSection({
                   data-focus={`restore:${memory.id}`}
                   onClick={() => change((signal) => restoreMemory(memory, signal), target)}
                   aria-disabled={pending}
-                  className={`ui-button ui-button-secondary ${BUSY}`}
+                  className="ui-button ui-button-secondary ui-button-held"
                 >
                   {t('settings.memory.restore')}
                 </button>

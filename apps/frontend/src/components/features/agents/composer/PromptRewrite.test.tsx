@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { rewritePrompt, type RewritePromptResult } from '@/lib/api/promptRewrite';
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
+import { expectReady, expectWaiting, press } from '@/test/heldRequest';
 import { PromptRewrite } from './PromptRewrite';
 
 vi.mock('@/lib/api/promptRewrite', () => ({ rewritePrompt: vi.fn() }));
@@ -106,9 +107,12 @@ it('offers the improved prompt beside the unchanged draft, and only Use this put
   const region = preview()!;
   expect(region.textContent).toBe(OPTIMIZED);
   expect(region).toHaveAttribute('tabindex', '0');
-  expect(region).toHaveAccessibleDescription('Your draft is unchanged until you choose Use this.');
   expect(region).toHaveFocus();
-  expect(screen.getByRole('button', { name: 'Improve prompt' })).toBeDisabled();
+  // A result waits for its answer: another one is not asked for.
+  const again = screen.getByRole('button', { name: 'Improve prompt' });
+  expect(again).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.click(again);
+  expect(rewrite).toHaveBeenCalledOnce();
   expect(onActiveChange.mock.calls.map(([active]) => active)).toEqual([false, true]);
 
   fireEvent.click(screen.getByRole('button', { name: 'Use this' }));
@@ -118,9 +122,7 @@ it('offers the improved prompt beside the unchanged draft, and only Use this put
   expect(onSubmit).not.toHaveBeenCalled();
   expect(preview()).not.toBeInTheDocument();
   expect(onActiveChange).toHaveBeenLastCalledWith(false);
-  expect(screen.getByRole('status')).toHaveTextContent(
-    'Prompt improved. Review it before sending.',
-  );
+  expect(screen.getByRole('status')).toHaveTextContent('Prompt improved.');
   expect(screen.getByRole('button', { name: 'Revert' })).toBeEnabled();
 });
 
@@ -141,7 +143,7 @@ it('Keep mine sets the result aside and leaves the draft as it was', async () =>
   expect(onActiveChange).toHaveBeenLastCalledWith(false);
   expect(screen.queryByRole('button', { name: 'Revert' })).not.toBeInTheDocument();
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Improve prompt' })).toBeEnabled();
+  expectReady(screen.getByRole('button', { name: 'Improve prompt' }));
 });
 
 it('keeps the draft on Escape in the preview, and claims the key', async () => {
@@ -314,13 +316,11 @@ it('blocks repeated requests while pending and cancels without offering a late r
   const onApply = vi.fn();
   const onActiveChange = vi.fn();
   render(<PromptRewrite {...initial} onApply={onApply} onActiveChange={onActiveChange} />);
-  start();
+  press(screen.getByRole('button', { name: 'Improve prompt' }));
   const working = screen.getByRole('button', { name: 'Improving…' });
-  expect(working).toBeDisabled();
   expect(screen.getByRole('checkbox')).toBeDisabled();
   expect(screen.getByRole('status')).toHaveTextContent('Improving…');
-  fireEvent.click(working);
-  expect(rewrite).toHaveBeenCalledTimes(1);
+  expectWaiting(working, rewrite);
   const signal = rewrite.mock.calls[0][1];
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(signal?.aborted).toBe(true);
@@ -328,7 +328,7 @@ it('blocks repeated requests while pending and cancels without offering a late r
   await act(async () => request.resolve({ kind: 'prompt', prompt: 'Obsolete rewrite' }));
   expect(preview()).not.toBeInTheDocument();
   expect(onApply).not.toHaveBeenCalled();
-  expect(screen.getByRole('button', { name: 'Improve prompt' })).toBeEnabled();
+  expectReady(screen.getByRole('button', { name: 'Improve prompt' }));
 });
 
 // The progress used to be a line of its own beside the controls, which wrapped
@@ -341,7 +341,7 @@ it('shows its progress inside the button, with Cancel beside it, and adds no lin
   const lines = controls.parentElement!.childElementCount;
   start();
   const working = screen.getByRole('button', { name: 'Improving…' });
-  expect(working).toBeDisabled();
+  expect(working).toHaveAttribute('aria-disabled', 'true');
   expect(working).toHaveAttribute('aria-busy', 'true');
   expect(working).toHaveAccessibleName('Improving…');
   expect(screen.queryByRole('button', { name: 'Improve prompt' })).not.toBeInTheDocument();
@@ -356,9 +356,7 @@ it('shows its progress inside the button, with Cancel beside it, and adds no lin
   const idle = screen.getByRole('button', { name: 'Improve prompt' });
   expect(idle).toBe(working);
   expect(idle).not.toHaveAttribute('aria-busy');
-  expect(screen.getByRole('status')).toHaveTextContent(
-    'Your draft is unchanged until you choose Use this.',
-  );
+  expect(screen.getByRole('status')).toHaveTextContent('Improved prompt');
   expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
 });
 
@@ -384,9 +382,9 @@ it('says it is preparing questions in the button, then shows the work in Generat
   });
   const generated = deferred<RewritePromptResult>();
   rewrite.mockReturnValueOnce(generated.promise);
-  fireEvent.click(screen.getByRole('button', { name: 'Generate prompt' }));
+  press(screen.getByRole('button', { name: 'Generate prompt' }));
   const generating = screen.getByRole('button', { name: 'Improving…' });
-  expect(generating).toBeDisabled();
+  expectWaiting(generating, rewrite, 2);
   expect(generating).toHaveAttribute('aria-busy', 'true');
   expect(trigger).toHaveAccessibleName('Improve prompt');
   expect(trigger).not.toHaveAttribute('aria-busy');
@@ -394,9 +392,7 @@ it('says it is preparing questions in the button, then shows the work in Generat
 
   await act(async () => generated.resolve({ kind: 'prompt', prompt: OPTIMIZED }));
   expect(preview()).toHaveTextContent('Build a dashboard for weekly revenue.');
-  expect(screen.getByRole('status')).toHaveTextContent(
-    'Your draft is unchanged until you choose Use this.',
-  );
+  expect(screen.getByRole('status')).toHaveTextContent('Improved prompt');
 });
 
 // Use this and Generate prompt were filled accent buttons, which competed with
@@ -462,7 +458,7 @@ it.each([
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(preview()).not.toBeInTheDocument();
   expect(onActiveChange).toHaveBeenLastCalledWith(false);
-  expect(screen.getByRole('button', { name: 'Improve prompt' })).toBeEnabled();
+  expectReady(screen.getByRole('button', { name: 'Improve prompt' }));
 });
 
 it.each([
@@ -506,7 +502,7 @@ it('clears clarification answers when the source draft changes', async () => {
   await ask();
   view.rerender(<PromptRewrite {...initial} value="Edited dashboard" onApply={onApply} />);
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Improve prompt' })).toBeEnabled();
+  expectReady(screen.getByRole('button', { name: 'Improve prompt' }));
   expect(onApply).not.toHaveBeenCalled();
 });
 
@@ -577,7 +573,7 @@ it('preserves clarification answers after generation fails', async () => {
   expect(screen.getByRole('textbox', { name: 'Who will use it?' })).toHaveValue('Managers');
   expect(screen.getByRole('textbox', { name: 'Which metrics matter?' })).toHaveValue('Revenue');
   expect(onActiveChange).toHaveBeenLastCalledWith(true);
-  expect(screen.getByRole('button', { name: 'Generate prompt' })).toBeEnabled();
+  expectReady(screen.getByRole('button', { name: 'Generate prompt' }));
   expect(onApply).not.toHaveBeenCalled();
 });
 

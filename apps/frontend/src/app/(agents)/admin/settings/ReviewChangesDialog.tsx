@@ -51,7 +51,8 @@ export function ReviewChangesDialog({
   onConfirm: () => void;
   returnFocus: RefObject<HTMLElement>;
   title?: string;
-  description: string;
+  /** What applying does that the values do not say. */
+  description?: string;
   /** Why the review cannot be applied: what it shows as current has changed, or may have. */
   stale?: string | null;
   refusal?: string | null;
@@ -94,9 +95,13 @@ export function ReviewChangesDialog({
           </button>
           <button
             type="button"
-            disabled={busy || !!stale || held}
-            onClick={onConfirm}
-            className={`ui-button ${reset ? 'ui-button-danger' : 'ui-button-primary'}`}
+            disabled={!!stale || held}
+            aria-disabled={busy}
+            aria-busy={busy}
+            onClick={() => {
+              if (!busy) onConfirm();
+            }}
+            className={`ui-button ${reset ? 'ui-button-danger' : 'ui-button-primary'} ui-button-held`}
           >
             {busy ? 'Applying…' : confirmLabel}
           </button>

@@ -7,7 +7,7 @@ import { claimInvitation, listOwnJoinRequests, type OwnJoinRequest } from '@/lib
 import { readInvitationToken, stashInvitationToken } from '@/lib/teamInvitation';
 import { APIError } from '@/lib/utils/errors';
 import { JoinTeamView } from './JoinTeamView';
-import { held } from '@/test/heldRequest';
+import { expectReady, held } from '@/test/heldRequest';
 
 const auth = vi.hoisted(() => ({ signedIn: true }));
 vi.mock('@/components/providers/AuthProvider', () => ({
@@ -106,7 +106,7 @@ describe('JoinTeamView', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(sentence);
     expect(screen.getAllByText(sentence)).toHaveLength(1);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.queryByText(/needs an invitation link/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/full invitation link/)).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Welcome to the team' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Join a team' })).toBeVisible();
     expect(readInvitationToken()).toBeNull();
@@ -123,14 +123,14 @@ describe('JoinTeamView', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Ask to join' }));
     expect(await screen.findByRole('alert')).toBeVisible();
     expect(readInvitationToken()).toBe(TOKEN);
-    expect(screen.getByRole('button', { name: 'Ask to join' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Ask to join' }));
   });
 
   it('takes the link when it is then opened in this tab, as the page asks', async () => {
     window.history.replaceState(null, '', '/teams/join');
     vi.mocked(claimInvitation).mockResolvedValue(pending);
     view();
-    expect(await screen.findByText(/needs an invitation link/)).toBeVisible();
+    expect(await screen.findByText(/full invitation link/)).toBeVisible();
 
     // Only the fragment changes: a same-document navigation, not a new page.
     window.location.hash = `#token=${TOKEN}`;
@@ -148,11 +148,11 @@ describe('JoinTeamView', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Ask to join' }));
 
     window.location.hash = `#token=${fresh}`;
-    expect(await screen.findByRole('button', { name: 'Ask to join' })).toBeEnabled();
+    expectReady(await screen.findByRole('button', { name: 'Ask to join' }));
     await finishOld.answer(pending);
 
     expect(screen.queryByRole('heading', { name: 'Request sent' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Ask to join' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Ask to join' }));
     expect(readInvitationToken()).toBe(fresh);
   });
 

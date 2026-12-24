@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState, type FormEvent } from 'react';
+import { useState } from 'react';
 
 import { useT } from '@/components/providers/LocaleProvider';
 import type { ProvidedModelNoteApi } from '@/lib/api/agents/config';
@@ -9,6 +9,7 @@ import {
   setOperatorModelNotes,
   type OperatorModelConnection,
 } from '@/lib/api/adminOperatorModels';
+import { useAction } from '@/lib/useAction';
 import { ErrorText } from '@/components/ui/ErrorText';
 
 import { isAccessDenied, providedFailure } from './providedModelsForm';
@@ -53,23 +54,17 @@ export function ProvidedModelNotes({
   onAccessDenied?: (cause: unknown) => void;
 }) {
   const t = useT();
-  const id = useId();
   const [notes, setNotes] = useState<Notes>(() => formNotes(connection));
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run } = useAction((cause) => providedFailure(cause, t));
   const [saved, setSaved] = useState(false);
-  const [error, setError] = useState('');
 
   function edit(model: string, change: Partial<ProvidedModelNoteApi>) {
     setNotes((current) => ({ ...current, [model]: { ...current[model], ...change } }));
     setSaved(false);
   }
 
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    if (busy) return;
-    setBusy(true);
+  async function save() {
     setSaved(false);
-    setError('');
     try {
       const answer = await setOperatorModelNotes(connection.id, sentNotes(notes));
       setNotes(formNotes(answer));
@@ -77,18 +72,19 @@ export function ProvidedModelNotes({
       setSaved(true);
     } catch (cause) {
       if (isAccessDenied(cause)) onAccessDenied?.(cause);
-      setError(providedFailure(cause, t));
-    } finally {
-      setBusy(false);
+      throw cause;
     }
   }
 
   return (
-    <form onSubmit={(event) => void save(event)} aria-describedby={`${id}-intro`} className="mt-2">
-      <p id={`${id}-intro`} className="text-xs leading-5 text-secondary">
-        {t('adminModels.notes.intro', { max: OPERATOR_MAX_DESCRIPTION_CHARS })}
-      </p>
-      <ul className="mt-2 divide-y divide-border">
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void run(save);
+      }}
+      className="mt-2"
+    >
+      <ul className="divide-y divide-border">
         {connection.models.map((model) => (
           <li key={model} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
             <span className="min-w-0 basis-full break-all font-mono text-[13px] sm:basis-40">
@@ -116,7 +112,12 @@ export function ProvidedModelNotes({
         ))}
       </ul>
       <div className="mt-2 flex flex-wrap items-center gap-3">
-        <button type="submit" className="ui-button ui-button-secondary" disabled={busy || locked}>
+        <button
+          type="submit"
+          className="ui-button ui-button-secondary ui-button-held"
+          disabled={locked}
+          aria-disabled={busy}
+        >
           {busy ? t('connections.busy') : t('adminModels.notes.save')}
         </button>
         <p role="status" className="text-sm text-secondary">

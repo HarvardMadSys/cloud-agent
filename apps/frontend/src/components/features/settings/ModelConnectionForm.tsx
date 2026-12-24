@@ -7,11 +7,13 @@ import { useT } from '@/components/providers';
 import { PasswordInput } from '@/components/features/auth/PasswordInput';
 import {
   createModelConnection,
+  updateModelConnection,
+  type ModelChecks,
+} from '@/lib/api/modelConnectionEdits';
+import {
   invalidFields,
   refusedModels,
   takenModel,
-  updateModelConnection,
-  type ModelChecks,
   type ModelConnection,
   type ModelStatus,
 } from '@/lib/api/modelConnections';
@@ -117,8 +119,8 @@ async function submit(
 }
 
 /**
- * What the key is for, or that it has to be typed again. The two are of a length and take the same
- * place, so the fields below stay where they are.
+ * What to know about the key, or that it has to be typed again. The two take the same lines, so the
+ * fields below stay where they are.
  */
 function KeyHint({ retype }: { retype: boolean }) {
   const t = useT();
@@ -349,7 +351,8 @@ export function ModelConnectionForm({
             type="submit"
             disabled={!busy && incomplete(fields, connection, maxModels)}
             aria-disabled={busy}
-            className="ui-button ui-button-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            aria-busy={busy}
+            className="ui-button ui-button-primary ui-button-held"
           >
             {actionLabel(busy, verify, t)}
           </button>
@@ -362,11 +365,6 @@ export function ModelConnectionForm({
             {t('connections.cancel')}
           </button>
         </div>
-        {verify ? (
-          <p className="max-w-xl text-pretty text-[13px] leading-5 text-secondary">
-            {t('connections.billing')}
-          </p>
-        ) : null}
       </form>
     </SettingsGroup>
   );

@@ -39,13 +39,13 @@ function sandbox(overrides: Partial<AdminSandbox> = {}): AdminSandbox {
 }
 
 const VERIFY =
-  'Verify the exact retained container shared by 2 sessions is stopped or dead, and idle. The server refuses if that exact container is still running or has activity; this action does not stop a running container. ';
+  ' The server first verifies that its container is stopped or dead, and idle; it does not stop a running one.';
 const ARCHIVE =
-  'Archive to S3 and permanently delete sandbox sandbox-one, shared by 2 sessions? Workspace files and native session history will be uploaded to S3 and verified before the retained container is deleted. Live native resume will no longer be available. Chat history and the lifecycle audit remain. Container deletion cannot be undone.';
+  'Archive to S3 and permanently delete sandbox sandbox-one, shared by 2 sessions? Workspace files and native session history are uploaded to S3 and verified first. Live native resume ends. Chat history and the lifecycle audit remain.';
 const DISCARD =
-  'Permanently delete sandbox sandbox-one, shared by 2 sessions, without uploading it to S3? Workspace files and native session history on the host will be destroyed and cannot be restored. Live native resume will no longer be available. Chat history and the lifecycle audit remain. Container deletion cannot be undone.';
+  'Permanently delete sandbox sandbox-one, shared by 2 sessions, without uploading it to S3? Workspace files and native session history on the host are destroyed and cannot be restored. Chat history and the lifecycle audit remain.';
 const DISCARD_COLD =
-  'Permanently delete sandbox sandbox-one, shared by 2 sessions? Only its checkpoint in S3 holds this sandbox and its host is gone, so it is deleted at once and no host is asked. Its chats’ queued messages fail, and live native resume will no longer be available. Chat history remains. The checkpoint stays in S3 under the bucket’s lifecycle rules.';
+  'Permanently delete sandbox sandbox-one, shared by 2 sessions? Only its checkpoint in S3 holds this sandbox, so it is deleted at once. Its chats’ queued messages fail. Chat history remains, and the checkpoint stays in S3 under the bucket’s lifecycle rules.';
 
 describe('deletionConfirmation', () => {
   const plain = { discard: false, force: false, resume: false };
@@ -55,13 +55,13 @@ describe('deletionConfirmation', () => {
     {
       name: 'verify stopped, then archive',
       options: { ...plain, force: true },
-      text: VERIFY + ARCHIVE,
+      text: ARCHIVE + VERIFY,
     },
     { name: 'delete without archive', options: { ...plain, discard: true }, text: DISCARD },
     {
       name: 'verify stopped, then delete without archive',
       options: { discard: true, force: true, resume: false },
-      text: VERIFY + DISCARD,
+      text: DISCARD + VERIFY,
     },
   ])('$name', ({ options, text }) => {
     expect(deletionConfirmation(sandbox(), 2, options)).toBe(text);
@@ -76,7 +76,7 @@ describe('deletionConfirmation', () => {
 
   it('asks to resume a request out of retries, whatever else is chosen', () => {
     const resume =
-      'Resume the existing deletion request for sandbox sandbox-one, shared by 2 sessions? Its original archive/discard choice and any verified archive receipt will be retained.';
+      'Resume the existing deletion request for sandbox sandbox-one, shared by 2 sessions? It keeps its first choice to archive or not, and any archive already verified.';
     expect(deletionConfirmation(sandbox(), 2, { ...plain, resume: true })).toBe(resume);
     expect(deletionConfirmation(sandbox(), 2, { discard: true, force: true, resume: true })).toBe(
       resume,

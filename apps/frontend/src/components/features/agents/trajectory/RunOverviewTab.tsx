@@ -84,7 +84,7 @@ function RunSummary({
             type="button"
             onClick={onRestart}
             aria-disabled={restarting || undefined}
-            className="ui-button ui-button-secondary text-[13px] aria-disabled:opacity-60"
+            className="ui-button ui-button-secondary text-[13px] ui-button-held"
           >
             {restarting ? t('runDetails.restarting') : t('runDetails.restart')}
           </button>
@@ -165,11 +165,9 @@ export function RunOverviewTab({
         </DetailSection>
       ) : null}
 
-      <DetailSection title={t('stepDetails.tab.measurements')} onOpen={onOpenMeasurements}>
-        <p className="text-[12px] text-secondary">{t('runDetails.measurementsNote')}</p>
-      </DetailSection>
+      <DetailSection title={t('stepDetails.tab.measurements')} onOpen={onOpenMeasurements} />
 
-      <DetailSection title={t('runDetails.workspace')}>
+      <DetailSection title={t('runDetails.workspace')} about={t('runDetails.diffNote')}>
         <button
           type="button"
           onClick={onOpenGitDiff}
@@ -177,7 +175,6 @@ export function RunOverviewTab({
         >
           {t('runDetails.openDiff')}
         </button>
-        <p className="text-[12px] text-secondary">{t('runDetails.diffNote')}</p>
         {openUrl ? (
           <a
             href={openUrl}

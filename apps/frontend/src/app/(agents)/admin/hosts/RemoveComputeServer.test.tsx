@@ -8,6 +8,7 @@ import * as api from '@/lib/api/compute';
 import type { ComputeAllocation } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
 import { renewalPolicy } from '@/test/compute';
+import { expectReady } from '@/test/heldRequest';
 
 import RemoveComputeServer from './RemoveComputeServer';
 
@@ -89,7 +90,7 @@ describe('permanent removal', () => {
     expect(api.removeComputeServer).not.toHaveBeenCalled();
     vi.mocked(api.removeComputeServer).mockResolvedValueOnce({ removed: true });
     typeName(removal);
-    expect(remove).toBeEnabled();
+    expectReady(remove);
     fireEvent.click(remove);
     await vi.waitFor(() => expect(callbacks.onRemoved).toHaveBeenCalledOnce());
     expect(api.removeComputeServer).toHaveBeenCalledExactlyOnceWith('resource-a', 3);
@@ -104,7 +105,7 @@ describe('force removal', () => {
     await removeRefused(RELEASE_FIRST);
 
     expect(screen.getByRole('region', { name: 'Force removal' })).toHaveTextContent(
-      'Nothing is released at the provider',
+      'removes its records without asking the provider. Nothing is released there',
     );
     expect(screen.getByRole('button', { name: 'Force remove server' })).toBeDisabled();
     // Its loss is said, and the box alone does not enable it.
@@ -155,7 +156,7 @@ describe('force removal', () => {
     [
       'without an answer to its creation',
       'unknown',
-      /may have created one.* keeps running, and is billed.*A machine, a public IP address or a lease may stay/,
+      /may have created one, which runs and is billed.*A machine, a public IP address or a lease may stay/,
       'I will look for this machine at the provider and delete what I find there.',
     ],
   ])(

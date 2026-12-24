@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import { bindPhone, removePhone, startProviderLink, unlinkProvider } from '@/lib/api/accountSelf';
+import { leaving } from '@/lib/useAction';
 import { departure } from '@/lib/utils/tripReturn';
 import { leaveFor } from '../agents/githubAccess';
 import { StatusText } from '@/components/ui/StatusText';
@@ -31,14 +32,14 @@ function PhoneForm({ account, options, onChanged, onDone, onCancel }: FormProps 
       }}
       onCancel={onCancel}
     >
-      {(setError) => (
+      {(fail) => (
         <PhoneCodeFields
           purpose="bind"
           phone={phone}
           code={code}
           onPhone={setPhone}
           onCode={setCode}
-          onError={setError}
+          onError={fail}
           defaultCountryCode={options?.phone.default_country_code}
           siteKey={options?.turnstile_site_key}
         />
@@ -108,6 +109,7 @@ function ProviderLinkForm({ account, options, name, onCancel }: ProviderFormProp
         const trip = departure(await startProviderLink(proof));
         if (!trip.moved) rememberProviderTrip({ kind: 'link', returnTo: window.location.pathname });
         leaveFor(trip.to);
+        await leaving();
       }}
       onCancel={onCancel}
     >

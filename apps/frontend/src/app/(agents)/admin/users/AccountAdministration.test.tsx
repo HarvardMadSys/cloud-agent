@@ -11,8 +11,10 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { setBrowserLocale } from '@/test/browserLocale';
+import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 import { LanguageMenu } from '@/test/locale';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+import { openAbout } from '../aboutTestFixtures';
 import { ActionEditor, actionsFor } from './AccountActions';
 import { AccountNotes, SignInHistory } from './AccountDetails';
 import AccountPolicyPage from './policy/page';
@@ -204,9 +206,7 @@ describe('account decisions', () => {
       'Unnamed user (01MEMBERTWO)',
     ]);
     chooseOption(owner, 'Unnamed user (01MEMBERTWO)');
-    expect(
-      screen.getByRole('button', { name: 'Hand Lab to Unnamed user (01MEMBERTWO)' }),
-    ).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Hand Lab to Unnamed user (01MEMBERTWO)' }));
   });
   it('says how many members cannot take a team, and never that it has no other member', async () => {
     const member = { user_id: 'member-1', role: 'member', label: 'member@example.edu' };
@@ -305,9 +305,7 @@ describe('account decisions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Withdraw access' }));
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Withdraw access' })).toBeEnabled(),
-    );
+    await waitFor(() => expectReady(screen.getByRole('button', { name: 'Withdraw access' })));
     fireEvent.click(screen.getByRole('button', { name: 'Withdraw access' }));
     await waitFor(() => expect(accounts.updateAccount).toHaveBeenCalledWith(base, 'revoke', ''));
     expect(done).toHaveBeenCalled();
@@ -318,7 +316,9 @@ describe('account decisions', () => {
     );
     fireEvent.click(screen.getByRole('combobox', { name: 'Action' }));
     fireEvent.click(screen.getByRole('option', { name: 'Remove administrator' }));
-    expect(screen.getByText(/Administrator email addresses .* this is refused/)).toBeVisible();
+    expect(
+      screen.getByText(/Refused while its email is in Administrator email addresses/),
+    ).toBeVisible();
   });
   it('follows the administrator’s language (review F11)', async () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
@@ -357,9 +357,7 @@ describe('account decisions', () => {
     expect(screen.getByRole('button', { name: 'Close account' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Close account' }));
     expect(accounts.updateAccount).not.toHaveBeenCalled();
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Close account' })).toBeEnabled(),
-    );
+    await waitFor(() => expectReady(screen.getByRole('button', { name: 'Close account' })));
     fireEvent.click(screen.getByRole('button', { name: 'Close account' }));
     await waitFor(() =>
       expect(accounts.updateAccount).toHaveBeenCalledWith(
@@ -501,6 +499,31 @@ describe('sign-in history', () => {
     expect(await screen.findByText('No sign-in attempts recorded.')).toBeInTheDocument();
   });
 
+  it('purges while the records are read again, and shows none that were read before', async () => {
+    vi.mocked(admin.listLoginEvents).mockResolvedValueOnce({ events });
+    vi.mocked(admin.purgeLoginEvents).mockResolvedValue({ deleted: 3 });
+    render(<SignInHistory account={base} />);
+    const show = screen.getByRole('button', { name: 'Show sign-in history' });
+    fireEvent.click(show);
+    fireEvent.click(await screen.findByRole('button', { name: 'Purge this account’s history' }));
+    fireEvent.change(screen.getByLabelText('Type the text below to confirm'), {
+      target: { value: 'user@example.edu' },
+    });
+    const reading = held<{ events: typeof events }>();
+    vi.mocked(admin.listLoginEvents).mockReturnValueOnce(reading.promise);
+    press(show);
+    expectWaiting(show, admin.listLoginEvents, 2);
+    const remove = screen.getByRole('button', {
+      name: 'Delete the sign-in records of user@example.edu',
+    });
+    expectReady(remove);
+    fireEvent.click(remove);
+    expect(await screen.findByText('No sign-in attempts recorded.')).toBeInTheDocument();
+    await reading.answer({ events });
+    expect(screen.getByText('No sign-in attempts recorded.')).toBeInTheDocument();
+    expectReady(show);
+  });
+
   it('says when each attempt was made in the administrator’s language, not the browser’s', async () => {
     // Noon UTC is the same calendar day in every time zone the tests may run in.
     const noon = { ...attempt('phone', null, '192.0.2.2'), created_at: '2026-12-10T12:00:00Z' };
@@ -543,7 +566,7 @@ describe('sign-in history', () => {
 });
 
 describe('sign-up policy', () => {
-  it('lists the allowlist, explains the policy and adds a wildcard', async () => {
+  it('says that an empty list approves everyone, explains the list and adds a wildcard', async () => {
     vi.mocked(admin.listSignupDomains).mockResolvedValue({
       domains: [],
       approval_policy: 'domains',
@@ -553,10 +576,15 @@ describe('sign-up policy', () => {
       approval_policy: 'domains',
     });
     render(<AccountPolicyPage />);
-    expect(await screen.findByText(/list is empty: every verified account/)).toBeInTheDocument();
+    const empty = 'This list is empty, so every verified account is approved automatically.';
+    expect(await screen.findByText(empty)).toBeInTheDocument();
+    expect(openAbout('Signup domain allowlist')).toHaveTextContent(
+      'Verified accounts from these domains are approved automatically; others wait for review.',
+    );
     fireEvent.change(screen.getByLabelText('Domain to add'), { target: { value: '*.lab.edu' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add domain' }));
     expect(await screen.findByText('*.lab.edu')).toBeInTheDocument();
+    expect(screen.queryByText(empty)).not.toBeInTheDocument();
     expect(admin.addSignupDomain).toHaveBeenCalledWith('*.lab.edu');
   });
   it('purges sign-in records older than a number of days', async () => {
@@ -582,7 +610,7 @@ describe('sign-up policy', () => {
     fireEvent.click(remove);
     expect(admin.purgeLoginEvents).not.toHaveBeenCalled();
     fireEvent.change(typed, { target: { value: '30' } });
-    expect(remove).toBeEnabled();
+    expectReady(remove);
     fireEvent.click(remove);
     expect(await screen.findByText('Deleted 12 sign-in records.')).toBeInTheDocument();
     expect(admin.purgeLoginEvents).toHaveBeenCalledWith({ olderThanDays: 30 });
@@ -793,10 +821,9 @@ describe('mail to accounts', () => {
     render(<MailComposer onSent={vi.fn()} />);
     fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'S' } });
     fireEvent.change(screen.getByLabelText('Body (Markdown)'), { target: { value: 'x' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
-    expect(admin.previewMail).toHaveBeenCalledOnce();
+    press(screen.getByRole('button', { name: 'Preview' }));
     // A preview sends nothing, so nothing is held but the actions.
-    expect(screen.getByRole('button', { name: 'Preview' })).toBeDisabled();
+    expectWaiting(screen.getByRole('button', { name: 'Preview' }), admin.previewMail);
     expect(screen.getByLabelText('Subject')).toBeEnabled();
     expect(screen.getByLabelText('Body (Markdown)')).toBeEnabled();
     expect(screen.getByLabelText('Send at (leave empty to send now)')).toBeEnabled();
@@ -820,7 +847,7 @@ describe('mail to accounts', () => {
     fireEvent.change(screen.getByLabelText('Body (Markdown)'), { target: { value: 'x' } });
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     expect(await screen.findByText(/4 recipients/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Send' }));
     // Widen the audience and rewrite the body after the preview.
     fireEvent.click(screen.getByRole('checkbox', { name: 'Waiting for review' }));
     fireEvent.change(screen.getByLabelText('Body (Markdown)'), {
@@ -835,7 +862,7 @@ describe('mail to accounts', () => {
       body_markdown: 'unreviewed text',
       target_admissions: ['approved', 'pending'],
     });
-    expect(await screen.findByRole('button', { name: 'Send' })).toBeEnabled();
+    expectReady(await screen.findByRole('button', { name: 'Send' }));
     expect(admin.createMail).not.toHaveBeenCalled();
   });
   it('says at preview that the deployment cannot send mail, and offers no send or test', async () => {
@@ -849,7 +876,7 @@ describe('mail to accounts', () => {
     render(<MailComposer onSent={vi.fn()} />);
     fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'S' } });
     fireEvent.change(screen.getByLabelText('Body (Markdown)'), { target: { value: 'x' } });
-    expect(screen.getByRole('button', { name: 'Send me a test' })).toBeEnabled();
+    expectReady(screen.getByRole('button', { name: 'Send me a test' }));
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     // The preview still shows the message and its audience, and why it cannot go.
     expect(await screen.findByText(/2 recipients/)).toBeInTheDocument();

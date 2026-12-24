@@ -26,6 +26,7 @@ function row(overrides: Partial<FileActivityRowApi> = {}): FileActivityRowApi {
     removed: 4,
     added_unknown_ops: 0,
     removed_unknown_ops: 0,
+    operations: 3,
     last_at: '2026-10-31T09:00:00Z',
     ...overrides,
   };

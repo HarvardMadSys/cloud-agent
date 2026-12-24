@@ -27,7 +27,8 @@ export function CodeBox({
   useLayoutEffect(() => {
     const pre = box.current;
     if (!pre) return undefined;
-    const measure = () => setScrolls(pre.scrollHeight > pre.clientHeight);
+    const measure = () =>
+      setScrolls(pre.scrollHeight > pre.clientHeight || pre.scrollWidth > pre.clientWidth);
     measure();
     if (typeof ResizeObserver === 'undefined') return undefined;
     const observer = new ResizeObserver(measure);

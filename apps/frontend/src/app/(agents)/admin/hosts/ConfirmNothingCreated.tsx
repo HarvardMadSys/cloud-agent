@@ -3,7 +3,7 @@
 import { useState } from 'react';
 
 import { confirmComputeOperationAbsent, type ComputeOperation } from '@/lib/api/compute';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { useAction } from '@/lib/useAction';
 import { SECTION_HEADING } from '@/components/ui/Section';
 
 import { Notice } from '../console';
@@ -22,32 +22,23 @@ export default function ConfirmNothingCreated({
   onConfirmed: (operation: ComputeOperation) => void;
 }) {
   const [checked, setChecked] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
 
   return (
     <form
       className="mt-6 space-y-3"
-      onSubmit={async (event) => {
+      onSubmit={(event) => {
         event.preventDefault();
-        if (busy || !checked) return;
-        setBusy(true);
-        setError(null);
-        try {
-          onConfirmed((await confirmComputeOperationAbsent(operation.id)).operation);
-        } catch (error) {
-          setError(getErrorMessage(error));
-        } finally {
-          setBusy(false);
-        }
+        if (!checked) return;
+        void run(async () =>
+          onConfirmed((await confirmComputeOperationAbsent(operation.id)).operation),
+        );
       }}
     >
       <h3 className={`border-b border-border pb-2 ${SECTION_HEADING}`}>Nothing was created?</h3>
       <p className="text-sm leading-6 text-secondary">
-        If the provider portal shows no experiment for this request, close the request here. It is
-        never retried, and the server can then be removed.
-        {operation.allowed_actions.includes('resolve') &&
-          ' If an experiment does exist, adopt it above instead.'}
+        Closes a request the provider portal shows no experiment for. It is never retried, and the
+        server can then be removed.
       </p>
       <label className={CHECK_ROW}>
         <input
@@ -62,7 +53,12 @@ export default function ConfirmNothingCreated({
       <Notice error className="my-3">
         {error}
       </Notice>
-      <button className={buttonClass} type="submit" disabled={!checked || busy}>
+      <button
+        className={`${buttonClass} ui-button-held`}
+        type="submit"
+        disabled={!checked}
+        aria-disabled={busy}
+      >
         {busy ? 'Closing request…' : 'Nothing was created'}
       </button>
     </form>

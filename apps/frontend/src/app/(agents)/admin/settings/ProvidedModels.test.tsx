@@ -7,9 +7,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import * as api from '@/lib/api/adminOperatorModels';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { expectReady, expectWaiting, press } from '@/test/heldRequest';
 import { LanguageMenu } from '@/test/locale';
 import { inTimeZone } from '@/test/timeZone';
 
+import { openAbout } from '../aboutTestFixtures';
 import ProvidedModelsSettings from './ProvidedModels';
 import {
   PRICED,
@@ -97,9 +99,6 @@ describe('the list of provided connections', () => {
       ),
     ).toBeInTheDocument();
     expect(within(house).getByText('No listed price')).toBeInTheDocument();
-    expect(house).toHaveTextContent(
-      'The provider lists no price for house-deep: their use is recorded in tokens, with no cost.',
-    );
     // The models are the key's: nothing here edits them, nor sets a budget or a default.
     expect(within(house).queryByRole('textbox')).toBeNull();
     expect(house).not.toHaveTextContent(/budget|Default for new users|in flight/i);
@@ -142,7 +141,7 @@ describe('the list of provided connections', () => {
     render(<ProvidedModelsSettings />);
     expect(
       await screen.findByText(
-        /Model connections are switched off on this deployment\. Nothing here is offered to anyone/,
+        /Model connections are switched off on this deployment, so nothing here is offered to anyone/,
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add a provided connection' })).toBeDisabled();
@@ -233,20 +232,20 @@ describe('adding a provided connection', () => {
     expect(within(form).queryByLabelText('Model IDs')).toBeNull();
     expect(within(form).queryByRole('checkbox')).toBeNull();
     expect(within(form).getAllByRole('textbox')).toHaveLength(2);
-    expect(form).toHaveTextContent(/reads the models the provider lists for this key/);
-    expect(form).toHaveTextContent(/The connection is saved disabled/);
-    expect(form).toHaveTextContent(/may bill/);
+    const about = openAbout('New provided connection');
+    expect(about).toHaveTextContent(/The connection is saved disabled/);
+    expect(about).toHaveTextContent(/may bill/);
 
     fillNew();
-    fireEvent.click(within(form).getByRole('button', { name: 'Verify and save' }));
+    press(within(form).getByRole('button', { name: 'Verify and save' }));
 
     // The save can take minutes: the form cannot be sent twice or cancelled.
     expect(
-      await within(form).findByText(/Reading the provider’s models for this key/),
+      await within(form).findByText(/Reading the provider’s models and verifying each one/),
     ).toBeInTheDocument();
-    expect(form).toHaveTextContent('this can take up to four minutes');
+    expect(form).toHaveTextContent('This can take up to four minutes. Keep this page open.');
     const busy = within(form).getByRole('button', { name: 'Verifying…' });
-    expect(busy).toBeDisabled();
+    expectWaiting(busy);
     expect(busy).toHaveAttribute('aria-busy', 'true');
     expect(within(form).getByRole('button', { name: 'Cancel' })).toBeDisabled();
     expect(within(form).getByLabelText('Name')).toBeDisabled();
@@ -435,11 +434,11 @@ describe('editing a provided connection', () => {
     type('Base URL', 'https://other.example.com/v1');
     expect(key).toBeRequired();
     expect(key).not.toHaveAttribute('placeholder');
-    expect(key).toHaveAccessibleDescription(/The Base URL changed, so enter the API key again/);
+    expect(key).toHaveAccessibleDescription('Enter the API key again for the new Base URL.');
     const save = within(form).getByRole('button', { name: 'Verify and save' });
     expect(save).toBeDisabled();
     type('API key', 'sk-deployment-key');
-    expect(save).toBeEnabled();
+    expectReady(save);
     fireEvent.click(save);
     await waitFor(() =>
       expect(api.updateOperatorModelConnection).toHaveBeenCalledExactlyOnceWith(PROVIDED_ID, {
@@ -483,11 +482,11 @@ describe('reading the models again', () => {
     vi.mocked(api.refreshOperatorModels).mockReturnValue(change.promise);
     render(<ProvidedModelsSettings />);
     const house = await card();
-    fireEvent.click(within(house).getByRole('button', { name: 'Read models again' }));
+    press(within(house).getByRole('button', { name: 'Read models again' }));
     expect(
       await within(house).findByText('Reading the provider’s models and verifying new ones…'),
     ).toBeInTheDocument();
-    expect(within(house).getByRole('button', { name: 'Read models again' })).toBeDisabled();
+    expectWaiting(within(house).getByRole('button', { name: 'Read models again' }));
     expect(api.refreshOperatorModels).toHaveBeenCalledExactlyOnceWith(PROVIDED_ID);
     change.resolve(
       providedConnection({
@@ -525,15 +524,15 @@ describe('enabling, disabling and deleting', () => {
     render(<ProvidedModelsSettings />);
     const house = await card();
     expect(within(house).queryByText(/cannot be enabled/)).not.toBeInTheDocument();
-    fireEvent.click(within(house).getByRole('button', { name: 'Enable' }));
+    press(within(house).getByRole('button', { name: 'Enable' }));
     expect(await within(house).findByText('Working…')).toBeInTheDocument();
-    expect(within(house).getByRole('button', { name: 'Enable' })).toBeDisabled();
+    expectWaiting(within(house).getByRole('button', { name: 'Enable' }));
     expect(api.updateOperatorModelConnection).toHaveBeenCalledExactlyOnceWith(PROVIDED_ID, {
       enabled: true,
     });
     change.resolve({ ...ready, enabled: true });
     expect(await within(house).findByText('Enabled')).toBeInTheDocument();
-    expect(within(house).getByRole('button', { name: 'Disable' })).toBeEnabled();
+    expectReady(within(house).getByRole('button', { name: 'Disable' }));
     expect(within(house).queryByText('Working…')).not.toBeInTheDocument();
   });
 

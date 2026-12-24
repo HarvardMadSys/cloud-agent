@@ -19,6 +19,7 @@ import type { AgentJob } from './types';
 
 answerQueue('job-a', 'succeeded', { mid_turn_input_supported: true });
 vi.mocked(getThreadContextCommands).mockResolvedValue({
+  generated_at: '2026-10-30T09:00:00Z',
   slow_cutoff_ms: 10_000,
   summary: {
     total: 0,
@@ -28,6 +29,9 @@ vi.mocked(getThreadContextCommands).mockResolvedValue({
     cumulative_ms: 0,
     durations_known: 0,
     durations_missing: 0,
+    running: 0,
+    unknown: 0,
+    duration_basis: 'recorded',
     background: 0,
   },
   coverage: {
@@ -73,8 +77,12 @@ function contextOf(threadId: string, peak: number): ThreadContextApi {
     model: null,
     delta_tokens: null,
     after_compaction: false,
+    categories: null,
+    step_ms: null,
+    usage_id: null,
   };
   return {
+    thread_id: 't1',
     generated_at: '2026-10-29T12:00:00Z',
     latest: { point, compacted_after: false, turn_active: false },
     peak: point,
@@ -247,8 +255,7 @@ it('shows the run’s reported tokens in Context, named by its run, and not unde
 
   fireEvent.click(contextView());
   const usage = await screen.findByRole('region', { name: 'Usage' });
-  expect(usage).toHaveTextContent(
-    /^Run 2 usage48\.9K input tokens · 474 output tokensReported by agent\.$/,
-  );
+  expect(usage).toHaveTextContent(/^Run 2 usage48\.9K input tokens · 474 output tokens$/);
+  expect(within(usage).getByRole('button', { name: 'About Run 2 usage' })).toBeVisible();
   expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
 });

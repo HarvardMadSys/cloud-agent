@@ -8,6 +8,7 @@ import type { EnvironmentConfig } from '@/lib/api/environments';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
+import type { Action } from '@/lib/useAction';
 import { variableCount } from './EnvironmentStatus';
 import { RestoreVersion } from './RestoreVersion';
 import { SCRIPTS } from './ScriptsTab';
@@ -33,7 +34,7 @@ export function HistoryTab({
   restoring: number | null;
   setRestoring: (revision: number | null) => void;
   adopt: (next: EnvironmentConfig) => void;
-  perform: (action: () => Promise<unknown>) => Promise<void>;
+  perform: Action<never>['run'];
   /** The History tab stays while the history is read again. */
   focusHistoryTab: () => void;
 }) {

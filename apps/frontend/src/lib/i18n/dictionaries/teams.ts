@@ -5,8 +5,7 @@ export const teamsEn = english({
   'teams.pendingTitle': 'Waiting for approval',
   'teams.loadFailed': 'Teams could not be loaded.',
   'teams.loading': 'Loading…',
-  'teams.empty':
-    'You are not in any team yet. Create one, or open an invitation link someone sent you.',
+  'teams.empty': 'No teams yet. Create one, or open an invitation link.',
   'teams.listLabel': 'Your teams',
   'teams.role.owner': 'Owner',
   'teams.role.admin': 'Admin',
@@ -43,11 +42,11 @@ export const teamsEn = english({
   'teams.invitations.title': 'Invitation links',
   'teams.invitations.create': 'Create invitation link',
   'teams.invitations.help':
-    'Each link works once, for 24 hours. Opening it only asks to join; you still approve each request here.',
+    'Each link works once, for 24 hours. You approve every request to join here.',
   'teams.invitations.empty': 'No invitation links yet.',
   'teams.invitations.linkLabel': 'New invitation link',
   'teams.invitations.linkHelp':
-    'Copy it now and send it yourself — it is shown only once. Anyone who has it can ask to join until someone uses it.',
+    'Copy it now: it is shown only once. Anyone who has it can ask to join.',
   'teams.invitations.copy': 'Copy link',
   'teams.invitations.copied': 'Copied',
   'teams.invitations.copyFailed': 'Could not copy. Select the link and copy it.',
@@ -66,10 +65,12 @@ export const teamsEn = english({
   'teams.invitations.status.declined': 'Declined',
   'teams.invitations.status.cancelled': 'Cancelled',
   'teams.leave.action': 'Leave team',
+  'teams.leave.short': 'Leave',
   'teams.leave.confirm': 'Leave {team}?',
   'teams.leave.help': 'You lose access right away. To come back you need a new invitation.',
   'teams.leave.ownerHelp': 'To leave a team you own, make another member the owner first.',
   'teams.delete.action': 'Delete team',
+  'teams.delete.short': 'Delete',
   'teams.delete.confirm': 'Delete {team}?',
   'teams.delete.help':
     'Every member loses access and open invitation links stop working. This cannot be undone.',
@@ -109,28 +110,23 @@ export const teamsEn = english({
   'teams.join.invitedBy': 'Invited by {inviter}',
   'teams.join.pendingBadge': 'Awaiting approval',
   'teams.join.expires': 'Valid until {expires}',
-  'teams.join.closeHint': 'You can close this page. Your request stays active.',
   'teams.join.checking': 'Checking…',
-  'teams.join.explain':
-    'Send a request to join. An owner or admin will review it before you become a member.',
+  'teams.join.explain': 'An owner or admin reviews your request before you become a member.',
   'teams.join.request': 'Ask to join',
   'teams.join.requesting': 'Sending…',
   'teams.join.signInFirst': 'Sign in first. You will come back here to finish.',
   'teams.join.signIn': 'Sign in',
-  'teams.join.noLink':
-    'This page needs an invitation link. Open the full link you were sent, in this browser tab.',
+  'teams.join.noLink': 'Open the full invitation link you were sent, in this browser tab.',
   'teams.join.noAccess': 'Your account cannot use Agent yet, so it cannot join a team.',
   'teams.join.theOwner': 'a team manager',
   'teams.join.state.pending':
-    'An owner or admin will review your request. Once approved, this team will appear in your team list.',
-  'teams.join.state.approved':
-    'Your request was approved. You can now find this team in your team list.',
+    'An owner or admin will review your request. You can close this page.',
+  'teams.join.state.approved': 'You can now find this team in your team list.',
   'teams.join.state.declined':
-    'Your request was declined. Contact the person who invited you if you think this was a mistake.',
-  'teams.join.state.cancelled':
-    'This invitation is no longer active. Ask an owner or admin for a new link.',
+    'Contact the person who invited you if you think this was a mistake.',
+  'teams.join.state.cancelled': 'Ask an owner or admin for a new link.',
   'teams.join.state.expired':
-    'This invitation expired before your request was approved. Ask for a new link to try again.',
+    'It expired before your request was approved. Ask for a new link to try again.',
   'teams.join.checkAgain': 'Refresh status',
   'teams.join.openTeams': 'Go to Teams',
 });

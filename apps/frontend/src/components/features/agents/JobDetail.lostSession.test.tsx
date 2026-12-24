@@ -47,7 +47,7 @@ function stopped(overrides: Partial<AgentJob> = {}): AgentJob {
 const outcome = () => screen.getByRole('region', { name: 'Task progress' });
 const messageBox = () => screen.queryByRole('textbox', { name: 'Add a follow-up' });
 const continueLink = () => screen.queryByRole('link', { name: 'Continue in a new task' });
-const ASLEEP = /^Sandbox stopped after inactivity\./;
+const ASLEEP = 'Sending restarts the sandbox with its files.';
 
 beforeEach(() => localStorage.clear());
 
@@ -62,7 +62,6 @@ describe('a run its owner stopped, with the session kept', () => {
 
     expect(within(outcome()).getByText('Run stopped')).toBeInTheDocument();
     expect(within(outcome()).getAllByText(STOPPED_BY_OWNER)[0]).toBeInTheDocument();
-    expect(within(outcome()).getByText(/Send a follow-up to continue/)).toBeInTheDocument();
     expect(within(outcome()).queryByText(/can’t continue/)).toBeNull();
     expect(messageBox()).toBeEnabled();
     expect(continueLink()).toBeNull();
@@ -79,12 +78,11 @@ describe('a run its owner stopped, with the session kept', () => {
 });
 
 describe('a task whose sandbox stopped for inactivity', () => {
-  it('says the next message wakes it, files and conversation included', () => {
+  it('says the next message wakes it with its files', () => {
     render(<JobDetail job={task({ residentState: 'stopped' })} userId="alice" />);
 
     const [note, ...shown] = screen.getAllByText(ASLEEP);
     expect(shown).toEqual([]);
-    expect(note).toHaveTextContent(/Your next message restarts it with its files and conversation/);
     expect(messageBox()).toBeEnabled();
     expect(messageBox()).toHaveAccessibleDescription(expect.stringContaining(note.textContent!));
     expect(note).toHaveClass('sr-only');

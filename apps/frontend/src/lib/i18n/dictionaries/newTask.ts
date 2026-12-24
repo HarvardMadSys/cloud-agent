@@ -1,15 +1,11 @@
 export const newTaskEn = {
   'composer.heading': 'What shall we build?',
-  'composer.subheading': 'Describe it. The agent does the work in its own sandbox.',
   'composer.subheadingFirstVisit':
-    'Describe a task. The agent works on a copy of your repository in an isolated sandbox, and opens a pull request when you ask.',
-  'composer.subheadingTemporary':
-    'Describe a task. The agent works in an isolated sandbox that starts empty.',
+    'The agent works on a copy of your repository in an isolated sandbox, and opens a pull request when you ask.',
   'composer.placeholder': 'Describe a task',
   'composer.repository': 'Project',
   'composer.repositoryPlaceholder': 'Select project',
   'composer.repositorySearch': 'Search repositories…',
-  'composer.repositoryEmpty': 'No repositories yet.',
   'composer.repositoryNoMatch': 'Nothing matches “{query}”.',
   'composer.repositoryMissing': 'A repository appears here once the GitHub App has access to it.',
   'composer.repositoryCreate': 'Create on GitHub',
@@ -36,9 +32,8 @@ export const newTaskEn = {
   'connect.titleTemporarilyUnavailable': 'GitHub is temporarily unavailable',
   'connect.titleRepositories': 'Give the GitHub App access to a repository',
   'connect.bodyRepositories':
-    'GitHub is connected. Choose which repositories — your own or an organization’s — the agent may work on.',
+    'Choose which repositories the agent may work on, your own or an organization’s.',
   'connect.actionRepositories': 'Configure repository access',
   'connect.leaving': 'Opening GitHub…',
-  'connect.bodyTemporarilyUnavailable':
-    'Repository access will come back on its own. Try again in a minute.',
+  'connect.bodyTemporarilyUnavailable': 'Try again in a minute.',
 };

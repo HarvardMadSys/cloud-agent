@@ -55,6 +55,7 @@ function point(index: number, overrides: Partial<ContextPointApi> = {}): Context
     model: null,
     delta_tokens: null,
     after_compaction: false,
+    usage_id: null,
     categories: [100 * (index + 1), 200 * (index + 1)],
     step_ms: 1000,
     ...overrides,
@@ -64,6 +65,7 @@ function point(index: number, overrides: Partial<ContextPointApi> = {}): Context
 function view(): ThreadContextApi {
   const requests = [0, 1, 2, 3].map((i) => point(i));
   return {
+    thread_id: 't1',
     generated_at: '2026-10-29T12:00:00Z',
     latest: { point: requests[3], compacted_after: false, turn_active: false },
     peak: requests[3],
@@ -144,6 +146,8 @@ function composition(eventId: number): RequestCompositionApi {
     native: null,
     native_relation: null,
     native_status: 'not_offered',
+    prefix: null,
+    platform: [],
     reconstructed: {
       categories: [
         { key: 'user_messages', entries: 1, chars: 8, tokens: 6, truncated_entries: 0 },
@@ -156,6 +160,7 @@ function composition(eventId: number): RequestCompositionApi {
           event_id: null,
           job_id: 'j',
           turn_no: 1,
+          chars: 8,
           tokens: 6,
           preview: 'hello',
           truncated: false,
@@ -215,6 +220,7 @@ const JOBS: AgentJobApi[] = [1, 2].map((turn) =>
         duration_ms: 6_000,
         continuity_mode: null,
         context_status: null,
+        started_at: null,
       },
     ],
     resources: { tool_time_ms: 2_000, tool_calls: [] } as unknown as AgentJobApi['resources'],
@@ -307,6 +313,7 @@ beforeEach(() => {
       ],
       folded_tokens: 0,
     })),
+    events_capped: false,
   }));
   vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) =>
     composition(eventId),
@@ -1110,12 +1117,8 @@ describe('ContextDashboard', () => {
     expect(row).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(row);
     expect(row).toHaveAttribute('aria-expanded', 'true');
-    expect(within(browser).getByText(/nothing measured it for these runs/)).toBeInTheDocument();
-    expect(
-      within(browser).getByText(
-        'The platform records only the system prompt’s size, never its text, so the text cannot be shown here.',
-      ),
-    ).toBeInTheDocument();
+    expect(within(browser).getByText('The text is not stored.')).toBeInTheDocument();
+    expect(notesOf(browser)).toHaveTextContent(/nothing measured it for these runs/);
     cleanup();
     const prefix: MeasuredPrefixApi = {
       system_chars: 6800,
@@ -1137,9 +1140,8 @@ describe('ContextDashboard', () => {
     expect(row).toHaveTextContent('1.7K');
     fireEvent.click(row);
     expect(
-      within(browser).getByText('6,800 characters in one part, measured as the request was sent.'),
+      within(browser).getByText('6,800 characters in one part. The text is not stored.'),
     ).toBeInTheDocument();
-    expect(within(browser).getByText(/never its text/)).toBeInTheDocument();
   });
 
   it('answers in Chinese', async () => {

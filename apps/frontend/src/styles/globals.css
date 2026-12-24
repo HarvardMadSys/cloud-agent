@@ -437,10 +437,14 @@
     box-shadow: inset 0 0 0 1px rgb(var(--ui-border));
   }
 
-  /* A busy filled button keeps its colour, so its spinner stays visible. */
-  .ui-button-primary[aria-busy='true']:disabled {
+  /* A busy filled button keeps its colour: it is working, not unavailable. */
+  .ui-button-primary[aria-busy='true']:is(:disabled, .ui-button-held) {
     @apply bg-accent text-accent-foreground opacity-80;
     box-shadow: none;
+  }
+
+  .ui-button-danger.ui-button-held[aria-busy='true'] {
+    @apply opacity-80;
   }
 
   .ui-button-secondary:hover:not(:disabled):not([aria-disabled='true']),
@@ -710,25 +714,6 @@
       .ui-composer-controls [data-composer-optional] {
         display: none;
       }
-    }
-  }
-
-  /* The note under the message box is one line: a composer too narrow for all of it has a shorter one. */
-  .ui-sandbox-note {
-    container: sandbox-note / inline-size;
-  }
-
-  .ui-sandbox-note [data-note-narrow] {
-    display: none;
-  }
-
-  @container sandbox-note (max-width: 36rem) {
-    .ui-sandbox-note [data-note-wide] {
-      display: none;
-    }
-
-    .ui-sandbox-note [data-note-narrow] {
-      display: block;
     }
   }
 

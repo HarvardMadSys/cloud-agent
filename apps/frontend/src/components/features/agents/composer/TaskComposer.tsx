@@ -39,7 +39,6 @@ import {
 import { DeferredCreateRepositoryDialog } from './DeferredCreateRepositoryDialog';
 import { ComposerPlusMenu } from './ComposerPlusMenu';
 import { ComposerCommandMenu } from './ComposerCommandMenu';
-import { withGoalCommand } from './composerCommands';
 import { useContextCommandDialog } from '../context/ContextCommandDialog';
 import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import { useAttachments } from '../attachments/useAttachments';
@@ -78,6 +77,7 @@ import { useUserHomeProfile } from './useUserHomeProfile';
 import { AUTO_GROW_CLASS, useAutoGrow } from './useAutoGrow';
 import { useStarterInsert } from './suggestionStarter';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
+import { useAction } from '@/lib/useAction';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { useAgentReads } from '../AgentReadProvider';
 import { useWasDrawn } from '../opening';
@@ -149,7 +149,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const [repoPickerFromTask, setRepoPickerFromTask] = useState(false);
   // A repository the opening link asked for that this account cannot use.
   const [unavailableRepo, setUnavailableRepo] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
+  const { busy: refreshing, run: runRefresh } = useAction();
   const [createRepositoryOpen, setCreateRepositoryOpen] = useState(false);
   const [leaving, setLeaving] = useState<'connect' | 'manage' | null>(null);
   const keyboardHintId = useId();
@@ -190,7 +190,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     value: task,
     setValue: setTask,
     focusComposer: () => taskBox.current?.focus(),
-    onNeedsObjective: () => setGoalHint(t('goal.needsObjective')),
+    setHint: setGoalHint,
     onApply: applyGoalObjective,
     onError: setError,
     onContext: contextCommand.open,
@@ -349,7 +349,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
 
   /** Read the repository list again, for a repository just given to the App. */
   async function refreshRepositories() {
-    setRefreshing(true);
     const cfg = await refreshConfig({ fresh: true });
     if (cfg) {
       setError(null);
@@ -358,13 +357,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         setUnavailableRepo(null);
       }
     }
-    setRefreshing(false);
-  }
-
-  function insertGoalCommand() {
-    setGoalHint(null);
-    setTask(withGoalCommand);
-    taskBox.current?.focus();
   }
 
   function requestBody(prompt: string, goal?: GoalInputApi): CreateAgentJobRequest {
@@ -562,7 +554,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                         : String(selectedSkills.length)
                     }
                     goalSummary={t('commands.goalHint')}
-                    onOpenGoal={insertGoalCommand}
+                    onOpenGoal={goalCommand.insert}
                     mcp={mcp}
                     mcpBlockedReason={runtime ? mcpBlockedReason(config, runtime, t) : undefined}
                     ssh={ssh}
@@ -593,7 +585,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                       if (next) openRepositoryPicker(false);
                       else setRepoPickerOpen(false);
                     }}
-                    onRefresh={() => void refreshRepositories()}
+                    onRefresh={() => void runRefresh(refreshRepositories)}
                     onConfigure={
                       config?.github_install_url ? () => void goToGitHub('manage') : undefined
                     }
@@ -631,7 +623,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                     onRun={() => void run()}
                   />
                 </div>
-                <PlanHint config={config} modes={modes} />
+                <PlanHint modes={modes} />
               </div>
             </>
           )}

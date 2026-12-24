@@ -92,15 +92,9 @@ export function FailedTurnsSection({ read }: AreaProps<AdminOverview>) {
             No turn created in the last 24 hours has failed.
           </EmptyState>
         ) : (
-          <>
-            <Facts>
-              <Fact label="Failed">{number(failed.count)}</Fact>
-            </Facts>
-            <p className={`mt-2 ${FINE_PRINT}`}>
-              {failed.count === 1 ? 'Turn' : 'Turns'} created in the last 24 hours that failed. A
-              turn still running is not counted until it ends.
-            </p>
-          </>
+          <Facts>
+            <Fact label="Failed">{number(failed.count)}</Fact>
+          </Facts>
         )
       }
     </OverviewSection>

@@ -286,7 +286,7 @@ describe("a Claude Code subagent's row", () => {
     expect(toggle().querySelector('[data-running]')).toBeNull();
     fireEvent.click(toggle());
     expect(screen.getByText('Background requested')).toBeVisible();
-    expect(screen.getByText(/returned only a launch notice/)).toBeVisible();
+    expect(screen.getByText(/^Started in the background, so/)).toBeVisible();
     cleanup();
 
     draw([{ ...background, backgroundEnd: 'completed' }]);

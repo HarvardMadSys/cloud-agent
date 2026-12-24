@@ -6,6 +6,7 @@ import { Disclosing } from '@/components/ui/Disclosing';
 import { Select } from '@/components/ui/Select';
 import { importEnvironmentVariables, previewEnvironmentImport } from '@/lib/api/environments';
 import type { EnvironmentConfig, EnvironmentTeam, VariableEdit } from '@/lib/api/environments';
+import type { Action } from '@/lib/useAction';
 import { ArrowIcon } from './EnvironmentActions';
 import { variableCount } from './EnvironmentStatus';
 import { kindOptions, VariableEditor } from './VariableEditor';
@@ -53,7 +54,7 @@ export function VariablesTab({
   save: () => Promise<EnvironmentConfig>;
   ensureSaved: () => Promise<EnvironmentConfig>;
   adopt: (next: EnvironmentConfig) => void;
-  perform: (action: () => Promise<unknown>) => Promise<void>;
+  perform: Action<never>['run'];
 }) {
   const t = useT();
   return (
@@ -64,11 +65,11 @@ export function VariablesTab({
         // A team environment uses each member's own globals only at run time, so yours are not part
         // of it.
         inherited={global || team ? [] : globals.variables}
+        team={team !== null}
       />
       {team ? (
-        <Callout className="space-y-1 text-xs leading-5">
-          <p>{t('environment.teamSecrets', { team: team.name })}</p>
-          <p className="text-secondary">{t('environment.teamGlobals')}</p>
+        <Callout as="p" className="text-xs leading-5">
+          {t('environment.teamSecrets', { team: team.name })}
         </Callout>
       ) : null}
       <Disclosing open={importing} className="rounded-lg border border-border">
@@ -84,7 +85,6 @@ export function VariablesTab({
         </button>
         {importing ? (
           <div data-disclosure-body="" className="space-y-3 border-t border-border p-3">
-            <p className="text-xs text-secondary">{t('environment.importHint')}</p>
             <textarea
               aria-label={t('environment.dotenv')}
               className="ui-input min-h-28 w-full font-mono text-xs"

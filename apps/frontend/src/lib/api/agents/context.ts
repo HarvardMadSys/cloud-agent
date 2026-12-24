@@ -1,67 +1,21 @@
+import type { ApiSchemas } from '../generated';
+import type { Sent } from '../sent';
 import { getJsonOrNull } from '../request';
 
 // A request's prompt size is what the CLI relayed from the provider; a composition is an estimate
 // of stored text.
 
-export type ContextSupport = 'reported' | 'partly_reported' | 'not_reported';
+export type ContextSupport = ApiSchemas['EventCapability']['support'];
 
-export interface ContextPointApi {
-  index: number;
-  job_id: string;
-  turn_no: number;
-  attempt_id: number;
-  seq: number;
-  event_id: number | null;
-  at: string | null;
-  /** The request's whole input; null when the endpoint reported no size. */
-  prompt_tokens: number | null;
-  cache_read_tokens: number | null;
-  cache_write_tokens: number | null;
-  uncached_input_tokens: number | null;
-  output_tokens: number | null;
-  context_window: number | null;
-  model: string | null;
-  delta_tokens: number | null;
-  after_compaction: boolean;
-  /** Recorded content before this request by `category_keys` (estimate); null when not kept. */
-  categories?: number[] | null;
-  step_ms?: number | null;
-}
+export type ContextPointApi = Sent<ApiSchemas['ContextPoint']>;
 
-export interface LatestContextApi {
-  point: ContextPointApi;
-  compacted_after: boolean;
-  turn_active: boolean;
-}
+export type LatestContextApi = Sent<ApiSchemas['LatestContext']>;
 
-export interface ContextTurnApi {
-  state: string | null;
-  requests: number;
-}
+export type ContextTurnApi = Sent<ApiSchemas['ContextTurn']>;
 
-export interface ContextCompactionApi {
-  job_id: string;
-  turn_no: number;
-  attempt_id: number;
-  seq: number;
-  event_id: number | null;
-  at: string | null;
-  source: string;
-  trigger: string | null;
-  pre_tokens: number | null;
-  post_tokens: number | null;
-  completed: boolean | null;
-  observed_before: number | null;
-  observed_after: number | null;
-}
+export type ContextCompactionApi = Sent<ApiSchemas['ContextCompaction']>;
 
-interface ContextCoverageApi {
-  attempts_observed: number;
-  main_requests: number;
-  subagent_requests: number;
-}
-
-export type ContextEventKind = 'injection' | 'compaction' | 'prune' | 'model_switch' | 'mode';
+export type ContextEventKind = ApiSchemas['ContextEvent']['kind'];
 export const CONTEXT_EVENT_KINDS: readonly ContextEventKind[] = [
   'injection',
   'compaction',
@@ -74,84 +28,23 @@ export const CONTEXT_EVENT_KINDS: readonly ContextEventKind[] = [
  * A compaction's sizes are the CLI's (`tokens_basis` `cli`), an injection's an estimate from its
  * characters.
  */
-export interface ContextEventApi {
-  kind: ContextEventKind;
-  source: string;
-  label: string | null;
-  names: string[];
-  items: number | null;
-  job_id: string;
-  turn_no: number;
-  attempt_id: number | null;
-  seq: number | null;
-  event_id: number | null;
-  at: string | null;
-  chars: number | null;
-  tokens: number | null;
-  tokens_basis: 'cli' | 'estimate' | null;
-  before_tokens: number | null;
-  after_tokens: number | null;
-  from_value: string | null;
-  to_value: string | null;
-  /** From an attempt a retry replaced: listed, not counted. */
-  superseded: boolean;
-  /** From a Fork's copy of its source's turn. */
-  copied: boolean;
-}
+export type ContextEventApi = Sent<ApiSchemas['ContextEvent']>;
 
-export interface EventCapabilityApi {
-  runtime: string;
-  kind: ContextEventKind;
-  support: ContextSupport;
-  reason: string | null;
-}
+export type EventCapabilityApi = Sent<ApiSchemas['EventCapability']>;
 
 /** The conversation's tokens two ways, never added together. */
-export interface SessionTokensApi {
-  recorded: { key: string; tokens: number; items: number }[];
-  recorded_total: number;
-  not_recorded: string[];
-  turns_read: number;
-  turns: number;
-  truncated: boolean;
-}
+export type SessionTokensApi = Sent<ApiSchemas['SessionTokens']>;
 
-export type TimingKind = 'reasoning' | 'text' | 'toolarg' | 'tools' | 'unsplit';
+export type TimingKind = ApiSchemas['TimingSegment']['kind'];
 
-export interface ThreadTimingApi {
-  active_ms: number;
-  totals: Record<TimingKind, number>;
-  executions: number;
-  tool_calls: number;
-  tool_calls_unpaired: number;
-  blocks: Record<string, number>;
-  segments: { kind: TimingKind; start_ms: number; end_ms: number }[];
-  segments_merged: boolean;
-}
+export type ThreadTimingApi = Sent<ApiSchemas['ThreadTiming']>;
 
-export interface DnaBandsApi {
-  requests: {
-    index: number;
-    items: [string, string, number][];
-    folded_tokens: number;
-  }[];
-}
+export type DnaBandsApi = Sent<ApiSchemas['DnaBands']>;
 
-export interface ThreadContextApi {
-  generated_at: string;
-  latest: LatestContextApi | null;
-  peak: ContextPointApi | null;
-  turns: ContextTurnApi[];
-  requests: ContextPointApi[];
-  compactions: ContextCompactionApi[];
-  coverage: ContextCoverageApi;
-  category_keys: string[];
-  tokens: SessionTokensApi | null;
-  events: ContextEventApi[];
+/** The server counts every kind, one with no events as 0. */
+export type ThreadContextApi = Sent<Omit<ApiSchemas['ThreadContextView'], 'event_counts'>> & {
   event_counts: Record<ContextEventKind, number>;
-  events_omitted: number;
-  event_capabilities: EventCapabilityApi[];
-}
+};
 
 /** Null when the conversation is not the caller's. */
 export function getAgentThreadContext(
@@ -187,84 +80,30 @@ export interface NativeSnapshotApi {
   mcp_servers?: { name: string; status: string | null }[];
 }
 
-export interface CompositionEntryApi {
-  category: string;
-  label: string;
-  event_id: number | null;
-  job_id: string;
-  turn_no: number;
-  tokens: number;
-  truncated: boolean;
-  preview: string;
-}
+export type CompositionEntryApi = Sent<ApiSchemas['CompositionEntry']>;
 
-export interface CompositionCategoryApi {
-  key: string;
-  entries: number;
-  chars: number;
-  tokens: number;
-  truncated_entries: number;
-}
+export type CompositionCategoryApi = Sent<ApiSchemas['CompositionCategory']>;
 
-export interface ReconstructedCompositionApi {
-  categories: CompositionCategoryApi[];
-  entries: CompositionEntryApi[];
-  entries_omitted: number;
-  boundary: {
-    turn_no: number;
-  } | null;
-  excluded: Record<string, number>;
-  copied_turns: number;
-  events_capped: boolean;
-}
+export type ReconstructedCompositionApi = Sent<ApiSchemas['ReconstructedComposition']>;
 
 /**
  * What the request's attempt sent ahead of the conversation, by size only (estimates); absent when
  * the meter measured none.
  */
-export interface MeasuredPrefixApi {
-  system_chars: number;
-  system_tokens: number;
-  system_parts: number;
-  tool_count: number;
-  tool_tokens: number;
-  tools: { label: string; tokens: number }[];
-  tools_omitted: number;
-  /** Prefixes of the attempt's other requests: delegated agents', a title's. */
-  other_prefixes: number;
-}
+export type MeasuredPrefixApi = Sent<ApiSchemas['MeasuredPrefix']>;
 
 /**
  * What the platform wrapped the prompts in (memories, skills, file paths), by category; the text is
  * not stored.
  */
-export interface PlatformContextApi {
-  key: 'inject' | 'skill';
-  tokens: number;
-}
+export type PlatformContextApi = Sent<ApiSchemas['PlatformContext']>;
 
-export interface RequestCompositionApi {
-  request: ContextPointApi;
-  runtime: string | null;
+/** The schema leaves the CLI's own snapshot untyped; the client reads it as `NativeSnapshotApi`. */
+export type RequestCompositionApi = Sent<Omit<ApiSchemas['RequestComposition'], 'native'>> & {
   native: NativeSnapshotApi | null;
-  /** Read as the turn started: later requests and compactions are not in it. */
-  native_relation: {
-    requests_before: number;
-    compacted_since: boolean;
-  } | null;
-  native_status: string;
-  prefix?: MeasuredPrefixApi | null;
-  platform?: PlatformContextApi[];
-  reconstructed: ReconstructedCompositionApi;
-}
+};
 
-export interface EventContentApi {
-  offset: number;
-  text: string;
-  total_chars: number;
-  truncated: boolean;
-  next_offset: number | null;
-}
+export type EventContentApi = Sent<ApiSchemas['EventContent']>;
 
 export function getRequestComposition(
   jobId: string,

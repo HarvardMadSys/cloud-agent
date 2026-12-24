@@ -16,8 +16,6 @@ export const attachmentsZhCN: Record<keyof typeof attachmentsEn, string> = {
   'attach.mcpTools': '{count} 个工具',
   'attach.mcpAdd': '添加 MCP 服务器',
   'attach.mcpPermissions': '工具权限',
-  'attach.mcpPermissionsHint':
-    '智能体调用这些工具时不会询问你。拒绝某个工具，即可阻止智能体调用它。',
   'attach.mcpPermissionsClose': '关闭',
   'attach.mcpManage': '管理连接',
   'attach.mcpDisabled': '已停用',

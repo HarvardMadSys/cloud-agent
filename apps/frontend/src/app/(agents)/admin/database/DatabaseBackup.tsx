@@ -4,10 +4,8 @@ import { downloadDatabaseBackup } from '@/lib/api/adminDatabase';
 import { saveFile } from '@/lib/saveFile';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
-import { LoadingLine } from '@/components/ui/LoadingLine';
 import { useAdminView } from '../adminKept';
 import { databaseBackup } from '../reads/database';
-import { FINE_PRINT } from '../console';
 import { SECTION_HEADING } from '@/components/ui/Section';
 import { accessDenied } from '../shared';
 import { useAdminRead } from '../useAdminRead';
@@ -54,8 +52,8 @@ export function DatabaseBackupButton({ backup }: { backup: DatabaseBackupState }
     <button
       type="button"
       onClick={() => void backup.start()}
-      disabled={backup.downloading}
-      className="ui-button ui-button-ghost"
+      aria-disabled={backup.downloading}
+      className="ui-button ui-button-ghost ui-button-held"
     >
       {backup.downloading ? 'Preparing backup…' : 'Download backup'}
     </button>
@@ -79,18 +77,19 @@ export function DatabaseBackupResult({ backup }: { backup: DatabaseBackupState }
   );
 }
 
+/** Why no backup can be downloaded. Nothing is said while one can. */
 export function DatabaseBackupNotes({ backup }: { backup: DatabaseBackupState }) {
-  const { status, error } = backup;
+  const { status } = backup;
+  if (!status || (status.enabled && status.available)) return null;
   return (
     <section className="flex max-w-3xl flex-col gap-2 border-t border-border pt-5">
       <h2 className={SECTION_HEADING}>Database backup</h2>
-      <p className={FINE_PRINT}>
-        Download a full backup of the Agent database to this computer, in pg_dump’s custom format.
-        It holds every account, conversation and setting: keep it as safe as the database itself.
-        Saved secrets stay encrypted under the settings root key, which it does not include.
-      </p>
-      {!status && !error && <LoadingLine>Checking backup download…</LoadingLine>}
-      {status && !status.enabled && (
+      {status.enabled ? (
+        <p role="status" className="text-sm text-status-warning">
+          This control plane has no pg_dump, so it cannot make a backup. Deploy an image that
+          includes it.
+        </p>
+      ) : (
         <p role="status" className="text-sm text-secondary">
           Backup download is turned off. Turn on <strong>Allow database backup download</strong>{' '}
           under Database tools in{' '}
@@ -98,17 +97,6 @@ export function DatabaseBackupNotes({ backup }: { backup: DatabaseBackupState })
             Settings
           </Link>
           .
-        </p>
-      )}
-      {status?.enabled && !status.available && (
-        <p role="status" className="text-sm text-status-warning">
-          This control plane has no pg_dump, so it cannot make a backup. Deploy an image that
-          includes it.
-        </p>
-      )}
-      {status?.enabled && status.available && (
-        <p className={FINE_PRINT}>
-          Restore it with pg_restore 17 or newer. Each download is recorded in the audit log.
         </p>
       )}
     </section>

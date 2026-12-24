@@ -11,7 +11,6 @@ import { SECTION_HEADING } from '@/components/ui/Section';
 import { useAgainAfterChange } from '../adminKept';
 import { databaseTools } from '../reads/database';
 import { settingsChanged, settingsChangeFailed } from '../adminReads';
-import { FINE_PRINT } from '../console';
 import { accessDenied } from '../shared';
 
 export function usePgAdmin(onDenied: () => void) {
@@ -90,6 +89,7 @@ export function PgAdminLink({ pgAdmin }: { pgAdmin: PgAdminState }) {
   );
 }
 
+/** What keeps pgAdmin from opening, and its set-up. Nothing is said while it opens. */
 export function PgAdminNotes({
   pgAdmin,
   onDenied,
@@ -97,37 +97,20 @@ export function PgAdminNotes({
   pgAdmin: PgAdminState;
   onDenied: () => void;
 }) {
-  const { tools, error, loading, starting } = pgAdmin;
+  const { tools, error, loading } = pgAdmin;
+  if (!error && (!tools || tools.available)) return null;
   return (
     <section className="flex max-w-3xl flex-col gap-2 border-t border-border pt-5">
       <h2 className={SECTION_HEADING}>pgAdmin</h2>
-      <p className={FINE_PRINT}>Open pgAdmin for SQL queries and PostgreSQL server management.</p>
       {loading && <LoadingLine>Checking pgAdmin…</LoadingLine>}
       {error && (
         <ErrorText role="alert" className="text-sm">
           {error}
         </ErrorText>
       )}
-      {tools?.enabled === false && <NotEnabled restoreUrl={tools.restore_url} />}
-      {tools?.enabled && tools.setup_required && (
-        <SetupForm
-          onCreated={pgAdmin.created}
-          onDenied={onDenied}
-          onConflict={pgAdmin.checkAgain}
-        />
-      )}
-      {tools?.enabled && !tools.available && !tools.setup_required && (
-        <p role="status" className="text-sm text-status-warning">
-          {starting
-            ? 'Starting pgAdmin… This page will update when it is ready.'
-            : 'pgAdmin is temporarily unavailable. Try again shortly.'}
-        </p>
-      )}
-      {tools?.available && tools.url && (
-        <p className={FINE_PRINT}>
-          Opens in a new tab. Sign in with your pgAdmin account; database connections use your
-          PostgreSQL credentials.
-        </p>
+      {tools && !tools.enabled && <NotEnabled restoreUrl={tools.restore_url} />}
+      {tools?.enabled && !tools.available && (
+        <NotReady pgAdmin={pgAdmin} setUp={Boolean(tools.setup_required)} onDenied={onDenied} />
       )}
       {!loading && (error || (tools && !tools.available && !tools.setup_required)) && (
         <button
@@ -139,6 +122,31 @@ export function PgAdminNotes({
         </button>
       )}
     </section>
+  );
+}
+
+/** pgAdmin is enabled and does not answer: it was never set up, is starting, or is down. */
+function NotReady({
+  pgAdmin,
+  setUp,
+  onDenied,
+}: {
+  pgAdmin: PgAdminState;
+  /** Whether it still has to be set up. */
+  setUp: boolean;
+  onDenied: () => void;
+}) {
+  if (setUp) {
+    return (
+      <SetupForm onCreated={pgAdmin.created} onDenied={onDenied} onConflict={pgAdmin.checkAgain} />
+    );
+  }
+  return (
+    <p role="status" className="text-sm text-status-warning">
+      {pgAdmin.starting
+        ? 'Starting pgAdmin… This page will update when it is ready.'
+        : 'pgAdmin is temporarily unavailable. Try again shortly.'}
+    </p>
   );
 }
 
@@ -199,7 +207,7 @@ function SetupForm({
   return (
     <form onSubmit={(event) => void submit(event)} className="mt-2 max-w-md space-y-4">
       <p className="text-sm leading-6 text-secondary">
-        Set up pgAdmin for the first time. Choose the administrator account you will use to sign in.
+        Choose the account you will sign in to pgAdmin with.
       </p>
       <FormField label="Administrator email">
         <input
@@ -244,7 +252,12 @@ function SetupForm({
           {error}
         </ErrorText>
       )}
-      <button type="submit" disabled={creating} className="ui-button ui-button-primary px-5">
+      <button
+        type="submit"
+        aria-disabled={creating}
+        aria-busy={creating}
+        className="ui-button ui-button-primary px-5 ui-button-held"
+      >
         {creating ? 'Setting up pgAdmin…' : 'Set up pgAdmin'}
       </button>
     </form>

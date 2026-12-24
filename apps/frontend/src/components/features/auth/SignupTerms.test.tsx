@@ -10,6 +10,7 @@ import { SignupPage } from './SignupPage';
 import { TermsConsent, useTermsConsent } from './TermsConsent';
 import { shownTerms } from './termsContent';
 import { phoneAuthOptions } from '@/test/accounts';
+import { expectReady } from '@/test/heldRequest';
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/lib/auth/sessionSync', () => ({ announceSession: vi.fn() }));
@@ -144,7 +145,7 @@ describe('the Terms dialog on sign-up', () => {
     expect(screen.getByLabelText('How will you use Cloud Agent?')).toHaveValue('Thesis');
     expect(screen.getByLabelText('Email')).toHaveValue('ada@example.edu');
     expect(screen.getByLabelText('Password')).toHaveValue('Goodpass123');
-    expect(createButton()).toBeEnabled();
+    expectReady(createButton());
     fireEvent.click(createButton());
     await waitFor(() =>
       expect(api.signupAccount).toHaveBeenCalledWith('ada@example.edu', 'Goodpass123', {
@@ -258,7 +259,7 @@ describe('Terms other than text', () => {
       'noopener noreferrer',
     );
     expect(
-      within(shown).getByText(/cannot show that document or tell whether you have read it/),
+      within(shown).getByText('It opens in a new tab. Agree only once you have read it.'),
     ).toBeInTheDocument();
     expect(shown.querySelector('iframe')).toBeNull();
     expect(agreeButton()).toBeEnabled();

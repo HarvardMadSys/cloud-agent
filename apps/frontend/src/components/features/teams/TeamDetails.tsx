@@ -3,7 +3,7 @@
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { ErrorText } from '@/components/ui/ErrorText';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useLocale, useT } from '@/components/providers';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
 import { manages, teamDetails } from '@/components/features/settings/settingsReads';
@@ -28,6 +28,7 @@ import {
   type TeamMember,
   type TeamPerson,
 } from '@/lib/api/teams';
+import { useAction } from '@/lib/useAction';
 import { APIError } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
@@ -84,8 +85,7 @@ export function TeamDetails({
   );
   const [loadFailed, setLoadFailed] = useState(false);
   const [reload, setReload] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run: send } = useAction((cause) => teamErrorMessage(t, cause));
   const [confirming, setConfirming] = useState<Confirming>(null);
   const [newLink, setNewLink] = useState<CreatedLink | null>(null);
   const link = workingLink(newLink, invitations);
@@ -122,35 +122,27 @@ export function TeamDetails({
    * reader's role here re-reads only the list: asked again as that role, the team would answer 404
    * or 403.
    */
-  const run = useCallback(
-    async (
-      action: () => Promise<unknown>,
-      { teamChanged = false, ownRoleChanged = false } = {},
-    ) => {
-      if (busy) return false;
-      setBusy(true);
-      setError(null);
+  const run = (
+    action: () => Promise<unknown>,
+    { teamChanged = false, ownRoleChanged = false } = {},
+  ) =>
+    send(async () => {
+      let stale = teamChanged || ownRoleChanged;
       try {
         await action();
         // Also where this team has been closed meanwhile, and nothing here reads it again.
         teamDetails.forget(account, team.id, manager);
-        setConfirming(null);
         if (!ownRoleChanged) setReload((value) => value + 1);
-        if (teamChanged || ownRoleChanged) onChanged();
-        return true;
       } catch (cause) {
-        setError(teamErrorMessage(t, cause));
         // A refusal can mean the page is stale; show what is true now.
         setReload((value) => value + 1);
-        onChanged();
-        setConfirming(null);
-        return false;
+        stale = true;
+        throw cause;
       } finally {
-        setBusy(false);
+        setConfirming(null);
+        if (stale) onChanged();
       }
-    },
-    [account, busy, manager, onChanged, t, team.id],
-  );
+    });
 
   if (loadFailed) {
     return (
@@ -271,16 +263,16 @@ export function TeamDetails({
                 <SettingsRow as="li" key={request.id} title={<Person person={request} />}>
                   <button
                     type="button"
-                    className={GHOST}
-                    disabled={busy}
+                    className={`${GHOST} ui-button-held`}
+                    aria-disabled={busy}
                     onClick={() => run(() => decideJoinRequest(team.id, request.id, false))}
                   >
                     {t('teams.requests.decline')}
                   </button>
                   <button
                     type="button"
-                    className={SECONDARY}
-                    disabled={busy}
+                    className={`${SECONDARY} ui-button-held`}
+                    aria-disabled={busy}
                     onClick={() =>
                       run(() => decideJoinRequest(team.id, request.id, true), {
                         teamChanged: true,
@@ -299,12 +291,12 @@ export function TeamDetails({
       {manager ? (
         <SettingsSection
           title={t('teams.invitations.title')}
-          description={t('teams.invitations.help')}
+          about={t('teams.invitations.help')}
           action={
             <button
               type="button"
-              className={`${GHOST} ui-ghost-end`}
-              disabled={busy}
+              className={`${GHOST} ui-ghost-end ui-button-held`}
+              aria-disabled={busy}
               onClick={() =>
                 run(async () => {
                   setNewLink(null);
@@ -409,9 +401,18 @@ function LeaveTeam({
     );
   }
   return (
-    <SettingsRow description={t(kind === 'delete' ? 'teams.leave.ownerHelp' : 'teams.leave.help')}>
-      <button type="button" className={DANGER} disabled={busy} onClick={onAsk}>
-        {t(`teams.${kind}.action`)}
+    <SettingsRow
+      title={t(`teams.${kind}.action`)}
+      about={kind === 'delete' ? t('teams.leave.ownerHelp') : undefined}
+    >
+      <button
+        type="button"
+        aria-label={t(`teams.${kind}.action`)}
+        className={DANGER}
+        disabled={busy}
+        onClick={onAsk}
+      >
+        {t(`teams.${kind}.short`)}
       </button>
     </SettingsRow>
   );
@@ -501,8 +502,9 @@ function RenameTeam({
         />
         <button
           type="submit"
-          className={SECONDARY}
-          disabled={busy || !trimmed || trimmed === team.name}
+          className={`${SECONDARY} ui-button-held`}
+          disabled={!trimmed || trimmed === team.name}
+          aria-disabled={busy}
         >
           {t('teams.rename.save')}
         </button>
@@ -597,8 +599,8 @@ function InvitationList({
         {revocable ? (
           <button
             type="button"
-            className={`${GHOST} ui-ghost-end`}
-            disabled={busy}
+            className={`${GHOST} ui-ghost-end ui-button-held`}
+            aria-disabled={busy}
             onClick={() => onRevoke(invitation)}
           >
             {t('teams.invitations.revoke')}

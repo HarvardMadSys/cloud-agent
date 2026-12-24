@@ -97,7 +97,6 @@ export function PluginSelectionDialog({
   return (
     <DialogFrame
       title={t('plugins.title')}
-      description={t('plugins.description', { runtime })}
       closeLabel={t('plugins.dismiss')}
       onClose={onClose}
       initialFocus="input"

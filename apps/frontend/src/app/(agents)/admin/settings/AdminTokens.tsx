@@ -14,6 +14,7 @@ import {
   type AdminTokenList,
   type CreatedAdminToken,
 } from '@/lib/api/adminTokens';
+import { useAction } from '@/lib/useAction';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { LoadingLine } from '@/components/ui/LoadingLine';
@@ -25,7 +26,6 @@ import { ReadNotice } from '../ReadNotice';
 import { useAgainAfterChange } from '../adminKept';
 import { adminUserHref } from '../adminLinks';
 import { adminTokens } from '../reads/settings';
-import { FINE_PRINT } from '../console';
 import { ago, accessDenied, dateTime } from '../shared';
 import {
   AdminTokenSecretDialog,
@@ -33,7 +33,6 @@ import {
   RevokeAdminTokenDialog,
 } from './AdminTokenDialogs';
 import { day, scopeLabel, stateBadge, stateNote } from './adminTokenText';
-import { LearnMore } from './SettingHelp';
 import { useVisited } from './useVisited';
 
 /** Where settings search sends its reader: the section's heading. */
@@ -171,23 +170,14 @@ function TokenCard({ token, onRevoke }: { token: AdminToken; onRevoke: () => voi
 
 function useRevoke(put: (token: AdminToken) => void) {
   const [target, setTarget] = useState<AdminToken | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const confirm = async () => {
-    if (!target) return;
-    setBusy(true);
-    setError(null);
-    try {
-      put(await revokeAdminToken(target.id));
+  const { busy, error, run, clear } = useAction();
+  const confirm = (token: AdminToken) =>
+    run(async () => {
+      put(await revokeAdminToken(token.id));
       setTarget(null);
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
   const open = (token: AdminToken | null) => {
-    setError(null);
+    clear();
     setTarget(token);
   };
   return { target, busy, error, open, confirm };
@@ -223,11 +213,6 @@ export default function AdminTokensSettings({
           Create token
         </button>
       </div>
-      <p className={`mt-1 ${FINE_PRINT}`}>
-        A token stops working when it expires, when it is revoked, when its owner is no longer an
-        administrator, or when the deployment’s session secret is rotated.{' '}
-        <LearnMore guide="local-accounts.md#admin-tokens" about="admin tokens" />
-      </p>
       <ReadNotice
         error={error}
         stale={list !== null}
@@ -266,7 +251,7 @@ export default function AdminTokensSettings({
           busy={revoke.busy}
           error={revoke.error}
           onClose={() => revoke.open(null)}
-          onConfirm={() => void revoke.confirm()}
+          onConfirm={(token) => void revoke.confirm(token)}
         />
       )}
     </section>

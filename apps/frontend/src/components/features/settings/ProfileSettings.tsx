@@ -117,9 +117,10 @@ function SaveButton({ ready, saving }: { ready: boolean; saving: boolean }) {
   return (
     <button
       type="submit"
-      className="ui-button ui-button-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+      className="ui-button ui-button-primary ui-button-held"
       disabled={!ready && !focused}
       aria-disabled={!ready && focused}
+      aria-busy={saving}
       onFocus={() => setFocused(true)}
       onBlur={(event) => {
         // When the window loses focus, Save gets it back on return.
@@ -436,12 +437,8 @@ function ProfileEditor({
       <SettingsGroup>
         <SettingsRow
           title={t('settings.profile.image')}
-          description={
-            <div id="profile-image-help">
-              <p>{t('settings.profile.imageHelp')}</p>
-              <p>{t('settings.profile.defaultImageHelp')}</p>
-            </div>
-          }
+          description={t('settings.profile.imageHelp')}
+          descriptionId="profile-image-help"
           details={
             imageError || imageRefused ? (
               <ImageAlerts picked={imageError} refused={imageRefused} />
@@ -468,7 +465,7 @@ function ProfileEditor({
           <button
             ref={upload}
             type="button"
-            className="ui-button ui-button-secondary shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            className="ui-button ui-button-secondary shrink-0 ui-button-held"
             disabled={disabled}
             // Waiting, not disabled, so it keeps focus.
             aria-disabled={readingImage}

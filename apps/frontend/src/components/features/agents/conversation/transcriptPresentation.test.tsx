@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  within,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   TranscriptPresentationControl,
@@ -37,15 +45,17 @@ describe('activity display menu', () => {
     render(<DisplayControl />);
     const trigger = screen.getByRole('button', { name: 'Activity: Standard' });
     fireEvent.click(trigger);
-    expect(screen.getByRole('menu', { name: 'Show in chat' })).toHaveAccessibleDescription(
-      'Only changes the display, not how the agent runs.',
-    );
+    expect(screen.getByRole('menu', { name: 'Show in chat' })).toBeInTheDocument();
     for (const [name, description] of [
       ['Compact', 'Results, and anything that needs you.'],
       ['Standard', 'Every step in one line.'],
       ['Detailed', 'Steps with commands, output and diffs.'],
     ]) {
-      expect(screen.getByRole('menuitemradio', { name })).toHaveAccessibleDescription(description);
+      const level = screen.getByRole('menuitemradio', { name });
+      expect(level).toHaveAccessibleDescription(description);
+      // Its name is all the row shows.
+      expect(level).toHaveAttribute('title', description);
+      expect(within(level).getByText(description)).not.toBeVisible();
     }
     expect(screen.getByRole('menuitemradio', { name: 'Standard' })).toHaveFocus();
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Detailed' }));

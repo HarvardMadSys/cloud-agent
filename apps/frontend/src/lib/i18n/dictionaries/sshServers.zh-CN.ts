@@ -2,7 +2,7 @@ import type { sshServersEn } from './sshServers';
 
 export const sshServersZhCN: Record<keyof typeof sshServersEn, string> = {
   'ssh.risk':
-    'Agent 能读到服务器的专用密钥，也能执行该账号能执行的任何命令。建议为平台单独建一个低权限账号。',
+    'agent 能读到服务器的专用密钥，也能执行该账号能执行的任何命令。建议单独建一个低权限账号。',
   'ssh.empty': '还没有服务器。',
   'ssh.unconfigured': '需要管理员先配置凭据加密密钥，才能添加 SSH 服务器。',
   'ssh.loadFailed': '无法加载 SSH 服务器。',
@@ -18,7 +18,7 @@ export const sshServersZhCN: Record<keyof typeof sshServersEn, string> = {
   'ssh.formAddTitle': '添加 SSH 服务器',
   'ssh.formEditTitle': '编辑 {name}',
   'ssh.name': '名称',
-  'ssh.nameHint': 'Agent 连接时用的名字，例如 gpu',
+  'ssh.nameHint': 'agent 连接时用的名字，例如 gpu',
   'ssh.nameRule': '2 到 32 个字符：小写字母、数字和连字符，以字母开头。',
   'ssh.address': '地址',
   'ssh.addressHint': '域名或公网 IPv4 地址',
@@ -27,6 +27,7 @@ export const sshServersZhCN: Record<keyof typeof sshServersEn, string> = {
   'ssh.usernameRule': '最多 32 个字符：字母、数字、点、下划线和连字符，不能以连字符开头。',
   'ssh.note': '给 Agent 的备注（可选）',
   'ssh.notePlaceholder': '例如：A100 训练机，数据在 /data',
+  'ssh.userRisk': '建议使用单独的低权限账号：agent 能执行该账号能执行的任何命令。',
   'ssh.reachChanged': '修改地址、端口或用户名后需要重新检测。',
   'ssh.save': '保存',
   'ssh.cancel': '取消',

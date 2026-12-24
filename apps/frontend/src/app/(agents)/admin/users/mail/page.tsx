@@ -15,6 +15,7 @@ import {
 } from '@/lib/api/accountAdmin';
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
+import { useAction } from '@/lib/useAction';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from '@/components/ui/Section';
@@ -125,7 +126,7 @@ function MailList({ reload, onDenied }: { reload: number; onDenied: () => void }
   const [offset, setOffset] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<string | null>(null);
-  const [cancelError, setCancelError] = useState<string | null>(null);
+  const { busy, error: cancelError, run, clear } = useAction();
   const [tick, setTick] = useState(0);
   const { data, error, retry } = useAdminRead(
     useAdminView(accountMail, offset),
@@ -138,7 +139,7 @@ function MailList({ reload, onDenied }: { reload: number; onDenied: () => void }
   const page = data ?? latest;
   const entries = page?.broadcasts;
   const readAgain = () => {
-    setCancelError(null);
+    clear();
     setTick((v) => v + 1);
   };
   const shown = entries?.map((entry) => listed(entry, t));
@@ -205,11 +206,13 @@ function MailList({ reload, onDenied }: { reload: number; onDenied: () => void }
                   )}
                   confirmLabel={t('adminAccounts.mail.cancelMessage')}
                   cancelLabel={t('adminAccounts.mail.keep')}
+                  busy={busy}
                   onConfirm={() =>
-                    void cancelMail(entry.id)
-                      .then(readAgain)
-                      .catch((cause) => setCancelError(getErrorMessage(cause)))
-                      .finally(() => setCancelling(null))
+                    void run(() =>
+                      cancelMail(entry.id)
+                        .then(readAgain)
+                        .finally(() => setCancelling(null)),
+                    )
                   }
                   onCancel={() => setCancelling(null)}
                 />
@@ -243,7 +246,6 @@ export default function AccountMailPage() {
       <PageHeader
         back={<BackLink href="/admin/users">{t('adminAccounts.back')}</BackLink>}
         title={t('adminAccounts.tool.mail')}
-        description={t('adminAccounts.mail.description')}
       />
       <div className={`${DETAIL_COLUMN} max-w-4xl`}>
         <MailComposer onSent={() => setReload((v) => v + 1)} />

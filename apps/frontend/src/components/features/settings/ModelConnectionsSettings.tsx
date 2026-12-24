@@ -10,6 +10,7 @@ import type {
   ModelConnection,
   ModelConnectionList,
 } from '@/lib/api/modelConnections';
+import { useRefocus } from '@/lib/useRefocus';
 import { ModelConnectionCard, cardFocus } from './ModelConnectionCard';
 import { ModelConnectionForm } from './ModelConnectionForm';
 import { ModelSignInCard } from './ModelSignInButton';
@@ -171,29 +172,9 @@ function Connections({
     const edit = from.edited ? editButtons.current.get(from.edited) : undefined;
     (edit ?? addButton.current)?.focus();
   }, [editing]);
-  // `refocus` names, by `data-focus`, the controls to focus once a change is drawn: the first
-  // that can take it, else Add connection. Focus the owner moved meanwhile stays.
   const cards = useRef<HTMLDivElement>(null);
-  const [refocus, setRefocus] = useState<string[] | null>(null);
-  useEffect(() => {
-    if (!refocus) return;
-    setRefocus(null);
-    const active = document.activeElement;
-    if (active && active !== document.body) return;
-    const controls = [...(cards.current?.querySelectorAll<HTMLElement>('[data-focus]') ?? [])];
-    const target = refocus
-      .map((name) =>
-        controls.find(
-          (control) =>
-            control.dataset.focus === name &&
-            !control.matches(':disabled') &&
-            !control.closest('[hidden]'),
-        ),
-      )
-      .find(Boolean);
-    (target ?? addButton.current)?.focus();
-  }, [refocus]);
-  const lost = useLostCard(data?.connections, editing, setRefocus);
+  const refocus = useRefocus(cards, addButton);
+  const lost = useLostCard(data?.connections, editing, refocus);
   const { gone } = lost;
   useEffect(() => {
     if (!gone?.edited) return;
@@ -288,7 +269,7 @@ function Connections({
               }}
               onEdit={() => setEditing(connection.id)}
               onChange={(changed) => saved(changed)}
-              onRefocus={(...controls) => setRefocus(cardFocus(connection.id, ...controls))}
+              onRefocus={(...controls) => refocus(cardFocus(connection.id, ...controls))}
               onUnsaid={(cause, message) => {
                 lost.onGone(connection.name);
                 unsaid(connection.name, cause, message);
@@ -297,7 +278,7 @@ function Connections({
                 lost.onBlur();
                 // The next card's first action, else the one before's, else Add connection.
                 const neighbour = all[index + 1] ?? all[index - 1];
-                setRefocus(neighbour ? cardFocus(neighbour.id) : []);
+                refocus(neighbour ? cardFocus(neighbour.id) : []);
                 setData((current) => {
                   if (!current) return current;
                   return {
@@ -408,7 +389,7 @@ function ConnectionsSection({
           id={SECTION_ID}
           className="min-w-0 scroll-mt-4"
           title={title}
-          description={open ? t('connections.description') : undefined}
+          about={t('connections.description')}
         >
           <div id={BODY_ID} data-disclosure-body="" hidden={!open}>
             {drawn ? (

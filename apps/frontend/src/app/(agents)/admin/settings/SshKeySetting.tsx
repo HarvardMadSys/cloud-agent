@@ -28,7 +28,6 @@ export default function SshKeySetting({
   onSaved: () => void;
 }) {
   const [draft, setDraft] = useState(current ?? '');
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   // A key named elsewhere, as Server setup names one it adds, replaces the draft.
@@ -40,7 +39,6 @@ export default function SshKeySetting({
     id ? (keys.find((key) => key.id === id)?.name ?? 'A key that is no longer saved') : 'None';
 
   async function save(id: string): Promise<ReviewOutcome> {
-    setBusy(true);
     setError(null);
     setSaved(false);
     try {
@@ -52,8 +50,6 @@ export default function SshKeySetting({
       const message = getErrorMessage(reason);
       setError(message);
       return { saved: false, refusal: message };
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -63,7 +59,7 @@ export default function SshKeySetting({
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (busy || !changed) return;
+          if (!changed) return;
           review.open(
             [
               {
@@ -80,11 +76,7 @@ export default function SshKeySetting({
       >
         <FieldRow
           label="SSH key"
-          hint={
-            keys.length
-              ? 'Add or generate keys under Accounts & SSH keys below.'
-              : 'Add or generate one under Accounts & SSH keys below, or let Server setup add one.'
-          }
+          hint={keys.length ? undefined : 'Add or generate one under Accounts & SSH keys below.'}
           was={changed ? nameOf(current) : null}
         >
           <Select
@@ -121,22 +113,16 @@ export default function SshKeySetting({
         )}
         {saved && (
           <p role="status" className="text-sm text-secondary">
-            New servers now sign in with {chosen?.name ?? 'this key'}. Servers already added keep
-            their key.
+            New servers now sign in with {chosen?.name ?? 'this key'}.
           </p>
         )}
         <div className="flex items-center justify-end">
-          <button type="submit" className={`${primaryClass} px-5`} disabled={busy || !changed}>
+          <button type="submit" className={`${primaryClass} px-5`} disabled={!changed}>
             Review change
           </button>
         </div>
       </form>
-      <OpenReview
-        review={review}
-        busy={busy}
-        description="New servers, and Server setup’s machine, sign in with this key. Check the change before applying."
-        save={save}
-      />
+      <OpenReview review={review} save={save} />
     </>
   );
 }

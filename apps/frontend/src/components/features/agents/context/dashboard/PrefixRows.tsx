@@ -59,7 +59,7 @@ export function SystemPromptRow(props: PrefixRowProps) {
   const { prefix, open, onToggle } = props;
   const { t, locale } = useLocale();
   const size = useSize(props, 'system_tokens');
-  let known = t('dashboard.notRecordedTip');
+  let known = t('dashboard.browser.prefix.systemNoText');
   if (prefix) {
     const counts = {
       chars: prefix.system_chars.toLocaleString(locale),
@@ -80,10 +80,7 @@ export function SystemPromptRow(props: PrefixRowProps) {
       onToggle={onToggle}
       {...size}
     >
-      <div className="space-y-1 text-secondary">
-        <p>{known}</p>
-        <p>{t('dashboard.browser.prefix.systemNoText')}</p>
-      </div>
+      <p className="text-secondary">{known}</p>
     </PartRow>
   );
 }

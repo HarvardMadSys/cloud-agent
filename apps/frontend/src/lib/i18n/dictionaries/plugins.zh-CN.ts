@@ -2,7 +2,6 @@ import type { pluginsEn } from './plugins';
 
 export const pluginsZhCN: Record<keyof typeof pluginsEn, string> = {
   'plugins.title': '插件',
-  'plugins.description': '在这个任务的沙箱启动时安装 {runtime} 插件。',
   'plugins.dismiss': '关闭插件弹窗',
   'plugins.plugin': '插件',
   'plugins.package': 'npm 包',

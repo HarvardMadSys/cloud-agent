@@ -294,8 +294,9 @@ it('analyses recorded content only, not the reported input the history already s
       'Runs read: 3 of 4 · Runs with clipped records, which are undercounted: 1',
     ),
   ).toBeInTheDocument();
-  expect(within(chart).getByText(/This is not billed usage/)).toHaveTextContent(
-    'the tokens and cache hit providers reported are in History above',
+  fireEvent.click(within(chart).getByRole('button', { name: 'About Composition' }));
+  expect(screen.getByRole('dialog', { name: 'About Composition' })).toHaveTextContent(
+    'For the tokens agents reported, see History.',
   );
   // The page carries the provider's 60K input, 40K cache read and 800 output,
   // but no aggregate of them is drawn here: one bar, the recorded one.

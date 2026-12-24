@@ -438,7 +438,7 @@ describe('TeamsSettingsView', () => {
       .mockResolvedValue([]);
     vi.mocked(listMembers).mockRejectedValue(new APIError('not_found', 'No such team.', 404));
     view();
-    expect(await screen.findByText(/not in any team yet/)).toBeVisible();
+    expect(await screen.findByText(/^No teams yet/)).toBeVisible();
     expect(screen.queryByText('Teams could not be loaded.')).not.toBeInTheDocument();
   });
 
@@ -453,7 +453,7 @@ describe('TeamsSettingsView', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Delete team' }));
     const confirm = await screen.findByRole('alertdialog', { name: 'Delete Platform?' });
     fireEvent.click(within(confirm).getByRole('button', { name: 'Delete team' }));
-    expect(await screen.findByText(/not in any team yet/)).toBeVisible();
+    expect(await screen.findByText(/^No teams yet/)).toBeVisible();
     expect(listMembers).toHaveBeenCalledTimes(1);
     expect(listJoinRequests).toHaveBeenCalledTimes(1);
     expect(listInvitations).toHaveBeenCalledTimes(1);

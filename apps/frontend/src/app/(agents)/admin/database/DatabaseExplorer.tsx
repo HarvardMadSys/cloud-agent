@@ -14,6 +14,7 @@ import { CloseIcon } from '@/components/ui/icons';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
+import { About } from '@/components/ui/About';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Bone } from '@/components/ui/Bone';
 import { ReadNotice } from '../ReadNotice';
@@ -111,11 +112,6 @@ function BuilderOutline() {
               <Bone className={`${control} w-24`} />
             </div>
           </div>
-        </div>
-        <div className="flex flex-col gap-2 py-1">
-          <Bone className="h-3 w-4/5" />
-          <Bone className="h-3 w-2/5 xl:hidden" />
-          <Bone className="h-3 w-1/4 sm:hidden" />
         </div>
       </div>
       <Bone className="my-1 h-3 w-64" />
@@ -351,18 +347,15 @@ export function DatabaseExplorer({
                   </FormField>
                   <button
                     type="submit"
-                    disabled={querying}
-                    className="ui-button ui-button-primary px-5"
+                    aria-disabled={querying}
+                    aria-busy={querying}
+                    className="ui-button ui-button-primary px-5 ui-button-held"
                   >
                     Run query
                   </button>
                 </div>
               </div>
             </div>
-            <p className={FINE_PRINT}>
-              Browse reviewed metadata columns and query rows with read-only filters. Sensitive
-              content and credential fields are excluded. All filters must match.
-            </p>
           </form>
           {querying && <LoadingLine>Running query…</LoadingLine>}
           {queryError && (
@@ -604,12 +597,17 @@ function QueryResults({
         </TableScroll>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <p role="status" className="flex-1 text-sm text-secondary">
-          {result.rows.length === 0
-            ? 'No rows matched your query.'
-            : `Rows ${result.offset + 1}–${result.offset + result.rows.length}`}{' '}
-          · {result.elapsed_ms.toLocaleString('en-US', { maximumFractionDigits: 1 })} ms
-        </p>
+        <div className="flex flex-1 items-center gap-1">
+          <p role="status" className="text-sm text-secondary">
+            {result.rows.length === 0
+              ? 'No rows matched your query.'
+              : `Rows ${result.offset + 1}–${result.offset + result.rows.length}`}{' '}
+            · {result.elapsed_ms.toLocaleString('en-US', { maximumFractionDigits: 1 })} ms
+          </p>
+          <About name="the rows">
+            A text of more than {result.text_limit} characters is cut and ends with ….
+          </About>
+        </div>
         <button type="button" className={BUTTON} disabled={result.offset === 0} onClick={previous}>
           Previous page
         </button>
@@ -627,9 +625,6 @@ function QueryResults({
           Pagination limit reached. Refine your filters to browse more matching rows.
         </p>
       )}
-      <p className={FINE_PRINT}>
-        Text cells are limited to {result.text_limit} characters; shortened values end with ….
-      </p>
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/compute';
 import type { ComputeCatalog, ComputeConnection } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
+import { expectReady } from '@/test/heldRequest';
 import { reviewAndApply, startEditing } from '@/test/reviewedSettings';
 
 import ComputeSettings from './ComputeSettings';
@@ -198,12 +199,8 @@ describe('Settings → Compute', () => {
     const configure = await within(setup).findByRole('button', {
       name: 'Configure automatically',
     });
-    await waitFor(() => expect(configure).toBeEnabled());
-    expect(
-      within(setup).getByText(
-        'Add an SSH key for this node below. Every server then signs in with it too.',
-      ),
-    ).toBeInTheDocument();
+    await waitFor(() => expectReady(configure));
+    expect(within(setup).getByText('A new key, added below')).toBeInTheDocument();
     for (const [label, value] of [
       ['SSH username', 'ops'],
       ['SSH private key', 'private-key-input'],

@@ -6,7 +6,7 @@ import { FormField } from '@/components/ui/FormField';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useT } from '@/components/providers';
-import { failure, say, type Message } from '@/lib/i18n/translate';
+import { failure, say } from '@/lib/i18n/translate';
 import {
   createGitHubRepository,
   getAgentConfig,
@@ -14,6 +14,7 @@ import {
   type AgentConfigApi,
   type CreatedGitHubRepository,
 } from '@/lib/api/agents';
+import { useAction } from '@/lib/useAction';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { ErrorText } from '@/components/ui/ErrorText';
 
@@ -32,13 +33,13 @@ export function CreateRepositoryDialog({
 }) {
   const t = useT();
   const receipt = useRef<HTMLAnchorElement>(null);
-  const submission = useRef(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [isPrivate, setIsPrivate] = useState(true);
-  const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<CreatedGitHubRepository | null>(null);
-  const [error, setError] = useState<Message | null>(null);
+  const { busy, error, run } = useAction((cause) =>
+    say(t, failure(cause, created ? 'repositoryCreate.refreshFailed' : 'repositoryCreate.failed')),
+  );
   const [checked, setChecked] = useState(false);
 
   const mounted = useMountedRef();
@@ -76,51 +77,25 @@ export function CreateRepositoryDialog({
   }
 
   async function create() {
-    if (submission.current || created || !name.trim()) return;
-    submission.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      const repository = await createGitHubRepository({
-        name: name.trim(),
-        ...(description.trim() ? { description: description.trim() } : {}),
-        private: isPrivate,
-      });
-      if (!mounted.current) return;
-      // Commit success before refreshing: a failed read must not offer another POST.
-      setCreated(repository);
-      try {
-        await checkAvailability(repository);
-      } catch (cause: unknown) {
-        setError(failure(cause, 'repositoryCreate.refreshFailed'));
-      }
-    } catch (cause: unknown) {
-      setError(failure(cause, 'repositoryCreate.failed'));
-    } finally {
-      submission.current = false;
-      setBusy(false);
-    }
+    const repository = await createGitHubRepository({
+      name: name.trim(),
+      ...(description.trim() ? { description: description.trim() } : {}),
+      private: isPrivate,
+    });
+    if (!mounted.current) return;
+    // Commit success before refreshing: a failed read must not offer another POST.
+    setCreated(repository);
+    await checkAvailability(repository);
   }
 
-  async function refresh() {
-    if (!created || submission.current) return;
-    submission.current = true;
-    setBusy(true);
-    setError(null);
+  async function refresh(repository: CreatedGitHubRepository) {
     setChecked(false);
-    try {
-      await checkAvailability(created);
-    } catch (cause: unknown) {
-      setError(failure(cause, 'repositoryCreate.refreshFailed'));
-    } finally {
-      submission.current = false;
-      setBusy(false);
-    }
+    await checkAvailability(repository);
   }
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    void create();
+    if (name.trim()) void run(create);
   }
 
   if (!open) return null;
@@ -134,7 +109,13 @@ export function CreateRepositoryDialog({
       >
         {t('composer.repositoryConfigure')}
       </Link>
-      <button type="button" onClick={() => void refresh()} disabled={busy} className={PRIMARY}>
+      <button
+        type="button"
+        onClick={() => void run(() => refresh(created))}
+        aria-disabled={busy}
+        aria-busy={busy}
+        className={`${PRIMARY} ui-button-held`}
+      >
         {t(busy ? 'composer.repositoryRefreshing' : 'repositoryCreate.refresh')}
       </button>
     </>
@@ -143,7 +124,13 @@ export function CreateRepositoryDialog({
       <button type="button" onClick={onClose} disabled={busy} className={BUTTON}>
         {t('repositoryCreate.cancel')}
       </button>
-      <button type="submit" disabled={busy || !name.trim()} className={PRIMARY}>
+      <button
+        type="submit"
+        disabled={!name.trim()}
+        aria-disabled={busy}
+        aria-busy={busy}
+        className={`${PRIMARY} ui-button-held`}
+      >
         {t(busy ? 'repositoryCreate.creating' : 'repositoryCreate.title')}
       </button>
     </>
@@ -152,7 +139,7 @@ export function CreateRepositoryDialog({
     <DialogFrame
       size="lg"
       title={t(created ? 'repositoryCreate.successTitle' : 'repositoryCreate.title')}
-      description={t(created ? 'repositoryCreate.accessNeeded' : 'repositoryCreate.description')}
+      description={created ? t('repositoryCreate.accessNeeded') : undefined}
       closeLabel={t('repositoryCreate.close')}
       onClose={onClose}
       busy={busy}
@@ -205,43 +192,30 @@ export function CreateRepositoryDialog({
           </FormField>
           <fieldset disabled={busy} className="space-y-2 text-sm text-gray-700 dark:text-gray-200">
             <legend className="mb-2 font-medium">{t('repositoryCreate.visibility')}</legend>
-            <label className="flex items-start gap-2">
+            <label className="flex items-center gap-2">
               <input
                 type="radio"
                 name="visibility"
                 checked={isPrivate}
                 onChange={() => setIsPrivate(true)}
-                className="mt-1"
               />
-              <span>
-                {t('repositoryCreate.private')}
-                <span className="block text-xs text-secondary">
-                  {t('repositoryCreate.privateDescription')}
-                </span>
-              </span>
+              {t('repositoryCreate.private')}
             </label>
-            <label className="flex items-start gap-2">
+            <label className="flex items-center gap-2">
               <input
                 type="radio"
                 name="visibility"
                 checked={!isPrivate}
                 onChange={() => setIsPrivate(false)}
-                className="mt-1"
               />
-              <span>
-                {t('repositoryCreate.public')}
-                <span className="block text-xs text-secondary">
-                  {t('repositoryCreate.publicDescription')}
-                </span>
-              </span>
+              {t('repositoryCreate.public')}
             </label>
           </fieldset>
-          <p className="text-xs text-secondary">{t('repositoryCreate.readme')}</p>
         </div>
       )}
       {error ? (
         <ErrorText role="alert" className="mt-4 text-sm">
-          {say(t, error)}
+          {error}
         </ErrorText>
       ) : null}
     </DialogFrame>

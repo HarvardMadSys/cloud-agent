@@ -7,7 +7,8 @@ import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers';
 import { connectionReason, connectionAgentNames } from './modelConnectionDisplay';
-import type { ModelChecks, ModelCheckState, ModelStatus } from '@/lib/api/modelConnections';
+import type { ModelChecks, ModelCheckState } from '@/lib/api/modelConnectionEdits';
+import type { ModelStatus } from '@/lib/api/modelConnections';
 import { isModelId, withModel } from './modelConnectionChanges';
 import { ModelSuggestions } from './ModelSuggestions';
 import type { Suggestions } from './useModelSuggestions';
@@ -165,7 +166,12 @@ export function ModelIdsField({
     <div>
       <FormField
         label={t('connections.models')}
-        hint={t('connections.modelsHint', { max })}
+        about={
+          <>
+            <p>{t('connections.modelsHint', { max })}</p>
+            <p>{t('connections.billing')}</p>
+          </>
+        }
         error={problem ? t('connections.invalid.model') : undefined}
       >
         {(control) => (

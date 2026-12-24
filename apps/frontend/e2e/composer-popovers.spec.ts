@@ -246,7 +246,7 @@ test('the run settings list eight agents a row each, in view or scrolled to, bes
   }
 });
 
-for (const size of [DESKTOP, LAPTOP, PHONE, { width: 1084, height: 520 }]) {
+for (const size of [DESKTOP, LAPTOP, PHONE, { width: 1084, height: 440 }]) {
   test(`the + menu is 280px wide on its button and in the window, its last row in reach (${size.width}x${size.height})`, async ({
     page,
   }) => {
@@ -264,7 +264,7 @@ for (const size of [DESKTOP, LAPTOP, PHONE, { width: 1084, height: 520 }]) {
     await expectInWindow(page, menu);
     await expectUnderComposer(page, menu);
     // Only the last window has less than the menu needs under the box, which rises for it.
-    if (size.height > 600) {
+    if (size.height > 440) {
       expect(await box(composer)).toEqual(before);
       expect(overlaps(placed, before)).toBe(false);
     } else {

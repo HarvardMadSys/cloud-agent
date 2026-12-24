@@ -126,7 +126,6 @@ export function Picker({
   | 'optionLabels'
   | 'optionNotes'
   | 'optionFacts'
-  | 'factsNote'
   | 'optionTags'
   | 'optionGroups'
   | 'groupTags'
@@ -145,7 +144,7 @@ export function Picker({
     visible,
     trigger,
     panel,
-    useComposerPlacement(pickerPlacement(options.length > 7 || Boolean(list.factsNote))),
+    useComposerPlacement(pickerPlacement(options.length > 7 || Boolean(list.optionFacts))),
   );
   const [container, setContainer] = useState<HTMLElement | null>(null);
 

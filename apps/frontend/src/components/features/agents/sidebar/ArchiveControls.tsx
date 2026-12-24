@@ -57,13 +57,14 @@ export function ArchiveIcon({
 export function ArchiveProjectMenu({
   project,
   count,
-  disabled,
+  held,
   onUnarchive,
   onDelete,
 }: {
   project: string;
   count: number;
-  disabled: boolean;
+  /** While the list is read or changed. */
+  held: boolean;
   onUnarchive: () => void;
   onDelete: () => void;
 }) {
@@ -88,9 +89,11 @@ export function ArchiveProjectMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        disabled={disabled}
-        onClick={() => setOpen(!open)}
-        onKeyDown={popup.triggerKeyDown}
+        aria-disabled={held}
+        onClick={() => {
+          if (!held) setOpen(!open);
+        }}
+        onKeyDown={held ? undefined : popup.triggerKeyDown}
       >
         <MoreIcon />
       </IconButton>
@@ -210,15 +213,7 @@ export function ArchiveDeleteDialog({
       onCancel={onCancel}
       onConfirm={onConfirm}
     >
-      <p>
-        {t(
-          count === 0
-            ? 'archive.noDeletable'
-            : count === 1
-              ? 'archive.deleteBodyOne'
-              : 'archive.deleteBody',
-        )}
-      </p>
+      <p>{t(count === 0 ? 'archive.noDeletable' : 'archive.deleteBody')}</p>
       <p className="break-words font-medium text-foreground">{scope}</p>
       {skipped > 0 ? (
         <p>{counted(t, skipped, 'archive.deleteSkippedOne', 'archive.deleteSkipped')}</p>

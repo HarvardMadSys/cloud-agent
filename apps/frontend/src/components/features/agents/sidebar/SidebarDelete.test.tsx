@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AgentConversationApi } from '@/lib/api/agents';
 import { APIError } from '@/lib/utils/errors';
 import { jobRow } from '@/test/agentJobs';
+import { expectReady } from '@/test/heldRequest';
 
 // Permanent deletion is in a row's More menu, never a button of the row, and
 // nothing is sent before the owner confirms.
@@ -130,7 +131,7 @@ it('permanently deletes an unarchived conversation after confirmation', async ()
   await screen.findByText('Task a');
   chooseDelete('Task a');
   const dialog = await screen.findByRole('dialog', { name: 'Permanently delete this task?' });
-  expect(within(dialog).getByText(/view or restore this task,/)).toBeVisible();
+  expect(within(dialog).getByText(/^This cannot be undone/)).toBeVisible();
   expect(within(dialog).getByText('Task: Task a')).toBeVisible();
   expect(within(dialog).queryByText(/no repository/)).not.toBeInTheDocument();
   expect(within(dialog).queryByRole('button', { name: 'Download workspace' })).toBeNull();
@@ -156,11 +157,9 @@ it('warns that a task without a repository takes its files with it, and offers t
   await screen.findByText('Task s');
   chooseDelete('Task s');
   const dialog = await screen.findByRole('dialog', { name: 'Permanently delete this task?' });
-  expect(
-    within(dialog).getByText(/no repository, so its files are only in its workspace/),
-  ).toBeVisible();
+  expect(within(dialog).getByText(/no repository, so its files are lost/)).toBeVisible();
   expect(dialog).toHaveAccessibleDescription(expect.stringContaining('no repository'));
-  expect(within(dialog).getByRole('button', { name: 'Download workspace' })).toBeEnabled();
+  expectReady(within(dialog).getByRole('button', { name: 'Download workspace' }));
   expect(api.deleteSessions).not.toHaveBeenCalled();
 });
 

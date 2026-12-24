@@ -5,7 +5,7 @@ import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import { TabStrip } from '@/components/ui/TabStrip';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { McpImportStep } from './McpImportStep';
 import { McpCatalogBrowser } from './McpCatalogBrowser';
 import { McpServerIcon } from './McpServerIcon';
@@ -16,6 +16,7 @@ import {
   type McpConnectionApi,
   type McpTemplateApi,
 } from '@/lib/api/mcp';
+import { useAction } from '@/lib/useAction';
 import { failureText } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
 
@@ -35,41 +36,25 @@ export function McpAddDialog({
   onClose: () => void;
   onAdded: (connections: McpConnectionApi[]) => void;
 }) {
-  const submission = useRef(false);
   const [mode, setMode] = useState<McpAddMode>('servers');
   const [selected, setSelected] = useState<McpTemplateApi | null>(null);
   const [authKind, setAuthKind] = useState<McpAuthKind>('oauth');
   const [secret, setSecret] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run, clear } = useAction((cause) =>
+    failureText(cause, 'Could not add this server.'),
+  );
+  /** Another way to add a server is sending one. */
+  const [elsewhere, setElsewhere] = useState(false);
+  const saving = busy || elsewhere;
 
-  async function connect() {
-    if (!selected || submission.current) return;
-    submission.current = true;
-    setSaving(true);
-    setError(null);
-    try {
-      const connection = await createMcpConnection(connectionRequest(selected, authKind, secret));
-      setSecret('');
-      onAdded([connection]);
-    } catch (cause: unknown) {
-      setError(failureText(cause, 'Could not add this server.'));
-    } finally {
-      submission.current = false;
-      setSaving(false);
-    }
+  async function connect(template: McpTemplateApi) {
+    const connection = await createMcpConnection(connectionRequest(template, authKind, secret));
+    setSecret('');
+    onAdded([connection]);
   }
 
-  let notes = selected?.notes ?? [];
-  if (selected?.name === 'github' && selected.auth_kind !== authKind) {
-    if (authKind === 'oauth') {
-      notes = ['Choose the GitHub account and repositories your agents can access.'];
-    } else {
-      notes = [
-        'Use a GitHub personal access token with access to the repositories your agents need.',
-      ];
-    }
-  }
+  // GitHub's own notes are for one way to sign in, and the steps or the sign-in line say them.
+  const notes = selected && selected.name !== 'github' ? selected.notes : [];
 
   const presetBrowser = (
     <div>
@@ -85,7 +70,7 @@ export function McpAddDialog({
               setSelected(template);
               setAuthKind(template.auth_kind);
               setSecret('');
-              setError(null);
+              clear();
             }}
             className={`rounded-xl border p-4 text-left transition-colors ${selected?.name === template.name ? 'border-gray-800 bg-gray-50 dark:border-gray-300 dark:bg-white/5' : 'border-gray-200 hover:bg-gray-50 dark:border-white/10 dark:hover:bg-white/5'}`}
           >
@@ -128,7 +113,7 @@ export function McpAddDialog({
                 onValueChange={(next) => {
                   setAuthKind(next);
                   setSecret('');
-                  setError(null);
+                  clear();
                 }}
                 className="ui-input w-full"
                 options={[
@@ -174,7 +159,6 @@ export function McpAddDialog({
                 type="password"
                 autoComplete="off"
                 spellCheck={false}
-                aria-describedby={selected.name === 'github' ? 'github-token-help' : undefined}
                 value={secret}
                 onChange={(event) => setSecret(event.target.value)}
                 disabled={saving}
@@ -188,13 +172,7 @@ export function McpAddDialog({
           )}
           {selected.name === 'github' && !selected.browser_sign_in_available ? (
             <p className="mt-2 text-xs text-secondary">
-              Browser sign-in is not available yet. You can use a token or ask the service
-              administrator to enable GitHub sign-in.
-            </p>
-          ) : null}
-          {selected.name === 'github' && authKind === 'static' ? (
-            <p id="github-token-help" className="mt-2 text-xs text-secondary">
-              We’ll check the connection and discover available tools after you connect.
+              Browser sign-in is not available yet. Ask the service administrator to enable it.
             </p>
           ) : null}
           {notes.map((note) => (
@@ -209,9 +187,11 @@ export function McpAddDialog({
           ) : null}
           <button
             type="button"
-            disabled={saving || (authKind === 'static' && !secret.trim())}
-            onClick={() => void connect()}
-            className="ui-button ui-button-primary mt-4"
+            disabled={authKind === 'static' && !secret.trim()}
+            aria-disabled={saving}
+            aria-busy={saving}
+            onClick={() => void run(() => connect(selected))}
+            className="ui-button ui-button-primary ui-button-held mt-4"
           >
             {saving
               ? 'Connecting…'
@@ -220,12 +200,7 @@ export function McpAddDialog({
                 : `Connect ${selected.label}`}
           </button>
         </div>
-      ) : (
-        <p className="mt-4 text-xs text-secondary">
-          Choose a service, browse the MCP directory, or paste a custom configuration in the JSON
-          tab.
-        </p>
-      )}
+      ) : null}
     </div>
   );
 
@@ -233,7 +208,6 @@ export function McpAddDialog({
     <DialogFrame
       size="2xl"
       title="Add MCP server"
-      description="Connect your tools and data to your agents."
       closeLabel="Close"
       onClose={onClose}
       busy={saving}
@@ -247,7 +221,7 @@ export function McpAddDialog({
           current={mode}
           onChange={(next) => {
             setMode(next);
-            setError(null);
+            clear();
           }}
           disabled={saving}
           className="px-6"
@@ -256,14 +230,14 @@ export function McpAddDialog({
     >
       <div className="pt-5">
         <div hidden={mode !== 'json'}>
-          <McpImportStep onAdded={onAdded} onBusyChange={setSaving} />
+          <McpImportStep onAdded={onAdded} onBusyChange={setElsewhere} />
         </div>
         {mode === 'servers' ? presetBrowser : null}
         {mode === 'directory' ? (
           <McpCatalogBrowser
             disabled={saving}
             onAdded={onAdded}
-            onBusyChange={setSaving}
+            onBusyChange={setElsewhere}
             fallback={presetBrowser}
           />
         ) : null}
@@ -305,11 +279,11 @@ function connectionRequest(
 
 function signInHint(selected: McpTemplateApi, authKind: McpAuthKind): string {
   if (selected.location === 'sandbox') {
-    return 'Runs inside each task’s sandbox, next to the agent, where it can open the task’s own localhost app. Nothing to sign in to.';
+    return 'Runs inside each task’s sandbox. No sign-in is needed.';
   }
   if (authKind === 'none') return `${selected.label} needs no sign-in.`;
   if (selected.name === 'github') {
-    return 'We’ll open GitHub so you can sign in and review access, then bring you back here. No token or app setup needed.';
+    return 'GitHub asks you to sign in and choose the repositories, then brings you back here.';
   }
   return `Sign in to ${selected.label} to choose what your agents can access.`;
 }

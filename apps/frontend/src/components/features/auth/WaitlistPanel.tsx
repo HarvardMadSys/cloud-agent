@@ -8,7 +8,7 @@ import { useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { preloadLandingPage } from '@/components/features/landing/preloadLandingPage';
 import { getWaitlist, submitApplication, type WaitlistEntry } from '@/lib/api/accounts';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { useAction } from '@/lib/useAction';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { AccountNotice } from './AccountFrame';
 
@@ -20,9 +20,7 @@ export function WaitlistPanel() {
   useDocumentTitle({ key: 'waitlist.title', vars: named });
   const [entry, setEntry] = useState<WaitlistEntry | null>(state.user?.waitlist ?? null);
   const [purpose, setPurpose] = useState(state.user?.waitlist?.purpose ?? '');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const submitting = useRef(false);
+  const { busy, error, run, fail } = useAction();
   const readEpoch = useRef(0);
   const draftEdited = useRef(false);
   useEffect(() => {
@@ -35,46 +33,25 @@ export function WaitlistPanel() {
         if (!draftEdited.current) setPurpose(value.purpose);
       })
       .catch((cause) => {
-        if (!controller.signal.aborted && epoch === readEpoch.current)
-          setError(getErrorMessage(cause));
+        if (!controller.signal.aborted && epoch === readEpoch.current) fail(cause);
       });
     return () => controller.abort();
-  }, [state.user?.id, state.user?.waitlist?.version]);
-  async function submit(event: FormEvent) {
+  }, [state.user?.id, state.user?.waitlist?.version, fail]);
+  function submit(event: FormEvent) {
     event.preventDefault();
-    if (submitting.current || !entry || entry.status === 'pending' || entry.status === 'approved')
-      return;
-    ++readEpoch.current;
-    submitting.current = true;
-    setBusy(true);
-    setError(null);
-    try {
+    if (!entry || entry.status === 'pending' || entry.status === 'approved') return;
+    void run(async () => {
+      ++readEpoch.current;
       setEntry(await submitApplication(purpose.trim()));
       await refreshUser();
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-    } finally {
-      submitting.current = false;
-      setBusy(false);
-    }
+    });
   }
   async function refresh() {
-    if (submitting.current) return;
     ++readEpoch.current;
-    submitting.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      const current = await getWaitlist();
-      setEntry(current);
-      if ((current.status === 'approved') !== (state.user?.agent_access?.allowed === true))
-        await refreshUser();
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-    } finally {
-      submitting.current = false;
-      setBusy(false);
-    }
+    const current = await getWaitlist();
+    setEntry(current);
+    if ((current.status === 'approved') !== (state.user?.agent_access?.allowed === true))
+      await refreshUser();
   }
   return (
     <div className="mx-auto w-full max-w-lg space-y-5 p-6">
@@ -83,7 +60,7 @@ export function WaitlistPanel() {
         <p className="break-all text-sm text-secondary">
           {state.user?.email || state.user?.identity?.label}
         </p>
-        <PageHeader title={t('waitlist.title', named)} description={t('waitlist.description')} />
+        <PageHeader title={t('waitlist.title', named)} />
       </div>
       {error && <AccountNotice error>{error}</AccountNotice>}
       {entry ? (
@@ -120,7 +97,11 @@ export function WaitlistPanel() {
                   }}
                 />
               </FormField>
-              <button className="ui-button ui-button-primary" disabled={busy} aria-busy={busy}>
+              <button
+                className="ui-button ui-button-primary ui-button-held"
+                aria-disabled={busy}
+                aria-busy={busy}
+              >
                 {busy
                   ? t('account.saving')
                   : entry.status === 'not_applied'
@@ -135,9 +116,9 @@ export function WaitlistPanel() {
       )}
       <div className="flex flex-wrap gap-3">
         <button
-          className="ui-button ui-button-secondary"
-          disabled={busy}
-          onClick={() => void refresh()}
+          className="ui-button ui-button-secondary ui-button-held"
+          aria-disabled={busy}
+          onClick={() => void run(refresh)}
         >
           {t('waitlist.refresh')}
         </button>
@@ -149,7 +130,7 @@ export function WaitlistPanel() {
           disabled={busy}
           onClick={() => {
             preloadLandingPage();
-            void logout().catch((cause) => setError(getErrorMessage(cause)));
+            void logout().catch(fail);
           }}
         >
           {t('account.signout')}

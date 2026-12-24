@@ -5,16 +5,20 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import * as edits from '@/lib/api/modelConnectionEdits';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
-import { held } from '@/test/heldRequest';
+import { expectReady, held } from '@/test/heldRequest';
 import { connectionList, modelConnection, readyModel } from '@/test/modelConnections';
 
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
   listModelConnections: vi.fn(),
   listKeptModels: vi.fn(),
+}));
+vi.mock('@/lib/api/modelConnectionEdits', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/modelConnectionEdits')>()),
   createModelConnection: vi.fn(),
   updateModelConnection: vi.fn(),
   deleteModelConnection: vi.fn(),
@@ -158,7 +162,7 @@ afterEach(cleanup);
 
 describe('adding a connection', () => {
   it('asks for a name, Base URL, key and model IDs only, with one primary action', async () => {
-    vi.mocked(api.createModelConnection).mockResolvedValue({
+    vi.mocked(edits.createModelConnection).mockResolvedValue({
       ...connection,
       id: 'new',
       name: 'Second provider',
@@ -176,10 +180,21 @@ describe('adding a connection', () => {
         .getAllByRole('button')
         .filter((button) => button.getAttribute('type') !== null)
         .map((button) => button.getAttribute('aria-label') ?? button.textContent),
-    ).toEqual(['Show API key', 'Add', 'Load models from provider', 'Verify and save', 'Cancel']);
+    ).toEqual([
+      'Show API key',
+      'About Model IDs',
+      'Add',
+      'Load models from provider',
+      'Verify and save',
+      'Cancel',
+    ]);
     expect(form.querySelectorAll('.ui-button-primary')).toHaveLength(1);
     expect(within(form).getByRole('button', { name: 'Load models from provider' })).toBeDisabled();
-    expect(within(form).getByText(/may bill/)).toBeVisible();
+    expect(screen.getByLabelText('API key')).toHaveAccessibleDescription(
+      'The agent can read this key. Use one with a spending limit.',
+    );
+    fireEvent.click(within(form).getByRole('button', { name: 'About Model IDs' }));
+    expect(screen.getByRole('dialog', { name: 'About Model IDs' })).toHaveTextContent(/may bill/);
 
     fillNew(['shared-model', 'shared-model', 'another-model']);
     expect(within(form).getByRole('list', { name: 'Models to save' })).toHaveTextContent(
@@ -187,7 +202,7 @@ describe('adding a connection', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Verify and save' }));
     await waitFor(() =>
-      expect(api.createModelConnection).toHaveBeenCalledWith(
+      expect(edits.createModelConnection).toHaveBeenCalledWith(
         {
           name: 'Second provider',
           base_url: connection.base_url,
@@ -204,7 +219,7 @@ describe('adding a connection', () => {
   });
 
   it('keeps every input after a refused verification, marks the model and adds no card', async () => {
-    vi.mocked(api.createModelConnection).mockRejectedValue(
+    vi.mocked(edits.createModelConnection).mockRejectedValue(
       refusal(ready('good-model'), refused('bad-model')),
     );
     renderSettings();
@@ -223,7 +238,7 @@ describe('adding a connection', () => {
     expect(chips).toHaveTextContent(`Works with ${AGENT_NAMES}`);
     expect(screen.queryByRole('article', { name: 'Second provider' })).not.toBeInTheDocument();
 
-    vi.mocked(api.createModelConnection).mockResolvedValue({
+    vi.mocked(edits.createModelConnection).mockResolvedValue({
       ...connection,
       id: 'new',
       name: 'Second provider',
@@ -235,7 +250,7 @@ describe('adding a connection', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Verify and save' }));
     await waitFor(() =>
-      expect(api.createModelConnection).toHaveBeenLastCalledWith(
+      expect(edits.createModelConnection).toHaveBeenLastCalledWith(
         expect.objectContaining({ models: ['good-model'], api_key: 'private-provider-key' }),
         expect.any(Function),
       ),
@@ -247,7 +262,7 @@ describe('adding a connection', () => {
     ['model_connection_check_limit', 429, /Too many verifications/],
     ['model_connection_name_taken', 409, /already have a connection/],
   ])('says why %s refused it and keeps the form', async (code, status, message) => {
-    vi.mocked(api.createModelConnection).mockRejectedValue(
+    vi.mocked(edits.createModelConnection).mockRejectedValue(
       new APIError(code, 'upstream echoed private-provider-key', status),
     );
     renderSettings();
@@ -260,7 +275,7 @@ describe('adding a connection', () => {
   });
 
   it('names the model another of the owner’s connections already lists', async () => {
-    vi.mocked(api.createModelConnection).mockRejectedValue(
+    vi.mocked(edits.createModelConnection).mockRejectedValue(
       new APIError('model_connection_model_taken', 'raw', 409, {
         taken: { model: 'm1', connection: 'Work key' },
       }),
@@ -294,7 +309,7 @@ describe('adding a connection', () => {
 
 describe('editing a connection', () => {
   it('saves a rename alone without verifying, so the key and processes stay', async () => {
-    vi.mocked(api.updateModelConnection).mockResolvedValue({
+    vi.mocked(edits.updateModelConnection).mockResolvedValue({
       ...connection,
       name: 'Renamed',
       updated_at: 'later',
@@ -312,7 +327,7 @@ describe('editing a connection', () => {
     expect(screen.queryByText(/may bill/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
-      expect(api.updateModelConnection).toHaveBeenCalledWith(
+      expect(edits.updateModelConnection).toHaveBeenCalledWith(
         connection.id,
         { name: 'Renamed' },
         undefined,
@@ -322,7 +337,7 @@ describe('editing a connection', () => {
   });
 
   it('takes focus when the form opens and gives it back to what opened it', async () => {
-    vi.mocked(api.updateModelConnection).mockResolvedValue({
+    vi.mocked(edits.updateModelConnection).mockResolvedValue({
       ...connection,
       name: 'Renamed',
       updated_at: 'later',
@@ -348,9 +363,9 @@ describe('editing a connection', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByLabelText('API key')).not.toBeInTheDocument());
-    expect(api.updateModelConnection).not.toHaveBeenCalled();
+    expect(edits.updateModelConnection).not.toHaveBeenCalled();
 
-    vi.mocked(api.updateModelConnection).mockResolvedValue({
+    vi.mocked(edits.updateModelConnection).mockResolvedValue({
       ...connection,
       models: ['shared-model'],
       model_status: [ready('shared-model')],
@@ -360,7 +375,7 @@ describe('editing a connection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove another-model' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
-      expect(api.updateModelConnection).toHaveBeenCalledWith(
+      expect(edits.updateModelConnection).toHaveBeenCalledWith(
         connection.id,
         {
           models: ['shared-model'],
@@ -371,7 +386,7 @@ describe('editing a connection', () => {
   });
 
   it('verifies a new key before saving it, and a refusal keeps the old card as it was', async () => {
-    vi.mocked(api.updateModelConnection).mockRejectedValue(
+    vi.mocked(edits.updateModelConnection).mockRejectedValue(
       refusal(
         refused('shared-model', 'The provider refused the key.', 'auth'),
         ready('another-model'),
@@ -381,11 +396,12 @@ describe('editing a connection', () => {
     const card = await screen.findByRole('article', { name: connection.name });
     fireEvent.click(within(card).getByRole('button', { name: 'Edit' }));
     fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'replacement-key' } });
-    expect(screen.getByText(/may bill/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'About Model IDs' }));
+    expect(screen.getByRole('dialog', { name: 'About Model IDs' })).toHaveTextContent(/may bill/);
     fireEvent.click(screen.getByRole('button', { name: 'Verify and save' }));
 
     await waitFor(() =>
-      expect(api.updateModelConnection).toHaveBeenCalledWith(
+      expect(edits.updateModelConnection).toHaveBeenCalledWith(
         connection.id,
         {
           api_key: 'replacement-key',
@@ -407,7 +423,7 @@ describe('editing a connection', () => {
 
   it('saves a changed Base URL only with a key, which it sends with the new address', async () => {
     const moved = 'https://elsewhere.example/v1';
-    vi.mocked(api.updateModelConnection).mockResolvedValue({
+    vi.mocked(edits.updateModelConnection).mockResolvedValue({
       ...connection,
       base_url: moved,
       updated_at: 'later',
@@ -425,7 +441,7 @@ describe('editing a connection', () => {
     expect(save).toBeDisabled();
     fireEvent.submit(save.closest('form')!);
     expect(key).toHaveAttribute('aria-invalid', 'true');
-    expect(api.updateModelConnection).not.toHaveBeenCalled();
+    expect(edits.updateModelConnection).not.toHaveBeenCalled();
 
     // Back at the saved address, a blank key keeps the saved one again.
     fireEvent.change(screen.getByLabelText('Base URL'), {
@@ -436,10 +452,10 @@ describe('editing a connection', () => {
 
     fireEvent.change(screen.getByLabelText('Base URL'), { target: { value: moved } });
     fireEvent.change(key, { target: { value: 'key-for-elsewhere' } });
-    expect(save).toBeEnabled();
+    expectReady(save);
     fireEvent.click(save);
     await waitFor(() =>
-      expect(api.updateModelConnection).toHaveBeenCalledWith(
+      expect(edits.updateModelConnection).toHaveBeenCalledWith(
         connection.id,
         {
           base_url: moved,
@@ -464,31 +480,31 @@ describe('a saved connection', () => {
     expect(
       within(card).queryByRole('button', { name: /models from provider|Discover/ }),
     ).toBeNull();
-    expect(api.discoverModels).not.toHaveBeenCalled();
+    expect(edits.discoverModels).not.toHaveBeenCalled();
   });
 
   it('requires confirmation for disable and delete and does not claim provider revocation', async () => {
-    vi.mocked(api.updateModelConnection).mockResolvedValue({
+    vi.mocked(edits.updateModelConnection).mockResolvedValue({
       ...connection,
       enabled: false,
       updated_at: 'later',
     });
-    vi.mocked(api.deleteModelConnection).mockResolvedValue(undefined);
+    vi.mocked(edits.deleteModelConnection).mockResolvedValue(undefined);
     renderSettings();
     await chooseMore('Disable');
-    expect(api.updateModelConnection).not.toHaveBeenCalled();
+    expect(edits.updateModelConnection).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() =>
-      expect(api.updateModelConnection).toHaveBeenCalledWith(connection.id, { enabled: false }),
+      expect(edits.updateModelConnection).toHaveBeenCalledWith(connection.id, { enabled: false }),
     );
     expect(await screen.findByText('Disabled')).toBeVisible();
     fireEvent.click(await moreButton());
     expect(screen.getByRole('menuitem', { name: 'Enable' })).toBeVisible();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
-    expect(screen.getByText(/does not revoke the key at your provider/)).toBeVisible();
-    expect(api.deleteModelConnection).not.toHaveBeenCalled();
+    expect(screen.getByText(/The key is not revoked at your provider/)).toBeVisible();
+    expect(edits.deleteModelConnection).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
-    await waitFor(() => expect(api.deleteModelConnection).toHaveBeenCalledWith(connection.id));
+    await waitFor(() => expect(edits.deleteModelConnection).toHaveBeenCalledWith(connection.id));
     expect(await screen.findByText('No personal connections yet.')).toBeVisible();
   });
 
@@ -523,27 +539,27 @@ describe('a saved connection', () => {
     chooseDelete(card);
     expect(within(card).getByRole('alertdialog').className).not.toMatch(/border|ring|shadow|bg-/);
     expect(within(card).getByRole('button', { name: 'Confirm' })).toHaveClass('ui-button-danger');
-    expect(api.deleteModelConnection).not.toHaveBeenCalled();
+    expect(edits.deleteModelConnection).not.toHaveBeenCalled();
   });
 
   it('adds a suggested ID through a verified save and reports a refused one', async () => {
-    vi.mocked(api.discoverModels).mockResolvedValue(['shared-model', 'third-model']);
-    vi.mocked(api.updateModelConnection).mockRejectedValue(
+    vi.mocked(edits.discoverModels).mockResolvedValue(['shared-model', 'third-model']);
+    vi.mocked(edits.updateModelConnection).mockRejectedValue(
       refusal(refused('third-model', 'The provider has no such model.', 'endpoint_missing')),
     );
     renderSettings();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     fireEvent.click(screen.getByRole('button', { name: 'Load models from provider' }));
-    expect(api.discoverModels).toHaveBeenCalledWith(
+    expect(edits.discoverModels).toHaveBeenCalledWith(
       { base_url: connection.base_url, connection_id: connection.id },
       expect.any(AbortSignal),
     );
     fireEvent.click(await screen.findByRole('button', { name: 'Add third-model' }));
     expect(screen.queryByRole('button', { name: 'Add shared-model' })).not.toBeInTheDocument();
-    expect(api.updateModelConnection).not.toHaveBeenCalled();
+    expect(edits.updateModelConnection).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Verify and save' }));
     await waitFor(() =>
-      expect(api.updateModelConnection).toHaveBeenCalledWith(
+      expect(edits.updateModelConnection).toHaveBeenCalledWith(
         connection.id,
         {
           models: [...connection.models, 'third-model'],
@@ -587,12 +603,12 @@ it('reports malformed URL and model IDs beside the fields without calling the pr
   expect(screen.getByLabelText('Model IDs')).toHaveAttribute('aria-invalid', 'true');
   expect(screen.getByText(/Enter an HTTPS Base URL/)).toBeVisible();
   expect(screen.getByText(/Use the exact model ID/)).toBeVisible();
-  expect(api.createModelConnection).not.toHaveBeenCalled();
+  expect(edits.createModelConnection).not.toHaveBeenCalled();
   expect(screen.getByLabelText('API key')).toHaveValue('private-provider-key');
 });
 
 it('reads in Chinese with no API names, and gives a Chinese reason after a mixed verification refusal', async () => {
-  vi.mocked(api.createModelConnection).mockRejectedValue(
+  vi.mocked(edits.createModelConnection).mockRejectedValue(
     refusal(ready('good-model'), refused('bad-model')),
   );
   renderSettings('zh-CN');
@@ -600,7 +616,8 @@ it('reads in Chinese with no API names, and gives a Chinese reason after a mixed
   const input = screen.getByLabelText('模型 ID');
   expect(input).toBeVisible();
   expect(screen.getByRole('button', { name: '验证并保存' })).toBeVisible();
-  expect(screen.getByText(/服务商可能对此计费/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: '关于模型 ID' }));
+  expect(screen.getByRole('dialog', { name: '关于模型 ID' })).toHaveTextContent(/服务商可能/);
   const form = region().querySelector('form')!;
   expect(form).not.toHaveTextContent(/Chat Completions|Responses|Anthropic Messages/);
   const card = screen.getByRole('article', { name: connection.name });
@@ -637,7 +654,7 @@ describe('reasoning levels', () => {
   const refreshedAt = '2026-11-30T00:00:00Z';
 
   it('refreshes a saved connection and shows the answer', async () => {
-    vi.mocked(api.refreshModelConnectionEfforts).mockResolvedValue({
+    vi.mocked(edits.refreshModelConnectionEfforts).mockResolvedValue({
       ...connection,
       model_status: [declared, ready('another-model')],
       updated_at: refreshedAt,
@@ -648,8 +665,8 @@ describe('reasoning levels', () => {
     expect(within(region()).getByRole('status')).toHaveTextContent(
       'Reasoning levels updated from the provider.',
     );
-    expect(api.refreshModelConnectionEfforts).toHaveBeenCalledWith(connection.id);
-    expect(api.updateModelConnection).not.toHaveBeenCalled();
+    expect(edits.refreshModelConnectionEfforts).toHaveBeenCalledWith(connection.id);
+    expect(edits.updateModelConnection).not.toHaveBeenCalled();
   });
 
   it('shows each agent the levels its composer offers, not every level any API declares', async () => {
@@ -741,7 +758,7 @@ describe('reasoning levels', () => {
 
   it('says while it refreshes, and when the provider declares the same levels', async () => {
     const answer = held<api.ModelConnection>();
-    vi.mocked(api.refreshModelConnectionEfforts).mockReturnValue(answer.promise);
+    vi.mocked(edits.refreshModelConnectionEfforts).mockReturnValue(answer.promise);
     renderSettings();
     await refresh();
     expect(within(region()).getByRole('status')).toHaveTextContent('Refreshing…');
@@ -749,7 +766,7 @@ describe('reasoning levels', () => {
     expect(more).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(more);
     expect(within(region()).queryByRole('menu')).toBeNull();
-    expect(api.refreshModelConnectionEfforts).toHaveBeenCalledTimes(1);
+    expect(edits.refreshModelConnectionEfforts).toHaveBeenCalledTimes(1);
     await answer.answer({
       ...connection,
       model_status: connection.model_status.map((status) => ({
@@ -768,11 +785,11 @@ describe('reasoning levels', () => {
   });
 
   it('keeps the line only while the card shows the answer it describes', async () => {
-    vi.mocked(api.refreshModelConnectionEfforts)
+    vi.mocked(edits.refreshModelConnectionEfforts)
       .mockResolvedValueOnce({ ...connection, updated_at: refreshedAt })
       .mockRejectedValueOnce(new Error('limit'))
       .mockResolvedValueOnce({ ...connection, updated_at: 'refreshed again' });
-    vi.mocked(api.updateModelConnection).mockResolvedValue({
+    vi.mocked(edits.updateModelConnection).mockResolvedValue({
       ...connection,
       name: 'Renamed',
       updated_at: 'renamed',
@@ -826,7 +843,7 @@ describe('reasoning levels', () => {
     vi.mocked(api.listModelConnections).mockResolvedValue(
       connectionList([{ ...connection, model_status: [savedHighMax] }]),
     );
-    vi.mocked(api.refreshModelConnectionEfforts).mockResolvedValue({
+    vi.mocked(edits.refreshModelConnectionEfforts).mockResolvedValue({
       ...connection,
       model_status: [narrowedKept],
       updated_at: refreshedAt,
@@ -871,7 +888,7 @@ describe('reasoning levels', () => {
     vi.mocked(api.listModelConnections).mockResolvedValue(
       connectionList([{ ...connection, model_status: [silent] }]),
     );
-    vi.mocked(api.refreshModelConnectionEfforts).mockResolvedValue({
+    vi.mocked(edits.refreshModelConnectionEfforts).mockResolvedValue({
       ...connection,
       model_status: [silent],
       updated_at: refreshedAt,
@@ -905,7 +922,7 @@ describe('reasoning levels', () => {
     vi.mocked(api.listModelConnections).mockResolvedValue(
       connectionList([{ ...connection, model_status: [declared, ready('another-model')] }]),
     );
-    vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(unreadable());
+    vi.mocked(edits.refreshModelConnectionEfforts).mockRejectedValue(unreadable());
     renderSettings();
     await refresh();
     expect(await within(region()).findByRole('alert')).toHaveTextContent(
@@ -922,7 +939,7 @@ describe('reasoning levels', () => {
   });
 
   it('says to update the key when the provider refused it, not to try again later', async () => {
-    vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(keyRefused());
+    vi.mocked(edits.refreshModelConnectionEfforts).mockRejectedValue(keyRefused());
     renderSettings();
     await refresh();
     const alert = await within(region()).findByRole('alert');
@@ -933,7 +950,7 @@ describe('reasoning levels', () => {
   });
 
   it('says when trying again cannot help, not to try again later', async () => {
-    vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(unusable());
+    vi.mocked(edits.refreshModelConnectionEfforts).mockRejectedValue(unusable());
     renderSettings();
     await refresh();
     const alert = await within(region()).findByRole('alert');
@@ -968,8 +985,9 @@ describe('signing in at the deployment provider', () => {
     const button = await screen.findByRole('button', {
       name: 'Create or link a Example Inference account',
     });
-    expect(region()).toHaveTextContent(
-      'Sign up at Example Inference, or sign in to the account you have there',
+    fireEvent.click(screen.getByRole('button', { name: 'About Example Inference' }));
+    expect(screen.getByRole('dialog', { name: 'About Example Inference' })).toHaveTextContent(
+      'Example Inference bills it and sets its usage limits.',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Add connection' }));
     expect(button).not.toBeInTheDocument();

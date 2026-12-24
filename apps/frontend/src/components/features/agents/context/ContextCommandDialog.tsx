@@ -29,10 +29,7 @@ function ContextCommandDialog({ onClose }: { onClose: () => void }) {
         </Link>
       }
     >
-      <div className="space-y-2 text-sm text-secondary">
-        <p>{t('context.command.noConversation')}</p>
-        <p>{t('context.command.insights')}</p>
-      </div>
+      <p className="text-sm text-secondary">{t('context.command.noConversation')}</p>
     </DialogFrame>
   );
 }

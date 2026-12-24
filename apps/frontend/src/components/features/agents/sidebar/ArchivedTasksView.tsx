@@ -11,7 +11,10 @@ import {
   type AgentSessionListOptions,
 } from '@/lib/api/agents';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
+import type { TranslationKey } from '@/lib/i18n/translate';
+import { useAction } from '@/lib/useAction';
 import { FLIP_KEY, useFlipRows } from '@/lib/useFlipRows';
+import { useRefocus } from '@/lib/useRefocus';
 import { useSearchText } from '@/lib/useSearchText';
 import { useSkeleton } from '@/lib/useSkeleton';
 import { projectKey } from '@/lib/temporaryWorkspace';
@@ -38,6 +41,17 @@ interface DeleteSnapshot {
   scope: string;
 }
 
+/** What to say when an action fails with no reason of its own; any other key is an unarchive. */
+const ACTION_FAILED: Record<string, TranslationKey> = {
+  'prepare-delete': 'archive.prepareFailed',
+  delete: 'archive.deleteFailed',
+  undo: 'archive.undoFailed',
+};
+
+/** The tasks chosen are not as the list shows them any more. */
+const isStaleSelection = (cause: unknown) =>
+  cause instanceof APIError && [404, 409].includes(cause.statusCode ?? 0);
+
 const isFiltered = ({ search, repo, state }: AgentSessionListOptions) =>
   Boolean(search || repo || state);
 
@@ -57,13 +71,24 @@ export function ArchivedTasksView() {
   const [shownCounts, setShownCounts] = useState<Record<string, number>>({});
   const [liveGroups, setLiveGroups] = useState<Record<string, boolean>>({});
   const [removed, setRemoved] = useState<Set<string>>(new Set());
-  const [busy, setBusy] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [pendingDelete, setPendingDelete] = useState<DeleteSnapshot | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
   const actionRequest = useRef<AbortController | null>(null);
   const loadedFilters = useRef<AgentSessionListOptions | null>(null);
+  const {
+    busy,
+    error: actionError,
+    run,
+    clear,
+  } = useAction<string>((cause, key) => {
+    const message = actionFailure(
+      cause,
+      t(ACTION_FAILED[key as string] ?? 'archive.unarchiveFailed'),
+    );
+    return key === 'delete' && isStaleSelection(cause)
+      ? `${message} ${t('archive.selectionChanged')}`
+      : message;
+  });
 
   useEffect(
     () =>
@@ -140,8 +165,9 @@ export function ArchivedTasksView() {
   const filtered = isFiltered(filters);
   const hasCurrentIndex = loadedFilters.current === filters;
   const filterPending = search.trim() !== query;
-  const filtersDisabled = Boolean(busy || pendingDelete);
-  const controlsDisabled = filtersDisabled || refreshing;
+  // Nothing is sent about a list that is being read or changed. Its buttons only wait: a refresh
+  // comes every few seconds while a task here is live, and would take the focus from them.
+  const held = busy !== false || refreshing || filterPending || loading;
   const outline = useSkeleton(loading, ARCHIVE_LOAD);
   // The list last read stays, under its own filters, until the next one's
   // outline is due: most answers come before that, and then nothing blinks.
@@ -150,6 +176,7 @@ export function ArchivedTasksView() {
   // An outline that was shown is not swapped for the empty message in a flash.
   const outlined = !listShown || (total === 0 && outline.phase === 'shown');
   const page = useRef<HTMLElement>(null);
+  const refocus = useRefocus(page);
   useFlipRows(page, outline.phase === 'gone');
   const matchingProjects = projects.filter(
     (project) => !listFilters.repo || project.repo === listFilters.repo,
@@ -189,12 +216,6 @@ export function ArchivedTasksView() {
     return key ? t(key) : failureText(cause, fallback);
   }
 
-  function refreshAfterConflict(cause: unknown): boolean {
-    if (!(cause instanceof APIError) || ![404, 409].includes(cause.statusCode ?? 0)) return false;
-    setRevision((current) => current + 1);
-    return true;
-  }
-
   async function collectSessions(project?: string): Promise<AgentSessionApi[]> {
     const tooLarge = () =>
       new APIError('session_selection_too_large', 'Selection exceeds the bulk limit');
@@ -230,10 +251,33 @@ export function ArchivedTasksView() {
     return [...byId.values()];
   }
 
-  async function unarchive(session?: AgentSessionApi, project?: string) {
-    setBusy(session?.thread_id ?? project ?? 'unarchive');
-    setActionError(null);
-    try {
+  /** One action at a time. A selection that has changed since is read again. */
+  function act(key: string, action: () => Promise<void>) {
+    void run(async () => {
+      try {
+        await action();
+      } catch (cause) {
+        if (isStaleSelection(cause)) {
+          setPendingDelete(null);
+          setRevision((current) => current + 1);
+        }
+        throw cause;
+      }
+    }, key);
+  }
+
+  /** Where focus goes once a task has left: the next one, the one before, or the notice. */
+  function rowsBeside(threadId?: string): string[] {
+    const rows = [
+      ...(page.current?.querySelectorAll<HTMLElement>('[data-focus^="unarchive:"]') ?? []),
+    ].map((control) => control.dataset.focus ?? '');
+    const at = rows.indexOf(`unarchive:${threadId}`);
+    return [...rows.slice(at + 1), ...rows.slice(0, Math.max(at, 0)).reverse(), 'undo', 'dismiss'];
+  }
+
+  function unarchive(session?: AgentSessionApi, project?: string) {
+    const beside = rowsBeside(session?.thread_id);
+    act(session?.thread_id ?? project ?? 'unarchive', async () => {
       const sessions = session ? [session] : await collectSessions(project);
       if (!sessions.length) return;
       const result = await setAgentSessionsArchived(
@@ -248,79 +292,51 @@ export function ArchivedTasksView() {
         ids,
         href: restored.length === 1 ? `/${restored[0].job.id}` : '/',
       });
-    } catch (cause) {
-      refreshAfterConflict(cause);
-      setActionError(actionFailure(cause, t('archive.unarchiveFailed')));
-    } finally {
-      setBusy(null);
-    }
+      refocus(beside);
+    });
   }
 
-  async function prepareDelete(session?: AgentSessionApi, project?: string) {
-    setBusy('prepare-delete');
-    setActionError(null);
-    setDeleteError(null);
+  function prepareDelete(session?: AgentSessionApi, project?: string) {
     const title = project !== undefined ? projectTitle(project, t) : '';
     const scope = session
       ? t('archive.scopeSession', { title: session.title })
       : project !== undefined
         ? t(filtered ? 'archive.scopeProjectFiltered' : 'archive.scopeProject', { project: title })
         : t(filtered ? 'archive.scopeFiltered' : 'archive.scopeAll');
-    try {
+    act('prepare-delete', async () => {
       const sessions = session ? [session] : await collectSessions(project);
       const deletable = sessions.filter((item) => item.can_delete);
       setPendingDelete({ sessions: deletable, skipped: sessions.length - deletable.length, scope });
-    } catch (cause) {
-      refreshAfterConflict(cause);
-      setActionError(actionFailure(cause, t('archive.prepareFailed')));
-    } finally {
-      setBusy(null);
-    }
+    });
   }
 
-  async function confirmDelete() {
-    if (!pendingDelete) return;
-    setBusy('delete');
-    setDeleteError(null);
-    try {
-      const result = await deleteAgentSessions(
-        pendingDelete.sessions.map((session) => session.thread_id),
-      );
+  function confirmDelete(sessions: AgentSessionApi[]) {
+    const beside = rowsBeside(sessions[0]?.thread_id);
+    act('delete', async () => {
+      const result = await deleteAgentSessions(sessions.map((session) => session.thread_id));
       setRemoved((current) => new Set([...current, ...result.thread_ids]));
       setNotice({ kind: 'deleted', count: result.thread_ids.length });
       setPendingDelete(null);
-    } catch (cause) {
-      const message = actionFailure(cause, t('archive.deleteFailed'));
-      if (refreshAfterConflict(cause)) {
-        setPendingDelete(null);
-        setActionError(`${message} ${t('archive.selectionChanged')}`);
-      } else {
-        setDeleteError(message);
-      }
-    } finally {
-      setBusy(null);
-    }
+      refocus(beside);
+    });
   }
 
-  async function undo() {
+  function undo() {
     if (notice?.kind !== 'unarchived') return;
-    setBusy('undo');
-    setActionError(null);
-    try {
-      const result = await setAgentSessionsArchived(notice.ids, true);
+    const { ids } = notice;
+    act('undo', async () => {
+      const result = await setAgentSessionsArchived(ids, true).catch((cause: unknown) => {
+        if (cause instanceof APIError && cause.statusCode === 404) setNotice(null);
+        throw cause;
+      });
       setRemoved((current) => {
         const next = new Set(current);
         for (const session of result.sessions) next.delete(session.thread_id);
         return next;
       });
       setNotice({ kind: 'undone' });
-    } catch (cause) {
-      refreshAfterConflict(cause);
-      if (cause instanceof APIError && cause.statusCode === 404) setNotice(null);
-      setActionError(actionFailure(cause, t('archive.undoFailed')));
-    } finally {
-      setBusy(null);
-    }
+      refocus('dismiss');
+    });
   }
 
   return (
@@ -332,9 +348,12 @@ export function ArchivedTasksView() {
         total > 0 ? (
           <button
             type="button"
-            disabled={controlsDisabled || loading || error || filterPending}
-            onClick={() => void prepareDelete()}
-            className="ui-button ui-button-secondary ml-auto text-[13px] text-status-error"
+            disabled={error}
+            aria-disabled={held}
+            onClick={() => {
+              if (!held) prepareDelete();
+            }}
+            className="ui-button ui-button-secondary ml-auto text-[13px] text-status-error ui-button-held"
           >
             <TrashIcon />
             {t(filtered ? 'archive.deleteFiltered' : 'archive.deleteAll')}
@@ -345,12 +364,15 @@ export function ArchivedTasksView() {
       {notice ? (
         <ArchiveNotice
           notice={notice}
-          disabled={controlsDisabled}
-          onUndo={() => void undo()}
-          onDismiss={() => setNotice(null)}
+          held={busy !== false || refreshing}
+          onUndo={undo}
+          onDismiss={() => {
+            setNotice(null);
+            refocus(rowsBeside());
+          }}
         />
       ) : null}
-      {actionError ? (
+      {actionError && !pendingDelete ? (
         <ErrorText role="alert" className="mt-4 text-xs">
           {actionError}
         </ErrorText>
@@ -373,7 +395,7 @@ export function ArchivedTasksView() {
         state={state}
         repo={repo}
         repos={projects.map((project) => project.repo)}
-        disabled={filtersDisabled}
+        disabled={busy !== false}
         onSearch={setSearch}
         onState={setState}
         onRepo={setRepo}
@@ -400,12 +422,12 @@ export function ArchivedTasksView() {
                 filters={listFilters}
                 revision={revision}
                 removed={removed}
-                disabled={controlsDisabled || filterPending || loading}
+                held={held}
                 busy={busy}
-                onUnarchive={(session) => void unarchive(session)}
-                onDelete={(session) => void prepareDelete(session)}
-                onUnarchiveGroup={() => void unarchive(undefined, project.repo)}
-                onDeleteGroup={() => void prepareDelete(undefined, project.repo)}
+                onUnarchive={unarchive}
+                onDelete={prepareDelete}
+                onUnarchiveGroup={() => unarchive(undefined, project.repo)}
+                onDeleteGroup={() => prepareDelete(undefined, project.repo)}
                 onShownCount={setShownCount}
                 onNeedsRefresh={setNeedsRefresh}
               />
@@ -431,9 +453,12 @@ export function ArchivedTasksView() {
           titles={pendingDelete.sessions.slice(0, 3).map((session) => session.title)}
           busy={busy === 'delete'}
           scratchJobIds={scratchJobIds(pendingDelete.sessions.map((session) => session.job))}
-          error={deleteError}
-          onCancel={() => setPendingDelete(null)}
-          onConfirm={() => void confirmDelete()}
+          error={actionError}
+          onCancel={() => {
+            clear();
+            setPendingDelete(null);
+          }}
+          onConfirm={() => confirmDelete(pendingDelete.sessions)}
         />
       ) : null}
     </ArchivePage>

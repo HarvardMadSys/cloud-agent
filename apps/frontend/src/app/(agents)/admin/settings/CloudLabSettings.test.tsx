@@ -162,9 +162,7 @@ describe('admin CloudLab settings', () => {
     applyChanges(dialog);
 
     await waitFor(() => expect(saveDefaults).toHaveBeenCalledWith(updated));
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'CloudLab defaults saved. New allocations use the preferred order immediately.',
-    );
+    expect(await screen.findByRole('status')).toHaveTextContent('CloudLab defaults saved.');
     expect(project).toBeDisabled();
     expect(screen.getByRole('button', { name: `Edit ${CARD}` })).toHaveFocus();
     expect(onSaved).toHaveBeenCalledOnce();

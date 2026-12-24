@@ -209,7 +209,7 @@ describe('a running step', () => {
 
   it('says so when its output is too long to follow', () => {
     render(step({ row: rowOf(RUNNING), liveTool: live('x', { outputCut: true }) }));
-    expect(result()).toHaveTextContent('The output is too long to follow here.');
+    expect(result()).toHaveTextContent('The output shows when the command ends.');
   });
 
   it('says in its evidence that the result is still to come', () => {

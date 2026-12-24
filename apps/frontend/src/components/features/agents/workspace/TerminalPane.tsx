@@ -16,6 +16,7 @@ import {
   type OpenedTerminalStream,
 } from '@/lib/api/agents';
 import { PlusIcon, TerminalIcon, TrashIcon } from '@/components/ui/icons';
+import { About } from '@/components/ui/About';
 import { IconButton } from '@/components/ui/IconButton';
 import { moveBetweenTabs } from '@/components/ui/choiceItems';
 
@@ -503,11 +504,13 @@ export function TerminalPane({
           })}
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          {paneIndex === 0 ? <About name={t('terminal.region')}>{t('terminal.note')}</About> : null}
           <IconButton
             label={t('terminal.new')}
             title={t(canCreate ? 'terminal.new' : 'terminal.maxSessions')}
             onClick={onNew}
-            disabled={!canCreate || busy}
+            disabled={!canCreate}
+            aria-disabled={busy}
             size="sm"
           >
             <PlusIcon />
@@ -516,7 +519,8 @@ export function TerminalPane({
             label={t('terminal.split')}
             title={t(canSplit ? 'terminal.split' : 'terminal.splitLimit')}
             onClick={onSplit}
-            disabled={!canSplit || busy}
+            disabled={!canSplit}
+            aria-disabled={busy}
             size="sm"
           >
             <SplitIcon />
@@ -525,7 +529,7 @@ export function TerminalPane({
             label={t('terminal.kill', { name: selectedLabel })}
             title={t('terminal.kill', { name: selectedLabel })}
             onClick={onKill}
-            disabled={busy}
+            aria-disabled={busy}
             size="sm"
             danger
           >

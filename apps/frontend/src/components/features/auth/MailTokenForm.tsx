@@ -1,17 +1,18 @@
 'use client';
-import { useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { resetPassword, verifyAccountEmail } from '@/lib/api/accounts';
 import { announceSession } from '@/lib/auth/sessionSync';
-import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { useAction } from '@/lib/useAction';
+import { worded } from '@/lib/utils/errors';
 import { AccountFrame, AccountNotice, BackToLogin } from './AccountFrame';
-import { EmailCodeForm } from './EmailCodeForm';
+import { EmailCodeForm, wantsPassword } from './EmailCodeForm';
 import { NewPasswordFields } from './NewPasswordFields';
 import { PasswordInput } from './PasswordInput';
-import { validNewPassword } from './passwordPolicy';
+import { checkNewPassword } from './passwordPolicy';
 import { useAuthOptions } from './useAuthOptions';
 import { useMailToken } from './useMailToken';
 import '@/lib/i18n/dictionaries/accountParity';
@@ -33,7 +34,6 @@ function VerifyFields({
   const t = useT();
   return (
     <>
-      <p className="text-sm text-secondary">{t('account.verifyDescription')}</p>
       {needsPassword && (
         <FormField
           label={t('account.password')}
@@ -82,45 +82,31 @@ export function MailTokenForm({ purpose }: { purpose: 'reset' | 'verify' }) {
   const token = useMailToken();
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [reclaimed, setReclaimed] = useState(false);
-  // Set once the server wants the account's password for a verification link.
   const [needsPassword, setNeedsPassword] = useState(false);
-  const submitting = useRef(false);
-  async function submit(event: FormEvent) {
+  const { busy, error, cause, run } = useAction();
+  // It stays asked for, whatever the next answer is.
+  if (wantsPassword(cause) && !needsPassword) setNeedsPassword(true);
+
+  async function send(mailed: string) {
+    if (purpose === 'reset') {
+      checkNewPassword(password, confirm);
+      const answer = await resetPassword(mailed, password);
+      setReclaimed(answer.reclaimed === true);
+      announceSession(null);
+    } else {
+      await verifyAccountEmail(mailed, needsPassword ? password : undefined).catch(
+        worded({ verification_needs_password: 'account.verifyNeedsPassword' }),
+      );
+    }
+    setPassword('');
+    setConfirm('');
+    setDone(true);
+  }
+  function submit(event: FormEvent) {
     event.preventDefault();
-    if (submitting.current || !token) return;
-    if (purpose === 'reset' && !validNewPassword(password)) {
-      setError(t('account.passwordRules'));
-      return;
-    }
-    if (purpose === 'reset' && password !== confirm) {
-      setError(t('account.passwordMismatch'));
-      return;
-    }
-    submitting.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      if (purpose === 'reset') {
-        const answer = await resetPassword(token, password);
-        setReclaimed(answer.reclaimed === true);
-        announceSession(null);
-      } else if (needsPassword) await verifyAccountEmail(token, password);
-      else await verifyAccountEmail(token);
-      setPassword('');
-      setConfirm('');
-      setDone(true);
-    } catch (cause) {
-      const refused = cause instanceof APIError && cause.code === 'verification_needs_password';
-      if (refused) setNeedsPassword(true);
-      setError(refused ? t('account.verifyNeedsPassword') : getErrorMessage(cause));
-    } finally {
-      submitting.current = false;
-      setBusy(false);
-    }
+    if (token) void run(() => send(token));
   }
   return (
     <AccountFrame
@@ -159,8 +145,8 @@ export function MailTokenForm({ purpose }: { purpose: 'reset' | 'verify' }) {
                 />
               )}
               <button
-                className="ui-button ui-button-primary w-full"
-                disabled={busy}
+                className="ui-button ui-button-primary ui-button-held w-full"
+                aria-disabled={busy}
                 aria-busy={busy}
               >
                 {busy

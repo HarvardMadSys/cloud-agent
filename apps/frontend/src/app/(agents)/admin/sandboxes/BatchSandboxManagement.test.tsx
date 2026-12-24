@@ -19,6 +19,7 @@ import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
 import { answerConfirmations, sayNo, sayYesTwice } from '@/test/dialogs';
 import { defaultRunningTurns } from '@/test/accounts';
+import { expectReady } from '@/test/heldRequest';
 
 vi.mock('@/lib/api/adminSandboxes', () => ({
   archiveAdminSandbox: vi.fn(),
@@ -133,7 +134,7 @@ async function review(count: number, action = 'delete') {
   await waitFor(() =>
     action === 'discard'
       ? expect(applyButton(count, action)).toBeInTheDocument()
-      : expect(applyButton(count, action)).toBeEnabled(),
+      : expectReady(applyButton(count, action)),
   );
 }
 /** Apply the reviewed batch, typing the phrase first where the action asks for it. */
@@ -173,7 +174,7 @@ describe('choosing a batch action', () => {
   it('opens with no action chosen and nothing to review or apply until one is', async () => {
     render(controls([observation('one'), observation('two')]));
     for (const action of Object.keys(ACTION_LABELS)) {
-      expect(actionButton(action)).toBeEnabled();
+      expectReady(actionButton(action));
       expect(actionButton(action)).toHaveAttribute('aria-pressed', 'false');
       // The shared button's own height, 44px on touch: a height utility here would override it.
       expect(actionButton(action)).toHaveClass('ui-button');
@@ -236,11 +237,11 @@ describe('choosing a batch action', () => {
     });
     const view = render(controls([observation('one')]));
     await review(1, 'delete');
-    expect(
+    expectReady(
       await screen.findByRole('button', {
         name: 'Archive and delete 1 sandbox owned by ada@example.edu',
       }),
-    ).toBeEnabled();
+    );
     view.unmount();
 
     vi.mocked(getAdminSandbox).mockImplementation(async (id) =>
@@ -248,11 +249,11 @@ describe('choosing a batch action', () => {
     );
     render(controls([observation('one'), observation('two')]));
     choose('delete');
-    expect(
+    expectReady(
       await screen.findByRole('button', {
         name: 'Archive and delete 2 sandboxes owned by 2 people',
       }),
-    ).toBeEnabled();
+    );
   });
 
   it('deletes without an archive only once its phrase is typed out exactly', async () => {
@@ -274,12 +275,12 @@ describe('choosing a batch action', () => {
     for (const operation of mutations()) expect(operation).not.toHaveBeenCalled();
 
     fireEvent.change(typed, { target: { value: 'delete 2 sandboxes' } });
-    expect(remove).toBeEnabled();
+    expectReady(remove);
     fireEvent.click(remove);
     // The confirmation with the full consequences still follows.
     await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
     expect(confirm).toHaveBeenCalledWith(
-      expect.stringContaining('permanently destroyed without uploading an S3 archive'),
+      expect.stringContaining('destroyed without an S3 archive and cannot be restored'),
     );
     await waitFor(() => expect(onCompleted).toHaveBeenCalledWith(['one', 'two']));
     expect(deleteAdminSandbox).toHaveBeenCalledTimes(2);
@@ -295,7 +296,7 @@ describe('choosing a batch action', () => {
     expect(screen.getByLabelText('Type the phrase below to confirm')).toHaveValue(
       'delete 2 sandboxes',
     );
-    expect(applyButton(2, 'discard')).toBeEnabled();
+    expectReady(applyButton(2, 'discard'));
     for (const operation of mutations()) expect(operation).not.toHaveBeenCalled();
   });
 });
@@ -471,9 +472,7 @@ describe('reviewed batch sandbox changes', () => {
       );
       await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
       if (discard)
-        expect(confirm).toHaveBeenCalledWith(
-          expect.stringContaining('without uploading an S3 archive'),
-        );
+        expect(confirm).toHaveBeenCalledWith(expect.stringContaining('without an S3 archive'));
       expect(stopAdminSandbox).not.toHaveBeenCalled();
     },
   );
@@ -525,7 +524,9 @@ describe('reviewed batch sandbox changes', () => {
     choose('delete');
     await waitFor(() => expect(getAdminSandbox).toHaveBeenCalledTimes(4));
     expect(screen.getByRole('status')).toHaveTextContent('Reviewing sandboxes…');
-    for (const action of Object.keys(ACTION_LABELS)) expect(actionButton(action)).toBeDisabled();
+    for (const action of Object.keys(ACTION_LABELS)) {
+      expect(actionButton(action)).toHaveAttribute('aria-disabled', 'true');
+    }
     await act(async () => pending[0].resolve(detail('0')));
     await waitFor(() => expect(getAdminSandbox).toHaveBeenCalledTimes(5));
     view.unmount();
