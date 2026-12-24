@@ -37,6 +37,7 @@ export const attachmentsZhCN: Record<keyof typeof attachmentsEn, string> = {
   'attach.dropUnreadable': '{count} 个拖入的项目无法读取，未附加。',
   'attach.dropTooDeepOne': '1 个拖入的项目嵌套超过 {depth} 层文件夹，未附加。',
   'attach.dropTooDeep': '{count} 个拖入的项目嵌套超过 {depth} 层文件夹，未附加。',
+  'attach.dropTooMany': '仅读取了拖入的前 {limit} 个文件。',
   'attach.errorPath': '路径不可用',
   'attach.errorNameTooLong': '名称过长，请缩短后重新附加',
   'attach.errorDuplicate': '已附加同名文件',

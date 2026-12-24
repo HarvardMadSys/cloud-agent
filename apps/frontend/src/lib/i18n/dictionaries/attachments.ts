@@ -36,6 +36,7 @@ export const attachmentsEn = {
   'attach.dropTooDeepOne': '1 dropped item was not attached: it is more than {depth} folders deep.',
   'attach.dropTooDeep':
     '{count} dropped items were not attached: they are more than {depth} folders deep.',
+  'attach.dropTooMany': 'Only the first {limit} dropped files were read.',
   'attach.errorPath': 'unusable path',
   'attach.errorNameTooLong': 'name too long, shorten it and attach again',
   'attach.errorDuplicate': 'a file with this name is already attached',

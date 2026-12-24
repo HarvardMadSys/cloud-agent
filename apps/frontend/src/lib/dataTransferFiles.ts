@@ -15,12 +15,16 @@ interface FileSystemEntryLike {
 }
 
 export const MAX_DROP_DEPTH = 16;
+/** Files read of one drop. A prompt takes far fewer, and a project's folder can hold 50,000. */
+export const MAX_DROP_FILES = 1_000;
 
 interface DropSkipped {
   /** Files the browser could not read, and folders it could not list. */
   unreadable: number;
   /** Items more than `MAX_DROP_DEPTH` folders down. */
   tooDeep: number;
+  /** Whether the drop went on after `MAX_DROP_FILES`. */
+  tooMany: boolean;
 }
 
 export interface DroppedFiles {
@@ -48,8 +52,14 @@ function readBatch(reader: ReturnType<FileSystemEntryLike['createReader']>) {
 }
 
 async function walk(entry: FileSystemEntryLike, depth: number, into: DroppedFiles): Promise<void> {
+  // No path with a `.git` in it can be attached (`isSafeUploadPath`), and it holds thousands.
+  if (entry.isDirectory && entry.fullPath.toLowerCase().endsWith('/.git')) return;
   if (depth > MAX_DROP_DEPTH) {
     into.skipped.tooDeep += 1;
+    return;
+  }
+  if (into.files.length >= MAX_DROP_FILES) {
+    into.skipped.tooMany = true;
     return;
   }
   if (entry.isFile) {
@@ -75,6 +85,7 @@ async function walk(entry: FileSystemEntryLike, depth: number, into: DroppedFile
     }
     if (batch.length === 0) return;
     for (const child of batch) await walk(child, depth + 1, into);
+    if (into.skipped.tooMany) return;
   }
 }
 
@@ -92,7 +103,10 @@ export async function filesFromDataTransfer(transfer: DataTransfer): Promise<Dro
         : null,
     )
     .filter((entry): entry is FileSystemEntryLike => entry !== null);
-  const dropped: DroppedFiles = { files: [], skipped: { unreadable: 0, tooDeep: 0 } };
+  const dropped: DroppedFiles = {
+    files: [],
+    skipped: { unreadable: 0, tooDeep: 0, tooMany: false },
+  };
   if (entries.length === 0) return { ...dropped, files: Array.from(transfer.files ?? []) };
   for (const entry of entries) await walk(entry, 0, dropped);
   return dropped;
