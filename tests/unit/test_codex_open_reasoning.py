@@ -80,6 +80,45 @@ def test_thinking_ends_where_the_next_item_starts(tmp_path, thread):
     assert json.loads(whole.raw_line)["method"] == "item/completed"
 
 
+def _usage(thread: str = "thread-a", *, total: int = 120) -> dict:
+    last = {
+        "inputTokens": 100,
+        "cachedInputTokens": 0,
+        "outputTokens": 20,
+        "reasoningOutputTokens": 20,
+        "totalTokens": 120,
+    }
+    usage = {"last": last, "total": {**last, "totalTokens": total}}
+    return _note("thread/tokenUsage/updated", thread=thread, tokenUsage=usage)
+
+
+def test_thinking_that_nothing_follows_ends_before_its_calls_usage(tmp_path):
+    """The Context view counts what comes after the usage with the next call."""
+    events = _events(
+        tmp_path,
+        _started("reasoning", "r1"),
+        _thought("r1", "only this"),
+        _usage(),
+        _started("reasoning", "r2"),
+        _thought("r2", "next call"),
+        _usage(total=240),
+    )
+    assert _thinking(events) == [("r1", "only this"), ("r2", "next call")]
+    kinds = [event.event_type for event in events if event.event_type in ("thinking", "usage")]
+    assert kinds == ["thinking", "usage", "thinking", "usage"]
+
+
+def test_another_threads_usage_ends_no_thinking_but_its_own(tmp_path):
+    events = _events(
+        tmp_path,
+        _started("reasoning", "r1"),
+        _thought("r1", "still "),
+        _usage(thread="thread-b"),
+        _thought("r1", "going"),
+    )
+    assert _thinking(events) == [("r1", "still going")]
+
+
 def test_a_retried_answer_ends_its_thinking_and_an_empty_one_leaves_none(tmp_path):
     events = _events(
         tmp_path,

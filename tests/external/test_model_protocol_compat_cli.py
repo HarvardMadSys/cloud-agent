@@ -465,6 +465,15 @@ def test_pinned_codex_waits_for_a_chat_model_that_thinks(tmp_path: Path, said: s
     _assert_tool_round_trip(upstream, tmp_path / "work")
     assert len(upstream.chat_requests()) == 2
 
+    # The usage ends an open item in the record, so nothing of the answer may follow it.
+    asked, shown = 0, {}
+    for value in seen:
+        asked += value.get("method") == "thread/tokenUsage/updated"
+        if value.get("method") == "item/reasoning/summaryTextDelta":
+            item_id = value["params"]["itemId"]
+            assert shown.setdefault(item_id, asked) == asked
+    assert len(shown) == (2 if said else 0) and asked >= 2
+
     follow = OpenReasoning()
     recorded = []
     for value in seen:
