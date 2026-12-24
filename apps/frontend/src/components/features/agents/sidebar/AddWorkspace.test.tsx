@@ -59,8 +59,13 @@ describe('add workspace picker', () => {
       repo: 'owner/new-repo',
       web_url: 'https://github.com/owner/new-repo',
       accessible: true,
+      default_branch: 'main',
     });
-    vi.mocked(listRepoBranches).mockResolvedValue({ default: 'main', branches: ['main'] });
+    vi.mocked(listRepoBranches).mockResolvedValue({
+      default: 'main',
+      branches: ['main'],
+      truncated: false,
+    });
     const select = vi.fn();
     render(<AddWorkspace userId="alice" existing={[]} onSelect={select} />);
     fireEvent.click(screen.getByRole('button', { name: 'New project' }));

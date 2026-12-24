@@ -184,7 +184,11 @@ describe('a drop onto the new-task composer', () => {
 
   it('refuses a file while the task is being created, whose request would not name it', async () => {
     vi.mocked(createAgentJob).mockReturnValue(new Promise(() => {}));
-    vi.mocked(listRepoBranches).mockResolvedValue({ default: 'main', branches: ['main'] });
+    vi.mocked(listRepoBranches).mockResolvedValue({
+      default: 'main',
+      branches: ['main'],
+      truncated: false,
+    });
     render(<TaskComposer initialRepo="owner/repository" />);
     fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Read these' } });
     const run = await screen.findByRole('button', { name: /^Run/ });
