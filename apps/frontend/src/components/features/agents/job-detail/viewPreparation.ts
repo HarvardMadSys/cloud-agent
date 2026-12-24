@@ -3,16 +3,20 @@
 import { useEffect } from 'react';
 import { whenIdle } from '@/lib/whenIdle';
 import { usePrepareThreadContext } from '../context/threadContextData';
-import { ContextView, TrajectoryView } from './LazyPanels';
+import { ContextView, GitPanel, TrajectoryView } from './LazyPanels';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
-/** Loads the code of the other views once the page has read its conversation and is idle. */
+/**
+ * Loads the code of the other views, and of Changes, once the page has read its conversation and
+ * is idle.
+ */
 export function usePreloadedViews(ready: boolean): void {
   useEffect(() => {
     if (!ready) return undefined;
     return whenIdle(() => {
       TrajectoryView.preload();
       ContextView.preload();
+      GitPanel.preload();
     });
   }, [ready]);
 }

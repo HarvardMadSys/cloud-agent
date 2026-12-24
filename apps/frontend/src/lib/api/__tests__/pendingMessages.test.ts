@@ -180,6 +180,15 @@ describe('pending messages api', () => {
       expect(new Set(keys()).size).toBe(2);
     });
 
+    it('sends nothing and keeps the key while the conflict cannot be read', async () => {
+      vi.doMock('../earlierSend', () => Promise.reject(new TypeError('Loading chunk failed')));
+      await expect(again({ pending: null, job: turn })).rejects.toMatchObject({ message: '' });
+      vi.doUnmock('../earlierSend');
+      expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+      await submitThreadMessage('athr_1', onLarge);
+      expect(new Set(keys()).size).toBe(1);
+    });
+
     it('is sent under a new key when the key made another message', async () => {
       expect((await again(undefined)).pending?.id).toBe('apmsg_new');
       expect(new Set(keys()).size).toBe(2);

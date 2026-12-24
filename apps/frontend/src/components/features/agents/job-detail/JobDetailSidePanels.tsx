@@ -25,9 +25,9 @@ import { shownChangeCount } from '../workspace/changeCount';
 import { changedFileCount } from '../workspace/workspaceGitMetadata';
 import { workspaceMayHaveChanged } from '../workspace/workspaceGitNews';
 import { WorkspaceTabBar } from '../workspace/WorkspaceTabBar';
-import { GitPanel } from './GitPanel';
 import { OTHER_DIALOG, SheetScrim, sheetRole, useNarrowLayout, useSheet } from './narrowSheet';
 import {
+  GitPanel,
   RecordedDiffPanel,
   SideChat,
   TerminalWorkspace,

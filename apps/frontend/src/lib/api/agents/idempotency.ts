@@ -68,17 +68,20 @@ export async function submitOnce<T>(
   }: {
     read?: typeof jsonOrThrow<T>;
     retires?: string;
-    /** What the id was used for, if it was this action; it may throw to say what differs. */
-    earlier?: (conflict: Response) => Promise<T | null>;
+    /**
+     * What the id was used for, if it was this action: gives its answer, or throws to say what
+     * differs. While that cannot be read, the id is kept.
+     */
+    earlier?: (conflict: Response) => Promise<(() => T) | null>;
   } = {},
 ): Promise<T> {
   let id = pendingId(key);
   let resp = await send(id);
   let refusal = resp.ok ? null : await responseErrorType(resp);
   if (resp.status === 409 && refusal === 'idempotency_conflict') {
-    clearPendingId(key, id);
     const made = await earlier?.(resp);
-    if (made) return made;
+    clearPendingId(key, id);
+    if (made) return made();
     id = pendingId(key);
     resp = await send(id);
     refusal = resp.ok ? null : await responseErrorType(resp);
