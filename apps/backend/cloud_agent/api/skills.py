@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol
 
 import httpx
@@ -220,9 +221,9 @@ async def preview_import(
         raise skill_http_error(SkillError("Provide one GitHub URL or one SKILL.md file."))
     try:
         if body.content is not None:
-            return SkillImportPreview(
-                **parse_skill_document(body.content).model_dump(), source="uploaded"
-            )
+            # In a thread: the event loop answers every other request meanwhile.
+            skill = await asyncio.to_thread(parse_skill_document, body.content)
+            return SkillImportPreview(**skill.model_dump(), source="uploaded")
         assert body.url is not None
         result = await _github_preview(
             body.url, user_id=user["user_id"], store=require_store(store), credentials=credentials
