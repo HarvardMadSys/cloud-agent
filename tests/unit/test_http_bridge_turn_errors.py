@@ -23,6 +23,8 @@ from cloud_agent_host.runtimes.http_bridge import parts
 BRIDGE = runpy.run_path(
     str(Path(__file__).resolve().parents[2] / "deploy/sandbox/http-agent-live-bridge")
 )
+#: Without the data directory that a real bridge is given, it summarizes nothing in pieces.
+BRIDGE["Bridge"].command.__globals__["PIECE_FILE"] = None
 BOTH = pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
 TOO_LONG = "This model's maximum context length is 128000 tokens."
 OVERFLOW = {"name": "ContextOverflowError", "data": {"message": TOO_LONG}}
@@ -280,6 +282,27 @@ def test_a_request_that_only_began_is_no_progress(clock, part):
     clock.advance(10)
 
     assert _failed(server) == "Overloaded"
+
+
+def test_a_provider_that_fails_during_a_summary_in_pieces_ends_the_turn(clock):
+    """The server is asked to stop, and its idle ends the piece and not yet the turn."""
+    server = Server()
+    errors = server.bridge._errors
+    errors.piece_ended = threading.Event()
+    _retry(server, clock, 30)
+    clock.advance(300)
+
+    assert errors.aborted
+    assert [line["detail"] for line in server.diagnostics] == ["Overloaded"]
+    server.aborted()
+    assert errors.piece_ended.is_set()
+    assert server.outcome is None
+
+    errors.piece_ended = None
+    with server.bridge._turn_lock:
+        server.bridge._end_pieces_locked("turn-a", None)
+    assert server.outcome == "failed"
+    assert server.errors == []
 
 
 def test_kilos_wait_for_a_connection_counts_as_a_provider_failure(clock):

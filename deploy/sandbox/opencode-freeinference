@@ -31,6 +31,9 @@ MCP_TOKEN_ENV = "AGENT_MCP_TOKEN"
 #: token, not an error.
 _ENV_REFERENCE = "{env:" + MCP_TOKEN_ENV + "}"
 
+#: Lets the bridge have a long chat summarized in pieces. An older image does not hold it.
+SUMMARY_PIECES = Path("/usr/local/libexec/opencode-summary-pieces.ts")
+
 #: Would corrupt the config text the token is substituted into. Today's tokens
 #: are base64url and contain neither.
 _UNSAFE_IN_TOKEN = ('"', "\\")
@@ -142,6 +145,37 @@ def skip_install_audit() -> None:
             _turn_audit_off(os.path.join(directory, ".npmrc"))
 
 
+def _names(manifest: dict[str, object]) -> set[str]:
+    kinds = ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies")
+    return {name for kind in kinds for name in manifest.get(kind) or {}}
+
+
+def summary_pieces() -> list[str]:
+    """Our plugin, if OpenCode starts with it as fast as without one.
+
+    With any plugin configured, OpenCode waits until ``@opencode-ai/plugin`` is installed
+    in each of its config directories: about ten seconds in a new chat, and for good
+    without a network. It installs nothing where the lock file names all that
+    ``package.json`` asks for, in whatever version. npm writes both last, so an install
+    that was cut off has none. Whatever else is found, or cannot be read, the plugin is
+    left out.
+    """
+    package = "@opencode-ai/plugin"
+    config_home = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    own = os.environ.get("OPENCODE_CONFIG_DIR")
+    others = [Path(path) for path in (os.path.expanduser("~/.opencode"), own) if path]
+    try:
+        for directory in (Path(config_home, "opencode"), *filter(Path.exists, others)):
+            wanted = json.loads((directory / "package.json").read_text())
+            locked = json.loads((directory / "package-lock.json").read_text())["packages"]
+            installed = directory / "node_modules" / package / "package.json"
+            if not installed.exists() or not _names(wanted) | {package} <= _names(locked[""]):
+                return []
+        return [SUMMARY_PIECES.as_uri()] if SUMMARY_PIECES.exists() else []
+    except (OSError, ValueError, LookupError, TypeError, AttributeError):
+        return []
+
+
 def main() -> None:
     """Write OpenCode's provider config from the environment and exec it."""
     try:
@@ -169,7 +203,7 @@ def main() -> None:
     if effort:
         model_entry["options"] = {"reasoningEffort": effort}
     config = {
-        "plugin": plugin_sources(),
+        "plugin": [*summary_pieces(), *plugin_sources()],
         # The only MCP source: the project config is disabled below.
         "mcp": mcp_servers(),
         "provider": {

@@ -21,6 +21,7 @@ const NOTES: Record<LiveNote, TranslationKey> = {
   'Running tool call': 'liveStatus.runningTool',
   'Waiting for LLM response': 'liveStatus.waiting',
   'Receiving LLM response': 'liveStatus.receiving',
+  'Summarizing the conversation': 'liveStatus.summarizing',
 };
 
 const STATE_WORDS: Partial<Record<RunState, TranslationKey>> = {

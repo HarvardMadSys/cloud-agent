@@ -354,6 +354,7 @@ describe('the live note in Chinese', () => {
     ['Starting agent', '正在启动 Codex…'],
     ['Waiting for first response', '正在等待首个响应…'],
     ['Running tool call', '正在运行工具调用'],
+    ['Summarizing the conversation', '正在总结对话…'],
   ])('says %s in the reader’s language', async (liveNote, words) => {
     await loadDictionary('zh-CN');
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');

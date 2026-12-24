@@ -30,6 +30,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, NamedTuple
 
 _RUNTIMES = {
@@ -101,6 +102,17 @@ STOPPED_NOTE = (
     "[The previous message was stopped before it was answered. "
     "Do not act on it unless a later message asks for it.]"
 )
+#: Has the server go on behind summaries that the bridge had asked for. OpenCode answers only
+#: what is newer than a summary, and the prompt is not. As the server's own message of this
+#: kind, it is no prompt. It gives no order, as it stays there if the prompt is not answered.
+GO_ON = {
+    "type": "text",
+    "synthetic": True,
+    "text": "[Note: the conversation before the user's message above was summarized to fit the "
+    "context window.]",
+}
+#: On a prompt's text: the model for which not even the smallest pieces could be summarized.
+IN_VAIN = "cloud_agent_pieces_in_vain"
 #: On a prompt's text: how many characters of the platform's notes, and then of its
 #: attachment list, come before the owner's own words.
 LEAD = "cloud_agent_prompt_lead"
@@ -113,15 +125,33 @@ def _is_marked(part: Any, mark: str) -> bool:
     return isinstance(metadata, dict) and metadata.get(mark) is True
 
 
+def _plain_parts(message: dict[str, Any]) -> list[dict[str, Any]]:
+    """What a prompt holds of its own, to be sent in another message."""
+    names = {"id", "messageID", "sessionID"}
+    parts = [part for part in message["parts"] if not part.get("synthetic")]
+    return [{k: v for k, v in part.items() if k not in names} for part in parts]
+
+
+def _may_repeat(rows: list[dict[str, Any]], at: int) -> bool:
+    """Whether the server may have written the prompt at ``at`` again.
+
+    It does so behind a summary, unless the bridge had asked for that one. An equal prompt
+    anywhere else is the owner's, who may send the same text again.
+    """
+    summary = rows[at - 1]["info"] if at else {}
+    if summary.get("summary") is not True or not _finished(summary):
+        return False
+    requests = [m for m in rows[:at] if m["info"].get("id") == summary.get("parentID")]
+    parts = [part for part in map(_compaction_part, requests) if part is not None]
+    return all(part.get("overflow") is not None for part in parts)
+
+
 def _folded_parts(later: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The parts of ``later`` prompts to add to the first, each with its note if it was stopped."""
     folded = []
-    for part in (part for message in later for part in message["parts"]):
-        if part.get("synthetic"):
-            continue
-        plain = {k: v for k, v in part.items() if k not in {"id", "messageID", "sessionID"}}
-        if part.get("type") == "text" and not _is_marked(part, STOPPED):
-            plain["metadata"] = {**(part.get("metadata") or {}), FOLDED: True}
+    for plain in (part for message in later for part in _plain_parts(message)):
+        if plain.get("type") == "text" and not _is_marked(plain, STOPPED):
+            plain["metadata"] = {**(plain.get("metadata") or {}), FOLDED: True}
         folded.append(plain)
     return folded
 
@@ -146,6 +176,10 @@ class UnfinishedCompaction(NamedTuple):
     too_long: bool
     #: Whether the server compacts what comes before ``prompts`` and repeats those after.
     repeats: bool
+    #: Whether it is only the summary that did not fit, so that summaries in pieces may help.
+    refused: bool
+    #: The models for which those were asked for in vain.
+    in_vain_for: set[Any]
 
     @property
     def joins(self) -> bool:
@@ -202,15 +236,11 @@ def _unanswered(rows: list[dict[str, Any]]) -> tuple[int, list[dict[str, Any]]]:
 
 
 def _copies(rows: list[dict[str, Any]], prompts: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The ``prompts`` that directly follow a finished summary and repeat one before them.
-
-    An equal prompt anywhere else is the owner's, who may send the same text again.
-    """
+    """The ``prompts`` that the server wrote again."""
     copies = []
     for i, message in enumerate(prompts):
-        before = rows[: rows.index(message)][-1:]
-        summary = any(m["info"].get("summary") is True and _finished(m["info"]) for m in before)
-        if summary and any(_texts(m) == _texts(message) for m in prompts[:i]):
+        equal = any(_texts(m) == _texts(message) for m in prompts[:i])
+        if equal and _may_repeat(rows, rows.index(message)):
             copies.append(message)
     return copies
 
@@ -230,7 +260,7 @@ def compacted_in_vain(rows: list[dict[str, Any]]) -> bool:
     original: list[Any] = []
     steps = summarized = repeated = in_vain = False
     request = None
-    for message in rows:
+    for at, message in enumerate(rows):
         info = message["info"]
         part = _compaction_part(message)
         if part is not None:
@@ -240,6 +270,7 @@ def compacted_in_vain(rows: list[dict[str, Any]]) -> bool:
         elif _is_user(message):
             prompt = _texts(message)
             repeated = summarized and bool(original) and prompt[: len(original)] == original
+            repeated = repeated and _may_repeat(rows, at)
             # What was found out about another prompt was acted upon when this one came.
             in_vain = in_vain and repeated
             steps = False
@@ -276,10 +307,8 @@ def unfinished_compaction(messages: Any) -> UnfinishedCompaction | None:
         for m in rows[_last_summary(rows[:at]) + 1 : first_at]
     )
     part = _compaction_part(request) or {}
-    errors = [m["info"].get("error") for m in after]
-    overflowed = any(
-        isinstance(e, dict) and e.get("name") == "ContextOverflowError" for e in errors
-    )
+    overflowed = _refused_for_length(after)
+    in_vain = compacted_in_vain(rows[: at + 1])
     return UnfinishedCompaction(
         request,
         [m for m in after if not _is_platform_user(m)],
@@ -289,9 +318,17 @@ def unfinished_compaction(messages: Any) -> UnfinishedCompaction | None:
         steps,
         part.get("overflow") is True or overflowed,
         # Prompts that join are no longer part of what is summarized, if there are several.
-        compacted_in_vain(rows[: at + 1]) or (overflowed and (len(prompts) == 1 or not answered)),
+        in_vain or (overflowed and (len(prompts) == 1 or not answered)),
         bool(prompts and earlier),
+        overflowed and not in_vain,
+        _in_vain_for(rows),
     )
+
+
+def _in_vain_for(rows: list[dict[str, Any]]) -> set[Any]:
+    """The models for which summaries in pieces were in vain since the last summary."""
+    parts = (part for m in rows[_last_summary(rows) + 1 :] for part in _own_texts(m))
+    return {(part.get("metadata") or {}).get(IN_VAIN) for part in parts}
 
 
 def _compaction_part(message: dict[str, Any]) -> dict[str, Any] | None:
@@ -330,6 +367,52 @@ def _without_middle(text: str) -> str:
         f"{text[:KEPT_CHARS]}\n[{left_out} characters were left out here, because this "
         f"message did not fit the model's context window.]\n{text[-KEPT_CHARS:]}"
     )
+
+
+#: The least that one summary is asked for, in characters. A model whose window is too small
+#: for that has no room for the agent's own instructions either.
+MIN_PIECE_CHARS = 8000
+#: What OpenCode puts of a tool's output into a summary, in characters.
+SUMMARIZED_OUTPUT_CHARS = 2000
+
+
+def _summarized_chars(message: dict[str, Any]) -> int:
+    """How many characters OpenCode puts of a message into a summary's request."""
+    if message["info"].get("error"):
+        return 0
+    chars = 0
+    for part in message.get("parts") or []:
+        state = part.get("state") or {}
+        chars += len(part.get("text") or "")
+        chars += len(json.dumps(state.get("input") or "", ensure_ascii=False))
+        chars += len(str(state.get("output") or "")[:SUMMARIZED_OUTPUT_CHARS])
+    return chars
+
+
+def _refused_for_length(messages: list[dict[str, Any]]) -> bool:
+    errors = [message["info"].get("error") for message in messages]
+    return any(isinstance(e, dict) and e.get("name") == "ContextOverflowError" for e in errors)
+
+
+def _is_conversation(message: dict[str, Any]) -> bool:
+    """Whether a message is neither a summary nor the request for one."""
+    return message["info"].get("summary") is not True and _compaction_part(message) is None
+
+
+def next_piece(waiting: list[dict[str, Any]], limit: int) -> int:
+    """How many of the ``waiting`` messages the next summary takes in.
+
+    It ends with a whole turn, unless the first turn alone is over ``limit``, and takes
+    in one message at least.
+    """
+    total = whole_turns = 0
+    for taken, message in enumerate(waiting):
+        if taken and _is_user(message):
+            whole_turns = taken
+        total += _summarized_chars(message)
+        if taken and total > limit:
+            return whole_turns or taken
+    return len(waiting)
 
 
 def _last_answer(rows: list[dict[str, Any]]) -> int:
@@ -909,6 +992,18 @@ class _ServerHandler(urllib.request.HTTPHandler):
 #: How often a turn's request may exceed the model's context window with no
 #: finished answer in between. OpenCode itself would compact and try for ever.
 MAX_CONTEXT_OVERFLOWS = 3
+#: Names the piece of the conversation that is being summarized, for the plugin in
+#: ``opencode-summary-pieces.ts`` and for a bridge started after a kill.
+PIECE_FILE = Path(data) / "summary-piece.json" if (data := os.environ.get("XDG_DATA_HOME")) else None
+
+
+def _beside(name: str) -> Path:
+    """Where the plugin tells that it was loaded, or has read what to summarize."""
+    return PIECE_FILE.with_name(f"{PIECE_FILE.name}.{name}")
+
+
+#: How long one of those summaries may take. A Stop or the turn's own limit ends it sooner.
+PIECE_TIMEOUT_S = 3600
 
 #: How long a new prompt waits for what an ended turn left running in the server.
 REST_TIMEOUT_S = 10.0
@@ -962,8 +1057,19 @@ class TurnErrors:
     compacting: bool = False
     #: The error a compaction reported last. Kilo repeats it for each failed piece.
     compaction_error: Any = None
-    #: Whether the bridge itself aborted the turn.
+    #: Whether the bridge itself aborted the turn, or the owner stopped it.
     aborted: bool = False
+    stopped: bool = False
+    #: While the conversation is summarized in pieces: set when the server ends one.
+    piece_ended: threading.Event | None = None
+    #: The overflow they are made for, which is the turn's error if they do not help.
+    refusal: dict[str, Any] | None = None
+    #: The most that one of these summaries takes in, once one was asked for in this turn.
+    piece_chars: int | None = None
+    #: The prompt that the server was asked to go on with behind them.
+    gone_on_with: str | None = None
+    #: Their ``session.compacted``, kept until all are made: the owner is told of one.
+    compacted: dict[str, Any] | None = None
     #: When the provider began to fail without progress since, on the monotonic
     #: clock, and what it said last.
     failing_since: float | None = None
@@ -1232,6 +1338,8 @@ class Bridge:
             "--port",
             str(self.port),
         ]
+        if PIECE_FILE is not None:
+            _beside("loaded").unlink(missing_ok=True)
         # Released only now, for the server to bind next.
         self._port_reservation.close()
         self.child = subprocess.Popen(
@@ -1272,6 +1380,8 @@ class Bridge:
             if not isinstance(resumed, dict) or resumed.get("id") != self.session_id:
                 raise BridgeError("server resumed a different native session")
             self._compaction_open = True
+            with contextlib.suppress(BridgeError, OSError):
+                self._end_piece()
         else:
             created = self.request(
                 "POST",
@@ -1593,6 +1703,7 @@ class Bridge:
                 status = properties.get("status")
                 if isinstance(status, dict) and status.get("type") != "idle":
                     self._turn_saw_busy = True
+                    self._report_pieces(active)
                 if isinstance(status, dict) and status.get("type") == "idle":
                     if self._turn_saw_busy and not self._still_running():
                         self._settle_locked(active)
@@ -1603,6 +1714,8 @@ class Bridge:
                 return event_type
             elif event_type == "session.error":
                 forward, failure = self._take_error(active, event, properties.get("error"))
+            elif event_type == "session.compacted" and self._errors.piece_ended is not None:
+                self._errors.compacted, forward = event, False
             elif event_type == "session.compacted":
                 self._errors.overflow = None
                 self._errors.unanswered = True
@@ -1610,6 +1723,8 @@ class Bridge:
                 self._note_message(info)
             elif isinstance(part, dict) and part.get("type") == "compaction":
                 self._compaction_open = True
+                # The owner is told that the server compacted for the refused request.
+                forward = self._errors.refusal is None or part.get("overflow") is not None
         if failure is not None:
             self._fail_active_turn(active, failure, settle_without_idle=False, cause="model")
         if forward:
@@ -1728,8 +1843,11 @@ class Bridge:
         names = ("session", str(self.session_id), *parts)
         return "".join(f"/{urllib.parse.quote(name, safe='')}" for name in names)
 
+    def _model(self) -> dict[str, str]:
+        return {"providerID": "freeinference", "modelID": self.model}
+
     def _prompt_body(self, parts: list[dict[str, Any]]) -> dict[str, Any]:
-        return {"model": {"providerID": "freeinference", "modelID": self.model}, "parts": parts}
+        return {"model": self._model(), "parts": parts}
 
     def _admission(self, prompt: str, lead: Any) -> dict[str, Any]:
         """The request that sends ``prompt``; the caller holds the turn lock."""
@@ -1763,13 +1881,14 @@ class Bridge:
         conversation: in Kilo, which compacts one of any size, and in OpenCode when
         nothing comes before the unanswered prompt.
 
-        The same compaction is asked for only once in vain. If it cannot help, the agent's
-        steps for the prompt are left out, or else the prompt is shortened, so that every
-        try has less to fit than the one before.
+        The same compaction is asked for only once in vain. If neither it nor summaries in
+        pieces can help, the agent's steps for the prompt are left out, or else the prompt
+        is shortened, so that every try has less to fit than the one before.
         """
         deadline = time.monotonic() + REST_TIMEOUT_S
         while self._is_running() and time.monotonic() < deadline:
             time.sleep(0.1)
+        self._end_piece()
         history = self.request("GET", self._session_path("message"))
         if self.runtime == "kilo" and isinstance(history, list):
             for notice in [message for message in history if _is_transient(message)]:
@@ -1781,7 +1900,7 @@ class Bridge:
                 self._shorten(visible_prompts(_history(history)), history)
             self._compaction_open = False
             return body
-        if self.runtime != "kilo" and left.joins:
+        if self._will_join(left):
             return self._join(left, body, text)
         if self.runtime != "kilo" and left.too_long:
             if left.steps and not left.repeats:
@@ -1800,6 +1919,208 @@ class Bridge:
 
     def _delete(self, message: dict[str, Any]) -> None:
         self.request("DELETE", self._session_path("message", message["info"]["id"]))
+
+    def _has_pieces(self) -> bool:
+        """Whether the server has the plugin without which each piece is the whole again."""
+        return self.runtime != "kilo" and PIECE_FILE is not None and _beside("loaded").exists()
+
+    def _give_up_pieces(self, prompt: dict[str, Any]) -> None:
+        """Note in the chat, for the next process too, that this model summarizes no piece."""
+        part = _own_texts(prompt)[0]
+        path = self._session_path("message", prompt["info"]["id"], "part", str(part["id"]))
+        metadata = {**(part.get("metadata") or {}), IN_VAIN: self.model}
+        self.request("PATCH", path, {**part, "metadata": metadata})
+
+    def _in_pieces_locked(self, turn_id: str) -> bool:
+        """Whether the server's idle ends only a summary, or its refusal, and the turn goes on."""
+        errors = self._errors
+        if errors.piece_ended is not None:
+            errors.piece_ended.set()
+            return True
+        if errors.overflow is None or not self._has_pieces():
+            return False
+        if errors.aborted or errors.stopped or self._turn_failed:
+            return False
+        errors.refusal, errors.overflow = errors.overflow, None
+        errors.piece_ended = threading.Event()
+        threading.Thread(target=self._go_on_in_pieces, args=(turn_id, errors), daemon=True).start()
+        return True
+
+    def _report_pieces(self, turn_id: str) -> None:
+        """Report the summaries made in pieces as one; the caller holds the turn lock."""
+        errors = self._errors
+        if errors.compacted is not None and errors.piece_ended is None:
+            self.emit({"bridge": "event", "turn_id": turn_id, "event": errors.compacted})
+            errors.compacted = None
+
+    def _go_on_in_pieces(self, turn_id: str, errors: TurnErrors) -> None:
+        """Summarize a chat whose summary was refused for its length, and have it go on."""
+        prompt_id = None
+        try:
+            prompt_id = self._summarize_in_pieces(turn_id, errors)
+        except Exception as exc:
+            self._log(f"summary in pieces: {exc!r}")
+        finally:
+            with self._turn_lock:
+                # Until then every idle of the server is taken for the end of a piece.
+                errors.piece_ended = None
+                if self._turn_id == turn_id:
+                    self._end_pieces_locked(turn_id, prompt_id)
+
+    def _end_pieces_locked(self, turn_id: str, prompt_id: str | None) -> None:
+        """Have the server go on with the prompt, or end the turn if it cannot."""
+        errors = self._errors
+        if prompt_id and not (errors.stopped or errors.aborted or self._turn_failed):
+            try:
+                body = self._prompt_body([GO_ON])
+                self.request("POST", self._session_path("prompt_async"), body)
+                errors.unanswered = True
+                errors.gone_on_with = prompt_id
+                return
+            except Exception as exc:
+                self._log(f"summary in pieces: {exc!r}")
+        if not errors.stopped and not self._turn_failed:
+            errors.overflow = errors.refusal
+        self._turn_failed = self._turn_saw_busy = True
+        self._settle_locked(turn_id)
+
+    def _summarize_in_pieces(self, turn_id: str, errors: TurnErrors) -> str | None:
+        """The prompt to go on with, once what comes before it is summarized.
+
+        Each piece is summarized together with the summary so far, by the model of this
+        turn. The server keeps where the rest of the conversation begins, which holds the
+        prompt from the first piece on. A piece that is refused is halved, and every other
+        one takes in a message at least, so the requests have a bound.
+        """
+        history = self.request("GET", self._session_path("message"))
+        left = unfinished_compaction(history)
+        if left is None or not left.repeats or not _refused_for_length(left.leftovers):
+            return None
+        if self.model in left.in_vain_for:
+            return None
+        self.emit({"bridge": "summarizing", "turn_id": turn_id})
+        prompt = left.prompts[-1]
+        prompt_id = prompt["info"]["id"]
+        stale = [left.request, *left.leftovers]
+        made = cut = False
+        while True:
+            rows = carried_messages(history)
+            at = next(i for i, message in enumerate(rows) if message["info"]["id"] == prompt_id)
+            waiting = [message for message in rows[:at] if _is_conversation(message)]
+            limit = errors.piece_chars
+            if limit is None:
+                limit = sum(map(_summarized_chars, waiting)) // 2
+            if limit < MIN_PIECE_CHARS:
+                self._give_up_pieces(prompt)
+                if limit:
+                    detail = _window_too_small(errors.refusal["properties"]["error"])
+                    self._fail_active_turn(
+                        turn_id, detail, settle_without_idle=False, cause="model"
+                    )
+                return None
+            taken = next_piece(waiting, limit)
+            until = [*waiting, rows[at]][taken]["info"]["id"]
+            summarized = self._summarize_piece(errors, stale, until, limit)
+            if errors.stopped and (made or summarized):
+                self._note_stopped(prompt_id)
+            if summarized is None or errors.stopped or errors.aborted or self._turn_failed:
+                return None
+            if errors.piece_chars != 0:
+                errors.piece_chars = limit if summarized else limit // 2
+            if summarized:
+                made = True
+                cut = cut or _summarized_chars(waiting[0]) > limit
+                history = self.request("GET", self._session_path("message"))
+                stale = history[-2:]
+                if taken == len(waiting):
+                    break
+        if cut:
+            self._tell(
+                "A message of this chat is too long for the model to summarize. Only its "
+                "beginning and its end are in the summary that the agent now sees."
+            )
+        return prompt_id
+
+    def _summarize_piece(
+        self, errors: TurnErrors, stale: list[dict[str, Any]], until: str, most: int
+    ) -> bool | None:
+        """Have the conversation before ``until`` summarized, which replaces ``stale``.
+
+        False if that was refused for its length, and ``None`` if it failed otherwise.
+        """
+        ended = errors.piece_ended
+        if ended is None or errors.stopped or errors.aborted:
+            return None
+        ended.clear()
+        seen = _beside("read")
+        seen.unlink(missing_ok=True)
+        ids = [message["info"]["id"] for message in stale]
+        piece = {"session": self.session_id, "stale": ids, "until": until, "most": most}
+        PIECE_FILE.write_text(json.dumps(piece))
+        path = self._session_path("summarize")
+        try:
+            self.request("POST", path, self._model(), timeout=PIECE_TIMEOUT_S)
+        except BridgeError as exc:
+            self._log(f"summary in pieces: {exc}")
+        # Its events end with the server's idle, so none is taken for the next request's.
+        in_time = ended.wait(REST_TIMEOUT_S)
+        summarized = self._end_piece()
+        errors.overflow = None
+        if summarized is False and not seen.exists():
+            # OpenCode did not call the plugin, so a smaller piece would be the same again.
+            errors.piece_chars = 0
+        return summarized if in_time else None
+
+    def _end_piece(self) -> bool | None:
+        """Put the rest of the conversation behind the summary of the last piece.
+
+        Until then the model would see the summary alone, so this is made up for after a
+        kill. A summary that was not finished is removed. Returns as ``_summarize_piece``.
+        """
+        if PIECE_FILE is None or not PIECE_FILE.exists():
+            return None
+        summarized = None
+        try:
+            piece = json.loads(PIECE_FILE.read_text())
+            if piece["session"] == self.session_id:
+                rows = _history(self.request("GET", self._session_path("message")))
+                summarized = self._end_summary(rows, piece["stale"], piece["until"])
+        except (LookupError, TypeError, ValueError) as exc:
+            self._log(f"summary in pieces: {exc}")
+        PIECE_FILE.unlink()
+        return summarized
+
+    def _end_summary(
+        self, rows: list[dict[str, Any]], stale: list[str], until: str
+    ) -> bool | None:
+        ids = [message["info"]["id"] for message in rows]
+        # Ids ascend. The last stale message may be gone after a kill.
+        written = [message for message in rows if message["info"]["id"] > stale[-1]]
+        part = _compaction_part(written[0]) if written else None
+        if part is None:
+            return None
+        if not any(_finished(message["info"]) for message in written):
+            for message in reversed(written):
+                self._delete(message)
+            return False if _refused_for_length(written) else None
+        # The server may have kept more than was asked for.
+        kept = min(ids.index(i) for i in (part.get("tail_start_id"), until) if i)
+        self.request(
+            "PATCH",
+            self._session_path("message", written[0]["info"]["id"], "part", str(part["id"])),
+            {**part, "tail_start_id": ids[kept]},
+        )
+        for message in rows:
+            if message["info"]["id"] in stale:
+                self._delete(message)
+        return True
+
+    def _will_join(self, left: UnfinishedCompaction) -> bool:
+        """Whether the next prompt joins the unanswered ones and they are compacted for again."""
+        if self.runtime == "kilo":
+            return False
+        refused = left.refused and left.repeats and self.model not in left.in_vain_for
+        return left.joins or (refused and self._has_pieces())
 
     def _join(
         self, left: UnfinishedCompaction, body: dict[str, Any], text: dict[str, Any]
@@ -1830,14 +2151,22 @@ class Bridge:
         return {**body, "messageID": request_id, "parts": []}
 
     def _note_stop(self) -> None:
-        """Tell the agent that a prompt was stopped, where the next one will join it."""
+        """Tell the agent that a prompt was stopped, where nothing else would.
+
+        That is where the next prompt joins it, and behind the note on the summaries.
+        """
+        if self._errors.gone_on_with:
+            self._note_stopped(self._errors.gone_on_with)
+            return
         if self.runtime == "kilo" or not self._compaction_open:
             return
         left = unfinished_compaction(self.request("GET", self._session_path("message")))
-        if left is None or not left.joins:
+        if left is None or not self._will_join(left):
             return
+        self._note_stopped(left.prompts[-1]["info"]["id"])
+
+    def _note_stopped(self, message_id: str) -> None:
         note = {"type": "text", "text": STOPPED_NOTE, "metadata": {STOPPED: True}}
-        message_id = left.prompts[-1]["info"]["id"]
         body = {**self._prompt_body([note]), "messageID": message_id, "noReply": True}
         self.request("POST", self._session_path("message"), body)
 
@@ -1964,6 +2293,10 @@ class Bridge:
         # it.
         if not self._turn_saw_busy:
             return
+        if self._in_pieces_locked(turn_id):
+            self._turn_saw_busy = False
+            return
+        self._report_pieces(turn_id)
         self._report_overflow(turn_id)
         if self._errors.unanswered and not self._turn_failed:
             self._turn_failed = True
@@ -2034,9 +2367,17 @@ class Bridge:
             with self._turn_lock:
                 if self._turn_id != command.get("turn_id"):
                     raise BridgeError("interrupt targets a stale turn")
+                errors = self._errors
+                errors.stopped = True
             # Not fatal: the turn still ends at the server's own idle.
             self._abort_session(timeout=30)
             self.emit({"bridge": "interrupt_accepted", "id": command_id})
+            deadline = time.monotonic() + 30
+            while errors.piece_ended is not None and time.monotonic() < deadline:
+                # The next piece may have been asked for just after the abort.
+                time.sleep(0.2)
+                with contextlib.suppress(BridgeError):
+                    self.request("POST", self._session_path("abort"), {}, timeout=5)
             try:
                 self._note_stop()
             except (BridgeError, LookupError, TypeError) as exc:

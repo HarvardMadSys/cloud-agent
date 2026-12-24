@@ -564,6 +564,7 @@ FAMILIES: tuple[Family, ...] = (
             "KILO_FREEINFERENCE_INSTRUCTIONS",
             "KILO_GATEWAY_MODEL",
             "KILO_GATEWAY_REASONING_EFFORT",
+            "OPENCODE_CONFIG_DIR",
             "OPENCODE_FREEINFERENCE_CONFIG_DIR",
             "OPENCODE_FREEINFERENCE_INSTRUCTIONS",
             "OPENCODE_GATEWAY_MODEL",
@@ -575,6 +576,7 @@ FAMILIES: tuple[Family, ...] = (
             "OPENAI_API_KEY",
             "OPENAI_BASE_URL",
             "XDG_CONFIG_HOME",
+            "XDG_DATA_HOME",
         ),
     ),
     Family(

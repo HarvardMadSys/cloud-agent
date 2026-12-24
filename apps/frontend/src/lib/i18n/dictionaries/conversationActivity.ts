@@ -32,6 +32,7 @@ export const conversationActivityEn = english({
   'liveStatus.outputLater': 'The output shows when the command ends.',
   'liveStatus.waiting': 'Thinking…',
   'liveStatus.receiving': 'Receiving LLM response',
+  'liveStatus.summarizing': 'Summarizing the conversation…',
   'liveStatus.finishing': 'Finishing…',
 
   'runState.region': 'Run status',
