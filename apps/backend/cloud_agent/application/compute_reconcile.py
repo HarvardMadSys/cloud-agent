@@ -16,6 +16,12 @@ from cloud_agent.application.compute_creation_progress import missed_read
 from cloud_agent.application.compute_diagnostic_values import (
     provider_diagnostic_result,
 )
+from cloud_agent.application.compute_passing_errors import (
+    PASSING_ERRORS,
+    PASSING_TRIES,
+    passes,
+    request_outstanding,
+)
 from cloud_agent.application.compute_release import EXPIRED_NOT_FOUND, ComputeRelease
 from cloud_agent.application.compute_renewal import ComputeRenewal, not_needed
 from cloud_agent.application.compute_retirement import (
@@ -29,7 +35,13 @@ from cloud_agent.application.compute_rotation import (
     newest_upgrade,
 )
 from cloud_agent.application.compute_setup import HostRelease, load_control_plane_host_release
-from cloud_agent.application.compute_steps import OperationSteps, server_name
+from cloud_agent.application.compute_steps import OperationSteps
+from cloud_agent.application.compute_update_recovery import (
+    RESTORE_UNANSWERED,
+    ROLLOUT_UNANSWERED,
+    ComputeUpdateRecovery,
+    rollout_unanswered,
+)
 from cloud_agent.domain.compute import (
     CONNECTION_REJECTED,
     MOVE_OUT_RENEWAL_LEAD_SECONDS,
@@ -56,7 +68,6 @@ from cloud_agent.ports.external.compute_provider import (
 )
 from cloud_agent.ports.external.host_bootstrap import (
     BootstrapIntent,
-    BootstrapResult,
     DeploymentProfile,
 )
 from cloud_agent.providers.compute import compute_config
@@ -75,8 +86,6 @@ logger = get_logger(__name__)
 
 _RELEASE_MUTATIONS = {"acquire", "import", "upgrade", "retire", "rotate", "discard"}
 _RELEASE_ACTIVE = {"pending", "running", "waiting", "unknown"}
-# Prepare can fail without draining. An administrator's retry clears the counter.
-_RELEASE_ATTEMPTS = 3
 # A deployment drain fence normally lasts one rollout. One kept this long on a Host
 # off the control plane's commit is reported: someone has to resume it.
 _RELEASE_FENCE_ALERT_AFTER = timedelta(minutes=30)
@@ -212,6 +221,7 @@ class ComputeReconciler:
         self.host_pool = host_pool
         self.bootstrap = bootstrap
         self.steps = OperationSteps(self.repository)
+        self.update_recovery = ComputeUpdateRecovery(self)
         self.rotation = ComputeRotation(self)
         self.release = ComputeRelease(self)
         self.acquisition = ComputeAcquisition(self)
@@ -470,7 +480,7 @@ class ComputeReconciler:
         """
         await self._note_interruption(operation)
         if not repeats_safely(operation):
-            await self.report_failing(operation, _INTERNAL_ERROR, "stopped as unknown")
+            await self.steps.report_failing(operation, _INTERNAL_ERROR, "stopped as unknown")
             await self.steps.finish(
                 operation,
                 "unknown",
@@ -487,7 +497,7 @@ class ComputeReconciler:
         ):
             return
         if count >= _FAILED_RUNS:
-            await self.report_failing(operation, _INTERNAL_ERROR, f"failed {count} times")
+            await self.steps.report_failing(operation, _INTERNAL_ERROR, f"failed {count} times")
         if count >= _FAILED_RUNS and operation["kind"] not in {"inspect", "rotate"}:
             await self._stop_failing(
                 operation,
@@ -503,7 +513,7 @@ class ComputeReconciler:
                 result={
                     "interruptions": interruptions,
                     # A new count may alert again.
-                    **(self.untold(operation, _INTERNAL_ERROR) if count == 1 else {}),
+                    **(self.steps.untold(operation, _INTERNAL_ERROR) if count == 1 else {}),
                 },
                 retry=_retry_delay(interruptions),
             )
@@ -524,7 +534,13 @@ class ComputeReconciler:
             return False
         return True
 
-    async def _stop_failing(self, operation: dict[str, Any], code: str, message: str) -> None:
+    async def _stop_failing(
+        self,
+        operation: dict[str, Any],
+        code: str,
+        message: str,
+        result: dict[str, Any] | None = None,
+    ) -> None:
         """Stop an operation that keeps failing until an administrator retries it.
 
         A retry has all its tries again. ``external_pending`` stays as it is: a request may still
@@ -536,6 +552,7 @@ class ComputeReconciler:
             operation["step"],
             message,
             result={
+                **(result or {}),
                 "blocked_reasons": [{"code": code, "message": message}],
                 "interruptions": None,
                 "retry_streak": None,
@@ -556,34 +573,10 @@ class ComputeReconciler:
                 extra={"operation_id": operation["id"], "error_type": type(exc).__name__},
             )
 
-    async def report_failing(self, operation: dict[str, Any], cause: str, outcome: str) -> None:
-        """Alert, once for each ``cause``, that an operation does not finish without help."""
-        try:
-            row = await self.repository.get_allocation(operation["allocation_id"])
-        except Exception:
-            row = None
-        await self.steps.alert(
-            operation,
-            "compute_operation_failing",
-            host=server_name(row or {"name": operation["allocation_id"]}),
-            reason=f"{operation['kind']} {outcome}",
-            mark=self._failing_mark(cause),
-        )
-
-    def untold(self, operation: dict[str, Any], cause: str) -> dict[str, Any]:
-        """The result with which ``report_failing`` alerts about ``cause`` again."""
-        mark = self._failing_mark(cause)
-        sent = (operation.get("result") or {}).get("alerts") or []
-        return {"alerts": [other for other in sent if other != mark]} if mark in sent else {}
-
-    @staticmethod
-    def _failing_mark(cause: str) -> str:
-        return f"compute_operation_failing:{cause}"
-
     async def _report_stopped_discard(self, operation: dict[str, Any], code: str) -> None:
         """Alert about a node that is not released: the move that gave it up may be cancelled."""
         if operation["kind"] == "discard":
-            await self.report_failing(operation, code, f"stopped: {code}")
+            await self.steps.report_failing(operation, code, f"stopped: {code}")
 
     async def _record_failed_read(self, operation: dict[str, Any], code: str) -> None:
         """Record why a server could not be read; a failed move or update says nothing about it."""
@@ -665,7 +658,8 @@ class ComputeReconciler:
         The exact-SHA claim fence keeps such a host from taking new chats until then. An
         observation-only import has no deployment profile and is never upgraded. One rollout
         per release: only a release the host left since, or an update cancelled as superseded,
-        is rolled out again, so a failed rollout never repeats itself.
+        is rolled out again, so a failed rollout never repeats itself. An offline Host waits
+        until it is back, unless its last update may be why it is offline.
         """
         if not row.get("external_id"):
             return
@@ -694,12 +688,19 @@ class ComputeReconciler:
                 return
             # A server returns to an earlier commit after a rollback: a request of its own.
             request_id = f"{request_id}:{last['id']}"
+        unanswered = last is not None and rollout_unanswered(last)
         host = await self.host_pool.get_host(host=hosts[0]["host"])
-        if host is None or host.get("status") != "online" or not host.get("enrolled"):
+        if host is None or not host.get("enrolled"):
+            return
+        if host.get("status") != "online" and not unanswered:
             return
         if self._on_release(host, profile, release):
             return
-        parameters = {"allocation_id": row["id"], "deployment_sha": release.sha}
+        parameters = {
+            "allocation_id": row["id"],
+            "deployment_sha": release.sha,
+            **({ROLLOUT_UNANSWERED: True} if unanswered else {}),
+        }
         await self.repository.create_operation(
             request_id=request_id,
             fingerprint=fingerprint("upgrade", parameters),
@@ -788,21 +789,11 @@ class ComputeReconciler:
         if registered is None:
             return
         intent = self.bootstrap_intent(operation, allocation, node)
-        host = await self.host_pool.get_host(host=intent.host)
-        if host is None or not host.get("enrolled"):
-            await self.steps.wait(
-                operation,
-                "waiting_for_heartbeat",
-                "Waiting for the Host to register before updating it.",
-            )
+        host = await self._host_to_update(operation, intent)
+        if host is None:
             return
-        if host.get("drain_fence_active"):
-            await self.steps.wait(
-                operation,
-                "waiting_for_drain",
-                "Waiting for the current deployment drain to finish.",
-                retry=60,
-            )
+        if (operation.get("result") or {}).get(RESTORE_UNANSWERED):
+            await self.update_recovery.restore(operation, registered, profile, intent)
             return
         # Sent as bytes: the stored profile records this release only once the Host runs it,
         # so a failed rollout can still restore the stored bundle.
@@ -811,7 +802,8 @@ class ComputeReconciler:
         )
         advertises = shared_deployment_capability(release.sha) in (host.get("capabilities") or [])
         if not advertises:
-            if host.get("status") != "online":
+            unanswered = rollout_unanswered(operation)
+            if host.get("status") != "online" and not unanswered:
                 await self.steps.wait(
                     operation,
                     "waiting_for_heartbeat",
@@ -819,7 +811,7 @@ class ComputeReconciler:
                 )
                 return
             if not operation.get("result", {}).get("deployed"):
-                await self.steps.checkpoint(operation, "deploying")
+                await self.steps.checkpoint(operation, "deploying", {ROLLOUT_UNANSWERED: True})
                 deployed = await self.bootstrap.deploy(
                     registered,
                     release_profile,
@@ -827,20 +819,22 @@ class ComputeReconciler:
                     None,
                     prerequisites=False,
                     reenroll=False,
+                    resume=unanswered,
                     bundle=release.bundle,
                 )
                 if not deployed.ready:
-                    await self._recover_failed_release(
+                    await self.update_recovery.recover(
                         operation, registered, profile, intent, deployed
                     )
                     return
                 await self.steps.checkpoint(operation, "verifying_host", {"deployed": True})
             readiness = await self.bootstrap.readiness(registered, release_profile, intent)
             if not readiness.ready:
-                await self._recover_failed_release(
+                await self.update_recovery.recover(
                     operation, registered, profile, intent, readiness
                 )
                 return
+            await self.steps.checkpoint(operation, "verifying_host", {ROLLOUT_UNANSWERED: None})
             host = await self.host_pool.get_host(host=intent.host)
             if (
                 host is None
@@ -874,51 +868,27 @@ class ComputeReconciler:
             result={"deployment_sha": release.sha, "blocked_reasons": []},
         )
 
-    async def _recover_failed_release(
-        self,
-        operation: dict[str, Any],
-        node: NodeObservation,
-        profile: DeploymentProfile,
-        intent: BootstrapIntent,
-        deployed: BootstrapResult,
-    ) -> None:
-        """Retry a rollout that left the previous generation up; otherwise restore it."""
-        reasons = deployed.blocked_reasons
-        # Only an explicit dark host is restored: restoring one that still serves drains it.
-        replaced = deployed.advertising is False
-        if not replaced:
-            if deployed.advertising is True:
-                attempts = int(operation.get("result", {}).get("release_attempts") or 0) + 1
-                if attempts < _RELEASE_ATTEMPTS:
-                    await self.steps.wait(
-                        operation,
-                        "deploying",
-                        "The rollout stopped before replacing the running generation.",
-                        result={"release_attempts": attempts},
-                        retry=300,
-                    )
-                    return
-            await self.bootstrap_blocked(operation, reasons)
-            return
-        if operation.get("result", {}).get("restore_attempted"):
-            await self.bootstrap_blocked(operation, reasons)
-            return
-        await self.steps.checkpoint(
-            operation, "restoring", {"restore_attempted": True, "deployed": False}
-        )
-        restored = await self.bootstrap.deploy(
-            node, profile, intent, None, prerequisites=False, reenroll=False
-        )
-        if not restored.ready:
-            await self.bootstrap_blocked(operation, restored.blocked_reasons or reasons)
-            return
-        await self.steps.finish(
-            operation,
-            "blocked",
-            "restored",
-            "The new release failed and the host is serving its previous release again.",
-            result={"restored": True},
-        )
+    async def _host_to_update(
+        self, operation: dict[str, Any], intent: BootstrapIntent
+    ) -> dict[str, Any] | None:
+        """The registered Host that no other deployment drains, or None while waiting for it."""
+        host = await self.host_pool.get_host(host=intent.host)
+        if host is None or not host.get("enrolled"):
+            await self.steps.wait(
+                operation,
+                "waiting_for_heartbeat",
+                "Waiting for the Host to register before updating it.",
+            )
+            return None
+        if host.get("drain_fence_active"):
+            await self.steps.wait(
+                operation,
+                "waiting_for_drain",
+                "Waiting for the current deployment drain to finish.",
+                retry=60,
+            )
+            return None
+        return host
 
     async def require_fresh_host(self, host: dict[str, Any] | None) -> None:
         """Refuse to record a release the control plane cannot currently reach."""
@@ -1339,7 +1309,7 @@ class ComputeReconciler:
             exc,
             code,
             retryable=retryable,
-            provider_id=(allocation or {}).get("provider_id"),
+            allocation=allocation,
         )
         # Once a run of refusals for the same reason, not on every retry.
         if streak is None or streak["count"] == 1:
@@ -1354,6 +1324,48 @@ class ComputeReconciler:
             )
         await self._record_account_answer(allocation, code)
 
+    async def _finish_passing(
+        self,
+        operation: dict[str, Any],
+        exc: ProviderError | ComputeRefusal | ComputeSecretError,
+        code: str,
+        allocation: dict[str, Any] | None,
+    ) -> dict[str, Any] | None:
+        """Try again after an error that usually passes; after too many in a row alert and stop.
+
+        While a request is outstanding at the provider the operation alerts and goes on.
+        """
+        tries = int((operation.get("result") or {}).get(PASSING_ERRORS) or 0) + 1
+        overdue = tries >= PASSING_TRIES
+        told = str(exc).rstrip(".")
+        if overdue:
+            await self.steps.report_failing(operation, code, f"failed {tries} times: {code}")
+        if overdue and not request_outstanding(operation, allocation):
+            await self._stop_failing(
+                operation,
+                code,
+                f"{told}. This happened {tries} times in a row. Check the server and its "
+                "account, then retry.",
+                provider_diagnostic_result(exc, operation, outcome="blocked"),
+            )
+            return None
+        streak = {"count": tries}
+        await self.steps.wait(
+            operation,
+            operation["step"],
+            f"{told}. It is tried again by itself.",
+            result={
+                **provider_diagnostic_result(exc, operation, outcome="waiting"),
+                "blocked_reasons": [{"code": code, "message": str(exc)}],
+                PASSING_ERRORS: tries,
+                "retry_streak": None,
+                # A new run of them may alert again.
+                **(self.steps.untold(operation, code) if tries == 1 else {}),
+            },
+            retry=_retry_delay(streak),
+        )
+        return streak
+
     async def _finish_refusal(
         self,
         operation: dict[str, Any],
@@ -1361,9 +1373,12 @@ class ComputeReconciler:
         code: str,
         *,
         retryable: bool,
-        provider_id: str | None,
+        allocation: dict[str, Any] | None,
     ) -> dict[str, Any] | None:
         """Finish a refused operation; return its retry streak when it will be retried."""
+        if passes(operation, code, retryable=retryable):
+            return await self._finish_passing(operation, exc, code, allocation)
+        provider_id = (allocation or {}).get("provider_id")
         streak: dict[str, Any] | None = None
         if code == "result_unknown" and operation["kind"] in {"extend", "retire"}:
             await self.steps.wait(
@@ -1419,9 +1434,9 @@ class ComputeReconciler:
             alert_again: dict[str, Any] = {}
             if code == _RUNNER_NOT_STOPPED and streak is not None:
                 if streak["count"] == 1:
-                    alert_again = self.untold(operation, code)
+                    alert_again = self.steps.untold(operation, code)
                 elif streak["count"] >= _FAILED_RUNS:
-                    await self.report_failing(operation, code, f"waits: {code}")
+                    await self.steps.report_failing(operation, code, f"waits: {code}")
             held = missed_read(operation, code, provider_id) if retryable else None
             message, shown = held or (
                 str(exc),

@@ -970,7 +970,7 @@ async def test_cleanup_failure_retries_without_rolling_back(
         nonlocal attempts
         attempts += 1
         if attempts == 1:
-            raise ProviderError("ssh_connection_failed", "Temporary outage", retryable=True)
+            raise ProviderError("ssh_connection_failed", "Temporary outage")
         return await original(*args)
 
     monkeypatch.setattr(r.nodes, effect, perform)
