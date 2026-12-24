@@ -19,7 +19,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     hydrate_shared_sandbox_manager,
     sandbox_manager_for_host,
 )
-from cloud_agent_shared.owner_requests import MAX_OWNER_REQUESTS_PER_WORKSPACE, WorkspaceGate
+from cloud_agent_shared.owner_requests import WorkspaceGate
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -41,9 +41,12 @@ class _WorkspaceAccessStorage(Protocol):
 #: register the group as new.
 _RESTORE_STATES = frozenset({"cold", "restoring"})
 
-#: The registrations under way. The server holds one, and so a connection to it, while the chat's
-#: sandbox starts or stops.
-_REGISTRATIONS = WorkspaceGate(MAX_OWNER_REQUESTS_PER_WORKSPACE)
+#: A chat's registrations under way. The server holds one, and so a connection to it, while the
+#: chat's sandbox starts or stops. It takes them one after the other: more would only wait there.
+_REGISTRATIONS = WorkspaceGate(4)
+#: A server's registrations under way, those of four such chats. Beside the owners' requests
+#: (``MAX_OWNER_REQUESTS``) they leave twenty of the pool's hundred connections to other calls.
+_SERVER_REGISTRATIONS = WorkspaceGate(16)
 
 
 def _workspace_restoring() -> HTTPException:
@@ -147,6 +150,7 @@ async def _registered_sandbox_manager(
         async with (
             asyncio.timeout(SHARED_SANDBOX_TIMEOUT_S),
             _REGISTRATIONS.enter(sandbox["sandbox_id"]),
+            _SERVER_REGISTRATIONS.enter(sandbox["host"]),
         ):
             return await hydrate_shared_sandbox_manager(job, manager)
     except TimeoutError as exc:

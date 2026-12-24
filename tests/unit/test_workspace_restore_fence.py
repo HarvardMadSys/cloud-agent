@@ -226,7 +226,7 @@ async def test_a_chats_registrations_are_under_way_a_few_at_a_time(monkeypatch):
         for job in [_JOB] * 20 + [another]
     ]
     await asyncio.sleep(0.01)
-    assert sorted(workspace.happened) == ["asbx_one"] * 8 + ["asbx_two"]
+    assert sorted(workspace.happened) == ["asbx_one"] * 4 + ["asbx_two"]
 
     monkeypatch.setattr(_workspace_access, "SHARED_SANDBOX_TIMEOUT_S", 0.01)
     with pytest.raises(HTTPException) as refused:
