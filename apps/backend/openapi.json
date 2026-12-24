@@ -50849,7 +50849,7 @@
         "summary": "Get Thread Queue"
       },
       "post": {
-        "description": "Send a message: the next turn now if nothing is running, otherwise queued.\n\nThe answer is ``job`` or ``pending``. A resend with the same ``Idempotency-Key`` answers\nwith what the first send made; the same key under different content is a 409\n``idempotency_conflict``. If only the model, level or skills differ, the error's ``made``\nhas the message the key made, in this answer's form. ``require_idle`` binds the send to ``expected_latest_job_id`` and\nrefuses it with ``conversation_changed`` if any chat sharing the workspace is active. A\nmessage that would become a turn now is refused with 429 ``queued_turn_limit`` past the\nowner's limit.",
+        "description": "Send a message: the next turn now if nothing is running, otherwise queued.\n\nThe answer is ``job`` or ``pending``. A resend with the same ``Idempotency-Key`` answers\nwith what the first send made, or with the running turn that took it; the same key under\ndifferent content, or for a message deleted since, is a 409 ``idempotency_conflict``. If only the model, level or skills differ, the error's ``made``\nhas the message the key made, in this answer's form. ``require_idle`` binds the send to ``expected_latest_job_id`` and\nrefuses it with ``conversation_changed`` if any chat sharing the workspace is active. A\nmessage that would become a turn now is refused with 429 ``queued_turn_limit`` past the\nowner's limit.",
         "operationId": "submit_thread_message_v1_agent_threads__thread_id__messages_post",
         "parameters": [
           {

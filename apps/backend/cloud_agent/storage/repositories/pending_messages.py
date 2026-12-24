@@ -50,6 +50,7 @@ from cloud_agent.storage._sql.pending_messages import (
     PAUSE_QUEUE_SQL,
     PENDING_MESSAGE_COLUMNS,
     list_pending_messages,
+    message_made_by_key,
     pending_message_row,
     read_pending_message,
     remove_pending_message,
@@ -144,7 +145,7 @@ async def _require_room_for_next_turn(
 async def _replayed_on(
     conn: Any, *, user_id: str, client_request_id: str, fingerprint: str | None
 ) -> dict[str, Any] | None:
-    """What an owner's key already made: a turn first, then a waiting message.
+    """What an owner's key already made: a turn first, then a message.
 
     A sent message carried its key onto its turn and was deleted here, so in this order, under
     the thread's lock that promotion takes, the key is never missed between the two reads.
@@ -159,18 +160,9 @@ async def _replayed_on(
         if job["client_request_fingerprint"] != fingerprint:
             raise ClientRequestConflict
         return {"job_id": str(job["id"])}
-    row = await conn.fetchrow(
-        "SELECT id, client_request_fingerprint FROM agent_pending_messages "
-        "WHERE user_id = $1 AND client_request_id = $2",
-        user_id,
-        client_request_id,
+    return await message_made_by_key(
+        conn, user_id=user_id, client_request_id=client_request_id, fingerprint=fingerprint
     )
-    if row is None:
-        return None
-    if row["client_request_fingerprint"] != fingerprint:
-        raise ClientRequestConflict
-    message = await read_pending_message(conn, str(row["id"]))
-    return None if message is None else {"message": message}
 
 
 async def _pin_attachments(
@@ -599,23 +591,14 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
         self, *, user_id: str, client_request_id: str, fingerprint: str | None
     ) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn:
-            row = await conn.fetchrow(
-                "SELECT id, client_request_fingerprint FROM agent_pending_messages "
-                "WHERE user_id = $1 AND client_request_id = $2",
-                user_id,
-                client_request_id,
+            return await message_made_by_key(
+                conn, user_id=user_id, client_request_id=client_request_id, fingerprint=fingerprint
             )
-            if row is None:
-                return None
-            if row["client_request_fingerprint"] != fingerprint:
-                raise ClientRequestConflict
-            message = await read_pending_message(conn, str(row["id"]))
-        return None if message is None else {"message": message}
 
     @override
     async def key_holder(self, *, user_id: str, client_request_id: str) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn:
-            # The message first: it leaves in the commit that makes its turn.
+            # The message first: it leaves in the commit that makes its turn or keeps its key.
             message_id = await conn.fetchval(
                 "SELECT id FROM agent_pending_messages "
                 "WHERE user_id = $1 AND client_request_id = $2",
@@ -631,7 +614,20 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                 user_id,
                 client_request_id,
             )
-        return None if job_id is None else {"job_id": str(job_id)}
+            if job_id is not None:
+                return {"job_id": str(job_id)}
+            job_id = await conn.fetchval(
+                "SELECT job_id FROM agent_spent_message_keys "
+                "WHERE user_id = $1 AND client_request_id = $2",
+                user_id,
+                client_request_id,
+            )
+            if job_id is None:
+                return None
+            inputs = await conn.fetch(
+                "SELECT content FROM agent_thread_messages WHERE job_id = $1 AND mid_turn", job_id
+            )
+        return {"job_id": str(job_id), "inputs": [str(row["content"]) for row in inputs]}
 
     @override
     async def queue_state(self, *, thread_id: str, user_id: str) -> dict[str, Any] | None:

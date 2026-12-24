@@ -607,6 +607,17 @@ as before. The control plane being replaced serves on the revision. The revision
 waits at most five seconds for its lock and fails without a change when it cannot
 get it; apply it again. The downgrade drops the column.
 
+### Repeated sends of a message that is gone
+
+`0177_spent_message_keys` adds a table with the `Idempotency-Key` of each message
+that a running turn took or that its owner deleted. A repeated send is then
+answered with that turn, or refused with 409 for a deleted message, where it made
+a second message before. The table starts empty, so sending a message again that
+was taken or deleted before the upgrade still makes a new one. The control plane
+being replaced serves on the revision. The revision waits at most five seconds
+for its locks on `agent_threads` and `agent_jobs` and fails without a change when
+it cannot get them; apply it again. The downgrade drops the table.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier
