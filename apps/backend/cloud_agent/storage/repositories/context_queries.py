@@ -31,7 +31,13 @@ from cloud_agent.storage._sql.context import (
     ASCII_CLASS,
     CJK_CLASS,
     CONTEXT_EVENT_PAYLOAD_SQL,
+    COUNTED_TEXT_JOIN_SQL,
     token_estimate_sql,
+)
+from cloud_agent.storage._sql.context_reductions import (
+    COVERED_SQL,
+    ContextReduction,
+    KeptReductions,
 )
 from cloud_agent.storage._sql.rows import load_json
 
@@ -80,9 +86,10 @@ _THREAD_ROWS_SQL = f"""
 
 _EVENTS_SQL = f"""
     /* context_profile_events */
-    SELECT e.id, e.seq, e.event_type, e.created_at,
+    SELECT e.id, e.seq, e.event_type, e.created_at, e.xmin::text::bigint AS written_by,
            {CONTEXT_EVENT_PAYLOAD_SQL.strip()} AS payload
     FROM agent_job_events e
+    {COUNTED_TEXT_JOIN_SQL.strip()}
     WHERE e.attempt_id = $1
       AND ($2::integer IS NULL OR e.seq > $2)
       AND e.seq <= $3
@@ -504,36 +511,61 @@ def _summary_record(target: dict[str, Any], profile: dict[str, Any]) -> dict[str
     }
 
 
-async def _profile_attempt(conn: Any, target: dict[str, Any]) -> tuple[dict[str, Any], int]:
+async def _kept_reduction(
+    conn: Any, target: dict[str, Any], kept: KeptReductions | None
+) -> ContextReduction | None:
+    """What an earlier read left of the attempt, while the events it read are stored unchanged."""
+    reduction = kept.load(target["attempt_id"]) if kept is not None else None
+    if kept is None or reduction is None:
+        return None
+    stored = await conn.fetchrow(COVERED_SQL, target["attempt_id"], reduction.seq)
+    if reduction.covered == tuple(stored):
+        return reduction
+    kept.drop(target["attempt_id"])
+    return None
+
+
+async def _profile_attempt(
+    conn: Any, target: dict[str, Any], kept: KeptReductions | None
+) -> tuple[dict[str, Any], int]:
     """Derive one attempt's profile from ordered pages; also the events read."""
-    accumulator = ContextProfileAccumulator(
-        attempt_id=target["attempt_id"], job_id=target["job_id"]
+    reduction = await _kept_reduction(conn, target, kept) or ContextReduction(
+        ContextProfileAccumulator(attempt_id=target["attempt_id"], job_id=target["job_id"])
     )
-    after: int | None = None
     read = 0
-    while True:
+    while reduction.seq is None or reduction.seq < target["event_seq"]:
         rows = await conn.fetch(
-            _EVENTS_SQL, target["attempt_id"], after, target["event_seq"], CONTEXT_EVENT_PAGE_SIZE
+            _EVENTS_SQL,
+            target["attempt_id"],
+            reduction.seq,
+            target["event_seq"],
+            CONTEXT_EVENT_PAGE_SIZE,
         )
         if not rows:
             break
         read += len(rows)
-        accumulator.extend({**dict(row), "payload": load_json(row["payload"])} for row in rows)
-        page_end = int(rows[-1]["seq"])
-        if after is not None and page_end <= after:
-            raise RuntimeError("context profile event cursor did not advance")
-        after = page_end
-        if len(rows) < CONTEXT_EVENT_PAGE_SIZE or page_end >= target["event_seq"]:
+        reduction.fold(rows)
+        if len(rows) < CONTEXT_EVENT_PAGE_SIZE:
             break
-    return accumulator.finish(), read
+    if kept is not None:
+        if target["running"]:
+            kept.keep(reduction)
+        else:
+            kept.drop(target["attempt_id"])
+    return reduction.accumulator.finish(), read
 
 
 async def refresh_profiles(
-    conn: Any, targets: list[dict[str, Any]], *, event_budget: int | None = None
+    conn: Any,
+    targets: list[dict[str, Any]],
+    *,
+    event_budget: int | None = None,
+    kept: KeptReductions | None = None,
 ) -> dict[int, dict[str, Any]]:
     """Derive and store profiles for stale attempts; the new ones by attempt id.
 
     ``event_budget`` stops new attempts from starting; a started one is always finished.
+    With ``kept``, a running attempt goes on from what the last read of it left there.
     """
     refreshed: dict[int, dict[str, Any]] = {}
     records = []
@@ -541,7 +573,7 @@ async def refresh_profiles(
     for target in targets:
         if event_budget is not None and read >= event_budget:
             break
-        profile, count = await _profile_attempt(conn, target)
+        profile, count = await _profile_attempt(conn, target, kept)
         read += count
         refreshed[target["attempt_id"]] = profile
         records.append(_summary_record(target, profile))
@@ -562,6 +594,7 @@ class PostgresContextQueries(ContextQueries):
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Share the existing pool."""
         self._pool = pool
+        self._kept = KeptReductions()
 
     @override
     async def thread_context(self, *, job_id: str, user_id: str) -> dict[str, Any] | None:
@@ -574,6 +607,7 @@ class PostgresContextQueries(ContextQueries):
                     "attempt_id": int(row["attempt_id"]),
                     "job_id": str(row["job_id"]),
                     "event_seq": int(row["event_seq"]),
+                    "running": row["state"] == "running",
                 }
                 for row in rows
                 if row["attempt_id"] is not None
@@ -583,7 +617,7 @@ class PostgresContextQueries(ContextQueries):
                     or row["reducer_version"] != CONTEXT_PROFILE_VERSION
                 )
             ]
-            refreshed = await refresh_profiles(conn, stale) if stale else {}
+            refreshed = await refresh_profiles(conn, stale, kept=self._kept) if stale else {}
         # On a thread: decoding every stored profile grows with the conversation.
         return await asyncio.to_thread(_thread_result, rows, refreshed)
 

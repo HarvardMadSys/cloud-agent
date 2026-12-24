@@ -7,9 +7,9 @@ from pathlib import Path
 
 import jsonschema
 import pytest
+from tests.support.context_cuts import profile_at_every_cut
 from tests.unit.test_live_sessions import _LiveProcess, _protocol_context, _turn_lines
 
-from cloud_agent.context.context_profile import ContextProfileAccumulator
 from cloud_agent.domain.thread_stats import (
     AttemptStatsAccumulator,
     attempt_rollup_from_payload,
@@ -140,12 +140,10 @@ def _summary(events: list, *, attempt_id: int = 1) -> dict:
 
 def _context(events: list) -> dict:
     """The turn's context profile, from the events as they are stored."""
-    accumulator = ContextProfileAccumulator(attempt_id=1, job_id="job")
-    accumulator.extend(
+    return profile_at_every_cut(
         {"seq": seq, "event_type": event.event_type, "payload": event.payload}
         for seq, event in enumerate(events, 1)
     )
-    return accumulator.finish()
 
 
 def _started(thread: str, turn: str) -> dict:
