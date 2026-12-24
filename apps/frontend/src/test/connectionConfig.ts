@@ -110,3 +110,14 @@ export function providedSource(
     ...overrides,
   };
 }
+
+/** What a message that waits is sent with: its composer's model, on `TEST_CONNECTION`, at Auto. */
+export function waitingBody(prompt: string, more: object = {}) {
+  return {
+    prompt,
+    model: 'qwen-test',
+    model_connection_id: TEST_CONNECTION,
+    reasoning_effort: 'auto',
+    ...more,
+  };
+}

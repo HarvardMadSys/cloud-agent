@@ -164,3 +164,49 @@ async def test_a_message_sent_again_as_its_repository_is_withdrawn_is_answered_w
     refused = await api.send(thread_id, "read it", key="another-key")
     assert refused.status_code == 403, refused.text
     assert len(await api.turns(thread_id)) == 2
+
+
+@pytest.mark.parametrize("waits", [True, False])
+async def test_a_message_sent_again_on_other_choices_is_told_what_the_first_send_made(
+    api: Api, waits: bool
+):
+    job = await api.create()
+    if waits:
+        await api.start(job)
+    else:
+        await api.run(job)
+    upload = await _upload(api)
+    thread_id = job["thread_id"]
+    message = {"prompt": "continue", "attachment_ids": [upload], "key": "message-key"}
+    first = (await api.send(thread_id, model="glm-5.1", **message)).json()
+    kind = "pending" if waits else "job"
+
+    again = await api.send(thread_id, model="glm-4.6", **message)
+
+    assert again.status_code == 409
+    error = again.json()["detail"]["error"]
+    assert error["type"] == "idempotency_conflict"
+    assert error["made"][kind]["id"] == first[kind]["id"]
+    assert error["made"][kind]["model"] == "glm-5.1"
+    assert (await api.send(thread_id, model="glm-5.1", **message)).json()[kind]["id"] == (
+        first[kind]["id"]
+    )
+
+
+@pytest.mark.parametrize("change", ["text", "files", "conversation"])
+async def test_a_key_used_for_another_message_does_not_name_that_one(api: Api, change: str):
+    job = await api.create()
+    await api.start(job)
+    other = await api.create()
+    await api.start(other)
+    await api.send(job["thread_id"], "continue", key="message-key")
+
+    again = await api.send(
+        other["thread_id"] if change == "conversation" else job["thread_id"],
+        "stop" if change == "text" else "continue",
+        key="message-key",
+        **({"attachment_ids": [await _upload(api)]} if change == "files" else {}),
+    )
+
+    assert again.status_code == 409
+    assert "made" not in again.json()["detail"]["error"]

@@ -56,6 +56,8 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'transcript.noOutputBeforeStop': '调用停止前没有记录到输出。',
   'transcript.waitingResult': '仍在运行。',
   'transcript.sending': '正在发送…',
+  'transcript.alreadyArrived': '这条消息此前已送达。再次发送会再运行一次。',
+  'transcript.alreadyArrivedOn': '这条消息此前已送达，使用 {setup} 运行。再次发送会再运行一次。',
   'transcript.sendFailed': '无法发送这条消息。',
   'transcript.copyMessage': '复制消息',
   'transcript.copied': '消息已复制',

@@ -79,6 +79,13 @@ class PendingMessageRepository(Protocol):
         """
         ...
 
+    async def key_holder(self, *, user_id: str, client_request_id: str) -> dict[str, Any] | None:
+        """What an owner's key made, whatever the request asked for.
+
+        ``{"message": row}`` while the message waits, ``{"job_id": id}`` once it is a turn.
+        """
+        ...
+
     async def queue_state(self, *, thread_id: str, user_id: str) -> dict[str, Any] | None:
         """The owner's thread's pause reason and messages, or ``None`` if not theirs."""
         ...
