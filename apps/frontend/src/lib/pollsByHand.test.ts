@@ -17,10 +17,10 @@ const ALLOWED = [
   'components/features/agents/composer/usePendingMessages.ts',
   // Several views share its read, and a prepared one goes on while none is open.
   'components/features/agents/context/threadContextData.tsx',
-  // A refresh owed by a hidden sidebar is one, whether the clock or a push asked for it.
-  'components/features/agents/sidebar/AgentsSidebar.tsx',
   // It also reads on focus, and a return to the tab is one read.
   'components/features/agents/sidebar/useConversationReadState.ts',
+  // A refresh owed by a hidden sidebar is one, whether the clock or a push asked for it.
+  'components/features/agents/sidebar/useSidebarRefresh.ts',
   // One clock per conversation, at the pace of its most frequent reader, some of them hidden.
   'lib/api/questionReadScope.ts',
   // The shared clock itself.
