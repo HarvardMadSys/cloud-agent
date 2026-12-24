@@ -232,6 +232,10 @@ export function TrajectoryView({
     folds.reveal(key);
     onSelectStep(key);
   }
+  // Rows are memoised, so they get one callback, which reads the latest state through this ref.
+  const latestSelect = useRef(select);
+  latestSelect.current = select;
+  const selectRow = useCallback((key: string) => latestSelect.current(key), []);
 
   /** Read the interval chosen on the overview, from its first step. */
   function readRange(next: DomainRange | null) {
@@ -366,7 +370,7 @@ export function TrajectoryView({
             focused={focused}
             running={running}
             divider={divider}
-            onSelect={select}
+            onSelect={selectRow}
             onOpenRun={onOpenRun}
           />
           {planView.dividerAfter ? divider : null}

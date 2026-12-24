@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import { eventStream, random } from '@/test/agentEventStream';
 import { RUNNING_JOB } from '@/test/agentJobs';
+import { stored as storedEvent } from '@/test/storedEvents';
 
 import { createConversationStepsReader, turnContextFromJobs } from './conversationSteps';
 import {
@@ -150,6 +151,31 @@ describe('the conversation steps a page reads as a turn streams', () => {
     kept.forEach((step, index) => expect(step).toBe(before[index]));
     expect(counted.events).toBe(events.length - first.length);
     expect(after).toEqual(buildTrajectoryStepsWhole(events, contextOf(jobs)));
+  });
+
+  it("keeps the running turn's steps that say the same, and replaces the one that changed", () => {
+    const context = contextOf([row(1, 'running', 1)]);
+    const { read } = countingReader();
+    let events: StoredEvent[] = [];
+    let held = new Set(read(events, context));
+    /** The kinds of the steps that are not the objects they were before `event` arrived. */
+    const replacedBy = (event: StoredEvent) => {
+      events = [...events, event];
+      const steps = read(events, context);
+      const replaced = steps.filter((step) => !held.has(step)).map((step) => step.kind);
+      held = new Set(steps);
+      expect(steps).toEqual(buildTrajectoryStepsWhole(events, context));
+      return replaced;
+    };
+    const call = { id: 't1', name: 'Bash', input: { command: 'make' } };
+    const piece = { protocol: 'reply-preview', preview_id: 'answer' };
+
+    expect(replacedBy(storedEvent(1, 'tool_use', call))).toEqual(['tool']);
+    expect(
+      replacedBy(storedEvent(2, 'tool_result', { tool_use_id: 't1', content: 'made' })),
+    ).toEqual(['tool']);
+    expect(replacedBy(storedEvent(3, 'raw', { ...piece, delta: 'It ' }))).toEqual(['assistant']);
+    expect(replacedBy(storedEvent(4, 'raw', { ...piece, delta: 'works' }))).toEqual(['assistant']);
   });
 
   it.each([

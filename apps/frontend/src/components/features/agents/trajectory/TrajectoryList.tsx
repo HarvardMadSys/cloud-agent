@@ -134,7 +134,9 @@ function Item({ item, list }: { item: ListItem; list: TrajectoryListProps }) {
       !group || groups.isOpen(group) ? (
         <TrajectoryStepRow
           key={row.step.key}
-          row={row}
+          step={row.step}
+          tone={row.tone}
+          context={row.context}
           open={selectedKey === row.step.key}
           inspectorOpen={selectedKey !== null}
           range={focused === null ? undefined : inRange(row.step.key) ? 'inside' : 'outside'}
