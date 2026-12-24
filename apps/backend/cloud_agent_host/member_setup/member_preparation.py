@@ -24,6 +24,7 @@ import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.guest_json import load_guest_json
 
@@ -91,6 +92,9 @@ for step in steps:
         sys.exit(1)
 """
 
+#: What :data:`RUNNER` exits with after a step that stopped the queue.
+_RUNNER_STOPPED = 1
+
 #: What the runner may take beyond its steps' own timeouts: its own start.
 _RUNNER_SLACK_S = 10.0
 
@@ -117,9 +121,10 @@ class MemberStep:
 
 @dataclass(frozen=True)
 class _Outcome:
-    #: ``None`` for a step that outlived its timeout.
+    #: ``None`` for a step that outlived its timeout, or whose exec failed with ``error``.
     status: int | None
     stderr: bytes
+    error: Exception | None = None
 
 
 class MemberPreparation:
@@ -192,9 +197,10 @@ class MemberPreparation:
         outcomes = _outcomes(result.stdout, len(steps))
         stopped = bool(outcomes) and outcomes[-1].status != 0 and not steps[len(outcomes) - 1].soft
         if len(outcomes) < len(steps) and not stopped:
-            if result.returncode == 0:
-                # Every step ran, and the reports of the last ones were lost. Each launch runs
-                # the same steps over what the last one left, so they can run again.
+            if result.returncode in (0, _RUNNER_STOPPED):
+                # The runner ended by itself, so the next step ran and its report was lost: its
+                # own status is unknown. Each launch runs the same steps over what the last one
+                # left, so they can run again.
                 logger.warning(
                     "member preparation returned %s of %s reports; running the rest one by one",
                     len(outcomes),
@@ -207,12 +213,19 @@ class MemberPreparation:
                 self._batches = False
                 outcomes.append(self._execute_alone(steps[len(outcomes)]))
             else:
-                # The runner failed inside the next step; attribute the failure there.
+                # The runner was ended inside the next step; attribute the failure there.
                 outcomes.append(_Outcome(result.returncode, result.stderr))
         return outcomes
 
     def _execute_alone(self, step: MemberStep) -> _Outcome:
-        result = self._exec(list(step.argv), step.timeout_s, input_bytes=step.input_bytes)
+        try:
+            result = self._exec(list(step.argv), step.timeout_s, input_bytes=step.input_bytes)
+        except RetainedChatLost:
+            raise
+        except SandboxError as exc:
+            if not step.soft:
+                raise
+            return _Outcome(None, b"", exc)
         return _Outcome(result.returncode, result.stderr)
 
     def _exec(
@@ -253,6 +266,8 @@ def run_member_steps(
 
 
 def _failure(step: MemberStep, outcome: _Outcome) -> Exception:
+    if outcome.error is not None:
+        return outcome.error
     if outcome.status is None:
         return SandboxError(
             f"chat sandbox exec failed: {step.argv[0]} timed out after {step.timeout_s:g} seconds"

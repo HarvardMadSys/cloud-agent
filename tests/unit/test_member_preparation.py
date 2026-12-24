@@ -28,6 +28,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     BROWSER_SERVICE_UID,
     MCP_RUNNER_UID_BASE,
     MCP_SERVICE_UID,
+    RetainedChatLost,
     claude_member_config_dir,
 )
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
@@ -333,6 +334,92 @@ def test_steps_whose_reports_were_lost_run_again_one_by_one(tmp_path, caplog):
     assert log.read_text().split() == ["a", "b", "c", "b", "c"]
     assert [argv[0] for argv, _kwargs in manager.calls] == ["python3", "/bin/sh", "/bin/sh"]
     assert [record.event for record in caplog.records] == ["member_preparation_reports_lost"]
+
+
+def _failing_alone(manager: _LocalExec, error: Exception) -> SimpleNamespace:
+    """``manager``, whose steps named ``fails`` raise ``error`` in an exec of their own."""
+
+    def capture(spec, argv, **kwargs):
+        if argv[-1] == "fails":
+            raise error
+        return manager.exec_capture(spec, argv, **kwargs)
+
+    return SimpleNamespace(exec_capture=capture, backend=manager.backend)
+
+
+_TIMED_OUT = SandboxError("chat sandbox exec failed: timed out after 10 seconds")
+
+
+def test_a_soft_step_that_times_out_in_its_own_exec_costs_no_launch(tmp_path, capsys):
+    after = tmp_path / "after"
+    preparation = _preparation(_failing_alone(_LocalExec(), _TIMED_OUT))
+    _queue(
+        preparation,
+        _step("true"),
+        _step("fails", soft="hooks not installed"),
+        _step(f"cat > {after}", input_bytes=b"x" * REQUEST_LIMIT_BYTES),
+    )
+
+    preparation.run()
+
+    assert f"hooks not installed: {_TIMED_OUT}" in capsys.readouterr().err
+    assert after.exists()
+
+
+@pytest.mark.parametrize(
+    ("changes", "error"),
+    [
+        pytest.param({}, _TIMED_OUT, id="a-step-the-launch-needs"),
+        pytest.param({"soft": "hooks"}, RetainedChatLost("replaced"), id="a-lost-container"),
+    ],
+)
+def test_any_other_exec_failure_stops_the_launch(tmp_path, changes, error):
+    after = tmp_path / "after"
+    preparation = _preparation(_failing_alone(_LocalExec(), error))
+    _queue(
+        preparation,
+        _step("true"),
+        _step("fails", **changes),
+        _step(f"cat > {after}", input_bytes=b"x" * REQUEST_LIMIT_BYTES),
+    )
+
+    with pytest.raises(type(error), match=str(error)):
+        preparation.run()
+    assert not after.exists()
+
+
+@pytest.mark.parametrize("repaired", [True, False])
+def test_a_failed_step_whose_report_was_lost_runs_alone_for_its_own_status(tmp_path, repaired):
+    """The runner's exit status says that a step failed, not how."""
+    manager = _LocalExec()
+    secured, after = tmp_path / "secured", tmp_path / "after"
+
+    def truncated(spec, argv, **kwargs):
+        result = manager.exec_capture(spec, argv, **kwargs)
+        if argv[-1] == RUNNER:
+            assert result.returncode == 1
+            result.stdout = result.stdout.splitlines(keepends=True)[0]
+        return result
+
+    preparation = _preparation(SimpleNamespace(exec_capture=truncated, backend=manager.backend))
+    _queue(
+        preparation,
+        _step("true"),
+        _step(
+            f"test -f {secured} || {{ echo squatted >&2; exit 75; }}",
+            failure="home",
+            retry_status=75,
+            before_retry=lambda: secured.touch() if repaired else None,
+        ),
+        _step(f"touch {after}"),
+    )
+
+    if repaired:
+        preparation.run()
+    else:
+        with pytest.raises(SandboxError, match="home: squatted"):
+            preparation.run()
+    assert after.exists() is repaired
 
 
 def test_a_step_for_another_uid_is_refused():
