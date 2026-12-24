@@ -7,6 +7,7 @@ import { rememberReturn } from '@/components/features/agents/githubReturn';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
+import { setModelSetup } from '@/components/features/settings/modelSetup';
 import { LanguageMenu } from '@/test/locale';
 import ModelSignInCallbackPage from './page';
 
@@ -17,13 +18,17 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(navigation.search),
 }));
 
-vi.mock('@/lib/api/modelConnections', () => ({ finishModelSignIn: vi.fn() }));
+vi.mock('@/lib/api/modelSetup', () => ({
+  finishModelSignIn: vi.fn(),
+  SETUP_RUNNING: 'running',
+  createModelAccount: vi.fn(),
+}));
 vi.mock('@/components/features/agents/composer/modelConnectionEvents', () => ({
   announceModelConnectionsChanged: vi.fn(),
 }));
 
 import { announceModelConnectionsChanged } from '@/components/features/agents/composer/modelConnectionEvents';
-import { finishModelSignIn } from '@/lib/api/modelConnections';
+import { finishModelSignIn } from '@/lib/api/modelSetup';
 
 const finish = finishModelSignIn as unknown as ReturnType<typeof vi.fn>;
 const announce = announceModelConnectionsChanged as unknown as ReturnType<typeof vi.fn>;
@@ -41,7 +46,10 @@ describe('ModelSignInCallbackPage', () => {
     announce.mockReset();
   });
 
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    setModelSetup({});
+  });
 
   it('hands the code and state over once, then goes back to where the trip started', async () => {
     rememberReturn('/?repo=acme%2Fapp');
@@ -56,7 +64,7 @@ describe('ModelSignInCallbackPage', () => {
 
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/?repo=acme%2Fapp'));
     expect(finish).toHaveBeenCalledTimes(1);
-    expect(finish).toHaveBeenCalledWith('one-time-code', 'signed-state');
+    expect(finish).toHaveBeenCalledWith('one-time-code', 'signed-state', expect.any(Function));
     expect(announce).toHaveBeenCalled();
   });
 
@@ -71,6 +79,31 @@ describe('ModelSignInCallbackPage', () => {
     expect(navigation.replace).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(navigation.replace).toHaveBeenCalledWith('/settings/models');
+  });
+
+  it('lets the owner go on with the first model, and does not take them back later', async () => {
+    navigation.search = 'state=signed-state&code=one-time-code';
+    let end!: (result: unknown) => void;
+    finish.mockImplementation((_code, _state, tell) => {
+      tell({ stage: 'key' });
+      tell({
+        stage: 'models',
+        models: [
+          { model: 'model-a', state: 'checked' },
+          { model: 'model-b', state: 'checking' },
+        ],
+        saved: ['model-a'],
+      });
+      return new Promise((resolve) => {
+        end = resolve;
+      });
+    });
+    const { unmount } = render(<ModelSignInCallbackPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+    expect(navigation.replace).toHaveBeenCalledTimes(1);
+    unmount();
+    await act(async () => end(saved(['model-b'])));
+    expect(navigation.replace).toHaveBeenCalledTimes(1);
   });
 
   it('does not send a code again after it worked', async () => {

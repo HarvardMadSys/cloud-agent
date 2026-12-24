@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.integration.servers.test_pending_message_queue import api as api
 
+from cloud_agent.goals.controller import run_goal_wakeups
+
 if TYPE_CHECKING:
     from tests.integration.servers.test_pending_message_queue import Api
 
@@ -114,3 +116,53 @@ async def test_continue_does_not_excuse_the_failure_of_a_turn_that_runs_on(api: 
 
     assert await _prompts(api, thread_id) == [("fix it", "failed")]
     assert (await api.queue(thread_id))["queue_paused_reason"] == "failed"
+
+
+@pytest.mark.parametrize("way", ["deleted", "taken"])
+async def test_the_pause_leaves_with_the_last_message(api: Api, way: str):
+    job = await api.create()
+    thread_id = job["thread_id"]
+    turn = await api.start(job)
+    first, last = [
+        (await api.send(thread_id, prompt)).json()["pending"] for prompt in ("first", "last")
+    ]
+    await _stop(api, job)
+
+    async def leave(message: dict[str, Any], seq: int) -> None:
+        if way == "deleted":
+            assert (await api.delete(thread_id, message)).status_code == 200
+            return
+        taken = {"text": message["prompt"], "pending_message_id": message["id"]}
+        response = await api.client.post(
+            f"/v1/agent/worker/jobs/{turn['job_id']}/events:batch",
+            json={"events": [{"event_type": "user_message", "payload": taken, "event_seq": seq}]},
+            headers={"Authorization": f"Bearer {turn['worker_token']}"},
+        )
+        assert response.status_code == 201, response.text
+
+    await leave(first, 1)
+    assert (await api.queue(thread_id))["queue_paused_reason"] == "stopped"
+    await leave(last, 2)
+    assert (await api.queue(thread_id))["queue_paused_reason"] is None
+
+
+async def test_a_message_goes_before_the_next_round_after_the_one_a_stop_held_is_deleted(api: Api):
+    job = await api.create(prompt="ship it", goal={"objective": "the export works"})
+    thread_id = job["thread_id"]
+    await api.run(job)
+    turn = await api.start((await api.turns(thread_id))[-1])
+    held = (await api.send(thread_id, "held by the stop")).json()["pending"]
+    await _stop(api, {"id": turn["job_id"]})
+    await api.finish(turn, "cancelled")
+    assert (await api.queue(thread_id))["queue_paused_reason"] == "stopped"
+
+    assert (await api.delete(thread_id, held)).status_code == 200
+    resumed = await api.client.post(f"/v1/agent/threads/{thread_id}/goal/resume")
+    assert resumed.status_code == 200, resumed.text
+    await run_goal_wakeups(store=api.store, owners=api.owners)
+    turn = await api.start((await api.turns(thread_id))[-1])
+    sent = (await api.send(thread_id, "do this first")).json()
+    assert sent["queue_paused_reason"] is None
+    await api.finish(turn)
+
+    assert (await _prompts(api, thread_id))[-1] == ("do this first", "queued")

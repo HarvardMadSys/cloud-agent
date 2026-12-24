@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import * as api from '@/lib/api/compute';
 import type { ComputeAllocation, ComputeOperation } from '@/lib/api/compute';
-import { renewalPolicy } from '@/test/compute';
+import { allocationFields, nodeAddress, operationFields, renewalPolicy } from '@/test/compute';
 import { expectReady, expectWaiting, press } from '@/test/heldRequest';
 import { inTimeZone } from '@/test/timeZone';
 
@@ -20,6 +20,7 @@ const dataPresent = {
 };
 
 const server: ComputeAllocation = {
+  ...allocationFields,
   id: 'pot',
   name: 'pot',
   provider_id: 'existing_ssh',
@@ -37,6 +38,7 @@ const server: ComputeAllocation = {
 
 function setup(overrides: Partial<ComputeOperation> = {}): ComputeOperation {
   return {
+    ...operationFields,
     id: 'setup-1',
     request_id: 'request-1',
     kind: 'acquire',
@@ -127,7 +129,7 @@ describe('SetupNeedsAttention', () => {
   it.each<[string, ComputeAllocation['nodes'], string]>([
     [
       'the address setup signs in to',
-      [{ id: 'node-1', name: 'pot', hosts: [], address: '192.0.2.10' }],
+      [{ ...nodeAddress, id: 'node-1', name: 'pot', hosts: [], address: '192.0.2.10' }],
       '192.0.2.10',
     ],
     ['the server, before it has a node', [], 'the server'],
@@ -162,7 +164,7 @@ describe('SetupNeedsAttention', () => {
   it.each<[string, ComputeAllocation['nodes'], string]>([
     [
       'the user setup signs in as',
-      [{ id: 'node-1', name: 'pot', hosts: [], username: 'agent' }],
+      [{ ...nodeAddress, id: 'node-1', name: 'pot', hosts: [], username: 'agent' }],
       'agent',
     ],
     ['a placeholder before the server has a node', [], '<user>'],

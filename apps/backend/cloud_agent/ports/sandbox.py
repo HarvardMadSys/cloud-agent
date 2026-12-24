@@ -28,6 +28,16 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True, slots=True)
+class LostRestorePoint:
+    """The checkpoint a lost sandbox would be restored from, as its receipt records it."""
+
+    checkpoint_id: str
+    object_key: str
+    version_id: str
+    size_bytes: int
+
+
+@dataclass(frozen=True, slots=True)
 class DeletionFailureDecision:
     """Database-authoritative result of a fenced deletion failure transition."""
 
@@ -273,6 +283,29 @@ class SandboxRepository(Protocol):
         heartbeat, without changing their lifecycle or native state. A new
         turn or running host observation makes a removed group visible again
         automatically. Containers, native sessions and ledger rows survive.
+        """
+        ...
+
+    async def lost_restore_point(self, *, sandbox_id: str) -> LostRestorePoint | None:
+        """The checkpoint of a lost sandbox that a host could restore it from, if it has one."""
+        ...
+
+    async def return_lost_to_checkpoint(
+        self,
+        *,
+        sandbox_id: str,
+        checkpoint_id: str,
+        generation: int,
+        container_id: str | None,
+        last_activity_at: datetime,
+        actor_id: str,
+        admin_ip: str,
+    ) -> str:
+        """Have a lost sandbox wait in ``checkpoint_id`` again, and audit it.
+
+        The next message to one of its chats restores it, as after its host was
+        removed. Refused for any sandbox that is not lost, is being or has been
+        deleted, changed since it was reviewed, or has no chat left to resume.
         """
         ...
 

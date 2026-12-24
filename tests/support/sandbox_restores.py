@@ -243,8 +243,9 @@ async def age_restore_failure(pool, seconds: float, sandbox_id: str = "asbx_rest
             UPDATE agent_sandboxes
             SET last_activity_at = last_activity_at - make_interval(secs => $2),
                 checkpoint_invalid_reports = (
-                    SELECT COALESCE(jsonb_object_agg(key, jsonb_set(
-                        value, '{first}', to_jsonb((value ->> 'first')::double precision - $2)
+                    SELECT COALESCE(jsonb_object_agg(key, value || jsonb_build_object(
+                        'first', (value ->> 'first')::double precision - $2,
+                        'last', (value ->> 'last')::double precision - $2
                     )), '{}') FROM jsonb_each(checkpoint_invalid_reports)
                 )
             WHERE id = $1

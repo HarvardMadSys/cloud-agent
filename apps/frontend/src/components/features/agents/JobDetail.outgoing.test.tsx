@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { threadQueue } from '@/test/jobDetailPage';
 import { displayJob } from '@/test/displayJob';
+import { waitingBody } from '@/test/connectionConfig';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -185,8 +186,8 @@ describe('a follow-up that starts the next turn', () => {
     expect(within(transcript()).getAllByText(PROMPT)).toHaveLength(1);
     await retry.answer({ pending: null, job: nextTurn });
     expect(vi.mocked(submitThreadMessage).mock.calls).toEqual([
-      ['thread', { prompt: PROMPT }],
-      ['thread', { prompt: PROMPT }],
+      ['thread', waitingBody(PROMPT)],
+      ['thread', waitingBody(PROMPT)],
     ]);
     expect(within(transcript()).getAllByText(PROMPT)).toHaveLength(1);
     expect(box).toHaveValue('');

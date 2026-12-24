@@ -1002,6 +1002,13 @@ retry's attempt counts as its own report, and a Fork's copied history is not
 counted again. A turn that reported nothing shows as pending, then unavailable,
 never as zero.
 
+The control plane builds this rollup and the context profile behind Context
+insights within about 15 seconds of an attempt's end, so that opening the Usage
+page does not wait for them. After a release that changes how either is reduced,
+it builds them again, the newest attempts first and up to 10,000 events in 15
+seconds. A page opened before that is done builds what it needs itself: the token
+history waits for all of it, and Context insights fills in as it asks again.
+
 | Agent | What it reports | Input total |
 |---|---|---|
 | Claude Code | Anthropic counters per response, and at the end of a turn for everything it spent, subagents and compactions included: uncached input, cache reads, cache writes, output | The three input counters added |
@@ -2442,7 +2449,8 @@ saved access key):
   the bucket, and with 403 to any other. A read names no prefix, and AWS does not
   document its answer when the permission depends on one. With a 403, a missing
   checkpoint looks like a refused one, and its sandbox waits instead of being
-  marked lost;
+  marked lost. The identity can then list the names of all objects in the bucket.
+  Use a bucket for this alone if it holds others whose names matter;
 - `s3:GetObject`, `s3:GetObjectVersion`, `s3:PutObject` and
   `s3:AbortMultipartUpload` on `arn:aws:s3:::<bucket>/cloud-agent/sandbox/*`;
 - for SSE-KMS, `kms:GenerateDataKey` and `kms:Decrypt` on the configured key;
@@ -2572,9 +2580,14 @@ object version their record names, in the bucket the policy names now, since
 the record names no bucket. A copy to another bucket does not keep object
 versions. So the control plane refuses to change the bucket (HTTP 409,
 `archive_bucket_locked`; the card shows the reason beside the bucket) while the
-current one holds a checkpoint of a sandbox that is not `lost` and whose
-deletion has not completed, or an environment snapshot that is being built,
-ready, superseded or being deleted. Disabling archives does not lift the
+current one holds a checkpoint of a sandbox whose deletion has not completed, or
+an environment snapshot that is being built, ready, superseded or being deleted.
+Of a `lost` sandbox, only the checkpoint that it can be
+[restored from again](#restoring-a-removed-hosts-sandboxes) counts. **Delete
+without archive** on the sandbox's page gives that checkpoint up, also when S3 no
+longer has it. The host first confirms that it holds no container of the sandbox;
+a host removed from the pool is not asked. If a message of one of its chats still
+waits, have it stopped first. Disabling archives does not lift the
 refusal, and the policy's other settings still save. The refusal has no
 override: not even a replica that keeps the object versions, such as one that S3
 Replication maintains, can take the bucket's place. A new deployment chooses its
@@ -2780,6 +2793,9 @@ marked lost, and its queued turns fail, only in one of these cases:
 - one host has reported it eight times over at least four hours. Other hosts are
   online then but did not take the group, for example because they are full.
 
+A host's reports count until a day after its last one. Two short faults of the
+store that lie days apart do not add up.
+
 A restore that could read the checkpoint clears the earlier reports, also when it
 then failed for another reason. Any other failure, such as a base image the host
 cannot pull, a full disk, or a missing bucket, never marks a group lost. Neither
@@ -2787,6 +2803,18 @@ does an `AccessDenied` answer from S3. If the log of a failing host shows one,
 check the [permissions of the control plane](#sandbox-archives): S3 also
 answers that way for an object that no longer exists when the control plane may
 not list the bucket.
+
+**A lost sandbox can be restored again** while its checkpoint is recorded, for
+example once a fault of the store has ended. Its page in the admin console then
+offers **Restore from checkpoint**. The control plane asks S3 for the recorded
+version of the object and refuses with the reason if S3 no longer has it, has
+another size, or does not say. Otherwise the group returns to `cold`, its count
+of failed restores and the hosts' reports are cleared, and the next message to
+one of its chats restores it. Messages that failed when it was marked lost are
+not sent again. A sandbox whose deletion is pending, archived or complete is
+refused, and so is one whose chats are all deleted or have lost their context.
+One whose deletion failed is not. The action is recorded in the audit
+log as `agent.sandbox.restore_checkpoint`.
 
 After the first failure the chat's owner reads under the waiting message that a
 server could not restore the sandbox from its saved copy and that it is tried
@@ -4099,13 +4127,16 @@ key flow
    the code and the verifier at the key exchange URL: a JSON POST of `code`,
    `code_verifier` and `code_challenge_method`, answered with `{"key": "…"}`.
    That call follows the same address rules as verification.
-4. The key is verified on each configured model, and a connection named after
-   the provider is saved with the models an agent can use. It is an ordinary
-   connection from then on.
+4. The key is verified on each configured model. A connection named after the
+   provider is saved as soon as one model can be used by an agent, and each
+   other usable model joins it once its own checks pass. It is an ordinary
+   connection from then on, and changes the owner makes meanwhile are kept.
+   The web app shows the step being done and which models are checked.
 
 Anything refused before step 3 issues no key. If the provider issues a key and
-no model verifies, or verification times out, nothing is saved here, and the
-message says the key can be deleted at the provider.
+no model verifies before verification ends or times out, nothing is saved here,
+and the message says the key can be deleted at the provider. If verification
+times out after a model was saved, the connection keeps the models it has.
 
 An owner may start five sign-ins an hour, finished or not; the sixth gets 429
 `model_sign_in_rate_limited`. Every sign-in that comes back makes the control
@@ -4214,8 +4245,8 @@ saves is named after the provider, as a sign-in's is.
    owner is sent: no email, name or account id. The call follows the same
    address rules as verification.
 3. The key is verified and the connection saved, as in step 4 above. If no
-   model verifies, or verification times out, nothing is saved. The whole
-   setup ends within seven minutes, inside its claim. The claim is given back
+   model verifies before verification ends or times out, nothing is saved. The
+   whole setup ends within seven minutes, inside its claim. The claim is given back
    however the setup ends, only by the setup that holds it, and lapses after
    ten minutes if the control plane stopped in the middle.
 

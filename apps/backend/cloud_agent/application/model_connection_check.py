@@ -852,6 +852,9 @@ CheckState = Literal["waiting", "checking", "checked"]
 #: Takes a save's progress as the owner's browser may see it: each model with its ``CheckState``.
 ReportProgress = Callable[[dict[str, Any]], None]
 
+#: Takes a model and the facts found for it, each time its checks end.
+FoundModel = Callable[[str, dict[str, Any]], None]
+
 
 async def verify_models(
     *,
@@ -859,6 +862,7 @@ async def verify_models(
     api_key: str,
     models: list[str],
     report: ReportProgress | None = None,
+    found: FoundModel | None = None,
 ) -> dict[str, dict[str, Any]]:
     """``verify_model`` for each of ``models``, all sharing one ``_Pace``.
 
@@ -868,6 +872,7 @@ async def verify_models(
 
     ``report`` is given every model's state at the start and at each change, never what a
     check found. A model with a check to repeat is not ``checked`` yet, so none goes back.
+    ``found`` is given what a model's checks found as they end, and again after a repeat.
     """
     repeat_by = _now() + _REPEAT_BY_S
     pace = _Pace()
@@ -896,6 +901,8 @@ async def verify_models(
                 raise
             again = pace.widened and bool(_rate_limited_apis({model: facts}))
             mark(model, "waiting" if again else "checked")
+            if found is not None:
+                found(model, facts)
             return facts
 
         return await pace.verify(check)
@@ -906,11 +913,13 @@ async def verify_models(
     if pace.widened:
         with contextlib.suppress(TimeoutError):
             async with asyncio.timeout(max(0.0, repeat_by - _now())):
-                await _repeat_rate_limited(results, base_url=base_url, api_key=api_key, mark=mark)
+                await _repeat_rate_limited(
+                    results, base_url=base_url, api_key=api_key, mark=mark, found=found
+                )
                 if _rate_limited_apis(results):
                     await _pause(pace.accepted_at + _RATE_LIMIT_PERIOD_S - _now())
                     await _repeat_rate_limited(
-                        results, base_url=base_url, api_key=api_key, mark=mark
+                        results, base_url=base_url, api_key=api_key, mark=mark, found=found
                     )
         # What is still rate limited is not asked again.
         for model in [model for model, state in states.items() if state != "checked"]:
@@ -935,6 +944,7 @@ async def _repeat_rate_limited(
     base_url: str,
     api_key: str,
     mark: Callable[[str, CheckState], None],
+    found: FoundModel | None = None,
 ) -> None:
     """Check each rate-limited API in ``results`` again, and store what it finds there."""
     pace = _Pace(careful=True)
@@ -949,6 +959,8 @@ async def _repeat_rate_limited(
         fresh = await pace.verify(check)
         results[model]["protocols"].update(fresh["protocols"])
         mark(model, "waiting" if _rate_limited_apis({model: results[model]}) else "checked")
+        if found is not None:
+            found(model, results[model])
 
     await asyncio.gather(*(again(m, names) for m, names in _rate_limited_apis(results).items()))
 

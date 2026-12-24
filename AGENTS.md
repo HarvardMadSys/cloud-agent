@@ -426,7 +426,9 @@ Deleting the connection does not revoke the key at the provider.
 connection's APIs by hand. Creating a connection, or changing its key or Base
 URL or adding models, verifies each model inside the save, on the owner's
 explicit action, and writes nothing (not even a new key) unless every model has
-an agent that can use it. An edit commits only if the row is unchanged since
+an agent that can use it. Setting up the deployment's own model provider saves
+the connection at its first usable model and adds each other one as it passes.
+An edit commits only if the row is unchanged since
 verification read it, so a late result never undoes a rotation, a disable or a
 delete. Verification reserves the owner's hourly checks before any provider
 call and has a 240-second deadline. It dials only public IPv4 HTTPS, under the

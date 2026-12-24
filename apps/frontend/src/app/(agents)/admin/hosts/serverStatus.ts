@@ -7,7 +7,13 @@ import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute
 import { elapsedSince, neverCreated } from './compute-ui';
 import { hostStatusLabel } from './format';
 
-export type InventoryHost = ComputeServerSnapshot['hosts'][number];
+type ServerHost = ComputeServerSnapshot['hosts'][number];
+/** A host the inventory sent, or one the pool lists from before the inventory was read. */
+export type InventoryHost = Pick<
+  ServerHost,
+  'host' | 'status' | 'retained_groups' | 'allocation_id' | 'compute_node_id'
+> &
+  Partial<ServerHost>;
 
 /** A physical server the host pool groups its enrollments into. */
 export interface ComputeServerGroup {

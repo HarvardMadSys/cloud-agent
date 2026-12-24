@@ -4,7 +4,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ComputeAllocation } from '@/lib/api/compute';
-import { renewalPolicy } from '@/test/compute';
+import { allocationFields, renewalPolicy } from '@/test/compute';
 
 import ServerDetail from './ServerDetail';
 
@@ -15,6 +15,7 @@ const release = { label: 'Release server', onSelect: vi.fn() };
 
 function renderServer(change: Partial<ComputeAllocation>, offered?: typeof release) {
   const allocation: ComputeAllocation = {
+    ...allocationFields,
     id: 'resource-a',
     name: 'CloudLab experiment',
     provider_id: 'cloudlab',

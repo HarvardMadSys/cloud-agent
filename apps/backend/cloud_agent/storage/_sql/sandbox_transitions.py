@@ -236,6 +236,16 @@ FAIL_ADMIN_SANDBOX_DELETION_GROUP_SQL = """
                 RETURNING deletion_retry_at
                 """
 
+#: An administrator has a lost group wait in its checkpoint again, as after its first hand-over:
+#: the failed restores and the reports against the checkpoint are forgotten.
+RETURN_LOST_GROUP_TO_CHECKPOINT_SQL = f"""
+                UPDATE agent_sandboxes
+                SET state = {GroupState.COLD.sql}, restore_attempts = 0,
+                    restore_attempt_id = NULL, checkpoint_invalid_reports = '{{}}',
+                    last_activity_at = NOW(), last_error = NULL, updated_at = NOW()
+                WHERE id = $1 AND state = {GroupState.LOST.sql}
+                """
+
 RECORD_TERMINAL_OBSERVATION_GROUP_SQL = f"""
                     UPDATE agent_sandboxes
                     SET terminal_count = $5, terminal_count_observed_at = NOW()

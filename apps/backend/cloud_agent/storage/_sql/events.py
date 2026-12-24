@@ -7,6 +7,7 @@ from operator import itemgetter
 from typing import TYPE_CHECKING
 
 from cloud_agent.storage._sql.ledger import usage_summary_sql
+from cloud_agent.storage._sql.pending_messages import remove_pending_message
 from cloud_agent_shared.event_payloads import EncodedEventPayload, subagent_owned
 from cloud_agent_shared.shared_protocol import USER_MESSAGE_EVENT
 
@@ -279,5 +280,5 @@ async def _take_message_sent_into_turn(
         event_id,
     )
     if waiting is not None:
-        await conn.execute("DELETE FROM agent_pending_messages WHERE id = $1", message_id)
+        await remove_pending_message(conn, thread_id=thread_id, message_id=str(message_id))
     await conn.execute("UPDATE agent_threads SET updated_at = NOW() WHERE id = $1", thread_id)

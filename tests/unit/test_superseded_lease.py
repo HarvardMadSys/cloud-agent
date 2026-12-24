@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from dataclasses import asdict, replace
 from typing import TYPE_CHECKING, Any
 
@@ -148,6 +149,73 @@ def test_work_in_progress_keeps_the_chat_busy(supervisor, work: str):
         with supervisor._state.lock:
             group.life.end_start_locked(start, StartOutcome.FAILED)
     assert _acquire(supervisor, 2).token != older.token
+
+
+def _takes(lock: Any) -> bool:
+    taken = lock.acquire(blocking=False)
+    if taken:
+        lock.release()
+    return bool(taken)
+
+
+@pytest.mark.parametrize("during", ["registration", "container start"])
+def test_an_older_activation_that_takes_its_lease_later_is_ended_too(
+    supervisor, monkeypatch, during: str
+):
+    """It was still waiting for the container when the newer activation asked."""
+    sessions = supervisor._sessions
+    owner, name = (
+        (sessions._registration, "register_manifest")
+        if during == "registration"
+        else (sessions._lifecycle, "start_and_prove")
+    )
+    step = getattr(owner, name)
+    older: list[SharedSessionLease] = []
+    closed: list[bool] = []
+
+    def close() -> None:
+        """Closing takes seconds, so other chats must be able to take the lock meanwhile."""
+        other = threading.Thread(target=lambda: closed.append(_takes(supervisor._state.lock)))
+        other.start()
+        other.join()
+
+    def passed_by_the_older(*args: Any, **kwargs: Any) -> Any:
+        answer = step(*args, **kwargs)
+        monkeypatch.undo()
+        older.append(_acquire(supervisor, 1))
+        _open(supervisor, older[0].token)
+        monkeypatch.setattr(_member(supervisor)[1].transport, "close", close)
+        return answer
+
+    monkeypatch.setattr(owner, name, passed_by_the_older)
+
+    newer = _acquire(supervisor, 2)
+
+    member = _member(supervisor)[1]
+    assert member.lease_token == newer.token != older[0].token
+    assert member.transport is None and closed == [True]
+    with pytest.raises(SessionLeaseLost):
+        _start_turn(supervisor, older[0].token)
+
+
+def test_a_lease_in_an_older_generation_of_the_group_is_left_to_registration(supervisor):
+    """Registration replaces such a group only when no process is left that can write to it."""
+    older = _acquire(supervisor, 1)
+    _open(supervisor, older.token)
+    process = _member(supervisor)[1].transport
+
+    with pytest.raises(SessionBusy, match="older generation"):
+        supervisor.acquire(
+            replace(_spec(), generation=2),
+            thread_id=_CHAT,
+            owner="attempt:2",
+            activation_generation=2,
+            has_settled_context=False,
+            manifest=_members(),
+            wait_until=0.0,
+        )
+
+    assert _member(supervisor)[1].lease_token == older.token and process.alive
 
 
 def test_another_attempt_of_the_same_activation_does_not_take_the_lease(supervisor):

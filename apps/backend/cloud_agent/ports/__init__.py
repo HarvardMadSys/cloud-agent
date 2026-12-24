@@ -13,6 +13,7 @@ from cloud_agent.ports.admin_tokens import AdminTokenRepository
 from cloud_agent.ports.agent_memory import AgentMemoryRepository
 from cloud_agent.ports.attachments import AttachmentRepository
 from cloud_agent.ports.attempt_commands import AttemptCommands
+from cloud_agent.ports.attempt_summaries import AttemptSummaries
 from cloud_agent.ports.audit import AuditRepository
 from cloud_agent.ports.audit_log import AuditLogQueries
 from cloud_agent.ports.command_executions import CommandExecutionQueries
@@ -67,6 +68,7 @@ __all__ = [
     "AgentMemoryRepository",
     "AttachmentRepository",
     "AttemptCommands",
+    "AttemptSummaries",
     "AuditLogQueries",
     "AuditRepository",
     "CommandExecutionQueries",

@@ -51,6 +51,7 @@ from cloud_agent.storage._sql.jobs import (
     lock_conversation_by_job,
     runnable_queued_turn,
 )
+from cloud_agent.storage._sql.pending_messages import HAND_OVER_AGAIN_SQL
 from cloud_agent.storage._sql.rows import job_row_to_dict, load_json
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage._sql.sandbox import (
@@ -983,6 +984,8 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
                 attempt_id,
                 retry_after_seconds,
             )
+            if released_state == QUEUED:
+                await conn.execute(HAND_OVER_AGAIN_SQL, released)
             # A member still naming the attempt would refuse every later reservation. The
             # restore release below reads a restoring group's reservation, so that one stays.
             await conn.execute(

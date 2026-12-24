@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/compute';
 import type { ComputeOperation } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
+import { operationFields } from '@/test/compute';
 
 import OperationActions from './OperationActions';
 
@@ -17,6 +18,7 @@ vi.mock('@/lib/api/compute', () => ({
 
 function move(over: Partial<ComputeOperation> = {}): ComputeOperation {
   return {
+    ...operationFields,
     id: 'move-a',
     request_id: 'request-a',
     kind: 'rotate',

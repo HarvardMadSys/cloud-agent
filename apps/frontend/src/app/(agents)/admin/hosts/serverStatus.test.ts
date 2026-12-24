@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
+import { allocationFields, hostFields, nodeAddress } from '@/test/compute';
 
 import { currentServers } from './serverStatus';
 
 function allocation(over: Partial<ComputeAllocation>): ComputeAllocation {
   return {
+    ...allocationFields,
     id: 'alloc-1',
     name: 'cloudlab-a',
     provider_id: 'cloudlab',
@@ -16,7 +18,7 @@ function allocation(over: Partial<ComputeAllocation>): ComputeAllocation {
     revision: 1,
     allowed_actions: [],
     blocked_reasons: [],
-    nodes: [{ id: 'node-1', name: 'node-1', hosts: ['compute-a'] }],
+    nodes: [{ ...nodeAddress, id: 'node-1', name: 'node-1', hosts: ['compute-a'] }],
     policy: {} as ComputeAllocation['policy'],
     ...over,
   };
@@ -27,6 +29,7 @@ const host = (
   status: string,
   over: Partial<ComputeServerSnapshot['hosts'][number]> = {},
 ): ComputeServerSnapshot['hosts'][number] => ({
+  ...hostFields,
   host: name,
   compute_node_id: null,
   allocation_id: null,

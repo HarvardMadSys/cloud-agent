@@ -35,7 +35,7 @@ from cloud_agent_shared.shared_protocol import HOST_VERSION_MENU_MAX_ITEMS
 
 if TYPE_CHECKING:
     import threading
-    from collections.abc import Collection, Iterator, Mapping
+    from collections.abc import Callable, Collection, Iterator, Mapping
     from typing import IO
 
     from cloud_agent_host.network.network_guard import HostNetworkGuard
@@ -145,6 +145,10 @@ class SandboxSpec:
 
 class SandboxProcess(ABC):
     """A running agent, exposing a line stream and a kill switch."""
+
+    #: What stands in for a line of ``lines`` past the byte limit, given its start; ``None``
+    #: refuses the line, which ends the process.
+    shorten_line: Callable[[str], str | None] | None = None
 
     @abstractmethod
     def lines(self) -> Iterator[str]:
@@ -340,7 +344,7 @@ class _PopenProcess(SandboxProcess):
 
     def lines(self) -> Iterator[str]:
         try:
-            yield from protocol_lines(self.chunks())
+            yield from protocol_lines(self.chunks(), shorten=self.shorten_line)
         except SandboxError:
             self.kill()
             raise

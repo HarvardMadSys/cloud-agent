@@ -42,7 +42,7 @@ async def test_the_claim_hands_the_message_over_at_once(monkeypatch):
     signal = JobEventSignal()
     signal.reset(listening=True)
     task = asyncio.create_task(
-        turns._hand_over_once_claimed(
+        turns._hand_over_in_order(
             store,  # type: ignore[arg-type]
             thread_id="athr_1",
             job_id=JOB,
@@ -73,7 +73,7 @@ async def test_without_a_signal_it_still_looks_on_its_clock(monkeypatch):
     monkeypatch.setattr(send_now_delivery, "deliver_handoff", handed)
     store = Store()
     task = asyncio.create_task(
-        turns._hand_over_once_claimed(
+        turns._hand_over_in_order(
             store,  # type: ignore[arg-type]
             thread_id="athr_1",
             job_id=JOB,
@@ -97,7 +97,7 @@ async def test_a_turn_that_ends_first_stops_the_wait(monkeypatch, state):
     signal = JobEventSignal()
     signal.reset(listening=True)
     task = asyncio.create_task(
-        turns._hand_over_once_claimed(
+        turns._hand_over_in_order(
             store,  # type: ignore[arg-type]
             thread_id="athr_1",
             job_id=JOB,

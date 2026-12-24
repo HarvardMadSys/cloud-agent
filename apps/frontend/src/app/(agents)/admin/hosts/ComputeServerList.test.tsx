@@ -5,6 +5,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ComputeAllocation } from '@/lib/api/compute';
+import { allocationFields, hostFields, nodeAddress } from '@/test/compute';
 
 import ComputeServerList from './ComputeServerList';
 
@@ -15,6 +16,7 @@ afterEach(() => {
 
 function creating(over: Partial<ComputeAllocation> = {}): ComputeAllocation {
   return {
+    ...allocationFields,
     id: 'resource-a',
     name: 'new-server',
     provider_id: 'cloudlab',
@@ -85,7 +87,7 @@ describe("a server's row", () => {
     name: 'node-b',
     observed_at: '2026-12-20T05:00:00Z',
     expires_at: new Date(Date.now() + 40 * 60_000).toISOString(),
-    nodes: [{ id: 'node-1', name: 'node 1', hosts: ['host-b'] }],
+    nodes: [{ ...nodeAddress, id: 'node-1', name: 'node 1', hosts: ['host-b'] }],
   });
 
   function row(loadOf?: Parameters<typeof ComputeServerList>[0]['loadOf']) {
@@ -96,6 +98,7 @@ describe("a server's row", () => {
           allocations: [ready],
           hosts: [
             {
+              ...hostFields,
               host: 'host-b',
               status: 'online',
               retained_groups: 2,

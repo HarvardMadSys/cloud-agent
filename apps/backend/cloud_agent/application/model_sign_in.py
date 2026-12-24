@@ -17,19 +17,20 @@ import base64
 import hashlib
 import json
 import secrets
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import urlencode, urlsplit
 
 import httpx
 
+from cloud_agent.application.growing_connection import ConnectionDeleted, GrowingConnection
 from cloud_agent.application.model_connection_check import (
     CHECKS_PER_HOUR,
     CheckStop,
     guard_base_url,
 )
-from cloud_agent.application.model_connection_save import CheckLimitReached, verify_endpoint
-from cloud_agent.application.model_connection_status import verification_status
+from cloud_agent.application.model_connection_save import CheckLimitReached
 from cloud_agent.application.model_connections import (
     model_connection_cipher,
     model_connections_enabled,
@@ -67,6 +68,7 @@ from cloud_agent_shared.model_connections import valid_api_key
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable, Mapping
 
+    from cloud_agent.application.model_connection_check import ReportProgress
     from cloud_agent.ports import ModelConnectionRepository, SourceControlRepository
 
 logger = get_logger(__name__)
@@ -293,12 +295,13 @@ async def finish_sign_in(
     user_id: str,
     code: str,
     state: str,
+    report: ReportProgress | None = None,
 ) -> SignInSaved:
     """Consume the owner's state, exchange the code and save the verified connection.
 
     Raises ``Refused`` or ``Unavailable``; ``CheckLimitReached``,
     ``VerificationTimedOut`` and ``VerificationRefused`` as a save does, which
-    the route answers the same way.
+    the route answers the same way. ``report`` is told each step from the key request on.
     """
     provider = _trip_ready()
     try:
@@ -326,8 +329,17 @@ async def finish_sign_in(
             f"{provider.name} did not return a usable code. Start again.",
         )
     name, models = await _reserve(store, provider, user_id=user_id)
+    _tell_key_stage(report)
     key = await exchange_code(provider, code=code, verifier=verifier)
-    return await _save_verified(store, provider, user_id=user_id, name=name, models=models, key=key)
+    return await _save_verified(
+        store, provider, user_id=user_id, name=name, models=models, key=key, report=report
+    )
+
+
+def _tell_key_stage(report: ReportProgress | None) -> None:
+    """Report that the provider is being asked for the key."""
+    if report is not None:
+        report({"stage": "key"})
 
 
 async def _save_verified(
@@ -338,24 +350,27 @@ async def _save_verified(
     name: str,
     models: list[str],
     key: str,
+    report: ReportProgress | None,
 ) -> SignInSaved:
-    """Verify the configured models with the provider's new key and save the usable ones."""
-    results = await verify_endpoint(
-        base_url=provider.base_url, api_key=key, models=models, every=False
+    """Verify the configured models with the provider's new key and save the usable ones.
+
+    The connection is there from the first of them on (``GrowingConnection``).
+    """
+    started = time.monotonic()
+    connection = GrowingConnection(
+        store.model_connections,
+        user_id=user_id,
+        values={
+            "id": new_connection_id(),
+            "name": name,
+            "base_url": provider.base_url,
+            "api_key_ciphertext": model_connection_cipher().encrypt(key),
+        },
+        models=models,
+        report=report,
     )
-    usable = [model for model in models if verification_status(model, results[model])["runtimes"]]
     try:
-        row = await store.model_connections.create_model_connection(
-            user_id=user_id,
-            values={
-                "id": new_connection_id(),
-                "name": name,
-                "base_url": provider.base_url,
-                "models": usable,
-                "api_key_ciphertext": model_connection_cipher().encrypt(key),
-                "model_checks": {model: results[model] for model in usable},
-            },
-        )
+        row = await connection.fill(base_url=provider.base_url, api_key=key)
     except ModelConnectionConflict:
         raise Refused(
             "conflict",
@@ -369,11 +384,22 @@ async def _save_verified(
             f"{taken.model} is already on your connection {taken.name}. "
             "Nothing was saved; try again.",
         ) from None
+    except ConnectionDeleted:
+        raise Refused(
+            "conflict",
+            "model_sign_in_connection_deleted",
+            f"The {provider.name} connection was deleted while its models were being set up.",
+        ) from None
     logger.info(
         "agent_model_sign_in_saved",
-        extra={"event": "agent_model_sign_in_saved", "models": len(usable)},
+        extra={
+            "event": "agent_model_sign_in_saved",
+            "models": len(row["models"]),
+            "first_model_ms": connection.first_saved_ms(started),
+            "all_models_ms": round((time.monotonic() - started) * 1000),
+        },
     )
-    return SignInSaved(row, [model for model in provider.models if model not in usable])
+    return SignInSaved(row, [model for model in provider.models if model not in row["models"]])
 
 
 class NoAnswer(Exception):
@@ -524,7 +550,9 @@ async def request_account_key(
     return key
 
 
-async def create_account(store: SignInStorage, *, user_id: str) -> SignInSaved:
+async def create_account(
+    store: SignInStorage, *, user_id: str, report: ReportProgress | None = None
+) -> SignInSaved:
     """Have the provider make the owner's account there, and save the verified connection.
 
     The owner's setup claim comes first, so that two setups at once cannot each be issued
@@ -551,10 +579,17 @@ async def create_account(store: SignInStorage, *, user_id: str) -> SignInSaved:
     try:
         async with asyncio.timeout(SETUP_SECONDS):
             name, models = await _reserve(store, provider, user_id=user_id)
+            _tell_key_stage(report)
             key = await request_account_key(provider, handle=claim.handle)
             logger.info("agent_model_account_issued", extra={"event": "agent_model_account_issued"})
             return await _save_verified(
-                store, provider, user_id=user_id, name=name, models=models, key=key
+                store,
+                provider,
+                user_id=user_id,
+                name=name,
+                models=models,
+                key=key,
+                report=report,
             )
     except TimeoutError:
         raise _account_unavailable(provider) from None

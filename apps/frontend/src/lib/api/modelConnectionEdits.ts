@@ -21,7 +21,7 @@ export type ModelChecks = Readonly<Record<string, ModelCheckState>>;
 
 const CHECK_STATES: readonly unknown[] = ['waiting', 'checking', 'checked'];
 
-function modelChecks(progress: Record<string, unknown>): ModelChecks {
+export function modelChecks(progress: Record<string, unknown>): ModelChecks {
   const models = Array.isArray(progress.models) ? progress.models : [];
   return Object.fromEntries(
     models

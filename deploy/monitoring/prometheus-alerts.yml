@@ -65,7 +65,10 @@ groups:
           summary: A turn has been queued for {{ $value | humanizeDuration }}
           description: >-
             Users are waiting. If every host slot is in use, add capacity or wait. If slots
-            are free, check that hosts are online and can take the turn.
+            are free, check that hosts are online and can take the turn. After a host was
+            lost, its chats are restored on the others one after another: at most half of a
+            host's slots restore at a time, and the other restores wait although slots are
+            free.
 
       # Full hosts are normal for a while, so this waits 30 minutes; one slot freed for a single evaluation resets it.
       - alert: CloudAgentHostSlotsFull

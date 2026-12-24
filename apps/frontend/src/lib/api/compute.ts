@@ -1,51 +1,16 @@
-import type { AdminAuditActor } from './admin';
 import type { ApiSchemas } from './generated';
 import { getJson, jsonRequest, requestJson, withQuery } from './request';
 
 const ROOT = '/admin/agent';
 
-export interface BlockedReason {
-  code: string;
-  message: string;
-}
+export type BlockedReason = ApiSchemas['ComputeBlockedReason'];
 
-export interface ComputeField {
-  key: string;
-  label: string;
-  type: 'text' | 'number' | 'select' | 'json' | 'textarea' | 'string_list';
-  required?: boolean;
-  advanced?: boolean;
-  section?: 'template' | 'access';
-  deployment_only?: boolean;
-  /** Set once in Settings → Compute; Add server shows it and sends none. */
-  setting?: boolean;
-  default?: unknown;
-  description?: string;
-  options?: { value: string; label: string }[];
-  modes?: ('attach' | 'provision')[];
-  min?: number;
-  max?: number;
-  max_length?: number;
-}
+/** A field sends only the options it sets. */
+export type ComputeField = ApiSchemas['ComputeField'];
 
-export interface ComputeProvider {
-  id: string;
-  label: string;
-  modes: ('attach' | 'provision')[];
-  capabilities: Record<string, boolean>;
-  fields: ComputeField[];
-  connection_fields: ComputeField[];
-  secret_label?: string;
-  requires_ssh_connection?: boolean;
-  provision_storage_path?: string | null;
-}
+export type ComputeProvider = ApiSchemas['ComputeProvider'];
 
-export interface ComputeCatalog {
-  providers: ComputeProvider[];
-  deployment_profiles: { id: string; label: string }[];
-  secret_store_configured: boolean;
-  ssh_connection_id?: string | null;
-}
+export type ComputeCatalog = ApiSchemas['ComputeCatalog'];
 
 /** The read sends every field, and a save sends them all back. */
 export type CloudLabDefaults = Required<ApiSchemas['CloudLabDefaults']>;
@@ -53,106 +18,27 @@ export type CloudLabDefaults = Required<ApiSchemas['CloudLabDefaults']>;
 /** The read sends every field, and a save sends them all back. */
 export type ChameleonDefaults = Required<ApiSchemas['ChameleonDefaults']>;
 
-export interface ComputeHostKey {
-  /** The known_hosts patterns: `203.0.113.7`, or `[203.0.113.7]:2222` off port 22. */
-  hosts: string[];
-  type: string;
-  fingerprint: string;
-  /** `@cert-authority` or `@revoked`, when the line has one. */
-  marker: string | null;
-}
+export type ComputeHostKey = ApiSchemas['ComputeHostKey'];
 
-export interface ComputeConnection {
-  id: string;
-  name: string;
-  provider_id: string;
-  configuration: Record<string, unknown>;
-  status: string;
-  masked_summary: string;
-  revision: number;
-  blocked_reasons: BlockedReason[];
-  /** `SHA256:…`; null until Check derives it. */
-  public_key_fingerprint?: string | null;
-  host_keys?: ComputeHostKey[];
-  /** Saved host-key lines that cannot be read; OpenSSH skips them. */
-  unreadable_host_keys?: number;
-  created_at?: string | null;
-  /** Null when no audit row was written. */
-  added_by?: AdminAuditActor | null;
-}
+/** Only an SSH key sends its fingerprint and host keys. */
+export type ComputeConnection = ApiSchemas['ComputeConnection'];
 
 /** A server's and the pool's policy are read with every field, and saved whole. */
 export type RenewalPolicy = Required<ApiSchemas['RenewalPolicy']>;
 
-export interface ComputeRotation {
-  enabled: boolean;
-  decide_at: string | null;
-  replace_after: string | null;
-  last: {
-    id: string;
-    state: string;
-    step: string;
-    message: string;
-    updated_at: string;
-    completed_at: string | null;
-  } | null;
-}
+export type ComputeRotation = ApiSchemas['ComputeRotation'];
 
-interface ComputeNode {
-  id: string;
-  address?: string | null;
-  port?: number | null;
-  username?: string | null;
-  name: string;
-  hosts: string[];
-}
-
-export interface ComputeAllocation {
-  id: string;
-  connection_id?: string | null;
-  ssh_connection_id?: string | null;
-  sandbox_storage_path?: string | null;
-  ssh_host_key_policy?: 'known_hosts' | 'registration' | null;
-  name: string;
-  provider_id: string;
-  state: string;
-  external_id: string | null;
-  expires_at: string | null;
-  observed_at: string | null;
-  created_at?: string | null;
-  check_interval_seconds?: number | null;
+/** Its renewal policy is sent with every field. */
+export type ComputeAllocation = Omit<ApiSchemas['ComputeAllocation'], 'policy'> & {
   policy: RenewalPolicy;
-  revision: number;
-  management_mode?: 'observe' | 'manage';
-  /** `absent` once the server's release has begun. */
-  desired_state?: 'present' | 'absent';
-  rotation?: ComputeRotation;
-  allowed_actions: string[];
-  blocked_reasons: BlockedReason[];
-  nodes: ComputeNode[];
-}
+};
 
 /** Why a move stopped with a replacement that may hold the last copy of its Host's files. */
 export type LastCopyReason = NonNullable<
   ApiSchemas['CancelComputeOperation']['acknowledged_reason']
 >;
 
-export interface ComputeOperation {
-  id: string;
-  request_id: string;
-  kind: string;
-  allocation_id: string | null;
-  state: string;
-  step: string;
-  message: string;
-  created_at: string;
-  updated_at: string;
-  allowed_actions: string[];
-  /** Set when a cancel deletes such a copy: the cancel is refused unless it names this reason. */
-  cancel_acknowledgement?: LastCopyReason | null;
-  blocked_reasons: BlockedReason[];
-  result?: Record<string, unknown> | null;
-}
+export type ComputeOperation = ApiSchemas['ComputeOperation'];
 
 /** The provider id is the catalog's string, and the form always sends a configuration. */
 export type ServerRequest = Omit<
@@ -165,30 +51,17 @@ export type ServerRequest = Omit<
 
 type DeploymentProfileRequest = ApiSchemas['AddDeploymentProfile'];
 
-export interface AutomaticComputeSetupStatus {
-  available: boolean;
-  deployment_sha: string | null;
-  blocked_reasons: BlockedReason[];
-  machine_defaults?: {
-    control: { address: string };
-  };
-  defaults?: Omit<AutomaticComputeSetupRequest, 'request_id'>;
-  pending_request_id?: string | null;
-}
+/** The inputs of a setup already asked for are the request's, without its id. */
+export type AutomaticComputeSetupStatus = Omit<
+  ApiSchemas['ComputeAutomaticSetupStatus'],
+  'defaults'
+> & {
+  defaults?: Omit<AutomaticComputeSetupRequest, 'request_id'> | null;
+};
 
 export type AutomaticComputeSetupRequest = ApiSchemas['AutomaticDeploymentSetup'];
 
-export interface RetirementImpact {
-  allocation_id: string;
-  revision: number;
-  nodes: ComputeNode[];
-  hosts: string[];
-  active_attempts: number;
-  retained_groups: number;
-  global_active_host: string | null;
-  allowed_actions: string[];
-  blocked_reasons: BlockedReason[];
-}
+export type RetirementImpact = ApiSchemas['ComputeRetirementImpact'];
 
 function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return getJson<T>(`${ROOT}${path}`, signal);
@@ -203,16 +76,16 @@ export const getComputeProviders = (signal?: AbortSignal) =>
 export const getComputeConnections = (signal?: AbortSignal) =>
   get<{ connections: ComputeConnection[] }>('/compute-connections', signal);
 export const saveComputeDeploymentProfile = (body: DeploymentProfileRequest) =>
-  write<{ profile: { id: string; label: string } }>('/compute-deployment-profiles', body);
+  write<ApiSchemas['ComputeDeploymentProfileResponse']>('/compute-deployment-profiles', body);
 export const getComputeAutomaticSetup = (signal?: AbortSignal) =>
   get<AutomaticComputeSetupStatus>('/compute-automatic-setup', signal);
 export const createAutomaticComputeSetup = (body: AutomaticComputeSetupRequest) =>
-  write<{ profiles: { id: string; label: string }[] }>(
+  write<ApiSchemas['ComputeAutomaticSetupResponse']>(
     '/compute-deployment-profiles/automatic',
     body,
   );
 export const setComputeSshKey = (sshConnectionId: string) =>
-  write<{ ssh_connection_id: string }>(
+  write<ApiSchemas['ComputeSignInKey']>(
     '/compute-ssh-key',
     { ssh_connection_id: sshConnectionId },
     'PUT',
@@ -226,20 +99,9 @@ export const getChameleonDefaults = (signal?: AbortSignal) =>
 export const saveChameleonDefaults = (defaults: ChameleonDefaults) =>
   write<{ defaults: ChameleonDefaults }>('/compute-defaults/chameleon', defaults, 'PUT');
 
-export interface ComputeServerSnapshot {
+export type ComputeServerSnapshot = Omit<ApiSchemas['ComputeServerSnapshot'], 'allocations'> & {
   allocations: ComputeAllocation[];
-  hosts: {
-    host: string;
-    compute_node_id: string | null;
-    allocation_id: string | null;
-    retained_groups: number;
-    status: string;
-    removal_pending?: boolean;
-    allows_new_groups?: boolean;
-  }[];
-  active_host: string | null;
-  observed_at: string;
-}
+};
 
 export const getComputeServers = (signal?: AbortSignal) =>
   get<ComputeServerSnapshot>('/servers', signal);
@@ -252,7 +114,7 @@ export const removeComputeServer = (
   expectedRevision: number,
   { force = false }: { force?: boolean } = {},
 ) =>
-  write<{ removed: true }>(
+  write<ApiSchemas['ComputeRemoved']>(
     `/servers/${encodeURIComponent(id)}${force ? '?force=true' : ''}`,
     { expected_revision: expectedRevision },
     'DELETE',
@@ -284,14 +146,7 @@ export const saveComputeConnection = (
 export const createComputeServer = (body: ServerRequest) =>
   write<{ operation: ComputeOperation }>('/servers', body);
 
-export interface ServerCheck {
-  ready: boolean;
-  // False when the machine could not be checked at all.
-  reachable: boolean;
-  operating_system: string | null;
-  architecture: string | null;
-  blocked_reasons: BlockedReason[];
-}
+export type ServerCheck = ApiSchemas['ComputeServerCheck'];
 export const checkComputeServer = (
   body: Pick<
     ServerRequest,
@@ -357,7 +212,7 @@ export const validateComputeConnection = (id: string) =>
   );
 /** Refused while a server's records or the auto-scaling policy name it. */
 export const removeComputeConnection = (id: string, expectedRevision: number) =>
-  write<{ removed: true }>(
+  write<ApiSchemas['ComputeRemoved']>(
     `/compute-connections/${encodeURIComponent(id)}`,
     { expected_revision: expectedRevision },
     'DELETE',
@@ -489,29 +344,7 @@ export interface CloudLabAutoscalingSnapshot {
   profile_reservations: CloudLabProfileReservation[];
 }
 
-interface CloudLabPreferredNode {
-  node_type: string;
-  site: string;
-  available: number;
-  total: number;
-  introduced_year: number;
-  physical_cores: number;
-  logical_threads: number;
-  memory_gib: number;
-}
-
-export interface CloudLabPreferredNodesSnapshot {
-  nodes: CloudLabPreferredNode[];
-  observed_at: string;
-  source: string;
-  filters: {
-    total_greater_than: number;
-    minimum_introduced_year: number;
-    minimum_physical_cores: number;
-    minimum_memory_gib: number;
-    general_purpose_only: boolean;
-  };
-}
+export type CloudLabPreferredNodesSnapshot = ApiSchemas['CloudLabPreferredNodes'];
 
 type CloudLabAutoscalingPolicyWrite = Omit<CloudLabAutoscalingPolicy, 'revision'>;
 

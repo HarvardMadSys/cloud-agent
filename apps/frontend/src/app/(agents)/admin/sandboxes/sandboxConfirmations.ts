@@ -94,6 +94,12 @@ export function actionConfirmation(
   if (kind === 'stop') return stopConfirmation(sandbox);
   if (kind === 'delete' || kind === 'discard')
     return deleteConfirmation(kind, sandbox, deletionRetryExhausted);
+  if (kind === 'recover')
+    return (
+      'The server first checks that S3 still has the checkpoint. The next message to ' +
+      `${sandbox.member_count === 1 ? 'its session' : `one of its ${sessionCount(sandbox.member_count)}`} ` +
+      'then restores the sandbox. Messages that already failed are not sent again.'
+    );
   if (kind === 'archive') return removeConfirmation(sandbox, deletionComplete, staleInventoryEntry);
   return null;
 }

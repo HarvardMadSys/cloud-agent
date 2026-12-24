@@ -9,6 +9,7 @@ import type { ComputeCatalog, ComputeConnection } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
 import { expectReady } from '@/test/heldRequest';
 import { reviewAndApply, startEditing } from '@/test/reviewedSettings';
+import { connectionFields, providerFields } from '@/test/compute';
 
 import ComputeSettings from './ComputeSettings';
 
@@ -35,6 +36,7 @@ vi.mock('@/lib/api/compute', async (original) => ({
 }));
 
 const sshProvider: ComputeCatalog['providers'][number] = {
+  ...providerFields,
   id: 'existing_ssh',
   label: 'Existing SSH server',
   modes: ['attach'],
@@ -45,10 +47,19 @@ const sshProvider: ComputeCatalog['providers'][number] = {
 };
 
 function cloud(id: string, label: string): ComputeCatalog['providers'][number] {
-  return { id, label, modes: ['provision'], capabilities: {}, fields: [], connection_fields: [] };
+  return {
+    ...providerFields,
+    id,
+    label,
+    modes: ['provision'],
+    capabilities: {},
+    fields: [],
+    connection_fields: [],
+  };
 }
 
 const catalog: ComputeCatalog = {
+  ssh_connection_id: null,
   providers: [sshProvider, cloud('cloudlab', 'CloudLab'), cloud('chameleon', 'Chameleon')],
   deployment_profiles: [],
   secret_store_configured: true,
@@ -171,6 +182,7 @@ describe('Settings → Compute', () => {
       machine_defaults: { control: { address: 'control.example.org' } },
     });
     const key: ComputeConnection = {
+      ...connectionFields,
       id: 'new-key',
       name: 'Control-plane key',
       provider_id: 'existing_ssh',

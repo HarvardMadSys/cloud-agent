@@ -98,6 +98,7 @@ export function useJobComposerSettings(job: AgentJob, inherited: InheritedModel)
     // Holds Send while the turn would inherit a source that can no longer run.
     inheritedUnavailable: choiceUnavailable,
     choice,
+    setChosenModel,
     rewrite: rewriteSource(config, choice),
     effort,
     effortDropped: fits ? '' : wantedEffort,

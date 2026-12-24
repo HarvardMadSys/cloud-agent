@@ -4,8 +4,10 @@ import { useT } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import type { ModelSignInOffer } from '@/lib/api/modelConnections';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import { DeferredModelSetupProgress } from '@/components/features/settings/DeferredModelSetupProgress';
 import { ModelConnectionsLink } from '@/components/features/settings/ModelConnectionsLink';
 import { ModelSignInButton } from '@/components/features/settings/ModelSignInButton';
+import { useModelSetup } from '@/components/features/settings/modelSetup';
 import { leadingProvidedSource } from './providedModels';
 
 /** Shown while nothing can run until the owner adds a connection of their own or enables one. */
@@ -52,9 +54,25 @@ function noticeCopy(config: AgentConfigApi, t: Translate): NoticeCopy {
   };
 }
 
-export function ModelConnectionNotice({ config }: { config: AgentConfigApi | null }) {
+export function ModelConnectionNotice({
+  config,
+  setupStays = false,
+}: {
+  config: AgentConfigApi | null;
+  /** Say how far a setup is to its end, not only until something can run. */
+  setupStays?: boolean;
+}) {
   const t = useT();
-  if (!config?.model_connection_required) return null;
+  const { setup } = useModelSetup();
+  if (!config) return null;
+  if (setup && (setupStays || config.model_connection_required)) {
+    return (
+      <div className="my-3 min-w-0 rounded-xl border border-border p-4">
+        <DeferredModelSetupProgress setup={setup} />
+      </div>
+    );
+  }
+  if (!config.model_connection_required) return null;
   const copy = noticeCopy(config, t);
   return (
     <div role="status" className="my-3 min-w-0 space-y-2 rounded-xl border border-border p-4">

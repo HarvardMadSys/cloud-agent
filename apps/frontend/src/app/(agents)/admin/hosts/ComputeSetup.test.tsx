@@ -12,6 +12,7 @@ import type {
   ComputeConnection,
 } from '@/lib/api/compute';
 import { expectReady, expectWaiting, press } from '@/test/heldRequest';
+import { connectionFields, providerFields } from '@/test/compute';
 
 import ComputeSetup from './ComputeSetup';
 
@@ -25,6 +26,7 @@ vi.mock('@/lib/api/compute', () => ({
 }));
 
 const sshConnection = (id: string, name: string): ComputeConnection => ({
+  ...connectionFields,
   id,
   name,
   provider_id: 'existing_ssh',
@@ -500,9 +502,11 @@ describe('Server setup', () => {
 describe('the SSH key automatic setup reaches this node with', () => {
   const catalog: ComputeCatalog = {
     secret_store_configured: true,
+    ssh_connection_id: null,
     deployment_profiles: [],
     providers: [
       {
+        ...providerFields,
         id: 'existing_ssh',
         label: 'Existing SSH server',
         modes: ['attach'],

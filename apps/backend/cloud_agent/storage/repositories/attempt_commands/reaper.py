@@ -20,6 +20,7 @@ from cloud_agent.storage._sql.events import insert_events
 from cloud_agent.storage._sql.goals import goal_after_terminal
 from cloud_agent.storage._sql.hosts import release_host_slot
 from cloud_agent.storage._sql.jobs import fail_discontinuous_follow_ups, fail_unrunnable_follow_ups
+from cloud_agent.storage._sql.pending_messages import HAND_OVER_AGAIN_SQL
 from cloud_agent.storage._sql.sandbox import release_restore
 from cloud_agent.storage._sql.sandbox_transitions import (
     REAP_ATTEMPT_GROUP_SQL,
@@ -218,6 +219,7 @@ async def _write_outcome(conn: Any, job_id: str, outcome: _Outcome) -> None:
             "WHERE id = $1",
             job_id,
         )
+        await conn.execute(HAND_OVER_AGAIN_SQL, job_id)
 
 
 class ReaperMixin(AttemptCommandsBase, AttemptCommands):
