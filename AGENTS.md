@@ -419,10 +419,8 @@ system ([operations](docs/developer/operations.md#owner-model-connections)).
 only in the claim and residency of its owner's turn on it. The member's CLI
 holds it in its environment and activation tmpfs, never in argv, and the runner
 masks it in durable output. Accepted: repository code, dependencies and the
-agent can read it and send it out. An encrypted scanning copy is kept with the
-sandbox group record once a key is bound to a residency, even after the
-connection is deleted; nothing reads it, and no execution path selects it.
-Deleting the connection does not revoke the key at the provider.
+agent can read it and send it out. Deleting the connection erases the stored
+key, but does not revoke it at the provider.
 
 **Verification.** Nothing is saved unverified, and nobody declares a
 connection's APIs by hand. Creating a connection, or changing its key or Base

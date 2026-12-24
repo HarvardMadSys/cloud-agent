@@ -673,6 +673,27 @@ a chat's first turn does. Earlier releases used the server's own
 prebuild that failed for its repository's size now works. Where it is the lower
 one, a larger repository now fails there as it does in a chat.
 
+### Copies of owners' model keys are deleted
+
+A model key that a sandbox used was also kept as an encrypted copy in
+`agent_model_connection_scan_keys`, even after its owner replaced the key or
+deleted the connection. Nothing read the copies. They are no longer made, and
+`0179_delete_model_key_copies` deletes the ones that exist. This is permanent:
+the downgrade changes nothing.
+
+The revision locks only the rows it deletes, which no request needs. It waits at
+most five seconds for each lock and fails without a change when it cannot get
+one; apply it again. The control plane being replaced serves on it until its
+replacement does, but still makes copies in that time. Once it is stopped, run
+the revision's statement again to delete those too; it can be run any number of
+times:
+
+```sql
+DELETE FROM agent_model_connection_scan_keys;
+```
+
+Database backups made before the upgrade still hold the copies.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier

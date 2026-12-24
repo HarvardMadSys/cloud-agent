@@ -6,24 +6,19 @@ import asyncio
 
 import asyncpg
 import pytest
-from tests.support.agent_jobs import (
-    claim_job as _claim,
-    create_job,
-    reserve_shared_chat,
-    shared_claim_attestation as _shared_claim_attestation,
-)
+from tests.support.agent_jobs import create_job, reserve_shared_chat
 from tests.support.follow_ups import append_follow_up
-from tests.support.model_connections import OTHER_OWNER_ID, OWNER_ID, admit_owner
-
-from cloud_agent.application.model_connections import (
-    bind_residency_access,
-    connection_access,
-    model_connection_cipher,
-    model_connection_scan_cipher,
-    new_connection_id,
+from tests.support.model_connections import (
+    OTHER_OWNER_ID,
+    OWNER_ID,
+    TEST_API_KEY,
+    admit_owner,
+    use_test_cipher,
 )
+
+from cloud_agent.application.model_connections import bind_residency_access, new_connection_id
 from cloud_agent.domain.model_connections import ModelConnectionConflict
-from cloud_agent_shared.model_connections import ProtocolPlan
+from cloud_agent_shared.model_connections import ModelConnectionAccess
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -388,7 +383,6 @@ async def test_a_residency_binds_only_to_its_owners_current_connection(job_pool,
         "connection_id": connection["id"],
         "thread_id": job["thread_id"],
         "generation": sandbox["residency_generation"],
-        "scan_key_ciphertext": "scan-1",
     }
 
     assert not await job_store.model_connections.bind_residency(
@@ -455,7 +449,6 @@ async def test_a_change_to_the_connection_releases_the_residencies_started_befor
         revision=1,
         thread_id=job["thread_id"],
         generation=sandbox["residency_generation"],
-        scan_key_ciphertext="scan-1",
     )
     if change == "rotate":
         assert await _commit(job_store, connection, {"api_key_ciphertext": "ciphertext-2"})
@@ -489,194 +482,32 @@ async def test_a_change_to_the_connection_releases_the_residencies_started_befor
         revision=1,
         thread_id=job["thread_id"],
         generation=sandbox["residency_generation"],
-        scan_key_ciphertext="scan-1",
     ), "a released residency cannot be bound again"
 
 
-async def test_a_relayed_residency_is_bound_without_a_scan_copy_of_the_key(job_pool, job_store):
-    """Its group is handed a placeholder: there is no key in it to scan for."""
+async def test_a_key_handed_to_a_sandbox_leaves_no_copy(job_pool, job_store, monkeypatch):
+    """The connection's own row holds the only one, so deleting it erases the key."""
+    use_test_cipher(monkeypatch)
     connection = await _connection(job_store)
     job, _claim, sandbox = await _reserve_shared_chat(job_store)
-    bind = {
-        "user_id": OWNER_ID,
-        "connection_id": connection["id"],
-        "revision": 1,
-        "thread_id": job["thread_id"],
-        "generation": sandbox["residency_generation"],
-    }
 
-    assert await job_store.model_connections.bind_residency(scan_key_ciphertext=None, **bind)
-    member = await _membership(job_pool, job["thread_id"])
-    assert member["residency_model_connection_id"] == connection["id"]
-    assert member["residency_model_connection_revision"] == 1
-    assert await _scan_ciphertexts(job_pool, sandbox["sandbox_id"]) == []
-
-    # The same revision handed over as a key later (the deployment's secret
-    # was cleared) keeps its copy then: nothing stood in its place.
-    assert await job_store.model_connections.bind_residency(scan_key_ciphertext="scan-1", **bind)
-    assert await _scan_ciphertexts(job_pool, sandbox["sandbox_id"]) == ["scan-1"]
-
-    # Bound as the owner's own, so a change to the connection still finds it.
-    await job_store.model_connections.update_model_connection(
-        user_id=OWNER_ID, connection_id=connection["id"], changes={"enabled": False}
-    )
-    [released] = await job_store.model_connections.release_stale_residencies(
-        user_id=OWNER_ID, connection_id=connection["id"]
-    )
-    assert released["thread_id"] == job["thread_id"]
-
-
-_CIPHER_SECRET = "model-connection-store-test-key-0123456789abcdef"
-
-
-async def _keyed_connection(store, *, name: str, key: str, model: str = "gpt-4.1") -> dict:
-    await admit_owner(store, OWNER_ID)
-    row = await store.model_connections.create_model_connection(
+    assert await bind_residency_access(
+        job_store.model_connections,
         user_id=OWNER_ID,
-        values={
-            "id": new_connection_id(),
-            "name": name,
-            "base_url": "https://models.example/v1",
-            "models": [model],
-            "api_key_ciphertext": model_connection_cipher().encrypt(key),
-            "model_checks": {model: _facts()},
-        },
-    )
-    return row
-
-
-async def _second_shared_chat(store, sandbox_id: str) -> tuple[dict, dict, dict]:
-    """Another of user-1's chats, in a sandbox group of its own on the same host."""
-    job = await _create_job(store, repo=None, base_sha="b" * 40, task_prompt=sandbox_id)
-    claim = await _claim(
-        store,
-        worker_id=f"worker-{sandbox_id}",
-        lease_ttl_seconds=60,
-        host="shared-runner",
-        host_credential_hash="test-credential-hash",
-        claim_attestation=_shared_claim_attestation(),
-    )
-    assert claim is not None and claim["id"] == job["id"]
-    sandbox = await store.sandbox.reserve_thread_sandbox(
-        thread_id=job["thread_id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        host="shared-runner",
-        sandbox_id=sandbox_id,
-        container_name=f"freeinference-{sandbox_id}",
-        runtime_id="claude-code",
-        runtime_version=claim.get("runtime_version"),
-        sandbox_image_digest=claim.get("sandbox_image_digest"),
-        execution_profile=job["execution_profile"],
-    )
-    residency = await store.residency.establish_residency(
-        thread_id=job["thread_id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        host="shared-runner",
-        sandbox_id=sandbox_id,
-        ttl_seconds=1800,
-    )
-    assert residency is not None
-    return job, claim, {**sandbox, "residency_generation": residency["generation"]}
-
-
-async def _bind(store, row: dict, job: dict, generation: int) -> bool:
-    current = await store.model_connections.get_model_connection(
-        user_id=OWNER_ID, connection_id=row["id"]
-    )
-    return await bind_residency_access(
-        store.model_connections,
-        user_id=OWNER_ID,
-        access=connection_access(
-            current,
-            ProtocolPlan("chat_completions", "chat_completions"),
-            model_connection_cipher(),
-            user_id=OWNER_ID,
-            thread_id=job["thread_id"],
-            model=job["model"],
+        access=ModelConnectionAccess(
+            connection_id=connection["id"],
+            revision=1,
+            base_url=connection["base_url"],
+            protocol="chat_completions",
+            api_key=TEST_API_KEY,
         ),
         thread_id=job["thread_id"],
-        generation=generation,
+        generation=sandbox["residency_generation"],
     )
 
-
-async def _scan_ciphertexts(pool, sandbox_id: str) -> list[str]:
-    """The scan-only copies of the keys a group was handed, as stored, oldest first."""
-    async with pool.acquire() as conn:
-        rows = await conn.fetch(
-            "SELECT key_ciphertext FROM agent_model_connection_scan_keys "
-            "WHERE sandbox_id = $1 ORDER BY id",
-            sandbox_id,
-        )
-    return [str(row["key_ciphertext"]) for row in rows]
-
-
-async def _scan_copies(pool, sandbox_id: str) -> set[str]:
-    """The scan-only copies of the keys a group was handed, decrypted."""
-    cipher = model_connection_scan_cipher()
-    return {cipher.decrypt(ciphertext) for ciphertext in await _scan_ciphertexts(pool, sandbox_id)}
-
-
-async def test_a_groups_scan_holds_only_the_keys_its_own_members_were_handed(
-    job_pool, job_store, monkeypatch
-):
-    """Two connections, two groups of one owner: neither scan sees the other's key."""
-    monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _CIPHER_SECRET)
-    first = await _keyed_connection(job_store, name="A", key="key-for-group-a-1111")
-    second = await _keyed_connection(job_store, name="B", key="key-for-group-b-2222", model="b")
-    unused = await _keyed_connection(job_store, name="Unused", key="key-never-used-3333", model="c")
-    job_a, _claim_a, group_a = await _reserve_shared_chat(job_store)
-    job_b, _claim_b, group_b = await _second_shared_chat(job_store, "asbx_second_group")
-
-    assert await _bind(job_store, first, job_a, group_a["residency_generation"])
-    assert await _bind(job_store, second, job_b, group_b["residency_generation"])
-
-    in_a = await _scan_copies(job_pool, group_a["sandbox_id"])
-    in_b = await _scan_copies(job_pool, group_b["sandbox_id"])
-    assert in_a == {"key-for-group-a-1111"}
-    assert in_b == {"key-for-group-b-2222"}
-    assert "key-never-used-3333" not in in_a | in_b
-    assert unused["id"] not in {first["id"], second["id"]}
-
-
-@pytest.mark.parametrize("then", ["delete"])
-async def test_a_key_a_group_used_stays_in_its_scan_after_rotation_or_deletion(
-    job_pool, job_store, monkeypatch, then
-):
-    monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _CIPHER_SECRET)
-    row = await _keyed_connection(job_store, name="A", key="first-key-aaaa")
-    job, claim, group = await _reserve_shared_chat(job_store)
-    assert await _bind(job_store, row, job, group["residency_generation"])
-
-    assert await _commit(
-        job_store, row, {"api_key_ciphertext": model_connection_cipher().encrypt("second-key-bbbb")}
-    )
-    # The next process gets the new key, under a new residency generation.
-    renewed = await job_store.residency.establish_residency(
-        thread_id=job["thread_id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        host="shared-runner",
-        sandbox_id=group["sandbox_id"],
-        ttl_seconds=1800,
-    )
-    assert await _bind(job_store, row, job, renewed["generation"])
-    if then == "delete":
-        await job_store.model_connections.delete_model_connection(
-            user_id=OWNER_ID, connection_id=row["id"]
-        )
-
-    assert await _scan_copies(job_pool, group["sandbox_id"]) == {
-        "first-key-aaaa",
-        "second-key-bbbb",
-    }
-    if then == "delete":
-        # The scan copies never stand in for the execution key.
-        tombstone = await job_store.model_connections.get_model_connection(
-            user_id=OWNER_ID, connection_id=row["id"]
-        )
-        assert tombstone["api_key_ciphertext"] is None
+    member = await _membership(job_pool, job["thread_id"])
+    assert member["residency_model_connection_id"] == connection["id"]
+    assert await job_pool.fetchval("SELECT COUNT(*) FROM agent_model_connection_scan_keys") == 0
 
 
 async def test_an_expired_residency_cannot_be_bound(job_pool, job_store):
@@ -695,10 +526,7 @@ async def test_an_expired_residency_cannot_be_bound(job_pool, job_store):
         revision=1,
         thread_id=job["thread_id"],
         generation=sandbox["residency_generation"],
-        scan_key_ciphertext="scan-1",
     )
-    async with job_pool.acquire() as conn:
-        assert await conn.fetchval("SELECT count(*) FROM agent_model_connection_scan_keys") == 0
 
 
 async def test_reservations_are_atomic_all_or_nothing_and_need_no_connection(job_pool, job_store):

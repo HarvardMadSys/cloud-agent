@@ -537,7 +537,6 @@ async def test_the_placeholder_of_a_relayed_owner_turn_resolves_to_that_owners_c
         revision=1,
         thread_id=job["thread_id"],
         generation=sandbox["residency_generation"],
-        scan_key_ciphertext=None,
     )
     caller = await models.resolve_model_relay_caller(**lookup)
     assert caller is not None and caller["owned"]

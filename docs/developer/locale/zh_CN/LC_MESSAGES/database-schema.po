@@ -1070,9 +1070,10 @@ msgstr ""
 
 #: ../developer/database-schema.md
 msgid ""
-"The lineage a ready Fork records, from the source's native session to the"
-" target's within one sandbox group. Written once."
-msgstr "完成的 Fork 记录下的谱系：在同一个沙箱组内，从源对话的原生会话指向目标对话的原生会话。只写入一次。"
+"No longer used: `agent_session_forks` records from which native session a"
+" Fork came. It keeps the rows of earlier Forks until a later revision "
+"drops it."
+msgstr "已不再使用：`agent_session_forks` 记录了 Fork 来自哪个原生会话。该表保留早期 Fork 的行，直到以后的某个修订删除它。"
 
 #: ../developer/database-schema.md
 msgid "`agent_recent_requests`"
@@ -1930,10 +1931,9 @@ msgstr ""
 
 #: ../developer/database-schema.md
 msgid ""
-"An encrypted copy of a key handed to a sandbox group, one per group, "
-"connection and key revision, kept with the group even after the "
-"connection is deleted. Nothing reads it."
-msgstr "交给某个沙箱组的密钥的加密副本，每个组、连接和密钥版本各一份；即使连接已删除，它也随组一直保留。没有任何代码读取它。"
+"No longer used, and empty: earlier releases kept an encrypted copy of "
+"each key handed to a sandbox group in it. A later revision drops it."
+msgstr "已不再使用，并且是空表：早期版本会在其中保存交给沙箱组的每个密钥的加密副本。以后的某个修订会删除它。"
 
 #: ../developer/database-schema.md
 msgid "`agent_model_account_handles`"

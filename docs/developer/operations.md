@@ -4136,10 +4136,8 @@ accepted risks.
 - **Changes take effect at once.** A verified new key or Base URL, disabling or
   deleting closes every process on the old state, stopping its turn; renaming or
   removing models closes nothing.
-- **Scan copies.** Binding a key to a residency still records an encrypted copy
-  against the sandbox group, kept after the connection is deleted, though
-  nothing reads it. Deleting a connection does not revoke the key at the
-  provider.
+- **Deleted connections.** Deleting a connection erases its key from the
+  database, but does not revoke it at the provider.
 
 ### The request meter
 

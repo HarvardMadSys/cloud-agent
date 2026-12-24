@@ -40,7 +40,10 @@ KNOWN_NUMBER_COLLISIONS: dict[str, tuple[str, ...]] = {}
 
 #: Tables the chain leaves standing that no Python code reads. Each needs a
 #: reason, because "nobody got to it" is how the next one gets added.
-KNOWN_ORPHANS: dict[str, str] = {}
+KNOWN_ORPHANS: dict[str, str] = {
+    "agent_model_connection_scan_keys": "no longer written; a later revision drops it",
+    "agent_native_session_edges": "no longer written; a later revision drops it",
+}
 
 
 def _revision_pair(path: Path) -> tuple[str, tuple[str, ...]]:
@@ -268,8 +271,9 @@ def test_no_table_stands_after_the_chain_without_a_reader_or_a_reason() -> None:
         f"tables the chain retires are standing again: {sorted(still_standing)}"
     )
 
-    source = _backend_source()
-    orphans = {table for table in live if table not in source}
+    # Writing a table is not reading it.
+    names = set(re.findall(r"\w+", re.sub(r"INSERT INTO \w+", "", _backend_source())))
+    orphans = live - names
     unexplained = orphans - set(KNOWN_ORPHANS)
     assert not unexplained, (
         f"tables created by the chain and read by no Python code: {sorted(unexplained)}. "
@@ -278,7 +282,7 @@ def test_no_table_stands_after_the_chain_without_a_reader_or_a_reason() -> None:
     for table in KNOWN_ORPHANS:
         if table not in live:
             continue  # dropped -- the register entry is merely historical
-        assert table not in source, (
+        assert table not in names, (
             f"{table} is recorded as an orphan but Python code now reads it; "
             "drop its KNOWN_ORPHANS entry"
         )
