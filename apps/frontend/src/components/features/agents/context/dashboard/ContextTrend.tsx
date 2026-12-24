@@ -115,7 +115,7 @@ export function ContextTrend({
     if (next) setState((current) => ({ ...current, view: 'areas', adaptive: false }));
     toggleOverview(next);
   };
-  const visible = columns.slice(from, to + 1);
+  const visible = useMemo(() => columns.slice(from, to + 1), [columns, from, to]);
   const delta = state.mode === 'delta';
   const scale = trendScale(columns, state, from, to);
   const hasDuration = scale.durationMs > 0;

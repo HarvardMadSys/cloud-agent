@@ -1,17 +1,23 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import type { ContextPointApi } from '@/lib/api/agents';
+import { getThreadContextDna, type ContextPointApi } from '@/lib/api/agents';
 import { ContextTrend } from './ContextTrend';
+import { swatchOf } from './palette';
 
 vi.mock('@/lib/api/agents', async (original) => ({
   ...(await original<typeof import('@/lib/api/agents')>()),
   getThreadContextDna: vi.fn(async () => ({ requests: [] })),
 }));
+
+vi.mock('./palette', async (original) => {
+  const actual = await original<typeof import('./palette')>();
+  return { ...actual, swatchOf: vi.fn(actual.swatchOf) };
+});
 
 afterEach(cleanup);
 
@@ -135,4 +141,23 @@ it('names no gap for a request on its own whose parts are all of it', () => {
   unmount();
   render(<Trend points={[first]} />);
   expect(screen.getByText('Rest of the input, not itemized')).toBeInTheDocument();
+});
+
+it('draws no band again as the pointer crosses the columns', async () => {
+  const items = Array.from({ length: 40 }, (_, item) => [`k${item}`, 'tool_results', 100]);
+  vi.mocked(getThreadContextDna).mockResolvedValueOnce({
+    requests: POINTS.map(({ index }) => ({ index, folded_tokens: 0, items })),
+  } as never);
+  render(<Trend />);
+  fireEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'DNA' }));
+  await act(async () => undefined);
+  const plot = chart().querySelector('svg')!;
+  expect(plot.querySelectorAll('rect[data-part]')).toHaveLength(POINTS.length * items.length);
+
+  vi.mocked(swatchOf).mockClear();
+  fireEvent(plot, Object.assign(new Event('pointermove', { bubbles: true }), { clientX: 0 }));
+  expect(card()).toBeInTheDocument();
+  // The card and the legend name a few parts; the bands are 200.
+  expect(vi.mocked(swatchOf).mock.calls.length).toBeLessThan(items.length);
 });

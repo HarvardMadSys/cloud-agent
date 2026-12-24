@@ -3,10 +3,11 @@
 // Each request drawn as the stored items it carried, one band per item. Adapted from bowenliang123/
 // dsh-context `trendDnaBars.tsx` (Apache-2.0, commit 32982aa6aa2c70fbda6b81281de98a72ea625001).
 
+import { memo } from 'react';
 import { partOf, swatchOf } from './palette';
-import { dnaDelta, type DnaItems } from './trendModel';
+import { dnaDelta, type DnaItems, type TrendColumn } from './trendModel';
 
-export function DnaColumns({
+function DnaColumnsView({
   visible,
   bands,
   delta,
@@ -14,7 +15,7 @@ export function DnaColumns({
   y,
   width,
 }: {
-  visible: number[];
+  visible: TrendColumn[];
   bands: ReadonlyMap<number, DnaItems>;
   delta: boolean;
   x: (i: number) => number;
@@ -23,10 +24,10 @@ export function DnaColumns({
 }) {
   return (
     <>
-      {visible.map((index, i) => {
+      {visible.map(({ index }, i) => {
         const items = bands.get(index);
         if (!items) return null;
-        const previous = i > 0 ? (bands.get(visible[i - 1]) ?? null) : null;
+        const previous = i > 0 ? (bands.get(visible[i - 1].index) ?? null) : null;
         const stacks = dnaStacks(items, delta ? previous : null, delta);
         return stacks.map(({ items: stack, dir }) => {
           let acc = 0;
@@ -54,6 +55,9 @@ export function DnaColumns({
     </>
   );
 }
+
+/** Thousands of bands, so the pointer over them must draw none again. */
+export const DnaColumns = memo(DnaColumnsView);
 
 function dnaStacks(
   items: DnaItems,
