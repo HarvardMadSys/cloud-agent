@@ -27,6 +27,7 @@ function definition(key: string, label = key): HostSettingDefinition {
     minimum: 1,
     maximum: 128,
     scope: 'runner',
+    guide: '',
   };
 }
 

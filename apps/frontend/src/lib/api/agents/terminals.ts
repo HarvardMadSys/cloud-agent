@@ -1,21 +1,18 @@
 import { fetchWithAuth, jsonOrThrow } from '../client';
+import type { ApiSchemas } from '../generated';
 import { jsonRequest, requestJson, requestOk } from '../request';
 import { pause, reconnectDelay, retryAfterMs } from '../reconnect';
+import type { Sent } from '../sent';
 import { splitFrames, type SseFrame } from '../sse';
 import { STREAM_IDLE_TIMEOUT_MS, watchConnection, type WatchedConnection } from '../streamWatchdog';
 import { APIError } from '@/lib/utils/errors';
 
-export interface AgentTerminalApi {
-  id: string;
-  shell: string;
-  state: string;
-}
+export type AgentTerminalApi = Sent<ApiSchemas['AgentTerminalSessionResponse']>;
 
-export interface AgentTerminalListApi {
-  terminals: AgentTerminalApi[];
-  max_sessions: number;
-  max_input_bytes: number;
-}
+/** The profiling block comes only with a measured request, and the client does not read it. */
+export type AgentTerminalListApi = Sent<
+  Omit<ApiSchemas['AgentTerminalSessionListResponse'], 'profiling'>
+>;
 
 export async function listAgentTerminals(jobId: string): Promise<AgentTerminalListApi> {
   return requestJson(`/v1/agent/jobs/${encodeURIComponent(jobId)}/terminals`);

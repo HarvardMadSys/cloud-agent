@@ -7,6 +7,8 @@ import { settledRevision } from '@/components/features/agents/context/ContextVie
 
 function turn(overrides: Partial<ContextTurnApi> = {}): ContextTurnApi {
   return {
+    job_id: 'j1',
+    turn_no: 1,
     state: 'running',
     requests: 2,
     ...overrides,
@@ -31,11 +33,15 @@ function point(seq: number): ContextPointApi {
     model: 'm',
     delta_tokens: null,
     after_compaction: false,
+    categories: null,
+    step_ms: null,
+    usage_id: null,
   };
 }
 
 function view(overrides: Partial<ThreadContextApi> = {}): ThreadContextApi {
   return {
+    thread_id: 't1',
     generated_at: '2026-10-31T09:00:00Z',
     latest: null,
     peak: null,

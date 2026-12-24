@@ -25,6 +25,7 @@ function execution(
     id: `1:c${index}`,
     job_id: 'j1',
     turn_no: 1,
+    attempt_id: 1,
     attempt_no: 1,
     command: `grep -rn needle src/module-${index}.ts`,
     command_truncated: false,
@@ -43,12 +44,15 @@ function execution(
     output_chars: 240,
     output_truncated: false,
     program: 'grep',
+    runtime: 'claude-code',
+    tool: 'Bash',
     ...overrides,
   };
 }
 
 function page(rows: CommandExecutionApi[], next: string | null = null): ThreadCommandsApi {
   return {
+    generated_at: '2026-10-30T09:00:00Z',
     slow_cutoff_ms: 10_000,
     summary: {
       total: rows.length,
@@ -58,6 +62,9 @@ function page(rows: CommandExecutionApi[], next: string | null = null): ThreadCo
       cumulative_ms: rows.reduce((sum, row) => sum + (row.duration_ms ?? 0), 0),
       durations_known: rows.length,
       durations_missing: 0,
+      running: 0,
+      unknown: 0,
+      duration_basis: 'recorded',
       background: 0,
     },
     coverage: {

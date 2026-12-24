@@ -9,7 +9,6 @@ import {
 } from '@/lib/api/pendingMessages';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { APIError, failureText } from '@/lib/utils/errors';
-import { withGoalCommand } from '../composer/composerCommands';
 import { composerOverrides } from '../composer/ConversationComposer';
 import { notDeliveredText } from '../composer/PendingMessageQueue';
 import type { ComposerDraftStore } from '../composer/useComposerDraft';
@@ -80,10 +79,9 @@ export function useFollowUpSend({
   isArchived: boolean;
   scroll: { followLatest: () => void };
 }) {
-  const { setValue: setFollowUp } = draft;
   const { inherited, settings, attachments, mcp, ssh } = followUp;
   const { choice, effort } = settings;
-  const { chosenSkills, setChosenSkills, setGoalHint, followUpBox } = followUp;
+  const { chosenSkills, setChosenSkills, setGoalHint } = followUp;
   const { submitting, setSubmitting, sendRequestedRef, actionRequestedRef } = followUp;
   const { actionAcceptedJobId, setActionAcceptedJobId, setActionError } = followUp;
   // True only while the draft's own command starts (`startCommand`).
@@ -116,12 +114,6 @@ export function useFollowUpSend({
     queue,
     modelUnavailable: settings.inheritedUnavailable,
   };
-
-  function insertGoalCommand() {
-    setGoalHint(null);
-    setFollowUp(withGoalCommand);
-    followUpBox.current?.focus();
-  }
 
   /**
    * `/goal <objective>` on an existing conversation: the platform schedules the first round from
@@ -309,7 +301,6 @@ export function useFollowUpSend({
     watchPr,
     resume: recovery('resume', t('outcome.resumePrompt'), resumeBlocker(recoveryInputs)),
     retry: recovery('retry', job.prompt ?? '', retryBlocker(recoveryInputs)),
-    insertGoalCommand,
     applyGoalObjective,
     submitFollowUp,
     steerNow,

@@ -130,7 +130,6 @@ export function JobComposer({
   setActionError,
   submitFollowUp,
   steerNow,
-  insertGoalCommand,
   onReload,
   todo,
   view,
@@ -166,7 +165,6 @@ export function JobComposer({
     command: GoalCommandControls['submit'],
   ) => void;
   steerNow: (command: GoalCommandControls['submit']) => void;
-  insertGoalCommand: () => void;
   onReload?: () => void;
   /** The shown turn's to-dos, for the status line. */
   todo?: ComposerTodosControl;
@@ -227,7 +225,7 @@ export function JobComposer({
     value: followUp,
     setValue: setFollowUp,
     focusComposer: () => followUpBox.current?.focus(),
-    onNeedsObjective: () => setGoalHint(t('goal.needsObjective')),
+    setHint: setGoalHint,
     onApply: applyGoalObjective,
     onError: setActionError,
     onContext: openContext,
@@ -408,7 +406,7 @@ export function JobComposer({
                     onOpenSkills={() => setSkillsOpen(true)}
                     skillSummary={String(selectedSkills.length)}
                     goalSummary={t('commands.goalHint')}
-                    onOpenGoal={insertGoalCommand}
+                    onOpenGoal={goalCommand.insert}
                     mcp={mcp}
                     ssh={ssh}
                     onOpen={() => {

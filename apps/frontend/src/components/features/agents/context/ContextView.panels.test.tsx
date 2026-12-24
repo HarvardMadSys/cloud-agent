@@ -57,6 +57,9 @@ function point(index: number, overrides: Partial<ContextPointApi> = {}): Context
     model: null,
     delta_tokens: null,
     after_compaction: false,
+    categories: null,
+    step_ms: null,
+    usage_id: null,
     ...overrides,
   };
 }
@@ -64,15 +67,20 @@ function point(index: number, overrides: Partial<ContextPointApi> = {}): Context
 function view(): ThreadContextApi {
   const requests = [point(0), point(1), point(2), point(3)];
   return {
+    thread_id: 't1',
     generated_at: '2026-10-15T12:00:00Z',
     latest: { point: requests[3], compacted_after: false, turn_active: false },
     peak: requests[1],
     turns: [
       {
+        job_id: 'j1',
+        turn_no: 1,
         state: 'succeeded',
         requests: 2,
       },
       {
+        job_id: 'j2',
+        turn_no: 2,
         state: 'succeeded',
         requests: 2,
       },
@@ -114,6 +122,7 @@ function commandsPage(): ThreadCommandsApi {
     output_truncated: false,
   } as const;
   return {
+    generated_at: '2026-10-30T09:00:00Z',
     slow_cutoff_ms: 10_000,
     summary: {
       total: 2,
@@ -123,6 +132,9 @@ function commandsPage(): ThreadCommandsApi {
       cumulative_ms: 3_000,
       durations_known: 2,
       durations_missing: 0,
+      running: 0,
+      unknown: 0,
+      duration_basis: 'recorded',
       background: 0,
     },
     coverage: {
@@ -206,6 +218,7 @@ function filesPage(): FileActivityApi {
         removed: 1,
         added_unknown_ops: 0,
         removed_unknown_ops: 0,
+        operations: 1,
         last_at: '2026-10-31T09:00:00Z',
       },
     ],
