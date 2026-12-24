@@ -244,15 +244,50 @@ async def test_the_next_release_reaches_a_host_that_an_unfinished_update_left_of
     else:
         await host_is("offline", "b" * 40)
         assert (await run_next(r))["step"] == "waiting_for_heartbeat"
-    # The control plane is replaced by the next release.
+    # The control plane is replaced by the next release, and that one before its update ran.
+    release.sha = "d" * 40
+    async with host_pool_db.acquire() as conn:
+        await conn.execute("UPDATE agent_compute_operations SET next_attempt_at=NOW()")
+    assert (await run_next(r))["step"] == "superseded"
+    await r.worker.reconciler.schedule()
     release.sha = "e" * 40
     await _run_what_is_due(r, host_pool_db, 6)
 
     upgrades = [op for op in await r.repo.list_operations() if op["kind"] == "upgrade"]
     if sent:
-        assert [op["state"] for op in upgrades] == ["succeeded", "cancelled"]
+        assert [op["state"] for op in upgrades] == ["succeeded", "cancelled", "cancelled"]
         assert deployed == [("c", False), ("e", True)]
     else:
         assert [op["state"] for op in upgrades] == ["cancelled"]
         assert deployed == []
     assert alerts == []
+
+
+@pytest.mark.parametrize("pool", [True, False])
+async def test_a_committed_release_that_stops_names_the_server_at_its_provider(
+    pool, host_pool_db, host_pool_store, hosts, monkeypatch, alerts
+):
+    """Nobody uses the server any more, and it costs money, whoever added it."""
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    if pool:
+        await _in_the_pool(r, host_pool_db)
+    assert (await run_next(r))["state"] == "succeeded"
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            """UPDATE agent_compute_allocations
+               SET configuration=configuration||'{"name":"agent-one"}'"""
+        )
+    row = await r.repo.get_allocation(r.op["allocation_id"])
+    retire = await r.commands.retire(
+        row["id"],
+        RetireComputeRequest(request_id="release", expected_revision=row["revision"]),
+        actor="admin",
+    )
+    r.provider.inspect.return_value.ref.config["name"] = "agent-one"
+    r.provider.release.side_effect = ProviderError("credential_invalid", "Expired")
+    await _run_what_is_due(r, host_pool_db, 3)
+    assert (await r.repo.get_operation(retire["id"]))["state"] == "blocked"
+    [(event, reason)] = alerts
+    assert event == "compute_operation_failing"
+    assert reason.startswith("retire stopped: credential_invalid. Look for agent-one (")
+    assert row["external_id"] in reason

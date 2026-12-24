@@ -50,7 +50,8 @@ def passes(operation: dict[str, Any], code: str, *, retryable: bool) -> bool:
     - ``retire`` until it asks the provider to release anything. It reads the server, whose
       identity every run checks again, stops the runner, removes self-test sandboxes and takes the
       inventory. Doing any of that twice changes nothing.
-    - ``upgrade`` like the deployment of ``acquire``, until it restores the previous release.
+    - ``upgrade`` like the deployment of ``acquire``. It also restores the previous release again,
+      and never the new one in its place.
     """
     if operation.get("kind") not in _KINDS:
         return False
@@ -67,7 +68,7 @@ def _repeats_over_ssh(operation: dict[str, Any]) -> bool:
         return bool(known) and step not in _ACQUIRE_ELSEWHERE
     if kind == "retire":
         return step == "checking_retention"
-    return kind == "upgrade" and step != "restoring"
+    return kind == "upgrade"
 
 
 def request_outstanding(operation: dict[str, Any], allocation: dict[str, Any] | None) -> bool:

@@ -35,6 +35,12 @@ from cloud_agent.application.compute_rotation import (
 )
 from cloud_agent.application.compute_setup import HostRelease, load_control_plane_host_release
 from cloud_agent.application.compute_steps import OperationSteps
+from cloud_agent.application.compute_update_recovery import (
+    RESTORE_UNANSWERED,
+    ROLLOUT_UNANSWERED,
+    ComputeUpdateRecovery,
+    rollout_unanswered,
+)
 from cloud_agent.domain.compute import (
     CONNECTION_REJECTED,
     MOVE_OUT_RENEWAL_LEAD_SECONDS,
@@ -60,7 +66,6 @@ from cloud_agent.ports.external.compute_provider import (
 )
 from cloud_agent.ports.external.host_bootstrap import (
     BootstrapIntent,
-    BootstrapResult,
     DeploymentProfile,
 )
 from cloud_agent.providers.compute import compute_config
@@ -79,12 +84,6 @@ logger = get_logger(__name__)
 
 _RELEASE_MUTATIONS = {"acquire", "import", "upgrade", "retire", "rotate", "discard"}
 _RELEASE_ACTIVE = {"pending", "running", "waiting", "unknown"}
-# Prepare can fail without draining. An administrator's retry clears the counter.
-_RELEASE_ATTEMPTS = 3
-# In an update's result while a deployment may have replaced the running Host and its outcome is
-# not known. Such an update goes on with the Host offline, which may be that deployment's doing.
-# In the parameters of the next release's update when it follows one that ended like that.
-_ROLLOUT_UNANSWERED = "rollout_unanswered"
 # A deployment drain fence normally lasts one rollout. One kept this long on a Host
 # off the control plane's commit is reported: someone has to resume it.
 _RELEASE_FENCE_ALERT_AFTER = timedelta(minutes=30)
@@ -224,6 +223,7 @@ class ComputeReconciler:
         self.release = ComputeRelease(self)
         self.acquisition = ComputeAcquisition(self)
         self.retirement = ComputeRetirement(self)
+        self.update_recovery = ComputeUpdateRecovery(self)
         self._move_out_reminded: set[str] = set()
         self._move_out_blocked_reported: set[str] = set()
         self._release_fenced_since: dict[str, datetime] = {}
@@ -697,7 +697,7 @@ class ComputeReconciler:
                 return
             # A server returns to an earlier commit after a rollback: a request of its own.
             request_id = f"{request_id}:{last['id']}"
-        unanswered = bool(last and (last.get("result") or {}).get(_ROLLOUT_UNANSWERED))
+        unanswered = last is not None and rollout_unanswered(last)
         host = await self.host_pool.get_host(host=hosts[0]["host"])
         if host is None or not host.get("enrolled"):
             return
@@ -708,7 +708,7 @@ class ComputeReconciler:
         parameters = {
             "allocation_id": row["id"],
             "deployment_sha": release.sha,
-            **({_ROLLOUT_UNANSWERED: True} if unanswered else {}),
+            **({ROLLOUT_UNANSWERED: True} if unanswered else {}),
         }
         await self.repository.create_operation(
             request_id=request_id,
@@ -798,21 +798,11 @@ class ComputeReconciler:
         if registered is None:
             return
         intent = self.bootstrap_intent(operation, allocation, node)
-        host = await self.host_pool.get_host(host=intent.host)
-        if host is None or not host.get("enrolled"):
-            await self.steps.wait(
-                operation,
-                "waiting_for_heartbeat",
-                "Waiting for the Host to register before updating it.",
-            )
+        host = await self._host_to_update(operation, intent)
+        if host is None:
             return
-        if host.get("drain_fence_active"):
-            await self.steps.wait(
-                operation,
-                "waiting_for_drain",
-                "Waiting for the current deployment drain to finish.",
-                retry=60,
-            )
+        if (operation.get("result") or {}).get(RESTORE_UNANSWERED):
+            await self.update_recovery.restore(operation, registered, profile, intent)
             return
         # Sent as bytes: the stored profile records this release only once the Host runs it,
         # so a failed rollout can still restore the stored bundle.
@@ -821,12 +811,7 @@ class ComputeReconciler:
         )
         advertises = shared_deployment_capability(release.sha) in (host.get("capabilities") or [])
         if not advertises:
-            unanswered = bool(
-                operation.get("result", {}).get(
-                    _ROLLOUT_UNANSWERED,
-                    (operation.get("parameters") or {}).get(_ROLLOUT_UNANSWERED),
-                )
-            )
+            unanswered = rollout_unanswered(operation)
             if host.get("status") != "online" and not unanswered:
                 await self.steps.wait(
                     operation,
@@ -835,7 +820,7 @@ class ComputeReconciler:
                 )
                 return
             if not operation.get("result", {}).get("deployed"):
-                await self.steps.checkpoint(operation, "deploying", {_ROLLOUT_UNANSWERED: True})
+                await self.steps.checkpoint(operation, "deploying", {ROLLOUT_UNANSWERED: True})
                 deployed = await self.bootstrap.deploy(
                     registered,
                     release_profile,
@@ -847,18 +832,18 @@ class ComputeReconciler:
                     bundle=release.bundle,
                 )
                 if not deployed.ready:
-                    await self._recover_failed_release(
+                    await self.update_recovery.recover(
                         operation, registered, profile, intent, deployed
                     )
                     return
                 await self.steps.checkpoint(operation, "verifying_host", {"deployed": True})
             readiness = await self.bootstrap.readiness(registered, release_profile, intent)
             if not readiness.ready:
-                await self._recover_failed_release(
+                await self.update_recovery.recover(
                     operation, registered, profile, intent, readiness
                 )
                 return
-            await self.steps.checkpoint(operation, "verifying_host", {_ROLLOUT_UNANSWERED: None})
+            await self.steps.checkpoint(operation, "verifying_host", {ROLLOUT_UNANSWERED: None})
             host = await self.host_pool.get_host(host=intent.host)
             if (
                 host is None
@@ -892,51 +877,27 @@ class ComputeReconciler:
             result={"deployment_sha": release.sha, "blocked_reasons": []},
         )
 
-    async def _recover_failed_release(
-        self,
-        operation: dict[str, Any],
-        node: NodeObservation,
-        profile: DeploymentProfile,
-        intent: BootstrapIntent,
-        deployed: BootstrapResult,
-    ) -> None:
-        """Retry a rollout that left the previous generation up; otherwise restore it."""
-        reasons = deployed.blocked_reasons
-        # Only an explicit dark host is restored: restoring one that still serves drains it.
-        replaced = deployed.advertising is False
-        if not replaced:
-            if deployed.advertising is True:
-                attempts = int(operation.get("result", {}).get("release_attempts") or 0) + 1
-                if attempts < _RELEASE_ATTEMPTS:
-                    await self.steps.wait(
-                        operation,
-                        "deploying",
-                        "The rollout stopped before replacing the running generation.",
-                        result={"release_attempts": attempts, _ROLLOUT_UNANSWERED: None},
-                        retry=300,
-                    )
-                    return
-            await self.bootstrap_blocked(operation, reasons)
-            return
-        if operation.get("result", {}).get("restore_attempted"):
-            await self.bootstrap_blocked(operation, reasons)
-            return
-        await self.steps.checkpoint(
-            operation, "restoring", {"restore_attempted": True, "deployed": False}
-        )
-        restored = await self.bootstrap.deploy(
-            node, profile, intent, None, prerequisites=False, reenroll=False
-        )
-        if not restored.ready:
-            await self.bootstrap_blocked(operation, restored.blocked_reasons or reasons)
-            return
-        await self.steps.finish(
-            operation,
-            "blocked",
-            "restored",
-            "The new release failed and the host is serving its previous release again.",
-            result={"restored": True, _ROLLOUT_UNANSWERED: None},
-        )
+    async def _host_to_update(
+        self, operation: dict[str, Any], intent: BootstrapIntent
+    ) -> dict[str, Any] | None:
+        """The registered Host that no other deployment drains, or None while waiting for it."""
+        host = await self.host_pool.get_host(host=intent.host)
+        if host is None or not host.get("enrolled"):
+            await self.steps.wait(
+                operation,
+                "waiting_for_heartbeat",
+                "Waiting for the Host to register before updating it.",
+            )
+            return None
+        if host.get("drain_fence_active"):
+            await self.steps.wait(
+                operation,
+                "waiting_for_drain",
+                "Waiting for the current deployment drain to finish.",
+                retry=60,
+            )
+            return None
+        return host
 
     async def require_fresh_host(self, host: dict[str, Any] | None) -> None:
         """Refuse to record a release the control plane cannot currently reach."""

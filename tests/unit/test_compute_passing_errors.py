@@ -99,7 +99,7 @@ def _known(step: str, **result) -> dict:
             False,
         ),
         ({"kind": "upgrade", "step": "deploying"}, "ssh_connection_failed", True),
-        ({"kind": "upgrade", "step": "restoring"}, "ssh_connection_failed", False),
+        ({"kind": "upgrade", "step": "restoring"}, "ssh_connection_failed", True),
         # Node moves, renewals and reads of a server have rules of their own.
         ({"kind": "rotate", "step": "copying_final"}, "ssh_connection_failed", False),
         ({"kind": "extend", "step": "pending"}, "invalid_response", False),
@@ -500,6 +500,52 @@ async def test_an_update_whose_lost_deployment_failed_restores_the_host(monkeypa
         False,
     ]
     assert alerts == [("compute_operation_failing", "upgrade stopped: restored")]
+
+
+@pytest.mark.parametrize("then", ["the update goes on", "an administrator retries"])
+@pytest.mark.asyncio
+async def test_a_restore_that_loses_its_connection_is_repeated_and_not_the_new_release(
+    monkeypatch, alerts, then
+):
+    """The first one may have worked, and the new release would take the Host down again."""
+    h, release = _update(monkeypatch, [_answer(False, False), _lost_connection(), _answer(True)])
+    await _run(h)
+    assert (h.operation["state"], h.operation["step"]) == ("waiting", "restoring")
+    # The Host reports what it last ran, which can be the release that failed.
+    h.allocation["hosts"][0]["capabilities"] = [shared_deployment_capability(release.sha)]
+    if then == "an administrator retries":
+        del h.operation["result"]["restore_attempted"]
+    await _run(h)
+    assert (h.operation["state"], h.operation["step"]) == ("blocked", "restored")
+    old = h.allocation["deployment_profile"]["deployment_sha"]
+    calls = h.bootstrap.deploy.await_args_list
+    assert [(call.args[1].deployment_sha, call.kwargs.get("resume", False)) for call in calls] == [
+        (release.sha, False),
+        (old, False),
+        (old, True),
+    ]
+    h.repository.advance_host_release.assert_not_awaited()
+    assert alerts == [("compute_operation_failing", "upgrade stopped: restored")]
+
+
+@pytest.mark.asyncio
+async def test_a_restore_that_never_answers_blocks_without_the_new_release(monkeypatch, alerts):
+    h, release = _update(monkeypatch, [_answer(False, False), _lost_connection()])
+    await _run(h, 6)
+    assert (h.operation["state"], h.operation["step"]) == ("blocked", "restoring")
+    sent = [call.args[1].deployment_sha for call in h.bootstrap.deploy.await_args_list]
+    assert sent.count(release.sha) == 1
+    assert len(sent) == 7
+    assert len(alerts) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_restore_that_failed_is_not_repeated_by_itself(monkeypatch, alerts):
+    h, _ = _update(monkeypatch, [_answer(False, False), _answer(False, False)])
+    await _run(h)
+    assert (h.operation["state"], h.operation["step"]) == ("blocked", "restoring")
+    assert not h.operation["result"].get("restore_unanswered")
+    assert h.bootstrap.deploy.await_count == 2
 
 
 @pytest.mark.asyncio

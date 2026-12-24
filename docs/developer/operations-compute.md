@@ -335,8 +335,9 @@ advance together with the allocations and autoscaling reservations using them,
 so a later replacement or pool member sees one revision. The deployment's
 readiness check does not wait for these hosts; they take new chats again when
 they report the new commit. A rollout that took the running generation down and
-then failed restores the previous stored bundle. File-backed profiles are never
-rewritten.
+then failed restores the previous stored bundle. If the connection is lost
+meanwhile, the restore is repeated and the new release is not deployed again.
+File-backed profiles are never rewritten.
 
 An update that has to wait, for example because the control plane cannot reach
 the Host's sandbox manager, tries again after 30 seconds and then twice as long
@@ -899,9 +900,11 @@ when the release of an abandoned replacement node stops for any reason. It is
 also sent at the sixth lost connection or unreadable answer in a row, when an
 acquisition or a release of a server of the auto-scaling pool stops for any
 reason, because the pool then adds no server, and when an update stops for any
-reason, because its Host takes no new chats. It names
-the Host or server and the kind of operation; the control plane's log has the
-type of an internal error under `compute_operation_failed`.
+reason, because its Host takes no new chats. A release that stops after it is
+committed alerts for every server, because the server may cost money until its
+provider deletes it: the alert gives its name and ID there, to look for and delete.
+The alert names the Host or server and the kind of operation; the control plane's
+log has the type of an internal error under `compute_operation_failed`.
 
 | Result | Recovery |
 | --- | --- |

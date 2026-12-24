@@ -9,7 +9,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.compute_creation_progress import BOOT_TIMEOUT, progress_result
+from cloud_agent.application.compute_creation_progress import (
+    BOOT_TIMEOUT,
+    progress_result,
+    provider_name,
+)
 from cloud_agent.application.compute_passing_errors import PASSING_ERRORS
 from cloud_agent.deployment.operational_health import deliver_event
 from cloud_agent.logging_utils import get_logger
@@ -34,6 +38,22 @@ def server_name(row: dict[str, Any]) -> str:
     """A server's name in an alert: its Host when it has one."""
     hosts = row.get("hosts") or []
     return str(hosts[0]["host"] if hosts else row["name"])
+
+
+def name_at_provider(row: dict[str, Any]) -> str:
+    """How to find a server at its provider, for a message that sends someone to look there."""
+    name = (row.get("configuration") or {}).get("name") or row["name"]
+    return f"{name} ({row.get('external_id')}) at {provider_name(row.get('provider_id'))}"
+
+
+def _releases(operation: dict[str, Any], row: dict[str, Any] | None) -> bool:
+    """Whether the server takes no work any more and only its provider still has to delete it."""
+    return bool(
+        row
+        and operation.get("kind") == "retire"
+        and row.get("release_committed_at")
+        and row.get("external_id")
+    )
 
 
 async def _deliver(event: str, *, host: str, reason: str) -> None:
@@ -178,14 +198,16 @@ class OperationSteps:
         """Alert that work nobody watches stopped for an administrator.
 
         The auto-scaling pool adds no server until its stopped acquisition or release is settled,
-        and a Host whose update stopped takes no new chats.
+        a Host whose update stopped takes no new chats, and a server whose committed release
+        stopped may cost money, whoever added it.
         """
         kind = operation.get("kind")
         if kind not in {"acquire", "retire", "upgrade"}:
             return
+        row = None
         if kind != "upgrade":
             row = await self._allocation_if_readable(operation)
-            if not (row or {}).get("autoscaling_owned"):
+            if not (row or {}).get("autoscaling_owned") and not _releases(operation, row):
                 return
         reasons = result.get("blocked_reasons") or []
         code = str(reasons[0].get("code")) if reasons else step
@@ -196,6 +218,11 @@ class OperationSteps:
             # Reported where it was found.
             return
         outcome = "stopped as unknown" if state == "unknown" else f"stopped: {code}"
+        if row is not None and _releases(operation, row):
+            outcome += (
+                f". Look for {name_at_provider(row)}, and delete it if it is still there: it may "
+                "cost money until then"
+            )
         await self.report_failing(operation, code, outcome)
 
     @staticmethod
