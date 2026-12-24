@@ -74,6 +74,7 @@ def _asked_for(thread_id: str) -> Mapping[str, Mapping[str, Any]]:
         "agent_environment_version_variables": {"phase": "runtime"},
         "agent_memories": {"origin": "manual"},
         "agent_native_memory_imports": {"content_digest": digest},
+        "agent_native_session_edges": {"source_native_session_id": "source"},
         "agent_operation_measurements": {"thread_id": thread_id},
         "agent_operator_connection_residencies": {"operator_connection_id": PROVIDED},
         "agent_sandbox_checkpoints": {"sha256": digest},

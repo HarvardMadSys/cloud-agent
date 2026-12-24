@@ -8,7 +8,7 @@ It locks only the rows it deletes, which no request needs. It waits at most
 ``lock_timeout`` (five seconds) for each lock and otherwise fails with nothing changed. The
 control plane this release replaces serves on this revision, but still makes copies until
 its replacement does, so a later revision drops the table: the upgrade notes give the
-statement to run once that control plane is gone, and a test keeps the two the same.
+statement to run once that control plane is gone, and a test runs both.
 
 The deleted copies cannot be restored: the downgrade changes nothing.
 
