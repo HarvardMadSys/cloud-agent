@@ -92,6 +92,17 @@ def test_a_retried_answer_ends_its_thinking_and_an_empty_one_leaves_none(tmp_pat
     assert _thinking(events) == [("r1", "cut off")]
 
 
+def test_thinking_a_cut_off_turn_left_open_is_not_the_next_ones(tmp_path):
+    events = _events(
+        tmp_path,
+        _started("reasoning", "r1"),
+        _thought("r1", "earlier"),
+        _note("turn/started", turn={"id": "turn-b"}),
+        _started("agentMessage", "m1"),
+    )
+    assert _thinking(events) == []
+
+
 def test_a_subagents_thinking_is_kept_apart(tmp_path):
     events = _events(
         tmp_path,

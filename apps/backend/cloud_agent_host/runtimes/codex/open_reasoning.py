@@ -48,6 +48,9 @@ class OpenReasoning:
         if method == "item/reasoning/summaryTextDelta":
             self._add(held, params)
             return None
+        if method == "turn/started":
+            # What a turn that was cut off left open is not this one's.
+            self._open.pop(thread, None)
         if method not in {"item/started", "turn/completed", "error"}:
             return None
         item = params.get("item")
