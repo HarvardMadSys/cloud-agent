@@ -87,7 +87,12 @@ class EnrollmentMixin(HostPoolBase, HostPoolRepository):
         labels: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         async with self._pool.acquire() as conn, conn.transaction():
-            await lock_compute_entry(conn)
+            # A host already here may be starting turns. Hold off claims and reservations, as a
+            # removal does, or a claim could add an attempt that the locks below do not cover.
+            replaces = await conn.fetchval(
+                "SELECT EXISTS (SELECT 1 FROM agent_runner_hosts WHERE host = $1)", host
+            )
+            await lock_compute_entry(conn, exclusive=replaces)
             if enrollment_token_hash is not None and not await conn.fetchval(
                 "SELECT 1 FROM agent_host_enroll_tokens "
                 "WHERE token_hash=$1 AND host=$2 AND consumed_host=$2 AND consumed_at IS NOT NULL",
