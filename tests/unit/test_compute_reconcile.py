@@ -114,6 +114,7 @@ def harness(monkeypatch, *, kind="acquire", identified=False):
     }
     allocation = {
         "id": "allocation-a",
+        "name": "Server A",
         "provider_id": "cloudlab",
         "mode": "provision",
         "external_id": REF.external_id if identified else None,
@@ -1120,7 +1121,12 @@ async def test_upgrade_deploys_the_release_then_records_it(monkeypatch, mode, ma
     # The release's own bytes go out; the profile still names its stored bundle.
     assert deployed.args[1].source_bundle == PROFILE.source_bundle
     assert deployed.args[3] is None
-    assert deployed.kwargs == {"prerequisites": False, "reenroll": False, "bundle": release.bundle}
+    assert deployed.kwargs == {
+        "prerequisites": False,
+        "reenroll": False,
+        "resume": False,
+        "bundle": release.bundle,
+    }
     h.repository.advance_host_release.assert_awaited_once_with(
         allocation_id=h.allocation["id"],
         previous_sha=PROFILE.deployment_sha,
@@ -1227,7 +1233,7 @@ async def test_a_still_advertising_rollout_retries_before_it_blocks(monkeypatch)
     await h.reconciler.execute(h.operation)
     finished = h.repository.finish_operation.await_args.kwargs
     assert finished["state"] == "waiting"
-    assert finished["result"] == {"release_attempts": 1}
+    assert finished["result"] == {"release_attempts": 1, "rollout_unanswered": None}
     assert finished["retry_after_seconds"] == 300
     h.bootstrap.deploy.assert_awaited_once()
 

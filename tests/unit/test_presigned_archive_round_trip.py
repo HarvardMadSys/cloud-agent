@@ -29,7 +29,7 @@ from tests.support.archive_requests import (
     StubVersioning,
     relayed_signer,
 )
-from tests.support.fake_s3 import FakeS3
+from tests.support.fake_s3 import FakeS3, S3Refusal
 
 from cloud_agent_host.archive import (
     sandbox_archive_presigned as presigned,
@@ -39,11 +39,13 @@ from cloud_agent_host.archive import (
 from cloud_agent_host.archive.sandbox_archive_presigned import (
     ArchiveSigningError,
     PresignedS3ArchiveClient,
+    S3ArchiveError,
 )
 from cloud_agent_host.archive.sandbox_archive_s3 import (
     S3_CONNECT_TIMEOUT_S,
     S3_READ_TIMEOUT_S,
     SandboxArchiveAlreadyExists,
+    SandboxArchiveDownloadError,
     SandboxArchiveReceipt,
     SandboxArchiveS3Uploader,
     SandboxArchiveUploadError,
@@ -230,6 +232,79 @@ def test_a_checkpoint_is_read_back_from_its_own_version_in_ranges(
     # Ranges of 2, 2 and 1 KiB, named before the first was read, signed together.
     assert archive.signer.batches == [["put_object"], ["get_object"] * 3]
     assert archive.store.asked[-1] == f"restoring_checkpoint runner-a {receipt.version_id}"
+
+
+@pytest.mark.parametrize("ranges", [False, True], ids=["one stream", "ranges"])
+@pytest.mark.parametrize(
+    ("gone", "code", "invalid"),
+    [
+        ("marked deleted", None, False),
+        ("version deleted", "NoSuchVersion", True),
+        ("everything deleted", "NoSuchVersion", True),
+        ("answered", "NoSuchKey", True),
+        ("answered", "NoSuchBucket", False),
+        ("answered", "AccessDenied", False),
+    ],
+)
+def test_only_a_checkpoint_object_that_is_gone_is_called_that(
+    archive: Archive,
+    monkeypatch: pytest.MonkeyPatch,
+    ranges: bool,
+    gone: str,
+    code: str | None,
+    invalid: bool,
+) -> None:
+    """Every read names a version, so a delete marker over it changes nothing."""
+    if ranges:
+        monkeypatch.setattr(sandbox_archive_ranges, "RANGE_BYTES", 2048)
+        monkeypatch.setattr(sandbox_archive_s3, "RANGED_DOWNLOAD_MIN_BYTES", 4096)
+    body = bytes(range(256)) * 20
+    digest = hashlib.sha256(body).hexdigest()
+    receipt = archive.uploader.upload_checkpoint(
+        sandbox_id=SANDBOX,
+        generation=1,
+        checkpoint_id="c" * 32,
+        body=io.BytesIO(body),
+        size=len(body),
+        sha256=digest,
+    )
+    versions = archive.s3.versions[receipt.key]
+    if gone == "marked deleted":
+        versions.append(
+            replace(versions[-1], body=b"", version_id="version-98", delete_marker=True)
+        )
+    elif gone == "version deleted":
+        versions[:] = [replace(versions[-1], version_id="version-99")]
+    elif gone == "everything deleted":
+        archive.s3.versions.clear()
+    else:
+
+        def refuse(*_args: object) -> None:
+            assert code is not None
+            raise S3Refusal(403 if code == "AccessDenied" else 404, code)
+
+        monkeypatch.setattr(archive.s3, "_get_object", refuse)
+
+    def download() -> bytes:
+        with tempfile.TemporaryFile() as output:
+            archive.uploader.download_checkpoint(
+                sandbox_id=SANDBOX,
+                key=receipt.key,
+                version_id=receipt.version_id,
+                size=len(body),
+                sha256=digest,
+                output=output,
+            )
+            output.seek(0)
+            return output.read()
+
+    if code is None:
+        assert download() == body
+        return
+    with pytest.raises(SandboxArchiveDownloadError if invalid else S3ArchiveError) as raised:
+        download()
+    cause = raised.value.__cause__ if invalid else raised.value
+    assert isinstance(cause, S3ArchiveError) and cause.code == code
 
 
 def test_a_snapshot_is_written_read_and_deleted_by_its_version(archive: Archive) -> None:

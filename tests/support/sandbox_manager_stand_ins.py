@@ -283,8 +283,8 @@ class SharedSupervisor:
             raise SandboxError("unknown member")
         return session_descriptor(thread_id)
 
-    def list(self, *, background_recovery=False):
-        return [session_descriptor("athr_source"), session_descriptor("athr_child")]
+    def inventory(self, *, background_recovery=False):
+        return [session_descriptor("athr_source"), session_descriptor("athr_child")], ()
 
     def list_for_thread(self, thread_id: str):
         if not self.owns(thread_id):

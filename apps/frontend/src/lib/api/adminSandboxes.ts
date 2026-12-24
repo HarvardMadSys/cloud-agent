@@ -1,205 +1,50 @@
+import type { ApiSchemas } from './generated';
 import { getJson, jsonRequest, requestJson, withQuery } from './request';
+import type { Sent } from './sent';
 
-export interface AdminSandboxResourceUsage {
-  source: 'docker-stats';
-  scope: 'container';
-  sample_id: string;
-  sampled_at: string;
-  received_at: string;
-  age_seconds: number;
-  stale: boolean;
-  cpu_cores: number | null;
-  cpu_window_seconds: number | null;
-  memory_bytes: number | null;
-  memory_limit_bytes: number | null;
-  pids: number | null;
-  io_read_bytes: number | null;
-  io_write_bytes: number | null;
-  net_rx_bytes: number | null;
-  net_tx_bytes: number | null;
-  io_read_bytes_per_second: number | null;
-  io_write_bytes_per_second: number | null;
-  net_rx_bytes_per_second: number | null;
-  net_tx_bytes_per_second: number | null;
-}
+export type AdminSandboxResourceUsage = Sent<ApiSchemas['AdminSandboxResourceUsage']>;
 
-export interface AdminSandbox {
-  id: string;
-  origin_thread_id: string;
-  title: string | null;
-  repo: string | null;
-  user_id: string;
-  host: string;
-  container_id: string | null;
-  container_name: string;
-  runtime_id: string;
-  runtime_version: string | null;
-  execution_profile: string;
-  state: AdminSandboxState;
-  generation: number;
-  stop_requested_at?: string | null;
-  archived_at?: string | null;
-  deletion_state: AdminSandboxDeletionState;
-  deletion_discard: boolean;
-  deletion_requested_at?: string | null;
-  deletion_request_id?: string | null;
-  deletion_archive_key?: string | null;
-  deletion_sha256?: string | null;
-  deletion_size_bytes?: number | null;
-  deleted_at?: string | null;
-  deletion_error?: string | null;
-  deletion_retry_exhausted_at?: string | null;
-  memory_limit: string;
-  cpu_limit: string;
-  /** Zero means no quota. */
-  disk_limit_mib: number;
-  member_count: number;
-  active_attempt_count: number;
-  resource_usage?: AdminSandboxResourceUsage | null;
-  resident_slot_capacity: number;
-  active_operation_count: number;
-  terminal_count?: number | null;
-  terminal_count_observed_at?: string | null;
-  created_at: string;
-  last_activity_at: string;
-  idle_deadline: string | null;
-  updated_at: string;
-  host_last_heartbeat_at: string | null;
-  /** Null once no host of that name is registered. */
-  host_status?: string | null;
-  /** The newest incident's kind within 24 hours; listed sandboxes only. */
-  last_incident?: string | null;
-  last_incident_at?: string | null;
-}
+/**
+ * `disk_limit_mib` zero means no quota; `host_status` is null once no host of that name is
+ * registered; `last_incident` is the newest incident's kind within 24 hours, on listed sandboxes
+ * only.
+ */
+export type AdminSandbox = Sent<ApiSchemas['AdminSandbox']>;
 
-export type AdminSandboxState =
-  | 'provisioning'
-  | 'starting'
-  | 'running'
-  | 'stopping'
-  | 'stopped'
-  | 'lost'
-  | 'cold'
-  | 'restoring';
+export type AdminSandboxState = AdminSandbox['state'];
 
-type AdminSandboxDeletionState = 'none' | 'pending' | 'archived' | 'deleted' | 'failed';
+export type AdminSandboxMember = Sent<ApiSchemas['AdminSandboxMember']>;
 
-export interface AdminSandboxMember {
-  thread_id: string;
-  title: string | null;
-  user_id: string;
-  resident_slot_id: number | null;
-  resident_state: string | null;
-  context_status: string | null;
-  native_state: string | null;
-  active_attempt_id: number | null;
-  last_settled_job_id: string | null;
-  created_at: string;
-  updated_at: string;
-}
+export type AdminSandboxDetail = Sent<ApiSchemas['AdminSandboxDetail']>;
 
-interface AdminSandboxCheckpoint {
-  id: string;
-  generation: number;
-  host: string;
-  size_bytes: number;
-  new_layer_bytes: number;
-  state: 'reported' | 'verified' | 'superseded' | 'deleted';
-  captured_at: string;
-  recorded_at: string;
-  durations_ms: Record<string, number>;
-}
-
-interface AdminSandboxDeletionAttempt {
-  correlation_id: string;
-  request_id: string;
-  host_id: string;
-  attempt_number: number;
-  stage:
-    | 'sandbox_manager_resolution'
-    | 'stop_verification'
-    | 'archive_prepare'
-    | 'upload_authorization'
-    | 'archive_upload'
-    | 'archive_verification'
-    | 'durable_receipt'
-    | 'container_removal'
-    | 'database_finalization'
-    | 'discard_container_removal'
-    | 'discard_receipt_validation'
-    | 'cleanup_abort';
-  outcome: 'running' | 'retrying' | 'succeeded' | 'failed' | 'lease_expired';
-  failure_code: string | null;
-  sandbox_manager_status: number | null;
-  retry_class: 'transient' | 'permanent' | 'operator_action' | null;
-  retry_scheduled: boolean | null;
-  cleanup_outcome: 'not_required' | 'pending' | 'acknowledged' | 'unconfirmed';
-  started_at: string;
-  updated_at: string;
-  finished_at: string | null;
-}
-
-export interface AdminSandboxDetail {
-  sandbox: AdminSandbox;
-  members: AdminSandboxMember[];
-  observed_at: string;
-  terminal_activity_error?: string | null;
-  deletion_attempts: AdminSandboxDeletionAttempt[];
-}
-
-interface AdminSandboxStopRequest {
-  generation: number;
-  container_id: string;
-  last_activity_at: string;
-}
+type AdminSandboxStopRequest = ApiSchemas['AdminSandboxStopRequest'];
 
 /** Only a cold sandbox, which its checkpoint holds, may name no container. */
-interface AdminSandboxDeleteRequest {
-  generation: number;
-  container_id: string | null;
-  last_activity_at: string;
-}
+type AdminSandboxDeleteRequest = ApiSchemas['AdminSandboxDeleteRequest'];
 
-export interface AdminSandboxTrajectoryEvent {
-  id: number;
-  generation: number;
-  event_type: string;
-  from_state: string | null;
-  to_state: string | null;
-  source: 'system' | 'admin' | 'host';
-  actor_id: string | null;
-  created_at: string;
-  details: Record<string, unknown>;
-}
+export type AdminSandboxTrajectoryEvent = Sent<ApiSchemas['AdminSandboxTrajectoryEvent']>;
 
-export interface AdminSandboxTrajectory {
-  sandbox: AdminSandbox;
-  members: AdminSandboxMember[];
-  member_history_count: number;
-  member_history_truncated: boolean;
-  events: AdminSandboxTrajectoryEvent[];
-  observed_at: string;
-  next_cursor: string | null;
-  latest_checkpoint?: AdminSandboxCheckpoint | null;
-}
+export type AdminSandboxTrajectory = Sent<ApiSchemas['AdminSandboxTrajectoryPage']>;
 
-interface AdminSandboxInventoryRequest {
-  generation: number;
-  container_id: string | null;
-  last_activity_at: string;
-}
+type AdminSandboxInventoryRequest = ApiSchemas['AdminSandboxArchiveRequest'];
 
-export interface AdminSandboxesPage {
-  sandboxes: AdminSandbox[];
-  next_cursor: string | null;
-  observed_at: string;
-  total_count: number | null;
-  change_cursor?: string | null;
-  mode?: 'snapshot' | 'delta';
-  deleted_ids?: string[];
-  hosts?: { host: string; last_heartbeat_at: string | null }[];
-  reset_required?: boolean;
-}
+type AdminSandboxInventoryPage = ApiSchemas['AdminSandboxInventoryPage'];
+
+/**
+ * A plain read answers an `AdminSandboxList`; a `sync` read answers an inventory page, which alone
+ * carries the change cursor, the mode, removals and host heartbeats, and whose delta has no count.
+ */
+export type AdminSandboxesPage = Sent<
+  Pick<AdminSandboxInventoryPage, 'sandboxes' | 'next_cursor' | 'observed_at' | 'total_count'>
+> &
+  Partial<
+    Sent<
+      Pick<
+        AdminSandboxInventoryPage,
+        'change_cursor' | 'mode' | 'deleted_ids' | 'hosts' | 'reset_required'
+      >
+    >
+  >;
 
 const SANDBOXES = '/admin/agent/sandboxes';
 

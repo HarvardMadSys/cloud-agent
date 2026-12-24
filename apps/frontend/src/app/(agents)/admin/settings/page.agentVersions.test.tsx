@@ -136,10 +136,13 @@ describe('the agent package registry', () => {
         {
           runtime: 'codex',
           current_version: '0.145.0',
+          default_version: null,
           latest_version: '0.150.0',
           latest_error: null,
           update_available: true,
           upgrade: null,
+          source: 'npm',
+          publisher: null,
         },
       ],
       registry_waiting_on: [],
@@ -180,6 +183,8 @@ describe('the agent package registry', () => {
       latest_error: null,
       update_available: true,
       upgrade: null,
+      source: 'npm' as const,
+      publisher: null,
     };
     render(
       <UpdateControls item={item} busy={false} waiting onUpdate={vi.fn()} onRollback={vi.fn()} />,

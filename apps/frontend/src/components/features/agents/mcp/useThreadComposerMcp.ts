@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getMcpThreadBindings, updateMcpThreadBinding, type McpBindingApi } from '@/lib/api/mcp';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { bindingRequest, switched } from './bindingChanges';
 import { onceRested } from '../taskOpening';
 import type { McpChoice } from './useComposerMcp';
 
@@ -50,22 +51,11 @@ export function useThreadComposerMcp(threadId?: string) {
       setLoading(false);
       setSaving(true);
       setError(null);
-      // Custom permissions survive off/on. An empty explicit selection returns to the defaults, or
-      // enabling it would do nothing.
-      const hasPermission = [binding.tools, binding.resources, binding.prompts].some((rules) =>
-        Object.values(rules).some((policy) => policy !== 'deny'),
-      );
-      const resetToDefaults = enabled && !hasPermission && !binding.selection_pending;
       try {
-        const result = await updateMcpThreadBinding(threadId, {
-          connection_id: binding.connection_id,
-          alias: binding.alias,
-          enabled,
-          use_defaults: binding.selection_pending || resetToDefaults,
-          tools: resetToDefaults ? {} : binding.tools,
-          resources: resetToDefaults ? {} : binding.resources,
-          prompts: resetToDefaults ? {} : binding.prompts,
-        });
+        const result = await updateMcpThreadBinding(
+          threadId,
+          bindingRequest(switched(binding, enabled)),
+        );
         if (request === generation.current) setBindings(result.bindings);
       } catch (cause) {
         if (request === generation.current) setError(getErrorMessage(cause));

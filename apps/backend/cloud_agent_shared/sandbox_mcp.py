@@ -23,6 +23,9 @@ if TYPE_CHECKING:
 #: The gateway's fixed loopback address.
 SANDBOX_MCP_URL = "http://127.0.0.1:47801/mcp"
 SANDBOX_MCP_SERVER_NAME = "sandbox"
+#: How long a CLI waits for the gateway's tool list. Longer than the gateway itself waits for a
+#: server (``INSTALL_WAIT_S`` in ``cloud-agent-mcp``): a CLI that gives up has none of the tools.
+SANDBOX_TOOLS_LIMIT_S = 180
 #: The package runners a sandbox server may start with. The gateway refuses
 #: anything else whatever it is sent.
 SANDBOX_MCP_COMMANDS = ("npx", "uvx")

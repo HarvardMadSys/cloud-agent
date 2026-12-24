@@ -4,8 +4,14 @@ from __future__ import annotations
 
 import json
 from typing import Any, override
+from urllib.parse import urlsplit
 
+from cloud_agent.domain.sandbox_group import DeletionState
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
+from cloud_agent.sandbox_archive.sandbox_archive import (
+    DELETION_ARCHIVE_PREFIX,
+    deletion_archive_key,
+)
 from cloud_agent.storage._sql.hosts import (
     COVERED_GROUP_SQL,
     GROUP_TURN_CLAIMED_SQL,
@@ -52,9 +58,111 @@ _SETTLED_GROUP_SQL = f"""(
     AND NOT {GROUP_TURN_CLAIMED_SQL}
 )"""
 
+#: The finished deletions of Host ``$1``'s sandboxes. Erasing an account deletes its sandboxes'
+#: rows; the audit trail keeps each request with its result.
+_FINISHED_DELETIONS_SQL = f"""
+    SELECT deletion_request_id AS request_id, origin_thread_id AS thread_id, id AS sandbox_id,
+           deletion_generation AS generation, deletion_container_id AS container_id,
+           deletion_archive_key AS archive_uri, deletion_sha256 AS sha256,
+           deletion_size_bytes AS size_bytes
+    FROM agent_sandboxes
+    WHERE host = $1 AND deletion_state = {DeletionState.DELETED.sql}
+      AND deletion_request_id IS NOT NULL AND deletion_container_id IS NOT NULL
+    UNION ALL
+    SELECT l.details->>'request_id', l.details->>'thread_id', l.details->>'sandbox_id',
+           (l.details->>'generation')::bigint, l.details->>'container_id',
+           r.details->>'archive_key', r.details->>'sha256', (r.details->>'size_bytes')::bigint
+    FROM agent_admin_audit_log l
+    JOIN agent_admin_audit_outcomes r ON r.event_id = l.id AND r.outcome = 'applied'
+    WHERE l.target_type = 'sandbox' AND l.details->>'host' = $1
+      AND l.action IN ('agent.sandbox.delete.requested', 'agent.sandbox.delete.retry_resumed')
+      AND l.details->>'thread_id' IS NOT NULL AND l.details->>'container_id' IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM agent_sandboxes g WHERE g.id = l.details->>'sandbox_id')
+    ORDER BY request_id
+"""
+
+#: The deletion requests for Host ``$1``'s sandboxes that ended without success. A sandbox's row
+#: names only its latest request. A request recorded without its conversation takes it from there.
+#: A request that was resumed after a failure and still runs is listed too. That does no harm: its
+#: directory is excused only with ``abort.json``, without a file of the archive or of a later step,
+#: and once a deletion or removal of the sandbox is recorded and its container is gone.
+_ABORTED_DELETIONS_SQL = """
+    SELECT DISTINCT ON (l.details->>'request_id')
+           l.details->>'request_id' AS request_id,
+           COALESCE(l.details->>'thread_id', g.origin_thread_id) AS thread_id,
+           l.details->>'sandbox_id' AS sandbox_id, (l.details->>'generation')::bigint AS generation,
+           l.details->>'container_id' AS container_id
+    FROM agent_admin_audit_log l
+    JOIN agent_admin_audit_outcomes r
+      ON r.event_id = l.id AND r.outcome IN ('failed', 'cancelled')
+    LEFT JOIN agent_sandboxes g ON g.id = l.details->>'sandbox_id'
+    WHERE l.target_type = 'sandbox' AND l.details->>'host' = $1
+      AND l.action IN ('agent.sandbox.delete.requested', 'agent.sandbox.delete.retry_resumed')
+      AND COALESCE(l.details->>'thread_id', g.origin_thread_id) IS NOT NULL
+      AND l.details->>'container_id' IS NOT NULL
+    ORDER BY l.details->>'request_id', l.id DESC
+"""
+
+#: The sandboxes whose rows an erasure deleted, with the last generation of each. An erasure is
+#: refused until every sandbox of the account is deleted, and the audit trail keeps that. The rows of
+#: the servers a sandbox had moved away from are gone too, so this lists it for every Host.
+_ERASED_SANDBOXES_SQL = """
+    SELECT l.details->>'sandbox_id' AS sandbox_id,
+           max((l.details->>'generation')::bigint) AS generation
+    FROM agent_admin_audit_log l
+    JOIN agent_admin_audit_outcomes r ON r.event_id = l.id AND r.outcome = 'applied'
+    WHERE l.target_type = 'sandbox'
+      AND l.action IN ('agent.sandbox.delete.requested', 'agent.sandbox.delete.retry_resumed')
+      AND l.details->>'generation' IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM agent_sandboxes g WHERE g.id = l.details->>'sandbox_id')
+    GROUP BY l.details->>'sandbox_id'
+"""
+
+#: The deleted sandboxes that were once on Host ``$1``, wherever they were deleted, with the last
+#: generation of each. A sandbox leaves a Host only with a checkpoint recorded there, or after a
+#: restore there that failed, which an attempt of one of its conversations names.
+_DELETED_SANDBOXES_SQL = f"""
+    SELECT g.id AS sandbox_id, g.generation FROM agent_sandboxes g
+    WHERE g.deletion_state = {DeletionState.DELETED.sql} AND (
+        g.host = $1
+        OR g.id IN (SELECT c.sandbox_id FROM agent_sandbox_checkpoints c WHERE c.host = $1)
+        OR g.id IN (
+            SELECT m.sandbox_id FROM agent_attempts a
+            JOIN agent_thread_sandbox_memberships m ON m.thread_id = a.thread_id
+            WHERE a.host_id = $1
+        )
+    )
+"""
+
 _RECLAIMED_DETAIL = (
     "not run because the server holding this conversation's sandbox was reclaimed by its provider"
 )
+
+
+def _deletion_request(row: Any) -> dict[str, Any]:
+    """One deletion request, as its Host's receipts name it if it asked for an archive."""
+    return {
+        "thread_id": str(row["thread_id"]),
+        "sandbox_id": str(row["sandbox_id"]),
+        "generation": int(row["generation"]),
+        "container_id": str(row["container_id"]),
+        "archive_key": deletion_archive_key(
+            row["sandbox_id"], row["request_id"], prefix=DELETION_ARCHIVE_PREFIX
+        ),
+    }
+
+
+def _finished_deletion(row: Any) -> dict[str, Any]:
+    """One finished deletion, as its Host's receipts name it."""
+    # A discard that began as a request for an archive had its key, and may have left receipts.
+    uri = row["archive_uri"]
+    return {
+        **_deletion_request(row),
+        **({"archive_key": urlsplit(uri).path.lstrip("/")} if uri else {}),
+        "archived": bool(uri),
+        "sha256": row["sha256"],
+        "size_bytes": row["size_bytes"],
+    }
 
 
 class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
@@ -119,6 +227,11 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 "WHERE host = $1 AND removed_at IS NOT NULL ORDER BY request_id",
                 host,
             )
+            deletions = await conn.fetch(_FINISHED_DELETIONS_SQL, host)
+            aborted = await conn.fetch(_ABORTED_DELETIONS_SQL, host)
+            erased = await conn.fetch(_ERASED_SANDBOXES_SQL)
+            deleted = await conn.fetch(_DELETED_SANDBOXES_SQL, host)
+        finished = {str(row["request_id"]): _finished_deletion(row) for row in deletions}
         return {
             "checkpoints": {str(row["sandbox_id"]): dict(row) for row in checkpoints},
             "removals": {
@@ -130,6 +243,15 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 }
                 for row in removals
             },
+            "deletions": finished,
+            "aborted": {
+                str(row["request_id"]): _deletion_request(row)
+                for row in aborted
+                # A request that was resumed, or given up for a discard, may have finished since.
+                if str(row["request_id"]) not in finished
+            },
+            "erased": {str(row["sandbox_id"]): int(row["generation"]) for row in erased},
+            "deleted": {str(row["sandbox_id"]): int(row["generation"]) for row in deleted},
         }
 
     @override

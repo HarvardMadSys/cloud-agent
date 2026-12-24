@@ -925,6 +925,97 @@ msgid ""
 "it."
 msgstr "降级会删除这一列。较早版本的控制平面无法校验分段存储的归档，所以请先让删除请求完成，再降级。"
 
+#: ../developer/upgrade-notes.md:508
+msgid ""
+"Archives deleted by earlier releases keep their server from being released"
+msgstr "早期版本删除的归档会阻止服务器释放"
+
+#: ../developer/upgrade-notes.md:513
+msgid ""
+"A release of a server excuses the receipts of a finished sandbox deletion, "
+"but only in the form this release writes. **Archive to S3 and delete**, "
+"carried out or aborted by a release that did not yet upload archives in "
+"parts, left a `prepare.json` of another form. The release of such a server "
+"stops with `orphan_state_present`. Nothing is lost, and no chat is "
+"affected: a server gets this far only when it runs no turn and every "
+"sandbox on it is deleted or handed over. But its runner is stopped by then "
+"and the release can no longer be cancelled, so the server takes no new "
+"turns and stays leased until these directories are dealt with and the "
+"release is retried. List them on the server, with its Host name in place of"
+" `HOST`:"
+msgstr "释放服务器时，已完成的沙箱删除留下的回执可以放行，但只限于本版本写入的格式。如果 **Archive to S3 and delete** 是由尚未分段上传归档的版本执行或中止的，留下的 `prepare.json` 格式不同。释放这样的服务器会停在 `orphan_state_present`。此时不会丢失任何数据，也不影响任何对话：只有在服务器上没有运行中的轮次，而且其中每个沙箱都已删除或移交之后，释放才会进行到这一步。但这时它的 runner 已经停止，释放也不能再取消，所以在处理完这些目录并重试释放之前，服务器不接收新的轮次，并继续占用租约。在服务器上列出这些目录，并把 `HOST` 换成它的 Host 名称："
+
+#: ../developer/upgrade-notes.md:513
+msgid ""
+"Look at each one with `sudo ls -A DIRECTORY` and compare the complete "
+"listing. Remove files only in the first two cases, by name as shown, and "
+"never with `rm -r`: `rmdir` refuses a directory that still holds something."
+" Finish one directory before the next, because the search finds only those "
+"that still have their `prepare.json`."
+msgstr "用 `sudo ls -A DIRECTORY` 查看每个目录，并核对完整的文件列表。只有前两种情况才能移除文件，而且要像示例那样逐个写出文件名，绝不要使用 `rm -r`：目录中还有内容时，`rmdir` 会拒绝移除。处理完一个目录再处理下一个，因为上面的查找只会列出仍有 `prepare.json` 的目录。"
+
+#: ../developer/upgrade-notes.md:513
+msgid ""
+"**The deletion finished.** The directory holds exactly `commit.json`, "
+"`deleted.json`, `prepare.json` and `upload.json`. The archive was verified "
+"in S3 before the container was removed, and only the receipts are left:"
+msgstr "**删除已完成。** 目录中恰好只有 `commit.json`、`deleted.json`、`prepare.json` 和 `upload.json`。容器是在归档通过 S3 校验之后才移除的，剩下的只有回执："
+
+#: ../developer/upgrade-notes.md:513
+msgid ""
+"**The request was aborted.** The directory holds exactly `abort.json` and "
+"`prepare.json`, with or without `upload.json`. Its archive is gone from the"
+" server, and the request deleted nothing. First check that the sandbox is "
+"gone: **Admin → Sandboxes** shows the one that `sandbox_id` in "
+"`prepare.json` names as deleted. If its account was erased, the page does "
+"not have it. Then check instead that `sudo docker ps -aq --no-trunc "
+"--filter id=CONTAINER_ID`, with the `container_id` in `prepare.json`, "
+"prints neither a container nor an error. If neither check succeeds, leave "
+"the directory as it is. Otherwise remove the receipts, without "
+"`upload.json` if it is not there:"
+msgstr "**请求已中止。** 目录中恰好只有 `abort.json` 和 `prepare.json`，有没有 `upload.json` 都可以。服务器上已没有它的归档，而这个请求没有删除任何内容。先确认沙箱已经不在：**Admin → Sandboxes** 把 `prepare.json` 中 `sandbox_id` 指明的沙箱显示为已删除。如果它的账号已被清除，该页面中就没有这个沙箱，这时改为确认 `sudo docker ps -aq --no-trunc --filter id=CONTAINER_ID`（使用 `prepare.json` 中的 `container_id`）既不输出容器，也不报错。如果两项检查都不成立，不要改动该目录。否则移除这些回执；没有 `upload.json` 时，从命令中去掉它："
+
+#: ../developer/upgrade-notes.md:513
+msgid ""
+"**Anything else.** Leave the directory as it is. The server then stays "
+"leased and takes no new turns, because the release cannot finish while the "
+"directory is there. `archive.head`, `container-rootfs.tar` and "
+"`rootfs.partial` are the archive itself, and may be the only copy of a "
+"sandbox. Without `deleted.json` the deletion may not have finished."
+msgstr "**其他任何情况。** 不要改动该目录。只要该目录还在，释放就无法完成，服务器会继续占用租约，也不接收新的轮次。`archive.head`、`container-rootfs.tar` 和 `rootfs.partial` 就是归档本身，可能是某个沙箱的唯一副本。没有 `deleted.json` 时，删除可能并未完成。"
+
+#: ../developer/upgrade-notes.md:513
+msgid ""
+"Once every directory of the first two kinds is removed, retry the release."
+msgstr "前两种目录都移除后，重试释放。"
+
+#: ../developer/upgrade-notes.md:511
+msgid "Sandboxes keep which hosts found their checkpoint invalid"
+msgstr "沙箱记录哪些主机发现其检查点无效"
+
+#: ../developer/upgrade-notes.md:570
+msgid ""
+"`0175_checkpoint_invalid_reports` adds a column to `agent_sandboxes` that"
+" keeps which hosts found the sandbox's checkpoint invalid, since when and"
+" how often. It starts empty. The control plane being replaced serves on "
+"the revision, but still marks a sandbox lost after its fourth failed "
+"restore, whatever the cause. The revision waits at most five seconds for "
+"its lock and fails without a change when it cannot get it; apply it "
+"again. The downgrade drops the column."
+msgstr ""
+"`0175_checkpoint_invalid_reports` 为 `agent_sandboxes` "
+"增加一列，记录哪些主机发现该沙箱的检查点无效、从何时开始以及次数。该列开始时为空。被替换的控制平面可以在该修订上运行，但它仍会在第四次恢复失败后把沙箱标记为丢失，不论原因是什么。该修订最多等待五秒获取锁，若未能获取则失败且不作任何更改；此时请重新应用。降级会删除该列。"
+
+#: ../developer/upgrade-notes.md:578
+msgid ""
+"If the control plane's AWS policy limits `s3:ListBucket` with an "
+"`s3:prefix` condition, as the operations guide said before, remove the "
+"condition. S3 may otherwise answer a read of a missing checkpoint with "
+"403, and its sandbox then waits instead of being marked lost."
+msgstr ""
+"如果控制平面的 AWS 策略像运维指南以前所写的那样，用 `s3:prefix` 条件限制了 "
+"`s3:ListBucket`，请去掉该条件。否则，S3 可能会用 403 回答对已不存在的检查点的读取，其沙箱就会一直等待，而不会被标记为丢失。"
+
 #: ../developer/upgrade-notes.md:473
 msgid "Requests that span the upgrade"
 msgstr "跨越升级的请求"
@@ -989,6 +1080,172 @@ msgstr ""
 "](operations-compute.md#automatic-"
 "setup)）。如果一台机器上的设置全都是早期构建准备的，那么在这台机器上重新准备设置之前，它都没有这张表。升级之后，请准备一次设置，再确认 "
 "`sudo nft list table ip cloud_agent_tunnels` 能显示这张表。"
+
+#: ../developer/upgrade-notes.md:539
+msgid "Tunnel accounts end a lost host's session"
+msgstr "隧道账号会结束已失联主机的会话"
+
+#: ../developer/upgrade-notes.md:541
+msgid ""
+"The sshd policy of every tunnel account on the control-plane machine now "
+"has these two lines:"
+msgstr "控制平面机器上，每个隧道账号的 sshd 策略现在都有这两行："
+
+#: ../developer/upgrade-notes.md:549
+msgid ""
+"Without them, sshd keeps the session of a host that lost its network, and"
+" with it the host's reverse port, until TCP gives up. That can take more "
+"than two hours, and until then every new tunnel from the host is refused "
+"and the host is offline."
+msgstr ""
+"没有这两行时，主机断网后，sshd 会一直保留它的会话和反向端口，直到 TCP "
+"放弃为止，这可能要两个多小时。在那之前，这台主机新建的隧道都会被拒绝，主机一直离线。"
+
+#: ../developer/upgrade-notes.md:554
+msgid ""
+"Preparing a server setup writes the policy of that setup's accounts only."
+" For each account of an earlier setup, and each one authorized by hand:"
+msgstr "准备一次服务器设置，只会写入该设置自己的账号的策略。对于更早的设置留下的每个账号，以及每个手动授权的账号："
+
+#: ../developer/upgrade-notes.md:557
+msgid ""
+"Add the two lines to its `Match User` block, above any `Match all`. "
+"Automatic setup keeps one file per account, `/etc/ssh/sshd_config.d/00"
+"-cloud-agent-tunnels-<account>.conf`; the block of an account made by "
+"hand is where you put it."
+msgstr ""
+"把这两行加到该账号的 `Match User` 块里，放在 `Match all` "
+"之前。自动设置为每个账号保留一个文件：`/etc/ssh/sshd_config.d/00-cloud-agent-"
+"tunnels-<account>.conf`；手动创建的账号，块在你当初放的位置。"
+
+#: ../developer/upgrade-notes.md:561
+msgid "Run `sudo sshd -t`. Go on only if it prints nothing."
+msgstr "运行 `sudo sshd -t`。没有任何输出时才继续。"
+
+#: ../developer/upgrade-notes.md:562
+msgid ""
+"Check that `sudo sshd -T -C user=<account>,host=localhost,addr=127.0.0.1 "
+"| grep clientalive` shows `15` and `3`. Other values come from a `Match` "
+"block that sshd reads earlier. A higher number may stay. `0` turns the "
+"check off: remove it or raise it. Server setup refuses a `0` and names "
+"these two settings."
+msgstr ""
+"确认 `sudo sshd -T -C user=<account>,host=localhost,addr=127.0.0.1 | grep "
+"clientalive` 显示 `15` 和 `3`。如果是别的值，说明 sshd 先读到的某个 `Match` "
+"块设置了它。更大的数值可以保留。`0` 会关闭这项检查：删掉它，或改成大于 0 的值。服务器设置遇到 `0` 会拒绝，并指出这两个设置。"
+
+#: ../developer/upgrade-notes.md:567
+msgid ""
+"Reload sshd with `sudo systemctl reload ssh` (`sshd` on some systems). "
+"Open sessions stay open and keep the old policy."
+msgstr ""
+"用 `sudo systemctl reload ssh` 重新加载 sshd（有些系统上是 "
+"`sshd`）。已打开的会话不会断开，并继续使用旧策略。"
+
+#: ../developer/upgrade-notes.md:569
+msgid ""
+"Reconnect the tunnels of each host. Deploying a host does this only when "
+"its tunnel image or configuration changed, so restart them yourself, one "
+"host at a time and only while no turn runs on it. A tunnel can come back "
+"with another address, and a sandbox that is already running can then lose"
+" its models, its MCP servers and `git` until its next turn."
+msgstr ""
+"让每台主机的隧道重新连接。部署主机时，只有隧道镜像或配置有变化才会重连，所以要自己重启它们，一次一台主机，并且只在该主机上没有轮次运行时进行。隧道恢复后地址可能改变，已在运行的沙箱可能因此无法访问模型、MCP"
+" 服务器和 `git`，直到下一轮开始。"
+
+#: ../developer/upgrade-notes.md:575
+msgid ""
+"Drain the host with [`host_fence`](deployment-reliability.md#reaching-"
+"the-fence-without-a-credential), as in step 1 of [Applying migrations "
+"that are not backwards-compatible](operations.md#applying-migrations-"
+"that-are-not-backwards-compatible), and wait until `host_fence snapshot` "
+"shows it `draining` with `slots_used` at 0. Then, on the host, where "
+"`<project>` is the `COMPOSE_PROJECT` in its `.env`:"
+msgstr ""
+"用 [`host_fence`](deployment-reliability.md#reaching-the-fence-"
+"without-a-credential) 排空主机，做法见[执行不向后兼容的迁移](operations.md#applying-"
+"migrations-that-are-not-backwards-compatible)的第 1 步，等到 `host_fence "
+"snapshot` 显示该主机为 `draining` 且 `slots_used` 为 0。然后在主机上运行下面的命令，其中 "
+"`<project>` 是主机 `.env` 里的 `COMPOSE_PROJECT`："
+
+#: ../developer/upgrade-notes.md:586
+msgid ""
+"Add `<project>-github-tunnel-1` on a host that has the GitHub relay's "
+"tunnel. The host is out of reach for a few seconds, and files and "
+"terminals answer 503 in the meantime."
+msgstr ""
+"如果主机有 GitHub 中继的隧道，再加上 `<project>-github-"
+"tunnel-1`。主机会有几秒无法访问，这段时间里文件和终端返回 503。"
+
+#: ../developer/upgrade-notes.md:589
+msgid ""
+"On the control-plane machine, `ps -u <account> -o lstart,args` lists an "
+"account's session with its start time, which must be later than the "
+"reload. The accounts are the user names in the host's "
+"`AGENT_*_TUNNEL_SSH_DESTINATION` values. Then end the drain with "
+"`host_fence undrain` and check in **Admin → Servers** that the host is "
+"online."
+msgstr ""
+"在控制平面机器上，`ps -u <account> -o lstart,args` 会列出账号的会话和开始时间，这个时间必须晚于重新加载 sshd"
+" 的时间。账号就是主机的 `AGENT_*_TUNNEL_SSH_DESTINATION` 里的用户名。然后用 `host_fence "
+"undrain` 取消排空，并在 **Admin → Servers** 里确认主机在线。"
+
+msgid "The edge starts nginx with more connections"
+msgstr "edge 的 nginx 连接数上限提高"
+
+#: ../developer/upgrade-notes.md:541
+msgid ""
+"The `edge` service now has a `command` that starts nginx with 8,192 "
+"connections per worker in place of 1,024, and `ulimits` of 65,536 open "
+"files. An open page holds an event stream, which takes two connections."
+msgstr ""
+"`edge` 服务现在用 `command` 启动 nginx，每个 worker 的连接数上限从 1,024 提高到 8,192，并用 "
+"`ulimits` 把可打开的文件数设为 65,536。每个打开的页面都占用一条事件流，需要两个连接。"
+
+#: ../developer/upgrade-notes.md:545
+msgid ""
+"With the shipped edge there is nothing to do. The deployment replaces its"
+" container once."
+msgstr "使用自带的 edge 时无需操作。部署时会替换一次它的容器。"
+
+#: ../developer/upgrade-notes.md:547
+msgid ""
+"A file named by `AGENT_EDGE_CONFIG_FILE` keeps working as it is, relative"
+" `include` lines among them, and gets the new limit."
+msgstr "`AGENT_EDGE_CONFIG_FILE` 指定的文件照常可用，其中的相对路径 `include` 也一样，并使用新的上限。"
+
+#: ../developer/upgrade-notes.md:662
+msgid ""
+"A Compose override that sets `command` for `edge` keeps its own start, "
+"and with it the old limit. Set `worker_connections` there."
+msgstr ""
+"如果 Compose 覆盖文件为 `edge` 设置了 `command`，仍会按它自己的方式启动，上限也不变。请在那里设置 "
+"`worker_connections`。"
+
+#: ../developer/upgrade-notes.md:664
+msgid ""
+"An override that sets only `entrypoint` must now set `command` too: "
+"Compose appends the new `command` to it, and nginx then does not start. "
+"An entrypoint that ends in `exec \"$@\"` needs no change and gets the new"
+" limit."
+msgstr ""
+"只设置了 `entrypoint` 的覆盖文件现在必须同时设置 `command`：Compose 会把新的 `command` "
+"附加在它后面，nginx 因此无法启动。以 `exec \"$@\"` 结尾的 entrypoint 无需更改，并会使用新的上限。"
+
+#: ../developer/upgrade-notes.md:667
+msgid ""
+"Where `/etc/nginx` cannot be written, as with `read_only: true` or "
+"another `user`, nginx starts with the image's 1,024 connections and the "
+"log says so."
+msgstr ""
+"如果 `/etc/nginx` 不可写，例如设置了 `read_only: true` 或其他 `user`，nginx 会以镜像自带的 "
+"1,024 个连接启动，并在日志中说明。"
+
+#: ../developer/upgrade-notes.md:551
+msgid ""
+"A proxy of your own in the edge's place needs the same room: two "
+"connections and two open files for each open page."
+msgstr "如果用自己的代理代替 edge，它也需要同样的余量：每个打开的页面两个连接、两个打开的文件。"
 
 #: ../developer/upgrade-notes.md:501
 msgid "Archive reads name an exact object version"
@@ -1080,4 +1337,3 @@ msgstr "一条说明会一直保留，直到每个部署都升级到了它之后
 #~ "归档使用的 S3 身份需要 `cloud-agent/sandbox/deletion/*`"
 #~ " 上的 `s3:AbortMultipartUpload`。按[运维](operations.md#sandbox-"
 #~ "archives)所述设置的存储桶已经授予这项权限。"
-

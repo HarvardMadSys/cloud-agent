@@ -749,6 +749,7 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     result=CASE kind
                            WHEN 'upgrade' THEN result - 'release_attempts' - 'restore_attempted'
                            WHEN 'acquire' THEN result - 'boot_looked_at' - 'boot_waited_seconds'
+                                                      - 'host_looked_at' - 'host_waited_seconds'
                            ELSE result END
                 WHERE id=$1 RETURNING *""",
                     operation_id,

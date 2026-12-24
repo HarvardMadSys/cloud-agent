@@ -382,7 +382,7 @@ async def rewrite_prompt(
                     "duration_ms": int((time.monotonic() - started) * 1000),
                 },
             )
-            if provided and served and record is not None:
+            if provided and served and not reader.refused and record is not None:
                 used, estimated = reader.billed(estimated_prompt_tokens(request))
                 await asyncio.shield(
                     record(

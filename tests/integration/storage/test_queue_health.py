@@ -91,6 +91,7 @@ async def test_queue_health_ignores_new_jobs_and_blocked_followups(job_pool, job
     ) == {
         "queued": 1,
         "unavailable": 1,
+        "restore_failing": 0,
         "running": 0,
     }
     await job_pool.execute(

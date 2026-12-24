@@ -10,7 +10,7 @@ from cloud_agent_host.container.sandbox import RUNTIME_BIN_ROOT
 from cloud_agent_host.observe.tool_windows import HOOK_PHASES, HOOK_TIMEOUT_S, hook_command
 from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER, TOKEN_PLACEHOLDER
 from cloud_agent_shared.runtime_catalog import CODEX
-from cloud_agent_shared.sandbox_mcp import SANDBOX_MCP_SERVER_NAME
+from cloud_agent_shared.sandbox_mcp import SANDBOX_MCP_SERVER_NAME, SANDBOX_TOOLS_LIMIT_S
 
 from ..base import (
     EMPTY_RUNTIME_MCP_CONFIG,
@@ -199,6 +199,14 @@ class CodexRuntime(AgentRuntime):
     #: refuses a request carrying one.
     TRANSLATED_ARGS = ("-c", 'web_search="disabled"')
 
+    #: Further tries of one request after a connection failure or a 5xx, four by default. Codex
+    #: starts a request it gave up five more times, so a lasting failure gets up to 42 tries in
+    #: about 70 seconds, not 30 in about 20, on the owner's own connection too: it has no
+    #: setting for connection failures alone. A control-plane release keeps the model relay away
+    #: until its slowest service has stopped, which can take 90 seconds, so this covers most
+    #: releases and not all.
+    REQUEST_MAX_RETRIES = 6
+
     def __init__(self) -> None:
         """Remember the native thread locator the app-server announces."""
         self.session_id: str | None = None
@@ -250,6 +258,8 @@ class CodexRuntime(AgentRuntime):
             f'{provider}.env_key="CODEX_API_KEY"',
             "-c",
             f'{provider}.wire_api="responses"',
+            "-c",
+            f"{provider}.request_max_retries={self.REQUEST_MAX_RETRIES}",
             "app-server",
         ]
         env = {
@@ -310,7 +320,7 @@ class CodexRuntime(AgentRuntime):
             # The owner's own sandbox servers may fail to start without stopping the turn,
             # and a first start may install a package.
             startup = (
-                "required = false, startup_timeout_sec = 180"
+                f"required = false, startup_timeout_sec = {SANDBOX_TOOLS_LIMIT_S}"
                 if name == SANDBOX_MCP_SERVER_NAME
                 else "required = true, startup_timeout_sec = 30"
             )

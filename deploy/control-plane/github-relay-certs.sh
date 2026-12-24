@@ -13,7 +13,9 @@
 # The CA is name-constrained to github.com and api.github.com, which admits
 # every name under github.com and nothing else. Its key signs relay.pem here and
 # nothing more, so keep it offline or delete it.
-# Re-run to rotate; then redeploy the relay and the hosts' CA file together.
+# relay.pem lasts 397 days and the CA 1,825. Nothing renews either: before
+# relay.pem ends, run this again into a new directory and follow "Replacing the
+# GitHub relay's certificate" in docs/developer/operations.md.
 set -eu
 
 out="${1:?usage: github-relay-certs.sh <output-dir>}"
@@ -74,4 +76,6 @@ else
     echo "Give it to the relay before starting it:" >&2
     echo "  sudo chown $relay_uid:$relay_uid $out/relay.key" >&2
 fi
+end="$(openssl x509 -in "$out/relay.pem" -noout -enddate)"
+echo "relay.pem ends on ${end#notAfter=}. From then on git and gh fail in every sandbox: make a new one before." >&2
 echo "Move $out/ca.key off this machine before mounting $out: nothing at runtime needs it." >&2

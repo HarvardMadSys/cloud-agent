@@ -19,6 +19,7 @@ import { ActionEditor, actionsFor } from './AccountActions';
 import { AccountNotes, SignInHistory } from './AccountDetails';
 import AccountPolicyPage from './policy/page';
 import { MailComposer } from './mail/MailComposer';
+import { defaultRunningTurns } from '@/test/accounts';
 
 const auth = vi.hoisted(() => ({ state: { user: { id: 'admin' } } }));
 vi.mock('@/components/providers/AuthProvider', () => ({
@@ -80,6 +81,7 @@ const base: AccountEntry = {
     reviewed_at: null,
   },
   created_at: '2026-10-29T00:00:00Z',
+  running_turns: defaultRunningTurns,
 };
 beforeEach(() => {
   vi.resetAllMocks();

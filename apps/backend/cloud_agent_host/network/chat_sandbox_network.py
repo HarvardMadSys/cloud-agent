@@ -17,7 +17,11 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
-from cloud_agent_host.container.chat_sandbox_inspect import containers_by_ref, inspect_each
+from cloud_agent_host.container.chat_sandbox_inspect import (
+    containers_by_ref,
+    inspect_each,
+    says_missing,
+)
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_GENERATION_LABEL,
     CHAT_NAMESPACE_LABEL,
@@ -44,6 +48,7 @@ if TYPE_CHECKING:
     import subprocess
     from collections.abc import Iterator, Sequence
 
+    from cloud_agent_host.container.chat_sandbox_listing import SandboxListing
     from cloud_agent_host.container.exact_container import ExactContainer
     from cloud_agent_host.container.sandbox import ContainerBackend
     from cloud_agent_host.network.network_guard import HeldExceptions
@@ -208,8 +213,7 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
             [self.backend.docker_binary, "network", "inspect", network], timeout=30
         )
         if result.returncode != 0:
-            lowered = result.stderr.lower()
-            if "no such network" in lowered or "not found" in lowered:
+            if says_missing(result.stderr, "network", network):
                 return None
             raise SandboxError("Docker network inspect failed: " + result.stderr.strip()[:300])
         try:
@@ -826,7 +830,16 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
                 )
 
         worker = threading.Thread(target=prepare, daemon=True, name="group-network-prepare")
-        worker.start()
+        try:
+            worker.start()
+        except RuntimeError as exc:
+            # A host with no thread to spare: the start makes the bridge itself.
+            logger.warning(
+                "chat_group_network_not_prepared",
+                extra={"sandbox_id": spec.sandbox_id, "detail": str(exc)[:300]},
+            )
+            yield
+            return
         try:
             yield
         finally:
@@ -1167,13 +1180,14 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
     def prune_orphan_networks(
         self,
         specs: builtins.list[ChatSandboxSpec],
-        observed: Sequence[ChatSandboxInspection] | None = None,
+        listed: SandboxListing | None = None,
     ) -> None:
         """Remove stale owned bridges without racing a create or activation.
 
-        ``observed`` is the containers the caller just listed; without it, each one is inspected
-        here. A bridge that cannot be examined or removed is logged and left for the next pass; it
-        never keeps the others from going on.
+        ``listed`` is the containers the caller just listed; without it, each one is inspected
+        here. The bridge of one that could not be read stays: only its networks, which cannot be
+        read either, would show that it needs it. A bridge that cannot be examined or removed is
+        logged and left for the next pass; it never keeps the others from going on.
         """
         result = self._containers.exact.run(
             [
@@ -1190,15 +1204,16 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         )
         if result.returncode != 0:
             raise SandboxError("group network listing failed: " + result.stderr.strip()[:300])
-        networks, unread = inspect_each(
+        networks, failed = inspect_each(
             self._containers.exact.run, self.backend.docker_binary, result.stdout.split()
         )
-        for ref, exc in unread.items():
+        for ref, exc in failed.items():
             logger.warning(
                 "chat_network_prune_failed", extra={"network": ref, "detail": str(exc)[:300]}
             )
         by_identity = {(spec.sandbox_id, str(spec.generation)): spec for spec in specs}
-        sandboxes = None if observed is None else {item.name: item for item in observed}
+        sandboxes = None if listed is None else {item.name: item for item in listed.readable}
+        unread = {item.identity for item in listed.unreadable} if listed is not None else set()
         prefix = self._network().interface_prefix
         for network in networks:
             network_id = str(network.get("Id") or "")
@@ -1225,6 +1240,8 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
                     str(labels.get(CHAT_SANDBOX_ID_LABEL) or ""),
                     str(labels.get(CHAT_GENERATION_LABEL) or ""),
                 )
+                if identity in unread:
+                    continue
                 spec = by_identity.get(identity)
                 if spec is not None:
                     sandbox = (

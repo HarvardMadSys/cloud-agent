@@ -14,6 +14,7 @@ from cloud_agent_host import bounded_output
 from cloud_agent_host.bounded_output import MAX_HELD_OUTPUT_BYTES, HeldOutput
 from cloud_agent_host.drivers import DriverError, TurnInput
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, ReplyPreview
+from cloud_agent_host.runtimes.codex.open_reasoning import OpenReasoning
 from cloud_agent_host.runtimes.live import driver_for, get_driver
 
 _MIB = 1024 * 1024
@@ -86,6 +87,28 @@ def test_a_codex_turns_messages_are_bounded(tmp_path):
     process.feed = _turn_lines(*messages, _turn_completed())
     with pytest.raises(DriverError, match=f"answer {_PASSED}"):
         turn.wait()
+
+
+def _thinking(item_id: str) -> list[dict[str, Any]]:
+    """An item of a translated answer that takes 100 kB."""
+    where = {"threadId": "thread-a", "turnId": "turn-a"}
+    item = {"type": "reasoning", "id": item_id}
+    delta = {**where, "itemId": item_id, "summaryIndex": 0, "delta": "x" * 10_000}
+    return [
+        {"method": "item/started", "params": {**where, "item": item}},
+        *[{"method": "item/reasoning/summaryTextDelta", "params": delta}] * 10,
+    ]
+
+
+@pytest.mark.usefixtures("one_mib")
+def test_translated_thinking_is_bounded_while_it_is_open():
+    reasoning = OpenReasoning()
+    for number in range(50):
+        for line in _thinking(f"r{number}"):
+            reasoning.ended_before(line, own_thread=None)
+    with pytest.raises(DriverError, match=f"unfinished thinking {_PASSED}"):
+        for line in [*_thinking("r"), *_thinking("r")[1:] * 20]:
+            reasoning.ended_before(line, own_thread=None)
 
 
 @pytest.mark.usefixtures("one_mib")

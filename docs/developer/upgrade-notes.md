@@ -508,6 +508,78 @@ which S3 keeps and charges for otherwise.
 The downgrade drops the column. A control plane of the earlier release cannot
 verify an archive stored in parts, so let deletions finish before it.
 
+### Archives deleted by earlier releases keep their server from being released
+
+A release of a server excuses the receipts of a finished sandbox deletion, but
+only in the form this release writes. **Archive to S3 and delete**, carried out
+or aborted by a release that did not yet upload archives in parts, left a
+`prepare.json` of another form. The release of such a server stops with
+`orphan_state_present`. Nothing is lost, and no chat is affected: a server gets
+this far only when it runs no turn and every sandbox on it is deleted or handed
+over. But its runner is stopped by then and the release can no longer be
+cancelled, so the server takes no new turns and stays leased until these
+directories are dealt with and the release is retried. List them on the server,
+with its Host name in place of `HOST`:
+
+```bash
+sudo find /var/lib/cloud-agent/HOST/sandbox-archives -name prepare.json \
+  -exec grep -L '"parts":{' {} +
+```
+
+Look at each one with `sudo ls -A DIRECTORY` and compare the complete listing.
+Remove files only in the first two cases, by name as shown, and never with
+`rm -r`: `rmdir` refuses a directory that still holds something. Finish one
+directory before the next, because the search finds only those that still have
+their `prepare.json`.
+
+**The deletion finished.** The directory holds exactly `commit.json`,
+`deleted.json`, `prepare.json` and `upload.json`. The archive was verified in S3
+before the container was removed, and only the receipts are left:
+
+```bash
+sudo rm DIRECTORY/commit.json DIRECTORY/deleted.json \
+  DIRECTORY/prepare.json DIRECTORY/upload.json
+sudo rmdir DIRECTORY
+```
+
+**The request was aborted.** The directory holds exactly `abort.json` and
+`prepare.json`, with or without `upload.json`. Its archive is gone from the
+server, and the request deleted nothing. First check that the sandbox is gone:
+**Admin → Sandboxes** shows the one that `sandbox_id` in `prepare.json` names as
+deleted. If its account was erased, the page does not have it. Then check
+instead that `sudo docker ps -aq --no-trunc --filter id=CONTAINER_ID`, with the
+`container_id` in `prepare.json`, prints neither a container nor an error. If
+neither check succeeds, leave the directory as it is. Otherwise remove the
+receipts, without `upload.json` if it is not there:
+
+```bash
+sudo rm DIRECTORY/abort.json DIRECTORY/prepare.json DIRECTORY/upload.json
+sudo rmdir DIRECTORY
+```
+
+**Anything else.** Leave the directory as it is. The server then stays leased and
+takes no new turns, because the release cannot finish while the directory is
+there. `archive.head`, `container-rootfs.tar` and `rootfs.partial` are the
+archive itself, and may be the only copy of a sandbox. Without `deleted.json` the
+deletion may not have finished.
+
+Once every directory of the first two kinds is removed, retry the release.
+
+### Sandboxes keep which hosts found their checkpoint invalid
+
+`0175_checkpoint_invalid_reports` adds a column to `agent_sandboxes` that keeps
+which hosts found the sandbox's checkpoint invalid, since when and how often. It
+starts empty.
+The control plane being replaced serves on the revision, but still marks a
+sandbox lost after its fourth failed restore, whatever the cause. The revision
+waits at most five seconds for its lock and fails without a change when it
+cannot get it; apply it again. The downgrade drops the column.
+
+If the control plane's AWS policy limits `s3:ListBucket` with an `s3:prefix`
+condition, as the operations guide said before, remove the condition. S3 may
+otherwise answer a read of a missing checkpoint with 403, and its sandbox then
+waits instead of being marked lost.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier
@@ -535,6 +607,82 @@ control-plane machine before it authorizes any tunnel key
 setups were all prepared by earlier builds has no table until a setup is
 prepared there again. After upgrading, prepare one, then check that
 `sudo nft list table ip cloud_agent_tunnels` shows the table.
+
+### Tunnel accounts end a lost host's session
+
+The sshd policy of every tunnel account on the control-plane machine now has
+these two lines:
+
+```text
+    ClientAliveInterval 15
+    ClientAliveCountMax 3
+```
+
+Without them, sshd keeps the session of a host that lost its network, and with
+it the host's reverse port, until TCP gives up. That can take more than two
+hours, and until then every new tunnel from the host is refused and the host is
+offline.
+
+Preparing a server setup writes the policy of that setup's accounts only. For
+each account of an earlier setup, and each one authorized by hand:
+
+1. Add the two lines to its `Match User` block, above any `Match all`. Automatic
+   setup keeps one file per account,
+   `/etc/ssh/sshd_config.d/00-cloud-agent-tunnels-<account>.conf`; the block of
+   an account made by hand is where you put it.
+2. Run `sudo sshd -t`. Go on only if it prints nothing.
+3. Check that
+   `sudo sshd -T -C user=<account>,host=localhost,addr=127.0.0.1 | grep clientalive`
+   shows `15` and `3`. Other values come from a `Match` block that sshd reads
+   earlier. A higher number may stay. `0` turns the check off: remove it or
+   raise it. Server setup refuses a `0` and names these two settings.
+4. Reload sshd with `sudo systemctl reload ssh` (`sshd` on some systems). Open
+   sessions stay open and keep the old policy.
+5. Reconnect the tunnels of each host. Deploying a host does this only when its
+   tunnel image or configuration changed, so restart them yourself, one host at a
+   time and only while no turn runs on it. A tunnel can come back with another
+   address, and a sandbox that is already running can then lose its models, its
+   MCP servers and `git` until its next turn.
+
+   Drain the host with
+   [`host_fence`](deployment-reliability.md#reaching-the-fence-without-a-credential),
+   as in step 1 of
+   [Applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible),
+   and wait until `host_fence snapshot` shows it `draining` with `slots_used` at
+   0. Then, on the host, where `<project>` is the `COMPOSE_PROJECT` in its `.env`:
+
+   ```bash
+   docker restart <project>-control-plane-tunnel-1 <project>-mcp-tunnel-1 <project>-model-tunnel-1
+   ```
+
+   Add `<project>-github-tunnel-1` on a host that has the GitHub relay's tunnel.
+   The host is out of reach for a few seconds, and files and terminals answer 503
+   in the meantime.
+6. On the control-plane machine, `ps -u <account> -o lstart,args` lists an
+   account's session with its start time, which must be later than the reload.
+   The accounts are the user names in the host's `AGENT_*_TUNNEL_SSH_DESTINATION`
+   values. Then end the drain with `host_fence undrain` and check in
+   **Admin → Servers** that the host is online.
+
+### The edge starts nginx with more connections
+
+The `edge` service now has a `command` that starts nginx with 8,192 connections
+per worker in place of 1,024, and `ulimits` of 65,536 open files. An open page
+holds an event stream, which takes two connections.
+
+- With the shipped edge there is nothing to do. The deployment replaces its
+  container once.
+- A file named by `AGENT_EDGE_CONFIG_FILE` keeps working as it is, relative
+  `include` lines among them, and gets the new limit.
+- A Compose override that sets `command` for `edge` keeps its own start, and with
+  it the old limit. Set `worker_connections` there.
+- An override that sets only `entrypoint` must now set `command` too: Compose
+  appends the new `command` to it, and nginx then does not start. An entrypoint
+  that ends in `exec "$@"` needs no change and gets the new limit.
+- Where `/etc/nginx` cannot be written, as with `read_only: true` or another
+  `user`, nginx starts with the image's 1,024 connections and the log says so.
+- A proxy of your own in the edge's place needs the same room: two connections
+  and two open files for each open page.
 
 ### Archive reads name an exact object version
 

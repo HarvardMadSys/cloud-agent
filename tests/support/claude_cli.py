@@ -15,9 +15,11 @@ binary, fetched by ``npx`` at the exact version asked for.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import queue
+import signal
 import socket
 import subprocess
 import threading
@@ -217,6 +219,7 @@ class ClaudeCli:
             stderr=subprocess.DEVNULL,
             text=True,
             bufsize=1,
+            start_new_session=True,
         )
         self._lines: queue.Queue[str | None] = queue.Queue()
         threading.Thread(target=self._pump, daemon=True).start()
@@ -227,7 +230,7 @@ class ClaudeCli:
             self._lines.put(line)
         self._lines.put(None)
 
-    def turn(self, text: str) -> dict[str, Any] | None:
+    def turn(self, text: str, *, message_id: str | None = None) -> dict[str, Any] | None:
         """Send one user message; return the result event, or None on death.
 
         Every line seen on the way is appended to ``transcript`` first, raw and
@@ -240,6 +243,7 @@ class ClaudeCli:
                 {
                     "type": "user",
                     "message": {"role": "user", "content": [{"type": "text", "text": text}]},
+                    **({"uuid": message_id} if message_id else {}),
                 }
             )
             + "\n"
@@ -265,6 +269,10 @@ class ClaudeCli:
         return None
 
     def close(self) -> None:
-        """Kill the process and reap it."""
-        self.process.kill()
+        """Kill the CLI with the npx that started it, and reap that one.
+
+        Both are in the process group this made. Killing npx alone leaves the CLI running.
+        """
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(self.process.pid, signal.SIGKILL)
         self.process.wait()

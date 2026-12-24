@@ -1,24 +1,15 @@
 import { agentApiBase } from '@/config/env';
 import { fetchWithAuth, jsonOrThrow, safeFetch } from './client';
 import { expectOk } from './request';
-import type { AccountIdentity, WaitlistEntry } from './accounts';
+import type { ApiSchemas } from './generated';
 import { APIError } from '@/lib/utils/errors';
 
-export type AgentPermission = 'agent.use' | 'agent.admin';
-
-export interface AgentAccessApi {
-  allowed: boolean;
-  permissions: AgentPermission[];
-}
-
-export interface SessionUserApi {
-  id: string;
-  email?: string;
-  waitlist?: WaitlistEntry;
+export type AgentAccessApi = ApiSchemas['AgentAccess'];
+export type AgentPermission = AgentAccessApi['permissions'][number];
+/** Only `id` is checked on a read, so a response that lacks `agent_access` grants nothing. */
+export type SessionUserApi = Omit<ApiSchemas['SessionUserResponse'], 'agent_access'> & {
   agent_access?: AgentAccessApi;
-  identity?: AccountIdentity;
-  is_local_admin?: boolean;
-}
+};
 
 /** Null when not signed in. `signal` ends a read that waits too long. */
 export async function getSessionUser(signal?: AbortSignal): Promise<SessionUserApi | null> {

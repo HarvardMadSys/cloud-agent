@@ -16,7 +16,7 @@ from tests.support.environments import job as _job, save as _save
 from tests.support.follow_ups import append_follow_up
 
 from cloud_agent.environments.environments import EnvironmentConflict, EnvironmentNotFound
-from cloud_agent.storage._sql.environment_runs import env_run_holds_slot
+from cloud_agent.storage._sql.environment_runs import ENV_RUN_MAX_CLAIMS, env_run_holds_slot
 from cloud_agent.storage.assembly import Storage
 from cloud_agent_shared.event_payloads import FLATTENING_NOTICE
 
@@ -703,6 +703,57 @@ async def test_preflight_failure_releases_claim_without_decrypting_again(
     result = await job_store.environments.get_environment_run("alice", run["id"])
     assert result["state"] == "failed" and result["cleanup_complete"]
     assert not await job_store.environments.fail_environment_preflight(run["id"], "runner", 2)
+
+
+async def test_a_claim_put_back_is_taken_again_after_a_pause_and_only_so_often(
+    job_store, job_pool, monkeypatch
+):
+    monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
+    env = await _save(job_store)
+    run = await job_store.environments.create_environment_run(
+        "alice",
+        repo="org/repo",
+        base_sha="a" * 40,
+        selection={"environment_id": env["id"], "environment_id_provided": True},
+        key=None,
+    )
+    await register_host(job_store)
+    runs = job_store.environments
+
+    async def pause():
+        async with job_pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_environment_runs SET updated_at=NOW()-INTERVAL '31 seconds'"
+            )
+
+    for tries in range(1, ENV_RUN_MAX_CLAIMS):
+        claimed = await claim(job_store)
+        assert claimed["lease_generation"] == tries
+        assert not await runs.requeue_environment_run(run["id"], claimed["host"], tries + 1)
+        assert await runs.requeue_environment_run(run["id"], claimed["host"], tries)
+        assert await claim(job_store) is None
+        waiting = await runs.get_environment_run("alice", run["id"])
+        assert (waiting["state"], waiting["host"]) == ("queued", None)
+        await pause()
+    last = await claim(job_store)
+    assert not await runs.requeue_environment_run(run["id"], last["host"], ENV_RUN_MAX_CLAIMS)
+    assert (await runs.get_environment_run("alice", run["id"]))["state"] == "running"
+
+
+async def test_a_cancelled_claim_is_not_put_back(job_store, monkeypatch):
+    monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
+    env = await _save(job_store)
+    run = await job_store.environments.create_environment_run(
+        "alice",
+        repo="org/repo",
+        base_sha="a" * 40,
+        selection={"environment_id": env["id"], "environment_id_provided": True},
+        key=None,
+    )
+    await register_host(job_store)
+    claimed = await claim(job_store)
+    await job_store.environments.cancel_environment_run("alice", run["id"])
+    assert not await job_store.environments.requeue_environment_run(run["id"], claimed["host"], 1)
 
 
 async def test_legacy_disabled_setting_cannot_block_bindings_or_runtime_refresh(

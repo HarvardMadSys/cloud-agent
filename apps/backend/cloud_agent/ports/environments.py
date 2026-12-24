@@ -184,6 +184,13 @@ class EnvironmentRunRepository(Protocol):
         """Release a fenced test claim before any host execution starts."""
         ...
 
+    async def requeue_environment_run(self, run_id: str, host: str, generation: int) -> bool:
+        """Put a claimed run that nothing executed yet back in the queue, for a later claim.
+
+        False when it was claimed too often, was cancelled, or is not this claim's any more.
+        """
+        ...
+
     async def create_environment_run(
         self,
         user_id: str,

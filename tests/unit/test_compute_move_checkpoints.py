@@ -1,0 +1,159 @@
+"""The checkpoint records of a moved Host reach its new server, and nothing beside them.
+
+The shipped scripts run with the real rsync, below two directories that stand for the servers.
+``ssh`` and ``sudo`` are stand-ins: the first runs the transfer key's forced command, as sshd does.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
+
+import pytest
+
+from cloud_agent.providers.compute.transfer_scripts import _PUSH, _TRANSFER_RECEIVE
+from cloud_agent_host.archive.sandbox_checkpoint_store import SandboxCheckpointStore
+from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection, ChatSandboxSpec
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+pytestmark = pytest.mark.skipif(shutil.which("rsync") is None, reason="needs rsync")
+
+HOST = "managed-host-1"
+SPEC = ChatSandboxSpec(
+    thread_id="thread", sandbox_id="asbx_one", generation=2, runtime_id="claude-code"
+)
+STOPPED = cast(
+    "ChatSandboxInspection",
+    SimpleNamespace(container_id="c" * 64, started_at="2026-12-24T01:02:03.000000004Z"),
+)
+
+
+class Servers:
+    def __init__(self, root: Path) -> None:
+        self.source, self.target, self.tools = (root / n for n in ("source", "target", "tools"))
+        for server in (self.source, self.target):
+            for store in ("docker", "containerd", "cloud-agent-transfer"):
+                (server / store).mkdir(parents=True)
+        self.tools.mkdir()
+        self.commands = root / "commands"
+        receive = self.tools / "receive"
+        receive.write_text(_TRANSFER_RECEIVE.replace("/var/lib", str(self.target)))
+        # The remote command follows the server's name, in several words that sshd joins.
+        self._tool(
+            "ssh",
+            'while [ $# -gt 0 ] && [ "$1" != target ]; do shift; done\nshift || exit 255\n'
+            f'echo "$*" >> {self.commands}\n'
+            f'SSH_ORIGINAL_COMMAND="$*" exec {sys.executable} -I {receive}\n',
+        )
+        self._tool("sudo", 'shift\nexec "$@"\n')
+
+    def _tool(self, name: str, script: str) -> None:
+        (self.tools / name).write_text("#!/bin/bash\n" + script)
+        (self.tools / name).chmod(0o700)
+
+    def state(self, server: Path) -> Path:
+        return server / "cloud-agent" / HOST
+
+    def store(self, server: Path) -> SandboxCheckpointStore:
+        return SandboxCheckpointStore(self.state(server) / "sandbox-archives/checkpoints")
+
+    def push(self, *, final: bool) -> dict:
+        # The target's paths go over the wire; the script's own are the source's.
+        script = _PUSH.replace("destination + '/var/lib", f"destination + '{self.target}")
+        script = script.replace("/var/lib", str(self.source))
+        script = script.replace(
+            "destination + path", f"destination + path.replace('{self.source}', '{self.target}')"
+        )
+        params = {
+            "address": "target",
+            "port": 22,
+            "user": "agent",
+            "final": final,
+            "streams": 2,
+            "host": HOST,
+        }
+        done = subprocess.run(
+            [sys.executable, "-c", script, json.dumps(params)],
+            input=b"target ssh-ed25519 T\n",
+            env={**os.environ, "PATH": f"{self.tools}:{os.environ['PATH']}"},
+            capture_output=True,
+            check=True,
+            timeout=60,
+        )
+        return json.loads(done.stdout)
+
+
+def _files(root: Path) -> dict[str, str]:
+    return {
+        str(path.relative_to(root)): path.read_text()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+@pytest.fixture
+def servers(tmp_path) -> Servers:
+    servers = Servers(tmp_path)
+    (servers.source / "docker/container").write_text("the chat")
+    state = servers.state(servers.source)
+    (state / "upload-receipts").mkdir(parents=True)
+    (state / "upload-receipts/one").write_text("uploaded")
+    (state / "credential").write_text("the old server's credential")
+    assert servers.store(servers.source).owe(SPEC, STOPPED, [], start_seq=7)
+    # What a manager that was killed in the middle of a write leaves.
+    (state / "sandbox-archives/checkpoints" / f".{'e' * 64}.json.x1y2z3.tmp").write_text("{")
+    deletion = state / "sandbox-archives" / ("d" * 64)
+    deletion.mkdir()
+    (deletion / "container-rootfs.tar").write_text("a packed archive")
+    return servers
+
+
+def test_the_new_server_takes_the_checkpoint_the_last_stop_still_owes(servers):
+    assert servers.push(final=False)["copied"] is True
+    # The old server still works, and settles what it owes itself.
+    assert not servers.state(servers.target).exists()
+
+    assert servers.push(final=True)["copied"] is True
+
+    owed = servers.store(servers.target).owed(SPEC, STOPPED)
+    assert owed is not None and owed.start_seq == 7
+    [record] = _files(servers.state(servers.target))
+    assert record.startswith("sandbox-archives/checkpoints/") and record.endswith(".owed.json")
+    assert (servers.target / "docker/container").read_text() == "the chat"
+
+
+def test_the_final_copy_leaves_everything_else_of_the_new_server_alone(servers):
+    state = servers.state(servers.target)
+    (state / "sandbox-archives/checkpoints").mkdir(parents=True)
+    (state / "credential").write_text("the new server's credential")
+    (state / "sandbox-archives/kept").write_text("kept")
+    # From an earlier final copy: the old server served again since, and settled it.
+    (state / "sandbox-archives/checkpoints/settled.owed.json").write_text("{}")
+    (servers.target / "elsewhere").write_text("elsewhere")
+
+    assert servers.push(final=True)["copied"] is True
+
+    found = _files(state)
+    assert found.pop("credential") == "the new server's credential"
+    assert found.pop("sandbox-archives/kept") == "kept"
+    assert [name.split("/")[-1].endswith(".owed.json") for name in found] == [True]
+    assert "sandbox-archives/checkpoints/settled.owed.json" not in found
+    assert (servers.target / "elsewhere").read_text() == "elsewhere"
+    # Every command of the copy is one that the transfer key accepts, to the same places as before.
+    places = {line.split()[-1] for line in servers.commands.read_text().splitlines()}
+    assert places == {f"{servers.target}/"}
+
+
+def test_a_host_that_never_stored_a_checkpoint_moves_as_before(servers):
+    shutil.rmtree(servers.state(servers.source))
+
+    assert servers.push(final=True)["copied"] is True
+
+    assert not servers.state(servers.target).exists()

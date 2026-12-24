@@ -26,7 +26,6 @@ from cloud_agent.storage._sql.sandbox import restore_claim_due
 from cloud_agent.storage._sql.turn_caps import running_places
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
-from cloud_agent_shared.sandbox_restore import MAX_RESTORE_ATTEMPTS
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -79,7 +78,6 @@ _RETAINED_TURNS_SQL = f"""
             )
             OR (
                 g.state = {GroupState.COLD.sql} AND g.restore_checkpoint_id IS NOT NULL
-                AND g.restore_attempts < {MAX_RESTORE_ATTEMPTS}
                 AND {restore_claim_due("g.restore_attempts", "g.last_activity_at")}
             )
       )

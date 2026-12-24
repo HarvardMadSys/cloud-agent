@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.observe.tool_windows import ToolMarkReader
     from cloud_agent_host.resident_transport import ResidentTransport
     from cloud_agent_host.supervisor.group_archive_policy import GroupArchivePolicy
+    from cloud_agent_host.supervisor.unresumed_writers import UnresumedWriters
     from cloud_agent_shared.sandbox_manager_wire import ContextStatus, ResidentState
 
 
@@ -207,6 +208,8 @@ class _Group:
     #: The lifecycle generation of the last admission proof, and when it began.
     network_proof: tuple[int, float] | None = None
     idle_deadline: float | None = None
+    #: What a freeze stopped and nothing has resumed yet; settled before anything else runs here.
+    unresumed_writers: UnresumedWriters | None = None
     fork_mutex: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     @property

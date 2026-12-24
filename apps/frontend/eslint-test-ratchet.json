@@ -11,15 +11,15 @@
     },
     {
       "files": ["src/components/features/agents/JobDetail.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 3885 }] }
+      "rules": { "max-lines": ["error", { "max": 3882 }] }
     },
     {
       "files": ["src/components/features/agents/composer/TaskComposer.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 2176 }] }
+      "rules": { "max-lines": ["error", { "max": 2169 }] }
     },
     {
       "files": ["src/app/(agents)/admin/settings/page.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1392 }] }
+      "rules": { "max-lines": ["error", { "max": 1380 }] }
     },
     {
       "files": ["src/app/(agents)/admin/hosts/ComputeResources.test.tsx"],

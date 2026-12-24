@@ -282,7 +282,7 @@ def test_a_launch_without_them_leaves_no_earlier_credentials_in_the_slot(tmp_pat
         context = ResidentTransportFactory(manager)._launch_context(
             spec, resident, credential="grant"
         )
-        context.spawn_live(["codex"], context.base_env)
+        context.spawn_live(["codex", "app-server"], context.base_env)
 
     launch(_bound(EnvironmentVariable(name="OPENAI_API_KEY", value=OWNER_OPENAI)))
     assert OWNER_OPENAI in stored.read_text()

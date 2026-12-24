@@ -5,6 +5,9 @@ another. If the cause is the account, the node type or the disk image, the next 
 and the pool would rent servers without end. After ``MAX_FAILED_SERVERS`` in a row it adds no
 more until an administrator saves its settings. It still releases idle servers.
 
+A server that fails counts from when its release begins, because its provider may not confirm
+the release for hours.
+
 A server that got no node does not count. Usually none was free, and one may be later, so the
 pool goes on trying. After any failure it waits for its cooldown, and for ``FAILURE_PAUSE`` when
 the cooldown is shorter or off.
@@ -61,8 +64,12 @@ def counted_failures(decision: Mapping[str, Any], members: list[dict[str, Any]])
         if member.get("latest_acquire_state") == "succeeded":
             count, reason = 0, ""
         elif member.get("latest_acquire_server_failed"):
-            count, reason = count + 1, str(member.get("latest_acquire_message") or "")
-        failed_at = at if member.get("latest_acquire_state") == "failed" else None
+            count += 1
+            reason = str(
+                member.get("latest_acquire_failure") or member.get("latest_acquire_message") or ""
+            )
+        failed = member.get("latest_acquire_state") == "failed" or member.get("given_up")
+        failed_at = at if failed else None
         until = at
     if until is None or (not kept and failed_at is None and not count):
         return {}

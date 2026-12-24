@@ -1,107 +1,63 @@
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError, worded } from '@/lib/utils/errors';
-import type { ModelEffortOfferApi } from './agents/config';
 import { fetchWithAuth } from './client';
+import type { ApiSchemas } from './generated';
 import { getJson, jsonOrThrowKeeping, jsonRequest, requestJson } from './request';
+import type { Sent } from './sent';
 
 export type ModelProtocol = 'chat_completions' | 'responses' | 'anthropic_messages';
 
+type ModelStatusView = ApiSchemas['ModelStatusView'];
+
 /**
  * `failed`: the check could not finish (unreachable, key refused, rate limited). `unsupported`: no
- * API completed a streaming tool call.
+ * API completed a streaming tool call. `runtimes` is what the server accepts, `unavailable` each
+ * agent with no path to the model and the APIs whose checks it needed, `efforts_checked_at` when
+ * the listings were last asked (a kept level can be older), and `agent_efforts` by agent the levels
+ * a turn may run at besides Auto. The schema keys `protocols`, `efforts` and `unavailable` by any
+ * string; the server uses only the APIs it checks.
  */
-type ModelStatusKind = 'ready' | 'unverified' | 'failed' | 'unsupported';
-
-interface ProtocolResult {
-  status: string;
-  category: string;
-}
+export type ModelStatus = Sent<Omit<ModelStatusView, 'protocols' | 'efforts' | 'unavailable'>> & {
+  protocols: Partial<Record<ModelProtocol, Sent<ApiSchemas['ProtocolResultView']>>>;
+  efforts: Partial<Record<ModelProtocol, Sent<ApiSchemas['EffortFactView']>>>;
+  /** Optional, unlike the schema: without it the agents left out read as unknown. */
+  unavailable?: Record<string, ModelProtocol[]>;
+};
 
 /**
- * `unknown` comes with a `reason`; `conflicting_declarations` means that two shapes in one entry
- * disagree.
+ * `relayed`: its turns go through the model relay with the deployment's secret; only such a
+ * connection is offered kept models.
  */
-interface EffortFact {
-  levels: string[];
-}
-
-export interface ModelStatus {
-  model: string;
-  status: ModelStatusKind;
-  category: string | null;
-  message: string;
-  /** What the server accepts. */
-  runtimes: string[];
-  paths: unknown[];
-  protocols: Partial<Record<ModelProtocol, ProtocolResult>>;
-  /** Each agent with no path to the model, and the APIs whose checks it needed. */
-  unavailable?: Record<string, ModelProtocol[]>;
-  checked_at: string | null;
-  efforts: Partial<Record<ModelProtocol, EffortFact>>;
-  /** When the listings were last asked; a kept level can be older. */
-  efforts_checked_at: string | null;
-  /** By agent, the levels a turn may run at besides Auto. */
-  agent_efforts?: Record<string, ModelEffortOfferApi>;
-}
-
-export interface ModelConnection {
-  id: string;
-  name: string;
-  base_url: string;
-  models: string[];
-  enabled: boolean;
-  has_api_key: boolean;
+export type ModelConnection = Sent<Omit<ApiSchemas['ModelConnectionView'], 'model_status'>> & {
   model_status: ModelStatus[];
-  updated_at: string;
-  /**
-   * Its turns go through the model relay with the deployment's secret; only such a connection is
-   * offered kept models.
-   */
-  relayed?: boolean;
-}
+};
 
-export interface RefreshedConnection extends ModelConnection {
-  /** A model listing could not be read this time, so what it said earlier was kept. */
-  kept_previous_efforts?: boolean;
-}
+/**
+ * `kept_previous_efforts`: a model listing could not be read this time, so what it said earlier
+ * was kept.
+ */
+export type RefreshedConnection = ModelConnection &
+  Sent<Pick<ApiSchemas['RefreshedConnectionView'], 'kept_previous_efforts'>>;
 
-export interface ModelConnectionInput {
-  name: string;
-  base_url: string;
-  api_key: string;
-  models: string[];
-}
+export type ModelConnectionInput = ApiSchemas['ModelConnectionCreate'];
 
-export interface ModelConnectionList {
-  configured: boolean;
-  enabled: boolean;
-  max_models: number;
+/** `sign_in` is null when none is offered or a connection already uses it. */
+export type ModelConnectionList = Sent<Omit<ApiSchemas['ModelConnectionList'], 'connections'>> & {
   connections: ModelConnection[];
-  /** Absent when none is offered or a connection already uses it. */
-  sign_in?: ModelSignInOffer | null;
-}
+};
 
-export interface ModelSignInOffer {
-  name: string;
-  /** The provider makes the account itself: one click, no trip to its page. */
-  creates_account?: boolean;
-}
+/** `creates_account`: the provider makes the account itself: one click, no trip to its page. */
+export type ModelSignInOffer = Sent<ApiSchemas['ModelSignInOffer']>;
 
-export interface ModelSignInResult {
+export type ModelSignInResult = Sent<Omit<ApiSchemas['ModelSignInSaved'], 'connection'>> & {
   connection: ModelConnection;
-  skipped_models: string[];
-}
+};
 
 /**
  * Models the sign-in provider lists for the owner's key only with this service's secret, and that
  * no connection of theirs has yet.
  */
-export interface KeptModelOffer {
-  connection_id: string;
-  connection_name: string;
-  models: string[];
-  room: number;
-}
+export type KeptModelOffer = Sent<ApiSchemas['KeptModelOfferView']>;
 
 /** A model could not be verified: nothing was stored. */
 export const VERIFICATION_FAILED = 'model_connection_verification_failed';
@@ -193,8 +149,9 @@ export async function listModelConnections(): Promise<ModelConnectionList> {
 
 /** Runs no model, saves nothing and uses no hourly check. */
 export async function listKeptModels(signal?: AbortSignal): Promise<KeptModelOffer[]> {
-  return (await getJson<{ offers: KeptModelOffer[] }>(`${CONNECTIONS_ROOT}/kept-models`, signal))
-    .offers;
+  return (
+    await getJson<Sent<ApiSchemas['KeptModelOffers']>>(`${CONNECTIONS_ROOT}/kept-models`, signal)
+  ).offers;
 }
 
 /** Verified with the saved key first (one hourly check); a refusal changes nothing. */
@@ -219,7 +176,7 @@ const SIGN_IN_REFUSALS: Readonly<Record<string, TranslationKey>> = {
 
 /** The provider's page, with a state and a challenge the server bound to this owner. */
 export async function startModelSignIn(): Promise<string> {
-  const started = await requestJson<{ authorization_url: string }>(SIGN_IN, {
+  const started = await requestJson<ApiSchemas['ModelSignInStart']>(SIGN_IN, {
     method: 'POST',
   }).catch(worded(SIGN_IN_REFUSALS));
   return started.authorization_url;

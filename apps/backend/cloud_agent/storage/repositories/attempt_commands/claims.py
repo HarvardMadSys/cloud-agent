@@ -57,6 +57,7 @@ from cloud_agent.storage._sql.sandbox import (
     THREAD_SANDBOX_SOURCE,
     release_restore,
     restore_claim_due,
+    restore_host_due,
 )
 from cloud_agent.storage._sql.sandbox_transitions import (
     CLAIM_COLD_GROUP_FOR_RESTORE_SQL,
@@ -71,7 +72,7 @@ from cloud_agent.storage._sql.turn_caps import (
 from cloud_agent.storage.repositories.attempt_commands._common import AttemptCommandsBase
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 from cloud_agent_shared.sandbox_restore import (
-    MAX_RESTORE_ATTEMPTS,
+    CHECKPOINT_INVALID_RELEASE_REASON,
     RESTORE_FAILED_RELEASE_REASON,
 )
 from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
@@ -465,6 +466,14 @@ async def _claim_gate(
     )
 
 
+_RESTORE_HOST_DUE_SQL = restore_host_due(
+    host="$1",
+    last_host="s.host",
+    attempts="s.restore_attempts",
+    failed_at="s.group_last_activity_at",
+)
+
+
 def _select_turn_sql(*, owner_column: str = "", owner_condition: str = "") -> str:
     """SQL: the oldest queued turn this host may take, locked ``SKIP LOCKED``.
 
@@ -521,13 +530,14 @@ def _select_turn_sql(*, owner_column: str = "", owner_condition: str = "") -> st
                 -- A group held only by its checkpoint, which any restore-capable
                 -- host may take: never the host it left while that one still names
                 -- its container (a Host moving out, or its name enrolled again). A
-                -- failed restore has no container and may be retried where it ran.
+                -- failed restore has no container and may be retried where it ran,
+                -- once other hosts had their turn.
                 s.state = {GroupState.COLD.sql}
                 AND (s.container_id IS NULL OR s.host IS DISTINCT FROM $1)
                 AND $6::boolean
                 AND $5::boolean
-                AND s.restore_attempts < {MAX_RESTORE_ATTEMPTS}
                 AND {restore_claim_due("s.restore_attempts", "s.group_last_activity_at")}
+                AND {_RESTORE_HOST_DUE_SQL}
                 AND NOT EXISTS (
                     SELECT 1 FROM agent_sandboxes deleting
                     WHERE deleting.id = s.sandbox_id
@@ -960,10 +970,12 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
                 conn,
                 attempt_id,
                 f"sandbox restore released: {reason}",
-                reported_failed=reason == RESTORE_FAILED_RELEASE_REASON,
+                reported_failed=reason
+                in (RESTORE_FAILED_RELEASE_REASON, CHECKPOINT_INVALID_RELEASE_REASON),
+                checkpoint_valid=False if reason == CHECKPOINT_INVALID_RELEASE_REASON else None,
             )
             if restored_state == "lost":
-                # The attempts ran out: this turn and those behind it can never run.
+                # Its checkpoint is invalid: this turn and those behind it can never run.
                 await fail_unrunnable_follow_ups(
                     conn,
                     thread_id=released_row["thread_id"],

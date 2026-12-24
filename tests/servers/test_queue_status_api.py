@@ -23,7 +23,12 @@ from cloud_agent_host.turn.acquire_retry import ACQUIRE_RETRY_BUDGET_S
 OWNER_PATH = "/v1/agent/queue-status"
 ADMIN_PATH = "/admin/agent/queue-status"
 
-_STARTING = {"stalled": None, "at_running_turn_cap": False, "waits_for_disk_space": False}
+_STARTING = {
+    "stalled": None,
+    "at_running_turn_cap": False,
+    "waits_for_disk_space": False,
+    "sandbox_restore_failed": False,
+}
 
 
 @pytest.fixture()
@@ -44,6 +49,7 @@ def app(monkeypatch):
     )
     at_cap = AsyncMock(return_value=False)
     release_reason = AsyncMock(return_value=None)
+    restore_failed = AsyncMock(return_value=False)
     saved = {"turns.max_running_per_user": 0}
     monkeypatch.setattr(queue_status, "integer_setting", saved.__getitem__)
     exceptions = Mock(return_value=False)
@@ -54,7 +60,9 @@ def app(monkeypatch):
         local_accounts=SESSIONS,
         host_pool=host_pool,
         conversation_queries=SimpleNamespace(
-            at_running_turn_cap=at_cap, last_release_reason=release_reason
+            at_running_turn_cap=at_cap,
+            last_release_reason=release_reason,
+            sandbox_restore_failed=restore_failed,
         ),
     )
     application.dependency_overrides[queue_status.get_queue_status_reader] = lambda: reader
@@ -62,6 +70,7 @@ def app(monkeypatch):
     application.state.host_pool = host_pool
     application.state.at_cap = at_cap
     application.state.release_reason = release_reason
+    application.state.restore_failed = restore_failed
     application.state.exceptions = exceptions
     application.state.saved = saved
     return application
@@ -92,6 +101,7 @@ async def test_an_empty_credential_stops_turns_even_without_the_queue(app, monke
         "stalled": "execution_unconfigured",
         "at_running_turn_cap": False,
         "waits_for_disk_space": False,
+        "sandbox_restore_failed": False,
     }
     admin = (await _get(app, ADMIN_PATH)).json()
     assert admin["alarm"] == "execution_unconfigured"
@@ -104,6 +114,7 @@ async def test_an_empty_signing_key_is_named_to_the_admin_only(app, monkeypatch)
         "stalled": "execution_unconfigured",
         "at_running_turn_cap": False,
         "waits_for_disk_space": False,
+        "sandbox_restore_failed": False,
     }
     admin = (await _get(app, ADMIN_PATH)).json()
     assert admin["alarm"] == "execution_unconfigured"
@@ -164,6 +175,7 @@ async def test_an_owner_at_the_cap_is_told_so_and_another_owner_is_not(app):
             "stalled": None,
             "at_running_turn_cap": owner == "owner-1",
             "waits_for_disk_space": False,
+            "sandbox_restore_failed": False,
         }
     assert app.state.host_pool.queue_health.await_count == 1
 
@@ -198,6 +210,7 @@ async def test_a_stall_of_the_deployment_is_the_reason_given_at_the_cap(app):
         "stalled": "queued_without_host",
         "at_running_turn_cap": False,
         "waits_for_disk_space": False,
+        "sandbox_restore_failed": False,
     }
     app.state.at_cap.assert_not_awaited()
 
@@ -253,6 +266,7 @@ async def test_a_turn_handed_back_long_ago_waits_for_the_cap_alone(app, age_s, w
         "stalled": None,
         "at_running_turn_cap": True,
         "waits_for_disk_space": waits,
+        "sandbox_restore_failed": False,
     }
 
 
@@ -285,4 +299,15 @@ async def test_a_stall_of_the_deployment_is_the_reason_given_with_a_full_disk(ap
 
 async def test_a_failed_read_of_the_release_says_nothing(app):
     app.state.release_reason.side_effect = RuntimeError("database down")
+    assert (await _get(app, f"{OWNER_PATH}?job_id=ajob_1")).json() == _STARTING
+
+
+async def test_a_turn_whose_sandbox_could_not_be_restored_says_so(app):
+    app.state.restore_failed.return_value = True
+    asked = (await _get(app, f"{OWNER_PATH}?job_id=ajob_1")).json()
+    assert asked == {**_STARTING, "sandbox_restore_failed": True}
+    app.state.restore_failed.assert_awaited_once_with(job_id="ajob_1", user_id="owner-1")
+    # Not without a turn to ask about, and nothing when the read fails.
+    assert (await _get(app, OWNER_PATH)).json() == _STARTING
+    app.state.restore_failed.side_effect = RuntimeError("database down")
     assert (await _get(app, f"{OWNER_PATH}?job_id=ajob_1")).json() == _STARTING

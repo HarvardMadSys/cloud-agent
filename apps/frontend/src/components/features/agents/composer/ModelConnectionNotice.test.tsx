@@ -95,7 +95,11 @@ describe('ModelConnectionNotice', () => {
         config={config({
           model_connection_required: true,
           disabled_model_connections: 1,
-          model_sign_in: { name: 'Example Inference' },
+          model_sign_in: {
+            name: 'Example Inference',
+            base_url: 'https://inference.example/v1',
+            creates_account: false,
+          },
         })}
       />,
     );
@@ -116,7 +120,11 @@ describe('ModelConnectionNotice', () => {
       <ModelConnectionNotice
         config={config({
           model_connection_required: true,
-          model_sign_in: { name: 'Example Inference' },
+          model_sign_in: {
+            name: 'Example Inference',
+            base_url: 'https://inference.example/v1',
+            creates_account: false,
+          },
         })}
       />,
     );
@@ -150,7 +158,11 @@ describe('ModelConnectionNotice', () => {
       <ModelConnectionNotice
         config={config({
           model_connection_required: true,
-          model_sign_in: { name: 'Example Inference' },
+          model_sign_in: {
+            name: 'Example Inference',
+            base_url: 'https://inference.example/v1',
+            creates_account: false,
+          },
         })}
       />,
     );
@@ -169,7 +181,11 @@ describe('ModelConnectionNotice', () => {
       <ModelConnectionNotice
         config={config({
           model_connection_required: true,
-          model_sign_in: { name: 'Example Inference' },
+          model_sign_in: {
+            name: 'Example Inference',
+            base_url: 'https://inference.example/v1',
+            creates_account: false,
+          },
         })}
       />,
     );
@@ -194,6 +210,7 @@ describe('ModelConnectionNotice', () => {
           model_connection_required: true,
           model_sign_in: {
             name: 'Example Inference',
+            base_url: 'https://inference.example/v1',
             creates_account: true,
           },
         })}
@@ -220,6 +237,7 @@ describe('ModelConnectionNotice', () => {
           model_connection_required: true,
           model_sign_in: {
             name: 'Example Inference',
+            base_url: 'https://inference.example/v1',
             creates_account: true,
           },
         })}
@@ -240,7 +258,11 @@ describe('ModelConnectionNotice', () => {
         config={config({
           model_connection_required: true,
           model_connections_enabled: false,
-          model_sign_in: { name: 'Example Inference' },
+          model_sign_in: {
+            name: 'Example Inference',
+            base_url: 'https://inference.example/v1',
+            creates_account: false,
+          },
         })}
       />,
     );

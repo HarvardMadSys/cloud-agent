@@ -7,7 +7,6 @@ page posts it explicitly. Links use the configured ``AGENT_WEB_BASE_URL``, never
 
 from __future__ import annotations
 
-import asyncio
 import html
 import smtplib
 import ssl
@@ -16,11 +15,13 @@ from email.message import EmailMessage
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, Protocol
 
+from cloud_agent.accounts.mail_threads import hand_over
+from cloud_agent.accounts.policy import ascii_domain
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import application_name, integer_setting, setting_env
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Awaitable, Callable, Mapping
 
 logger = get_logger(__name__)
 
@@ -54,16 +55,28 @@ MailKind = Literal[
 
 @dataclass(frozen=True)
 class AccountMail:
-    """One message to one recipient. ``link`` and ``code`` may be credentials: never log them."""
+    """One message to one recipient. ``link`` and ``code`` may be credentials: never log them.
+
+    ``to`` is as :func:`mail_address` writes it. ``due`` is asked right before each attempt, and
+    the message is dropped when it answers ``False``.
+    """
 
     kind: MailKind
     to: str = field(repr=False)
     link: str = field(default="", repr=False)
     details: Mapping[str, str] = field(default_factory=dict, repr=False)
     code: str = field(default="", repr=False)
+    due: Callable[[], Awaitable[bool]] | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "details", MappingProxyType(dict(self.details)))
+        object.__setattr__(self, "to", mail_address(self.to))
+
+
+def mail_address(address: str) -> str:
+    """``address`` with its domain in the ASCII form, which every mail server takes."""
+    name, at, domain = address.rpartition("@")
+    return f"{name}{at}{ascii_domain(domain)}"
 
 
 class AccountMailer(Protocol):
@@ -79,9 +92,33 @@ class AccountMailer(Protocol):
         """Whether a verification mail it sends shows its code beside the link."""
         ...
 
-    async def send(self, mail: AccountMail) -> bool:
-        """Deliver one message; ``False`` on failure, never raising."""
+    async def send(self, mail: AccountMail) -> bool | None:
+        """Deliver one message, never raising: whether it was accepted.
+
+        ``None`` for one that was not, by a failure another attempt may not meet.
+        """
         ...
+
+
+class HandoverInterrupted(Exception):
+    """The connection broke while the message was handed over, so it may have been accepted."""
+
+
+def _may_pass(error: Exception) -> bool:
+    """Whether another attempt may succeed: a ``4xx`` answer, or a server not reached.
+
+    Never after a ``5xx``, a certificate that does not verify or a message this server cannot
+    take, nor where the message may have been accepted: it would arrive twice.
+    """
+    if isinstance(error, smtplib.SMTPRecipientsRefused):
+        return all(400 <= code < 500 for code, _ in error.recipients.values())
+    if isinstance(error, smtplib.SMTPResponseException):
+        return 400 <= error.smtp_code < 500
+    if isinstance(error, smtplib.SMTPServerDisconnected):
+        return True
+    return isinstance(error, OSError) and not isinstance(
+        error, (smtplib.SMTPException, ssl.SSLError)
+    )
 
 
 def _verification_lines(site: str, link: str, code: str) -> list[str]:
@@ -231,8 +268,8 @@ class SmtpAccountMailer:
         """Host, sender and a known security mode; credentials are optional for a relay."""
         return bool(_env(ENV_SMTP_HOST) and _env(ENV_SMTP_FROM)) and _security() is not None
 
-    async def send(self, mail: AccountMail) -> bool:
-        """Deliver on a worker thread; log only the kind on failure."""
+    async def send(self, mail: AccountMail) -> bool | None:
+        """Deliver on a thread of its own; log only the kind on failure."""
         if not self.configured:
             logger.warning(
                 "agent_account_mail_unconfigured",
@@ -240,7 +277,7 @@ class SmtpAccountMailer:
             )
             return False
         try:
-            await asyncio.to_thread(self._deliver, mail)
+            return await hand_over(mail, lambda: self._deliver(mail))
         except Exception as exc:
             logger.warning(
                 "agent_account_mail_failed kind=%s cause=%s",
@@ -252,10 +289,9 @@ class SmtpAccountMailer:
                     "cause": type(exc).__name__,
                 },
             )
-            return False
-        return True
+            return None if _may_pass(exc) else False
 
-    def _deliver(self, mail: AccountMail) -> None:
+    def _deliver(self, mail: AccountMail) -> bool:
         subject, text, body = render(mail)
         message = EmailMessage()
         message["From"] = _env(ENV_SMTP_FROM)
@@ -274,13 +310,33 @@ class SmtpAccountMailer:
             smtp = smtplib.SMTP_SSL(host, port, timeout=_SMTP_TIMEOUT_S, context=context)
         else:
             smtp = smtplib.SMTP(host, port, timeout=_SMTP_TIMEOUT_S)
-        with smtp:
-            if security == "starttls":
-                smtp.starttls(context=context)
-            username = _env(ENV_SMTP_USERNAME)
-            if username:
-                smtp.login(username, setting_env(ENV_SMTP_PASSWORD) or "")
-            smtp.send_message(message)
+        accepted = False
+        try:
+            with smtp:
+                if security == "starttls":
+                    smtp.starttls(context=context)
+                username = _env(ENV_SMTP_USERNAME)
+                if username:
+                    smtp.login(username, setting_env(ENV_SMTP_PASSWORD) or "")
+                _hand_over(smtp, message)
+                accepted = True
+        except (OSError, smtplib.SMTPException):
+            # A server that has the message may still say goodbye badly.
+            if not accepted:
+                raise
+        return True
+
+
+def _hand_over(smtp: smtplib.SMTP, message: EmailMessage) -> None:
+    try:
+        smtp.send_message(message)
+    except OSError as exc:
+        # Every other ``SMTPException`` is the server's answer, or came before the message left.
+        if isinstance(exc, smtplib.SMTPException) and not isinstance(
+            exc, smtplib.SMTPServerDisconnected
+        ):
+            raise
+        raise HandoverInterrupted from exc
 
 
 def _security() -> str | None:

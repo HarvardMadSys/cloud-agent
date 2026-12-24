@@ -1,7 +1,9 @@
 import type { ProvidedModelNoteApi } from './agents/config';
 import { fetchWithAuth } from './client';
+import type { ApiSchemas } from './generated';
 import { connectionJson, type ModelStatus } from './modelConnections';
 import { getJson, jsonRequest, requestOk, withQuery } from './request';
+import type { Sent } from './sent';
 
 // Money is in millionths of a US dollar, and prices are per million tokens; see `@/lib/money`.
 
@@ -11,72 +13,31 @@ export const OPERATOR_MAX_NAME_CHARS = 64;
 
 export const OPERATOR_MAX_DESCRIPTION_CHARS = 60;
 
-export interface OperatorModelPrices {
-  input_price: number;
-  output_price: number;
-  /** Null records them at `input_price`. */
-  cache_read_price: number | null;
-  /** Null records them at `input_price`. */
-  cache_write_price: number | null;
-}
+export type OperatorModelPrices = Sent<ApiSchemas['OperatorModelPrices']>;
 
-export interface OperatorModelConnection {
-  id: string;
-  name: string;
-  base_url: string;
-  models: string[];
-  enabled: boolean;
-  /** A model listed with no prices is absent: its use is recorded by tokens alone. */
-  prices: Record<string, OperatorModelPrices>;
+/** The schema leaves a model's status untyped. */
+export type OperatorModelConnection = Omit<
+  Sent<ApiSchemas['OperatorModelConnectionView']>,
+  'model_status'
+> & {
   model_status: ModelStatus[];
-  model_notes?: Record<string, ProvidedModelNoteApi>;
-  /** Since when the provider has refused the stored key; null is healthy. */
-  key_refused_at: string | null;
-  created_at: string;
-  updated_at: string;
-}
+};
 
-export interface OperatorModelConnectionList {
+export type OperatorModelConnectionList = Omit<
+  Sent<ApiSchemas['OperatorModelConnectionList']>,
+  'connections'
+> & {
   connections: OperatorModelConnection[];
-  /** Enrolled servers that reach the model relay; zero means that no turn can run on one. */
-  relay_hosts: number;
-  feature_enabled: boolean;
-}
+};
 
-export interface OperatorModelConnectionCreate {
-  name: string;
-  base_url: string;
-  api_key: string;
-}
+export type OperatorModelConnectionCreate = ApiSchemas['OperatorModelConnectionCreate'];
 
 /** A field left out is kept. */
-export interface OperatorModelConnectionUpdate {
-  name?: string;
-  base_url?: string;
-  api_key?: string;
-  enabled?: boolean;
-}
+export type OperatorModelConnectionUpdate = ApiSchemas['OperatorModelConnectionUpdate'];
 
-export interface OperatorModelUsageRow {
-  day: string;
-  account_id: string;
-  email: string;
-  model: string;
-  requests: number;
-  cost_microusd: number;
-  /** Cached ones included. */
-  input_tokens: number;
-  cache_read_tokens: number;
-  cache_write_tokens: number;
-  output_tokens: number;
-  /** Of `requests`: the provider's answer named no usage or was cut short. */
-  estimated_requests: number;
-}
+export type OperatorModelUsageRow = Sent<ApiSchemas['OperatorModelUsageRow']>;
 
-export interface OperatorModelUsage {
-  rows: OperatorModelUsageRow[];
-  truncated: boolean;
-}
+export type OperatorModelUsage = Sent<ApiSchemas['OperatorModelUsageResponse']>;
 
 function path(id: string, suffix = '') {
   return `${ROOT}/${encodeURIComponent(id)}${suffix}`;

@@ -1,72 +1,29 @@
-import type { AgentUsageStatus, AgentUsageTotalsApi } from './agents';
 import type { ApiSchemas } from './generated';
 import { getJson, withQuery } from './request';
+import type { Sent } from './sent';
 
 const USAGE = '/admin/agent/usage';
 
-/** An unreported metric is null, never zero. */
-type AdminUsageTotals = AgentUsageTotalsApi;
+export type AdminUsageAggregate = Sent<ApiSchemas['AdminUsageAggregate']>;
 
-type AdminUsageUnknownRows = ApiSchemas['UsageUnknownRows'];
+export type AdminUsageGroup = Sent<ApiSchemas['AdminUsageGroup']>;
 
-export interface AdminUsageAggregate {
-  run_count: number;
-  totals: AdminUsageTotals | null;
-  unknown_rows: AdminUsageUnknownRows | null;
-  status_counts: Record<AgentUsageStatus, number>;
-  active_runs: number;
-}
+export type AdminUsageBreakdown = Sent<ApiSchemas['AdminUsageBreakdown']>;
 
-export interface AdminUsageGroup {
-  key: string | null;
-  usage: AdminUsageAggregate;
-}
-
-export interface AdminUsageBreakdown {
-  /** Groups before the first twenty were taken. */
-  group_count: number;
-  groups: AdminUsageGroup[];
-  other: AdminUsageGroup | null;
-}
-
-export interface AdminUsageDay {
-  date: string;
-  since: string;
-  until: string;
-  usage: AdminUsageAggregate;
-}
+export type AdminUsageDay = Sent<ApiSchemas['AdminUsageDay']>;
 
 /** An account's own state and its application's. */
-export type AdminUsageAccount = ApiSchemas['AdminUsageAccount'];
+export type AdminUsageAccount = Sent<ApiSchemas['AdminUsageAccount']>;
 
 /**
  * From the model relay's records at listed prices, over whole UTC days, in micro-dollars. Not a
  * bill; turns on owners' own connections are not in it.
  */
-export interface AdminUsageProvidedCost {
-  first_day: string;
-  last_day: string;
-  cost_microusd: number;
-  requests: number;
-  estimated_requests: number;
-  by_user: Record<string, number>;
-  by_model: Record<string, number>;
-  /** As many UTC days, ending the day before `first_day`. */
-  previous: AdminUsagePreviousCost;
-}
+export type AdminUsageProvidedCost = Sent<ApiSchemas['AdminUsageProvidedCost']>;
 
-export type AdminUsagePreviousCost = ApiSchemas['AdminUsagePreviousCost'];
+export type AdminUsagePreviousCost = Sent<ApiSchemas['AdminUsagePreviousCost']>;
 
-export interface AdminUsage {
-  summary: AdminUsageAggregate;
-  days: AdminUsageDay[];
-  by_user: AdminUsageBreakdown;
-  by_model: AdminUsageBreakdown;
-  /** An owner with no local account is absent. */
-  accounts: Record<string, AdminUsageAccount>;
-  /** Null while narrowed by agent or repository, which the relay does not record. */
-  provided_cost: AdminUsageProvidedCost | null;
-}
+export type AdminUsage = Sent<ApiSchemas['AdminUsageResponse']>;
 
 export interface AdminUsageFilters {
   since?: string;

@@ -6,6 +6,7 @@ from typing import Any
 
 from cloud_agent.schemas.admin_sandboxes import AdminSandbox, resource_usage_view
 from cloud_agent.storage._sql.rows import load_json
+from cloud_agent.storage._sql.sandbox import restore_failures
 from cloud_agent.storage._sql.server_names import server_name_sql
 
 #: What an administrator sees of sandbox group ``g``, read with
@@ -19,7 +20,8 @@ ADMIN_SANDBOX_COLUMNS_SQL = f"""
     CASE WHEN t.title_source IN ('generated', 'manual') THEN LEFT(t.title, 160) END AS title,
     LEFT(t.repo, 256) AS repo, LEFT(g.user_id, 256) AS user_id,
     g.host, g.container_id, g.container_name, g.runtime_id, g.runtime_version,
-    g.execution_profile, g.state, g.memory_limit, g.cpu_limit, g.disk_limit_mib,
+    g.execution_profile, g.state, {restore_failures("g")} AS restore_failures,
+    g.memory_limit, g.cpu_limit, g.disk_limit_mib,
     g.resident_slot_capacity, g.active_operation_count,
     g.terminal_count, g.terminal_count_observed_at,
     g.resource_snapshot, g.resource_sampled_at, g.resource_received_at,

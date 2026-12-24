@@ -334,12 +334,15 @@ def test_a_listener_that_stops_is_not_killed_during_a_token_refresh(service: str
     uvicorn waits for open requests first, and without a limit of its own an
     event stream would hold it there until the kill.
     """
+    from cloud_agent.bootstrap.lifespan import DETACHED_WORK_S
     from cloud_agent.mcp.refresh import REFRESH_LEASE_SECONDS
 
     path = REPO / "deploy/control-plane/docker-compose.yml"
     declared = yaml.safe_load(path.read_text())["services"][service]
     command = declared.get("command") or _dockerfile_command()
     open_requests = int(command[command.index("--timeout-graceful-shutdown") + 1])
+    # Both begin with the signal, so work without a request adds nothing to the sum below.
+    assert open_requests == DETACHED_WORK_S
     grace = re.fullmatch(r"(?:(\d+)m)?(?:(\d+)s)?", declared["stop_grace_period"])
     assert grace is not None
     minutes, seconds = (int(value or 0) for value in grace.groups())

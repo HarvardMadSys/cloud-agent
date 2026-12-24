@@ -361,6 +361,15 @@ async def rig(store, hosts, monkeypatch):
     return r
 
 
+async def heartbeats(db) -> None:
+    """The next heartbeat of every Host that still sends them, as during any wait."""
+    async with db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_runner_hosts SET last_heartbeat_at=clock_timestamp() "
+            "WHERE last_heartbeat_at > NOW() - INTERVAL '90 seconds'"
+        )
+
+
 async def run_all(r, db, *, limit: int = 80) -> None:
     """Run due operations; only when none is due, let every wait elapse."""
     for _ in range(limit):
@@ -372,6 +381,7 @@ async def run_all(r, db, *, limit: int = 80) -> None:
                 )
             if waited == "UPDATE 0":
                 return
+            await heartbeats(db)
             continue
         await r.worker.execute_claimed(claimed)
     raise AssertionError("operations did not settle")
