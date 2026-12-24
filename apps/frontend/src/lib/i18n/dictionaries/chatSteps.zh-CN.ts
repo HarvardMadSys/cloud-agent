@@ -47,7 +47,7 @@ export const chatStepsZhCN: Record<keyof typeof chatStepsEn, string> = {
   'step.showOtherEdits.other': '显示另外 {count} 处编辑',
   'step.showLess': '收起',
   'step.editNumber': '第 {number} 处编辑，共 {count} 处',
-  'step.outputCut': '保存的输出被截断，这里不是全部内容。',
+  'step.outputCut': '保存的输出被截断。',
   'step.inTrajectory': '在轨迹中打开',
   'step.inTrajectoryOf': '在轨迹中打开：{title}',
 

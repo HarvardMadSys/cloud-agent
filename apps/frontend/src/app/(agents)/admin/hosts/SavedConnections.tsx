@@ -1,7 +1,7 @@
 'use client';
 
 import { StatusText } from '@/components/ui/StatusText';
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
@@ -37,8 +37,8 @@ import {
 } from './ComputeCredentials';
 import { buttonClass, inputClass, primaryClass, Reasons, WARNING_TEXT } from './compute-ui';
 import { adminKept, useAgainAfterChange } from '../adminKept';
-import { Notice } from '../console';
-import { SUBGROUP_HEADING } from '../settings/settingRows';
+import { HeadingAbout, Notice } from '../console';
+import { SUBGROUP_LABEL } from '../settings/settingRows';
 import SshKeyFacts from './SshKeyFacts';
 import SshKeyName from './SshKeyName';
 
@@ -166,14 +166,14 @@ export default function SavedConnections({
   return (
     <div className="space-y-4">
       <div className="border-b border-border pb-3">
-        <h2 ref={heading} tabIndex={-1} className={`ui-focus-ring rounded ${SECTION_HEADING}`}>
-          Accounts & SSH keys
-        </h2>
-        <p className="text-xs leading-5 text-secondary">
-          Add each once and check it: Add server, auto-scaling and Server setup only choose from
-          these. One can be removed once nothing uses it; a server uses its account and SSH key
-          until it is removed from the inventory, even after it has ended.
-        </p>
+        <HeadingAbout
+          name="Accounts & SSH keys"
+          about="Add server, auto-scaling and Server setup choose from these. One can be removed once nothing uses it. A server uses its account and SSH key until it is removed from the inventory, even after it has ended."
+        >
+          <h2 ref={heading} tabIndex={-1} className={`ui-focus-ring rounded ${SECTION_HEADING}`}>
+            Accounts & SSH keys
+          </h2>
+        </HeadingAbout>
       </div>
       {!catalog.secret_store_configured && (
         <p className={WARNING_TEXT}>
@@ -195,46 +195,24 @@ export default function SavedConnections({
   );
 }
 
-/** A group's heading and what its kind of credential is for. */
-function GroupHeading({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  return (
-    <div className="space-y-1">
-      <h3 id={id} className={`pt-0 ${SUBGROUP_HEADING}`}>
-        {title}
-      </h3>
-      <div className="space-y-2 text-xs leading-5 text-secondary">{children}</div>
-    </div>
-  );
-}
-
-function SshKeysIntro() {
-  return (
-    <>
-      <p>
-        The private keys Cloud Agent can sign in to machines with. Every server and this node sign
-        in with the one chosen under SSH key above. Generate SSH key makes a new one here, so no
-        private key is pasted; Add SSH key saves one you already have.
-      </p>
-      <ul className="list-disc space-y-1 pl-5">
-        <li>
-          <strong className="font-medium text-foreground">Public key</strong>: a machine accepts the
-          key once this is in the SSH user’s ~/.ssh/authorized_keys. A new CloudLab or Chameleon
-          server gets it when it is created; on a machine you already have, add it yourself.
-        </li>
-        <li>
-          <strong className="font-medium text-foreground">Verified host keys</strong>: how Cloud
-          Agent knows a machine is the one you mean. A new CloudLab or Chameleon server registers
-          its own at first boot; for Server setup and a machine you already have, save that
-          machine’s host keys on the key with Edit.
-        </li>
-        <li>
-          <strong className="font-medium text-foreground">Check</strong> only makes sure the private
-          key loads; it signs in nowhere.
-        </li>
-      </ul>
-    </>
-  );
-}
+const SSH_KEYS_ABOUT = (
+  <>
+    <p>
+      <strong className="font-medium">Public key</strong>: a machine accepts the key once this is in
+      the SSH user’s ~/.ssh/authorized_keys. A new CloudLab or Chameleon server gets it when it is
+      created; on a machine you already have, add it yourself.
+    </p>
+    <p>
+      <strong className="font-medium">Verified host keys</strong>: how Cloud Agent knows a machine
+      is the one you mean. A new CloudLab or Chameleon server registers its own at first boot. For
+      Server setup and a machine you already have, add them with Edit.
+    </p>
+    <p>
+      <strong className="font-medium">Check</strong> only makes sure the private key loads. It signs
+      in nowhere.
+    </p>
+  </>
+);
 
 /** The saved accounts, read again at each `revision`; the list stays shown while it is read. */
 function useSavedAccounts(revision: number) {
@@ -453,12 +431,9 @@ function ConnectionList({
     <div ref={list} className="space-y-6">
       <ReadNotice error={loadError} stale onRetry={retry} className="my-3" />
       <div className="space-y-3">
-        <GroupHeading id={ACCOUNTS_HEADING} title="Cloud accounts">
-          <p>
-            Let Cloud Agent create, renew and release servers with a cloud provider. Check asks the
-            provider whether it accepts the account.
-          </p>
-        </GroupHeading>
+        <h3 id={ACCOUNTS_HEADING} className={SUBGROUP_LABEL}>
+          Cloud accounts
+        </h3>
         {adding === null && clouds.length > 0 && (
           <button className={buttonClass} type="button" onClick={() => onAdding(clouds[0].id)}>
             Add account
@@ -470,9 +445,11 @@ function ConnectionList({
         {rows(accounts, ACCOUNTS_HEADING, 'No cloud accounts are saved.')}
       </div>
       <div className="space-y-3">
-        <GroupHeading id={KEYS_HEADING} title="SSH keys">
-          <SshKeysIntro />
-        </GroupHeading>
+        <HeadingAbout name="SSH keys" about={SSH_KEYS_ABOUT}>
+          <h3 id={KEYS_HEADING} className={SUBGROUP_LABEL}>
+            SSH keys
+          </h3>
+        </HeadingAbout>
         {adding === null && ssh && (
           <div className="flex flex-wrap gap-2">
             <button className={buttonClass} type="button" onClick={() => onAdding(GENERATE)}>
@@ -618,11 +595,12 @@ function GenerateKeyForm({
         }
       }}
     >
-      <h3 className={SECTION_HEADING}>Generate SSH key</h3>
-      <p className="text-xs leading-5 text-secondary">
-        The control plane makes a new Ed25519 key pair and keeps its private key encrypted; only the
-        public key is ever shown, to put on the machines the key signs in to.
-      </p>
+      <HeadingAbout
+        name="Generate SSH key"
+        about="Makes an Ed25519 key pair. The private key is kept encrypted on the control plane and never shown; put the public key on the machines it signs in to."
+      >
+        <h3 className={SECTION_HEADING}>Generate SSH key</h3>
+      </HeadingAbout>
       <fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0">
         <FormField layout="setting" label="Key name">
           <input

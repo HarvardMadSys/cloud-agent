@@ -24,7 +24,7 @@ export const filesEn = english({
   'files.sort.path': 'By path',
   'files.sort.name': 'By name',
   'files.searchPlaceholder': 'Filter by path…',
-  'files.loadError': 'File activity could not be read. The task is unchanged.',
+  'files.loadError': 'File activity could not be read.',
   'files.loadMore': 'Show more files',
   'files.moreError': 'The rest of the list could not be read.',
   'files.loadingMore': 'Loading…',

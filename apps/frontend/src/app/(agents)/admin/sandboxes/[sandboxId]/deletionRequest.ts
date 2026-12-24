@@ -12,6 +12,7 @@ import {
   idleBlockedReason,
   reviewedIdentity,
 } from '../sandboxActions';
+import { RESUMED_DELETION } from '../sandboxConfirmations';
 import { accessDenied } from '../../shared';
 
 import type { SandboxTrajectoryState } from './useSandboxTrajectory';
@@ -24,17 +25,17 @@ export function deletionConfirmation(
 ): string {
   const sessions = `${memberCount} ${memberCount === 1 ? 'session' : 'sessions'}`;
   if (resume && !(discard && givesUpArchive(sandbox)))
-    return `Resume the existing deletion request for sandbox ${sandbox.id}, shared by ${sessions}? Its original archive/discard choice and any verified archive receipt will be retained.`;
+    return `Resume the existing deletion request for sandbox ${sandbox.id}, shared by ${sessions}? ${RESUMED_DELETION}`;
   const verification = force
-    ? `Verify the exact retained container shared by ${sessions} is stopped or dead, and idle. The server refuses if that exact container is still running or has activity; this action does not stop a running container. `
+    ? ' The server first verifies that its container is stopped or dead, and idle; it does not stop a running one.'
     : '';
   const discarded = discardConfirmation(
     sandbox,
     sessions,
-    `Permanently delete sandbox ${sandbox.id}, shared by ${sessions}, without uploading it to S3? Workspace files and native session history on the host will be destroyed and cannot be restored. Live native resume will no longer be available. Chat history and the lifecycle audit remain. Container deletion cannot be undone.`,
+    `Permanently delete sandbox ${sandbox.id}, shared by ${sessions}, without uploading it to S3? Workspace files and native session history on the host are destroyed and cannot be restored. Chat history and the lifecycle audit remain.`,
   );
-  const archived = `Archive to S3 and permanently delete sandbox ${sandbox.id}, shared by ${sessions}? Workspace files and native session history will be uploaded to S3 and verified before the retained container is deleted. Live native resume will no longer be available. Chat history and the lifecycle audit remain. Container deletion cannot be undone.`;
-  return verification + (discard ? discarded : archived);
+  const archived = `Archive to S3 and permanently delete sandbox ${sandbox.id}, shared by ${sessions}? Workspace files and native session history are uploaded to S3 and verified first. Live native resume ends. Chat history and the lifecycle audit remain.`;
+  return (discard ? discarded : archived) + verification;
 }
 
 /**

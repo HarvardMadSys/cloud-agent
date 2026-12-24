@@ -277,7 +277,7 @@ describe('choosing a batch action', () => {
     // The confirmation with the full consequences still follows.
     await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
     expect(confirm).toHaveBeenCalledWith(
-      expect.stringContaining('permanently destroyed without uploading an S3 archive'),
+      expect.stringContaining('destroyed without an S3 archive and cannot be restored'),
     );
     await waitFor(() => expect(onCompleted).toHaveBeenCalledWith(['one', 'two']));
     expect(deleteAdminSandbox).toHaveBeenCalledTimes(2);
@@ -469,9 +469,7 @@ describe('reviewed batch sandbox changes', () => {
       );
       await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
       if (discard)
-        expect(confirm).toHaveBeenCalledWith(
-          expect.stringContaining('without uploading an S3 archive'),
-        );
+        expect(confirm).toHaveBeenCalledWith(expect.stringContaining('without an S3 archive'));
       expect(stopAdminSandbox).not.toHaveBeenCalled();
     },
   );

@@ -165,11 +165,9 @@ export function RunOverviewTab({
         </DetailSection>
       ) : null}
 
-      <DetailSection title={t('stepDetails.tab.measurements')} onOpen={onOpenMeasurements}>
-        <p className="text-[12px] text-secondary">{t('runDetails.measurementsNote')}</p>
-      </DetailSection>
+      <DetailSection title={t('stepDetails.tab.measurements')} onOpen={onOpenMeasurements} />
 
-      <DetailSection title={t('runDetails.workspace')}>
+      <DetailSection title={t('runDetails.workspace')} about={t('runDetails.diffNote')}>
         <button
           type="button"
           onClick={onOpenGitDiff}
@@ -177,7 +175,6 @@ export function RunOverviewTab({
         >
           {t('runDetails.openDiff')}
         </button>
-        <p className="text-[12px] text-secondary">{t('runDetails.diffNote')}</p>
         {openUrl ? (
           <a
             href={openUrl}

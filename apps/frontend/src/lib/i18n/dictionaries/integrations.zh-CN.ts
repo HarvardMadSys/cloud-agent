@@ -2,7 +2,7 @@ import type { integrationsEn } from './integrations';
 
 export const integrationsZhCN: Record<keyof typeof integrationsEn, string> = {
   'integrations.sourceControl': '代码托管',
-  'integrations.githubDescription': '连接 GitHub，用于在你的仓库上运行任务并增强代码库上下文。',
+  'integrations.notConnected': '未连接',
   'integrations.gitlabDescription': '暂不支持在 GitLab 上运行任务和合并请求。',
   'integrations.loadingStatus': '正在加载连接状态…',
   'integrations.statusUnavailable': '无法获取连接状态',
@@ -39,11 +39,11 @@ export const integrationsZhCN: Record<keyof typeof integrationsEn, string> = {
   'integrations.return.failed': '无法完成连接。',
   'integrations.return.ownRepos': '也使用你自己的仓库',
   'integrations.return.ownReposBody':
-    'GitHub 已连接，Agent 已经可以使用组织授予该 App 的仓库。要从你自己的账号选择仓库，请也在那里安装该 App。',
+    'Agent 已经可以使用你所在组织的仓库。要添加自己的仓库，请也在你的账号上安装该 App。',
   'integrations.return.installOwn': '安装到我的账号',
   'integrations.return.installTitle': '安装 GitHub App',
   'integrations.return.installBody':
-    'GitHub 授权成功，但此账号还没有安装 GitHub App。请将它安装到你的个人账号或某个组织，并选择 Agent 可以使用的仓库。',
+    '请将它安装到你的个人账号或某个组织，并选择 agent 可以使用的仓库。',
   'integrations.return.install': '安装 GitHub App',
   'integrations.return.notNow': '以后再说',
   'integrations.authError.accessDenied': '授权已被取消或拒绝（{code}）。',

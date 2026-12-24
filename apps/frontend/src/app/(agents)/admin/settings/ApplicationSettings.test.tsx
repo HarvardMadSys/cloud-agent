@@ -12,6 +12,7 @@ import {
 } from '@/lib/api/adminSettings';
 import { APIError } from '@/lib/utils/errors';
 
+import { openAbout } from '../aboutTestFixtures';
 import ApplicationSettings from './ApplicationSettings';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
@@ -216,7 +217,7 @@ describe('application settings', () => {
     expect(write).not.toHaveBeenCalled();
   });
 
-  it('describes a field by its summary and links the guide section beside it', async () => {
+  it('explains a field behind its (i), with a link to the guide section', async () => {
     read.mockResolvedValue(
       snapshot({
         definitions: snapshot().definitions.map((definition) =>
@@ -228,7 +229,11 @@ describe('application settings', () => {
     );
     render(<ApplicationSettings />);
 
-    const link = await screen.findByRole('link', {
+    await screen.findByLabelText('Product name');
+    expect(screen.queryByText('Name shown in the app.')).not.toBeInTheDocument();
+    const about = openAbout('Product name');
+    expect(about).toHaveTextContent('Name shown in the app.');
+    const link = within(about).getByRole('link', {
       name: 'Learn more about Product name (opens in a new tab)',
     });
     expect(link).toHaveAttribute(
@@ -236,10 +241,9 @@ describe('application settings', () => {
       'https://doc.agent.hybridinference.org/operations.html#editing-settings',
     );
     expect(link).toHaveAttribute('target', '_blank');
-    expect(screen.getByLabelText('Product name')).toHaveAccessibleDescription(
-      'Name shown in the app.',
-    );
-    expect(screen.getAllByRole('link', { name: /^Learn more/ })).toHaveLength(1);
+    expect(
+      within(openAbout('Default runtime')).queryByRole('link', { name: /^Learn more/ }),
+    ).not.toBeInTheDocument();
   });
 
   it('reviews both old and new values and writes a group only after confirmation', async () => {

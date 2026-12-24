@@ -145,8 +145,7 @@ async function refuseSave() {
   return input;
 }
 
-const VERSION_SAVED =
-  'New Claude Code sandboxes use 2.1.235. Existing sessions keep their version.';
+const VERSION_SAVED = 'New Claude Code sandboxes use 2.1.235.';
 
 async function saveClaudeCodeVersion() {
   vi.mocked(setAgentRuntimeVersion).mockResolvedValue(versionsPool());

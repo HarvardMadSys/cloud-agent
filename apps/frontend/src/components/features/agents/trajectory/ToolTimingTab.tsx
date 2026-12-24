@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { About } from '@/components/ui/About';
 import { formatDuration } from '@/lib/metricFormat';
 import { Fact, Facts } from '@/components/ui/Facts';
 
@@ -28,8 +29,48 @@ function CallToResult({ step }: { step: TrajectoryStep }) {
   const t = useT();
   if (step.timing.durationMs === null) return null;
   return (
-    <Fact label={t('stepDetails.callToResult')} tip={t('stepDetails.callToResultNote')}>
+    <Fact
+      label={
+        <>
+          {t('stepDetails.callToResult')}{' '}
+          <About name={t('stepDetails.callToResult')}>{t('stepDetails.callToResultNote')}</About>
+        </>
+      }
+    >
       {formatDuration(step.timing.durationMs)}
+    </Fact>
+  );
+}
+
+/** Where the call's time comes from, with an (i) for the sources that need a word. */
+function TimingSource({ step, exactTiming }: Omit<TimingProps, 'telemetry'>) {
+  const t = useT();
+  const label = t('stepDetails.timingSource');
+  const note = exactTiming
+    ? t('stepDetails.hookNote')
+    : step.ambiguity
+      ? t('stepDetails.ambiguousNote')
+      : null;
+  return (
+    <Fact
+      label={
+        note ? (
+          <>
+            {label} <About name={label}>{note}</About>
+          </>
+        ) : (
+          label
+        )
+      }
+      tone={exactTiming || step.timing.source ? 'default' : 'muted'}
+    >
+      {t(
+        exactTiming
+          ? 'stepDetails.hooks'
+          : step.timing.source === 'session_timestamps'
+            ? 'stepDetails.sessionTimestamps'
+            : 'stepDetails.notRecorded',
+      )}
     </Fact>
   );
 }
@@ -59,39 +100,7 @@ export function ToolTimingRows({ step, telemetry, exactTiming }: TimingProps) {
       {!exactTiming && step.timing.finishedAt ? (
         <Fact label={t('stepDetails.finished')}>{recordedAt(step.timing.finishedAt, t)}</Fact>
       ) : null}
-      <Fact
-        label={t('stepDetails.timingSource')}
-        tone={exactTiming || step.timing.source ? 'default' : 'muted'}
-      >
-        {t(
-          exactTiming
-            ? 'stepDetails.hooks'
-            : step.timing.source === 'session_timestamps'
-              ? 'stepDetails.sessionTimestamps'
-              : 'stepDetails.notRecorded',
-        )}
-      </Fact>
+      <TimingSource step={step} exactTiming={exactTiming} />
     </Facts>
-  );
-}
-
-export function ToolTimingTab({ step, telemetry, exactTiming }: TimingProps) {
-  const t = useT();
-  // Only the readings that need a caveat get a sentence.
-  const timingNote = exactTiming
-    ? t('stepDetails.hookNote')
-    : step.ambiguity
-      ? t('stepDetails.ambiguousNote')
-      : step.timing.source === 'session_timestamps'
-        ? null
-        : t('stepDetails.noWindowNote');
-  return (
-    <>
-      <ToolTimingRows step={step} telemetry={telemetry} exactTiming={exactTiming} />
-      {timingNote ? <p className="text-[12px] text-secondary">{timingNote}</p> : null}
-      {exactTiming && step.timing.durationMs !== null ? (
-        <p className="text-[12px] text-secondary">{t('stepDetails.callToResultNote')}</p>
-      ) : null}
-    </>
   );
 }

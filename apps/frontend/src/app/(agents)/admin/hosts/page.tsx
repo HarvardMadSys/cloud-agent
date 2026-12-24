@@ -681,12 +681,7 @@ function HostsView() {
       <ComputeResources
         header={(actions) => (
           <>
-            <PageHeader
-              oneLine
-              title="Servers"
-              description="Manage compute resources, server capacity, and sandbox placement."
-              actions={actions}
-            />
+            <PageHeader title="Servers" actions={actions} />
             <ServerDefaultsNote />
           </>
         )}

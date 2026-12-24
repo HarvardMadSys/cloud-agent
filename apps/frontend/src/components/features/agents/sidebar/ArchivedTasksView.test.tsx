@@ -648,7 +648,6 @@ describe('archived session management', () => {
     render(<ArchivedTasksView />);
     expect(await screen.findByText('No archived tasks yet')).toBeVisible();
     const page = screen.getByRole('region', { name: 'Archived tasks' });
-    expect(page).toHaveTextContent('Tasks you archive will appear here');
     expect(page).not.toHaveTextContent(/session/i);
     expect(screen.queryByRole('button', { name: /Permanently delete/ })).not.toBeInTheDocument();
     sessions = [session('one')];
@@ -674,7 +673,6 @@ describe('archived session management', () => {
     render(<ArchivedTasksView />);
     expect(await screen.findByText('还没有已归档的任务')).toBeVisible();
     const page = screen.getByRole('region', { name: '已归档任务' });
-    expect(page).toHaveTextContent('之后归档的任务会出现在这里');
     expect(page).not.toHaveTextContent('会话');
     expect(screen.queryByRole('button', { name: /永久删除/ })).not.toBeInTheDocument();
   });

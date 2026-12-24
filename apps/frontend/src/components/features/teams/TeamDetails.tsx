@@ -299,7 +299,7 @@ export function TeamDetails({
       {manager ? (
         <SettingsSection
           title={t('teams.invitations.title')}
-          description={t('teams.invitations.help')}
+          about={t('teams.invitations.help')}
           action={
             <button
               type="button"
@@ -409,9 +409,18 @@ function LeaveTeam({
     );
   }
   return (
-    <SettingsRow description={t(kind === 'delete' ? 'teams.leave.ownerHelp' : 'teams.leave.help')}>
-      <button type="button" className={DANGER} disabled={busy} onClick={onAsk}>
-        {t(`teams.${kind}.action`)}
+    <SettingsRow
+      title={t(`teams.${kind}.action`)}
+      about={kind === 'delete' ? t('teams.leave.ownerHelp') : undefined}
+    >
+      <button
+        type="button"
+        aria-label={t(`teams.${kind}.action`)}
+        className={DANGER}
+        disabled={busy}
+        onClick={onAsk}
+      >
+        {t(`teams.${kind}.short`)}
       </button>
     </SettingsRow>
   );

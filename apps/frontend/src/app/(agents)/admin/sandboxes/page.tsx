@@ -34,14 +34,7 @@ function SandboxesView() {
         onDenied={onDenied}
         filters={filters}
         onFiltersChange={setFilters}
-        head={(actions) => (
-          <PageHeader
-            oneLine
-            title="Sandboxes"
-            description="Inspect retained environments, workload, and resource usage across servers."
-            actions={actions}
-          />
-        )}
+        head={(actions) => <PageHeader title="Sandboxes" actions={actions} />}
       />
     </AdminPage>
   );

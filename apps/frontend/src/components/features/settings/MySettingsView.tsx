@@ -10,7 +10,7 @@ import '@/lib/i18n/dictionaries/settings';
 export function MySettingsView() {
   const t = useT();
   return (
-    <SettingsPage title={t('settings.general')} description={t('settings.personalDescription')}>
+    <SettingsPage title={t('settings.general')}>
       <ProfileSettings />
       <NotificationSettings />
       <TaskListSettings />

@@ -158,9 +158,7 @@ describe('an edit begun on the last list', () => {
     await read.answer(connectionList([moved, two]));
     expect(screen.getByLabelText('Base URL')).toHaveValue(moved.base_url);
     expect(key).toHaveValue('');
-    expect(key).toHaveAccessibleDescription(
-      /the key you typed was cleared. Type the key for this Base URL/,
-    );
+    expect(key).toHaveAccessibleDescription(/your key was cleared. Type the key for this Base URL/);
 
     // Not saved as if the key had been stored, whatever else was changed.
     fireEvent.change(field()!, { target: { value: 'Mine' } });

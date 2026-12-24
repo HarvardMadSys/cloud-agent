@@ -35,6 +35,7 @@ vi.mock('@/lib/saveFile', () => ({ saveFile: vi.fn() }));
 import { getAgentRunnerHosts, listAdminAuditLog } from '@/lib/api/admin';
 import { saveFile } from '@/lib/saveFile';
 
+import { openAbout } from '../aboutTestFixtures';
 import AdminAuditLogPage from './page';
 
 const list = vi.mocked(listAdminAuditLog);
@@ -321,7 +322,9 @@ describe('admin Audit log', () => {
 
     fireEvent.click(row);
 
-    expect(screen.getByText(/No person is attached to this action/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/No person is attached: anyone holding the deployment’s ADMIN_TOKEN/),
+    ).toBeInTheDocument();
   });
 
   describe('in New York', () => {
@@ -743,7 +746,7 @@ describe('admin Audit log', () => {
       list.mockResolvedValueOnce(page([entry(1, { reason: '=HYPERLINK("x")' })]));
       render(<AdminAuditLogPage />);
       await screen.findByText('Paused new work on rtx6000b');
-      expect(screen.getByText(/newest first, up to 5,000\./)).toBeVisible();
+      expect(openAbout('export')).toHaveTextContent('newest first, up to 5,000.');
 
       fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
 

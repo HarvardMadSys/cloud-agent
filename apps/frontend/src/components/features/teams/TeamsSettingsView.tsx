@@ -27,7 +27,7 @@ export function TeamsSettingsView() {
   const { state } = useAuth();
   if (state.user?.id) return <Teams key={state.user.id} account={state.user.id} />;
   return (
-    <SettingsPage title={t('teams.title')} description={t('teams.description')}>
+    <SettingsPage title={t('teams.title')}>
       <p className="mt-6 text-sm text-secondary">{t('teams.signIn')}</p>
     </SettingsPage>
   );
@@ -88,7 +88,6 @@ function Teams({ account }: { account: string }) {
   return (
     <SettingsPage
       title={t('teams.title')}
-      description={t('teams.description')}
       action={
         <button
           ref={createButton}

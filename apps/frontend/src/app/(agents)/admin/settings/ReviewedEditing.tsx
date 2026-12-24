@@ -194,7 +194,7 @@ export function OpenReview<Payload>({
 }: {
   review: Review<Payload>;
   busy: boolean;
-  description: string;
+  description?: string;
   /** Why the review can no longer be applied, when it cannot. */
   stale?: string | false | null;
   save: (payload: Payload) => Promise<ReviewOutcome>;

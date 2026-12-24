@@ -81,13 +81,13 @@ const place = (locator: Locator) =>
     return { x, y, height };
   });
 
-/** Where the heading and the line under it stand, and what they say. */
+/** What the heading says, and where it and its row stand. */
 async function head(page: Page) {
   const title = heading(page);
   return {
     text: await title.textContent(),
     title: await place(title),
-    under: await place(title.locator('xpath=following-sibling::*[1]')),
+    row: await place(title.locator('xpath=..')),
   };
 }
 

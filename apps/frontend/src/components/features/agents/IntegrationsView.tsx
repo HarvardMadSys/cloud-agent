@@ -54,9 +54,10 @@ const COMING_SOON: AgentIntegrationProvider[] = ['gitlab'];
 
 const PROVIDER_COPY: Record<
   AgentIntegrationProvider,
+  /** `description` is what the row says while the provider is not connected. */
   { name: string; description: TranslationKey }
 > = {
-  github: { name: 'GitHub', description: 'integrations.githubDescription' },
+  github: { name: 'GitHub', description: 'integrations.notConnected' },
   gitlab: { name: 'GitLab', description: 'integrations.gitlabDescription' },
 };
 
@@ -95,7 +96,7 @@ function connectedDescription(
   // The connection is intact but unusable right now, so do not say "Connected" with no
   // repositories, which reads as access that was lost.
   if (provider.load_status === 'unavailable') {
-    return accounts || t(PROVIDER_COPY[provider.provider].description);
+    return accounts || t('integrations.statusUnavailable');
   }
 
   const repositories = t(
@@ -390,10 +391,7 @@ export function IntegrationsView({
   const providersByName = new Map(providers.map((provider) => [provider.provider, provider]));
 
   return (
-    <SettingsPage
-      title={t('settings.integrations')}
-      description={t('settings.integrationsDescription')}
-    >
+    <SettingsPage title={t('settings.integrations')}>
       {notice ? (
         <p role="status" className="mt-6 break-words text-[13px] leading-5 text-foreground/80">
           {say(t, notice)}

@@ -16,7 +16,7 @@ export function PluginsSettingsView({
 }) {
   const t = useT();
   return (
-    <SettingsPage title={t('settings.plugins')} description={t('settings.pluginsDescription')}>
+    <SettingsPage title={t('settings.plugins')}>
       <div id="settings-mcp">
         <McpConnectionsSection authorizationResult={authorizationResult} />
       </div>

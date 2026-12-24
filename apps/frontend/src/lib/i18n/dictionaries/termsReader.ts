@@ -7,8 +7,7 @@ export const termsReaderEn = english({
   'terms.textLabel': 'Terms of Service text',
   'terms.externalIntro': 'This deployment publishes its Terms of Service on another site.',
   'terms.externalOpen': 'Open the Terms of Service',
-  'terms.externalNote':
-    'It opens in a new tab and this page stays as it is. This page cannot show that document or tell whether you have read it: agree only once you have.',
+  'terms.externalNote': 'It opens in a new tab. Agree only once you have read it.',
   'terms.alsoPublished': 'Also published on another site',
   'terms.noneConsent': 'Creating an account still requires agreeing to them.',
   'terms.scrollHint': 'Read to the end of the Terms to agree.',

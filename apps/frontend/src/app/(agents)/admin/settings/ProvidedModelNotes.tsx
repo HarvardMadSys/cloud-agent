@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 
 import { useT } from '@/components/providers/LocaleProvider';
 import type { ProvidedModelNoteApi } from '@/lib/api/agents/config';
@@ -53,7 +53,6 @@ export function ProvidedModelNotes({
   onAccessDenied?: (cause: unknown) => void;
 }) {
   const t = useT();
-  const id = useId();
   const [notes, setNotes] = useState<Notes>(() => formNotes(connection));
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -84,11 +83,8 @@ export function ProvidedModelNotes({
   }
 
   return (
-    <form onSubmit={(event) => void save(event)} aria-describedby={`${id}-intro`} className="mt-2">
-      <p id={`${id}-intro`} className="text-xs leading-5 text-secondary">
-        {t('adminModels.notes.intro', { max: OPERATOR_MAX_DESCRIPTION_CHARS })}
-      </p>
-      <ul className="mt-2 divide-y divide-border">
+    <form onSubmit={(event) => void save(event)} className="mt-2">
+      <ul className="divide-y divide-border">
         {connection.models.map((model) => (
           <li key={model} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
             <span className="min-w-0 basis-full break-all font-mono text-[13px] sm:basis-40">

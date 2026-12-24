@@ -8,21 +8,13 @@ import { PopupChevron } from '@/components/ui/PopupChevron';
 import Link from 'next/link';
 import { useId, useRef, useState } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
-import { MENU_ACTIONS, MENU_POSITIONED, MENU_ROW_START } from '@/components/ui/menuStyles';
+import { MENU_ACTIONS, MENU_POSITIONED, MENU_ROW } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import type { TranslationKey } from '@/lib/i18n/translate';
 
-const TOOLS: { href: string; label: TranslationKey; hint: TranslationKey }[] = [
-  {
-    href: '/admin/users/policy',
-    label: 'adminAccounts.tool.policy',
-    hint: 'adminAccounts.tool.policyHint',
-  },
-  {
-    href: '/admin/users/mail',
-    label: 'adminAccounts.tool.mail',
-    hint: 'adminAccounts.tool.mailHint',
-  },
+const TOOLS: { href: string; label: TranslationKey }[] = [
+  { href: '/admin/users/policy', label: 'adminAccounts.tool.policy' },
+  { href: '/admin/users/mail', label: 'adminAccounts.tool.mail' },
 ];
 
 export function AccountTools() {
@@ -36,7 +28,7 @@ export function AccountTools() {
     onOpenChange: setOpen,
     triggerRef: trigger,
     menuRef: menu,
-    placement: { gap: 4, width: 288, maxWidth: 320, preferredHeight: 160, maxHeight: 320 },
+    placement: { gap: 4, width: 208, maxWidth: 320, preferredHeight: 80, maxHeight: 320 },
   });
   return (
     <div className="relative">
@@ -60,7 +52,7 @@ export function AccountTools() {
           role="menu"
           aria-label={t('adminAccounts.tools')}
           style={popup.style}
-          className={`${MENU_ACTIONS} ${MENU_POSITIONED} w-72`}
+          className={`${MENU_ACTIONS} ${MENU_POSITIONED} w-52`}
           onKeyDown={popup.onKeyDown}
         >
           {TOOLS.map((tool) => (
@@ -69,11 +61,10 @@ export function AccountTools() {
               href={tool.href}
               role="menuitem"
               tabIndex={-1}
-              className={`${MENU_ROW_START} flex-col !gap-0`}
+              className={MENU_ROW}
               onClick={() => setOpen(false)}
             >
-              <span className="font-medium">{t(tool.label)}</span>
-              <span className="text-xs text-secondary">{t(tool.hint)}</span>
+              {t(tool.label)}
             </Link>
           ))}
         </div>

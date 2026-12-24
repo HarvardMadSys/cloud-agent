@@ -294,7 +294,7 @@ for (const width of [1100, 404]) {
     );
     expect(await wraps(byToken)).toBe(true);
     await shared.getByRole('button', { name: /Used the shared recovery token/ }).click();
-    await expect(shared).toContainText('No person is attached to this action');
+    await expect(shared).toContainText('No person is attached: anyone holding');
     expect(await wraps(shared)).toBe(true);
     await noSidewaysScroll(page);
     await page.screenshot({ path: testInfo.outputPath('audit-details.png'), fullPage: true });

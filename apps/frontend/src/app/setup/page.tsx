@@ -25,11 +25,8 @@ export default function SetupPage() {
     <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-5">
       <PageHeader
         title="Administrator setup"
-        description="Configure sign-in for this deployment. Use the administrator recovery token supplied when this service was deployed."
+        description="Use the recovery token supplied when this service was deployed."
       />
-      <p className="mt-2 text-xs text-secondary">
-        The token is kept only while this page is open. Reloading or locking setup clears access.
-      </p>
       {token ? (
         <>
           <div className="mt-5 flex flex-wrap items-center gap-3 text-sm">
@@ -61,7 +58,10 @@ export default function SetupPage() {
             setDenied(false);
           }}
         >
-          <FormField label="Administrator recovery token">
+          <FormField
+            label="Administrator recovery token"
+            about="The token is kept only while this page is open. Reloading or locking setup clears it."
+          >
             <input
               id="recovery-token"
               type="password"

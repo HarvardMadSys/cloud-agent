@@ -1,8 +1,6 @@
 import type { AdminRunFailure, AdminRunFailureReason } from '@/lib/api/adminRuns';
 import { Section } from '@/components/ui/Section';
 
-import { FINE_PRINT } from '../console';
-
 /** Each reason the turn API can give, in the words an admin reads it in. */
 const REASONS: Record<AdminRunFailureReason, string> = {
   agent_error:
@@ -50,14 +48,11 @@ export function TurnFailure({ failure }: { failure: AdminRunFailure }) {
     <Section
       id="turn-failure-heading"
       title={<span className="text-status-error">Why it failed</span>}
+      about="The failure message and the agent’s last output are not shown here, because they can quote the owner’s prompt and code. The owner sees the message in the task."
     >
       <p className="text-sm leading-6 text-foreground">
         {REASONS[failure.reason] ?? REASONS.unrecognized}
         {exitNote(failure.exit_code)}
-      </p>
-      <p className={`mt-1 ${FINE_PRINT}`}>
-        Admin pages do not show the failure message or the agent’s last output, because they can
-        quote the owner’s prompt and code. The owner sees the message in the task.
       </p>
     </Section>
   );

@@ -35,8 +35,7 @@ export function MemberSessions({
       {truncated && (
         <p className="mb-2 text-sm leading-5 text-status-warning" role="status">
           Showing {members.length} of{' '}
-          {countOf(totalCount, 'historical member session', 'historical member sessions')}. The
-          complete count is retained even though this view is limited.
+          {countOf(totalCount, 'historical member session', 'historical member sessions')}.
         </p>
       )}
       {members.length ? (

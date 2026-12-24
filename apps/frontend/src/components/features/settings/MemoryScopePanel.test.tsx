@@ -203,7 +203,10 @@ describe('one scope of durable memories', () => {
     render(panel());
     const toggle = await screen.findByRole('switch', { name: 'Import Claude Code notes' });
     expect(toggle).toBeChecked();
-    expect(toggle).toHaveAccessibleDescription(/On by default.*waits for your approval/);
+    fireEvent.click(screen.getByRole('button', { name: 'About Import Claude Code notes' }));
+    expect(
+      screen.getByRole('dialog', { name: 'About Import Claude Code notes' }),
+    ).toHaveTextContent('no task sees a note until you approve it');
     fireEvent.click(toggle);
     await waitFor(() => expect(toggle).not.toBeChecked());
     expect(setNativeImport).toHaveBeenCalledWith('alice/api', false, expect.any(AbortSignal));

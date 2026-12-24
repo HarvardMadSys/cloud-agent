@@ -30,7 +30,6 @@ export const taskPageEn = english({
   'workspaceFiles.listingIncomplete': 'Some entries in this folder are not listed.',
   'transcript.display': 'Activity: {mode}',
   'transcript.displayTitle': 'Show in chat',
-  'transcript.displayHint': 'Only changes the display, not how the agent runs.',
   'transcript.compactDescription': 'Results, and anything that needs you.',
   'transcript.standardDescription': 'Every step in one line.',
   'transcript.detailedDescription': 'Steps with commands, output and diffs.',
@@ -57,7 +56,7 @@ export const taskPageEn = english({
   'transcript.result': 'Result',
   'transcript.noOutputText': 'No output text recorded.',
   'transcript.noOutputBeforeStop': 'No output was recorded before the call stopped.',
-  'transcript.waitingResult': 'Still running. The result appears here when the call ends.',
+  'transcript.waitingResult': 'Still running.',
   'transcript.sending': 'Sending…',
   'transcript.sendFailed': 'Could not send the message.',
   'transcript.copyMessage': 'Copy message',
@@ -71,7 +70,6 @@ export const taskPageEn = english({
   'transcript.loadMoreFailed': 'Could not load message',
   // A turn that completed with no reply, no tool call and no output.
   'transcript.noReply': 'The agent finished without a reply.',
-  'transcript.noReplyFollowUp': 'Send a follow-up to try again.',
   'transcript.reasoning': 'Reasoning',
   'transcript.reasoningLabel': 'Agent reasoning',
   'transcript.reasoningSummary': 'Summary',
@@ -89,7 +87,6 @@ export const taskPageEn = english({
   'turnResults.deletions': '{count} removed',
   'turnResults.backToWorkspace': 'Back to current workspace',
   'turnResults.recordedTurn': 'Recorded changes · Run {number}',
-  'turnResults.recordedHint': 'This view shows the changes recorded for this run.',
   'sideChat.tab': 'Side chat',
   'review.tab': 'Review',
   'review.start': 'Start a code-review subagent',
@@ -102,15 +99,12 @@ export const taskPageEn = english({
     'Ask the agent to watch tests and reviews, then merge. It acts on GitHub as you, so your GitHub account needs merge access.',
   'watchPr.unavailable': 'Available once this task can continue and nothing is running in it.',
   'watchPr.sendFailed': 'Could not start watching this PR.',
-  'outcome.stoppedBeforeStart':
-    'It was stopped before it started, so nothing changed. Send a follow-up to try again.',
+  'outcome.stoppedBeforeStart': 'It was stopped before it started, so nothing changed.',
   'outcome.openPr': 'Open PR',
   'outcome.stopped': 'Run stopped',
   'outcome.failed': 'Run failed',
-  'outcome.stoppedFollowUp': 'Send a follow-up to continue from any saved intermediate changes.',
-  'outcome.failedFollowUp': 'Review the failure details, then send a follow-up to try again.',
   'outcome.repositoryLimit':
-    'A follow-up would fail the same way. Ask an admin to raise the repository import limit, or use a smaller repository.',
+    'Ask an admin to raise the repository import limit, or use a smaller repository.',
   'outcome.siteMisconfigured': 'Site misconfigured',
   'outcome.lostAtStop':
     'The agent was stopped before it could save its session, so this task can’t continue.',
@@ -134,9 +128,9 @@ export const taskPageEn = english({
   'outcome.editsSaved.other': '{count} edits to {files} were saved.',
   'outcome.moreFiles.one': '{count} more file',
   'outcome.moreFiles.other': '{count} more files',
-  'outcome.commandsMayEdit': 'Commands may have changed files too.',
   'outcome.wholeWorkspace':
     'View changes shows every change in this task’s workspace, not only this run’s.',
+  'outcome.commandsMayEdit': 'Commands may also have changed files.',
   'recovery.busy': 'Wait for the run to finish.',
   'recovery.notLatest': 'A later run has started since this one.',
   'recovery.waiting': 'Messages are waiting to be sent. Send or delete them first.',
@@ -210,8 +204,6 @@ export const taskPageEn = english({
   'workspaceFiles.refresh': 'Refresh files',
   'workspaceFiles.emptyFolder': 'This folder is empty.',
   'workspaceFiles.emptyTitle': 'No files yet',
-  'workspaceFiles.emptyNote':
-    'Files the agent writes in this workspace appear here. You can also add files from a terminal, then refresh.',
   'workspaceFiles.allFiles': 'All files',
   'workspaceFiles.noFileOpen': 'No file open',
   'workspaceFiles.noChanges': 'This run changed no files.',
@@ -234,9 +226,9 @@ export const taskPageEn = english({
   'terminal.killFailed': 'Could not kill terminal',
   'terminal.loading': 'Loading terminals…',
   'terminal.none': 'No open terminals',
-  'terminal.emptyNote':
-    'Terminal changes appear in this workspace’s Git and Files views, but do not automatically update an existing pull request.',
   'terminal.new': 'New terminal',
+  'terminal.note':
+    'Changes appear in Git and Files, but do not automatically update an existing pull request.',
   'terminal.label': 'Terminal {number}',
   'terminal.exited': 'exited',
   'terminal.tabs': 'Terminals in pane {number}',
@@ -247,8 +239,6 @@ export const taskPageEn = english({
   'terminal.splitLimit': 'Two terminal panes are already visible',
   'terminal.kill': 'Kill {name}',
   'terminal.starting': 'Starting…',
-  'terminal.note':
-    'Changes appear in Git and Files, but do not automatically update an existing pull request.',
   'terminal.inputFailed': 'Could not send terminal input',
   'terminal.streamLost': 'Terminal stream disconnected',
   'terminal.truncated': '[Earlier output truncated]',

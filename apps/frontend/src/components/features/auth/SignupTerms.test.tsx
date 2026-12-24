@@ -258,7 +258,7 @@ describe('Terms other than text', () => {
       'noopener noreferrer',
     );
     expect(
-      within(shown).getByText(/cannot show that document or tell whether you have read it/),
+      within(shown).getByText('It opens in a new tab. Agree only once you have read it.'),
     ).toBeInTheDocument();
     expect(shown.querySelector('iframe')).toBeNull();
     expect(agreeButton()).toBeEnabled();

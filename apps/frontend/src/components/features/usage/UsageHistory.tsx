@@ -12,7 +12,7 @@ import { UsageChart } from './UsageChart';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
 import { usageResources, usageTokens } from './usageReads';
 import { ByModelOutline } from './UsageOutlines';
-import { FOOTNOTE, LoadError, RangeNote, errorKey } from './UsageParts';
+import { FOOTNOTE, LoadError, RangeSpan, errorKey } from './UsageParts';
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
 import { compactCount } from '@/lib/metricFormat';
 import {
@@ -90,12 +90,10 @@ function useHistory(range: UsageRangePreset, attempt: number) {
 export function UsageHistory({
   range,
   action,
-  description,
   onRead,
 }: {
   range: UsageRangePreset;
   action?: React.ReactNode;
-  description?: React.ReactNode;
   /** Called once both halves of the first range have answered or failed. */
   onRead?: () => void;
 }) {
@@ -114,7 +112,7 @@ export function UsageHistory({
       id="usage-history"
       formerId="settings-usage-history"
       title={t('usage.history')}
-      description={description}
+      about={<HistoryAbout tokens={tokens} resources={resources} />}
       action={action}
     >
       <SettingsGroup>
@@ -131,12 +129,13 @@ export function UsageHistory({
         {settled || tokens || tokenError ? null : <ByModelOutline />}
       </SettingsGroup>
       {/* Under a table whose length is not known until then. */}
-      {settled ? <HistoryNotes tokens={tokens} resources={resources} /> : null}
+      {settled ? <PartlyMeasured totals={resources?.totals} /> : null}
     </SettingsSection>
   );
 }
 
-function HistoryNotes({
+/** What the figures cover, and how they are counted. */
+function HistoryAbout({
   tokens,
   resources,
 }: {
@@ -144,24 +143,31 @@ function HistoryNotes({
   resources: OwnerResourceHistory | null;
 }) {
   const { t } = useLocale();
-  const totals = resources?.totals;
+  return (
+    <>
+      <RangeSpan period={tokens?.period ?? resources?.period} />
+      <p>{t('usage.range.scopeNote')}</p>
+      <DayNote generatedAt={resources?.generated_at ?? tokens?.generated_at} />
+      <p>{t('usage.reportedNote')}</p>
+    </>
+  );
+}
+
+/** How much of the running time CPU and memory cover, where that is not all of it. */
+function PartlyMeasured({ totals }: { totals: OwnerResourceHistory['totals'] | undefined }) {
+  const { t } = useLocale();
+  if (!totals || !partlyMeasured(totals)) return null;
   const hours = (seconds: number) => {
     const { unit, value } = duration(seconds);
     return `${value} ${t(DURATION_UNIT[unit])}`;
   };
   return (
-    <div className="mt-3 space-y-1">
-      <RangeNote period={tokens?.period ?? resources?.period} />
-      {totals && partlyMeasured(totals) ? (
-        <p className={FOOTNOTE}>
-          {t('usage.partlyMeasured', {
-            measured: hours(totals.measured_seconds),
-            running: hours(totals.running_seconds),
-          })}
-        </p>
-      ) : null}
-      <DayNote generatedAt={resources?.generated_at ?? tokens?.generated_at} />
-    </div>
+    <p className={`mt-3 ${FOOTNOTE}`}>
+      {t('usage.partlyMeasured', {
+        measured: hours(totals.measured_seconds),
+        running: hours(totals.running_seconds),
+      })}
+    </p>
   );
 }
 
@@ -178,29 +184,22 @@ function HistoryTiles({
   const totals = resources?.totals;
   const summary = tokens?.summary;
   const running = totals ? duration(totals.running_seconds) : null;
-  let tokenDetail: string | undefined;
-  if (summary?.totals) {
-    tokenDetail = t('usage.tokensInOut', {
-      in: compactCount(summary.totals.tokens_in),
-      out: compactCount(summary.totals.tokens_out),
-    });
-  }
+  // Always there, with dashes while there is nothing to say, so the row keeps its height.
+  const tokenDetail = t('usage.tokensInOut', {
+    in: summary?.totals ? compactCount(summary.totals.tokens_in) : '—',
+    out: summary?.totals ? compactCount(summary.totals.tokens_out) : '—',
+  });
   const dash = (value: string | null) => value ?? '—';
   return (
     <StatStrip framed busy={loading}>
       {/* What each agent reported: its provider keeps the bill and the limits. */}
-      <Stat
-        label={t('usage.cost')}
-        value={t('usage.costProvider')}
-        note={t('usage.costProviderDetail')}
-        words
-      />
+      <Stat label={t('usage.cost')} value={t('usage.costProvider')} words />
       <Stat
         label={t('usage.tokens')}
         value={dash(summary ? compactCount(tokenTotal(summary)) : null)}
-        note={tokenDetail ?? t('usage.tokensReported')}
+        note={tokenDetail}
       />
-      <CacheTile usage={summary} waiting={loading && !summary} />
+      <CacheTile usage={summary} />
       <ReasoningTile usage={summary} />
       <Stat
         label={t('usage.runningTime')}
@@ -221,42 +220,27 @@ function HistoryTiles({
   );
 }
 
-/** When a UTC day starts in the reader's own time, and where the numbers come from. */
+/** When a UTC day starts in the reader's own time, and what counts on it. */
 function DayNote({ generatedAt }: { generatedAt: string | undefined }) {
   const { t, locale } = useLocale();
   // Only after a history loads: the server's render has no reader time zone,
   // and the first browser render has to match it.
   const dayStart = generatedAt ? utcMidnightLocal(Date.parse(generatedAt), locale) : null;
-  return (
-    <>
-      <p className={FOOTNOTE}>
-        {dayStart ? t('usage.utcNoteLocal', { time: dayStart }) : t('usage.utcNote')}
-      </p>
-      <p className={FOOTNOTE}>{t('usage.reportedNote')}</p>
-    </>
-  );
+  return <p>{dayStart ? t('usage.utcNoteLocal', { time: dayStart }) : t('usage.utcNote')}</p>;
 }
 
 /**
  * How much of the input was read from the cache; a dash unless both sides are fully known. While
  * `waiting`, its line is there with dashes, so the row has its height.
  */
-function CacheTile({
-  usage,
-  waiting,
-}: {
-  usage: AdminUsageAggregate | undefined;
-  waiting: boolean;
-}) {
+function CacheTile({ usage }: { usage: AdminUsageAggregate | undefined }) {
   const { t } = useLocale();
   const share = usage ? cachedShare(usage) : null;
-  let detail = waiting ? t('usage.cacheReadOf', { read: '—', in: '—' }) : undefined;
-  if (share !== null && usage?.totals) {
-    detail = t('usage.cacheReadOf', {
-      read: compactCount(usage.totals.cache_read),
-      in: compactCount(usage.totals.tokens_in),
-    });
-  }
+  const known = share !== null && usage?.totals;
+  const detail = t('usage.cacheReadOf', {
+    read: known ? compactCount(known.cache_read) : '—',
+    in: known ? compactCount(known.tokens_in) : '—',
+  });
   return <Stat label={t('usage.cacheHitRate')} value={formatShare(share)} note={detail} />;
 }
 
@@ -265,18 +249,11 @@ function ReasoningTile({ usage }: { usage: AdminUsageAggregate | undefined }) {
   const { t } = useLocale();
   const partly = usage ? reasoningPartly(usage) : false;
   const reported = usage?.totals?.reasoning != null;
+  let note: string | undefined;
+  if (!reported) note = t('usage.reasoningNotReported');
+  else if (partly) note = t('usage.reasoningPartly');
   return (
-    <Stat
-      label={t('usage.reasoning')}
-      value={compactCount(usage?.totals?.reasoning)}
-      note={t(
-        !reported
-          ? 'usage.reasoningNotReported'
-          : partly
-            ? 'usage.reasoningPartly'
-            : 'usage.reasoningInOutput',
-      )}
-    />
+    <Stat label={t('usage.reasoning')} value={compactCount(usage?.totals?.reasoning)} note={note} />
   );
 }
 

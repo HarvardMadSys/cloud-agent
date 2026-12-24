@@ -287,7 +287,6 @@ export function SkillsSection() {
             'Skills'
           )
         }
-        description="Save reusable instructions for your agents."
         action={
           <>
             <button
@@ -326,17 +325,7 @@ export function SkillsSection() {
           <SettingsLoading>Loading skills…</SettingsLoading>
         ) : !error ? (
           <SettingsGroup as="ul" rows={skills.map((skill) => skill.id)}>
-            {skills.length === 0 ? (
-              <SettingsRow
-                as="li"
-                description={
-                  <>
-                    <span className="block">Your workflows, ready to reuse</span>
-                    <span className="block">Import a skill or create your own instructions.</span>
-                  </>
-                }
-              />
-            ) : null}
+            {skills.length === 0 ? <SettingsRow as="li" description="No skills yet." /> : null}
             {skills.map((skill) => (
               <SkillRow
                 key={skill.id}

@@ -456,7 +456,7 @@ export function historyTurnParts({
             }
           />
         ))}
-        {endedWithoutReply(turn) ? <NoReplyNotice followUp={false} /> : null}
+        {endedWithoutReply(turn) ? <NoReplyNotice /> : null}
       </>
     ),
     results,

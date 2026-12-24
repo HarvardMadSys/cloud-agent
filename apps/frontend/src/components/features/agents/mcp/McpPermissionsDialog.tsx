@@ -23,7 +23,6 @@ export function McpPermissionsDialog({
   return (
     <DialogFrame
       title={t('attach.mcpPermissions')}
-      description={t('attach.mcpPermissionsHint')}
       closeLabel={t('attach.mcpPermissionsClose')}
       onClose={onClose}
       returnFocus={returnFocus}

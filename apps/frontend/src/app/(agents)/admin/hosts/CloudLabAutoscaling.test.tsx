@@ -17,6 +17,7 @@ import { renewalPolicy } from '@/test/compute';
 import { applyChanges, startEditing } from '@/test/reviewedSettings';
 
 import { STALLED_READ_MS } from '@/lib/usePoll';
+import { openAbout } from '../aboutTestFixtures';
 import CloudLabAutoscaling from './CloudLabAutoscaling';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
@@ -293,14 +294,17 @@ describe('CloudLab auto-scaling panel', () => {
   it('shows durable pool status, manual-allocation boundaries, and the fixed slot result', async () => {
     render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
 
-    expect(await screen.findByText(/Manual servers stay independent/)).toBeInTheDocument();
-    expect(screen.getByText(/2 waiting/)).toBeInTheDocument();
+    expect(await screen.findByText(/2 waiting/)).toBeInTheDocument();
+    expect(openAbout('Auto-scaling')).toHaveTextContent(
+      'It never touches servers you add yourself. Turning it off stops new decisions and releases no server.',
+    );
     expect(screen.getByText(/hold · cooldown/)).toBeInTheDocument();
     expect(screen.getByText(/6 applied \/ 6 desired/)).toBeInTheDocument();
     expect(screen.getByText(/Registered by each node at first boot/)).toBeInTheDocument();
-    expect(screen.getByText(/Formula v1/)).toHaveTextContent('0.75 × logical cores');
-    expect(screen.getByText(/Turning auto-scaling off only pauses/)).toBeInTheDocument();
-    expect(screen.getByText(/Lease rotation is not available/)).toBeInTheDocument();
+    expect(openAbout('Current status')).toHaveTextContent(/Formula v1: .*0\.75 × logical cores/);
+    expect(openAbout('Request renewal automatically')).toHaveTextContent(
+      'is not moved to a new node when its renewal is refused',
+    );
   });
 
   it('saves the preferred list in order independently of current free inventory', async () => {
@@ -339,7 +343,7 @@ describe('CloudLab auto-scaling panel', () => {
 
     expect(await screen.findByText('c6620 · 54 free of 132')).toBeInTheDocument();
     expect(screen.getByText('c6525-25g · 0 free of 144')).toBeInTheDocument();
-    expect(screen.getByText(/more than 20 total/)).toBeInTheDocument();
+    expect(openAbout('Preferred node inventory')).toHaveTextContent('more than 20 nodes in total');
     expect(screen.getByLabelText('Preferred node types (top to bottom)')).toHaveValue(
       'r6615\nc6620\nr650\nr6525\nc6525-100g\nc6525-25g',
     );
@@ -1123,7 +1127,7 @@ describe('Chameleon auto-scaling', () => {
     expect(await screen.findByRole('region', { name: 'Chameleon lease' })).toBeInTheDocument();
     expect(screen.getByLabelText('Initial duration (hours)')).toHaveValue(48);
     expect(screen.getByRole('checkbox', { name: /Enable Chameleon auto-scaling/ })).toBeEnabled();
-    expect(screen.getByText(/Extend controller-owned Chameleon leases/)).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Request renewal automatically' })).toBeEnabled();
     expect(api.getCloudLabPreferredNodes).not.toHaveBeenCalled();
   });
 });

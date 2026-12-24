@@ -345,7 +345,7 @@ const SCREENS = [
   {
     name: 'My settings',
     path: '/settings',
-    shown: ['Manage your profile and notifications.', 'Profile image', 'Keyboard shortcuts'],
+    shown: ['Browser notifications', 'Profile image', 'Keyboard shortcuts'],
   },
   {
     name: 'Admin → Users',

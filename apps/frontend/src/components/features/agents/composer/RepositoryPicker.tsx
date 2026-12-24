@@ -273,8 +273,7 @@ export function RepositoryPicker({
               <p className={`${MENU_EMPTY_START} !py-3 leading-relaxed`}>
                 {needle
                   ? t('composer.repositoryNoMatch', { query: query.trim() })
-                  : t('composer.repositoryEmpty')}
-                {disconnected ? null : <> {t('composer.repositoryMissing')}</>}
+                  : t('composer.repositoryMissing')}
               </p>
             ) : null}
           </div>

@@ -1,6 +1,7 @@
 import { FormField } from '@/components/ui/FormField';
 import type { ComputeCatalog, ComputeConnection } from '@/lib/api/compute';
 
+import { useFieldsLocked } from '../settings/fieldsLocked';
 import { FORM_ROW, inputClass } from './compute-ui';
 
 /** Providers that can grow the auto-scaling pool, in the order offered. */
@@ -56,12 +57,14 @@ export function NumericField({
   step?: number;
   onChange: (value: number) => void;
 }) {
+  const locked = useFieldsLocked();
   return (
     <FormField layout="setting" label={label}>
       <input
         className={inputClass}
         type="number"
         required
+        disabled={locked}
         min={min}
         max={max}
         step={step}
@@ -74,16 +77,25 @@ export function NumericField({
 
 export function NodeTypesField({
   value,
+  hint = '',
   onChange,
 }: {
   value: string;
+  /** What more to know while typing, after how to separate them. */
+  hint?: string;
   onChange: (value: string) => void;
 }) {
+  const locked = useFieldsLocked();
   return (
-    <FormField layout="setting" label="Preferred node types (top to bottom)">
+    <FormField
+      layout="setting"
+      label="Preferred node types (top to bottom)"
+      hint={`One per line, or separated by commas.${hint}`}
+    >
       <textarea
         className={`${inputClass} font-mono`}
         rows={6}
+        disabled={locked}
         spellCheck={false}
         value={value}
         onChange={(event) => onChange(event.target.value)}

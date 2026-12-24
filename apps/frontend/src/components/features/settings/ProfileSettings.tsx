@@ -436,12 +436,8 @@ function ProfileEditor({
       <SettingsGroup>
         <SettingsRow
           title={t('settings.profile.image')}
-          description={
-            <div id="profile-image-help">
-              <p>{t('settings.profile.imageHelp')}</p>
-              <p>{t('settings.profile.defaultImageHelp')}</p>
-            </div>
-          }
+          description={t('settings.profile.imageHelp')}
+          descriptionId="profile-image-help"
           details={
             imageError || imageRefused ? (
               <ImageAlerts picked={imageError} refused={imageRefused} />

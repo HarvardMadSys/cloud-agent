@@ -1,6 +1,5 @@
 export const pluginsEn = {
   'plugins.title': 'Plugins',
-  'plugins.description': 'Install {runtime} plugins when this task’s sandbox starts.',
   'plugins.dismiss': 'Dismiss plugin dialog',
   'plugins.plugin': 'Plugin',
   'plugins.package': 'npm package',

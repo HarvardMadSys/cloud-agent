@@ -37,6 +37,30 @@ describe('InfoPopover', () => {
     expect(button).toHaveFocus();
   });
 
+  it('goes through the links in it by Tab, then back to its button', () => {
+    render(
+      <InfoPopover label="About archives">
+        Kept in S3. <a href="https://example.test/guide">Learn more</a> or see{' '}
+        <a href="https://example.test/s3">S3</a>.
+      </InfoPopover>,
+    );
+    const button = screen.getByRole('button', { name: 'About archives' });
+    fireEvent.click(button);
+    const [guide, storage] = screen.getAllByRole('link');
+    const tab = (shiftKey = false) =>
+      fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey });
+    tab();
+    expect(guide).toHaveFocus();
+    tab();
+    expect(storage).toHaveFocus();
+    tab(true);
+    expect(guide).toHaveFocus();
+    tab();
+    tab();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
   it('takes an Escape pressed with nothing focused, which would reach the page', () => {
     const button = show();
     fireEvent.click(button);

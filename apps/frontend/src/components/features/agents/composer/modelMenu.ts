@@ -15,10 +15,7 @@ type MenuRecords = Record<
 >;
 
 /** The `Picker` props for a model menu's sections; one with nothing to say is left out. */
-export type ModelMenuSections = Partial<MenuRecords> & {
-  /** What the facts are, said under the list while a row shows any. */
-  factsNote?: string;
-};
+export type ModelMenuSections = Partial<MenuRecords>;
 
 /**
  * The heading a choice's model is listed under, which names its source; none for a source the
@@ -125,14 +122,15 @@ export function modelMenuSections(
     if (note?.description) sections.optionNotes[key] = note.description;
     if (note?.recommended) sections.optionTags[key] = t('modelSource.recommended');
     const facts = providedFacts(config, choice, t);
-    if (facts) sections.optionFacts[key] = facts;
+    if (facts) {
+      sections.optionFacts[key] = facts;
+      sections.groupNotes[group] = t('modelSource.includedNote');
+    }
     const plan = signIn && planNote(config, choice, t, signIn.kept);
     if (plan?.tag) sections.groupTags[group] = plan.tag;
     if (plan) sections.groupNotes[group] = plan.note;
   }
-  const said: ModelMenuSections = Object.fromEntries(
+  return Object.fromEntries(
     Object.entries(sections).filter(([, entries]) => Object.keys(entries).length > 0),
   );
-  if (said.optionFacts) said.factsNote = t('modelSource.factsNote');
-  return said;
 }

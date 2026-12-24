@@ -37,6 +37,19 @@ import { useQueryFilters } from '../useQueryFilters';
 const BASIS =
   'Turns created in this window, with the tokens their agents reported. Days are UTC. A running turn may not be fully counted yet.';
 
+const USAGE_ABOUT = (
+  <>
+    <p>
+      Turns created in the window you choose, with the tokens their agents reported. Days are UTC.
+    </p>
+    <p>
+      Only calls an agent can tie to a turn are counted, so providers may bill more. Each owner’s
+      provider bills its own connection; only the models this deployment provides have a cost here,
+      estimated at their listed prices.
+    </p>
+  </>
+);
+
 type IdentityKey = (typeof IDENTITY_KEYS)[number];
 
 const RANKINGS = 'grid-cols-[repeat(auto-fit,minmax(min(100%,26rem),1fr))]';
@@ -178,10 +191,8 @@ export default function AdminUsagePage() {
   return (
     <AdminPage section="usage">
       <PageHeader
-        oneLine
         title="Usage"
-        description="Review the token usage agents reported across users, sessions, and agent turns."
-        details="Only calls an agent can tie to a turn are counted (Codex subagent work that outlives its turn is not), so providers may bill more. Each owner’s provider bills its own connection; only the models this deployment provides have an estimated cost here, at their listed prices."
+        about={USAGE_ABOUT}
         actions={
           <HeadActions
             filters={shownFilters}

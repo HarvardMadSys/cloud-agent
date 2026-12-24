@@ -56,6 +56,7 @@ function CapForm({
   const [busy, setBusy] = useState(false);
   const limit = wholeLimit(typed);
   const changed = mode !== saved.mode || (mode === 'limited' && limit !== saved.limit);
+  const outOfRange = mode === 'limited' && typed !== '' && limit === null;
   const ready = changed && (mode !== 'limited' || limit !== null);
 
   async function save() {
@@ -73,21 +74,16 @@ function CapForm({
   }
 
   return (
-    // The section's heading is the field's label, so the limit is named once.
+    // The section's heading names the field, so the limit is named once.
     <Section
       id={`${id}-heading`}
-      title={
-        <label id={`${id}-label`} htmlFor={`${id}-mode`}>
-          {t('adminAccounts.runningTurns.label')}
-        </label>
-      }
+      title={t('adminAccounts.runningTurns.label')}
+      about={t('adminAccounts.runningTurns.about')}
     >
       <div className="flex flex-wrap gap-2 pt-1">
         <Select
-          id={`${id}-mode`}
           className="ui-input min-w-[12rem] flex-1"
-          aria-labelledby={`${id}-label`}
-          aria-describedby={`${id}-hint`}
+          aria-labelledby={`${id}-heading`}
           value={mode}
           onValueChange={setMode}
           options={[
@@ -110,18 +106,18 @@ function CapForm({
             max={MAX_LIMIT}
             step={1}
             aria-label={t('adminAccounts.runningTurns.limit')}
-            aria-invalid={typed !== '' && limit === null}
-            aria-describedby={`${id}-hint`}
+            aria-invalid={outOfRange}
+            aria-describedby={outOfRange ? `${id}-range` : undefined}
             value={typed}
             onChange={(event) => setTyped(event.target.value)}
           />
         )}
       </div>
-      <p id={`${id}-hint`} className={`mt-2 ${FIELD_HINT}`}>
-        {mode === 'limited' && typed !== '' && limit === null
-          ? t('adminAccounts.runningTurns.range', { max: MAX_LIMIT })
-          : t('adminAccounts.runningTurns.hint')}
-      </p>
+      {outOfRange && (
+        <p id={`${id}-range`} className={`mt-2 ${FIELD_HINT}`}>
+          {t('adminAccounts.runningTurns.range', { max: MAX_LIMIT })}
+        </p>
+      )}
       {error && <Notice error>{error}</Notice>}
       <div className={FORM_ACTIONS}>
         <button

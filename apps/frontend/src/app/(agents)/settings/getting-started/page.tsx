@@ -13,7 +13,7 @@ import { SETTINGS_PATHS } from '@/components/features/settings/navigation';
 export default function GettingStartedPage() {
   const t = useT();
   return (
-    <SettingsPage title={t('gettingStarted.title')} description={t('settings.helpDescription')}>
+    <SettingsPage title={t('gettingStarted.title')}>
       <SettingsSection>
         <GettingStartedProgress />
         <SettingsGroup>

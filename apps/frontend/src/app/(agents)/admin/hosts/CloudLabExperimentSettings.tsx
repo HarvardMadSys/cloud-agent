@@ -14,8 +14,9 @@ import { Section } from '@/components/ui/Section';
 
 import { NodeTypesField, NumericField, RegisteredHostKeys } from './autoscaling-ui';
 import { Time } from '../shared';
-import { FINE_PRINT } from '../console';
-import { SUBGROUP_HEADING } from '../settings/settingRows';
+import { HeadingAbout } from '../console';
+import { useFieldsLocked } from '../settings/fieldsLocked';
+import { SUBGROUP_LABEL } from '../settings/settingRows';
 import { buttonClass, FORM_ROW, inputClass, TEXT_LINK } from './compute-ui';
 
 export function parseBindings(value: string): Record<string, unknown> {
@@ -97,17 +98,16 @@ function PreferredNodeInventory({
   onChoose: (nodeType: string) => void;
 }) {
   const { availability, availabilityLoading, availabilityError } = usePreferredNodes();
+  const locked = useFieldsLocked();
   return (
     <section className={`${FORM_ROW} space-y-2`} aria-label="Preferred CloudLab node types">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h4 className={`pt-0 ${SUBGROUP_HEADING}`}>Preferred node inventory</h4>
-          <p className={`mt-1 ${FINE_PRINT}`}>
-            Newer general-purpose types with more than 20 total nodes, at least 16 physical cores,
-            and 128 GiB RAM. Types remain listed when none are free. Use pins one type for this
-            pool.
-          </p>
-        </div>
+        <HeadingAbout
+          name="Preferred node inventory"
+          about="Newer general-purpose types with more than 20 nodes in total, at least 16 physical cores and 128 GiB of RAM. A type stays listed while none is free."
+        >
+          <h4 className={SUBGROUP_LABEL}>Preferred node inventory</h4>
+        </HeadingAbout>
         {availability && (
           <span className="text-xs text-muted">
             Observed <Time value={availability.observed_at} fallback="Not observed" />
@@ -146,6 +146,7 @@ function PreferredNodeInventory({
                 type="button"
                 aria-label={`Use ${node.node_type}`}
                 aria-pressed={selectedType === node.node_type}
+                disabled={locked}
                 onClick={() => onChoose(node.node_type)}
               >
                 {selectedType === node.node_type ? 'Selected' : 'Use'}
@@ -194,6 +195,7 @@ export default function CloudLabExperimentSettings({
   onBindings: (value: string) => void;
   onError: (message: string) => void;
 }) {
+  const locked = useFieldsLocked();
   const selectedType = selectedNodeType(bindings, nodeTypeBinding);
 
   function choosePreferredNode(nodeType: string) {
@@ -221,6 +223,7 @@ export default function CloudLabExperimentSettings({
         <FormField layout="setting" label="CloudLab project">
           <input
             className={inputClass}
+            disabled={locked}
             required={required}
             maxLength={128}
             value={configuration.project ?? ''}
@@ -232,6 +235,7 @@ export default function CloudLabExperimentSettings({
         <FormField layout="setting" label="Project group (optional)">
           <input
             className={inputClass}
+            disabled={locked}
             maxLength={128}
             value={configuration.group ?? ''}
             onChange={(event) =>
@@ -242,6 +246,7 @@ export default function CloudLabExperimentSettings({
         <FormField layout="setting" label="Template project">
           <input
             className={inputClass}
+            disabled={locked}
             required={required}
             maxLength={128}
             value={configuration.profile_project ?? ''}
@@ -256,6 +261,7 @@ export default function CloudLabExperimentSettings({
         <FormField layout="setting" label="Template name">
           <input
             className={inputClass}
+            disabled={locked}
             required={required}
             maxLength={128}
             value={configuration.profile_name ?? ''}
@@ -277,6 +283,7 @@ export default function CloudLabExperimentSettings({
         <FormField layout="setting" label="CloudLab SSH user">
           <input
             className={inputClass}
+            disabled={locked}
             required={required}
             maxLength={64}
             autoComplete="off"
@@ -290,15 +297,15 @@ export default function CloudLabExperimentSettings({
           />
         </FormField>
       </>
-      <NodeTypesField value={nodeTypes} onChange={onNodeTypes} />
-      <p className={`${FORM_ROW} text-xs leading-5 text-secondary`}>
-        Allocations try each type from top to bottom. Enter one type per line, or separate with
-        commas. Free counts below do not change this order. Leave blank to use the profile’s
-        hardware.
-      </p>
+      <NodeTypesField
+        value={nodeTypes}
+        hint=" Leave blank to use the profile’s hardware."
+        onChange={onNodeTypes}
+      />
       <FormField layout="setting" label="Node type profile parameter">
         <input
           className={inputClass}
+          disabled={locked}
           required={required}
           maxLength={64}
           pattern="[A-Za-z][A-Za-z0-9_]{0,63}"
@@ -316,7 +323,12 @@ export default function CloudLabExperimentSettings({
           <span>
             Hardware pinned to {selectedType} by profile parameter {nodeTypeBinding}.
           </span>
-          <button className={buttonClass} type="button" onClick={useOrderedPreferences}>
+          <button
+            className={buttonClass}
+            type="button"
+            disabled={locked}
+            onClick={useOrderedPreferences}
+          >
             Use ordered preferences
           </button>
         </div>
@@ -325,6 +337,7 @@ export default function CloudLabExperimentSettings({
       <FormField layout="setting" label="Profile parameters (JSON object)">
         <textarea
           className={inputClass}
+          disabled={locked}
           rows={4}
           spellCheck={false}
           value={bindings}

@@ -43,7 +43,12 @@ describe('the sign-ins kept for an owner’s chats, in Settings', () => {
     render(<KeptSignInsCard />);
 
     const card = await screen.findByRole('region', { name: 'Sign-ins kept for your tasks' });
-    expect(card).toHaveTextContent(/encrypted/);
+    fireEvent.click(
+      within(card).getByRole('button', { name: 'About Sign-ins kept for your tasks' }),
+    );
+    expect(
+      screen.getByRole('dialog', { name: 'About Sign-ins kept for your tasks' }),
+    ).toHaveTextContent(/encrypted/);
     expect(within(card).getByText('Codex · your ChatGPT plan')).toBeInTheDocument();
     fireEvent.click(
       within(card).getByRole('button', { name: 'Forget your ChatGPT sign-in for Codex' }),

@@ -31,12 +31,7 @@ function ArchivePageImpl(
       className="relative mx-auto w-full max-w-5xl px-4 py-8 sm:px-5 sm:py-12 lg:px-6 lg:py-16"
       aria-labelledby="archive-page-title"
     >
-      <PageHeader
-        title={t('archive.title')}
-        titleId="archive-page-title"
-        description={t('archive.subtitle')}
-        actions={action}
-      />
+      <PageHeader title={t('archive.title')} titleId="archive-page-title" actions={action} />
       {children}
     </section>
   );

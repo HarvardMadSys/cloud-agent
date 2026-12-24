@@ -5,15 +5,13 @@ import { english } from '../english';
 export const providedModelsEn = english({
   'provided.title': 'Available models',
   'adminModels.tab': 'Models',
-  'adminModels.section':
-    'Models this deployment provides to every account, sign-in at a model provider for an owner’s own key, and the subscriptions owners may bring.',
   'adminModels.title': 'Models this deployment provides',
   'adminModels.description':
-    'Connections every admitted account can run tasks on with no setup of its own. Add one with a name, a Base URL and an API key: it offers every model the provider lists for that key, so choose the models, and cap the spending, on the key at the provider. The key stays on the control plane and never enters a sandbox. Accounts with no history start on the oldest enabled connection’s first model.',
+    'Every account with access can run tasks on these connections without a key of its own. New accounts start on the first model of the oldest enabled connection. A connection offers every model the provider lists for its key, and nothing here limits what accounts spend: choose the models and set a budget on the key at the provider.',
   'adminModels.featureOff':
-    'Model connections are switched off on this deployment. Nothing here is offered to anyone, and a connection cannot be added, verified or enabled until they are switched on.',
+    'Model connections are switched off on this deployment, so nothing here is offered to anyone and no connection can be added or enabled.',
   'adminModels.noRelayHosts':
-    'No server can run provided models yet. A run on one waits until a server that reaches the model relay is enrolled.',
+    'No server can run provided models yet: tasks on them wait until a server that reaches the model relay is enrolled.',
   'adminModels.add': 'Add a provided connection',
   'adminModels.empty': 'No provided connections yet.',
   'adminModels.search.label': 'Provided models',
@@ -35,23 +33,21 @@ export const providedModelsEn = english({
   'adminModels.form.addTitle': 'New provided connection',
   'adminModels.form.editTitle': 'Edit provided connection',
   'adminModels.form.name': 'Name',
-  'adminModels.form.nameHint': 'Shown to every account in the model picker.',
+  'adminModels.form.nameHint': 'Every account sees this name in the model picker.',
   'adminModels.form.keyHint':
-    'Write-only: it is encrypted, never shown again and never sent to a sandbox. Use a key dedicated to this deployment: the connection offers every model the provider lists for it, and nothing here limits what accounts spend, so set the models and a budget on the key at the provider.',
-  'adminModels.form.keyAgainHint':
-    'The Base URL changed, so enter the API key again: the saved key is sent only to the Base URL it was saved with.',
+    'Use a key made for this deployment. It is encrypted, never shown again and never sent to a sandbox.',
   'adminModels.form.verifying':
-    'Reading the provider’s models for this key and verifying each one… this can take up to four minutes. Keep this page open.',
+    'Reading the provider’s models and verifying each one. This can take up to four minutes. Keep this page open.',
   'adminModels.form.createNote':
-    'Saving reads the models the provider lists for this key and verifies each with a few small requests the provider may bill. A model no agent can use is kept and offered to nobody. The connection is saved disabled: enable it from its card.',
+    'Each model is verified with a few small requests, which the provider may bill. The connection is saved disabled: enable it from its card.',
   'adminModels.form.verifyNote':
-    'A new key or Base URL reads the provider’s models again and verifies each with the provider before anything is saved, with a few small requests it may bill.',
+    'A new key or Base URL verifies every model again with a few small requests, which the provider may bill.',
   'adminModels.accounts.account': 'Account',
   'adminModels.accounts.model': 'Model',
   'adminModels.usage.title': 'Usage',
   'adminModels.usage.table': 'Usage by day, account and model',
   'adminModels.usage.description':
-    'What each account used per UTC day and model, as the provider’s answers reported it. Cost is the tokens each answer said it used, at the prices the provider listed for the model at the time: an estimate, not the provider’s bill, and nothing is limited by it. Input tokens include the cached ones.',
+    'Usage per account, model and UTC day, as the provider’s answers reported it. Cost is an estimate at the prices the provider listed at the time, not its bill; a model with no listed price has none. Input tokens include the cached ones. A request marked as estimated had an answer that named no usage.',
   'adminModels.usage.showSection': 'Show usage by day',
   'adminModels.usage.hide': 'Hide usage',
   'adminModels.usage.from': 'From (UTC day)',
@@ -68,8 +64,6 @@ export const providedModelsEn = english({
   'adminModels.usage.cost': 'Cost',
   'adminModels.usage.estimated': '{count} estimated',
   'adminModels.usage.cacheWritten': '{count} written to cache',
-  'adminModels.usage.estimatedNote':
-    'Estimated: the provider’s answer named no usage, or was cut short before it could, so the request was recorded as an estimate of its input and of the output it had produced.',
   'adminModels.usage.truncated':
     'More rows matched than are shown. Choose a shorter range to see the rest.',
   'adminModels.card.enableFeatureOff':
@@ -87,16 +81,12 @@ export const providedModelsEn = english({
   'adminModels.error.listingEmpty': 'The provider lists no model for this key.',
   'adminModels.error.listingTooLong':
     'The provider lists more models for this key than one connection can offer. Limit the key at the provider to the models this deployment should provide.',
-  'adminModels.card.modelsFromKey':
-    'The models the provider lists for this key. Change them on the key at the provider, then read them again here.',
   'adminModels.card.refresh': 'Read models again',
   'adminModels.card.refreshing': 'Reading the provider’s models and verifying new ones…',
   'adminModels.card.priceInOut': 'Per million tokens: input {input}, output {output}',
   'adminModels.card.priceCacheRead': 'cached input {amount}',
   'adminModels.card.priceCacheWrite': 'cache writes {amount}',
   'adminModels.card.noListedPrice': 'No listed price',
-  'adminModels.card.unpricedNote':
-    'The provider lists no price for {models}: their use is recorded in tokens, with no cost.',
   'adminModels.error.noneUsable':
     'Not saved: no model the provider lists for this key could be verified for any agent.',
   'adminModels.form.notVerified': 'No agent could use this model.',
@@ -104,7 +94,7 @@ export const providedModelsEn = english({
   'adminModels.notes.show': 'Describe models for accounts',
   'adminModels.notes.hide': 'Hide model descriptions',
   'adminModels.notes.intro':
-    'Every account sees a model’s description under it in the Model menu of New task, and Recommended beside each model you recommend. Keep a description to a few words, at most {max} characters, such as “Fast” or “Strongest”. A model without one is shown by its name alone.',
+    'Accounts see a description under the model’s name in the Model menu of New task, and Recommended beside the models you recommend.',
   'adminModels.notes.description': 'Description of {model}',
   'adminModels.notes.placeholder': 'A few words, such as “Fast”',
   'adminModels.notes.recommended': 'Recommended',

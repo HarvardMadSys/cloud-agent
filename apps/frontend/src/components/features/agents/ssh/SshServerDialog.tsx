@@ -167,7 +167,7 @@ export function SshServerDialog({
             className="ui-input w-full"
           />
         </FormField>
-        {server ? <p className="text-xs text-secondary">{t('ssh.reachChanged')}</p> : null}
+        <p className="text-xs text-secondary">{t(server ? 'ssh.reachChanged' : 'ssh.userRisk')}</p>
         {error ? (
           <ErrorText role="alert" className="text-sm">
             {error}
