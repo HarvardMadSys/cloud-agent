@@ -26,7 +26,12 @@ from cloud_agent.application.compute_passing_errors import (
     request_outstanding,
 )
 from cloud_agent.application.compute_release import EXPIRED_NOT_FOUND, ComputeRelease
-from cloud_agent.application.compute_renewal import ComputeRenewal, not_needed
+from cloud_agent.application.compute_renewal import (
+    ComputeRenewal,
+    not_needed,
+    renewal_window,
+    retry_before_end,
+)
 from cloud_agent.application.compute_retirement import (
     RESOURCE_SCOPE_INCOMPLETE,
     ComputeRetirement,
@@ -47,14 +52,13 @@ from cloud_agent.application.compute_update_recovery import (
 )
 from cloud_agent.domain.compute import (
     CONNECTION_REJECTED,
-    MOVE_OUT_RENEWAL_LEAD_SECONDS,
     RECLAIMED_QUIET_SECONDS,
-    REJECTED_RECHECK_SECONDS,
     ComputeRefusal,
     bootstrap_reasons,
     fingerprint,
     move_out_window_seconds,
     observation_error_blocks,
+    rejected_recheck_seconds,
     repeats_safely,
 )
 from cloud_agent.logging_utils import get_logger
@@ -257,7 +261,8 @@ class ComputeReconciler:
                 await self._remove_ended(row, now)
                 continue
             operations = snapshot.operations.get(row["id"], [])
-            # A rejected credential is most likely refused again: read hourly. An answered
+            expires = _moment(row.get("expires_at")) if row.get("expiration_known") else None
+            # A rejected credential is most likely refused again: read less often. An answered
             # read clears the refusal, and saving a new credential queues one at once.
             rejected = row.get("connection_status") == CONNECTION_REJECTED
             if row.get("external_id"):
@@ -265,7 +270,7 @@ class ComputeReconciler:
                     row,
                     operations,
                     now,
-                    REJECTED_RECHECK_SECONDS if rejected else observation_seconds,
+                    rejected_recheck_seconds(expires, now) if rejected else observation_seconds,
                 )
             # A server that is leaving is neither renewed nor updated.
             if row.get("release_committed_at") or deletes_failed_server(operations):
@@ -273,26 +278,19 @@ class ComputeReconciler:
             if release is not None and row.get("desired_state") == "present":
                 await self._queue_host_release(row, operations, release, now)
             policy = RenewalPolicy.model_validate(row.get("policy") or {})
-            expires = _moment(row.get("expires_at"))
-            if expires is not None and row.get("expiration_known"):
-                await self._report_blocked_move_out(row, policy, now, expires)
-                await self._remind_unfinished_move_out(row, policy, now, expires)
-            lifecycle = snapshot.lifecycle_operations.get(row["id"], [])
-            if policy.enabled and expires is not None:
-                await self.renewal.report_failing(row, lifecycle, now, expires)
-            # A rejected account refuses every renewal.
-            if rejected or not policy.enabled or expires is None or not row.get("expiration_known"):
+            if expires is None:
                 continue
-            # An extension is granted or given up before the move-out window opens, so a
-            # granted one keeps the groups where they are.
-            window = move_out_window_seconds(policy.model_dump())
-            renew_before = max(
-                policy.renew_before_seconds,
-                window + MOVE_OUT_RENEWAL_LEAD_SECONDS if window else 0,
-            )
-            if row["management_mode"] != "manage" or expires - now > timedelta(
-                seconds=renew_before
-            ):
+            await self._report_blocked_move_out(row, policy, now, expires)
+            await self._remind_unfinished_move_out(row, policy, now, expires)
+            if not policy.enabled:
+                continue
+            lifecycle = snapshot.lifecycle_operations.get(row["id"], [])
+            await self.renewal.report_failing(row, lifecycle, now, expires)
+            if row["management_mode"] != "manage" or expires - now > renewal_window(policy):
+                continue
+            if rejected:
+                # Such an account refuses every renewal.
+                await self.renewal.report_ending(row, policy, lifecycle, now, expires)
                 continue
             trigger = self.rotation.due(row, policy, lifecycle, now, expires)
             # A rollout already occupies this machine: do not start a replacement beside it.
@@ -310,6 +308,7 @@ class ComputeReconciler:
             ):
                 # Replaced rather than extended while its move can finish in time.
                 continue
+            await self.renewal.report_ending(row, policy, lifecycle, now, expires)
             await self.renewal.ask(row, policy, lifecycle, now, expires)
 
     async def _queue_due_inspection(
@@ -1468,6 +1467,8 @@ class ComputeReconciler:
                 if streak is None
                 else _CAPACITY_RECHECK_SECONDS
                 if code == "capacity_unavailable"
+                else retry_before_end(_retry_delay(streak), allocation, _now())
+                if operation["kind"] == "extend"
                 else _retry_delay(streak),
             )
         return streak
