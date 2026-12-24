@@ -7,6 +7,7 @@ as absent. The reads are bounded, and a capped subset is reported as one.
 from __future__ import annotations
 
 import asyncio
+import math
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, override
 
@@ -26,6 +27,7 @@ from cloud_agent.storage._sql.command_executions import (
     TOTAL_SQL,
     TURNS_SQL,
 )
+from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
 from cloud_agent.storage._sql.rows import load_json
 
 if TYPE_CHECKING:
@@ -33,10 +35,10 @@ if TYPE_CHECKING:
 
     from cloud_agent.domain.command_executions import CommandFilter, CommandSort
 
-#: Identities one results statement looks for.
-RESULTS_CHUNK = 200
-#: Result rows one batch may return; one that reaches it is reported as partial coverage.
+#: Result rows a read may return for each ``RESULTS_CHUNK`` calls it covers, and polls it may
+#: follow; a read that reaches either bound is reported as partial coverage.
 RESULTS_BATCH_LIMIT = 1_000
+RESULTS_CHUNK = 200
 #: Bounds the whole read, acquisition included.
 COMMAND_READ_TIMEOUT_S = 15.0
 
@@ -67,7 +69,8 @@ class PostgresCommandExecutionQueries(CommandExecutionQueries):
             async with asyncio.timeout(COMMAND_READ_TIMEOUT_S):
                 async with self._pool.acquire() as conn, conn.transaction():
                     await conn.execute(
-                        f"SET LOCAL statement_timeout = {int(COMMAND_READ_TIMEOUT_S * 1000)}"
+                        f"SET LOCAL statement_timeout = {int(COMMAND_READ_TIMEOUT_S * 1000)};"
+                        f" {CUSTOM_PLANS_SQL}"
                     )
                     return await self._read(
                         conn,
@@ -125,9 +128,9 @@ class PostgresCommandExecutionQueries(CommandExecutionQueries):
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
         """The polls of the covered calls, their results, and whether a bound was hit.
 
-        Each batch asks only for results that name its own calls or a session a covered call
-        opened, so unrelated rows cannot crowd a command's result out. A poll's id is asked
-        for too: its result may repeat no session.
+        Only results that name a covered call or a session one opened are asked for, so
+        unrelated rows cannot crowd a command's result out. A poll's id is asked for too: its
+        result may repeat no session.
         """
         if not calls:
             return [], [], False
@@ -147,19 +150,18 @@ class PostgresCommandExecutionQueries(CommandExecutionQueries):
         partial = len(polls) >= RESULTS_BATCH_LIMIT
         poll_ids = sorted({p["call_id"] for p in polls if p["call_id"] and p["session_id"]})
         sessions = sorted({row["session_id"] for row in [*calls, *polls] if row["session_id"]})
-        found: dict[int, dict[str, Any]] = {}
-        for start in range(0, len(call_ids) or 1, RESULTS_CHUNK):
-            rows = await conn.fetch(
-                RESULTS_SQL,
-                attempt_ids,
-                user_id,
-                job_id,
-                [*call_ids[start : start + RESULTS_CHUNK], *poll_ids] or [""],
-                sessions or [""],
-                RESULTS_BATCH_LIMIT,
-            )
-            partial = partial or len(rows) >= RESULTS_BATCH_LIMIT
-            for row in rows:
-                structured = load_json(row["structured_output"])
-                found[row["event_id"]] = {**dict(row), "structured_output": structured}
-        return polls, list(found.values()), partial
+        # One statement for every id: each one reads all results of the covered attempts.
+        limit = RESULTS_BATCH_LIMIT * max(1, math.ceil(len(call_ids) / RESULTS_CHUNK))
+        rows = await conn.fetch(
+            RESULTS_SQL,
+            attempt_ids,
+            user_id,
+            job_id,
+            [*call_ids, *poll_ids] or [""],
+            sessions or [""],
+            limit,
+        )
+        related = [
+            {**dict(row), "structured_output": load_json(row["structured_output"])} for row in rows
+        ]
+        return polls, related, partial or len(rows) >= limit

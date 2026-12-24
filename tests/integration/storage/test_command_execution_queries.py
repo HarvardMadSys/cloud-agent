@@ -457,6 +457,26 @@ async def test_a_continued_executions_duration_spans_to_the_final_poll(ledger_db
     assert 59_000 <= execution["duration_ms"] <= 61_000
 
 
+async def test_every_calls_result_comes_from_one_read(ledger_db, ledger_store):
+    [turn] = await _conversation(ledger_db, ledger_store, "athr_many")
+    rows = []
+    for index in range(201):
+        rows += [_bash(f"c{index}", f"echo {index}"), _done(f"c{index}", str(index), exit_code=0)]
+    await _events(ledger_db, turn["job_id"], turn["attempt_id"], rows)
+    logged = []
+    held = [await ledger_db.acquire() for _ in range(ledger_db.get_size())]
+    for conn in held:
+        conn.add_query_logger(logged.append)
+    for conn in held:
+        await ledger_db.release(conn)
+    result = await ledger_store.command_executions.command_executions(
+        job_id=turn["job_id"], user_id=OWNER
+    )
+    assert result["summary"]["settled"] == 201
+    assert result["coverage"]["results_partial"] is False
+    assert len([entry for entry in logged if "command_executions_results" in entry.query]) == 1
+
+
 async def test_unrelated_results_cannot_crowd_a_commands_result(
     ledger_db, ledger_store, monkeypatch
 ):
