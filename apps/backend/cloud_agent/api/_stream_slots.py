@@ -1,8 +1,9 @@
 """A ceiling on how many streams of a kind one account holds open on this process.
 
 An open event stream keeps reading Postgres, and an open workspace download keeps its archive
-on the host's disk. A test of an MCP connection is counted the same way: it holds and decodes
-what a server sends. In memory and per process: the packaged deployment runs one.
+on the host's disk. A test of an MCP connection and the start of a sign-in to one are counted the
+same way: they hold and decode what a server sends. In memory and per process: the packaged
+deployment runs one.
 """
 
 from __future__ import annotations
@@ -126,4 +127,12 @@ CONNECTION_TEST_SLOTS = StreamSlots(
     total=4,
     error_type="too_many_connection_tests",
     message="Another connection test is still running. Try again when it ends.",
+)
+#: Two, so that a person can start again while a slow server keeps the first one waiting. 32 in all,
+#: because each can hold about 7 MB of a server's answers.
+MCP_SIGN_IN_SLOTS = StreamSlots(
+    limit=2,
+    total=32,
+    error_type="too_many_mcp_sign_ins",
+    message="Too many sign-ins to MCP servers are being started. Try again in a minute.",
 )

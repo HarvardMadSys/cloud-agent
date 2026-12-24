@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from cloud_agent.mcp.net_policy import EgressPolicy, validate_endpoint
-from cloud_agent.mcp.transports import MAX_RESPONSE_BYTES, Reply, TransportError, exchange
+from cloud_agent.mcp.transports import MAX_EXCHANGE_BYTES, Reply, TransportError, exchange
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -44,7 +44,7 @@ async def test_a_form_is_posted_to_the_checked_address_and_its_answer_read() -> 
 
 async def test_a_refusal_is_returned_unread_when_asked() -> None:
     sent: list[httpx.Request] = []
-    async with _client(httpx.Response(404, content=b"x" * (MAX_RESPONSE_BYTES + 1)), sent) as c:
+    async with _client(httpx.Response(404, content=b"x" * (MAX_EXCHANGE_BYTES + 1)), sent) as c:
         reply = await exchange(
             _ENDPOINT, "GET", timeout=httpx.Timeout(5.0), headers={}, read_refusal=False, client=c
         )
@@ -53,7 +53,7 @@ async def test_a_refusal_is_returned_unread_when_asked() -> None:
 
 async def test_an_answer_over_the_cap_is_refused() -> None:
     sent: list[httpx.Request] = []
-    async with _client(httpx.Response(404, content=b"x" * (MAX_RESPONSE_BYTES + 1)), sent) as c:
+    async with _client(httpx.Response(404, content=b"x" * (MAX_EXCHANGE_BYTES + 1)), sent) as c:
         with pytest.raises(TransportError, match="more data"):
             await exchange(_ENDPOINT, "GET", timeout=httpx.Timeout(5.0), headers={}, client=c)
 

@@ -2922,6 +2922,21 @@ msgstr ""
 " 的普通工具最多包含 144,000 "
 "个。超过任一上限的目录会被拒绝，而不是截断：测试失败，消息中会指出超出的上限，连接被标记为失败，之前的快照也不会被替换。"
 
+#: ../developer/operations.md:1304
+#, python-brace-format
+msgid ""
+"Browser sign-ins are bounded as well. An account starts two at a time "
+"(`POST /v1/agent/mcp/connections/{connection_id}/authorize`) and the "
+"service 32; one more gets the same `429`. In a sign-in and in the renewal"
+" of a token, the platform reads at most 256 KiB of each answer, which is "
+"room for about 5,000 scopes written as addresses. A longer one fails the "
+"sign-in or the renewal with a message that says so."
+msgstr ""
+"浏览器登录也有上限。每个账号同时最多发起两个登录（`POST "
+"/v1/agent/mcp/connections/{connection_id}/authorize`），整个服务同时最多 32 "
+"个；再多一个也会返回同样的 `429`。在登录和令牌续期过程中，平台对每个回答最多读取 256 KiB，足够列出约 5,000 "
+"个写成网址的权限范围。更长的回答会使登录或续期失败，消息中会说明原因。"
+
 #: ../developer/operations.md:1285
 msgid "Authorization and routing"
 msgstr "授权与路由"

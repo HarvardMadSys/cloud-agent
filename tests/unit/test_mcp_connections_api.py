@@ -1756,7 +1756,7 @@ class TestTheOAuthPostsAreBounded:
         from cloud_agent.mcp import transports as transports_module
         from cloud_agent.mcp.net_policy import EgressPolicy
 
-        monkeypatch.setattr(transports_module, "MAX_RESPONSE_BYTES", 1024)
+        monkeypatch.setattr(transports_module, "MAX_EXCHANGE_BYTES", 1024)
         stream = _CountingBody(b"x" * 256, 64)
         _answer_with(monkeypatch, stream)
 
@@ -1775,7 +1775,7 @@ class TestTheOAuthPostsAreBounded:
         from cloud_agent.mcp.net_policy import EgressPolicy
         from cloud_agent.mcp.transports import TransportError
 
-        monkeypatch.setattr(transports_module, "MAX_RESPONSE_BYTES", 1024)
+        monkeypatch.setattr(transports_module, "MAX_EXCHANGE_BYTES", 1024)
         stream = _CountingBody(b"x" * 256, 64)
         _answer_with(monkeypatch, stream)
 

@@ -1305,6 +1305,13 @@ catalogue past a bound is refused, not cut short: the test fails with a message
 that names the bound, the connection is marked failed, and its earlier snapshot
 is not replaced.
 
+Browser sign-ins are bounded as well. An account starts two at a time
+(`POST /v1/agent/mcp/connections/{connection_id}/authorize`) and the service 32;
+one more gets the same `429`. In a sign-in and in the renewal of a token, the
+platform reads at most 256 KiB of each answer, which is room for about 5,000
+scopes written as addresses. A longer one fails the sign-in or the renewal with a
+message that says so.
+
 ### Authorization and routing
 
 - **Nothing is reachable by name.** A tool name's prefix is a _binding alias_

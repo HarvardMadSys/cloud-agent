@@ -2,14 +2,25 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
-from tests.unit.test_mcp_connections_api import _ENCRYPTION_KEY, FakeStore, _client, _seed
+from fastapi import HTTPException
+from tests.support.observers import open_streams
+from tests.unit.test_mcp_connections_api import (
+    _ENCRYPTION_KEY,
+    _OWNER,
+    FakeStore,
+    _client,
+    _seed,
+)
 
+from cloud_agent.api._stream_slots import MCP_SIGN_IN_SLOTS
+from cloud_agent.api.mcp_authorization import authorize_connection
 from cloud_agent.mcp import net_policy, transports
 from cloud_agent.mcp.registry import oauth_cipher
 
@@ -150,6 +161,52 @@ def test_a_client_registered_for_one_sign_in_is_not_offered_at_the_next(issuer, 
     row = store.connections[connection_id]
     assert row["registration"] == "dcr"
     assert row["auth_config"]["client_id"] == "automatic-3"
+
+
+async def test_an_account_starts_two_sign_ins_at_a_time(
+    issuer, store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One can be started again while the server keeps the first waiting."""
+    connection_id = _connection(store)
+    waiting, answered = asyncio.Semaphore(0), asyncio.Event()
+
+    async def slow(*_: Any) -> None:
+        waiting.release()
+        await answered.wait()
+
+    monkeypatch.setattr(transports, "resolve_checked", slow)
+
+    def start() -> asyncio.Task[Any]:
+        return asyncio.create_task(
+            authorize_connection(connection_id, user={"user_id": _OWNER}, store=store)
+        )
+
+    first, second = start(), start()
+    for _ in range(2):
+        await asyncio.wait_for(waiting.acquire(), timeout=10)
+    with pytest.raises(HTTPException) as refused:
+        await asyncio.wait_for(start(), timeout=10)
+    assert (refused.value.status_code, refused.value.headers) == (429, {"Retry-After": "5"})
+    assert refused.value.detail["error"]["type"] == "too_many_mcp_sign_ins"
+
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    answered.set()
+    assert (await second).authorization_url
+    assert open_streams(MCP_SIGN_IN_SLOTS, _OWNER) == 0
+
+
+def test_a_server_that_answers_at_too_great_length_is_refused_in_words(
+    issuer, store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(transports, "MAX_EXCHANGE_BYTES", 64)
+    connection_id = _connection(store)
+    with _client(store) as client:
+        for _ in range(3):  # A place that a refused start kept would end them with a 429.
+            answer = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize")
+            assert answer.status_code == 400
+            assert "sent more data than the platform will read" in answer.text
 
 
 def test_an_automatic_client_is_used_again_where_none_can_be_registered(issuer, store) -> None:
