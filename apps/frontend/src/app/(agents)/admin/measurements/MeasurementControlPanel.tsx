@@ -76,7 +76,7 @@ function statusLine(status: string): string {
 }
 
 function stopWords(reason: string | null): string | null {
-  return !reason || reason === 'stopped' || reason === 'stopped_by_admin' ? null : reason;
+  return !reason || reason === 'stopped' ? null : reason;
 }
 
 function sentence(text: string): string {

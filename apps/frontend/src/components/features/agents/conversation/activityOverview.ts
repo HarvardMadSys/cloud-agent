@@ -22,7 +22,6 @@ export interface OverviewSubagent {
   key: string;
   activity: DelegationActivity;
   sourceEvent: ToolUseEvent;
-  lastEvent?: ToolUseEvent;
   reply?: DelegationReply;
 }
 
@@ -141,7 +140,6 @@ function recordDelegation(
     key: id,
     activity: merged,
     sourceEvent: firstLaunch ? event : (previous?.sourceEvent ?? event),
-    ...(previous ? { lastEvent: event } : {}),
     ...(reply ? { reply } : {}),
   });
 }

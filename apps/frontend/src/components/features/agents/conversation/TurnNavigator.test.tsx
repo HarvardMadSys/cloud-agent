@@ -14,7 +14,6 @@ function entry(
 ): ConversationTurnNavigationEntry {
   return {
     key,
-    jobId: key,
     displayNo,
     promptPreview: `Question ${displayNo}`,
     responsePreview: `Answer ${displayNo}`,

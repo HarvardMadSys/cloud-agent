@@ -125,8 +125,6 @@ export function useComposerMcp(t: Translator, account: string | undefined) {
     [connections, t],
   );
 
-  const clear = useCallback(() => setChosen(new Map()), []);
-
   const choices: McpChoice[] = connections.map((connection) => {
     const structural = unusable(connection, t);
     return {
@@ -150,7 +148,6 @@ export function useComposerMcp(t: Translator, account: string | undefined) {
     error: error && !loading ? getErrorMessage(error) : null,
     reload,
     toggle,
-    clear,
     count: bindings.length,
     /** What the create request sends. Empty means the task gets no servers. */
     bindings,

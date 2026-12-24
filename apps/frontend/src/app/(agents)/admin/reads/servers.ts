@@ -1,6 +1,5 @@
 import { getAgentRunnerHosts, type AgentRunnerHostPool } from '@/lib/api/admin';
 import {
-  getComputeAutomaticSetup,
   getComputeConnections,
   getComputeOperations,
   getComputeProviders,
@@ -26,6 +25,3 @@ export const computeConnections = adminKept('connections', (signal) =>
   getComputeConnections(signal),
 );
 export const computeOperations = adminKept('operations', () => getComputeOperations());
-export const automaticSetup = adminKept('automatic-setup', (signal) =>
-  getComputeAutomaticSetup(signal),
-);

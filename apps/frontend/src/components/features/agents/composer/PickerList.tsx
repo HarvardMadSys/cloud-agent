@@ -144,8 +144,6 @@ export interface PickerListProps {
   groupTags?: Record<string, string>;
   /** What a group's label and rows say on hover and to assistive technology. Not drawn. */
   groupNotes?: Record<string, string>;
-  /** Options that are listed but cannot be chosen; the keyboard passes over them. */
-  disabledOptions?: string[];
   onChoose: (option: string) => void;
   /** A popup's own close: Escape and Tab call it. A list in a panel leaves them to the panel. */
   close?: () => void;
@@ -179,7 +177,6 @@ export function PickerList({
   optionGroups = {},
   groupTags = {},
   groupNotes = {},
-  disabledOptions = [],
   onChoose,
   close,
   focusNow,
@@ -209,11 +206,10 @@ export function PickerList({
       .toLocaleLowerCase()
       .includes(needle),
   );
-  const enabled = matches.filter((option) => !disabledOptions.includes(option));
-  const current = enabled.includes(active)
+  const current = matches.includes(active)
     ? active
-    : bestMatch(enabled, needle, (option) => optionLabels[option] ?? option);
-  const activeId = enabled.length ? `${id}-option-${matches.indexOf(current)}` : undefined;
+    : bestMatch(matches, needle, (option) => optionLabels[option] ?? option);
+  const activeId = matches.length ? `${id}-option-${matches.indexOf(current)}` : undefined;
 
   useLayoutEffect(() => {
     // A hidden popup cannot take focus; focus only once it is placed.
@@ -225,32 +221,20 @@ export function PickerList({
     reveal(scroller.current, activeId);
   }, [activeId, current, layout]);
 
-  function choose(option: string) {
-    if (disabledOptions.includes(option)) return;
-    onChoose(option);
-  }
-
   function onKeyDown(event: KeyboardEvent) {
     // A control drawn under the list, such as an Add button, keeps its own keys.
     if (event.target !== list.current && event.target !== searchField.current) return;
     const inSearch = event.target === searchField.current;
-    const next = optionAfter(event, inSearch, enabled, current);
+    const next = optionAfter(event, inSearch, matches, current);
     listKeyDown(event, {
       inSearch,
       next,
       choose: () => {
-        if (enabled.length) choose(current);
+        if (matches.length) onChoose(current);
       },
       close,
       setActive,
-      typeahead: (key) =>
-        typeAhead(
-          key,
-          options.filter((option) => !disabledOptions.includes(option)),
-          optionLabels,
-          typeahead,
-          setActive,
-        ),
+      typeahead: (key) => typeAhead(key, options, optionLabels, typeahead, setActive),
     });
   }
 
@@ -296,7 +280,6 @@ export function PickerList({
             options={matches}
             value={value}
             current={current}
-            disabledOptions={disabledOptions}
             optionLabels={optionLabels}
             optionNotes={optionNotes}
             optionFacts={optionFacts}
@@ -305,7 +288,7 @@ export function PickerList({
             groupTags={groupTags}
             groupNotes={groupNotes}
             onHover={setActive}
-            onChoose={choose}
+            onChoose={onChoose}
           />
         </div>
         {!matches.length && options.length ? (

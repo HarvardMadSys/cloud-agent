@@ -39,19 +39,15 @@ function callKey(event: AgentEvent, id: string): string {
  * row; pairing here covers rows that were never folded. Unpaired calls keep their row with a null
  * duration: a call that never returned is what a reader is looking for.
  */
-export function toolTimings(events: AgentEvent[], attemptNo?: number): ToolTiming[] {
-  const scoped =
-    attemptNo === undefined
-      ? events
-      : events.filter((event) => event.attemptNo === undefined || event.attemptNo === attemptNo);
+export function toolTimings(events: AgentEvent[]): ToolTiming[] {
   // Chat and the Trajectory read a repeated call id the same way.
   const results = pairToolCalls(
-    scoped,
+    events,
     (event) => (event.kind === 'tool_use' && event.id ? callKey(event, event.id) : ''),
     (event) =>
       event.kind === 'tool_result' && event.toolUseId ? callKey(event, event.toolUseId) : '',
   );
-  return scoped.flatMap((event) => {
+  return events.flatMap((event) => {
     if (event.kind !== 'tool_use') return [];
     // The adapter's own verdict holds when the other record is not in view.
     const paired =
