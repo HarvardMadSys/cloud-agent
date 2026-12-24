@@ -356,8 +356,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         if self._resume_session_id:
             method = "thread/resume"
             params["threadId"] = self._resume_session_id
-            # Only the id is read. The answer is one line, and a long chat's messages would
-            # pass the limit on a line's length.
+            # Only the id and the path are read. The answer is one line, and a long chat's
+            # messages would pass the limit on a line's length.
             params["excludeTurns"] = True
         else:
             method = "thread/start"
