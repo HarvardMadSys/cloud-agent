@@ -4,17 +4,20 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from itertools import pairwise
+from unittest.mock import AsyncMock
 
 import pytest
-from tests.unit.test_compute_reconcile import NOW, harness, observed
+from tests.unit.test_compute_reconcile import NOW, REF, harness, observed
 
+from cloud_agent.application import compute_reconcile
+from cloud_agent.application.compute_clock import moment
 from cloud_agent.application.compute_renewal import (
     next_request,
     not_needed,
     retry_before_end,
 )
 from cloud_agent.ports.compute_resources import ComputeSchedulingSnapshot
-from cloud_agent.ports.external.compute_provider import ProviderError
+from cloud_agent.ports.external.compute_provider import ProviderError, ProviderReceipt
 from cloud_agent.schemas.compute import RenewalPolicy
 
 END = NOW + timedelta(hours=2)
@@ -237,13 +240,53 @@ async def test_a_lease_about_to_end_is_reported_once_more(scheduled, state):
     [first] = scheduled.sent
     for _ in range(3):
         await _ending(scheduled, 29, (state, 22))
-    _, _, last = scheduled.sent
+    _, last = scheduled.sent
     end = NOW + timedelta(minutes=29)
-    assert first.startswith("extend ")
+    assert first in {"extend stopped: request_rejected", "extend waits: request_rejected"}
     assert last == (
-        f"extend has not succeeded: the lease ends at {end:%Y-%m-%d %H:%M} UTC, and the server "
-        "and everything that is only on it will be gone then"
+        f"extend has not succeeded: request_rejected. The lease ends at {end:%Y-%m-%d %H:%M} UTC. "
+        "Unless it is extended first, the server and everything that is only on it will be gone "
+        "then"
     )
+
+
+@pytest.mark.parametrize("state", ["blocked", "waiting"])
+@pytest.mark.asyncio
+async def test_a_first_trouble_close_to_the_end_is_reported_once(scheduled, state):
+    for ago in (15, 16):
+        await _ending(scheduled, 14, (state, ago))
+    [reason] = scheduled.sent
+    assert reason.startswith("extend has not succeeded: request_rejected. The lease ends at ")
+
+
+@pytest.mark.parametrize("state", ["blocked", "waiting"])
+@pytest.mark.parametrize("minutes", [60, 14])
+@pytest.mark.asyncio
+async def test_trouble_is_reported_although_the_last_read_named_no_end(scheduled, state, minutes):
+    scheduled.allocation["expiration_known"] = False
+    for _ in range(2):
+        await _ending(scheduled, minutes, (state, 20))
+    assert len(scheduled.sent) == 1
+    scheduled.commands.extend.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_renewal_asked_for_after_the_end_gets_time_for_its_answer(scheduled):
+    await _ending(scheduled, -3, ("pending", 0.5))
+    assert scheduled.sent == []
+    await _ending(scheduled, -4, ("waiting", 1.5))
+    assert scheduled.sent == ["extend waits: request_rejected"]
+
+
+@pytest.mark.asyncio
+async def test_a_server_replaced_in_time_is_not_said_to_be_lost(scheduled, monkeypatch):
+    rotation = scheduled.reconciler.rotation
+    monkeypatch.setattr(rotation, "due", lambda *_args: None)
+    monkeypatch.setattr(rotation, "remind", AsyncMock())
+    monkeypatch.setattr(rotation, "replaces_renewal", lambda *_args: True)
+    monkeypatch.setattr(rotation, "replaces_in_time", AsyncMock(return_value=True))
+    await _ending(scheduled, 20, ("blocked", 1))
+    assert scheduled.sent == ["extend stopped: request_rejected"]
 
 
 @pytest.mark.parametrize(
@@ -261,7 +304,7 @@ async def test_a_lease_about_to_end_is_reported_once_more(scheduled, state):
 async def test_no_second_report_without_need(scheduled, minutes, asked, window):
     _renew_before(scheduled, window)
     await _ending(scheduled, minutes, *([asked] if asked else []))
-    assert not [reason for reason in scheduled.sent if "the lease ends" in reason]
+    assert not [reason for reason in scheduled.sent if "The lease ends" in reason]
 
 
 @pytest.mark.asyncio
@@ -272,7 +315,10 @@ async def test_a_rejected_account_is_reported_before_the_end_although_nothing_is
     for _ in range(2):
         await _ending(scheduled, 20)
     [reason] = scheduled.sent
-    assert "the lease ends at" in reason
+    assert reason.startswith(
+        "extend has not succeeded: the provider refuses the credential of this server's account. "
+        "The lease ends at "
+    )
     scheduled.commands.extend.assert_not_awaited()
 
 
@@ -280,10 +326,10 @@ async def test_a_rejected_account_is_reported_before_the_end_although_nothing_is
 async def test_a_short_window_reports_an_open_renewal_before_its_end(scheduled):
     """Ten minutes in all, so an answer is not waited for a quarter of an hour."""
     _renew_before(scheduled, 600)
-    await _ending(scheduled, 6, ("waiting", 4))
+    await _ending(scheduled, 6, ("waiting", 3))
     assert scheduled.sent == []
-    await _ending(scheduled, 5, ("waiting", 5))
-    assert scheduled.sent[0] == "extend waits: request_rejected"
+    await _ending(scheduled, 6, ("waiting", 6))
+    assert scheduled.sent == ["extend waits: request_rejected"]
 
 
 @pytest.mark.parametrize(
@@ -295,21 +341,107 @@ def test_an_open_renewal_is_tried_sooner_near_the_end(minutes, expected):
     assert retry_before_end(30, {"expires_at": end}, NOW) == 30
 
 
-@pytest.mark.parametrize(("kind", "expected"), [("extend", 120), ("inspect", 600)])
+@pytest.mark.parametrize(
+    ("kind", "code", "expected"),
+    [
+        ("extend", "invalid_response", 120),
+        ("inspect", "invalid_response", 600),
+        ("extend", "capacity_unavailable", 120),
+        ("inspect", "capacity_unavailable", 300),
+    ],
+)
 @pytest.mark.asyncio
-async def test_an_unreadable_answer_near_the_end_is_followed_by_an_early_try(
-    monkeypatch, kind, expected
+async def test_a_failed_try_near_the_end_is_followed_by_an_early_one(
+    monkeypatch, kind, code, expected
 ):
     h = harness(monkeypatch, kind=kind, identified=True)
     end = NOW + timedelta(minutes=4)
     if kind == "extend":
         h.operation.update(_operation())
     h.operation["result"] = {
-        "retry_streak": {"code": "invalid_response", "step": h.operation["step"], "count": 9}
+        "retry_streak": {"code": code, "step": h.operation["step"], "count": 9}
     }
     h.allocation.update(expires_at=end, policy=POLICY.model_dump())
-    h.provider.inspect.side_effect = ProviderError("invalid_response", "?", retryable=True)
+    h.provider.inspect.side_effect = ProviderError(code, "?", retryable=True)
     await h.reconciler.execute(h.operation)
     assert h.operation["state"] == "waiting"
     finish = h.repository.finish_operation.await_args.kwargs
     assert finish["retry_after_seconds"] == pytest.approx(expected, abs=1)
+
+
+@pytest.fixture
+def lost(monkeypatch):
+    """A renewal asked for eight minutes before the end, whose answers are lost."""
+    h = harness(monkeypatch, kind="extend", identified=True)
+    end = NOW + timedelta(minutes=8)
+    request_id = f"renew:allocation-a:{int(end.timestamp())}:3"
+    h.operation.update(_operation(request_id=request_id))
+    h.allocation.update(expires_at=end, policy=POLICY.model_dump())
+    h.provider.inspect.return_value = observed(expires=end)
+    h.provider.extend.return_value = ProviderReceipt(outcome="unknown", resource=REF)
+
+    async def run(minutes: float) -> None:
+        monkeypatch.setattr(compute_reconcile, "_now", lambda: NOW + timedelta(minutes=minutes))
+        h.operation["state"] = "running"
+        await h.reconciler.execute(h.operation)
+
+    h.run = run
+    return h
+
+
+@pytest.mark.asyncio
+async def test_a_lost_renewal_close_to_the_end_is_sent_again_for_the_same_end(lost):
+    """The provider never got the first request."""
+    target = lost.operation["parameters"]["target_expires_at"]
+    await lost.run(0)
+    await lost.run(3)
+    assert lost.operation["state"] == "waiting"
+    lost.provider.extend.assert_awaited_once()
+    lost.provider.extend.return_value = ProviderReceipt(
+        outcome="confirmed", resource=REF, observation=observed(expires=moment(target))
+    )
+    await lost.run(4)
+    assert (lost.operation["state"], lost.operation["step"]) == ("succeeded", "extended")
+    sent = [call.args[1].target_expires_at for call in lost.provider.extend.await_args_list]
+    assert sent == [moment(target)] * 2
+
+
+@pytest.mark.asyncio
+async def test_a_lost_renewal_that_was_applied_is_not_sent_again(lost):
+    await lost.run(0)
+    target = moment(lost.operation["parameters"]["target_expires_at"])
+    lost.provider.inspect.return_value = observed(expires=target)
+    await lost.run(4)
+    assert (lost.operation["state"], lost.operation["step"]) == ("succeeded", "extended")
+    lost.provider.extend.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_a_lost_renewal_that_was_applied_in_part_is_not_sent_again(lost):
+    await lost.run(0)
+    lost.provider.inspect.return_value = observed(expires=NOW + timedelta(minutes=30))
+    await lost.run(4)
+    assert (lost.operation["state"], lost.operation["step"]) == ("blocked", "partial_extension")
+    lost.provider.extend.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_a_lost_renewal_is_sent_again_only_while_the_policy_wants_it(lost):
+    await lost.run(0)
+    lost.allocation["policy"]["enabled"] = False
+    await lost.run(4)
+    assert (lost.operation["state"], lost.operation["step"]) == ("succeeded", "not_needed")
+    assert lost.operation["result"]["external_pending"] is False
+    lost.provider.extend.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_lost_renewals_end_with_the_lease(lost):
+    """Each waits half the time left, and at least 30 seconds."""
+    for half_minutes in range(24):
+        await lost.run(half_minutes / 2)
+    # At 0, 4, 6, 7 and 7.5 minutes.
+    assert lost.provider.extend.await_count == 5
+    await lost.run(18)
+    assert (lost.operation["state"], lost.operation["step"]) == ("blocked", "extension_unconfirmed")
+    assert lost.provider.extend.await_count == 5

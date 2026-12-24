@@ -946,7 +946,7 @@ log has the type of an internal error under `compute_operation_failed`.
 | Cloud create unanswered, no UUID saved | On CloudLab the operation waits (`create_unconfirmed`) and reads the project's experiments. The one with the server's name, profile and SSH key, created after the server was added, is adopted. If none has appeared 15 minutes after the create was sent, it is sent again under the same name, which CloudLab refuses while an experiment holds it, so a late create can never make a second one. Two such experiments, one that appears only after the create was sent again (its node holds an older registration token), a missing create sent within an hour of a node type being skipped (its name carries the type, so one sent again could carry another), or a create under an experiment name set in the server's configuration (only a name made from the server's ID proves ownership) stop the operation as `unknown`; other providers stop as `unknown` at once. For an `unknown` one, find the experiment in the account and project and resolve it explicitly. If the portal has none, **Nothing was created** cancels the operation for good, and the server can be removed once a queued `discard` has freed what the acquisition had set aside, normally within seconds. That is your statement, not checked with the provider, so check the portal first. It is refused once anything names an experiment: a registered node, a saved UUID, node or Host, or a provider diagnostic. Autoscaled acquisitions cancel on their own. |
 | UUID saved, later observation failed | Repair access and resume. Releasing the server deletes that experiment by its UUID. |
 | Installation or readiness failed | Check the deployment checks, fix the prerequisites or profile and retry; the resource is not destroyed. |
-| Extension pending or unknown | Check the real expiry. Retries keep the fixed target; a shorter extension is not success, and the provider may refuse or limit it. An expiry unchanged ten minutes after the request blocks as `extension_unconfirmed`, so other operations and a replacement can proceed; retry sends the same target. |
+| Extension pending or unknown | Check the real expiry. Retries keep the fixed target; a shorter extension is not success, and the provider may refuse or limit it. An expiry unchanged ten minutes after the request blocks as `extension_unconfirmed`, so other operations and a replacement can proceed; retry sends the same target. With less than twenty minutes left, a request whose answer was lost is sent again with the same target after half the time left, once a read shows the expiry unchanged. |
 | Retained state remains | Keep the resource available or manage its chat lifecycle; stopped containers and archived chats count. |
 | Release committed, response unknown | Keep admission closed and confirm the exact resource ID; cancellation cannot undo a release. |
 
@@ -977,13 +977,15 @@ sent for each lease end at the first refusal, or after 15 minutes without an
 answer, or half the time the lease had left if that is shorter. It is sent once
 more when a renewal in trouble is still not granted 30 minutes before the end,
 or when half the renewal window is left if that is shorter, also while the
-provider refuses the account's credential. That alert says when the server and
-everything that is only on it will be gone. A restart of the control plane may
-repeat either. Each new request reads the lease first and asks for the current
-policy's horizon from the time it is made. It asks for nothing when the lease
-already ends later, when renewal was turned off meanwhile, or when the policy
-now allows less. Nothing is asked for a server whose release is committed, nor
-while the provider refuses the account's credential.
+provider refuses the account's credential. That alert names the cause, and when
+the server and everything that is only on it will be gone unless the lease is
+extended first. Trouble that begins that late sends only this one. A restart of
+the control plane may repeat either. Each new request reads the lease first and
+asks for the current policy's horizon from the time it is made. It asks for
+nothing when the lease already ends later, when renewal was turned off
+meanwhile, or when the policy now allows less. Nothing is asked for a server
+whose release is committed, nor while the provider refuses the account's
+credential.
 
 | Action | Effect |
 | --- | --- |

@@ -27,9 +27,11 @@ from cloud_agent.application.compute_passing_errors import (
 )
 from cloud_agent.application.compute_release import EXPIRED_NOT_FOUND, ComputeRelease
 from cloud_agent.application.compute_renewal import (
+    CONFIRMATION,
     ComputeRenewal,
     not_needed,
     renewal_window,
+    repeats_now,
     retry_before_end,
 )
 from cloud_agent.application.compute_retirement import (
@@ -100,7 +102,6 @@ _RELEASE_FENCE_ALERT_AFTER = timedelta(minutes=30)
 _EXPIRY_GRACE = timedelta(minutes=10)
 # How long an extension the provider neither applies nor refuses is awaited. The
 # allocation's other operations wait meanwhile, so it then blocks.
-_EXTENSION_CONFIRMATION = timedelta(minutes=10)
 # An operation that found no node free checks again this often: each check asks the
 # provider about every preferred node type.
 _CAPACITY_RECHECK_SECONDS = 300
@@ -261,7 +262,9 @@ class ComputeReconciler:
                 await self._remove_ended(row, now)
                 continue
             operations = snapshot.operations.get(row["id"], [])
-            expires = _moment(row.get("expires_at")) if row.get("expiration_known") else None
+            lease_end = _moment(row.get("expires_at"))
+            # A read that names no end keeps the last one known, which is only reported on.
+            expires = lease_end if row.get("expiration_known") else None
             # A rejected credential is most likely refused again: read less often. An answered
             # read clears the refusal, and saving a new credential queues one at once.
             rejected = row.get("connection_status") == CONNECTION_REJECTED
@@ -278,38 +281,50 @@ class ComputeReconciler:
             if release is not None and row.get("desired_state") == "present":
                 await self._queue_host_release(row, operations, release, now)
             policy = RenewalPolicy.model_validate(row.get("policy") or {})
-            if expires is None:
-                continue
-            await self._report_blocked_move_out(row, policy, now, expires)
-            await self._remind_unfinished_move_out(row, policy, now, expires)
-            if not policy.enabled:
+            if expires is not None:
+                await self._report_blocked_move_out(row, policy, now, expires)
+                await self._remind_unfinished_move_out(row, policy, now, expires)
+            if not policy.enabled or lease_end is None:
                 continue
             lifecycle = snapshot.lifecycle_operations.get(row["id"], [])
-            await self.renewal.report_failing(row, lifecycle, now, expires)
-            if row["management_mode"] != "manage" or expires - now > renewal_window(policy):
-                continue
-            if rejected:
-                # Such an account refuses every renewal.
-                await self.renewal.report_ending(row, policy, lifecycle, now, expires)
-                continue
-            trigger = self.rotation.due(row, policy, lifecycle, now, expires)
-            # A rollout already occupies this machine: do not start a replacement beside it.
-            release_moving = host_release_blocks_rotation(operations, release)
-            started = (
-                trigger is not None
-                and not release_moving
-                and await self.rotation.start(row, trigger, expires)
+            replaced = (
+                expires is not None
+                and not rejected
+                and await self._renew(row, policy, operations, lifecycle, release, now, expires)
             )
-            await self.rotation.remind(row, lifecycle, now, expires)
-            if (
-                self.rotation.replaces_renewal(row, policy, now)
-                and not release_moving
-                and (started or await self.rotation.replaces_in_time(lifecycle, now, expires))
-            ):
-                # Replaced rather than extended while its move can finish in time.
-                continue
-            await self.renewal.report_ending(row, policy, lifecycle, now, expires)
-            await self.renewal.ask(row, policy, lifecycle, now, expires)
+            await self.renewal.report(row, policy, lifecycle, now, lease_end, replaced=replaced)
+
+    async def _renew(
+        self,
+        row: dict[str, Any],
+        policy: RenewalPolicy,
+        operations: list[dict[str, Any]],
+        lifecycle: list[dict[str, Any]],
+        release: HostRelease | None,
+        now: datetime,
+        expires: datetime,
+    ) -> bool:
+        """Replace or extend a server whose lease ends soon; True if a replacement comes in time."""
+        if row["management_mode"] != "manage" or expires - now > renewal_window(policy):
+            return False
+        trigger = self.rotation.due(row, policy, lifecycle, now, expires)
+        # A rollout already occupies this machine: do not start a replacement beside it.
+        release_moving = host_release_blocks_rotation(operations, release)
+        started = (
+            trigger is not None
+            and not release_moving
+            and await self.rotation.start(row, trigger, expires)
+        )
+        await self.rotation.remind(row, lifecycle, now, expires)
+        if (
+            self.rotation.replaces_renewal(row, policy, now)
+            and not release_moving
+            and (started or await self.rotation.replaces_in_time(lifecycle, now, expires))
+        ):
+            # Replaced rather than extended while its move can finish in time.
+            return True
+        await self.renewal.ask(row, policy, lifecycle, now, expires)
+        return False
 
     async def _queue_due_inspection(
         self,
@@ -1001,7 +1016,8 @@ class ComputeReconciler:
             return
         if observation.state == "terminated":
             raise ProviderError("resource_terminated", "The resource can no longer be renewed")
-        if operation.get("result", {}).get("extension_requested"):
+        asked = operation.get("result") or {}
+        if asked.get("extension_requested") and not repeats_now(asked, observation, _now()):
             # A known smaller deadline is a partial approval, not a reason to add more time.
             initial = _moment(operation.get("result", {}).get("extension_initial_expires_at"))
             progressed = (
@@ -1009,7 +1025,7 @@ class ComputeReconciler:
                 and observation.expires_at is not None
                 and observation.expires_at > initial
             )
-            requested_at = datetime.fromisoformat(operation["result"]["extension_requested_at"])
+            requested_at = datetime.fromisoformat(asked["extension_requested_at"])
             if operation.get("result", {}).get("extension_response_received") or progressed:
                 await self.steps.finish(
                     operation,
@@ -1025,7 +1041,7 @@ class ComputeReconciler:
                         else None,
                     },
                 )
-            elif _now() - requested_at >= _EXTENSION_CONFIRMATION:
+            elif _now() - requested_at >= CONFIRMATION:
                 # Stop holding the allocation's other work: the target is absolute, so a
                 # retry may safely send the same request again.
                 message = (
@@ -1055,7 +1071,15 @@ class ComputeReconciler:
         reason = not_needed(operation, allocation, observation.expires_at, _now())
         if reason is not None:
             await self.steps.finish(
-                operation, "succeeded", "not_needed", reason, result={"blocked_reasons": []}
+                operation,
+                "succeeded",
+                "not_needed",
+                reason,
+                result={
+                    "external_pending": False,
+                    "extension_requested": False,
+                    "blocked_reasons": [],
+                },
             )
             return
         await self.steps.checkpoint(
@@ -1451,6 +1475,12 @@ class ComputeReconciler:
             )
             if state == "blocked":
                 await self._report_stopped_discard(operation, code)
+            retry: float | None = None
+            if streak is not None:
+                busy = code == "capacity_unavailable"
+                retry = _CAPACITY_RECHECK_SECONDS if busy else _retry_delay(streak)
+                if operation["kind"] == "extend":
+                    retry = retry_before_end(retry, allocation, _now())
             await self.steps.finish(
                 operation,
                 state,
@@ -1463,12 +1493,6 @@ class ComputeReconciler:
                     **alert_again,
                     **({"retry_streak": streak} if streak is not None else {}),
                 },
-                retry=None
-                if streak is None
-                else _CAPACITY_RECHECK_SECONDS
-                if code == "capacity_unavailable"
-                else retry_before_end(_retry_delay(streak), allocation, _now())
-                if operation["kind"] == "extend"
-                else _retry_delay(streak),
+                retry=retry,
             )
         return streak

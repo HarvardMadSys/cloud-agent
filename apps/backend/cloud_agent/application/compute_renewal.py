@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 
     from cloud_agent.application.compute_resources import ComputeCommands
     from cloud_agent.application.compute_steps import OperationSteps
+    from cloud_agent.ports.external.compute_provider import ResourceObservation
 
 logger = get_logger(__name__)
 
@@ -36,10 +37,14 @@ _ASK_AGAIN = timedelta(minutes=5)
 _ASK_AGAIN_CAP = timedelta(hours=1)
 #: How long a renewal may go without an answer before it is reported; at most half the time left.
 _UNANSWERED = timedelta(minutes=15)
+#: How long any request may take, also one made close to the end or after it.
+_ANSWER = timedelta(minutes=1)
+#: How long a request whose answer was lost keeps other work of its server waiting.
+CONFIRMATION = timedelta(minutes=10)
 #: How long before the end a lease that is still not extended is reported once more.
 _ENDING = timedelta(minutes=30)
 #: The least wait between two tries of an open renewal near the end.
-_RETRY_SECONDS = 30
+_LEAST_WAIT = timedelta(seconds=30)
 _REFUSED = frozenset({"blocked", "failed"})
 _OPEN = frozenset({"pending", "running", "waiting", "unknown"})
 
@@ -64,7 +69,27 @@ def retry_before_end(delay: float, allocation: dict[str, Any] | None, now: datet
     expires = moment((allocation or {}).get("expires_at"))
     if expires is None or expires <= now:
         return delay
-    return min(delay, max(_RETRY_SECONDS, (expires - now).total_seconds() / 2))
+    return min(delay, max(_LEAST_WAIT, (expires - now) / 2).total_seconds())
+
+
+def repeats_now(asked: dict[str, Any], observation: ResourceObservation, now: datetime) -> bool:
+    """Whether to send an extension again whose answer was lost, after a read without its effect.
+
+    Only close to the end, where ``CONFIRMATION`` would leave no time to ask again: after half the
+    time that was left. The target is absolute, so both requests ask for the same end.
+    """
+    requested = moment(asked.get("extension_requested_at"))
+    end = moment(asked.get("extension_initial_expires_at"))
+    if (
+        requested is None
+        or end is None
+        or observation.expires_at != end
+        or now >= end
+        or asked.get("extension_response_received")
+    ):
+        return False
+    wait = max(_LEAST_WAIT, (end - requested) / 2)
+    return wait < CONFIRMATION and now - requested >= wait
 
 
 def _of_lease(allocation_id: str, expires: datetime) -> str:
@@ -130,7 +155,7 @@ def _unanswered(op: dict[str, Any], now: datetime, expires: datetime) -> bool:
     return (
         op["state"] in _OPEN
         and since is not None
-        and now - since >= min(_UNANSWERED, (expires - since) / 2)
+        and now - since >= max(_ANSWER, min(_UNANSWERED, (expires - since) / 2))
     )
 
 
@@ -148,6 +173,21 @@ def _failing(asked: Sequence[dict[str, Any]], now: datetime, expires: datetime) 
     return f"extend waits: {_reason(waiting[0])}" if waiting and not refused else None
 
 
+def _trouble(
+    row: dict[str, Any], asked: Sequence[dict[str, Any]], now: datetime, expires: datetime
+) -> str | None:
+    """Why this lease may not be extended, if its renewal is in trouble.
+
+    A provider that refuses the account is trouble too, although nothing is asked for then.
+    """
+    if row.get("connection_status") == CONNECTION_REJECTED:
+        return "the provider refuses the credential of this server's account"
+    for op in asked:
+        if op["state"] in _REFUSED or _unanswered(op, now, expires):
+            return _reason(op)
+    return None
+
+
 def _reason(operation: dict[str, Any]) -> str:
     reasons = (operation.get("result") or {}).get("blocked_reasons") or []
     return str(reasons[0].get("code")) if reasons else str(operation.get("step"))
@@ -163,56 +203,43 @@ class ComputeRenewal:
         self._reported: set[str] = set()
         self._ending_reported: set[str] = set()
 
-    async def report_failing(
-        self,
-        row: dict[str, Any],
-        operations: Sequence[dict[str, Any]],
-        now: datetime,
-        expires: datetime,
-    ) -> None:
-        """Alert when a renewal of this lease end was refused, or stays without an answer."""
-        lease = _of_lease(row["id"], expires)
-        if lease in self._reported:
-            return
-        asked = [op for op in operations if str(op["request_id"]).startswith(lease)]
-        reason = _failing(asked, now, expires)
-        if reason is not None:
-            self._reported.add(lease)
-            await self.steps.notify("compute_operation_failing", row, reason)
-
-    async def report_ending(
+    async def report(
         self,
         row: dict[str, Any],
         policy: RenewalPolicy,
         operations: Sequence[dict[str, Any]],
         now: datetime,
         expires: datetime,
+        *,
+        replaced: bool,
     ) -> None:
-        """Alert once more, shortly before the end, that a renewal in trouble is still not granted.
+        """Alert when a renewal of this lease end is in trouble, and once more shortly before it.
 
-        A provider that refuses the account is trouble too, although nothing is asked for then.
+        ``replaced`` says that another server takes this one's place in time.
         """
         lease = _of_lease(row["id"], expires)
-        left = expires - now
-        if (
-            lease in self._ending_reported
-            or left <= timedelta(0)
-            or left > min(_ENDING, renewal_window(policy) / 2)
-        ):
+        asked = [op for op in operations if str(op["request_id"]).startswith(lease)]
+        ending = timedelta(0) < expires - now <= min(_ENDING, renewal_window(policy) / 2)
+        cause = _trouble(row, asked, now, expires)
+        if ending and cause and not replaced and row["management_mode"] == "manage":
+            if lease not in self._ending_reported:
+                self._ending_reported.add(lease)
+                # Says all that the first one would.
+                self._reported.add(lease)
+                await self.steps.notify(
+                    "compute_operation_failing",
+                    row,
+                    f"extend has not succeeded: {cause}. The lease ends at "
+                    f"{expires.astimezone(UTC):%Y-%m-%d %H:%M} UTC. Unless it is extended first, "
+                    "the server and everything that is only on it will be gone then",
+                )
             return
-        if row.get("connection_status") != CONNECTION_REJECTED and not any(
-            op["state"] in _REFUSED or _unanswered(op, now, expires)
-            for op in operations
-            if str(op["request_id"]).startswith(lease)
-        ):
+        if lease in self._reported:
             return
-        self._ending_reported.add(lease)
-        await self.steps.notify(
-            "compute_operation_failing",
-            row,
-            f"extend has not succeeded: the lease ends at {expires.astimezone(UTC):%Y-%m-%d %H:%M} "
-            "UTC, and the server and everything that is only on it will be gone then",
-        )
+        reason = _failing(asked, now, expires)
+        if reason is not None:
+            self._reported.add(lease)
+            await self.steps.notify("compute_operation_failing", row, reason)
 
     async def ask(
         self,
