@@ -32,6 +32,7 @@ from cloud_agent_host.runtimes.http_bridge.parts import (
     ContextRecords,
     answer_preview,
     compaction_event,
+    cut_off,
     retry_event,
     tool_call_event,
 )
@@ -88,6 +89,9 @@ class HttpAgentLiveTurn(JsonResidentTurn[ResidentLiveRuntime]):
         self.sent_commands: set[str] = set()
         #: Why the bridge is failing this turn, which it then settles as failed.
         self.bridge_failure: str | None = None
+        #: Why the newest finished answer was cut off, if it was. The CLI goes on by itself
+        #: after a cut tool call, so only the turn's last answer counts.
+        self.cut_off: str | None = None
         #: What the next compaction to finish was started for.
         self.compaction_trigger: str | None = None
 
@@ -206,6 +210,9 @@ def _text_part(
     """Keep a text part's whole text so far, and preview it if it is the answer's."""
     if not part_id:
         return HarnessEvent(LINE, raw_line=line)
+    if part.get("ignored") is True:
+        # Kilo's notice that the answer reached the output limit, which the turn's end tells.
+        return _raw_row(line)
     # User prompts also emit text parts, perhaps before their message metadata:
     # settlement resolves whose each one is.
     turn.set_text(part_id, str(part.get("messageID") or ""), str(part.get("text") or ""))
@@ -272,6 +279,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         self, line: str, turn: JsonResidentTurn[ResidentLiveRuntime]
     ) -> tuple[bool, bool, bool]:
         """Recognize the bridge settlement or command failure for this turn."""
+        assert isinstance(turn, HttpAgentLiveTurn)
         value = self.read_line(line)
         if value is None:
             return False, False, False
@@ -284,7 +292,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         elif bridge == "event":
             self._require_readable_kind(value)
         if bridge == "settled" and value.get("turn_id") == turn.protocol_turn_id:
-            return True, value.get("status") != "completed", True
+            return True, value.get("status") != "completed" or turn.cut_off is not None, True
         if one_of(bridge, {"fatal", "command_error"}) and _ends_turn(value, turn):
             return True, True, False
         return False, False, False
@@ -522,6 +530,9 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
             if turn.message_roles.get(str(part.get("messageID") or "")) == _SUMMARY:
                 return _raw_row(line)
             return _reasoning_part(part, line)
+        owner = turn.message_roles.get(str(part.get("messageID") or ""))
+        if part_type == "step-finish" and owner != _SUMMARY:
+            turn.cut_off = cut_off(part, self.runtime.name)
         if part_type == "compaction":
             automatic = "auto" if part.get("auto") is True else "manual"
             turn.compaction_trigger = "overflow" if part.get("overflow") is True else automatic
@@ -603,6 +614,8 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         failed = value.get("status") != "completed"
         if failed and turn.bridge_failure is not None and not turn.stopped:
             ended.append(_bridge_failure_event(turn.bridge_failure, line, turn))
+        elif not failed and turn.cut_off is not None:
+            ended.append(HarnessEvent(ERROR, {"text": turn.cut_off}, raw_line=line))
         return [*injected, *ended]
 
     def interrupt_turn(self, turn: JsonResidentTurn[ResidentLiveRuntime]) -> None:
