@@ -363,8 +363,9 @@ class MemberSessions:
                 or group.life.start is not None
             ):
                 return
-            # A process that activation took on is ended as `abandon` ends it. One that only
-            # an earlier, settled activation used stays for the next turn.
+            # A process that activation took on is ended as `abandon` ends it, with the commands
+            # it left in the background. One that only an earlier, settled activation used is
+            # left to its residency, which the control plane ends when a turn gives the chat up.
             residency = member.lease_residency
             opened = residency is not None and residency[0] == member.lease_token
             transport = member.transport if opened else None

@@ -427,7 +427,12 @@ class SandboxRepository(Protocol):
         container_id: str,
         context_status: str,
     ) -> ThreadSandboxRow | None:
-        """Confirm Docker start under both attempt and sandbox generations."""
+        """Confirm Docker start under both attempt and sandbox generations.
+
+        The answer's ``residency_generation`` is 0 once the chat's residency was released or
+        has expired. The runner uses it to take on the chat's live process, and a turn on a
+        process whose residency has ended is refused.
+        """
         ...
 
     async def record_thread_sandbox_process(

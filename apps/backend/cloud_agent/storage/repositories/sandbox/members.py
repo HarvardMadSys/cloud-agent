@@ -66,6 +66,13 @@ async def _require_host_takes_new_chats(conn: Any, host: str) -> None:
         raise ValueError("host has not advertised shared-sandbox-v1")
 
 
+#: Whether chat ``$1``'s residency still stands. Its number stays in the row after a release.
+_OPEN_RESIDENCY_SQL = """
+    SELECT residency_status = 'hot' AND residency_lease_expires_at > clock_timestamp()
+    FROM agent_thread_sandbox_memberships WHERE thread_id = $1
+"""
+
+
 class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
     """Reserve, start, admit, settle and abandon one member of a group."""
 
@@ -212,7 +219,13 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                 f"SELECT s.* FROM {THREAD_SANDBOX_SOURCE} WHERE s.thread_id = $1",
                 thread_id,
             )
-        return None if row is None else sandbox_row_to_dict(row)
+            residency_open = await conn.fetchval(_OPEN_RESIDENCY_SQL, thread_id)
+        if row is None:
+            return None
+        sandbox = sandbox_row_to_dict(row)
+        if not residency_open:
+            sandbox["residency_generation"] = 0
+        return sandbox
 
     @override
     async def record_thread_sandbox_process(
