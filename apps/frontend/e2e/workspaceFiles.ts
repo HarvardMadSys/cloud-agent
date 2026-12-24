@@ -22,7 +22,8 @@ export async function openFiles(page: Page, files: Record<string, File>) {
   });
   await page.goto('/source');
   await page.getByRole('button', { name: 'Open workspace' }).click();
-  const workspace = page.getByRole('region', { name: 'Task workspace' });
+  // A region beside the chat, and on a phone a dialog over it.
+  const workspace = page.getByLabel('Task workspace', { exact: true });
   const views = workspace.getByRole('tablist', { name: 'Workspace views' });
   await views.getByRole('tab', { name: 'Files' }).click();
   return { workspace, views };
