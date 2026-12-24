@@ -168,7 +168,7 @@ def test_a_duplicated_role_is_refused() -> None:
     assert "control" in str(raised.value)
 
 
-def test_web_is_built_once_per_mount_shape() -> None:
+def test_web_is_built_once_and_for_the_root() -> None:
     retired = [*built_artifacts(), artifact("web", base_path="/agents", seed="web-agents")]
     with pytest.raises(rm.ManifestError) as raised:
         build(artifacts=retired)
@@ -177,7 +177,7 @@ def test_web_is_built_once_per_mount_shape() -> None:
     two_roots = [*built_artifacts(), artifact("web", base_path="", seed="web-root-again")]
     with pytest.raises(rm.ManifestError) as raised:
         build(artifacts=two_roots)
-    assert "mount shape" in str(raised.value)
+    assert "appears 2 times" in str(raised.value)
 
     unknown_path = [
         entry if entry.get("base_path") != "" else artifact("web", base_path="/agent")

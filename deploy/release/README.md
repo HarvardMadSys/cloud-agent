@@ -10,7 +10,7 @@ own reviewed lock; the manifest pins the recipe and images.
 
 | File | Purpose |
 |---|---|
-| [artifact_catalog.json](artifact_catalog.json) | The single source for build cells, native platforms, web variants, runner labels and smoke keys |
+| [artifact_catalog.json](artifact_catalog.json) | The single source for build cells, native platforms, runner labels and smoke keys |
 | [manifest.schema.json](manifest.schema.json) | The published manifest schema that consumers validate against |
 | [release_manifest.py](release_manifest.py) | Generates the manifest from build records |
 | [generate_artifact_contracts.py](generate_artifact_contracts.py) | Projects the catalog into the schema and the publication matrix |
@@ -48,7 +48,7 @@ Manifests name the source repository `HarvardMadSys/cloud-agent`, and the
 generator and the schema accept a `publisher_run_url` only under that name.
 
 Image references must be digests under this organization's registry. The
-schema enforces role and web-variant cardinality, and the generator validates
+schema requires each role exactly once, and the generator validates
 its output against the schema before writing it. It also checks that each
 runtime's `default` appears in its `versions`, which JSON Schema cannot
 express, so consumers must check that themselves. `deploy_protocol` comes from
@@ -214,7 +214,6 @@ manages hosts itself writes the same variables
 Keep the deployment's configuration, Compose project name, host enrollment root
 and Docker data root the same across releases too. Generated Compose files stay
 under `DEPLOY_ROOT`, so relative mounts keep their data paths.
-`AGENT_WEB_VARIANT` may be omitted or `root`.
 
 Set the artifact environment on the control-plane machine, and the same on the
 execution host with its own root (`DEPLOY_ROOT=/srv/cloud-agent-host`). Use

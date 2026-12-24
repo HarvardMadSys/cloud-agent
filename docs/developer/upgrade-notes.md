@@ -702,6 +702,13 @@ Database backups made before the upgrade still hold the copies.
 passed them on, so they had no effect. Delete these lines from a host's `.env`.
 `AGENT_SANDBOX_BACKEND` alone chooses the sandboxes' runtime, as before.
 
+### `AGENT_WEB_VARIANT` is gone
+
+A release has one web image, and the release scripts now find it by its role.
+Delete `AGENT_WEB_VARIANT` from the control plane's `.env`. A downstream
+deployer may still pass `--variant` to `deploy/release/release_env.py`; the
+option has no effect.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier

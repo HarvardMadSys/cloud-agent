@@ -79,7 +79,7 @@ def write_cells(directory: Path, entries: dict[str, dict[str, Any]]) -> Path:
 # --------------------------------------------------------------- the cells
 
 
-def test_the_cells_are_the_roles_the_smoke_starts_once_per_variant() -> None:
+def test_the_cells_are_the_roles_the_smoke_starts() -> None:
     cells = pi.expected_cells()
     assert set(cells) == {
         "control",

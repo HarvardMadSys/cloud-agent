@@ -25,7 +25,7 @@ SOURCES = {
     "control-plane": REPO_ROOT / "deploy/control-plane/docker-compose.yml",
     "host": REPO_ROOT / "deploy/host/docker-compose.sandbox.yml",
 }
-CASES = [("control-plane", "root"), ("host", None)]
+STACKS = ("control-plane", "host")
 
 
 def digest(seed: str) -> str:
@@ -58,17 +58,17 @@ def source(stack: str) -> dict[str, Any]:
     return yaml.safe_load(SOURCES[stack].read_text())
 
 
-def rendered(stack: str, variant: str | None) -> dict[str, Any]:
-    images = ac.images_from_manifest(manifest(), variant)
-    return ac.render(source(stack), stack, images, variant)
+def rendered(stack: str) -> dict[str, Any]:
+    images = ac.images_from_manifest(manifest())
+    return ac.render(source(stack), stack, images)
 
 
-@pytest.mark.parametrize(("stack", "variant"), CASES)
-def test_nothing_but_the_build_and_the_image_changed(stack: str, variant: str | None) -> None:
+@pytest.mark.parametrize("stack", STACKS)
+def test_nothing_but_the_build_and_the_image_changed(stack: str) -> None:
     """`build` is gone, each role's services run its manifest image, nothing else moved."""
     before = source(stack)
-    after = rendered(stack, variant)
-    images = ac.images_from_manifest(manifest(), variant)
+    after = rendered(stack)
+    images = ac.images_from_manifest(manifest())
 
     still_building = [name for name, service in after["services"].items() if "build" in service]
     assert not still_building, (
@@ -79,8 +79,6 @@ def test_nothing_but_the_build_and_the_image_changed(stack: str, variant: str | 
         assert service.get("image"), f"{name} has no image, so compose would try to build it"
     for role, names in ac.STACKS[stack].items():
         for name in names:
-            if role == "web" and variant is None:
-                continue
             assert after["services"][name]["image"] == images[role], f"{name} != {role}"
 
     release_services = {name for names in ac.STACKS[stack].values() for name in names}
@@ -145,10 +143,10 @@ def test_a_third_party_image_named_any_other_way_is_refused(image: str | None) -
         document["services"]["postgres"].pop("image")
     else:
         document["services"]["postgres"]["image"] = image
-    images = ac.images_from_manifest(manifest(), "root")
+    images = ac.images_from_manifest(manifest())
 
     with pytest.raises(ac.ComposeError, match=r"version tag and the digest.*postgres runs"):
-        ac.render(document, "control-plane", images, "root")
+        ac.render(document, "control-plane", images)
     with pytest.raises(ac.ComposeError, match="postgres runs"):
         ac.recipe_template(document, "control-plane")
 
@@ -156,14 +154,14 @@ def test_a_third_party_image_named_any_other_way_is_refused(image: str | None) -
 def test_a_third_party_service_on_the_host_is_held_to_the_same_rule() -> None:
     """The host stack has none today; the first one must arrive pinned."""
     document = source("host")
-    images = ac.images_from_manifest(manifest(), None)
+    images = ac.images_from_manifest(manifest())
     document["services"]["cache"] = {"image": "redis:7-alpine"}
     with pytest.raises(ac.ComposeError, match="cache runs 'redis:7-alpine'"):
-        ac.render(document, "host", images, None)
+        ac.render(document, "host", images)
 
     pinned = "registry.example:5000/library/redis:7.4.1-alpine@sha256:" + "a" * 64
     document["services"]["cache"]["image"] = pinned
-    assert ac.render(document, "host", images, None)["services"]["cache"]["image"] == pinned
+    assert ac.render(document, "host", images)["services"]["cache"]["image"] == pinned
 
 
 def test_the_local_stack_runs_the_third_party_images_the_deployment_pins() -> None:
@@ -195,7 +193,7 @@ def test_the_control_image_is_pulled_once_for_every_service_that_runs_it() -> No
         assert before[name]["pull_policy"] == "never", name
 
     for document in (
-        rendered("control-plane", "root"),
+        rendered("control-plane"),
         ac.recipe_template(source("control-plane"), "control-plane"),
     ):
         services = document["services"]
@@ -207,8 +205,8 @@ def test_the_control_image_is_pulled_once_for_every_service_that_runs_it() -> No
     # The packaged recipe is rendered again at deploy time, its followers now
     # carrying the placeholder like their builder.
     template = ac.recipe_template(source("control-plane"), "control-plane")
-    images = ac.images_from_manifest(manifest(), "root")
-    deployed = ac.render(template, "control-plane", images, "root")["services"]
+    images = ac.images_from_manifest(manifest())
+    deployed = ac.render(template, "control-plane", images)["services"]
     assert {deployed[name]["image"] for name in ("keys", *CONTROL_FOLLOWERS)} == {images["control"]}
 
 
@@ -237,9 +235,9 @@ def test_a_follower_must_run_exactly_its_roles_built_image(mutate) -> None:
     document = source("control-plane")
     document["services"]["web"]["image"] = "cloudagent-web:local"
     mutate(document["services"])
-    images = ac.images_from_manifest(manifest(), "root")
+    images = ac.images_from_manifest(manifest())
     with pytest.raises(ac.ComposeError, match="drifted apart"):
-        ac.render(document, "control-plane", images, "root")
+        ac.render(document, "control-plane", images)
 
 
 def test_kata_epoch_mount_is_host_wide_read_only_and_tracks_atomic_replacements():
@@ -279,7 +277,7 @@ def test_supported_services_receive_the_opt_in_profiling_descriptor() -> None:
 def test_host_stacks_share_receipts_without_the_credential_root():
     cases = (
         (
-            rendered("host", None)["services"],
+            rendered("host")["services"],
             "${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/upload-receipts",
             "/var/lib/hybridinference/upload-receipts",
             "${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}:"
@@ -308,7 +306,7 @@ def test_host_stacks_share_receipts_without_the_credential_root():
 def test_action_receipts_outlive_the_sandbox_managers_container(monkeypatch):
     """An update replaces that container, and every file no mount keeps is lost with it."""
     monkeypatch.delenv("AGENT_HOST_CREDENTIAL_FILE", raising=False)
-    manager = rendered("host", None)["services"]["sandbox-manager"]
+    manager = rendered("host")["services"]["sandbox-manager"]
     # No setting names the directory, so the mount must be where the code looks.
     assert "AGENT_HOST_CREDENTIAL_FILE" not in manager["environment"]
     # In the short form Docker creates it on a server that has none yet.
@@ -319,39 +317,34 @@ def test_action_receipts_outlive_the_sandbox_managers_container(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("mutate", "stack", "variant"),
+    ("mutate", "stack"),
     [
         pytest.param(
             lambda m: m["artifacts"].remove(
                 next(a for a in m["artifacts"] if a["role"] == "control")
             ),
             "control-plane",
-            "root",
             id="a role this stack needs is missing",
         ),
         pytest.param(
             lambda m: m["artifacts"][0].update(image="ghcr.io/harvardmadsys/cloud-agent:latest"),
             "control-plane",
-            "root",
             id="a tag instead of a digest",
         ),
         pytest.param(
             lambda m: m["artifacts"].append(dict(m["artifacts"][0])),
             "control-plane",
-            "root",
             id="a role appears twice",
         ),
     ],
 )
-def test_a_manifest_that_cannot_describe_a_deployment_is_refused(
-    mutate, stack: str, variant: str | None
-) -> None:
+def test_a_manifest_that_cannot_describe_a_deployment_is_refused(mutate, stack: str) -> None:
     """A role the stack runs is not optional, and a tag is not a digest."""
     document = manifest()
     mutate(document)
     with pytest.raises(ac.ComposeError):
-        images = ac.images_from_manifest(document, variant)
-        ac.render(source(stack), stack, images, variant)
+        images = ac.images_from_manifest(document)
+        ac.render(source(stack), stack, images)
 
 
 def test_the_cli_writes_a_file_with_no_build_left(tmp_path: Path) -> None:
@@ -366,8 +359,6 @@ def test_the_cli_writes_a_file_with_no_build_left(tmp_path: Path) -> None:
             str(SOURCES["control-plane"]),
             "--stack",
             "control-plane",
-            "--variant",
-            "root",
             "--output",
             str(output),
         ]

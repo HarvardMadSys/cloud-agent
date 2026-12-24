@@ -31,9 +31,8 @@ def test_the_host_rereads_its_environment_after_the_release_replaces_it() -> Non
     assert "load_compose_environment\n" in HOST[prepared:first_read]
 
 
-def test_artifact_mode_requires_a_manifest_and_names_its_variant() -> None:
+def test_artifact_mode_requires_a_manifest_and_names_its_protocol() -> None:
     assert "artifact mode requires AGENT_RELEASE_MANIFEST" in HELPER
-    assert "AGENT_WEB_VARIANT" in HELPER
     assert "this recipe does not implement shared-live-exact-sha-v4" in HELPER, (
         "the recipe states the protocol it implements, so a mismatched pair refuses before "
         "anything is replaced"
@@ -60,7 +59,6 @@ def test_only_release_owned_values_reach_the_command_line() -> None:
         "AGENT_DEPLOYMENT_SHA",
         "AGENT_CONTROL_IMAGE",
         "AGENT_WEB_IMAGE",
-        "AGENT_WEB_VARIANT",
         "AGENT_RUNNER_IMAGE",
         "AGENT_TUNNEL_IMAGE",
         "AGENT_SANDBOX_IMAGE",

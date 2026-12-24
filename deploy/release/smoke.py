@@ -7,7 +7,7 @@ of a pull request, and the publication workflow over the images it is about to
 push. `ROLES` says what starting proves for each artifact and what it does not.
 
     uv run --with-editable . python deploy/release/smoke.py \\
-        --role web --variant root --image cloud-agent-web:ci-123-1 --suffix 123-1
+        --role web --image cloud-agent-web:ci-123-1 --suffix 123-1
 """
 
 from __future__ import annotations
@@ -20,7 +20,6 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
-from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -69,7 +68,6 @@ class Role:
     arch: str
     proves: str
     does_not_prove: str
-    variants: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -77,7 +75,6 @@ class SmokeCase:
     """An artifact identity bound to the behavior that must really start it."""
 
     role: str
-    variant: str | None
     start: Callable[..., list[str]]
 
 
@@ -88,12 +85,6 @@ def _role_platform(role: str) -> str:
             f"smoke role {role!r} needs exactly one native platform; found {sorted(platforms)}"
         )
     return next(iter(platforms))
-
-
-def _role_variants(role: str) -> tuple[str, ...]:
-    return tuple(
-        entry.variant or "" for entry in artifact_catalog.artifacts() if entry.role == role
-    )
 
 
 ROLES: dict[str, Role] = {
@@ -108,7 +99,6 @@ ROLES: dict[str, Role] = {
         arch=_role_platform("web"),
         proves="it serves its sign-in page with the identity read at runtime",
         does_not_prove="sign-in end to end; that needs the control plane",
-        variants=_role_variants("web"),
     ),
     "runner": Role(
         name="runner",
@@ -317,9 +307,9 @@ def _drop_image(image: str) -> None:
     run("docker", "image", "rm", image, check=False)
 
 
-def verify_web(image: str, *, variant: str, suffix: str, keep: bool) -> list[str]:
+def verify_web(image: str, *, suffix: str, keep: bool) -> list[str]:
     """The sign-in page, with the identity the container was given at runtime."""
-    container = Container.for_run(f"web-{variant}", suffix)
+    container = Container.for_run("web", suffix)
     try:
         container.start(
             image,
@@ -619,7 +609,7 @@ def verify_tunnel(image: str, *, suffix: str, keep: bool) -> list[str]:
             _drop_image(image)
 
 
-def verify_identity(image: str, role: str, variant: str | None, revision: str | None) -> list[str]:
+def verify_identity(image: str, role: str, revision: str | None) -> list[str]:
     """The labels a release manifest will be checked against, inside the image.
 
     Checked before the push, or the refusal would land on the deployment.
@@ -635,13 +625,12 @@ def verify_identity(image: str, role: str, variant: str | None, revision: str | 
         )
     evidence.append(f"artifact role label says {role}")
 
-    if variant is not None:
-        expected_path = artifact_catalog.artifact_for(role, variant).base_path
+    expected_path = artifact_catalog.artifact_for(role).base_path
+    if expected_path is not None:
         declared_path = labels.get("io.hybridinference.artifact.base_path")
         if declared_path != expected_path:
             raise SmokeFailure(
-                f"the image declares base path {declared_path!r}, expected {expected_path!r} for "
-                f"variant {variant!r}"
+                f"the image declares base path {declared_path!r}, expected {expected_path!r}"
             )
         evidence.append(f"base path label says {expected_path or '(root)'}")
 
@@ -662,17 +651,16 @@ def verify_identity(image: str, role: str, variant: str | None, revision: str | 
 # Independent of the catalog on purpose: a new cell must bind to real behavior
 # here.
 SMOKE_CASES: dict[str, SmokeCase] = {
-    "control": SmokeCase("control", None, verify_control),
-    "web-root": SmokeCase("web", "root", partial(verify_web, variant="root")),
-    "runner": SmokeCase("runner", None, verify_runner),
-    "sandbox": SmokeCase("sandbox", None, verify_sandbox),
-    "tunnel": SmokeCase("tunnel", None, verify_tunnel),
+    "control": SmokeCase("control", verify_control),
+    "web-root": SmokeCase("web", verify_web),
+    "runner": SmokeCase("runner", verify_runner),
+    "sandbox": SmokeCase("sandbox", verify_sandbox),
+    "tunnel": SmokeCase("tunnel", verify_tunnel),
 }
 
 
 def verify(
     role: str,
-    variant: str | None,
     image: str,
     suffix: str,
     keep: bool,
@@ -681,23 +669,18 @@ def verify(
     """Run one artifact's start check and return what it proved."""
     if role not in ROLES:
         raise SmokeFailure(f"unknown role {role!r}; this check knows {sorted(ROLES)}")
-    if role == "web":
-        if variant not in ROLES["web"].variants:
-            raise SmokeFailure(f"web needs --variant, one of {list(ROLES['web'].variants)}")
-    elif variant is not None:
-        raise SmokeFailure(f"role {role!r} does not have variant {variant!r}")
     try:
-        target = artifact_catalog.artifact_for(role, variant)
+        target = artifact_catalog.artifact_for(role)
     except artifact_catalog.CatalogError as error:
         raise SmokeFailure(str(error)) from error
     case = SMOKE_CASES.get(target.smoke_key)
-    if case is None or (case.role, case.variant) != (role, variant):
+    if case is None or case.role != role:
         raise SmokeFailure(
             f"artifact {target.name!r} uses smoke key {target.smoke_key!r}, but no reviewed "
             "behavior check owns it"
         )
 
-    identity = verify_identity(image, role, variant, revision)
+    identity = verify_identity(image, role, revision)
     started = case.start(image, suffix=suffix, keep=keep)
     return [*identity, *started]
 
@@ -706,7 +689,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     # Not `required=True`, so `--list` works alone.
     parser.add_argument("--role", choices=sorted(ROLES))
-    parser.add_argument("--variant", default=None, help="web only: root")
     parser.add_argument("--image", help="The image reference to start.")
     parser.add_argument(
         "--suffix",
@@ -742,27 +724,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--role and --image are required unless --list is given")
 
     role = ROLES[arguments.role]
-    target = f"{role.name}/{arguments.variant}" if arguments.variant else role.name
-    print(f"smoke: {target} ({role.arch}) proves {role.proves}")
+    print(f"smoke: {role.name} ({role.arch}) proves {role.proves}")
     try:
         evidence = verify(
             arguments.role,
-            arguments.variant,
             arguments.image,
             arguments.suffix,
             arguments.keep,
             arguments.revision,
         )
     except SmokeFailure as error:
-        print(f"::error title=Artifact does not start::{target}: {error}", file=sys.stderr)
+        print(f"::error title=Artifact does not start::{role.name}: {error}", file=sys.stderr)
         return 1
     except subprocess.TimeoutExpired as error:
-        print(f"::error title=Artifact does not start::{target}: {error}", file=sys.stderr)
+        print(f"::error title=Artifact does not start::{role.name}: {error}", file=sys.stderr)
         return 1
 
     for line in evidence:
         print(f"  proved: {line}")
-    print(f"smoke: {target} is up")
+    print(f"smoke: {role.name} is up")
     return 0
 
 

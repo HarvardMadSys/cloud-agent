@@ -21,9 +21,6 @@ def test_catalog_pins_the_existing_five_release_cells() -> None:
         "sandbox",
         "tunnel",
     ]
-    assert catalog.site_variants() == {
-        "root": ("", "/api"),
-    }
     assert {entry.name: entry.platform for entry in entries} == {
         "control": "linux/arm64",
         "web-root": "linux/arm64",

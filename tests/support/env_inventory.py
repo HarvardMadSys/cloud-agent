@@ -506,7 +506,6 @@ FAMILIES: tuple[Family, ...] = (
             "AGENT_DEPLOY_PYTHON",
             "AGENT_DEPLOY_DRAINING_HOST",
             "AGENT_RELEASE_MANIFEST",
-            "AGENT_WEB_VARIANT",
         ),
     ),
     Family(

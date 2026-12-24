@@ -25,10 +25,8 @@ def test_every_role_a_release_carries_has_a_start_check() -> None:
 
 
 def test_every_catalog_cell_has_an_independently_registered_smoke_case() -> None:
-    expected = {
-        entry.smoke_key: (entry.role, entry.variant) for entry in artifact_catalog.artifacts()
-    }
-    actual = {key: (case.role, case.variant) for key, case in smoke.SMOKE_CASES.items()}
+    expected = {entry.smoke_key: entry.role for entry in artifact_catalog.artifacts()}
+    actual = {key: case.role for key, case in smoke.SMOKE_CASES.items()}
     assert expected == actual
     assert all(callable(case.start) for case in smoke.SMOKE_CASES.values())
 
@@ -75,24 +73,22 @@ def test_the_identity_labels_are_what_the_release_will_be_checked_against(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(smoke, "image_labels", lambda image: matching_labels())
-    evidence = smoke.verify_identity("image", "web", "root", COMMIT)
+    evidence = smoke.verify_identity("image", "web", COMMIT)
     assert any("revision" in line for line in evidence)
     assert any("base path" in line for line in evidence)
 
 
 @pytest.mark.parametrize(
-    ("role", "variant", "revision", "labels"),
+    ("role", "revision", "labels"),
     [
-        ("control", None, COMMIT, matching_labels()),
+        ("control", COMMIT, matching_labels()),
         (
             "web",
-            "root",
             COMMIT,
             matching_labels(**{"org.opencontainers.image.revision": "unknown"}),
         ),
         (
             "web",
-            "root",
             COMMIT,
             matching_labels(**{"io.hybridinference.artifact.base_path": "/agents"}),
         ),
@@ -101,7 +97,6 @@ def test_the_identity_labels_are_what_the_release_will_be_checked_against(
 def test_a_wrong_identity_is_refused(
     monkeypatch: pytest.MonkeyPatch,
     role: str,
-    variant: str | None,
     revision: str,
     labels: dict[str, str],
 ) -> None:
@@ -111,12 +106,12 @@ def test_a_wrong_identity_is_refused(
     """
     monkeypatch.setattr(smoke, "image_labels", lambda image: labels)
     with pytest.raises(smoke.SmokeFailure):
-        smoke.verify_identity("image", role, variant, revision)
+        smoke.verify_identity("image", role, revision)
 
 
 def test_an_unknown_role_is_refused_before_anything_is_started() -> None:
     with pytest.raises(smoke.SmokeFailure) as raised:
-        smoke.verify("migrate", None, "image", "suffix", keep=True)
+        smoke.verify("migrate", "image", "suffix", keep=True)
     assert "unknown role" in str(raised.value)
 
 

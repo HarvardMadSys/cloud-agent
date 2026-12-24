@@ -190,7 +190,6 @@ def deployment(tmp_path: Path, stack: str, *, real_compose: bool = False) -> tup
     release.write_text(json.dumps(manifest()))
     config = {
         "COMPOSE_PROJECT": "artifact-test",
-        "AGENT_WEB_VARIANT": "root",
         "AGENT_HOST_STATE_ROOT": str(host_state),
         "AGENT_HOST_SLOTS": "3",
         "AGENT_SANDBOX_BACKEND": "kata",
@@ -331,9 +330,9 @@ def test_packaged_deployers_run_without_source_and_preserve_state(tmp_path: Path
         ):
             assert activation[variable] == str(script.parent / name)
             assert (script.parent / name).is_file()
-        # The root web variant controls both the image and the health path.
-        root = next(a for a in manifest()["artifacts"] if a.get("variant") == "root")
-        assert services["web"]["image"] == root["image"]
+        # The web app is served, and its health checked, at the root of its hostname.
+        web = next(a for a in manifest()["artifacts"] if a["role"] == "web")
+        assert services["web"]["image"] == web["image"]
         assert "/agents" not in Path(env["TEST_CURL_LOG"]).read_text()
         preserved = "2026-08-07T12:00:00Z"
         (state / ".deployed-at").write_text(preserved + "\n")
@@ -545,19 +544,6 @@ def test_real_compose_keeps_persistent_mounts_outside_the_recipe(tmp_path: Path,
         edge = document["services"]["edge"]["volumes"][0]
         assert Path(edge["source"]).resolve() == (script.parent / "edge.nginx.conf").resolve()
         assert document["volumes"]["agent-postgres"]["name"] == "artifact-test_agent-postgres"
-
-
-def test_a_web_variant_that_is_not_built_is_refused_before_anything_starts(tmp_path: Path):
-    """Only the root web image is built; another variant is named, not ignored."""
-    script, env = deployment(tmp_path, "control-plane")
-    dotenv = Path(env["DEPLOY_ROOT"]) / ".env"
-    dotenv.write_text(
-        dotenv.read_text().replace("AGENT_WEB_VARIANT=root\n", "") + "AGENT_WEB_VARIANT=agents\n"
-    )
-    result, calls = run(script, env)
-    assert result.returncode != 0
-    assert "AGENT_WEB_VARIANT=agents" in result.stderr
-    assert all("pull" not in c["args"] and "up" not in c["args"] for c in calls)
 
 
 def test_manifest_validation_and_rendering_use_the_same_bytes(tmp_path: Path):

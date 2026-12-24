@@ -57,9 +57,6 @@ SCHEMA_PATH = REPO_ROOT / "deploy" / "release" / "manifest.schema.json"
 #: The roles a release must carry, and exactly the platforms each is built on.
 EXPECTED_PLATFORMS: dict[str, tuple[str, ...]] = artifact_catalog.expected_platforms()
 
-#: Web is built once per mount path, which `basePath` compiles in.
-WEB_VARIANTS: dict[str, str] = artifact_catalog.web_variants()
-
 #: Duplicated from `cloud_agent_host.container.sandbox`, which a publication job
 #: does not load; `test_release_manifest.py` keeps them equal.
 RUNTIME_LABEL_PREFIX = "org.freeinference.runtime."
@@ -166,8 +163,7 @@ def _image_digest(image: str, role: str) -> str:
 def validate_artifacts(raw: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """Check the artifact set, and return it in the manifest's own shape.
 
-    Refuses a missing or duplicated role or web variant, and one image under two
-    roles.
+    Refuses a missing or duplicated role, and one image under two roles.
     """
     by_role: dict[str, list[dict[str, Any]]] = {}
     for entry in raw:
@@ -182,14 +178,14 @@ def validate_artifacts(raw: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]
             "platforms": list(entry.get("platforms") or ()),
         }
         if role == "web":
+            web = artifact_catalog.artifact_for("web")
             base_path = entry.get("base_path", "")
-            if base_path not in WEB_VARIANTS:
+            if base_path != web.base_path:
                 raise ManifestError(
-                    f"web artifact has base path {base_path!r}; the built variants are "
-                    f"{sorted(WEB_VARIANTS)}"
+                    f"web artifact has base path {base_path!r}; the web image is built for "
+                    f"{web.base_path!r}"
                 )
-            artifact["variant"] = WEB_VARIANTS[base_path]
-            artifact["base_path"] = base_path
+            artifact.update(variant=web.variant, base_path=web.base_path)
         elif "base_path" in entry or "variant" in entry:
             raise ManifestError(f"artifact {role!r} declares a web variant")
         by_role.setdefault(role, []).append(artifact)
@@ -204,14 +200,7 @@ def validate_artifacts(raw: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]
     artifacts: list[dict[str, Any]] = []
     for role in sorted(by_role):
         entries = by_role[role]
-        if role == "web":
-            variants = sorted(entry["variant"] for entry in entries)
-            if variants != sorted(WEB_VARIANTS.values()):
-                raise ManifestError(
-                    f"web is built once per mount shape, and this release has {variants}; "
-                    f"expected {sorted(WEB_VARIANTS.values())}"
-                )
-        elif len(entries) != 1:
+        if len(entries) != 1:
             raise ManifestError(f"role {role!r} appears {len(entries)} times; once is the release")
 
         for artifact in entries:
@@ -231,7 +220,7 @@ def validate_artifacts(raw: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]
     digests: dict[str, str] = {}
     for artifact in artifacts:
         digest = artifact.pop("_digest")
-        label = artifact["role"] if artifact["role"] != "web" else f"web/{artifact['variant']}"
+        label = artifact["role"]
         owner = digests.setdefault(digest, label)
         if owner != label:
             raise ManifestError(

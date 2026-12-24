@@ -61,7 +61,7 @@ def test_a_digest_reference_is_the_only_thing_that_names_an_artifact() -> None:
 
 
 def test_every_service_gets_the_role_that_supplies_it() -> None:
-    expected = aa.expected_services(manifest(), "root")
+    expected = aa.expected_services(manifest())
     assert expected["control-plane"]["digest"] == digest("control:None")
     assert expected["mcp-relay"]["digest"] == digest("control:None")
     assert expected["web"]["digest"] == digest("web:root")
@@ -73,12 +73,12 @@ def test_a_service_whose_role_is_missing_is_refused() -> None:
     document = manifest()
     document["artifacts"] = [a for a in document["artifacts"] if a["role"] != "control"]
     with pytest.raises(aa.AcceptanceError) as raised:
-        aa.expected_services(document, "root")
+        aa.expected_services(document)
     assert "control" in str(raised.value)
 
 
 def test_a_correctly_deployed_service_passes() -> None:
-    expected = aa.expected_services(manifest(), "root")
+    expected = aa.expected_services(manifest())
     observed = {name: observation(want) for name, want in expected.items()}
     evidence = aa.check_running(expected, observed)
     assert len(evidence) == len(expected)
@@ -120,7 +120,7 @@ def test_what_is_running_must_be_what_the_release_named(mutation, expected_text:
     image standing in for a registry digest, another commit's bytes, a runner
     image answering for the control plane, and a console built for a retired mount.
     """
-    expected = aa.expected_services(manifest(), "root")
+    expected = aa.expected_services(manifest())
     observed = {name: observation(want) for name, want in expected.items()}
     mutation(observed["web"])
     with pytest.raises(aa.AcceptanceError) as raised:
@@ -129,7 +129,7 @@ def test_what_is_running_must_be_what_the_release_named(mutation, expected_text:
 
 
 def test_a_service_that_is_not_running_is_refused() -> None:
-    expected = aa.expected_services(manifest(), "root")
+    expected = aa.expected_services(manifest())
     observed = {name: observation(want) for name, want in expected.items()}
     del observed["mcp-relay"]
     with pytest.raises(aa.AcceptanceError) as raised:

@@ -1,9 +1,8 @@
 """The values an artifact deployment takes from its release, and nothing else.
 
-Which image each role runs, which commit they contain and which mount path the
-web app was built for all come from the manifest, as a security property: a host
-that could name its own image or SHA would make the exact-SHA readiness fence
-compare two values the host set.
+Which image each role runs and which commit they contain come from the
+manifest, as a security property: a host that could name its own image or SHA
+would make the exact-SHA readiness fence compare two values the host set.
 
 The deploy scripts source the fragment this emits after their own `.env`. It
 refuses when the resolved environment already disagrees, when the manifest does
@@ -28,8 +27,6 @@ SCHEMA_PATH = Path(__file__).resolve().parent / "manifest.schema.json"
 
 _IMAGE_RE = re.compile(r"^[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}$")
 
-#: The manifest schema states this pairing too.
-WEB_BASE_PATHS = {"root": ""}
 _COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 
 #: Which manifest roles become which variable, by the names Compose
@@ -102,7 +99,6 @@ def validate_manifest(manifest: Mapping[str, Any], schema_path: Path | None = No
 def environment_for(
     manifest: Mapping[str, Any],
     stack: str,
-    variant: str | None = None,
     ambient: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
     """The variables this stack deploys with, checked against the ambient one."""
@@ -116,8 +112,6 @@ def environment_for(
     by_role: dict[str, dict[str, Any]] = {}
     for artifact in manifest.get("artifacts") or ():
         role = artifact.get("role")
-        if role == "web" and artifact.get("variant") != variant:
-            continue
         if role in by_role:
             raise ReleaseEnvError(f"the manifest carries two {role!r} artifacts")
         by_role[role] = artifact
@@ -126,26 +120,12 @@ def environment_for(
     for role, variable in STACK_ROLES[stack].items():
         artifact = by_role.get(role)
         if artifact is None:
-            wanted = f" for variant {variant!r}" if role == "web" else ""
             raise ReleaseEnvError(
-                f"the manifest carries no {role!r} artifact{wanted}, and this stack runs it"
+                f"the manifest carries no {role!r} artifact, and this stack runs it"
             )
         environment[variable] = _checked(
             variable, str(artifact.get("image", "")), _IMAGE_RE, "an image digest reference"
         )
-
-    if stack == "control-plane":
-        if variant is None:
-            raise ReleaseEnvError("the control-plane stack needs --variant root")
-        base_path = by_role["web"].get("base_path")
-        expected = WEB_BASE_PATHS[variant]
-        if base_path != expected:
-            raise ReleaseEnvError(
-                f"the manifest's web artifact is variant {variant!r} with base path "
-                f"{base_path!r}, and {variant!r} is built for {expected!r}. The two are one "
-                "decision: a mismatch probes a mount point the image does not serve."
-            )
-        environment["AGENT_WEB_VARIANT"] = variant
 
     for key, value in environment.items():
         found = (ambient or {}).get(key)
@@ -171,7 +151,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--stack", required=True, choices=sorted(STACK_ROLES))
-    parser.add_argument("--variant", choices=tuple(WEB_BASE_PATHS), default=None)
+    # Ignored, as a release has one web image; downstream deployers still pass it.
+    parser.add_argument("--variant", help=argparse.SUPPRESS)
     parser.add_argument(
         "--ambient",
         action="append",
@@ -194,7 +175,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         validate_manifest(manifest)
         # What Compose resolved wins: the deployment will use it.
         ambient = {**os.environ, **parsed_ambient(arguments.ambient)}
-        environment = environment_for(manifest, arguments.stack, arguments.variant, ambient=ambient)
+        environment = environment_for(manifest, arguments.stack, ambient=ambient)
     except (ReleaseEnvError, json.JSONDecodeError) as error:
         print(f"refusing to configure this deployment: {error}", file=sys.stderr)
         return 1

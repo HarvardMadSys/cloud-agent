@@ -38,24 +38,11 @@ def result(log: str, returncode: int = 1) -> subprocess.CompletedProcess[str]:
     return subprocess.CompletedProcess(args=["bash"], returncode=returncode, stdout=log, stderr="")
 
 
-# ------------------------------------------------------------------ variants
-
-
-def test_the_deployment_selects_the_root_console() -> None:
-    environment = ac.synthetic_environment(COMPOSE, "root", "p")
-    assert environment["AGENT_WEB_VARIANT"] == "root"
-    # The console's mount and API path are the image's, not the deployment's.
-    assert "AGENT_WEB_BASE_PATH" not in environment
-    assert "AGENT_WEB_API_URL" not in environment
-    with pytest.raises(ac.AcceptanceFailure):
-        ac.synthetic_environment(COMPOSE, "agents", "p")
-
-
 # --------------------------------------------------------------- environment
 
 
 def test_the_environment_is_a_new_root_deployment_the_stack_accepts() -> None:
-    environment = ac.synthetic_environment(COMPOSE, "root", "p")
+    environment = ac.synthetic_environment(COMPOSE, "p")
     missing = sorted(ac.required_variables(COMPOSE) - set(environment))
     assert not missing, f"the stack would refuse to interpolate: {missing}"
 
@@ -72,7 +59,7 @@ def test_the_environment_is_a_new_root_deployment_the_stack_accepts() -> None:
 
 def test_the_release_s_own_variables_are_never_in_the_deployment_s_env() -> None:
     """The negative case exists because a deployment that sets these is refused."""
-    environment = ac.synthetic_environment(COMPOSE, "root", "p")
+    environment = ac.synthetic_environment(COMPOSE, "p")
     assert "AGENT_DEPLOYMENT_SHA" not in environment
     assert not [name for name in environment if name.endswith("_IMAGE")]
     assert not [name for name in ac.required_variables(COMPOSE) if name.endswith("_IMAGE")]
@@ -84,8 +71,8 @@ def test_two_acceptances_on_one_machine_share_no_port_or_network() -> None:
 
     Docker's DNS would alternate between two containers aliased `postgres`.
     """
-    first = ac.synthetic_environment(COMPOSE, "root", "run-one")
-    second = ac.synthetic_environment(COMPOSE, "root", "run-two")
+    first = ac.synthetic_environment(COMPOSE, "run-one")
+    second = ac.synthetic_environment(COMPOSE, "run-two")
     ports = [
         value
         for environment in (first, second)
@@ -224,7 +211,7 @@ def test_acceptance_cleans_up_and_reallocates_ports_after_a_conflict(
     monkeypatch.setattr(ac.aa, "expected_services", lambda *a: {})
     monkeypatch.setattr(ac.aa, "check_running", lambda *a: ["running images verified"])
 
-    evidence = ac.accept(manifest, tmp_path / "recipe.tar.gz", "root", tmp_path, "acceptance-test")
+    evidence = ac.accept(manifest, tmp_path / "recipe.tar.gz", tmp_path, "acceptance-test")
 
     assert evidence[-1] == "running images verified"
     expected = ["deploy", "cleanup", "deploy", "web"]
@@ -259,7 +246,7 @@ def test_acceptance_stops_when_retry_cannot_recover(monkeypatch, tmp_path, failu
     }
 
     with pytest.raises(ac.AcceptanceFailure, match=expected[failure]):
-        ac.accept(tmp_path / "manifest", tmp_path / "recipe", "root", tmp_path, "acceptance-test")
+        ac.accept(tmp_path / "manifest", tmp_path / "recipe", tmp_path, "acceptance-test")
 
     assert len(attempts) == (3 if failure == "persistent_conflict" else 1)
     assert len(cleanups) == {"persistent_conflict": 2, "unrelated": 0, "cleanup": 1}[failure]

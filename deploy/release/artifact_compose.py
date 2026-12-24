@@ -49,9 +49,6 @@ STACKS: dict[str, dict[str, tuple[str, ...]]] = {
     },
 }
 
-#: The web variant the control-plane stack can serve.
-WEB_VARIANTS = ("root",)
-
 _IMAGE_RE = re.compile(r"^[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}$")
 
 #: `name:version@sha256:<index digest>`, with an optional registry and port. The
@@ -81,24 +78,14 @@ def recipe_template(document: Mapping[str, Any], stack: str) -> dict[str, Any]:
         document,
         stack,
         {role: image_placeholder(role) for role in STACKS[stack]},
-        "root" if stack == "control-plane" else None,
     )
 
 
-def images_from_manifest(manifest: Mapping[str, Any], variant: str | None = None) -> dict[str, str]:
-    """The digest reference for each role this manifest carries.
-
-    `variant` selects the web image; a host stack passes None and takes none.
-    """
-    if variant is not None and variant not in WEB_VARIANTS:
-        raise ComposeError(f"unknown web variant {variant!r}; expected one of {WEB_VARIANTS}")
-
+def images_from_manifest(manifest: Mapping[str, Any]) -> dict[str, str]:
+    """The digest reference for each role this manifest carries."""
     images: dict[str, str] = {}
     for artifact in manifest.get("artifacts") or ():
         role = artifact.get("role")
-        if role == "web" and artifact.get("variant") != variant:
-            # Not the console this stack serves: a host stack serves none.
-            continue
         reference = artifact.get("image", "")
         if not _IMAGE_RE.fullmatch(reference):
             raise ComposeError(
@@ -113,9 +100,7 @@ def images_from_manifest(manifest: Mapping[str, Any], variant: str | None = None
     return images
 
 
-def render(
-    document: Mapping[str, Any], stack: str, images: Mapping[str, str], variant: str | None
-) -> dict[str, Any]:
+def render(document: Mapping[str, Any], stack: str, images: Mapping[str, str]) -> dict[str, Any]:
     """Set the images, drop the builds, and refuse anything else that moved."""
     if stack not in STACKS:
         raise ComposeError(f"unknown stack {stack!r}; this generator knows {sorted(STACKS)}")
@@ -126,8 +111,6 @@ def render(
 
     rendered = yaml.safe_load(yaml.safe_dump(document, sort_keys=False))
     for role, names in STACKS[stack].items():
-        if role == "web" and variant is None:
-            raise ComposeError("the control-plane stack needs --variant root")
         if role not in images:
             raise ComposeError(
                 f"the manifest carries no {role!r} artifact, and this stack runs "
@@ -208,15 +191,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--compose", type=Path, required=True)
     parser.add_argument("--stack", required=True, choices=sorted(STACKS))
-    parser.add_argument("--variant", choices=WEB_VARIANTS, default=None)
     parser.add_argument("--output", type=Path, required=True)
     arguments = parser.parse_args(argv)
 
     try:
         manifest = json.loads(arguments.manifest.read_text())
         source = yaml.safe_load(arguments.compose.read_text())
-        images = images_from_manifest(manifest, arguments.variant)
-        rendered = render(source, arguments.stack, images, arguments.variant)
+        images = images_from_manifest(manifest)
+        rendered = render(source, arguments.stack, images)
     except (ComposeError, yaml.YAMLError, json.JSONDecodeError) as error:
         print(f"refusing to write a release Compose file: {error}", file=sys.stderr)
         return 1

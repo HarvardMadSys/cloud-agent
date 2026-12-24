@@ -36,13 +36,11 @@ def registry_digest(reference: str) -> str:
     return match.group(1)
 
 
-def expected_services(manifest: Mapping[str, Any], variant: str) -> dict[str, dict[str, str]]:
+def expected_services(manifest: Mapping[str, Any]) -> dict[str, dict[str, str]]:
     """What each control-plane service must be running, from the manifest alone."""
     by_role: dict[str, dict[str, Any]] = {}
     for artifact in manifest.get("artifacts") or ():
         role = artifact.get("role")
-        if role == "web" and artifact.get("variant") != variant:
-            continue
         if role in by_role:
             raise AcceptanceError(f"the manifest carries two {role!r} artifacts")
         by_role[role] = artifact
