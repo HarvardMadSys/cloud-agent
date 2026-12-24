@@ -79,12 +79,9 @@ export function useWorkspaceTabs(
 ) {
   const key = `agents.workspace.tabs.${encodeURIComponent(userId ?? 'signed-out')}:${encodeURIComponent(source.threadId)}`;
   const fallback = defaultWorkspaceTab(source.repo);
-  const [stored, setStored] = useState(() => ({ key, state: read(key, fallback) }));
-  // Reset before rendering children when navigating to another thread/account.
-  if (stored.key !== key) setStored({ key, state: read(key, fallback) });
-  const state = stored.key === key ? stored.state : read(key, fallback);
+  const [state, setState] = useState(() => read(key, fallback));
   function update(next: TabsState) {
-    setStored({ key, state: next });
+    setState(next);
     try {
       sessionStorage.setItem(key, JSON.stringify(next));
     } catch {

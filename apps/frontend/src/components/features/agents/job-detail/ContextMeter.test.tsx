@@ -42,7 +42,7 @@ function meter(
 ) {
   return (
     <LocaleProvider>
-      <LatestRequestProvider threadId={thread} events={events} loading={loading} failed={failed}>
+      <LatestRequestProvider key={thread} events={events} loading={loading} failed={failed}>
         <ContextMeter onOpen={onOpen} />
       </LatestRequestProvider>
     </LocaleProvider>
@@ -168,7 +168,7 @@ it('says when an earlier run reported the window', () => {
   const jobs = ['a', 'b'].map((id) => ({ id, runtime: 'pi', model: 'm' }));
   render(
     <LocaleProvider>
-      <LatestRequestProvider threadId="a" events={events} jobs={jobs} loading={false}>
+      <LatestRequestProvider events={events} jobs={jobs} loading={false}>
         <ContextMeter onOpen={vi.fn()} />
       </LatestRequestProvider>
     </LocaleProvider>,

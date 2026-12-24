@@ -18,15 +18,14 @@ import { inheritedFrom, useJobComposerSettings } from './useJobComposerSettings'
  */
 export function useFollowUpState({
   job,
-  threadId,
   threadJobs,
   t,
 }: {
   job: AgentJob;
-  threadId: string;
   threadJobs: readonly AgentJobApi[];
   t: Translator;
 }) {
+  // An unsent choice belongs to the conversation, even when a PR action advances it.
   const [chosenSkills, setChosenSkills] = useState<SelectedSkillApi[] | null>(null);
   // What to say when `/goal` was typed with nothing after it.
   const [goalHint, setGoalHint] = useState<string | null>(null);
@@ -36,8 +35,6 @@ export function useFollowUpState({
   const parentTurn = laterTurn(threadJobs, job.turnNo);
   const inheritedSkills = parentTurn ? (parentTurn.skills ?? []) : (job.skills ?? []);
   const inherited = inheritedFrom(parentTurn, job);
-  // Unsent choices belong to the conversation, even when a PR action advances it.
-  useEffect(() => setChosenSkills(null), [threadId]);
   // The hint belongs to one message, and this component is not remounted when the conversation
   // moves to its next turn.
   useEffect(() => setGoalHint(null), [job.id]);

@@ -27,7 +27,7 @@ function stopBlocked(job: Pick<AgentJob, 'state'>, stopping: boolean): Translati
 function useTaskLogExport(job: Pick<AgentJob, 'id' | 'threadId'>) {
   const t = useT();
   const download = useRef<AbortController | null>(null);
-  useEffect(() => () => download.current?.abort(), [job.threadId]);
+  useEffect(() => () => download.current?.abort(), []);
   return useCallback(async () => {
     if (download.current) return;
     const controller = new AbortController();

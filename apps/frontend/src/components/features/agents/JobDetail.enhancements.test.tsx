@@ -267,7 +267,7 @@ describe('conversation composer continuity', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Queue' }));
     await waitFor(() => expect(submitThreadMessage).toHaveBeenCalledOnce());
-    view.rerender(<JobDetail job={job('thread-second')} userId="alice" />);
+    view.rerender(<JobDetail key="second" job={job('thread-second')} userId="alice" />);
     fireEvent.change(screen.getByLabelText('Add a follow-up'), {
       target: { value: 'The second chat’s draft' },
     });

@@ -132,7 +132,6 @@ function WorkspacePanelsView({
   presentation,
   config,
   threadJobs,
-  workspaceKey,
   open,
   fullScreen,
   tab,
@@ -163,7 +162,6 @@ function WorkspacePanelsView({
   presentation?: TranscriptPresentation;
   config: AgentConfigApi | null;
   threadJobs: AgentJobApi[];
-  workspaceKey: string;
   open: boolean;
   fullScreen: boolean;
   tab: WorkspaceTab;
@@ -202,7 +200,6 @@ function WorkspacePanelsView({
   return (
     <>
       <WorkspaceTabBar
-        key={`${userId}:${job.threadId}`}
         selected={tab}
         chats={chats}
         diffCount={changedFileCount(job)}
@@ -216,7 +213,6 @@ function WorkspacePanelsView({
       <TabPanel tab="environment" selected={tab} className={SCROLL_AREA}>
         {tab === 'environment' && (
           <WorkspaceEnvironment
-            key={job.threadId}
             jobId={job.id}
             repo={job.repo}
             onTerminal={() => onSelect('terminal')}
@@ -254,11 +250,8 @@ function WorkspacePanelsView({
           isArchived ? (
             <p className="p-4 text-sm text-secondary">{t('sessionArchive.terminal')}</p>
           ) : (
-            // Keyed by the chat: a new turn must not tear the shared workspace's terminals down.
             <TerminalWorkspace
-              key={workspaceKey}
               jobId={job.id}
-              workspaceKey={workspaceKey}
               active={open && tab === 'terminal'}
               ready={terminalWorkspaceReady}
               signIn={chatSignIn(config, job.modelConnectionId, job.runtime)}
@@ -272,7 +265,6 @@ function WorkspacePanelsView({
       <TabPanel tab="files" selected={tab} className="overflow-hidden">
         {filesInitialized ? (
           <WorkspaceFiles
-            key={workspaceKey}
             job={job}
             active={open && tab === 'files'}
             requestedPath={requestedPath}
@@ -445,7 +437,6 @@ export function JobDetailSidePanels({
     workspaceFullScreen,
     toggleWorkspaceFullScreen,
     workspacePane,
-    workspaceScope,
     workspaceInitialized,
     workspaceTab,
     workspaceTabs,
@@ -484,8 +475,6 @@ export function JobDetailSidePanels({
   const watchPr = useCallback(() => actions.current.onWatchPr?.(), []);
   const signedIn = useCallback(() => actions.current.onSignedIn?.(), []);
   const closeRecordedFile = useCallback(() => setRecordedFile(null), [setRecordedFile]);
-  const requested = requestedFile?.scope === workspaceScope ? requestedFile : null;
-  const signInAsked = signInRequest?.scope === workspaceScope ? signInRequest.token : undefined;
   return (
     <>
       {workspaceOpen && !workspaceFullScreen ? (
@@ -507,7 +496,6 @@ export function JobDetailSidePanels({
       ) : null}
 
       <WorkspacePane
-        key={workspaceScope}
         open={workspaceOpen}
         fullScreen={workspaceFullScreen}
         narrow={narrow}
@@ -522,7 +510,6 @@ export function JobDetailSidePanels({
             presentation={presentation}
             config={config}
             threadJobs={threadJobs}
-            workspaceKey={workspaceScope}
             open={workspaceOpen}
             fullScreen={workspaceFullScreen}
             tab={workspaceTab}
@@ -530,11 +517,11 @@ export function JobDetailSidePanels({
             gitInitialized={gitInitialized}
             terminalInitialized={terminalInitialized}
             filesInitialized={filesInitialized}
-            requestedPath={requested?.path}
-            requestToken={requested?.token}
+            requestedPath={requestedFile?.path}
+            requestToken={requestedFile?.token}
             recordedFile={recordedFile}
             terminalWorkspaceReady={terminalWorkspaceReady}
-            signInRequest={signInAsked}
+            signInRequest={signInRequest}
             onSignInRequestHandled={signInRequestHandled}
             onSignedIn={signedIn}
             onSelect={openWorkspace}

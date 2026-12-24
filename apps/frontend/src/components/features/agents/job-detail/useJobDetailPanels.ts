@@ -49,22 +49,14 @@ function focusedElement(): HTMLElement | null {
   return active instanceof HTMLElement ? active : null;
 }
 
-/**
- * Whether the open workspace fills the window. Closing it, or moving to another conversation,
- * gives the page back.
- */
-function useWorkspaceFullScreen(workspaceOpen: boolean, workspaceScope: string) {
-  const [fullScreenScope, setFullScreenScope] = useState<string | null>(null);
+/** Whether the open workspace fills the window. Closing it gives the page back. */
+function useWorkspaceFullScreen(workspaceOpen: boolean) {
+  const [fullScreen, setFullScreen] = useState(false);
   useEffect(() => {
-    if (!workspaceOpen) setFullScreenScope(null);
+    if (!workspaceOpen) setFullScreen(false);
   }, [workspaceOpen]);
-  const scope = useRef(workspaceScope);
-  scope.current = workspaceScope;
-  const toggle = useCallback(
-    () => setFullScreenScope((current) => (current === scope.current ? null : scope.current)),
-    [],
-  );
-  return [workspaceOpen && fullScreenScope === workspaceScope, toggle] as const;
+  const toggle = useCallback(() => setFullScreen((current) => !current), []);
+  return [workspaceOpen && fullScreen, toggle] as const;
 }
 
 /** Owns the mutually exclusive workspace and inspector, their focus, and retained panels. */
@@ -82,7 +74,6 @@ export function useJobDetailPanels({
   eventsLoading?: boolean;
 }) {
   const [shortcuts] = useKeyboardShortcuts(userId);
-  const workspaceScope = JSON.stringify([userId, job.threadId]);
   const [tab, setTab] = useState<ConversationView>('chat');
   // Context insights link a conversation straight to its Context view.
   useEffect(() => {
@@ -90,31 +81,10 @@ export function useJobDetailPanels({
   }, []);
   // The subagent being read; without one, Chat and the trajectory show the whole conversation.
   const [subagent, setSubagent] = useState<SubagentTarget | null>(null);
-  const [openWorkspaceScope, setOpenWorkspaceScope] = useState<string | null>(null);
-  const workspaceOpen = openWorkspaceScope === workspaceScope;
-  const setWorkspaceOpen = useCallback(
-    (open: boolean) => setOpenWorkspaceScope(open ? workspaceScope : null),
-    [workspaceScope],
-  );
-  const [initializedWorkspace, setInitializedWorkspace] = useState<{
-    scope: string;
-    tabs: ReadonlySet<WorkspaceTab>;
-  } | null>(null);
-  useEffect(() => {
-    setOpenWorkspaceScope(null);
-    setInitializedWorkspace(null);
-  }, [workspaceScope]);
-  const [workspaceFullScreen, toggleWorkspaceFullScreen] = useWorkspaceFullScreen(
-    workspaceOpen,
-    workspaceScope,
-  );
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [workspaceFullScreen, toggleWorkspaceFullScreen] = useWorkspaceFullScreen(workspaceOpen);
   // The subagent pane shows unless the reader closed it in this conversation.
-  const [subagentsClosedScope, setSubagentsClosedScope] = useState<string | null>(null);
-  const subagentsOpen = subagentsClosedScope !== workspaceScope;
-  const setSubagentsOpen = useCallback(
-    (open: boolean) => setSubagentsClosedScope(open ? null : workspaceScope),
-    [workspaceScope],
-  );
+  const [subagentsOpen, setSubagentsOpen] = useState(true);
   const workspaceTriggerRef = useRef<HTMLElement | null>(null);
   const focusWorkspaceRef = useRef(false);
   const wideLayout = useWideLayout();
@@ -124,20 +94,18 @@ export function useJobDetailPanels({
   const workspaceTab = workspaceTabs.selected;
   // Mount a panel only when first used, then retain it while hidden so closing the workspace
   // preserves terminals, file previews, and side chat drafts.
-  const initializedTabs =
-    initializedWorkspace?.scope === workspaceScope ? initializedWorkspace.tabs : undefined;
-  const workspaceInitialized = workspaceOpen || initializedTabs !== undefined;
+  const [initializedTabs, setInitializedTabs] = useState<ReadonlySet<WorkspaceTab>>(
+    () => new Set(),
+  );
+  const workspaceInitialized = workspaceOpen || initializedTabs.size > 0;
   const isInitialized = (tab: WorkspaceTab) =>
-    (workspaceOpen && workspaceTab === tab) || Boolean(initializedTabs?.has(tab));
+    (workspaceOpen && workspaceTab === tab) || initializedTabs.has(tab);
   useEffect(() => {
     if (!workspaceOpen) return;
-    setInitializedWorkspace((current) => {
-      if (current?.scope === workspaceScope && current.tabs.has(workspaceTab)) return current;
-      const tabs = new Set(current?.scope === workspaceScope ? current.tabs : []);
-      tabs.add(workspaceTab);
-      return { scope: workspaceScope, tabs };
-    });
-  }, [workspaceOpen, workspaceScope, workspaceTab]);
+    setInitializedTabs((current) =>
+      current.has(workspaceTab) ? current : new Set(current).add(workspaceTab),
+    );
+  }, [workspaceOpen, workspaceTab]);
   // The workspace and the step inspector take turns in the same right region.
   const [inspector, setInspector] = useState<InspectorSelection | null>(null);
   const focusInspectorRef = useRef(false);
@@ -173,17 +141,8 @@ export function useJobDetailPanels({
   }, [events, trajectoryContext]);
   const trajectoryBuilt = tab === 'trajectory' || inspector !== null;
   const trajectorySteps = trajectoryBuilt ? getTrajectorySteps() : EMPTY_TRAJECTORY_STEPS;
-  const [requestedFile, setRequestedFile] = useState<{
-    scope: string;
-    path: string;
-    token: number;
-  } | null>(null);
-  const [recordedSelection, setRecordedFile] = useState<{
-    scope: string;
-    selection: RecordedFileSelection;
-  } | null>(null);
-  const recordedFile =
-    recordedSelection?.scope === workspaceScope ? recordedSelection.selection : null;
+  const [requestedFile, setRequestedFile] = useState<{ path: string; token: number } | null>(null);
+  const [recordedFile, setRecordedFile] = useState<RecordedFileSelection | null>(null);
   const workspacePane = useResizablePane({
     storageKey: WORKSPACE_WIDTH_STORAGE_KEY,
     defaultWidth: 560,
@@ -237,11 +196,11 @@ export function useJobDetailPanels({
 
   // Transcript links and retained workspace panels hold these actions, so they keep one identity
   // and read the latest state through this ref.
-  const latest = useRef({ workspaceOpen, workspaceScope, workspaceTabs, setWorkspaceOpen });
-  latest.current = { workspaceOpen, workspaceScope, workspaceTabs, setWorkspaceOpen };
+  const latest = useRef({ workspaceOpen, workspaceTabs });
+  latest.current = { workspaceOpen, workspaceTabs };
 
   const openWorkspace = useCallback((tab: WorkspaceTab) => {
-    const { workspaceOpen, workspaceTabs, setWorkspaceOpen } = latest.current;
+    const { workspaceOpen, workspaceTabs } = latest.current;
     if (!workspaceOpen) workspaceTriggerRef.current = focusedElement();
     focusWorkspaceRef.current = true;
     setRecordedFile(null);
@@ -252,30 +211,29 @@ export function useJobDetailPanels({
 
   const openWorkspaceFile = useCallback(
     (path: string) => {
-      const scope = latest.current.workspaceScope;
-      setRequestedFile((current) => ({ scope, path, token: (current?.token ?? 0) + 1 }));
+      setRequestedFile((current) => ({ path, token: (current?.token ?? 0) + 1 }));
       openWorkspace('files');
     },
     [openWorkspace],
   );
 
-  // A sign-in the page asked for: the named workspace's Terminal tab starts the agent's own login
-  // once, then clears the request.
+  // A sign-in the page asked for: the Terminal tab starts the agent's own login once, then clears
+  // the request.
   const signInRequests = useRef(0);
-  const [signInRequest, setSignInRequest] = useState<{ scope: string; token: number } | null>(null);
+  const [signInRequest, setSignInRequest] = useState<number>();
   const requestSignIn = useCallback(() => {
     signInRequests.current += 1;
-    setSignInRequest({ scope: latest.current.workspaceScope, token: signInRequests.current });
+    setSignInRequest(signInRequests.current);
     openWorkspace('terminal');
   }, [openWorkspace]);
-  const signInRequestHandled = useCallback((token: number) => {
-    setSignInRequest((current) => (current?.token === token ? null : current));
+  const signInRequestHandled = useCallback((request: number) => {
+    setSignInRequest((current) => (current === request ? undefined : current));
   }, []);
 
   const openRecordedFile = useCallback(
     (selection: RecordedFileSelection) => {
       openWorkspace('git');
-      setRecordedFile({ scope: latest.current.workspaceScope, selection });
+      setRecordedFile(selection);
     },
     [openWorkspace],
   );
@@ -487,7 +445,6 @@ export function useJobDetailPanels({
     job,
     threadJobs,
     workspaceShortcut: shortcuts.workspace,
-    workspaceScope,
     tab,
     setTab,
     subagent,

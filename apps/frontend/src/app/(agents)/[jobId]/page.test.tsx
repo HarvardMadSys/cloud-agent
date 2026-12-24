@@ -11,6 +11,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 const fixture = vi.hoisted(() => ({
   id: 'job-a',
+  user: 'reader',
   loading: false,
   job: null as AgentJob | null,
   error: null as string | null,
@@ -37,7 +38,7 @@ vi.mock('@/lib/api/agents/readReceipts', () => ({
 }));
 vi.mock('next/navigation', () => ({ usePathname: () => `/${fixture.id}` }));
 vi.mock('@/components/providers', async () => ({
-  useAuth: () => ({ state: { user: { id: 'reader' } } }),
+  useAuth: () => ({ state: { user: { id: fixture.user } } }),
   // A task opened by Run draws its first message as the transcript does.
   useT: (await import('@/components/providers/LocaleProvider')).useT,
 }));
@@ -85,6 +86,7 @@ beforeEach(() => {
   localStorage.clear();
   resetTaskOpenings();
   fixture.id = 'job-a';
+  fixture.user = 'reader';
   fixture.loading = false;
   fixture.error = null;
   fixture.reload.mockClear();
@@ -266,6 +268,17 @@ describe('an address the page moved to another task', () => {
     act(() => openTask({ jobId: 'job-a', title: 'First task' }));
     expect(screen.getByText('Open conversation')).toBeInTheDocument();
     expect(fixture.reload).toHaveBeenCalledOnce();
+  });
+});
+
+describe('another account signed in from another tab', () => {
+  it('starts the page anew, with nothing of the account before', () => {
+    fixture.job = completed;
+    const view = render(<AgentJobPage />);
+    const conversation = screen.getByText('Open conversation');
+    fixture.user = 'other-reader';
+    view.rerender(<AgentJobPage />);
+    expect(screen.getByText('Open conversation')).not.toBe(conversation);
   });
 });
 

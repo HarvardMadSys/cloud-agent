@@ -64,12 +64,6 @@ interface Placement {
   signingIn: boolean;
 }
 
-interface OpenRequest {
-  jobId: string;
-  workspace: string;
-  generation: number;
-}
-
 /**
  * `stream`, held in `held` for the pane that will read it. Taking it also
  * drops it from `held` while it is still the one held there, so the panel
@@ -94,15 +88,14 @@ function madeBy(cause: unknown): string | undefined {
   return (cause as Partial<TerminalAttachError> | null)?.terminalId;
 }
 
-/** Delete a terminal opened for a workspace the panel has since left. */
+/** Delete a terminal opened for a panel that has since gone. */
 function deleteAbandoned(jobId: string, terminalId: string) {
   void deleteAgentTerminal(jobId, terminalId).catch(() => {});
 }
 
 interface TerminalWorkspaceProps {
+  /** The chat's turn on screen. Its turns share the chat's terminals, so another one keeps them. */
   jobId: string;
-  /** Shared by a chat's turns, which share its terminals; each turn is its own job. */
-  workspaceKey?: string;
   active: boolean;
   ready?: boolean;
   /** Set when the chat runs on the owner's own subscription. */
@@ -116,7 +109,6 @@ interface TerminalWorkspaceProps {
 
 export function TerminalWorkspace({
   jobId,
-  workspaceKey = jobId,
   active,
   ready = true,
   signIn,
@@ -137,12 +129,10 @@ export function TerminalWorkspace({
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
-  // The workspace whose listing has answered, so that its cap is known.
-  const [listedWorkspace, setListedWorkspace] = useState<string | null>(null);
+  // The listing has answered, so that its cap is known.
+  const [listed, setListed] = useState(false);
   const [error, setError] = useState<Message | null>(null);
-  const loadedWorkspaceRef = useRef<string | null>(null);
-  const currentWorkspaceRef = useRef(workspaceKey);
-  const workspaceGenerationRef = useRef(0);
+  const listingAskedRef = useRef(false);
   const jobIdRef = useRef(jobId);
   jobIdRef.current = jobId;
   const mountedRef = useRef(false);
@@ -162,32 +152,6 @@ export function TerminalWorkspace({
       opened.clear();
     };
   }, []);
-
-  function requestIsCurrent(requestWorkspace: string, generation: number): boolean {
-    return (
-      mountedRef.current &&
-      currentWorkspaceRef.current === requestWorkspace &&
-      workspaceGenerationRef.current === generation
-    );
-  }
-
-  useEffect(() => {
-    currentWorkspaceRef.current = workspaceKey;
-    workspaceGenerationRef.current += 1;
-    setSessions([]);
-    setExitedIds(new Set());
-    setMaxSessions(Number.POSITIVE_INFINITY);
-    setMaxInputBytes(undefined);
-    setVisibleIds([]);
-    setFocusId(null);
-    focusTabRef.current = null;
-    setError(null);
-    setLoadFailed(false);
-    setListedWorkspace(null);
-    setLoading(false);
-    setBusy(false);
-    loadedWorkspaceRef.current = null;
-  }, [workspaceKey]);
 
   useEffect(() => {
     if (active) {
@@ -214,18 +178,15 @@ export function TerminalWorkspace({
   }, [sessions]);
 
   useEffect(() => {
-    if (!active || !ready || loadFailed || loadedWorkspaceRef.current === workspaceKey) return;
-    const requestWorkspace = workspaceKey;
-    const generation = workspaceGenerationRef.current;
-    loadedWorkspaceRef.current = requestWorkspace;
+    if (!active || !ready || loadFailed || listingAskedRef.current) return;
+    listingAskedRef.current = true;
     setLoading(true);
     void listAgentTerminals(jobId)
       .then((response) => {
-        if (!requestIsCurrent(requestWorkspace, generation)) return;
         const items = response.terminals;
         setMaxInputBytes(response.max_input_bytes);
         setMaxSessions(response.max_sessions);
-        setListedWorkspace(requestWorkspace);
+        setListed(true);
         setSessions((current) => {
           const listed = new Set(items.map((item) => item.id));
           // A terminal opened while the listing was in flight is absent from it.
@@ -238,16 +199,12 @@ export function TerminalWorkspace({
         if (items.length) setFocusId((focused) => focused ?? items[0].id);
       })
       .catch((cause: unknown) => {
-        if (requestIsCurrent(requestWorkspace, generation)) {
-          loadedWorkspaceRef.current = null;
-          setLoadFailed(true);
-          setError(failure(cause, 'terminal.loadFailed'));
-        }
+        listingAskedRef.current = false;
+        setLoadFailed(true);
+        setError(failure(cause, 'terminal.loadFailed'));
       })
-      .finally(() => {
-        if (requestIsCurrent(requestWorkspace, generation)) setLoading(false);
-      });
-  }, [active, jobId, loadFailed, ready, workspaceKey]);
+      .finally(() => setLoading(false));
+  }, [active, jobId, loadFailed, ready]);
 
   const visible = useMemo(
     () => visibleIds.map((id) => sessions.find((session) => session.id === id)).filter(Boolean),
@@ -267,15 +224,13 @@ export function TerminalWorkspace({
 
   // An ended shell keeps its tab for its output, but not its slot.
   const occupied = sessions.filter((session) => !hasExited(session, exitedIds)).length;
-  const awaitingInitialLoad =
-    active && !loadFailed && (!ready || loadedWorkspaceRef.current !== workspaceKey);
+  const awaitingInitialLoad = active && !loadFailed && (!ready || !listingAskedRef.current);
   // The initial listing does not gate creating: waiting would cost a round trip, and the cap still
   // applies once it lands. Readiness does: before `workspace_ready` there is no container to open a
   // PTY in. The button stays visible and disabled, since the wait is short.
   const canCreate = ready && !loadFailed && occupied < maxSessions;
 
   function retryLoad() {
-    loadedWorkspaceRef.current = null;
     setError(null);
     setLoadFailed(false);
   }
@@ -313,14 +268,13 @@ export function TerminalWorkspace({
    * pane or the focus, and the failure stands. A terminal the failed open made is shown as an
    * opened one instead, and the failure is withdrawn.
    */
-  async function recoverFailedOpen(cause: unknown, request: OpenRequest, placement: Placement) {
+  async function recoverFailedOpen(cause: unknown, placement: Placement) {
     let listed: AgentTerminalApi[];
     try {
-      listed = (await listAgentTerminals(request.jobId)).terminals;
+      listed = (await listAgentTerminals(jobId)).terminals;
     } catch {
       return;
     }
-    if (!requestIsCurrent(request.workspace, request.generation)) return;
     const named = madeBy(cause);
     const made = listed.find((terminal) => terminal.id === named);
     const others = listed.filter((terminal) => terminal !== made);
@@ -335,36 +289,34 @@ export function TerminalWorkspace({
 
   async function create(mode: 'new' | 'split', paneIndex = 0, signingIn = false) {
     if (!canCreate || busy) return;
-    const request = { jobId, workspace: workspaceKey, generation: workspaceGenerationRef.current };
-    const isCurrent = () => requestIsCurrent(request.workspace, request.generation);
     const placement = { mode, paneIndex, signingIn };
     setBusy(true);
     setError(null);
     try {
       const { terminal: session, stream } = await openAgentTerminal(
-        request.jobId,
+        jobId,
         estimateSize(sectionRef.current),
         { signIn: signingIn },
       );
-      if (!isCurrent()) {
+      if (!mountedRef.current) {
         stream.release();
-        deleteAbandoned(request.jobId, session.id);
+        deleteAbandoned(jobId, session.id);
         return;
       }
       openedRef.current.set(session.id, handedOver(openedRef.current, session.id, stream));
       show(session, placement);
     } catch (cause: unknown) {
-      if (isCurrent()) {
+      if (mountedRef.current) {
         setError(failure(cause, 'terminal.createFailed'));
         // The panel stays busy until it knows whether the terminal was made.
-        await recoverFailedOpen(cause, request, placement);
+        await recoverFailedOpen(cause, placement);
       } else {
         // The panel has left, so a terminal made before its attach failed is abandoned too.
         const made = madeBy(cause);
-        if (made) deleteAbandoned(request.jobId, made);
+        if (made) deleteAbandoned(jobId, made);
       }
     } finally {
-      if (isCurrent()) setBusy(false);
+      setBusy(false);
     }
   }
 
@@ -391,7 +343,6 @@ export function TerminalWorkspace({
   const startSignIn = useRef(signInHere);
   startSignIn.current = signInHere;
   const offersSignIn = Boolean(signIn);
-  const listed = listedWorkspace === workspaceKey;
   useEffect(() => {
     if (signInRequest === undefined || handledSignInRef.current === signInRequest) return;
     if (!offersSignIn || !listed || !startSignIn.current()) return;
@@ -410,34 +361,28 @@ export function TerminalWorkspace({
 
   async function kill(terminalId: string) {
     if (busy) return;
-    const requestJobId = jobId;
-    const requestWorkspace = workspaceKey;
-    const generation = workspaceGenerationRef.current;
     setBusy(true);
     setError(null);
     // A login closed before it finished is no sign-in, whatever it reports as it ends.
     const signingIn = signInIdsRef.current.delete(terminalId);
     try {
-      await deleteAgentTerminal(requestJobId, terminalId);
-      if (!requestIsCurrent(requestWorkspace, generation)) return;
+      await deleteAgentTerminal(jobId, terminalId);
       setSessions((current) => current.filter((session) => session.id !== terminalId));
     } catch (cause: unknown) {
       if (signingIn) signInIdsRef.current.add(terminalId);
-      if (!requestIsCurrent(requestWorkspace, generation)) return;
+      if (!mountedRef.current) return;
       try {
-        const refreshed = (await listAgentTerminals(requestJobId)).terminals;
-        if (!requestIsCurrent(requestWorkspace, generation)) return;
+        const refreshed = (await listAgentTerminals(jobId)).terminals;
         if (!refreshed.some((session) => session.id === terminalId)) {
           setSessions(refreshed);
           return;
         }
       } catch {
         // Keep the original error when reconciliation is unavailable.
-        if (!requestIsCurrent(requestWorkspace, generation)) return;
       }
       setError(failure(cause, 'terminal.killFailed'));
     } finally {
-      if (requestIsCurrent(requestWorkspace, generation)) setBusy(false);
+      setBusy(false);
     }
   }
 
@@ -450,13 +395,11 @@ export function TerminalWorkspace({
       onSignedIn?.();
       return;
     }
-    // Not after a move to another chat, nor once this tab has gone.
-    const requestWorkspace = currentWorkspaceRef.current;
-    const generation = workspaceGenerationRef.current;
     void keepAgentSignIn(jobIdRef.current)
       .catch(() => false)
       .then(() => {
-        if (requestIsCurrent(requestWorkspace, generation)) onSignedIn?.();
+        // Not once this tab has gone.
+        if (mountedRef.current) onSignedIn?.();
       });
   }
 

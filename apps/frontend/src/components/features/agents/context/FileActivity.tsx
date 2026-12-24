@@ -44,14 +44,12 @@ const DEFAULT_QUERY: Query = { sort: 'active', filter: 'all', q: '' };
 
 export function FileActivity({
   jobId,
-  conversationKey,
   onOpenPoint,
   onOpenTurn,
   revision,
   active,
 }: {
   jobId: string;
-  conversationKey: string;
   onOpenPoint: OpenPoint;
   onOpenTurn: OpenTurn;
   /** Changes when the conversation's recorded history does; the section then reads again. */
@@ -67,7 +65,7 @@ export function FileActivity({
   usePoll(() => setRefreshes((count) => count + 1), active ? ACTIVE_REFRESH_MS : null);
   const readRevision = `${jobId}:${revision}:${refreshes}`;
   const list = usePagedRead<FileActivityApi>(
-    [conversationKey, query.sort, query.filter, query.q].join('\u0000'),
+    [query.sort, query.filter, query.q].join('\u0000'),
     readRevision,
     (cursor, signal) => getAgentFileActivity(jobId, { ...query, limit: PAGE, cursor }, signal),
   );
@@ -136,7 +134,6 @@ export function FileActivity({
           expanded={expanded}
           onToggle={toggle}
           jobId={jobId}
-          conversationKey={conversationKey}
           nowMs={view ? Date.parse(view.generated_at) : Date.now()}
           revision={readRevision}
           onOpenPoint={onOpenPoint}
@@ -162,7 +159,6 @@ function FileList({
   expanded: ReadonlySet<string>;
   onToggle: (path: string) => void;
   jobId: string;
-  conversationKey: string;
   nowMs: number;
   revision: string;
   onOpenPoint: OpenPoint;

@@ -41,14 +41,11 @@ const SORT_LABEL: Record<CommandSort, TranslationKey> = {
 
 export function CommandExecutions({
   jobId,
-  conversationKey,
   active,
   onOpenPoint,
   onOpenTurn,
 }: {
   jobId: string;
-  /** The conversation the data belongs to; a change drops what was loaded. */
-  conversationKey: string;
   active: boolean;
   onOpenPoint: OpenPoint;
   onOpenTurn: OpenTurn;
@@ -68,7 +65,6 @@ export function CommandExecutions({
   const [text, setText] = useSearchText(query.q, (q) => update({ q }));
   const { pages, error, moreError, loading, more, showMore } = useCommandPages(
     jobId,
-    conversationKey,
     query,
     active,
   );

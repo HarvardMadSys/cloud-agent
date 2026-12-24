@@ -3,7 +3,7 @@
 import { useT } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { type AgentConfigApi, type AgentJobApi } from '@/lib/api/agents';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { InheritedModel } from '../composer/ConversationComposer';
 import { effortFits, effortOffer } from '../composer/effort';
 import {
@@ -42,16 +42,11 @@ export function inheritedFrom(parentTurn: AgentJobApi | undefined, job: AgentJob
  */
 export function useJobComposerSettings(job: AgentJob, inherited: InheritedModel) {
   const t = useT();
-  const threadId = job.threadId;
   const [config, setConfig] = useState<AgentConfigApi | null>(null);
-  // The model and effort the owner picked; `null` inherits the latest turn's.
+  // The model and effort the owner picked; `null` inherits the latest turn's. An unsent choice
+  // belongs to the conversation, also when a PR action advances it to another turn.
   const [chosenModel, setChosenModel] = useState<ModelChoice | null>(null);
   const [chosenEffort, setChosenEffort] = useState<string | null>(null);
-  // Unsent choices belong to the conversation, also when a PR action advances it to another turn.
-  useEffect(() => {
-    setChosenModel(null);
-    setChosenEffort(null);
-  }, [threadId]);
   const { model: inheritedModel, modelConnectionId: inheritedSource } = inherited;
   const inheritedChoice = useMemo(
     () => turnChoice({ model: inheritedModel, modelConnectionId: inheritedSource }),

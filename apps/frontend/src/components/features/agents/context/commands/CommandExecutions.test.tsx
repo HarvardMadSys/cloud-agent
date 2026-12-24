@@ -125,7 +125,6 @@ function renderSection(props: Partial<Parameters<typeof CommandExecutions>[0]> =
     <LocaleProvider>
       <CommandExecutions
         jobId="j1"
-        conversationKey="t1"
         active={false}
         onOpenPoint={vi.fn()}
         onOpenTurn={vi.fn()}
@@ -455,13 +454,7 @@ it('refreshes a running turn with a request whose signal stays live, and renders
   try {
     render(
       <LocaleProvider>
-        <CommandExecutions
-          jobId="j1"
-          conversationKey="t1"
-          active
-          onOpenPoint={vi.fn()}
-          onOpenTurn={vi.fn()}
-        />
+        <CommandExecutions jobId="j1" active onOpenPoint={vi.fn()} onOpenTurn={vi.fn()} />
       </LocaleProvider>,
     );
     await waitFor(() => expect(mocked).toHaveBeenCalledTimes(1));
@@ -574,7 +567,6 @@ describe('a refresh after Show more', () => {
 it('reads once more when a turn stops running, so a settled command is not left Running', async () => {
   const props = {
     jobId: 'j1',
-    conversationKey: 't1',
     onOpenPoint: vi.fn(),
     onOpenTurn: vi.fn(),
   };
@@ -615,13 +607,7 @@ it('drops detail state when a refreshed result replaces the old one', async () =
   try {
     render(
       <LocaleProvider>
-        <CommandExecutions
-          jobId="j1"
-          conversationKey="t1"
-          active
-          onOpenPoint={vi.fn()}
-          onOpenTurn={vi.fn()}
-        />
+        <CommandExecutions jobId="j1" active onOpenPoint={vi.fn()} onOpenTurn={vi.fn()} />
       </LocaleProvider>,
     );
     const list = await screen.findByRole('list', { name: 'Command executions' });
@@ -732,7 +718,6 @@ it('runs the queued final refresh after a settlement that lands mid-read', async
   mocked.mockResolvedValue(page({ executions: [execution({ status: 'completed' })] }));
   const props = {
     jobId: 'j1',
-    conversationKey: 't1',
     onOpenPoint: vi.fn(),
     onOpenTurn: vi.fn(),
   };
@@ -770,7 +755,6 @@ it('runs the queued final refresh when the tab becomes visible again', async () 
   mocked.mockResolvedValue(page({ executions: [execution({ status: 'running' })] }));
   const props = {
     jobId: 'j1',
-    conversationKey: 't1',
     onOpenPoint: vi.fn(),
     onOpenTurn: vi.fn(),
   };
@@ -805,26 +789,14 @@ it("does not let an aborted older read clear the newer request's state", async (
   mocked.mockResolvedValue(page());
   const { rerender } = render(
     <LocaleProvider>
-      <CommandExecutions
-        jobId="j1"
-        conversationKey="t1"
-        active={false}
-        onOpenPoint={vi.fn()}
-        onOpenTurn={vi.fn()}
-      />
+      <CommandExecutions jobId="j1" active={false} onOpenPoint={vi.fn()} onOpenTurn={vi.fn()} />
     </LocaleProvider>,
   );
   await waitFor(() => expect(mocked).toHaveBeenCalledTimes(1));
   mocked.mockImplementationOnce(() => new Promise<ThreadCommandsApi>(() => {}));
   rerender(
     <LocaleProvider>
-      <CommandExecutions
-        jobId="j2"
-        conversationKey="t2"
-        active={false}
-        onOpenPoint={vi.fn()}
-        onOpenTurn={vi.fn()}
-      />
+      <CommandExecutions jobId="j2" active={false} onOpenPoint={vi.fn()} onOpenTurn={vi.fn()} />
     </LocaleProvider>,
   );
   await waitFor(() => expect(mocked).toHaveBeenCalledTimes(2));
@@ -846,13 +818,7 @@ describe('CommandExecutions through a change of language', () => {
     return render(
       <LocaleProvider>
         <LanguageMenu />
-        <CommandExecutions
-          jobId="j1"
-          conversationKey="t1"
-          active={false}
-          onOpenPoint={vi.fn()}
-          onOpenTurn={vi.fn()}
-        />
+        <CommandExecutions jobId="j1" active={false} onOpenPoint={vi.fn()} onOpenTurn={vi.fn()} />
       </LocaleProvider>,
     );
   }

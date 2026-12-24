@@ -81,7 +81,7 @@ describe('TerminalWorkspace', () => {
     const view = render(<TerminalWorkspace jobId="job-1" active />);
     await screen.findByRole('application', { name: 'Terminal 1 terminal' });
     expect(screen.getByRole('button', { name: 'New terminal' })).toBeDisabled();
-    view.rerender(<TerminalWorkspace jobId="job-2" active />);
+    view.rerender(<TerminalWorkspace key="job-2" jobId="job-2" active />);
     await screen.findByRole('application', { name: 'Terminal 1 terminal' });
     await waitFor(() => expectReady(screen.getByRole('button', { name: 'New terminal' })));
   });
@@ -446,7 +446,7 @@ describe('TerminalWorkspace', () => {
 
     const view = render(<TerminalWorkspace jobId="job-a" active />);
     fireEvent.click(await screen.findByRole('button', { name: 'New terminal' }));
-    view.rerender(<TerminalWorkspace jobId="job-b" active />);
+    view.rerender(<TerminalWorkspace key="job-b" jobId="job-b" active />);
     await waitFor(() => expect(listAgentTerminals).toHaveBeenCalledWith('job-b'));
 
     resolveCreate.resolve(opened);
@@ -533,7 +533,7 @@ describe('TerminalWorkspace', () => {
     const view = render(<TerminalWorkspace jobId="job-a" active />);
     fireEvent.click(await screen.findByRole('button', { name: 'Kill Terminal 1' }));
     expect(screen.getByRole('tab', { name: 'Terminal 1 · zsh' })).toBeDisabled();
-    view.rerender(<TerminalWorkspace jobId="job-b" active />);
+    view.rerender(<TerminalWorkspace key="job-b" jobId="job-b" active />);
     const selectedTab = await screen.findByRole('tab', { name: 'Terminal 1 · zsh' });
     expect(selectedTab).toHaveAttribute('aria-selected', 'true');
     expect(selectedTab).toBeEnabled();
@@ -558,7 +558,7 @@ describe('TerminalWorkspace', () => {
     const view = render(<TerminalWorkspace jobId="job-a" active />);
     fireEvent.click(await screen.findByRole('button', { name: 'Kill Terminal 1' }));
     await waitFor(() => expect(listAgentTerminals).toHaveBeenCalledTimes(2));
-    view.rerender(<TerminalWorkspace jobId="job-b" active />);
+    view.rerender(<TerminalWorkspace key="job-b" jobId="job-b" active />);
     await waitFor(() => expect(listAgentTerminals).toHaveBeenLastCalledWith('job-b'));
     await act(async () => failListing(new Error('Workspace is unavailable')));
     expect(await screen.findByRole('tab', { name: 'Terminal 1 · zsh' })).toBeEnabled();
@@ -658,13 +658,13 @@ describe('TerminalWorkspace', () => {
   it('keeps its terminals open across turns of the same chat', async () => {
     const first = terminal('term-1');
     vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([first]));
-    const view = render(<TerminalWorkspace jobId="job-1" workspaceKey="thread-1" active />);
+    const view = render(<TerminalWorkspace jobId="job-1" active />);
     await screen.findByRole('application', { name: 'Terminal 1 terminal' });
     await waitFor(() => expect(xterm.instances).toHaveLength(1));
 
-    view.rerender(<TerminalWorkspace jobId="job-2" workspaceKey="thread-1" active ready={false} />);
+    view.rerender(<TerminalWorkspace jobId="job-2" active ready={false} />);
     expect(screen.getByRole('application', { name: 'Terminal 1 terminal' })).toBeInTheDocument();
-    view.rerender(<TerminalWorkspace jobId="job-2" workspaceKey="thread-1" active ready />);
+    view.rerender(<TerminalWorkspace jobId="job-2" active ready />);
 
     xterm.instances[0].emitData('pwd\r');
     await waitFor(() =>

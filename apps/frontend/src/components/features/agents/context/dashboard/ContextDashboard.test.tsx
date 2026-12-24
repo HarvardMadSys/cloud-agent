@@ -229,13 +229,11 @@ const JOBS: AgentJobApi[] = [1, 2].map((turn) =>
 
 function Harness({
   jobId = 'j',
-  conversationKey = 'k',
   data = view(),
   stats = STATS,
   jobs,
 }: {
   jobId?: string;
-  conversationKey?: string;
   data?: ThreadContextApi;
   stats?: AgentThreadStatsApi | null;
   /** The conversation's turn rows, which the page's metrics read the runs' Elapsed from. */
@@ -244,8 +242,7 @@ function Harness({
   const [selected, setSelected] = useState<number | null>(null);
   const dashboard = (
     <ContextDashboard
-      job={{ id: jobId, threadId: conversationKey }}
-      conversationKey={conversationKey}
+      job={{ id: jobId, threadId: 'k' }}
       view={data}
       stats={stats}
       nowMs={Date.parse('2026-10-29T12:00:00Z')}
@@ -375,10 +372,10 @@ describe('ContextDashboard', () => {
     vi.mocked(getThreadContextTiming)
       .mockImplementationOnce(() => new Promise((resolve) => (resolveFirst = resolve)))
       .mockResolvedValueOnce(null);
-    const { rerender } = show({ jobId: 'a', conversationKey: 'a' });
+    const { rerender } = show({ jobId: 'a' });
     rerender(
       <LocaleProvider>
-        <Harness jobId="b" conversationKey="b" />
+        <Harness key="b" jobId="b" />
       </LocaleProvider>,
     );
     await act(async () => resolveFirst(TIMING));
@@ -688,7 +685,6 @@ describe('ContextDashboard', () => {
           </button>
           <ContextDashboard
             job={{ id: 'j' }}
-            conversationKey="k"
             view={data}
             nowMs={0}
             selected={selected}
@@ -908,7 +904,7 @@ describe('ContextDashboard', () => {
     );
     rerender(
       <LocaleProvider>
-        <Harness conversationKey="other" />
+        <Harness key="other" />
       </LocaleProvider>,
     );
     expect(within(card('Context trend')).getByRole('button', { name: 'Overview' })).toHaveAttribute(
@@ -932,7 +928,6 @@ describe('ContextDashboard', () => {
           </button>
           <ContextDashboard
             job={{ id: 'j' }}
-            conversationKey="k"
             view={data}
             nowMs={0}
             selected={selected}

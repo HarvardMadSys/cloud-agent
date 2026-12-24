@@ -1,8 +1,8 @@
 'use client';
 
-// The compositions the dashboard reads, one per request event, kept per conversation. A kept one is
-// final only once a later turn started: the newest turn's are read again with each read of the
-// view, since its measured prefix and stored items can arrive after the request is listed.
+// The compositions the dashboard reads, one per request event. A kept one is final only once a
+// later turn started: the newest turn's are read again with each read of the view, since its
+// measured prefix and stored items can arrive after the request is listed.
 
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -12,9 +12,8 @@ import {
   type ThreadContextApi,
 } from '@/lib/api/agents';
 
-/** Compositions kept for one conversation, by request event. */
+/** The compositions kept, by request event. */
 export interface CompositionCache {
-  key: string;
   map: Map<number, { value: RequestCompositionApi; version: string }>;
   /** The view's latest read and its newest turn, which a kept entry is checked against. */
   view: { generatedAt: string; newestTurn: number | null };
@@ -33,14 +32,8 @@ function viewOf(view: ThreadContextApi): CompositionCache['view'] {
   return { generatedAt: view.generated_at, newestTurn: view.requests.at(-1)?.turn_no ?? null };
 }
 
-export function useCompositionCache(
-  conversationKey: string,
-  view: ThreadContextApi,
-): CompositionCache {
-  const cache = useRef<CompositionCache | null>(null);
-  if (cache.current?.key !== conversationKey) {
-    cache.current = { key: conversationKey, map: new Map(), view: viewOf(view) };
-  }
+export function useCompositionCache(view: ThreadContextApi): CompositionCache {
+  const cache = useRef<CompositionCache>({ map: new Map(), view: viewOf(view) });
   cache.current.view = viewOf(view);
   return cache.current;
 }
@@ -69,7 +62,6 @@ export function useComposition(
   const eventId = point?.event_id ?? null;
   const version = point ? versionOf(cache, point) : '';
   const [state, setState] = useState<{
-    cache: CompositionCache;
     eventId: number;
     value: RequestCompositionApi | null;
     error: boolean;
@@ -77,29 +69,29 @@ export function useComposition(
   useEffect(() => {
     if (eventId === null) return undefined;
     const kept = cache.map.get(eventId);
-    if (kept) setState({ cache, eventId, value: kept.value, error: false });
+    if (kept) setState({ eventId, value: kept.value, error: false });
     if (kept?.version === version) return undefined;
     const controller = new AbortController();
     getRequestComposition(jobId, eventId, controller.signal).then(
       (value) => {
         if (controller.signal.aborted) return;
         if (value) keep(cache, eventId, value, version);
-        setState({ cache, eventId, value, error: false });
+        setState({ eventId, value, error: false });
       },
       () => {
         if (controller.signal.aborted) return;
         // A failed read leaves what was read before on screen.
         setState((previous) =>
-          previous?.cache === cache && previous.eventId === eventId && previous.value
+          previous?.eventId === eventId && previous.value
             ? previous
-            : { cache, eventId, value: null, error: true },
+            : { eventId, value: null, error: true },
         );
       },
     );
     return () => controller.abort();
   }, [jobId, eventId, cache, version]);
   if (eventId === null) return { value: null, loading: false, error: false };
-  if (state?.cache !== cache) return { value: null, loading: true, error: false };
+  if (!state) return { value: null, loading: true, error: false };
   // The one before it stays, so that a live run's cards do not blink to a loading line.
   if (state.eventId !== eventId) return { value: state.value, loading: true, error: false };
   return { value: state.value, loading: false, error: state.error };

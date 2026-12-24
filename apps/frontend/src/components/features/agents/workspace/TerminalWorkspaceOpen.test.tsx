@@ -351,7 +351,7 @@ describe('an open that failed', () => {
     press(screen.getByRole('button', { name: 'New terminal' }));
     await waitFor(() => expect(listings()).toHaveLength(2));
     expectWaiting(screen.getByRole('button', { name: 'New terminal' }));
-    view.rerender(<TerminalWorkspace jobId="job-2" active />);
+    view.rerender(<TerminalWorkspace key="job-2" jobId="job-2" active />);
     await waitFor(() => expect(listings()).toHaveLength(3));
     await screen.findByText('No open terminals');
 
@@ -372,7 +372,7 @@ describe('an open the panel left while it was pending', () => {
   const REFUSED = { status: 409, body: REFUSAL };
   const DELETED = ['DELETE /v1/agent/jobs/job-1/terminals/term_1'];
   const moveAway = (view: RenderResult) =>
-    view.rerender(<TerminalWorkspace jobId="job-2" active />);
+    view.rerender(<TerminalWorkspace key="job-2" jobId="job-2" active />);
   const close = (view: RenderResult) => view.unmount();
 
   it.each([

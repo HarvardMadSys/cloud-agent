@@ -42,21 +42,19 @@ it('opens with no side chat, numbers the tabs the + button creates and pins each
 });
 
 it('isolates open tabs and selection by account and main conversation, restoring them on return', () => {
-  const { result, rerender } = renderHook(({ userId, job }) => useWorkspaceTabs(userId, job, []), {
-    initialProps: { userId: 'owner', job: source },
-  });
+  const open = (userId: string, job: AgentJob) =>
+    renderHook(() => useWorkspaceTabs(userId, job, [])).result;
+  const first = open('owner', source);
   act(() => {
-    result.current.add();
+    first.current.add();
   });
-  const created = result.current.selected;
-  rerender({ userId: 'other', job: source });
-  expect(result.current.chats).toEqual([]);
-  expect(result.current.selected).toBe('git');
-  rerender({ userId: 'owner', job: { ...source, threadId: 'different' } });
-  expect(result.current.chats).toEqual([]);
-  rerender({ userId: 'owner', job: source });
-  expect(result.current.chats).toHaveLength(1);
-  expect(result.current.selected).toBe(created);
+  const other = open('other', source);
+  expect(other.current.chats).toEqual([]);
+  expect(other.current.selected).toBe('git');
+  expect(open('owner', { ...source, threadId: 'different' }).current.chats).toEqual([]);
+  const again = open('owner', source);
+  expect(again.current.chats).toHaveLength(1);
+  expect(again.current.selected).toBe(first.current.selected);
 });
 
 it('falls back to Git from a selection that names no tab, keeping the open chats', () => {

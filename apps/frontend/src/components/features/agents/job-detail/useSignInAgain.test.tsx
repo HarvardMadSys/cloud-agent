@@ -197,9 +197,10 @@ describe('the sign-in a turn that failed for want of it offers', () => {
   });
 
   it('sends nothing into another conversation', () => {
-    const { result, rerender } = render(failedTurn());
-    act(() => result.current.outcome?.onSignIn());
-    rerender({ job: failedTurn({ thread_id: 'athr_2' }), queue: pendingQueue() });
+    const first = render(failedTurn());
+    act(() => first.result.current.outcome?.onSignIn());
+    first.unmount();
+    const { result } = render(failedTurn({ thread_id: 'athr_2' }));
     act(() => result.current.signedIn());
     expect(submitThreadMessage).not.toHaveBeenCalled();
   });

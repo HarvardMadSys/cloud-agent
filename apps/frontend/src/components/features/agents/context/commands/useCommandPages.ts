@@ -31,12 +31,7 @@ type Load = 'first' | 'more' | 'refresh';
  * read while a turn runs, and once more when it settles. One that is due while a read is in flight
  * or the page is hidden waits, and Show more goes ahead of one that is running.
  */
-export function useCommandPages(
-  jobId: string,
-  conversationKey: string,
-  query: CommandQuery,
-  active: boolean,
-) {
+export function useCommandPages(jobId: string, query: CommandQuery, active: boolean) {
   const [pages, setPages] = useState<ThreadCommandsApi[]>([]);
   // Translated as it is shown: a read that depended on `t` would run again at a change of language.
   const [error, setError] = useState<Message | null>(null);
@@ -136,7 +131,7 @@ export function useCommandPages(
       inFlight.current?.controller.abort();
       inFlight.current = null;
     };
-  }, [load, show, conversationKey]);
+  }, [load, show]);
 
   useEffect(() => {
     const onVisible = () => runRefresh.current();

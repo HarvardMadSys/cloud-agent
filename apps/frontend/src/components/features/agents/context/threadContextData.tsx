@@ -1,8 +1,7 @@
 'use client';
 
 // One conversation's Context view data, read and polled once for the whole page, and only while
-// something shows it or is about to. It is kept with its conversation, so one's context never
-// shows under another's title.
+// something shows it or is about to.
 
 import {
   createContext,
@@ -28,8 +27,6 @@ const CONTEXT_REFRESH_MS = 5_000;
 const PREPARED_MS = 4_000;
 
 interface Loaded {
-  /** The conversation this data belongs to. */
-  key: string;
   view: ThreadContextApi | null;
   missing: boolean;
   /** Why the last read failed, translated as it is shown. */
@@ -49,6 +46,8 @@ interface Actions {
   open: () => void;
 }
 
+const UNREAD: Loaded = { view: null, missing: false, error: null };
+
 const ThreadContextStore = createContext<Store | null>(null);
 const ThreadContextActions = createContext<Actions | null>(null);
 
@@ -57,47 +56,41 @@ export function ThreadContextProvider({
   onOpen,
   children,
 }: {
-  job: Pick<AgentJob, 'id' | 'threadId' | 'state' | 'conversationState'>;
+  job: Pick<AgentJob, 'id' | 'state' | 'conversationState'>;
   /** How this page shows the context when asked (`/context`). */
   onOpen: () => void;
   children: ReactNode;
 }) {
-  const key = job.threadId;
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [loaded, setLoaded] = useState(UNREAD);
   const [watchers, setWatchers] = useState(0);
-  /** The conversation a reader is about to open the context of. */
-  const [prepared, setPrepared] = useState<string | null>(null);
+  /** A reader is about to open the context. */
+  const [prepared, setPrepared] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const jobId = useRef(job.id);
   jobId.current = job.id;
   const shown = useRef(false);
   shown.current = watchers > 0;
-  const watching = watchers > 0 || prepared === key;
-  const current = loaded?.key === key ? loaded : null;
+  const watching = watchers > 0 || prepared;
 
   const load = useCallback(
     async (signal: AbortSignal) => {
       try {
         const next = await getAgentThreadContext(jobId.current, signal);
         if (signal.aborted) return;
-        setLoaded({ key, view: next, missing: next === null, error: null });
+        setLoaded({ view: next, missing: next === null, error: null });
       } catch (cause) {
         if (signal.aborted) return;
         if (!shown.current) {
           // No one is waiting for this answer, and the view reads for itself when it opens.
-          setPrepared(null);
+          setPrepared(false);
           return;
         }
         const message = failure(cause, 'context.loadError');
-        setLoaded((previous) =>
-          previous?.key === key
-            ? { ...previous, error: message }
-            : { key, view: null, missing: false, error: message },
-        );
+        setLoaded((previous) => ({ ...previous, error: message }));
       }
     },
     // Not `t`, which would read the conversation again at a change of language.
-    [key],
+    [],
   );
 
   // The one read under way. A new reason to read replaces it; the refresh waits for it instead, or
@@ -140,15 +133,15 @@ export function ThreadContextProvider({
   }, [watching, read]);
 
   useEffect(() => {
-    if (prepared === null) return undefined;
-    const timer = window.setTimeout(() => setPrepared(null), PREPARED_MS);
+    if (!prepared) return undefined;
+    const timer = window.setTimeout(() => setPrepared(false), PREPARED_MS);
     return () => window.clearTimeout(timer);
   }, [prepared]);
 
   const active =
     isActiveJobState(job.state) ||
     isActiveConversationState(job.conversationState) ||
-    Boolean(current?.view?.latest?.turn_active);
+    Boolean(loaded.view?.latest?.turn_active);
   useEffect(() => {
     if (!watching || !active) return undefined;
     const timer = window.setInterval(() => {
@@ -164,18 +157,12 @@ export function ThreadContextProvider({
     return () => {
       setWatchers((count) => count - 1);
       // The next opening reads again.
-      setPrepared(null);
+      setPrepared(false);
     };
   }, []);
-  const prepare = useCallback(() => setPrepared(key), [key]);
+  const prepare = useCallback(() => setPrepared(true), []);
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
-  const store = useMemo<Store>(
-    () => ({
-      ...(current ?? { key, view: null, missing: false, error: null }),
-      retry,
-    }),
-    [key, current, retry],
-  );
+  const store = useMemo<Store>(() => ({ ...loaded, retry }), [loaded, retry]);
   const actions = useMemo<Actions>(
     () => ({ watch, prepare, open: onOpen }),
     [watch, prepare, onOpen],

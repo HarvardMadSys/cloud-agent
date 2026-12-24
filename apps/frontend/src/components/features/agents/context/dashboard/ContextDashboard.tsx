@@ -47,27 +47,26 @@ export function layoutFor(width: number): DashboardLayout {
 }
 
 /** Timing is read when the dashboard shows and again when a turn settles, never polled. */
-function useThreadTiming(jobId: string, conversationKey: string, settled: string) {
-  const [state, setState] = useState<{ key: string; timing: ThreadTimingApi | null } | null>(null);
+function useThreadTiming(jobId: string, settled: string) {
+  /** Undefined until the first read is back. */
+  const [timing, setTiming] = useState<ThreadTimingApi | null>();
   useEffect(() => {
     const controller = new AbortController();
     getThreadContextTiming(jobId, controller.signal).then(
-      (timing) => {
-        if (!controller.signal.aborted) setState({ key: conversationKey, timing });
+      (read) => {
+        if (!controller.signal.aborted) setTiming(read);
       },
       () => {
-        if (!controller.signal.aborted) setState({ key: conversationKey, timing: null });
+        if (!controller.signal.aborted) setTiming(null);
       },
     );
     return () => controller.abort();
-  }, [jobId, conversationKey, settled]);
-  const current = state?.key === conversationKey ? state : null;
-  return { timing: current?.timing ?? null, loading: current === null };
+  }, [jobId, settled]);
+  return { timing: timing ?? null, loading: timing === undefined };
 }
 
 export function ContextDashboard({
   job,
-  conversationKey,
   view,
   runUsage,
   stats,
@@ -80,7 +79,6 @@ export function ContextDashboard({
   trendRef,
 }: {
   job: ContextJob;
-  conversationKey: string;
   view: ThreadContextApi;
   /** The latest run's own tokens, a line under the conversation's totals. */
   runUsage: ReactNode;
@@ -97,9 +95,9 @@ export function ContextDashboard({
   const ref = useRef<HTMLDivElement>(null);
   const layout = layoutFor(useWidth(ref) || TWO_COLUMNS_PX);
   const settled = `${view.turns.length}:${view.turns.at(-1)?.state ?? ''}`;
-  const { timing, loading } = useThreadTiming(jobId, conversationKey, settled);
+  const { timing, loading } = useThreadTiming(jobId, settled);
   const point = view.requests.find((p) => p.index === selected) ?? view.requests.at(-1) ?? null;
-  const compositions = useCompositionCache(conversationKey, view);
+  const compositions = useCompositionCache(view);
   const composition = useComposition(jobId, compositions, point);
   // Held here, so that neither a new request nor a change of layout closes the dialog. An archived
   // or lost task takes no message, so a permission would change nothing there.
@@ -131,7 +129,6 @@ export function ContextDashboard({
     <div ref={trendRef} className="min-w-0 scroll-mt-3">
       <ContextTrend
         jobId={jobId}
-        conversationKey={conversationKey}
         points={view.requests}
         keys={view.category_keys}
         selected={point?.index ?? null}

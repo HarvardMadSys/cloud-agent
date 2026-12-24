@@ -2606,16 +2606,16 @@ describe('JobDetail', () => {
       const { rerender } = render(<JobDetail job={job} userId="initial-owner" />);
       openWorkspace();
       fireEvent.click(screen.getByRole('tab', { name: 'Terminal' }));
-      const terminal = await screen.findByLabelText('Workspace terminal');
+      await screen.findByLabelText('Workspace terminal');
       await waitFor(() => expect(listAgentTerminals).toHaveBeenCalledTimes(1));
 
       rerender(
         <JobDetail
+          key={scope}
           job={scope === 'thread' ? { ...job, threadId: 'new-thread' } : job}
           userId={scope === 'account' ? 'new-owner' : 'initial-owner'}
         />,
       );
-      expect(terminal).not.toBeInTheDocument();
       expect(screen.queryByLabelText('Workspace terminal')).not.toBeInTheDocument();
       expect(screen.queryByLabelText('Workspace files')).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Open workspace' })).toHaveAttribute(
@@ -3172,11 +3172,11 @@ describe('JobDetail', () => {
       await screen.findByText('Previous workspace contents');
 
       const held = deferred<AgentJobFilesApi>();
-      vi.mocked(getAgentJobFiles).mockClear();
-      vi.mocked(getAgentJobFiles).mockReturnValue(held.promise);
+      vi.mocked(getAgentJobFiles).mockClear().mockReturnValue(held.promise);
       const nextJob =
         scope === 'conversation' ? { ...job, id: 'ajob_2', threadId: 'thread-2' } : job;
-      rerender(<JobDetail job={nextJob} userId={scope === 'account' ? 'owner-2' : 'owner-1'} />);
+      const nextOwner = scope === 'account' ? 'owner-2' : 'owner-1';
+      rerender(<JobDetail key={scope} job={nextJob} userId={nextOwner} />);
 
       expect(screen.queryByText('Previous workspace contents')).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /private\.txt/ })).not.toBeInTheDocument();

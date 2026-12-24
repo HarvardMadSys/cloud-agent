@@ -96,13 +96,7 @@ function page(rows: CommandExecutionApi[], next: string | null = null): ThreadCo
 function renderSection() {
   return render(
     <LocaleProvider>
-      <CommandExecutions
-        jobId="j1"
-        conversationKey="t1"
-        active={false}
-        onOpenPoint={vi.fn()}
-        onOpenTurn={vi.fn()}
-      />
+      <CommandExecutions jobId="j1" active={false} onOpenPoint={vi.fn()} onOpenTurn={vi.fn()} />
     </LocaleProvider>,
   );
 }

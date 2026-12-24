@@ -171,7 +171,7 @@ describe('the follow-up’s line', () => {
 
   function show(props: Partial<Props> = {}, events: StoredEvent[] = []) {
     render(
-      <LatestRequestProvider threadId="a" events={events} loading={false}>
+      <LatestRequestProvider events={events} loading={false}>
         <FollowUpContextBar
           draft=""
           skills={[skill(1, 'review')]}

@@ -58,13 +58,9 @@ export function useSignInAgain({
   // Armed by the card's button. It outlives a login that fails, so a later sign-in that succeeds
   // still sends the message.
   const resend = useRef<Resend | null>(null);
-  const latest = useRef({ threadId: job.threadId, queue, onError, t });
-  latest.current = { threadId: job.threadId, queue, onError, t };
-  // A sign-in started in one conversation sends nothing in another, nor a message that is no longer
-  // the latest turn.
-  useEffect(() => {
-    resend.current = null;
-  }, [job.threadId]);
+  const latest = useRef({ queue, onError, t });
+  latest.current = { queue, onError, t };
+  // A message that is no longer the latest turn is not sent.
   useEffect(() => {
     if (resend.current && queue.latestJobId && queue.latestJobId !== resend.current.jobId) {
       resend.current = null;
@@ -74,7 +70,7 @@ export function useSignInAgain({
   const signedIn = useCallback(() => {
     const pending = resend.current;
     resend.current = null;
-    if (pending && pending.threadId === latest.current.threadId) void sendAgain(pending, latest);
+    if (pending) void sendAgain(pending, latest);
   }, []);
 
   const target = chatSignIn(config, job.modelConnectionId, job.runtime);
@@ -126,7 +122,6 @@ async function sendAgain(
   pending: Resend,
   latest: {
     current: {
-      threadId: string;
       queue: PendingQueue;
       onError: (message: string) => void;
       t: ReturnType<typeof useT>;
@@ -139,10 +134,9 @@ async function sendAgain(
       { prompt: pending.prompt, require_idle: true, expected_latest_job_id: pending.jobId },
       { requestId: signInResendRequestId(pending.threadId, pending.jobId) },
     );
-    if (latest.current.threadId === pending.threadId) latest.current.queue.apply(result);
+    latest.current.queue.apply(result);
   } catch (cause: unknown) {
-    const { threadId, queue, onError, t } = latest.current;
-    if (threadId !== pending.threadId) return;
+    const { queue, onError, t } = latest.current;
     if (cause instanceof APIError && cause.code === 'conversation_changed') {
       void queue.refresh();
       onError(t('subscription.resendChanged'));

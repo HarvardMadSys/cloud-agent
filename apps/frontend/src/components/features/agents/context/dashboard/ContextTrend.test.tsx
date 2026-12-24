@@ -48,7 +48,6 @@ function Trend({ points = POINTS }: { points?: ContextPointApi[] }) {
     <LocaleProvider>
       <ContextTrend
         jobId="j"
-        conversationKey="c"
         points={points}
         keys={['tool_results']}
         selected={selected}
