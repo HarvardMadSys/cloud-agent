@@ -29,6 +29,12 @@ logger = logging.getLogger(__name__)
 _PUBLIC_OPERATION_STATES = {"pending": "queued", "waiting": "retry_wait"}
 
 
+#: A failed acquisition that is deleting its server, or could not confirm that it did. Its Host, if
+#: it has one, is still held from all work. ``acquire`` is the operation's row.
+_GIVEN_UP_SQL = """(acquire.kind='acquire' AND acquire.step='releasing_failed'
+                    AND acquire.state NOT IN ('succeeded','failed','cancelled'))"""
+
+
 def _in_move_out_window(member: dict[str, Any]) -> bool:
     """Whether a member's lease has entered the window in which its groups move out."""
     expires = member.get("expires_at")
@@ -242,7 +248,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
             await conn.fetchrow("SELECT * FROM agent_cloudlab_autoscaling_runtime WHERE id")
         )
         member_rows = await conn.fetch(
-            """SELECT m.allocation_id,m.deployment_profile,m.state AS persisted_state,
+            f"""SELECT m.allocation_id,m.deployment_profile,m.state AS persisted_state,
                       m.created_at,m.updated_at,a.desired_state,a.observed_state,
                       a.release_committed_at,a.expires_at,a.expiration_known,
                       a.policy AS renewal_policy,NOW() AS observed_now,
@@ -254,9 +260,13 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                       acquire.id AS latest_acquire_operation_id,
                       acquire.state AS latest_acquire_state,
                       acquire.message AS latest_acquire_message,
-                      acquire.completed_at AS latest_acquire_completed_at,
+                      acquire.result->'server_failed'->>'reason' AS latest_acquire_failure,
+                      COALESCE((acquire.result->'server_failed'->>'at')::timestamptz,
+                               acquire.completed_at) AS latest_acquire_completed_at,
+                      {_GIVEN_UP_SQL} AS given_up,
                       -- One that got no node usually found none free, so it is not counted.
-                      acquire.state='failed' AND (acquire.result ? 'gave_up' OR EXISTS (
+                      (acquire.state='failed' OR {_GIVEN_UP_SQL})
+                      AND (acquire.result ? 'gave_up' OR EXISTS (
                           SELECT 1 FROM agent_compute_nodes n
                           WHERE n.allocation_id=m.allocation_id
                       )) AS latest_acquire_server_failed,
@@ -287,7 +297,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                    ORDER BY o.created_at DESC,o.id DESC LIMIT 1
                ) latest ON TRUE
                LEFT JOIN LATERAL (
-                   SELECT o.id,o.state,o.message,o.completed_at,o.result
+                   SELECT o.id,o.kind,o.step,o.state,o.message,o.completed_at,o.result
                    FROM agent_compute_operations o
                    WHERE o.allocation_id=m.allocation_id AND o.kind='acquire'
                    ORDER BY o.created_at DESC,o.id DESC LIMIT 1
@@ -302,6 +312,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
             elif (
                 member["desired_state"] == "absent"
                 or member["release_committed_at"]
+                or member["given_up"]
                 or member["persisted_state"] == "retiring"
             ):
                 state = "retiring"
@@ -325,6 +336,9 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                         member["latest_operation_state"]
                     ),
                     "latest_operation_message": member["latest_operation_message"],
+                    "given_up": bool(member["given_up"]),
+                    # Its release is committed, or its failed acquisition is deleting it.
+                    "leaving": bool(member["release_committed_at"] or member["given_up"]),
                     "latest_retire_kind": member["latest_retire_kind"],
                     "latest_retire_state": self._public_operation_state(
                         member["latest_retire_state"]
@@ -334,6 +348,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                         member["latest_acquire_state"]
                     ),
                     "latest_acquire_message": member["latest_acquire_message"],
+                    "latest_acquire_failure": member["latest_acquire_failure"],
                     "latest_acquire_completed_at": member["latest_acquire_completed_at"],
                     "latest_acquire_server_failed": bool(member["latest_acquire_server_failed"]),
                     "created_at": member["created_at"],
@@ -673,16 +688,18 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 policy["deployment_profiles"],
             )
             blocked = await conn.fetchrow(
-                """SELECT o.state FROM agent_cloudlab_autoscaling_members m
+                f"""SELECT acquire.state FROM agent_cloudlab_autoscaling_members m
                    JOIN agent_compute_allocations a ON a.id=m.allocation_id
                    JOIN LATERAL (
-                       SELECT state FROM agent_compute_operations
+                       SELECT kind,step,state FROM agent_compute_operations
                        WHERE allocation_id=m.allocation_id AND kind='acquire'
                        ORDER BY created_at DESC,id DESC LIMIT 1
-                   ) o ON TRUE
+                   ) acquire ON TRUE
                    WHERE m.state<>'released'
                      AND a.observed_state NOT IN ('terminated','absent')
-                     AND o.state IN
+                     -- A server that is leaving needs nothing more of the pool.
+                     AND a.release_committed_at IS NULL AND NOT {_GIVEN_UP_SQL}
+                     AND acquire.state IN
                        ('pending','running','waiting','blocked','unknown','failed')
                    ORDER BY m.created_at LIMIT 1"""
             )
@@ -838,10 +855,12 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
             if await conn.fetchval("SELECT active_host FROM agent_runner_policy WHERE id"):
                 raise StorageConflict(ConflictCode.AUTOSCALING_PLACEMENT_PINNED)
             live_members = await conn.fetchval(
-                """SELECT count(*) FROM agent_cloudlab_autoscaling_members m
+                f"""SELECT count(*) FROM agent_cloudlab_autoscaling_members m
                    JOIN agent_compute_allocations a ON a.id=m.allocation_id
                    WHERE a.observed_state NOT IN ('terminated','absent')
-                     AND a.desired_state='present'"""
+                     AND a.desired_state='present'
+                     AND NOT EXISTS (SELECT 1 FROM agent_compute_operations acquire
+                                     WHERE acquire.allocation_id=a.id AND {_GIVEN_UP_SQL})"""
             )
             if live_members <= policy["min_hosts"]:
                 raise StorageConflict(ConflictCode.AUTOSCALING_MINIMUM_CAPACITY)
@@ -875,14 +894,16 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
             ):
                 raise StorageConflict(ConflictCode.AUTOSCALING_MEMBER_NOT_IDLE)
             in_flight = await conn.fetchval(
-                """SELECT 1 FROM agent_compute_operations o
+                f"""SELECT 1 FROM agent_compute_operations acquire
                    JOIN agent_cloudlab_autoscaling_members m
-                     ON m.allocation_id=o.allocation_id
+                     ON m.allocation_id=acquire.allocation_id
                    JOIN agent_compute_allocations a ON a.id=m.allocation_id
                    WHERE m.state<>'released'
                      AND a.observed_state NOT IN ('terminated','absent')
-                     AND o.kind IN ('acquire','retire','discard')
-                     AND o.state IN ('pending','running','waiting','blocked','unknown')
+                     AND acquire.kind IN ('acquire','retire','discard')
+                     AND acquire.state IN ('pending','running','waiting','blocked','unknown')
+                     -- A server that is leaving needs nothing more of the pool.
+                     AND a.release_committed_at IS NULL AND NOT {_GIVEN_UP_SQL}
                    LIMIT 1"""
             )
             if in_flight:

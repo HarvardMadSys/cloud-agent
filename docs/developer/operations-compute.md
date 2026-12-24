@@ -772,7 +772,9 @@ gives the reason.
   runs does not count, nor does time the control plane itself was away.
 - **Servers that fail.** The pool releases a server that its provider cannot set
   up or does not make ready within two hours, or whose node does not register its
-  SSH host keys in time, and adds another. After three in a row it adds no more,
+  SSH host keys in time, and adds another. It does the same with a server whose
+  Host is installed but that the control plane does not reach within 30 minutes,
+  if the records show that the server never took work. After three in a row it adds no more,
   though it still releases idle servers; **Current status** says so and why the last
   one failed, and `compute_pool_failed_servers` alerts once. Check the account, the
   node types and the profile at the provider, then save a change to the pool's
@@ -786,6 +788,16 @@ gives the reason.
   the message of the server's operation, under **Current status** and in **Admin →
   Servers**, says which type CloudLab "could not place". A profile CloudLab cannot
   set up looks the same, so check the profile when this lasts.
+- **A release that its provider has not confirmed.** The server takes no work any
+  more, is not renewed, and the pool adds and releases others meanwhile. The same
+  holds for a server that failed and that the pool deletes. It may still exist, so
+  it counts toward the maximum until the release is confirmed or its lease has
+  ended. **Last decision** says how many such servers there are when they keep the
+  pool from growing. `compute_operation_failing` alerts for each one whose release
+  stopped. If the provider no longer shows a failed server, the alert names it: look
+  for it there, delete it if it is still there, then
+  [force its removal](operations.md#removing-a-server). A release that stops before
+  it is committed stops the pool, because its server may still hold chats.
 - **A server without a confirmed slot limit** that still reports delays growth for
   the same 15 minutes, then no longer does while another server has one. It keeps
   counting toward the minimum.
@@ -852,6 +864,11 @@ chosen under **SSH key**.
    [force its removal](operations.md#removing-a-server). One that the auto-scaling
    pool added is released instead, unless its Host was already installed: its
    operation ends as `failed` with that reason, and the pool can add another.
+   A Host that is installed but not reached for 30 minutes, for example because its
+   tunnel does not connect, stops as `blocked` with `host_not_answering`, and
+   `compute_operation_failing` alerts. Check its tunnel settings and its network,
+   then retry to wait 30 more minutes, or release the server. The pool
+   [releases its own](#when-the-auto-scaling-pool-grows) instead.
 5. Optionally select the ready Host as the **global sandbox location**.
    Readiness does not change the saved location.
 6. Before enabling renewal, review the allocation's full scope. Attached or
@@ -913,8 +930,9 @@ its whole node list or failed six times in a row to stop a node's runner, and
 when the release of an abandoned replacement node stops for any reason. It is
 also sent at the sixth lost connection or unreadable answer in a row, when an
 acquisition or a release of a server of the auto-scaling pool stops for any
-reason, because the pool then adds no server, and when an update stops for any
-reason, because its Host takes no new chats. A release that stops after it is
+reason, because the pool then adds no server until that is settled, unless the
+server [is only waiting to be deleted](#when-the-auto-scaling-pool-grows), and
+when an update stops for any reason, because its Host takes no new chats. A release that stops after it is
 committed alerts for every server, because the server may cost money until its
 provider deletes it: the alert gives its name and ID there, to look for and delete.
 The alert names the Host or server and the kind of operation; the control plane's

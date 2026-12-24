@@ -10,7 +10,10 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from cloud_agent.application.compute_acquisition import ComputeAcquisition
+from cloud_agent.application.compute_acquisition import (
+    ComputeAcquisition,
+    deletes_failed_server,
+)
 from cloud_agent.application.compute_clock import moment as _moment, now as _now
 from cloud_agent.application.compute_creation_progress import missed_read
 from cloud_agent.application.compute_diagnostic_values import (
@@ -264,7 +267,8 @@ class ComputeReconciler:
                     now,
                     REJECTED_RECHECK_SECONDS if rejected else observation_seconds,
                 )
-            if row.get("release_committed_at"):
+            # A server that is leaving is neither renewed nor updated.
+            if row.get("release_committed_at") or deletes_failed_server(operations):
                 continue
             if release is not None and row.get("desired_state") == "present":
                 await self._queue_host_release(row, operations, release, now)
@@ -620,8 +624,12 @@ class ComputeReconciler:
         reasons: tuple[str, ...],
         *,
         diagnostics: dict[str, str | int | bool] | None = None,
+        settled: dict[str, Any] | None = None,
     ) -> None:
-        """Block the operation because its Host did not deploy, with the provider's facts."""
+        """Block the operation because its Host did not deploy, with the provider's facts.
+
+        ``settled`` is merged into the result with the same write.
+        """
         blocked = bootstrap_reasons(reasons)
         if not blocked:
             blocked = [
@@ -630,7 +638,7 @@ class ComputeReconciler:
                     "message": "Host deployment or readiness checks did not pass.",
                 }
             ]
-        result: dict[str, Any] = {"blocked_reasons": blocked}
+        result: dict[str, Any] = {**(settled or {}), "blocked_reasons": blocked}
         if diagnostics:
             error = ProviderError(
                 "host_initialization_failed",
