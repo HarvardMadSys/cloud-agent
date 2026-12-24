@@ -1,7 +1,8 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { failure, loadDictionary, say, translate } from '@/lib/i18n/translate';
 import * as client from '../client';
-import { createModelAccount, finishModelSignIn, startModelSignIn } from '../modelConnections';
+import { startModelSignIn } from '../modelConnections';
+import { createModelAccount, finishModelSignIn } from '../modelSetup';
 
 beforeAll(async () => {
   await loadDictionary('zh-CN');
@@ -11,8 +12,8 @@ afterEach(() => vi.restoreAllMocks());
 
 const REQUESTS = {
   start: startModelSignIn,
-  finish: () => finishModelSignIn('one-time-code', 'signed-state'),
-  account: createModelAccount,
+  finish: () => finishModelSignIn('one-time-code', 'signed-state', () => undefined),
+  account: () => createModelAccount(() => undefined),
 };
 
 async function refusal(

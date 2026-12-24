@@ -24,7 +24,11 @@ from cloud_agent import settings
 from cloud_agent.api import model_connections as connections_api, model_sign_in as api
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
-from cloud_agent.application import model_connection_check as check, model_sign_in as flow
+from cloud_agent.application import (
+    growing_connection,
+    model_connection_check as check,
+    model_sign_in as flow,
+)
 from cloud_agent.application.model_connections import model_connection_cipher
 from cloud_agent.domain.errors import Unavailable
 
@@ -278,7 +282,7 @@ async def test_a_setup_that_outlasts_its_time_saves_nothing_and_gives_the_claim_
         await asyncio.sleep(30)
         raise AssertionError("the setup's time ran out first")
 
-    monkeypatch.setattr(flow, "verify_endpoint", stalls)
+    monkeypatch.setattr(growing_connection, "verify_endpoint", stalls)
     store = _Store()
 
     response = await _set_up(store)

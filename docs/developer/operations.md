@@ -4127,13 +4127,16 @@ key flow
    the code and the verifier at the key exchange URL: a JSON POST of `code`,
    `code_verifier` and `code_challenge_method`, answered with `{"key": "…"}`.
    That call follows the same address rules as verification.
-4. The key is verified on each configured model, and a connection named after
-   the provider is saved with the models an agent can use. It is an ordinary
-   connection from then on.
+4. The key is verified on each configured model. A connection named after the
+   provider is saved as soon as one model can be used by an agent, and each
+   other usable model joins it once its own checks pass. It is an ordinary
+   connection from then on, and changes the owner makes meanwhile are kept.
+   The web app shows the step being done and which models are checked.
 
 Anything refused before step 3 issues no key. If the provider issues a key and
-no model verifies, or verification times out, nothing is saved here, and the
-message says the key can be deleted at the provider.
+no model verifies before verification ends or times out, nothing is saved here,
+and the message says the key can be deleted at the provider. If verification
+times out after a model was saved, the connection keeps the models it has.
 
 An owner may start five sign-ins an hour, finished or not; the sixth gets 429
 `model_sign_in_rate_limited`. Every sign-in that comes back makes the control
@@ -4242,8 +4245,8 @@ saves is named after the provider, as a sign-in's is.
    owner is sent: no email, name or account id. The call follows the same
    address rules as verification.
 3. The key is verified and the connection saved, as in step 4 above. If no
-   model verifies, or verification times out, nothing is saved. The whole
-   setup ends within seven minutes, inside its claim. The claim is given back
+   model verifies before verification ends or times out, nothing is saved. The
+   whole setup ends within seven minutes, inside its claim. The claim is given back
    however the setup ends, only by the setup that holds it, and lapses after
    ten minutes if the control plane stopped in the middle.
 

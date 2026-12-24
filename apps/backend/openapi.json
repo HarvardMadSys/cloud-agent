@@ -47355,6 +47355,16 @@
           }
         ],
         "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The progress and then the answer, for a client that accepts `text/event-stream`. A `progress` event is `{\"stage\": \"key\"}` while the provider is asked for the key, then `{\"stage\": \"models\", \"models\": [{\"model\", \"state\"}], \"saved\": [...]}` at each change, with the state `waiting`, `checking` or `checked`. The connection is there from the first model in `saved` on. One `answer` event ends it, with the `status` and `body` of the plain answer."
+          },
           "201": {
             "content": {
               "application/json": {
@@ -47424,6 +47434,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The progress and then the answer, for a client that accepts `text/event-stream`. A `progress` event is `{\"stage\": \"key\"}` while the provider is asked for the key, then `{\"stage\": \"models\", \"models\": [{\"model\", \"state\"}], \"saved\": [...]}` at each change, with the state `waiting`, `checking` or `checked`. The connection is there from the first model in `saved` on. One `answer` event ends it, with the `status` and `body` of the plain answer."
+          },
           "201": {
             "content": {
               "application/json": {

@@ -32,7 +32,7 @@ import { isSteerChord } from '../composer/composerKeys';
 import { escapeStopsRunMark } from './escapeStopsRun';
 import { hasLostContext, isActiveJobState, workspaceStarted } from '../conversationJob';
 import { modelOverride } from '../composer/modelSource';
-import { ModelConnectionNotice } from '../composer/ModelConnectionNotice';
+import { TaskModelConnectionNotice } from '../composer/TaskModelConnectionNotice';
 import { GoalBar } from '../goal/GoalBar';
 import { hasLiveWork } from '../goal/liveWork';
 import { useOpenThreadContext } from '../context/threadContextData';
@@ -494,7 +494,7 @@ export function JobComposer({
                 >
                   {queued}
                 </p>
-                <ModelConnectionNotice config={config} />
+                <TaskModelConnectionNotice config={config} />
                 <ErrorText
                   role="status"
                   hidden={!inheritedUnavailable}

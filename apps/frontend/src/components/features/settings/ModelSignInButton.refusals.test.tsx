@@ -7,6 +7,7 @@ import * as client from '@/lib/api/client';
 import type { ModelSignInOffer } from '@/lib/api/modelConnections';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { setModelSetup } from './modelSetup';
 import { ModelSignInButton } from './ModelSignInButton';
 
 vi.mock('../agents/githubAccess', () => ({ leaveFor: vi.fn() }));
@@ -17,6 +18,7 @@ beforeAll(async () => {
 
 afterEach(() => {
   cleanup();
+  setModelSetup({});
   vi.restoreAllMocks();
   localStorage.clear();
 });
@@ -39,10 +41,10 @@ it.each([
   [
     { ...trip, creates_account: true },
     '设置模型',
-    409,
-    'model_sign_in_in_progress',
-    'Your models are already being set up. Refresh the page in a minute.',
-    '你的模型正在设置中。请一分钟后刷新页面。',
+    403,
+    'model_connections_disabled',
+    'This deployment has not turned on model connections.',
+    '此部署尚未开启模型连接功能。',
   ],
 ])('says a refusal in Chinese: %#', async (offer, button, status, type, message, said) => {
   localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');

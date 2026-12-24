@@ -2,7 +2,9 @@
 
 import { useT } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
+import { useModelSetup } from '@/components/features/settings/modelSetup';
 import { About } from '@/components/ui/About';
+import { DisclosingSlot } from '@/components/ui/Disclosing';
 import { CloseIcon } from '@/components/ui/icons';
 import { ModelConnectionNotice } from './ModelConnectionNotice';
 import { PLAN_SIGN_IN_HINT } from './planSignIn';
@@ -18,7 +20,10 @@ type Modes = Pick<
   'mode' | 'plan' | 'planSignIn' | 'hintId' | 'switchMode' | 'canLeavePlan'
 >;
 
-/** What the owner's model connections need before anything can run, which a plan does not use. */
+/**
+ * What the owner's model connections need before anything can run, which a plan does not use, and
+ * how far setting them up is.
+ */
 export function ComposerModeNotices({
   config,
   modes,
@@ -26,7 +31,15 @@ export function ComposerModeNotices({
   config: AgentConfigApi | null;
   modes: Pick<ComposerModes, 'mode'>;
 }) {
-  return modes.mode === 'subscription' ? null : <ModelConnectionNotice config={config} />;
+  const { setup } = useModelSetup();
+  const needed = setup !== null || config?.model_connection_required === true;
+  return (
+    <DisclosingSlot>
+      {config && needed && modes.mode !== 'subscription' ? (
+        <ModelConnectionNotice config={config} setupStays />
+      ) : null}
+    </DisclosingSlot>
+  );
 }
 
 /** The way back's words: the one name the other mode runs on, or the generic one. */
