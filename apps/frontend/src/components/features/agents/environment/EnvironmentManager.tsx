@@ -27,7 +27,7 @@ import {
   rebuildEnvironmentSnapshot,
   setEnvironmentDefault,
 } from '@/lib/api/environments';
-import type { EnvironmentConfig, EnvironmentTeam, SavedEnvironment } from '@/lib/api/environments';
+import type { EnvironmentConfig, EnvironmentTeam, ListedEnvironment } from '@/lib/api/environments';
 import { listTeams } from '@/lib/api/teams';
 import { failure, say, type Translator } from '@/lib/i18n/translate';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
@@ -58,7 +58,7 @@ function rowControl(id: string | undefined, selector = 'button') {
  */
 const rowMenu = (id: string | undefined) => rowControl(id, '[aria-haspopup="menu"]');
 
-function rowActions(t: Translator, item: SavedEnvironment, snapshotsEnabled: boolean) {
+function rowActions(t: Translator, item: ListedEnvironment, snapshotsEnabled: boolean) {
   const editable = item.can_edit !== false;
   const menu: { action: RowAction; label: string }[] = [
     { action: 'copy', label: t('environment.copy') },
@@ -83,7 +83,7 @@ function suggestedCopyName(t: Translator, name: string): string {
 }
 
 /** Two tags can follow a name, and a row's own `badge` holds one. */
-function RowTitle({ environment }: { environment: SavedEnvironment }) {
+function RowTitle({ environment }: { environment: ListedEnvironment }) {
   const t = useT();
   const team = environment.team
     ? t('environment.teamBadge', { team: environment.team.name })
@@ -105,7 +105,7 @@ function RowDescription({
   environment,
   snapshots,
 }: {
-  environment: SavedEnvironment;
+  environment: ListedEnvironment;
   snapshots: boolean;
 }) {
   const t = useT();
@@ -150,12 +150,12 @@ export function EnvironmentManager() {
   const t = useT();
   const account = useSignedInAccount();
   const [kept] = useState(() => environmentsRead.last(account));
-  const [items, setItems] = useState<SavedEnvironment[] | null>(kept?.environments ?? null);
+  const [items, setItems] = useState<ListedEnvironment[] | null>(kept?.environments ?? null);
   const [globals, setGlobals] = useState(kept?.globals ?? emptyEnvironment(null));
   const [repos, setRepos] = useState<string[]>([]);
   const [editing, setEditing] = useState<EnvironmentConfig | null>(null);
   const { busy, error, run, fail } = useAction((cause) => say(t, failure(cause, 'common.failed')));
-  const [copying, setCopying] = useState<SavedEnvironment | null>(null);
+  const [copying, setCopying] = useState<ListedEnvironment | null>(null);
   const [copyName, setCopyName] = useState('');
   const [copyRepo, setCopyRepo] = useState('');
   const [copyTeam, setCopyTeam] = useState('');
@@ -229,7 +229,7 @@ export function EnvironmentManager() {
       await action();
       await load();
     });
-  const groups = new Map<string, SavedEnvironment[]>();
+  const groups = new Map<string, ListedEnvironment[]>();
   for (const item of items ?? []) {
     const repo = item.repo ?? '';
     groups.set(repo, [...(groups.get(repo) ?? []), item]);

@@ -18,7 +18,12 @@ import type { EnvironmentConfig, EnvironmentRun, SavedEnvironment } from '@/lib/
 import { setPageHidden } from '@/test/pageVisibility';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { setBrowserLocale } from '@/test/browserLocale';
-import { globalEnvironment, savedEnvironment } from '@/test/environments';
+import {
+  environmentRun,
+  globalEnvironment,
+  savedEnvironment,
+  savedVariable,
+} from '@/test/environments';
 import { expectReady, held } from '@/test/heldRequest';
 vi.mock('@/components/providers', () => ({
   useT: () => (key: string) => key,
@@ -57,7 +62,9 @@ it('requires explicit Plain classification before importing a short value', asyn
   vi.mocked(previewEnvironmentImport).mockResolvedValue({
     revision: 1,
     global_revision: 0,
-    variables: [{ name: 'DEBUG', operation: 'add', secret: true, secret_allowed: false }],
+    variables: [
+      { name: 'DEBUG', operation: 'add', phase: 'both', secret: true, secret_allowed: false },
+    ],
   });
   vi.mocked(importEnvironmentVariables).mockResolvedValue({ ...config, revision: 2 });
   open();
@@ -98,7 +105,15 @@ it.each([
 ])(
   'imports into %s once it is previewed again after the global variables changed elsewhere',
   async (_, initial, [id, revision, globalRevision]) => {
-    const variables = [{ name: 'REGION', operation: 'add', secret: false, secret_allowed: true }];
+    const variables = [
+      {
+        name: 'REGION',
+        operation: 'add' as const,
+        phase: 'both' as const,
+        secret: false,
+        secret_allowed: true,
+      },
+    ];
     const previewed = (globals: number) => ({
       revision: initial.repo === null ? globals : 1,
       global_revision: globals,
@@ -169,12 +184,13 @@ it('names what a new environment is missing instead of saving it', async () => {
 
 it('saves pending edits, then tests that version and shows its progress', async () => {
   vi.mocked(saveEnvironment).mockResolvedValue({ ...config, revision: 2, setup_script: 'npm ci' });
-  vi.mocked(testEnvironment).mockResolvedValue({
-    id: 'run',
-    state: 'running',
-    steps: [{ phase: 'setup', state: 'running', output: 'installing' }],
-    base_sha: 'abcdef0123456789',
-  });
+  vi.mocked(testEnvironment).mockResolvedValue(
+    environmentRun({
+      state: 'running',
+      steps: [{ phase: 'setup', state: 'running', output: 'installing' }],
+      base_sha: 'abcdef0123456789',
+    }),
+  );
   open();
   fireEvent.click(screen.getByRole('tab', { name: 'environment.tab.scripts' }));
   fireEvent.change(screen.getByLabelText('environment.installScript'), {
@@ -198,7 +214,7 @@ it('saves pending edits, then tests that version and shows its progress', async 
   expect(screen.getByRole('button', { name: 'environment.cancelTest' })).toBeInTheDocument();
 });
 
-const running: EnvironmentRun = { id: 'run', state: 'running', steps: [], base_sha: 'abc' };
+const running = environmentRun({ state: 'running', base_sha: 'abc' });
 
 async function startTest() {
   vi.useFakeTimers();
@@ -227,12 +243,12 @@ it('cancels the read the page is hidden during, and reads the run once on return
   await act(async () => vi.advanceTimersByTimeAsync(1_000));
   act(() => setPageHidden(true));
   expect(signals.map((signal) => signal?.aborted)).toEqual([true]);
-  vi.mocked(getEnvironmentRun).mockResolvedValue({ ...running, state: 'paused' });
+  vi.mocked(getEnvironmentRun).mockResolvedValue({ ...running, state: 'queued' });
   await act(async () => vi.advanceTimersByTimeAsync(60_000));
   expect(getEnvironmentRun).toHaveBeenCalledOnce();
   await act(async () => setPageHidden(false));
   expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
-  expect(screen.getAllByText('environment.state.paused').length).toBeGreaterThan(0);
+  expect(screen.getAllByText('environment.state.queued').length).toBeGreaterThan(0);
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   await act(async () => vi.advanceTimersByTimeAsync(999));
   expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
@@ -246,11 +262,11 @@ it('drops a late answer to a read the page was hidden during, and reads once mor
   act(() => setPageHidden(true));
   act(() => setPageHidden(false));
   expect(getEnvironmentRun).toHaveBeenCalledOnce();
-  await answer({ ...running, state: 'paused' });
+  await answer({ ...running, state: 'queued' });
   expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
-  expect(screen.queryByText('environment.state.paused')).not.toBeInTheDocument();
-  await answer({ ...running, state: 'suspended' });
-  expect(screen.getAllByText('environment.state.suspended').length).toBeGreaterThan(0);
+  expect(screen.queryByText('environment.state.queued')).not.toBeInTheDocument();
+  await answer({ ...running, state: 'queued' });
+  expect(screen.getAllByText('environment.state.queued').length).toBeGreaterThan(0);
   await act(async () => vi.advanceTimersByTimeAsync(999));
   expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
   await act(async () => vi.advanceTimersByTimeAsync(1));
@@ -259,6 +275,7 @@ it('drops a late answer to a read the page was hidden during, and reads once mor
 
 it('offers each lockfile suggestion to choose instead of reporting them as an error', async () => {
   vi.mocked(suggestEnvironmentScript).mockResolvedValue({
+    commit: 'abc',
     suggestions: [
       { file: 'package-lock.json', script: 'npm ci' },
       { file: 'uv.lock', script: 'uv sync --frozen' },
@@ -309,7 +326,9 @@ it.each([
 });
 
 it('edits global variables without repository sections', async () => {
-  vi.mocked(saveGlobalVariables).mockResolvedValue({ ...globals, id: 'global', revision: 1 });
+  vi.mocked(saveGlobalVariables).mockResolvedValue(
+    savedEnvironment({ id: 'global', repo: null, name: 'Global', revision: 1 }),
+  );
   open(globals);
   expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'environment.saveAndTest' })).toBeNull();
@@ -329,12 +348,9 @@ it('edits global variables without repository sections', async () => {
 const platform = { id: 'team-1', name: 'Platform' };
 
 it('opens a team environment you may not change read-only, and still tests it', async () => {
-  vi.mocked(testEnvironment).mockResolvedValue({
-    id: 'run',
-    state: 'running',
-    steps: [],
-    base_sha: 'abcdef0123456789',
-  });
+  vi.mocked(testEnvironment).mockResolvedValue(
+    environmentRun({ state: 'running', base_sha: 'abcdef0123456789' }),
+  );
   open({
     ...config,
     team: platform,
@@ -399,7 +415,9 @@ it('creates an environment for a team you administer when you choose it', async 
 it('dates a version in the app’s language, not the browser’s', async () => {
   setBrowserLocale('de-DE');
   const created_at = '2026-12-22T19:05:09Z';
-  vi.mocked(getEnvironmentHistory).mockResolvedValue({ versions: [{ ...config, created_at }] });
+  vi.mocked(getEnvironmentHistory).mockResolvedValue({
+    versions: [{ ...config, changes: [], created_at }],
+  });
   open();
   fireEvent.click(screen.getByRole('tab', { name: 'environment.tab.history' }));
   expect(
@@ -413,12 +431,7 @@ describe('typing while a request is out', () => {
   const type = (value: string) => fireEvent.change(name(), { target: { value } });
   const press = (label: string) =>
     fireEvent.click(screen.getByRole('button', { name: `environment.${label}` }));
-  const plain = (variable: string, value: string) => ({
-    name: variable,
-    value,
-    secret: false,
-    phase: 'both' as const,
-  });
+  const plain = (variable: string, value: string) => savedVariable({ name: variable, value });
   const valueOf = (variable: string) => screen.queryByLabelText(`environment.value ${variable}`);
   /** The request `press('save')` sends once the held one has answered. */
   async function savedNext() {
@@ -505,7 +518,9 @@ describe('typing while a request is out', () => {
     vi.mocked(previewEnvironmentImport).mockResolvedValue({
       revision: 1,
       global_revision: 0,
-      variables: [{ name: 'DEBUG', operation: 'add', secret: false, secret_allowed: true }],
+      variables: [
+        { name: 'DEBUG', operation: 'add', phase: 'both', secret: false, secret_allowed: true },
+      ],
     });
     vi.mocked(importEnvironmentVariables).mockReturnValue(answer.promise);
     open();
@@ -524,7 +539,15 @@ describe('typing while a request is out', () => {
   it('keeps the text over a restore, beside the rest of the restored version', async () => {
     const answer = held<SavedEnvironment>();
     vi.mocked(getEnvironmentHistory).mockResolvedValue({
-      versions: [{ ...config, revision: 0, setup_script: 'npm ci' }],
+      versions: [
+        {
+          ...config,
+          changes: [],
+          created_at: config.updated_at,
+          revision: 0,
+          setup_script: 'npm ci',
+        },
+      ],
     });
     vi.mocked(restoreEnvironment).mockReturnValueOnce(answer.promise);
     open({ ...config, variables: [plain('LATER', '1')] });

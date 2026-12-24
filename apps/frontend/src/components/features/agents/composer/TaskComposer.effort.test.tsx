@@ -16,6 +16,7 @@ import { getUserProfile } from '@/lib/api/userProfile';
 import { TaskComposer } from './TaskComposer';
 import { composerDraftStorageKey } from './useComposerDraft';
 import { agentConfig, providedSource, undeclaredEfforts } from '@/test/connectionConfig';
+import { environmentList } from '@/test/environments';
 import {
   chooseIn,
   choiceNames,
@@ -133,20 +134,7 @@ beforeEach(() => {
   vi.mocked(listSkills).mockResolvedValue([]);
   vi.mocked(listMcpConnections).mockResolvedValue({ connections: [], templates: [] });
   vi.mocked(listSshServers).mockResolvedValue({ servers: [] } as never);
-  vi.mocked(listEnvironments).mockResolvedValue({
-    environments: [],
-    globals: {
-      id: null,
-      name: 'Global',
-      repo: null,
-      revision: 0,
-      variables: [],
-      setup_script: '',
-      start_script: '',
-      verify_script: '',
-      actions: [],
-    },
-  });
+  vi.mocked(listEnvironments).mockResolvedValue(environmentList());
   vi.mocked(listRepoBranches)
     .mockReset()
     .mockResolvedValue({ default: 'dev', branches: ['dev'], truncated: false });

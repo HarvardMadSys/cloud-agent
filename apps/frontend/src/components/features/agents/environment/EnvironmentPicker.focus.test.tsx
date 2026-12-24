@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { getGlobalEnvironment, listEnvironments } from '@/lib/api/environments';
-import type { EnvironmentConfig } from '@/lib/api/environments';
+import type { GlobalEnvironment } from '@/lib/api/environments';
 import { DeferredEnvironmentDialog } from './DeferredEnvironmentDialog';
 import { EnvironmentPicker } from './EnvironmentPicker';
 import { held, press } from '@/test/heldRequest';
@@ -32,6 +32,7 @@ afterEach(() => {
 
 const globals = globalEnvironment({ revision: 2 });
 const listed = {
+  snapshots_enabled: false,
   globals,
   environments: [savedEnvironment({ revision: 4, is_default: true })],
 };
@@ -90,7 +91,7 @@ it('gives focus back to Edit global variables in a temporary workspace', async (
   render(<EnvironmentPicker repo="org/repo" temporary open onClose={vi.fn()} onChange={vi.fn()} />);
   const opener = await screen.findByRole('button', { name: 'environment.editGlobals' });
   await waitFor(() => expect(opener).toBeEnabled());
-  const reread = held<EnvironmentConfig>();
+  const reread = held<GlobalEnvironment>();
   vi.mocked(getGlobalEnvironment).mockReturnValueOnce(reread.promise);
   editAndClose(opener, 'environment.globalVariables');
   await waitFor(() => expect(opener).toHaveFocus());

@@ -15,6 +15,7 @@ import { getUserProfile } from '@/lib/api/userProfile';
 import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
 
 import { TaskComposer } from './TaskComposer';
+import { environmentList } from '@/test/environments';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -107,20 +108,7 @@ beforeEach(() => {
   vi.mocked(listSkills).mockResolvedValue([]);
   vi.mocked(listMcpConnections).mockResolvedValue({ connections: [], templates: [] });
   vi.mocked(listSshServers).mockResolvedValue({ servers: [] } as never);
-  vi.mocked(listEnvironments).mockResolvedValue({
-    environments: [],
-    globals: {
-      id: null,
-      name: 'Global',
-      repo: null,
-      revision: 0,
-      variables: [],
-      setup_script: '',
-      start_script: '',
-      verify_script: '',
-      actions: [],
-    },
-  });
+  vi.mocked(listEnvironments).mockResolvedValue(environmentList());
   vi.mocked(getAgentConfig).mockResolvedValue(
     agentConfig({
       repos: ['owner/repository'],

@@ -6,7 +6,12 @@ import { listEnvironments } from '@/lib/api/environments';
 import { EnvironmentPicker } from './EnvironmentPicker';
 import { VariableEditor, variableEdits } from './VariableEditor';
 import { chooseOption } from '@/components/ui/__tests__/select';
-import { globalEnvironment, savedEnvironment } from '@/test/environments';
+import {
+  globalEnvironment,
+  latestTest,
+  savedEnvironment,
+  savedVariable,
+} from '@/test/environments';
 vi.mock('@/components/providers', () => ({ useT: () => (key: string) => key }));
 vi.mock('@/lib/api/environments', () => ({ listEnvironments: vi.fn() }));
 vi.mock('./EnvironmentDialog', () => ({
@@ -21,6 +26,7 @@ vi.mock('./EnvironmentDialog', () => ({
 const globals = globalEnvironment({ id: 'global', revision: 2 });
 beforeEach(() => {
   vi.mocked(listEnvironments).mockResolvedValue({
+    snapshots_enabled: false,
     globals,
     environments: [savedEnvironment({ revision: 4, is_default: true })],
   });
@@ -56,18 +62,19 @@ it('edits the selected environment or a new one in the shared dialog', async () 
   expect(screen.getByRole('dialog', { name: 'editing Development' })).toBeInTheDocument();
 });
 it('reads the environments again when the editor closes, so a test run there shows', async () => {
-  const development = { ...globals, id: 'env', repo: 'org/repo', name: 'Development' };
+  const development = savedEnvironment({ repo: 'org/repo', revision: 2 });
   vi.mocked(listEnvironments)
     .mockResolvedValue({
+      snapshots_enabled: false,
       globals,
       environments: [
         {
           ...development,
-          latest_test: { id: 'run', state: 'succeeded', revision: 2, global_revision: 2 },
+          latest_test: latestTest({ revision: 2, global_revision: 2 }),
         },
       ],
     })
-    .mockResolvedValueOnce({ globals, environments: [development] });
+    .mockResolvedValueOnce({ globals, snapshots_enabled: false, environments: [development] });
   render(<EnvironmentPicker repo="org/repo" open onClose={vi.fn()} onChange={vi.fn()} />);
   const option = await screen.findByRole('radio', { name: /Development/ });
   expect(option.closest('label')).toHaveTextContent('environment.test.never');
@@ -147,24 +154,23 @@ it('leaves loading on failure and recovers through retry without silently droppi
 });
 it("marks a team's environment, and runs your install-only globals without it", async () => {
   vi.mocked(listEnvironments).mockResolvedValue({
+    snapshots_enabled: false,
     globals: {
       ...globals,
       variables: [
-        { name: 'INSTALL_TOKEN', secret: true, phase: 'setup', value: null },
-        { name: 'MY_KEY', secret: true, phase: 'both', value: null },
+        savedVariable({ name: 'INSTALL_TOKEN', secret: true, phase: 'setup', value: null }),
+        savedVariable({ name: 'MY_KEY', secret: true, value: null }),
       ],
     },
     environments: [
-      {
-        ...globals,
+      savedEnvironment({
         id: 'shared',
         repo: 'org/repo',
         name: 'Shared',
-        revision: 1,
         is_default: true,
         team: { id: 'team-1', name: 'Platform' },
         can_edit: false,
-      },
+      }),
     ],
   });
   render(<EnvironmentPicker repo="org/repo" open onClose={vi.fn()} onChange={vi.fn()} />);

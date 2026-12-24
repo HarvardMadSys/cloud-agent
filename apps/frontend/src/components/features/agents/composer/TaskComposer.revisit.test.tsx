@@ -30,6 +30,7 @@ import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { carryIntoNewTask } from './newTaskDraft';
 import { TaskComposer } from './TaskComposer';
 import { composerDraftStorageKey } from './useComposerDraft';
+import { environmentList, globalEnvironment } from '@/test/environments';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -58,17 +59,7 @@ vi.mock('@/lib/api/mcp', () => ({
 }));
 vi.mock('@/lib/api/sshServers', () => ({ listSshServers: vi.fn() }));
 
-const GLOBALS = {
-  id: null,
-  name: 'Global',
-  repo: null,
-  revision: 3,
-  variables: [],
-  setup_script: '',
-  start_script: '',
-  verify_script: '',
-  actions: [],
-};
+const GLOBALS = globalEnvironment({ revision: 3 });
 
 function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
   return agentConfig({
@@ -106,7 +97,7 @@ beforeEach(() => {
   vi.mocked(listSkills).mockResolvedValue([]);
   vi.mocked(listMcpConnections).mockResolvedValue({ connections: [], templates: [] });
   vi.mocked(listSshServers).mockResolvedValue({ servers: [] } as never);
-  vi.mocked(listEnvironments).mockResolvedValue({ environments: [], globals: GLOBALS });
+  vi.mocked(listEnvironments).mockResolvedValue(environmentList(GLOBALS));
   vi.mocked(getGlobalEnvironment).mockResolvedValue(GLOBALS);
   vi.mocked(getAgentConfig).mockResolvedValue(config());
   vi.mocked(listRepoBranches).mockResolvedValue({
