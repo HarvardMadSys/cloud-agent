@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import json
 import re
+from typing import Any
 
 import pytest
 from tests.support.goal_wakeups import arm_test_wakeup
+from tests.support.heavy_owner import HEAVY_CHATS_PER_REPO, HEAVY_OWNER, seed_one_heavy_owner
 from tests.support.local_accounts import LOCAL_SECRET, act, finish_termination, make_account
 from tests.support.teams import join, new_team
 
@@ -20,6 +22,7 @@ from cloud_agent.environments.environments import EnvironmentAccessRevoked
 from cloud_agent.storage._sql.local_erasure import (
     THREAD_KEYED_TABLES,
     _references,
+    erase_owner_rows,
     owner_tables,
 )
 from cloud_agent_shared.environment import EnvironmentScripts
@@ -258,6 +261,46 @@ async def test_erasing_takes_the_rows_that_name_its_conversations_without_a_key(
         async with pool.acquire() as conn:
             threads = await conn.fetch(f"SELECT thread_id FROM {table}")
         assert [row["thread_id"] for row in threads] == [jobs[other]["thread_id"]], table
+
+
+def _plan_nodes(node: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every node of one ``EXPLAIN (FORMAT JSON)`` plan, subplans included."""
+    return [node, *(item for child in node.get("Plans", []) for item in _plan_nodes(child))]
+
+
+async def test_checking_whose_requests_go_looks_up_nobody_elses(pool):
+    """No step of the check repeats for each request of the other accounts."""
+    checks: list[str] = []
+
+    def keep(statement: Any) -> None:
+        if 'FROM "agent_recent_requests" WHERE' in statement.query and (
+            "user_id <> $1" in statement.query
+        ):
+            checks.append(statement.query)
+
+    async with pool.acquire() as conn:
+        await seed_one_heavy_owner(conn)
+        await conn.execute(
+            "INSERT INTO agent_thread_messages (thread_id, job_id, role, content, mid_turn) "
+            "SELECT thread_id, id, 'user', 'p', n > 1 FROM agent_jobs CROSS JOIN LATERAL "
+            "generate_series(1, CASE WHEN user_id = $1 THEN 1 ELSE 20 END) n",
+            HEAVY_OWNER,
+        )
+        await conn.execute("ANALYZE agent_thread_messages, agent_recent_requests")
+        transaction = conn.transaction()
+        await transaction.start()
+        conn.add_query_logger(keep)
+        deleted = await erase_owner_rows(conn, HEAVY_OWNER)
+        conn.remove_query_logger(keep)
+        await transaction.rollback()
+        repeats = []
+        for check in checks:
+            plan = await conn.fetchval(f"EXPLAIN (ANALYZE, FORMAT JSON) {check}", HEAVY_OWNER)
+            nodes = _plan_nodes(json.loads(plan)[0]["Plan"])
+            repeats.append(max(node["Actual Loops"] for node in nodes))
+    own = deleted["agent_recent_requests"]
+    assert own == 4 * HEAVY_CHATS_PER_REPO * 5
+    assert repeats and max(repeats) <= own
 
 
 async def _reached(conn) -> set[str]:

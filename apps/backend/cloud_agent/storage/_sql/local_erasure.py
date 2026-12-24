@@ -144,8 +144,10 @@ async def _delete(
     conn: Any, walk: _Walk, table: str, where: str, args: list[Any], path: tuple[str, ...]
 ) -> None:
     """Delete ``table`` rows matching ``where``, after everything that references them."""
+    # Counted: ``EXISTS`` is planned to stop at the first row of another owner. There is usually
+    # none, and that plan then looks up every row of theirs.
     if table in walk.owned and await conn.fetchval(
-        f"SELECT EXISTS (SELECT 1 FROM {_quote(table)} WHERE ({where}) AND user_id <> $1)", *args
+        f"SELECT COUNT(*) FROM {_quote(table)} WHERE ({where}) AND user_id <> $1", *args
     ):
         raise ErasureBlocked(
             "The account's data is shared with another account and cannot be erased.", table
