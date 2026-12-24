@@ -129,6 +129,18 @@ describe('a notebook', () => {
     expect(screen.getByRole('group', { name: 'Output' })).toHaveTextContent(long.trim());
   });
 
+  it('draws the other Markdown beside one text that is too much by itself', () => {
+    const titles = Array.from({ length: 10 }, () => markdown('# Title'));
+    const { container } = show([
+      markdown(long.repeat(2)),
+      ...titles,
+      markdown(long),
+      printed(long),
+    ]);
+    expect(screen.getByText(long.repeat(2).trim())).toBeInTheDocument();
+    expect(container.querySelectorAll('strong')).toHaveLength(2 * 1380);
+  });
+
   it('draws a large course that is full of formulas', () => {
     const formula = String.raw`$\hat{\beta}_{t+1} = (X_t^\top X_t + \lambda I)^{-1} X_t^\top y_t$`;
     const paragraph = `We estimate the state from the data as ${formula} `.repeat(6);

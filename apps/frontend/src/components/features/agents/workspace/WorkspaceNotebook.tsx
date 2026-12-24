@@ -27,11 +27,14 @@ const DRAWN_MARKDOWN = 3;
  * output may hold an equal part of what is drawn in all, and one that holds more is plain text.
  */
 function drawable(cells: NotebookCell[]): NotebookCell[] {
-  const texts = cells.flatMap((cell) => {
+  const all = cells.flatMap((cell) => {
     if (cell.kind === 'markdown') return cell.source;
     const outputs = cell.kind === 'code' ? cell.outputs : [];
     return outputs.flatMap((output) => (output.kind === 'markdown' ? output.text : []));
   });
+  if (!costsTooMuch(all, DRAWN_MARKDOWN)) return cells;
+  // One over the limit of a single text is plain text anyway, and takes nothing from the others.
+  const texts = all.filter((text) => !costsTooMuch(text));
   if (!costsTooMuch(texts, DRAWN_MARKDOWN)) return cells;
   const tooMuch = (text: string) => costsTooMuch(text, DRAWN_MARKDOWN / texts.length);
   return cells.map((cell): NotebookCell => {
