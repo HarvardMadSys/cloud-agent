@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -28,12 +29,14 @@ from cloud_agent_host.container.chat_sandbox_models import (
     BROWSER_SERVICE_UID,
     MCP_RUNNER_UID_BASE,
     MCP_SERVICE_UID,
+    RetainedChatLost,
     claude_member_config_dir,
 )
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.launch import inference as inference_facet
 from cloud_agent_host.member_setup.compat_helper import helper_key
+from cloud_agent_host.member_setup.member_homes import PRIVATE_MEMBER_HOME_PROLOGUE
 from cloud_agent_host.member_setup.member_preparation import (
     REQUEST_ENV,
     REQUEST_LIMIT_BYTES,
@@ -333,6 +336,168 @@ def test_steps_whose_reports_were_lost_run_again_one_by_one(tmp_path, caplog):
     assert log.read_text().split() == ["a", "b", "c", "b", "c"]
     assert [argv[0] for argv, _kwargs in manager.calls] == ["python3", "/bin/sh", "/bin/sh"]
     assert [record.event for record in caplog.records] == ["member_preparation_reports_lost"]
+
+
+def _failing_alone(manager: _LocalExec, error: Exception) -> SimpleNamespace:
+    """``manager``, whose steps named ``fails`` raise ``error`` in an exec of their own."""
+
+    def capture(spec, argv, **kwargs):
+        if argv[-1] == "fails":
+            raise error
+        return manager.exec_capture(spec, argv, **kwargs)
+
+    return SimpleNamespace(exec_capture=capture, backend=manager.backend)
+
+
+_TIMED_OUT = SandboxError("chat sandbox exec failed: timed out after 10 seconds")
+
+
+def test_a_soft_step_whose_own_exec_fails_costs_no_launch(tmp_path, capsys):
+    after = tmp_path / "after"
+    preparation = _preparation(_failing_alone(_LocalExec(), _TIMED_OUT))
+    _queue(
+        preparation,
+        _step("true"),
+        _step("fails", soft="hooks not installed"),
+        _step(f"cat > {after}", input_bytes=b"x" * REQUEST_LIMIT_BYTES),
+    )
+
+    preparation.run()
+
+    assert f"hooks not installed: {_TIMED_OUT}" in capsys.readouterr().err
+    assert after.exists()
+
+
+@pytest.mark.parametrize(
+    ("changes", "error"),
+    [
+        pytest.param({}, _TIMED_OUT, id="a-step-the-launch-needs"),
+        pytest.param({"soft": "hooks"}, RetainedChatLost("replaced"), id="a-lost-container"),
+    ],
+)
+def test_any_other_exec_failure_stops_the_launch(tmp_path, changes, error):
+    after = tmp_path / "after"
+    preparation = _preparation(_failing_alone(_LocalExec(), error))
+    _queue(
+        preparation,
+        _step("true"),
+        _step("fails", **changes),
+        _step(f"cat > {after}", input_bytes=b"x" * REQUEST_LIMIT_BYTES),
+    )
+
+    with pytest.raises(type(error), match=str(error)):
+        preparation.run()
+    assert not after.exists()
+
+
+def test_a_soft_step_that_times_out_in_its_own_exec_leaves_no_process(tmp_path, capsys):
+    """Its late write would go over what the CLI has written since."""
+    manager = _LocalExec()
+    preparation = _preparation(manager)
+    late = tmp_path / "late"
+    _queue(
+        preparation,
+        _step("true"),
+        _step(
+            f"(sleep 1.5; touch {late}) & wait",
+            timeout_s=0.5,
+            soft="hooks not installed",
+        ),
+        _step("cat > /dev/null", input_bytes=b"x" * REQUEST_LIMIT_BYTES),
+    )
+
+    preparation.run()
+
+    assert "hooks not installed: chat sandbox exec failed" in (err := capsys.readouterr().err)
+    assert "timed out after 0.5 seconds" in err
+    time.sleep(1.5)
+    assert not late.exists()
+    assert manager.calls[1][1]["timeout_s"] > 0.5, "the host would give up before the guest"
+
+
+def _losing_reports(manager: _LocalExec, kept: int, returncode: int) -> SimpleNamespace:
+    """``manager``, whose runner exits with ``returncode`` and loses all but ``kept`` reports."""
+
+    def capture(spec, argv, **kwargs):
+        result = manager.exec_capture(spec, argv, **kwargs)
+        if argv[-1] == RUNNER and result.returncode:
+            assert result.returncode == returncode
+            result.stdout = b"".join(result.stdout.splitlines(keepends=True)[:kept])
+        return result
+
+    return SimpleNamespace(exec_capture=capture, backend=manager.backend)
+
+
+@pytest.mark.parametrize("kept", [0, 1, 2])
+@pytest.mark.parametrize("repaired", [True, False])
+def test_an_untrusted_home_whose_report_was_lost_is_still_secured(tmp_path, kept, repaired):
+    secured, log = tmp_path / "secured", tmp_path / "log"
+    secures: list[bool] = []
+
+    def secure() -> None:
+        secures.append(True)
+        if repaired:
+            secured.touch()
+
+    preparation = _preparation(_losing_reports(_LocalExec(), kept, returncode=75))
+    _queue(
+        preparation,
+        _step(f"echo first >> {log}"),
+        _step(f"echo soft >> {log}; exit 1", soft="hooks"),
+        _step(
+            f"test -f {secured} || {{ echo squatted >&2; exit 75; }}",
+            failure="home",
+            retry_status=75,
+            before_retry=secure,
+        ),
+        _step(f"echo after >> {log}"),
+    )
+
+    if repaired:
+        preparation.run()
+    else:
+        with pytest.raises(SandboxError, match="home: squatted"):
+            preparation.run()
+    assert secures == [True]
+    assert log.read_text().split() == ["first", "soft", *(["after"] if repaired else [])]
+
+
+@pytest.mark.parametrize("kept", [0, 1])
+def test_a_home_with_another_uids_files_is_refused_though_its_report_was_lost(tmp_path, kept):
+    """The refusal moves the home away, so a second run of the step would accept an empty one."""
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    # Only root could give a file another owner, so this ``find`` takes one name for such a file.
+    fake = tools / "find"
+    fake.write_text(
+        "#!/bin/sh\n"
+        'case "$*" in *-xdev*) test ! -e "$1/foreign" || echo "$1/foreign";; '
+        f'*) exec {shutil.which("find")} "$@";; esac\n'
+    )
+    fake.chmod(0o755)
+    root = tmp_path / "root"
+    home = root / "codex" / "member"
+    home.mkdir(parents=True)
+    root.chmod(0o1700)
+    home.parent.chmod(0o3770)
+    (home / "foreign").touch()
+    after = tmp_path / "after"
+    prologue = f"set -eu; target={home}; trusted={os.getuid()}; {PRIVATE_MEMBER_HOME_PROLOGUE}"
+    manager = _LocalExec({"PATH": f"{tools}:{os.environ['PATH']}"})
+    preparation = _preparation(_losing_reports(manager, kept, returncode=1))
+    _queue(
+        preparation,
+        _step("true", soft="hooks"),
+        _step(prologue, failure="home", retry_status=75, before_retry=lambda: None),
+        _step(f"touch {after}"),
+    )
+
+    with pytest.raises(SandboxError, match="home: member provider home holds another UID files"):
+        preparation.run()
+
+    assert not after.exists()
+    assert not home.exists(), "the step ran again and made an empty home"
+    assert [path.name.partition("-")[0] for path in home.parent.iterdir()] == ["member.refused"]
 
 
 def test_a_step_for_another_uid_is_refused():
