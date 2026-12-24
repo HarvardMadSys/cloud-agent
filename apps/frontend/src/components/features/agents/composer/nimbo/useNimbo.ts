@@ -5,9 +5,11 @@ import {
   useEffect,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from 'react';
+import { scrollerOf } from '@/lib/geometry';
 import { motionAllowed, UI_DURATION_GENTLE_MS, UI_EASE, UI_SPRING_SNAPPY } from '@/lib/motion';
 import type { NimboMood } from './NimboArt';
 
@@ -33,7 +35,26 @@ interface Press {
   x: number;
   y: number;
   held: boolean;
+  /** How far it may go from its seat: a drag past the pane's edge would make the page scroll. */
+  within: { left: number; right: number; top: number; bottom: number };
 }
+
+const ANYWHERE = { left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity };
+
+function roomAround(element: HTMLElement): Press['within'] {
+  const pane = scrollerOf(element)?.getBoundingClientRect();
+  if (!pane) return ANYWHERE;
+  const seat = element.getBoundingClientRect();
+  return {
+    left: pane.left - seat.left,
+    right: pane.right - seat.right,
+    top: pane.top - seat.top,
+    bottom: pane.bottom - seat.bottom,
+  };
+}
+
+const clamp = (value: number, least: number, most: number) =>
+  Math.max(least, Math.min(most, value));
 
 const at = (x: number, y: number) => `translate(${x}px, ${y}px)`;
 
@@ -98,7 +119,9 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
   }, []);
   useEffect(() => () => window.clearTimeout(moodTimer.current), []);
 
+  const cheers = useRef(cheering);
   useEffect(() => {
+    cheers.current = cheering;
     if (!cheering) return undefined;
     feel('cheering');
     if (figure.current) playTrick(figure.current, 0);
@@ -114,8 +137,9 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
       button.current?.style.setProperty('--ui-nimbo-look', at(x * LOOK, y * LOOK));
     };
     const stir = () => {
-      window.clearTimeout(sleep);
-      sleep = window.setTimeout(
+      window.clearInterval(sleep);
+      // Again and again, for a mood that had not passed the first time.
+      sleep = window.setInterval(
         () => setMood((now) => (now === 'calm' ? 'asleep' : now)),
         SLEEPS_AFTER_MS,
       );
@@ -144,18 +168,24 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
     stir();
     window.addEventListener('pointermove', pointed, { passive: true });
     window.addEventListener('input', typed);
+    window.addEventListener('pointerdown', stir);
+    window.addEventListener('keydown', stir);
     return () => {
       cancelAnimationFrame(frame);
-      window.clearTimeout(sleep);
+      window.clearInterval(sleep);
       window.removeEventListener('pointermove', pointed);
       window.removeEventListener('input', typed);
+      window.removeEventListener('pointerdown', stir);
+      window.removeEventListener('keydown', stir);
     };
   }, [taskBox]);
 
-  const poke = useCallback(() => {
+  /** A cheer lasts until the task has started, and nothing cuts the rain short. */
+  const minds = () => !cheers.current && Date.now() >= pokes.current.rainsUntil;
+
+  const poke = () => {
+    if (!minds()) return;
     const now = Date.now();
-    // One poke too many does not cut the rain short.
-    if (now < pokes.current.rainsUntil) return;
     const count = now - pokes.current.last < POKE_GAP_MS ? pokes.current.count + 1 : 1;
     pokes.current = { count, last: now, rainsUntil: 0 };
     if (count >= POKES_TO_RAIN) {
@@ -165,11 +195,19 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
     }
     feel('happy', MOOD_MS);
     if (figure.current) playTrick(figure.current, count - 1);
-  }, [feel]);
+  };
 
   function onPointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
-    if (event.button !== 0) return;
-    press.current = { id: event.pointerId, x: event.clientX, y: event.clientY, held: false };
+    // A second finger does not take it from the first.
+    if (event.button !== 0 || press.current) return;
+    dropped.current = false;
+    press.current = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      held: false,
+      within: roomAround(event.currentTarget),
+    };
     event.currentTarget.setPointerCapture?.(event.pointerId);
   }
 
@@ -183,7 +221,7 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
     stroke.current = { x, way, turns, last: now };
     if (turns < TURNS_TO_STROKE) return;
     stroke.current.turns = 0;
-    feel('happy', MOOD_MS);
+    if (minds()) feel('happy', MOOD_MS);
   }
 
   function onPointerMove(event: ReactPointerEvent<HTMLButtonElement>) {
@@ -195,9 +233,13 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
     const x = event.clientX - now.x;
     const y = event.clientY - now.y;
     if (!now.held && Math.hypot(x, y) < PICKED_UP_PX) return;
-    if (!now.held) feel('held');
-    now.held = true;
-    event.currentTarget.style.transform = at(x, y);
+    if (!now.held) {
+      now.held = true;
+      pokes.current.rainsUntil = 0;
+      feel('held');
+    }
+    const { left, right, top, bottom } = now.within;
+    event.currentTarget.style.transform = at(clamp(x, left, right), clamp(y, top, bottom));
   }
 
   /** Let go, it drifts back to its seat like the cloud it is. */
@@ -209,18 +251,21 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
     const element = event.currentTarget;
     const from = element.style.transform;
     element.style.transform = '';
-    feel('happy', MOOD_MS);
+    // The release may end in a click, which is not a poke.
+    dropped.current = event.type === 'pointerup';
+    if (cheers.current) feel('cheering');
+    else feel('happy', MOOD_MS);
     if (motionAllowed(element)) {
       element.animate([{ transform: from }, { transform: 'none' }], {
         duration: UI_DURATION_GENTLE_MS,
         easing: UI_SPRING_SNAPPY,
       });
     }
-    dropped.current = true;
   }
 
-  function onClick() {
-    const afterDrop = dropped.current;
+  function onClick(event: ReactMouseEvent) {
+    // A key's click, whose `detail` is 0, never ends a drag.
+    const afterDrop = dropped.current && event.detail !== 0;
     dropped.current = false;
     if (!afterDrop) poke();
   }
@@ -231,6 +276,8 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
     mood,
     handlers: {
       onClick,
+      // The caret stays in the prompt, and a phone's keyboard stays open.
+      onMouseDown: (event: ReactMouseEvent) => event.preventDefault(),
       onPointerDown,
       onPointerMove,
       onPointerUp: letGo,

@@ -91,9 +91,74 @@ describe('Nimbo', () => {
     expect(nimbo().style.transform).toBe('translate(40px, -30px)');
     fireEvent.pointerUp(nimbo(), at(40, -30));
     expect(nimbo().style.transform).toBe('');
-    fireEvent.click(nimbo());
+    fireEvent.click(nimbo(), { detail: 1 });
     pass(2_000);
     expect(nimbo()).toHaveAttribute('data-mood', 'calm');
+  });
+
+  const touch = (pointerId: number, clientX: number, clientY: number) => ({
+    pointerId,
+    button: 0,
+    clientX,
+    clientY,
+    pointerType: 'touch',
+  });
+
+  it('answers the next tap after a drag that ended in no click', () => {
+    render(page());
+    for (const end of [fireEvent.pointerUp, fireEvent.pointerCancel]) {
+      fireEvent.pointerDown(nimbo(), touch(1, 0, 0));
+      fireEvent.pointerMove(nimbo(), touch(1, 40, -30));
+      end(nimbo(), touch(1, 40, -30));
+      pass(2_000);
+      expect(nimbo()).toHaveAttribute('data-mood', 'calm');
+      fireEvent.pointerDown(nimbo(), touch(2, 0, 0));
+      fireEvent.pointerUp(nimbo(), touch(2, 0, 0));
+      fireEvent.click(nimbo(), { detail: 1 });
+      expect(nimbo()).toHaveAttribute('data-mood', 'happy');
+      pass(2_000);
+    }
+  });
+
+  it('stays with the first finger when a second one touches it', () => {
+    render(page());
+    fireEvent.pointerDown(nimbo(), touch(1, 0, 0));
+    fireEvent.pointerMove(nimbo(), touch(1, 40, -30));
+    fireEvent.pointerDown(nimbo(), touch(2, 5, 5));
+    fireEvent.pointerUp(nimbo(), touch(2, 5, 5));
+    expect(nimbo()).toHaveAttribute('data-mood', 'held');
+    fireEvent.pointerUp(nimbo(), touch(1, 40, -30));
+    expect(nimbo().style.transform).toBe('');
+    expect(nimbo()).toHaveAttribute('data-mood', 'happy');
+  });
+
+  function strokeIt() {
+    for (const clientX of [10, 30, 10, 30, 10, 30]) {
+      fireEvent.pointerMove(nimbo(), { pointerId: 1, clientX, clientY: 10 });
+    }
+  }
+
+  it('is glad of a stroke, which stops neither the rain nor a cheer', () => {
+    const { rerender } = render(page());
+    strokeIt();
+    expect(nimbo()).toHaveAttribute('data-mood', 'happy');
+    pass(2_000);
+    for (let poke = 0; poke < POKES_TO_RAIN; poke += 1) fireEvent.click(nimbo());
+    strokeIt();
+    expect(nimbo()).toHaveAttribute('data-mood', 'stormy');
+    pass(6_000);
+    rerender(page(true));
+    strokeIt();
+    fireEvent.click(nimbo());
+    expect(nimbo()).toHaveAttribute('data-mood', 'cheering');
+  });
+
+  it('falls asleep also after a mood that outlasted the wait', () => {
+    const { rerender } = render(page(true));
+    pass(SLEEPS_AFTER_MS + 100);
+    rerender(page(false));
+    pass(SLEEPS_AFTER_MS);
+    expect(nimbo()).toHaveAttribute('data-mood', 'asleep');
   });
 
   it('leaves the task box its focus and its text', () => {

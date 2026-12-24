@@ -24,7 +24,11 @@ test('Nimbo does not leave the pointer as it hops, so fast pokes bring the rain'
   page,
 }) => {
   const { nimbo, x, y } = await arrive(page);
-  await page.mouse.click(x, y, { clickCount: 1 });
+  const prompt = page.getByRole('textbox', { name: 'What shall we build?' });
+  await prompt.focus();
+  await page.mouse.click(x, y);
+  // The caret stays where the reader writes.
+  await expect(prompt).toBeFocused();
   await expect(nimbo).toHaveAttribute('data-mood', 'happy');
   for (let poke = 0; poke < 5; poke += 1) await page.mouse.click(x, y);
   await expect(nimbo).toHaveAttribute('data-mood', 'stormy');
@@ -44,6 +48,22 @@ test('Nimbo can be picked up, and drifts back to its seat', async ({ page }) => 
   const back = (await nimbo.boundingBox())!;
   expect(back.x).toBeCloseTo(box.x, 0);
   expect(back.y).toBeCloseTo(box.y, 0);
+});
+
+test('Nimbo is glad of a stroke, and held inside the pane', async ({ page }) => {
+  const { nimbo, x, y } = await arrive(page);
+  for (const side of [-12, 12, -12, 12, -12, 12]) await page.mouse.move(x + side, y);
+  await expect(nimbo).toHaveAttribute('data-mood', 'happy');
+  await page.mouse.down();
+  await page.mouse.move(5_000, 5_000, { steps: 4 });
+  await expect(nimbo).toHaveAttribute('data-mood', 'held');
+  const scrolls = await page
+    .getByRole('main')
+    .evaluate(
+      (main) => main.scrollWidth > main.clientWidth || main.scrollHeight > main.clientHeight,
+    );
+  expect(scrolls).toBe(false);
+  await page.mouse.up();
 });
 
 test('Tab goes from the prompt to the task’s controls, not to Nimbo', async ({ page }) => {
