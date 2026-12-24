@@ -176,7 +176,7 @@ def _tool_input(arguments: str, block: dict[str, Any]) -> tuple[str, Any]:
         return json.dumps(start if start is not None else {}), start or {}
     try:
         return arguments, json.loads(arguments)
-    except ValueError:
+    except (ValueError, RecursionError):
         # Left for the call check to refuse as the wrong arguments.
         return arguments, {}
 

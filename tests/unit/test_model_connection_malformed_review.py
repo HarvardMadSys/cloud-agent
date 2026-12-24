@@ -119,6 +119,69 @@ async def test_an_answer_that_cannot_be_sent_back_is_a_failed_check(
     assert (result.status, result.category) == ("unsupported", category)
 
 
+_TOO_DEEP = "[" * 60_000 + "]" * 60_000
+_CALL = {"name": "cloud_agent_check", "arguments": _TOO_DEEP}
+_BLOCK = {"type": "tool_use", "id": "call_1", "name": "cloud_agent_check"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("protocol", "events"),
+    [
+        (
+            "chat_completions",
+            [
+                {"choices": [{"delta": {"tool_calls": [{"id": "call_1", "function": _CALL}]}}]},
+                {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
+            ],
+        ),
+        (
+            "responses",
+            [
+                {
+                    "type": "response.output_item.done",
+                    "item": {"type": "function_call", "call_id": "call_1", **_CALL},
+                },
+                {"type": "response.completed", "response": {"status": "completed"}},
+            ],
+        ),
+        (
+            "anthropic_messages",
+            [
+                {"type": "message_start", "message": {}},
+                {"type": "content_block_start", "index": 0, "content_block": _BLOCK},
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {"type": "input_json_delta", "partial_json": _TOO_DEEP},
+                },
+                {"type": "content_block_stop", "index": 0},
+                {"type": "message_delta", "delta": {"stop_reason": "tool_use"}},
+                {"type": "message_stop"},
+            ],
+        ),
+    ],
+    ids=["chat", "responses", "messages"],
+)
+async def test_arguments_nested_too_deep_to_read_are_wrong_arguments(
+    protocol: str, events: list[dict[str, Any]]
+) -> None:
+    answer = "".join(f"data: {json.dumps(event)}\n\n" for event in events) + "data: [DONE]\n\n"
+    result = await check_connection(
+        base_url="https://provider.example/custom",
+        api_key="fake-test-key-not-a-credential",
+        protocol=protocol,
+        model="test-model",
+        resolve=_public_address,
+        transport=httpx.MockTransport(
+            lambda _request: httpx.Response(
+                200, headers={"content-type": "text/event-stream"}, text=answer
+            )
+        ),
+    )
+    assert (result.status, result.category) == ("unsupported", "wrong_tool_arguments")
+
+
 @pytest.mark.asyncio
 async def test_half_a_surrogate_pair_goes_back_as_it_came() -> None:
     sent: list[bytes] = []
