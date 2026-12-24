@@ -22,6 +22,7 @@ function entry(id: number, over: Partial<AdminAuditLogEntry> = {}): AdminAuditLo
     actor_label: 'juncheng',
     actor_deleted: false,
     actor_erased: false,
+    actor_token: null,
     admin_ip: '203.0.113.9',
     target_user_id: null,
     subject_label: null,

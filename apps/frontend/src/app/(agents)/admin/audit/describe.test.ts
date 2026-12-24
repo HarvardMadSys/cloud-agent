@@ -24,6 +24,7 @@ const TIMEOUT: HostSettingDefinition = {
   minimum: 60,
   maximum: 86400,
   scope: 'runner',
+  guide: '',
 };
 
 function entry(
@@ -42,6 +43,7 @@ function entry(
     actor_label: 'juncheng',
     actor_deleted: false,
     actor_erased: false,
+    actor_token: null,
     admin_ip: '203.0.113.9',
     target_user_id: null,
     subject_label: null,

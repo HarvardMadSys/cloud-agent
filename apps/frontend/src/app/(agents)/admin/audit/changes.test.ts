@@ -14,6 +14,7 @@ const TIMEOUT: HostSettingDefinition = {
   minimum: 60,
   maximum: 86400,
   scope: 'runner',
+  guide: '',
 };
 
 describe('what a recorded change changed', () => {
