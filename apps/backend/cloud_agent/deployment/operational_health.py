@@ -112,8 +112,14 @@ def queue_alarm(snapshot: dict[str, int]) -> str:
         return "queued_without_host"
     if snapshot["queued"] and not snapshot["running"]:
         return "queue_not_starting"
+    if snapshot.get("restore_failing"):
+        return "sandbox_restore_failing"
     return ""
 
+
+#: What an alarm's end is reported as when it says nothing of the queue. This one ends too when the
+#: waiting messages are cancelled, with the sandbox still in its checkpoint.
+_RECOVERY_EVENTS = {"sandbox_restore_failing": "sandbox_restore_not_waited_for"}
 
 #: How long one look at the queue answers every reader: it takes the runner policy's lock.
 QUEUE_STATUS_TTL_S = 15.0
@@ -251,7 +257,7 @@ async def monitor_queue(
             not event or time.monotonic() - last_sent < number_setting("queue_alert_cooldown_s")
         ):
             continue
-        notification = event or "queue_recovered"
+        notification = event or _RECOVERY_EVENTS.get(previous, "queue_recovered")
         logger.log(
             logging.ERROR if event else logging.INFO,
             f"{notification}: {_unconfigured_fix(snapshot)}"

@@ -112,7 +112,7 @@ def test_translated_claude_code_keeps_its_model_slot_behind_the_launcher():
     slot = argv.index("--model") + 1
     argv[slot] = "chat-model"
     assert argv[slot - 1 : slot + 1] == ["--model", "chat-model"]
-    assert argv[argv.index("--disallowedTools") + 1] == "WebSearch"
+    assert "WebSearch" in argv[argv.index("--disallowedTools") + 1].split(",")
     assert _KEY not in " ".join(argv)
     assert env["ANTHROPIC_BASE_URL"] == ORIGIN_PLACEHOLDER
     assert env["ANTHROPIC_API_KEY"] == TOKEN_PLACEHOLDER
@@ -132,7 +132,8 @@ def test_direct_claude_code_on_messages_is_unchanged():
         model_base_url=MessagesBaseUrl("https://api.anthropic.example/v1"),
         credential=_KEY,
     )
-    assert argv[0] == "claude" and "--disallowedTools" not in argv
+    assert argv[0] == "claude"
+    assert "WebSearch" not in argv[argv.index("--disallowedTools") + 1].split(",")
     assert env["ANTHROPIC_API_KEY"] == _KEY
 
 

@@ -15,6 +15,15 @@
 # Start it with deploy/host/sandbox_host.sh, which checks the pieces that
 # fail confusingly when missing.
 
+# As the control plane's: Docker's own default lets a container's log grow for as
+# long as the container lives, and the runner and the sandbox manager log a line
+# per request.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "100m"
+    max-file: "5"
+
 services:
   # The MCP relay a sandbox reaches, for tools. Its own tunnel, because reaching
   # the control plane is a much bigger permission.
@@ -23,6 +32,7 @@ services:
       context: ../..
       dockerfile: deploy/host/Dockerfile.agent-ssh-tunnel
     restart: unless-stopped
+    logging: *logging
     environment:
       TUNNEL_SSH_DESTINATION: ${AGENT_MCP_TUNNEL_SSH_DESTINATION:?user@control-plane-host for the MCP tunnel}
       TUNNEL_SSH_PORT: ${AGENT_MCP_TUNNEL_SSH_PORT:-22}
@@ -60,6 +70,7 @@ services:
       context: ../..
       dockerfile: deploy/host/Dockerfile.agent-ssh-tunnel
     restart: unless-stopped
+    logging: *logging
     environment:
       TUNNEL_SSH_DESTINATION: ${AGENT_GITHUB_TUNNEL_SSH_DESTINATION:-}
       TUNNEL_SSH_PORT: ${AGENT_GITHUB_TUNNEL_SSH_PORT:-22}
@@ -90,6 +101,7 @@ services:
       context: ../..
       dockerfile: deploy/host/Dockerfile.agent-ssh-tunnel
     restart: unless-stopped
+    logging: *logging
     environment:
       TUNNEL_OPTIONAL: "1"
       TUNNEL_SSH_DESTINATION: ${AGENT_MODEL_TUNNEL_SSH_DESTINATION:-}
@@ -118,6 +130,7 @@ services:
       context: ../..
       dockerfile: deploy/host/Dockerfile.agent-ssh-tunnel
     restart: unless-stopped
+    logging: *logging
     environment:
       TUNNEL_SSH_DESTINATION: ${AGENT_CONTROL_PLANE_TUNNEL_SSH_DESTINATION:?user@control-plane-host for the control-plane tunnel}
       TUNNEL_SSH_PORT: ${AGENT_CONTROL_PLANE_TUNNEL_SSH_PORT:-22}
@@ -156,6 +169,7 @@ services:
       context: ../..
       dockerfile: deploy/host/Dockerfile.agent-runner
     restart: unless-stopped
+    logging: *logging
     environment:
       AGENT_LOG_LEVEL: ${AGENT_LOG_LEVEL:-INFO}
       AGENT_LOG_FORMAT: ${AGENT_LOG_FORMAT:-text}
@@ -182,6 +196,7 @@ services:
       context: ../..
       dockerfile: deploy/host/Dockerfile.agent-runner
     restart: unless-stopped
+    logging: *logging
     # Fallback for direct Compose operations: time to stop the running sandboxes,
     # whose archives the next sandbox manager finishes. sandbox_host.sh stops this
     # container without a deadline, so archive finalizers can finish.
@@ -272,6 +287,7 @@ services:
       context: ../..
       dockerfile: deploy/host/Dockerfile.agent-runner
     restart: unless-stopped
+    logging: *logging
     environment:
       AGENT_LOG_LEVEL: ${AGENT_LOG_LEVEL:-INFO}
       AGENT_LOG_FORMAT: ${AGENT_LOG_FORMAT:-text}

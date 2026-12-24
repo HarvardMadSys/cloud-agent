@@ -30,6 +30,15 @@ _LOCAL_HISTORY = (
 )
 
 
+#: The same in every chat, whatever its repository. The agent's umask is 0002, so that the owner's
+#: terminal, MCP servers and Forks can use what it makes in the workspace.
+_FILE_MODES = (
+    "Other processes of this sandbox, such as this user's other chats in it, can read the files you "
+    "create in `/tmp`: put temporary files that hold secrets in `$TMPDIR`. New files are also "
+    "group-writable, which OpenSSH refuses: run `chmod 600` on those in `~/.ssh` and `~/.gnupg`."
+)
+
+
 def _coauthor_lines(launch: ResidentLaunch, *, coauthor_trailer: bool) -> list[str]:
     if not launch.git_coauthor or not coauthor_trailer:
         return []
@@ -56,6 +65,8 @@ def _instructions_without_relay(launch: ResidentLaunch, *, coauthor_trailer: boo
         "`git push`, and `gh` cannot authenticate. Do not fetch the base to "
         "compare; review and edit the local checkout.",
         "",
+        _FILE_MODES,
+        "",
         "Your commits are authored by the user who owns this conversation "
         "(GIT_AUTHOR_* is set); do not change the author.",
         *_coauthor_lines(launch, coauthor_trailer=coauthor_trailer),
@@ -64,12 +75,12 @@ def _instructions_without_relay(launch: ResidentLaunch, *, coauthor_trailer: boo
 
 
 def platform_instructions(launch: ResidentLaunch, *, coauthor_trailer: bool) -> str:
-    """The instructions for one member, or ``""`` when it has no repository to act on.
+    """The instructions for one member. Without a repository to act on, they are about files alone.
 
     ``coauthor_trailer`` is false for a CLI that adds the trailer itself.
     """
     if not launch.github_credential or not launch.github_repo:
-        return ""
+        return f"# Working in this Cloud Agent sandbox\n\n{_FILE_MODES}\n"
     if not relay_configured():
         return _instructions_without_relay(launch, coauthor_trailer=coauthor_trailer)
     repo = launch.github_repo
@@ -83,6 +94,8 @@ def platform_instructions(launch: ResidentLaunch, *, coauthor_trailer: bool) -> 
         "repositories are reachable read-only and anonymously.",
         "",
         f"{_LOCAL_HISTORY} Fetching is for history beyond the parent.",
+        "",
+        _FILE_MODES,
         "",
         "Your commits are authored by that user already (GIT_AUTHOR_* is set); do "
         "not change the author.",

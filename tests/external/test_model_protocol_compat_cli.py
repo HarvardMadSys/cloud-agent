@@ -32,6 +32,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -49,11 +50,13 @@ from cloud_agent_host.member_setup.compat_helper import helper_archive
 from cloud_agent_host.runtimes import (
     ClaudeCodeRuntime,
     CodexRuntime,
+    ExactBaseUrl,
     MessagesViaChatUrl,
     ResponsesViaChatUrl,
 )
 from cloud_agent_host.runtimes.base import COMPAT_LAUNCHER
 from cloud_agent_host.runtimes.codex.adapter import NATIVE_LAUNCHER
+from cloud_agent_host.runtimes.codex.open_reasoning import OpenReasoning
 from cloud_agent_shared.protocol_compat import ENV_TOKEN
 
 pytestmark = pytest.mark.external
@@ -400,14 +403,177 @@ def test_pinned_codex_runs_a_namespaced_tool_under_its_own_name(tmp_path: Path) 
         upstream.close()
 
 
+def _codex_home_launch(tmp_path: Path, base_url: Any) -> tuple[list[str], dict[str, str], Path]:
+    """The production launch, in the one home that a chat keeps whatever its model."""
+    codex_home = tmp_path / "home" / ".codex"
+    codex_home.mkdir(parents=True, exist_ok=True)
+    argv, env = CodexRuntime().prepare_live(
+        workdir=str(tmp_path / "work"),
+        model=_MODEL,
+        model_base_url=base_url,
+        credential=_KEY,
+        session_state_dir=str(codex_home),
+    )
+    # Two seconds of silence in place of Codex's own five minutes.
+    limit = f"model_providers.{CodexRuntime.PROVIDER}.stream_idle_timeout_ms=2000"
+    return [*argv[:-1], "-c", limit, argv[-1]], env, tmp_path / "home"
+
+
+def _codex_run_turn(
+    process: subprocess.Popen[str], lines: _Lines, thread: str, request_id: int
+) -> list[dict[str, Any]]:
+    """One turn's notifications, its end included."""
+    seen: list[dict[str, Any]] = []
+
+    def done(value: dict[str, Any]) -> bool:
+        seen.append(value)
+        return value.get("method") == "turn/completed"
+
+    params = {
+        "threadId": thread,
+        "input": [{"type": "text", "text": "Write the proof file."}],
+        "model": _MODEL,
+    }
+    _codex_send(process, {"id": request_id, "method": "turn/start", "params": params})
+    lines.until(done)
+    return seen
+
+
+@pytest.mark.parametrize("said", ["thought. ", None], ids=["thinking", "only-comments"])
+def test_pinned_codex_waits_for_a_chat_model_that_thinks(tmp_path: Path, said: str | None) -> None:
+    """Codex ends a silent answer after its idle limit, so what the provider sends must reach it.
+
+    Each of the two answers thinks for longer than the limit set here. The thinking is shown in
+    its place around the tool call, and recorded as finished.
+    """
+    binary = _pinned("codex")
+    upstream = FakeChatUpstream(_KEY, thinking=(said,) * 10)
+    argv, env, home = _codex_home_launch(tmp_path, ResponsesViaChatUrl(_UPSTREAM))
+    process = _launch(argv, env, binary, tmp_path, upstream.port, home)
+    try:
+        lines = _Lines(process)
+        thread = _codex_thread(process, lines, tmp_path)
+        seen = _codex_run_turn(process, lines, thread, 3)
+        _record("codex-thinking", upstream)
+    finally:
+        process.kill()
+        process.wait(timeout=30)
+        upstream.close()
+
+    assert seen[-1]["params"]["turn"]["status"] == "completed", seen[-1]
+    assert not [value for value in seen if value.get("method") == "error"]
+    _assert_tool_round_trip(upstream, tmp_path / "work")
+    assert len(upstream.chat_requests()) == 2
+
+    # The usage ends an open item in the record, so nothing of the answer may follow it.
+    asked, shown = 0, {}
+    for value in seen:
+        asked += value.get("method") == "thread/tokenUsage/updated"
+        if value.get("method") == "item/reasoning/summaryTextDelta":
+            item_id = value["params"]["itemId"]
+            assert shown.setdefault(item_id, asked) == asked
+    assert len(shown) == (2 if said else 0) and asked >= 2
+
+    follow = OpenReasoning()
+    recorded = []
+    for value in seen:
+        if ended := follow.ended_before(value, own_thread=thread):
+            recorded.append(json.loads(ended))
+        recorded.append(value)
+    items = [v["params"]["item"] for v in recorded if v.get("method") == "item/completed"]
+    thinking = ["reasoning"] if said else []
+    assert [i["type"] for i in items if i["type"] != "userMessage"] == [
+        *thinking,
+        "commandExecution",
+        *thinking,
+        "agentMessage",
+    ]
+    assert [i["summary"] for i in items if i["type"] == "reasoning"] == [[(said or "") * 10]] * (
+        2 if said else 0
+    )
+
+
+class _ResponsesUpstream:
+    """A Responses provider that keeps each request and refuses it, which ends the turn."""
+
+    def __init__(self) -> None:
+        self.bodies: list[dict[str, Any]] = []
+        bodies = self.bodies
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args: Any) -> None:
+                del args
+
+            def do_POST(self) -> None:  # name fixed by BaseHTTPRequestHandler
+                raw = self.rfile.read(int(self.headers.get("content-length") or 0))
+                if self.path.endswith("/responses"):
+                    bodies.append(json.loads(raw))
+                self.send_response(400)
+                self.send_header("content-length", "0")
+                self.end_headers()
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.origin = f"http://127.0.0.1:{self._server.server_address[1]}"
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+
+
+def test_a_codex_chat_moves_from_a_chat_model_to_a_responses_one(tmp_path: Path) -> None:
+    """A Responses provider refuses reasoning that it did not make, so none may stay behind."""
+    binary = _pinned("codex")
+    upstream = FakeChatUpstream(_KEY, thinking=("thought. ",))
+    argv, env, home = _codex_home_launch(tmp_path, ResponsesViaChatUrl(_UPSTREAM))
+    process = _launch(argv, env, binary, tmp_path, upstream.port, home)
+    try:
+        lines = _Lines(process)
+        thread = _codex_thread(process, lines, tmp_path)
+        _codex_run_turn(process, lines, thread, 3)
+        again = _codex_run_turn(process, lines, thread, 4)
+        assert again[-1]["params"]["turn"]["status"] == "completed", again[-1]
+    finally:
+        process.kill()
+        process.wait(timeout=30)
+        upstream.close()
+    assert all("thought" not in json.dumps(r["body"]) for r in upstream.chat_requests())
+
+    responses = _ResponsesUpstream()
+    argv, env, home = _codex_home_launch(tmp_path, ExactBaseUrl(f"{responses.origin}/v1"))
+    direct = subprocess.Popen(
+        [binary, *argv[len(NATIVE_LAUNCHER) + 1 :]],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        env={"PATH": os.environ["PATH"], "HOME": str(home), **env},
+        cwd=str(tmp_path / "work"),
+    )
+    try:
+        lines = _Lines(direct)
+        assert _codex_thread(direct, lines, tmp_path, resume=thread) == thread
+        _codex_run_turn(direct, lines, thread, 3)
+    finally:
+        direct.kill()
+        direct.wait(timeout=30)
+        responses.close()
+    sent = responses.bodies[0]["input"]
+    kinds = [item.get("type") for item in sent]
+    assert kinds.count("function_call") == kinds.count("function_call_output") == 2
+    assert "reasoning" not in kinds and "thought" not in json.dumps(sent)
+
+
 def _codex_send(process: subprocess.Popen[str], value: dict[str, Any]) -> None:
     assert process.stdin is not None
     process.stdin.write(json.dumps(value) + "\n")
     process.stdin.flush()
 
 
-def _codex_thread(process: subprocess.Popen[str], lines: _Lines, tmp_path: Path) -> str:
-    """Initialize the app-server and start a thread, as the resident driver does."""
+def _codex_thread(
+    process: subprocess.Popen[str], lines: _Lines, tmp_path: Path, *, resume: str | None = None
+) -> str:
+    """Initialize the app-server and start or resume a thread, as the resident driver does."""
     _codex_send(
         process,
         {
@@ -425,8 +591,9 @@ def _codex_thread(process: subprocess.Popen[str], lines: _Lines, tmp_path: Path)
         process,
         {
             "id": 2,
-            "method": "thread/start",
+            "method": "thread/resume" if resume else "thread/start",
             "params": {
+                **({"threadId": resume} if resume else {}),
                 "model": _MODEL,
                 "modelProvider": "hybridinference",
                 "cwd": str(tmp_path / "work"),

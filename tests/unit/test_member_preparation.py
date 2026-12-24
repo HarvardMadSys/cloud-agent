@@ -415,14 +415,21 @@ def test_a_soft_step_that_times_out_in_its_own_exec_leaves_no_process(tmp_path, 
     assert manager.calls[1][1]["timeout_s"] > 0.5, "the host would give up before the guest"
 
 
-def _losing_reports(manager: _LocalExec, kept: int, returncode: int) -> SimpleNamespace:
-    """``manager``, whose runner exits with ``returncode`` and loses all but ``kept`` reports."""
+def _losing_reports(
+    manager: _LocalExec, kept: int, returncode: int, *, stderr: bytes | None = None
+) -> SimpleNamespace:
+    """``manager``, whose runner exits with ``returncode`` and loses all but ``kept`` reports.
+
+    ``stderr`` stands for what the runner wrote there, when that is lost too.
+    """
 
     def capture(spec, argv, **kwargs):
         result = manager.exec_capture(spec, argv, **kwargs)
         if argv[-1] == RUNNER and result.returncode:
             assert result.returncode == returncode
             result.stdout = b"".join(result.stdout.splitlines(keepends=True)[:kept])
+            if stderr is not None:
+                result.stderr = stderr
         return result
 
     return SimpleNamespace(exec_capture=capture, backend=manager.backend)
@@ -460,6 +467,62 @@ def test_an_untrusted_home_whose_report_was_lost_is_still_secured(tmp_path, kept
             preparation.run()
     assert secures == [True]
     assert log.read_text().split() == ["first", "soft", *(["after"] if repaired else [])]
+
+
+@pytest.mark.parametrize("kept", [0, 1, 2, 3])
+def test_the_error_names_the_step_that_failed_when_several_reports_were_lost(
+    tmp_path, caplog, kept
+):
+    after = tmp_path / "after"
+    preparation = _preparation(_losing_reports(_LocalExec(), kept, returncode=1))
+    _queue(
+        preparation,
+        _step("true", failure="cleanup"),
+        _step("true", failure="stale"),
+        _step("exit 1", soft="hooks"),
+        _step("echo not closed >&2; exit 1", failure="home"),
+        _step(f"touch {after}"),
+    )
+
+    with pytest.raises(SandboxError, match=r"^home: not closed\n$"):
+        preparation.run()
+
+    assert not after.exists()
+    assert [record.event for record in caplog.records] == ["member_preparation_reports_lost"]
+    assert f"{kept} of 4 reports" in caplog.text
+
+
+def test_a_timeout_whose_report_was_lost_is_still_called_one():
+    preparation = _preparation(_losing_reports(_LocalExec(), 0, returncode=1))
+    _queue(preparation, _step("true"), _step("sleep 30", timeout_s=0.2))
+
+    with pytest.raises(SandboxError, match=r"/bin/sh timed out after 0\.2 seconds"):
+        preparation.run()
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        b"",
+        b"home: not closed",
+        b'{"step": 9, "status": 1, "stderr": ""}',
+        b'{"step": 1, "status": 1, "stderr": ""}',
+        b'{"step": true, "status": 1, "stderr": ""}',
+        b'{"step": 2, "status": 0, "stderr": ""}',
+    ],
+)
+def test_a_failure_that_nothing_names_goes_to_the_first_step_that_can_stop_the_queue(stderr):
+    preparation = _preparation(_losing_reports(_LocalExec(), 1, returncode=1, stderr=stderr))
+    _queue(
+        preparation,
+        _step("true"),
+        _step("true", soft="hooks"),
+        _step("true", failure="first"),
+        _step("exit 1", failure="second"),
+    )
+
+    with pytest.raises(SandboxError, match=r"^first: "):
+        preparation.run()
 
 
 @pytest.mark.parametrize("kept", [0, 1])
@@ -518,6 +581,7 @@ def _name(argv: list[str]) -> str:
         return "hooks"
     for marker, name in (
         ("resident-*.pid", "stale"),
+        ("member home is not this member", "closed"),
         ("Claude history path is not a directory", "claude-home"),
         (".freeinference-member-state-v1", "home"),
         ("mkdir -m 3770", "collections"),
@@ -633,7 +697,9 @@ def driver(monkeypatch):
                 print(f"tool hooks not installed: {exc}", file=sys.stderr)
         seen.append(context)
         return SimpleNamespace(
-            ensure_started=lambda **_kw: context.spawn_live(["agent"], dict(context.base_env)),
+            ensure_started=lambda **_kw: context.spawn_live(
+                ["agent", "app-server"], dict(context.base_env)
+            ),
             process_alive=lambda: True,
             close=lambda: None,
             # A model connection's CLI lists no models for its owner.
@@ -655,10 +721,10 @@ def driver(monkeypatch):
     ("runtime_id", "queue"),
     [
         # Claude reaps before its home, as it always has; the hook merge follows.
-        ("claude-code", ["reap", "stale", "claude-home", "hooks"]),
+        ("claude-code", ["reap", "stale", "closed", "claude-home", "hooks"]),
         # The others prepared their home at open, and reaped at the spawn.
-        ("codex", ["home", "reap", "stale"]),
-        ("pi", ["reap", "stale"]),
+        ("codex", ["closed", "home", "reap", "stale"]),
+        ("pi", ["closed", "reap", "stale"]),
     ],
 )
 def test_a_launch_runs_its_member_steps_in_one_exec_in_their_order(driver, runtime_id, queue):
@@ -716,7 +782,7 @@ def test_plugin_installers_find_their_slot_reaped_and_home_prepared(
     home = {"claude-code": ["claude-home"], "codex": ["home"], "pi": []}[runtime_id]
     hooks = [("exec", "hooks", MEMBER_UID_BASE + 1)] if runtime_id == "claude-code" else []
     assert _launched(guest) == [
-        ("runner", ["reap", "stale", *home], MEMBER_UID_BASE + 1),
+        ("runner", ["reap", "stale", "closed", *home], MEMBER_UID_BASE + 1),
         ("install", None, None),
         # After the installers, alone, as before: its failure is the driver's to report.
         *hooks,
@@ -785,8 +851,19 @@ def test_a_home_that_cannot_be_prepared_stops_the_launch_before_its_reap(driver)
         factory.open(_SPEC, _launch("codex"))
 
     assert _launched(guest) == [
-        ("runner", ["home", "reap", "stale"], MEMBER_UID_BASE + 1),
+        ("runner", ["closed", "home", "reap", "stale"], MEMBER_UID_BASE + 1),
     ]
+
+
+@pytest.mark.parametrize("runtime_id", ["claude-code", "codex", "pi"])
+def test_a_home_that_cannot_be_closed_stops_the_launch(driver, runtime_id):
+    """The CLI's own files are open to the group: only the closed home keeps them private."""
+    guest = _Guest({"closed": [1]})
+
+    with pytest.raises(DriverError, match="member home could not be closed"):
+        ResidentTransportFactory(_manager(guest)).open(_SPEC, _launch(runtime_id))
+
+    assert not [event for event in guest.events if event[0] == "spawn"]
 
 
 def test_an_untrusted_collection_is_secured_and_the_queue_resumed_from_the_home(driver):
@@ -796,7 +873,7 @@ def test_an_untrusted_collection_is_secured_and_the_queue_resumed_from_the_home(
     factory.open(_SPEC, _launch("opencode"))
 
     assert _launched(guest) == [
-        ("runner", ["home", "reap", "stale"], MEMBER_UID_BASE + 1),
+        ("runner", ["closed", "home", "reap", "stale"], MEMBER_UID_BASE + 1),
         ("exec", "collections", None),  # as the sandbox user, never a member
         ("runner", ["home", "reap", "stale"], MEMBER_UID_BASE + 1),
         ("spawn", None, None),
@@ -861,7 +938,7 @@ def test_a_cli_is_told_of_its_sandbox_servers_once_they_are_served(driver):
         _ADMIT,
         _GATEWAY_START,
         _RUNNER_START,
-        ("runner", ["reap", "stale", "claude-home", "hooks"], MEMBER_UID_BASE + 1),
+        ("runner", ["reap", "stale", "closed", "claude-home", "hooks"], MEMBER_UID_BASE + 1),
     ]
     (context,) = driver
     assert context.mcp_config.sandbox is True
@@ -901,7 +978,11 @@ def test_claude_slot_is_reaped_before_new_member_launch_state(monkeypatch):
         backend=SimpleNamespace(gid=10001, base_env=lambda: {}),
         reap_member_processes=lambda *_args, **_kwargs: events.append("reap"),
         exec_capture=lambda _spec, argv, **_kwargs: (
-            events.append({LAUNCHER: "browser", GATEWAY: "mcp"}.get(argv[0], argv[0]))
+            events.append(
+                {LAUNCHER: "browser", GATEWAY: "mcp", "/bin/sh": "home closed"}.get(
+                    argv[0], argv[0]
+                )
+            )
             or subprocess.CompletedProcess(argv, 0, b"", b"")
         ),
         spawn=lambda *_args, **_kwargs: events.append("spawn"),
@@ -932,6 +1013,7 @@ def test_claude_slot_is_reaped_before_new_member_launch_state(monkeypatch):
     assert [event for event in events if event not in ("browser", "mcp")] == [
         "reap",
         "prepare",
+        "home closed",
         "helper",
         "spawn",
     ]

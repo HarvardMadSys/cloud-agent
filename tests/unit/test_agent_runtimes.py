@@ -1106,6 +1106,8 @@ def test_codex_config_targets_the_gateway():
     # Codex removed chat wire support upstream (openai/codex#7782); the gateway
     # serves /v1/responses. `chat` here would fail every turn.
     assert 'wire_api="responses"' in joined
+    # Codex's own four tries give up after 20 seconds, before a release has replaced the relay.
+    assert "model_providers.hybridinference.request_max_retries=6" in argv
     # Auto adds no effort override.
     assert not any(part.startswith("model_reasoning_effort") for part in argv)
 

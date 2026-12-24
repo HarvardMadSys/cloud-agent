@@ -224,6 +224,10 @@ class _TerminalSession:
             except Exception:
                 logger.exception("workspace_terminal_activity_release_failed")
 
+    def hurry_input(self, by: float | None) -> None:
+        """Have input that is being written end by ``by``, for a pause that waits for it."""
+        self._process.hurry_input(by)
+
     def suspend(self) -> None:
         """Freeze the process tree, serialized against accepted input."""
         with self._control_lock:

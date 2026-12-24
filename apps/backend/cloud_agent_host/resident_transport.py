@@ -62,7 +62,10 @@ from cloud_agent_host.member_setup.member_homes import (
     NEW_PRIVATE_MEMBER_HOME_PROLOGUE,
     PRIVATE_MEMBER_STATE_ROOTS,
     UNTRUSTED_COLLECTION_EXIT,
+    close_member_home_step,
+    member_home,
     member_state_dir,
+    member_tmpdir,
 )
 from cloud_agent_host.member_setup.member_preparation import (
     MemberPreparation,
@@ -101,6 +104,11 @@ logger = logging.getLogger("cloud_agent_host.resident_transport")
 #: them, in the order a refused reuse reports them.
 _IDENTITY_FIELDS = ("thread_id", "runtime_id", "runtime_version", "model", "reasoning_effort")
 _SLOT_FIELDS = ("slot_id",)
+
+#: The agent's files in the workspace are read and written while its turn runs, by other UIDs of the
+#: sandbox's group: the owner's terminal and views, MCP servers, the browser and Fork siblings.
+#: What only the member may read is behind a closed directory, not behind a file's mode.
+MEMBER_CLI_UMASK = 0o002
 
 # Outside every provider home, since some CLIs enumerate their whole state root and would
 # fail on the unreadable platform directory. In the container's writable layer, so docker
@@ -459,6 +467,11 @@ class ResidentTransportFactory:
                 login_dir=member_login_dir(launch.slot_id, launch.thread_id),
                 batch=preparation,
             )
+        preparation.add(
+            close_member_home_step(launch.slot_id),
+            user_uid=uid,
+            user_gid=self._manager.backend.gid,
+        )
         steps.prepare_member(self._manager, spec, launch, preparation)
         if launch.runtime_id in PRIVATE_MEMBER_STATE_ROOTS:
             self._prepare_member_state(spec, launch, state_dir, preparation)
@@ -591,13 +604,13 @@ class ResidentTransportFactory:
         Exactly this member's own credentials, nothing another member of the group could read.
         """
         runtime_id = launch.runtime_id
-        home = f"/home/agent-member-{launch.slot_id}"
         base_env = dict(self._manager.backend.base_env())
         environment = launch.facet(EnvironmentFacet)
         base_env.update(environment.env())
         base_env.update(
             {
-                "HOME": home,
+                "HOME": member_home(launch.slot_id),
+                "TMPDIR": member_tmpdir(launch.slot_id),
                 "PATH": SANDBOX_PATH,
                 "GIT_CONFIG_COUNT": "1",
                 "GIT_CONFIG_KEY_0": "safe.directory",
@@ -756,6 +769,7 @@ class ResidentTransportFactory:
                 user_uid=uid,
                 user_gid=self._manager.backend.gid,
                 process_pidfile=pidfile,
+                umask=MEMBER_CLI_UMASK,
             )
             if tuple(argv[: len(COMPAT_LAUNCHER)]) == COMPAT_LAUNCHER:
                 # The launcher forks the member's meter, then becomes the CLI. A census

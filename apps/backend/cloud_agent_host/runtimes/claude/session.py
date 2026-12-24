@@ -10,6 +10,7 @@ import re
 import sys
 import threading
 import time
+import uuid
 from collections import deque
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
@@ -160,6 +161,13 @@ def _answers_stop_task(record: dict[str, Any]) -> bool:
     )
 
 
+def _interrupt_receipt(record: dict[str, Any]) -> dict[str, Any]:
+    """What a ``control_response`` says beside that the request succeeded."""
+    response = record.get("response")
+    receipt = response.get("response") if isinstance(response, dict) else None
+    return receipt if isinstance(receipt, dict) else {}
+
+
 def _echoed_messages(written: list[PendingInput], echo: str) -> list[PendingInput]:
     """The messages of ``written`` that one echo carries, in their order.
 
@@ -187,6 +195,12 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         super().__init__(session, process)
         self._session: ClaudeCodeLiveSession = session
         self._prompt = prompt
+        #: Names the prompt to the CLI, and the last thing it said of it (``queued``,
+        #: ``started``, ``completed``): ``None`` until it says something.
+        self.prompt_id = str(uuid.uuid4())
+        self._prompt_state: str | None = None
+        #: Whether the Stop of this turn ended another, while the prompt was queued.
+        self._stop_missed = False
         self._saw_result = False
         self._error_result = False
         self._saw_api_retry = False
@@ -280,10 +294,11 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             return False
         require_readable(record)
         kind = record.get("type")
+        self._follow_prompt(record)
         if read is not None:
             self._background.observe_read(read)
-        elif text is not None and self._prompt:
-            self._prompt_read = self._prompt_read or self._prompt in text
+        elif text is not None:
+            self._prompt_read = self._prompt_read or self._is_prompt(record, text)
         if kind == "system" and not record.get("parent_tool_use_id"):
             self._background.observe_system(record)
         elif kind == "assistant":
@@ -295,8 +310,8 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             return True
         if kind != "result":
             return False
-        notification = is_task_notification(record)
-        self._answered = self._answered or not notification or self._prompt_read
+        foreign = is_task_notification(record) or self._prompt_waits
+        self._answered = self._answered or not foreign or self._prompt_read
         if not self._answered:
             return False
         if self._background.unlisted is not None and not self._cancelled:
@@ -305,6 +320,44 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         if self._background.running_agents:
             return False
         return self._cancelled or not self._background.unanswered
+
+    def _is_prompt(self, record: dict[str, Any], text: str) -> bool:
+        """Whether this replay is the prompt's, whose text the CLI trims and may join to others.
+
+        Only a CLI that gives a replay no id leaves the text to tell.
+        """
+        if record.get("uuid"):
+            return bool(record["uuid"] == self.prompt_id)
+        return bool(self._prompt) and self._prompt in text
+
+    def _follow_prompt(self, record: dict[str, Any]) -> None:
+        """Keep what the CLI says of the prompt, and pass a Stop on to a prompt it held back.
+
+        An interrupt ends the turn that is running. When that is one Claude opened by itself,
+        the prompt runs next all the same, so it is interrupted as it starts.
+        """
+        if record.get("type") == "command_lifecycle":
+            self._session.reports_prompts = True
+            if record.get("command_uuid") != self.prompt_id:
+                return
+            self._prompt_state = str(record.get("state"))
+            if self._prompt_state == "started" and self._stop_missed:
+                self._stop_missed = False
+                with contextlib.suppress(OSError, DriverError):
+                    self._session.interrupt_turn(None)
+        elif record.get("type") == "control_response" and self._cancelled:
+            answer = _interrupt_receipt(record).get("still_queued")
+            self._stop_missed = isinstance(answer, list) and self.prompt_id in answer
+
+    @property
+    def _prompt_waits(self) -> bool:
+        """Whether the CLI has yet to start on the prompt, so that a result is not its answer.
+
+        Only a CLI that reports on prompts can say so: with any other, every result counts.
+        """
+        if self._prompt_state is None:
+            return self._session.reports_prompts
+        return self._prompt_state == "queued"
 
     def raw_lines(self) -> Iterator[str]:
         """This turn's slice of the shared stream, up to the line that settles it."""
@@ -679,6 +732,8 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         #: Pinned by the first turn alongside the model; ``None`` is Auto.
         self._reasoning_effort: str | None = None
         self._live_turn: ClaudeCodeLiveTurn | None = None
+        #: Whether the CLI has reported on a prompt (``command_lifecycle``).
+        self.reports_prompts = False
         # Claude's background tasks across turns.
         self._claude_tasks = SessionTasks()
         self.usage = SessionUsage(resumed=resume_session_id is not None)
@@ -921,7 +976,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         turn = ClaudeCodeLiveTurn(self, self._process, prompt=turn_input.prompt)
         try:
             self._write_line(
-                self.runtime.user_message_line(turn_input.prompt),
+                self.runtime.user_message_line(turn_input.prompt, message_id=turn.prompt_id),
                 activation=turn,
                 activate=True,
             )

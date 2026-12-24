@@ -26,6 +26,7 @@ from cloud_agent.application.accounts import (
     InvalidCredentials,
     LocalAccountFlows,
     identifier_key,
+    normalize_email,
     parse_identifier,
     refuse_unusable_account,
 )
@@ -289,13 +290,22 @@ async def test_disposable_and_reserved_domains_are_refused(email, blocked):
     [
         ("Example.EDU", ("example.edu", False)),
         ("*.seas.harvard.edu", ("seas.harvard.edu", True)),
+        ("Bücher.de", ("xn--bcher-kva.de", False)),
+        ("*.straße.de", ("xn--strae-oqa.de", True)),
+        ("xn--bcher-kva.de", ("xn--bcher-kva.de", False)),
     ],
 )
 async def test_an_allowlist_entry_is_a_domain_or_a_subdomain_wildcard(raw, parsed):
     assert policy.parse_signup_domain(raw) == parsed
 
 
-@pytest.mark.parametrize("raw", ["", "*", "*.edu*"])
+@pytest.mark.parametrize("typed", ["user@bücher.de", "user@Bücher.de", "user@xn--bcher-kva.de"])
+async def test_an_international_address_has_the_domain_its_allowlist_entry_has(typed):
+    normalized = normalize_email(typed)[1]
+    assert policy.email_domain(normalized) == policy.parse_signup_domain("bücher.de")[0]
+
+
+@pytest.mark.parametrize("raw", ["", "*", "*.edu*", "bü cher.de", "ü"])
 async def test_a_malformed_allowlist_entry_is_refused(raw):
     with pytest.raises(ValueError):
         policy.parse_signup_domain(raw)

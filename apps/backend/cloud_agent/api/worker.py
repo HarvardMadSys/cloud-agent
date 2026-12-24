@@ -101,6 +101,7 @@ from cloud_agent.tokens import (
     mint_residency_mcp_token,
     parse_worker_token,
 )
+from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
 from cloud_agent.workers.work_signal import WorkSignal  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent_shared.shared_protocol import CLAIM_REQUEST_TIMEOUT_S
 from cloud_agent_shared.subscriptions import is_subscription_source
@@ -379,7 +380,13 @@ async def worker_wait(
         raise typed_error(
             404, "not_found", "This listener does not signal work; poll the claim instead."
         )
-    token = await signal.wait(body.since, body.timeout_seconds, host=claiming_host["host"])
+    try:
+        async with STOP_NOTICE.ends_wait():
+            token = await signal.wait(body.since, body.timeout_seconds, host=claiming_host["host"])
+    except ProcessStopping:
+        # A failed wait has the host pause before its next claim; an answer would have it claim
+        # at once, from a process that is closing.
+        raise typed_error(503, "stopping", "The control plane is stopping.") from None
     return WorkerWaitResponse(token=token, environment=signal.environment_token())
 
 
@@ -869,6 +876,7 @@ async def worker_abandon_thread_sandbox(
         lost=body.lost,
         detail=body.detail,
         idle_timeout_seconds=body.idle_timeout_seconds,
+        checkpoint_valid=body.checkpoint_valid,
     )
     if row is None:
         raise _lease_lost()

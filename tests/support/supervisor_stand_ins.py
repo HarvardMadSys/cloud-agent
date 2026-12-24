@@ -21,6 +21,7 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
     ChatSandboxStatus,
 )
+from cloud_agent_host.container.chat_sandbox_listing import SandboxListing
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import CommandsLeft, InputOutcome
 from cloud_agent_host.observe.guest_observer import (
@@ -102,8 +103,8 @@ class StandInManager:
     def inspect(self, container_name: str) -> ChatSandboxInspection | None:
         return self.items.get(container_name)
 
-    def list(self) -> list[ChatSandboxInspection]:
-        return list(self.items.values())
+    def list(self) -> SandboxListing:
+        return SandboxListing(readable=tuple(self.items.values()))
 
     def run(self, *_args, **_kwargs):
         running = "\n".join(f"{x.name}\t" for x in self.items.values() if x.running)

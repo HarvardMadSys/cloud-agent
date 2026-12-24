@@ -35,6 +35,7 @@ from cloud_agent_host.retained_workspace import RetainedWorkspaceError
 from cloud_agent_host.runtimes import RuntimeEffortUnsupportedError
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.session_lifecycle import (
+    CHECKPOINT_VALID_HEADER,
     CONFLICT_HEADER,
     CONTAINER_ACTION_HEADER,
     LISTED_MODELS_HEADER,
@@ -80,6 +81,20 @@ class Failure(NamedTuple):
 SANDBOX_FAILURES = {
     "sandbox": Failure(lambda: SandboxError(_LONG), 503, _LONG[:300], raw=True),
     "restore_failed": Failure(lambda: SandboxRestoreFailed(_LONG), 424, _LONG[:300], raw=True),
+    "checkpoint_invalid": Failure(
+        lambda: SandboxRestoreFailed(_LONG, checkpoint_valid=False),
+        424,
+        _LONG[:300],
+        {CHECKPOINT_VALID_HEADER: "0"},
+        raw=True,
+    ),
+    "checkpoint_read": Failure(
+        lambda: SandboxRestoreFailed(_LONG, checkpoint_valid=True),
+        424,
+        _LONG[:300],
+        {CHECKPOINT_VALID_HEADER: "1"},
+        raw=True,
+    ),
     "chat_lost": Failure(lambda: RetainedChatLost(_LONG), 410, _LONG),
     "busy": Failure(
         _busy_after_a_start,
@@ -229,7 +244,7 @@ ROUTES = (
     # Fork makes two calls, and either can fail.
     Route("POST", f"{_MEMBER}/fork", _FORK, "register_manifest", _ALL_THREE, hidden_as=FORK_FAILED),
     Route("POST", f"{_MEMBER}/fork", _FORK, "fork_native", _ALL_THREE, hidden_as=FORK_FAILED),
-    Route("GET", "/sandboxes", None, "list", _ONLY_SANDBOX),
+    Route("GET", "/sandboxes", None, "inventory", _ONLY_SANDBOX),
     Route("GET", "/sandboxes?thread_id=athr_source", None, "list_for_thread", _ONLY_SANDBOX),
     Route(
         "POST",
@@ -389,7 +404,12 @@ def _assert_unexpected(response: Any, route: Route, error: str) -> None:
 
 
 def _assert_translated(response: Any, route: Route, failure: Failure) -> None:
-    named = (CONFLICT_HEADER, CONTAINER_ACTION_HEADER, LISTED_MODELS_HEADER)
+    named = (
+        CHECKPOINT_VALID_HEADER,
+        CONFLICT_HEADER,
+        CONTAINER_ACTION_HEADER,
+        LISTED_MODELS_HEADER,
+    )
     assert response.status_code == failure.status
     hidden_as = route.hidden_as if failure.raw else None
     assert response.json() == {"detail": hidden_as or failure.detail}

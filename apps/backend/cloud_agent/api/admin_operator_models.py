@@ -40,7 +40,7 @@ from cloud_agent.application.model_connection_check import (
 from cloud_agent.application.model_connection_save import (
     VerificationRefused,
     VerificationTimedOut,
-    kept_checks,
+    edited_checks,
     plan_edit,
     verify_endpoint,
 )
@@ -509,17 +509,18 @@ async def _commit(
     changes = {**plan.changes, **settings}
     if plan.verify:
         changes = {name: value for name, value in changes.items() if name not in settings}
-        models = list(plan.changes.get("models", row["models"]))
         fresh = await _verified(
             base_url=plan.changes.get("base_url", row["base_url"]),
             api_key=plan.new_key if plan.new_key is not None else _key(row),
             models=plan.verify,
         )
-        checks = fresh if plan.endpoint_changed else {**kept_checks(row, models), **fresh}
         if plan.new_key is not None:
             changes["api_key_ciphertext"] = _cipher().encrypt(plan.new_key)
         updated = await store.operator_models.commit_verified_operator_update(
-            connection_id=connection_id, expected=row, changes=changes, model_checks=checks
+            connection_id=connection_id,
+            expected=row,
+            changes=changes,
+            model_checks=edited_checks(row, plan, fresh),
         )
         changes = settings
     else:

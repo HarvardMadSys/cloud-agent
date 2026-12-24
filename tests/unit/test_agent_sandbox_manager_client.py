@@ -56,6 +56,8 @@ async def test_sandbox_inventory_selection_is_encoded_without_changing_authentic
         (500, {"detail": "PRIVATE container diagnostic"}, 503),
         (200, {"sandboxes": [{"thread_id": "athr_origin"}]}, 502),
         (200, {"unrelated": []}, 502),
+        # Rows that are not all the host holds: a release would take it for empty.
+        (200, {"sandboxes": [], "unreadable": [{"container_id": "PRIVATE"}]}, 503),
     ],
 )
 async def test_sandbox_inventory_selection_preserves_fail_closed_validation(

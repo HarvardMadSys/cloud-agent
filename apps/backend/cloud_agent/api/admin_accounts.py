@@ -305,9 +305,14 @@ def _notify(
         return
     flows = local_flows(request, background)
     if action == "approve":
-        flows.send(AccountMail(kind="approved", to=account.email, link=flows.link("/login")))
+        flows.send(
+            AccountMail(kind="approved", to=account.email, link=flows.link("/login")), account.id
+        )
     else:
-        flows.send(AccountMail(kind="rejected", to=account.email, details={"reason": reason or ""}))
+        flows.send(
+            AccountMail(kind="rejected", to=account.email, details={"reason": reason or ""}),
+            account.id,
+        )
 
 
 @router.patch(

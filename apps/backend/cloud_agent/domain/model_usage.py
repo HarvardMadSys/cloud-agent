@@ -47,6 +47,50 @@ _RESPONSE_ENDS = frozenset({"response.completed", "response.incomplete", "respon
 _CHAT_DELTA_TEXT = ("content", "reasoning_content", "reasoning", "refusal")
 _MESSAGES_DELTA_TEXT = ("text", "thinking", "partial_json")
 
+#: What says where a piece of an answer belongs, or how it ended, and holds no output.
+_NO_OUTPUT = frozenset(
+    [
+        "type",
+        "id",
+        "index",
+        "role",
+        "status",
+        "item_id",
+        "output_index",
+        "content_index",
+        "summary_index",
+        "sequence_number",
+        "obfuscation",
+        "finish_reason",
+        "native_finish_reason",
+        "stop_reason",
+        "error",
+    ]
+)
+#: The events that hold no output themselves, by API; a Responses one may carry the response.
+_EMPTY_EVENTS = {
+    RESPONSES: _RESPONSE_ENDS
+    | {None, "error", "keepalive", "response.created", "response.in_progress", "response.queued"},
+    MESSAGES: frozenset(
+        {
+            *(None, "error", "ping", "message_start", "message_delta", "message_stop"),
+            "content_block_stop",
+        }
+    ),
+}
+#: The events that begin or extend a piece of output, by what holds it; it may still be empty.
+_PIECES = {
+    "response.output_item.added": "item",
+    "response.content_part.added": "part",
+    "response.reasoning_summary_part.added": "part",
+    "content_block_start": "content_block",
+    "content_block_delta": "delta",
+}
+#: What can begin empty. Anything else that begins, a tool call for one, is output already.
+_BEGINS_EMPTY = frozenset(
+    {"message", "reasoning", "output_text", "summary_text", "reasoning_text", "text", "thinking"}
+)
+
 
 @dataclass(frozen=True)
 class TokenUsage:
@@ -142,6 +186,41 @@ def _details(usage: dict[str, Any], name: str) -> dict[str, Any]:
     return found if isinstance(found, dict) else {}
 
 
+def _holds_output(value: Any) -> bool:
+    """Whether a piece of an answer holds anything besides where it belongs."""
+    if isinstance(value, dict):
+        return any(_holds_output(item) for key, item in value.items() if key not in _NO_OUTPUT)
+    if isinstance(value, list):
+        return any(_holds_output(item) for item in value)
+    return bool(value)
+
+
+def _answers(document: dict[str, Any]) -> bool:
+    """Whether a whole answer, in any of the three APIs, holds output."""
+    return bool(
+        document.get("output") or document.get("content") or _holds_output(document.get("choices"))
+    )
+
+
+def _serves(api: str, event: dict[str, Any]) -> bool:
+    """Whether an event of a stream may hold output of the model."""
+    if api == CHAT:
+        return _answers(event)
+    kind = event.get("type")
+    if kind is not None and not isinstance(kind, str):
+        return True
+    if kind in _EMPTY_EVENTS[api]:
+        whole = event.get("response" if api == RESPONSES else "message")
+        return isinstance(whole, dict) and _answers(whole)
+    if kind in _PIECES:
+        piece = event.get(_PIECES[kind])
+        if not isinstance(piece, dict):
+            return True
+        begun = kind != "content_block_delta" and piece.get("type") not in _BEGINS_EMPTY
+        return begun or _holds_output(piece)
+    return not (kind or "").endswith(".delta") or _holds_output(event)
+
+
 class UsageReader:
     """Find the usage record of one answer as its bytes go by.
 
@@ -160,6 +239,9 @@ class UsageReader:
         #: Bytes of text produced so far: content, reasoning and tool calls.
         self._produced = 0
         self._ended = False
+        #: The provider's error came in the answer, and something that may be the model's output.
+        self._error = False
+        self._served = False
         self._body_read = False
 
     def feed(self, chunk: bytes) -> None:
@@ -210,6 +292,17 @@ class UsageReader:
         return self.usage() is not None and self._ended
 
     @property
+    def refused(self) -> bool:
+        """Whether the answer holds the provider's error and nothing it served.
+
+        A provider that has sent its headers can only say in the answer that it is overloaded.
+        Whatever is not known to be empty counts as served: a request recorded for nothing is
+        the smaller mistake.
+        """
+        named = self.usage()  # First: it reads a plain answer.
+        return self._error and named is None and not self._served
+
+    @property
     def produced_tokens(self) -> int:
         """The output tokens the text produced so far is taken to be."""
         return estimated_text_tokens(self._produced)
@@ -247,6 +340,7 @@ class UsageReader:
         self._kept.clear()
         self._counts.clear()
         self._ended = False
+        self._error = False
 
     def _keep(self, piece: bytes) -> None:
         if self._overflowed:
@@ -262,6 +356,8 @@ class UsageReader:
         line, overflowed = bytes(self._kept), self._overflowed
         self._kept.clear()
         self._overflowed = False
+        if overflowed:
+            self._served = True
         if overflowed or not line.startswith(b"data:"):
             return
         data = line[5:].strip()
@@ -271,12 +367,16 @@ class UsageReader:
         try:
             event = json.loads(data)
         except (ValueError, RecursionError):
+            self._served = True
             return
         if isinstance(event, dict):
             self._event(event)
 
     def _event(self, event: dict[str, Any]) -> None:
         kind = event.get("type")
+        if event.get("error") or kind in ("error", "response.failed"):
+            self._error = True
+        self._served = self._served or _serves(self._api, event)
         if self._api == MESSAGES:
             if kind == "message_stop":
                 self._ended = True
@@ -343,6 +443,8 @@ class UsageReader:
             return
         if isinstance(document, dict):
             self._ended = True
+            self._error = bool(document.get("error"))
+            self._served = _answers(document)
             self._record(document.get("usage"))
 
     def _record(self, usage: Any) -> None:

@@ -12,6 +12,10 @@ runtime's setting:
   instructions it started with.
 - ``autoMemoryDirectory`` and ``CLAUDE_CODE_ATTRIBUTION_HEADER=0``: every chat
   otherwise opens with a text of its own, which no provider has read before.
+- ``CLAUDE_CODE_DISABLE_CRON=1`` and the refused scheduling tools, or the CLI runs
+  a prompt nobody sent between two turns.
+
+It also relies on the CLI saying when it starts on a prompt that has an id.
 
 Run by hand with ``pytest -m external tests/external/test_claude_launch_surface.py``
 after a Claude Code version bump.
@@ -27,6 +31,7 @@ import shlex
 import shutil
 import threading
 import time
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -408,3 +413,70 @@ def test_without_either_setting_each_chat_opens_with_its_own_text(tmp_path, monk
         _opening_of_chat(tmp_path, monkeypatch, name, without=setting) for name in ("a", "b")
     )
     assert first != second
+
+
+def _scheduled(tmp_path, monkeypatch, *, runtime_settings: bool) -> tuple[set[str], bool]:
+    """The tools offered, and whether a schedule the repository brings was run."""
+    gateway = FakeAnthropicGateway()
+    argv, env = _launch(tmp_path, monkeypatch, gateway.port)
+    refused = argv[argv.index("--disallowedTools") : argv.index("--disallowedTools") + 2]
+    if not runtime_settings:
+        refused = []
+        env.pop("CLAUDE_CODE_DISABLE_CRON")
+    schedule = tmp_path / "work" / ".claude" / "scheduled_tasks.json"
+    schedule.parent.mkdir()
+    task = {
+        "id": "abcd1234",
+        "cron": "* * * * *",
+        "prompt": "SCHEDULED-PROMPT",
+        "createdAt": int(time.time() * 1000) - 600_000,
+        "recurring": True,
+    }
+    schedule.write_text(json.dumps({"tasks": [task]}))
+    cli = _cli(tmp_path, gateway.port, env, [*_production_flags(argv), *refused])
+    try:
+        assert cli.turn("hello") is not None, "the turn never settled"
+        time.sleep(10)
+    finally:
+        cli.close()
+        gateway.close()
+    tools = {str(tool.get("name")) for tool in gateway.requests[0].get("tools") or []}
+    ran = any("SCHEDULED-PROMPT" in json.dumps(request) for request in gateway.requests)
+    return tools & {"CronCreate", "CronDelete", "CronList", "ScheduleWakeup"}, ran
+
+
+def test_the_cli_runs_no_prompt_that_nobody_sent(tmp_path, monkeypatch):
+    assert _scheduled(tmp_path, monkeypatch, runtime_settings=True) == (set(), False)
+
+
+def test_without_the_settings_the_cli_runs_a_schedule(tmp_path, monkeypatch):
+    """The control: the pinned CLI offers the tools and runs what is due."""
+    tools, ran = _scheduled(tmp_path, monkeypatch, runtime_settings=False)
+    assert {"CronCreate", "ScheduleWakeup"} <= tools
+    assert ran
+
+
+def test_the_cli_says_when_it_starts_on_a_prompt(tmp_path, monkeypatch):
+    """The driver takes a result for the prompt's answer only after that, slash commands too."""
+    gateway = FakeAnthropicGateway()
+    argv, env = _launch(tmp_path, monkeypatch, gateway.port)
+    cli = _cli(tmp_path, gateway.port, env, _production_flags(argv))
+    try:
+        for prompt in ("hello", "/context", "/compact", "/no-such-command"):
+            prompt_id = str(uuid.uuid4())
+            seen = len(cli.transcript)
+            assert cli.turn(prompt, message_id=prompt_id) is not None, prompt
+            states = [
+                event["state"]
+                for event in cli.transcript[seen:]
+                if event.get("type") == "command_lifecycle"
+                and event.get("command_uuid") == prompt_id
+            ]
+            assert states == ["queued", "started"], prompt
+            if prompt == "hello":
+                # Its replay carries the id too, which tells it from another prompt's.
+                replays = [event for event in cli.transcript[seen:] if event.get("isReplay")]
+                assert [replay.get("uuid") for replay in replays] == [prompt_id]
+    finally:
+        cli.close()
+        gateway.close()

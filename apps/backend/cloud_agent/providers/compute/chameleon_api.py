@@ -284,6 +284,8 @@ class Reply:
 
     name: str
     answer: Answer
+    #: Whether it answers a read or a sign-in, which may be sent again when nobody can read it.
+    read: bool
 
     @property
     def status(self) -> int:
@@ -303,6 +305,7 @@ class Reply:
         raise ProviderError(
             "invalid_response",
             "Chameleon returned an unreadable response",
+            retryable=self.read,
             diagnostics={
                 "provider_operation": self.name,
                 "http_status": self.status,
@@ -361,11 +364,15 @@ class ChameleonApi:
         token = reply.answer.headers.get("x-subject-token", "")
         detail = reply.json().get("token")
         if not token or not isinstance(detail, dict):
-            raise ProviderError("invalid_response", "Chameleon returned no token")
+            raise ProviderError(
+                "invalid_response", "Chameleon returned no token", retryable=reply.read
+            )
         try:
             expires_at = datetime.fromisoformat(str(detail.get("expires_at")))
         except ValueError:
-            raise ProviderError("invalid_response", "Chameleon token has no expiry") from None
+            raise ProviderError(
+                "invalid_response", "Chameleon token has no expiry", retryable=reply.read
+            ) from None
         if expires_at.tzinfo is None:
             expires_at = expires_at.replace(tzinfo=UTC)
         endpoints: dict[str, str] = {}
@@ -464,7 +471,7 @@ class ChameleonApi:
                 diagnostics={**diagnostics, "provider_reason_code": "request_failed"},
             ) from None
         if answer.status < 300:
-            return Reply(name, answer)
+            return Reply(name, answer, read=method == "GET" or token is None)
         refusal = _refusal(name, method, answer.status, _error_message(answer.body))
         diagnostics |= {"http_status": answer.status, "provider_reason_code": refusal.reason}
         # OpenStack names a request "req-" and a UUID; diagnostics keep UUIDs.

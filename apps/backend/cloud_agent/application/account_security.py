@@ -154,7 +154,8 @@ async def change_password(
                 kind="password_changed",
                 to=account.email,
                 details={"first_password": "true" if expected is None else "false"},
-            )
+            ),
+            account.id,
         )
     return expected is None
 
@@ -230,5 +231,5 @@ async def delete_own_account(
         account_id=account.id, expected_version=account.version, admin_ip=admin_ip
     )
     if account.email and account.email_verified:
-        flows.send(AccountMail(kind="account_deleted", to=account.email))
+        flows.send(AccountMail(kind="account_deleted", to=account.email), account.id)
     return deleted

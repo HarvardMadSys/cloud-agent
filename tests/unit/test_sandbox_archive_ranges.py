@@ -15,6 +15,7 @@ from botocore.exceptions import ClientError
 
 from cloud_agent_host.archive import sandbox_archive_ranges, sandbox_archive_s3
 from cloud_agent_host.archive.sandbox_archive_s3 import (
+    SandboxArchiveDownloadCut,
     SandboxArchiveDownloadError,
     SandboxArchiveS3Uploader,
     archive_destination,
@@ -203,7 +204,7 @@ def test_a_range_that_keeps_breaking_fails_the_download(tmp_path):
 
     with (
         (tmp_path / "spool").open("w+b") as output,
-        pytest.raises(SandboxArchiveDownloadError, match="ended early"),
+        pytest.raises(SandboxArchiveDownloadCut, match="ended early"),
     ):
         _download(client, output)
 

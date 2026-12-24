@@ -82,9 +82,9 @@ async def test_queue_age_is_bound_as_a_runtime_value_in_health_query():
         fetchrow=AsyncMock(
             side_effect=[
                 None,
-                {"queued": 2, "unavailable": 1, "running": 0},
+                {"queued": 2, "unavailable": 1, "restore_failing": 1, "running": 0},
                 None,
-                {"queued": 2, "unavailable": 1, "running": 0},
+                {"queued": 2, "unavailable": 1, "restore_failing": 1, "running": 0},
             ]
         ),
         execute=AsyncMock(),
@@ -104,6 +104,7 @@ async def test_queue_age_is_bound_as_a_runtime_value_in_health_query():
     ) == {
         "queued": 2,
         "unavailable": 1,
+        "restore_failing": 1,
         "running": 0,
     }
     assert connection.fetchrow.call_args.args[3] == 600.0

@@ -27,6 +27,10 @@ def _fc_item_id() -> str:
     return f"fc_{uuid.uuid4().hex}"
 
 
+def _reasoning_item_id() -> str:
+    return f"rs_{uuid.uuid4().hex}"
+
+
 def _content_parts_to_text_or_blocks(content: Any) -> Any:
     """Responses content as chat content, a lone text part collapsed to a plain string."""
     if content is None:
@@ -368,6 +372,17 @@ class ResponsesStreamTranslator:
         # Text and arguments arrive a token at a time; ``+=`` would copy all of
         # it every time.
         self._cur_text = io.StringIO()
+        #: White space the answer began with, for its first text: some models send it before
+        #: they think or call a tool, where it is no message.
+        self._leading_space = ""
+        #: The open reasoning item, by id; never open at the same time as a text block, since
+        #: Codex gives every delta to the item it was told of last.
+        self._cur_reasoning_id: str | None = None
+        self._cur_reasoning_index = 0
+        self._cur_reasoning = io.StringIO()
+        #: Reasoning that came while a text block was open, for when it closes: closing the
+        #: text for it would cut one answer into many messages.
+        self._held_reasoning = io.StringIO()
         #: Finished items with the index each was streamed under.
         self._output: list[tuple[int, dict[str, Any]]] = []
         self._tool_calls: dict[int, dict[str, Any]] = {}
@@ -390,6 +405,13 @@ class ResponsesStreamTranslator:
         payload = {"type": event_type, "sequence_number": self._seq, **extra}
         self._seq += 1
         return f"event: {event_type}\ndata: {json.dumps(payload)}\n\n"
+
+    def keepalive(self) -> str:
+        """An event that says only that the provider is still at work, as OpenAI sends it.
+
+        Codex counts the time since the last event, and a comment is none.
+        """
+        return self._emit("keepalive", {})
 
     def feed(self, chunk: str) -> Iterator[str]:
         """Process one upstream SSE chunk; yield Responses SSE events."""
@@ -440,14 +462,73 @@ class ResponsesStreamTranslator:
             self._finish_reason = choice["finish_reason"]
 
         content = delta.get("content")
-        if isinstance(content, str) and content:
-            yield from self._feed_text(content)
+        text = content if isinstance(content, str) else ""
+        reasoning = (
+            delta.get("reasoning_content") or delta.get("reasoning") or delta.get("thinking")
+        )
+        if isinstance(reasoning, str) and reasoning:
+            if self._cur_text_id is not None:
+                self._held_reasoning.write(reasoning)
+            else:
+                yield from self._feed_reasoning(reasoning)
+        if text:
+            yield from self._feed_text(text)
 
         tool_calls = delta.get("tool_calls")
         if tool_calls:
             yield from self._feed_tool_calls(tool_calls)
 
+    def _feed_reasoning(self, text: str) -> Iterator[str]:
+        """Stream reasoning as a summary, the part of a reasoning item that clients show."""
+        if self._cur_reasoning_id is None:
+            self._cur_reasoning_id = _reasoning_item_id()
+            self._cur_reasoning_index = self._next_output_index
+            self._next_output_index += 1
+            self._cur_reasoning = io.StringIO()
+            item = {"type": "reasoning", "id": self._cur_reasoning_id, "summary": []}
+            yield self._emit(
+                "response.output_item.added",
+                {"output_index": self._cur_reasoning_index, "item": item},
+            )
+            yield self._emit(
+                "response.reasoning_summary_part.added",
+                {**self._reasoning_place(), "part": {"type": "summary_text", "text": ""}},
+            )
+        self._cur_reasoning.write(text)
+        yield self._emit(
+            "response.reasoning_summary_text.delta", {**self._reasoning_place(), "delta": text}
+        )
+
+    def _reasoning_place(self) -> dict[str, Any]:
+        return {
+            "item_id": self._cur_reasoning_id,
+            "output_index": self._cur_reasoning_index,
+            "summary_index": 0,
+        }
+
+    def _close_reasoning(self) -> Iterator[str]:
+        """End the summary, but never the item: Codex keeps each finished item in the chat.
+
+        This one has no ``encrypted_content``, which only the provider that reasoned could give,
+        and a Responses provider the chat moves to later may refuse it. Codex shows the thinking
+        without the end of its item, and the answer's ``output`` leaves it out.
+        """
+        if self._cur_reasoning_id is None:
+            return
+        text = self._cur_reasoning.getvalue()
+        part = {"type": "summary_text", "text": text}
+        place = self._reasoning_place()
+        yield self._emit("response.reasoning_summary_text.done", {**place, "text": text})
+        yield self._emit("response.reasoning_summary_part.done", {**place, "part": part})
+        self._cur_reasoning_id = None
+
     def _feed_text(self, content: str) -> Iterator[str]:
+        if self._cur_text_id is None:
+            content = self._leading_space + content
+            self._leading_space = "" if content.strip() else content
+            if self._leading_space:
+                return
+        yield from self._close_reasoning()
         if self._cur_text_id is None:
             self._cur_text_id = _msg_item_id()
             self._cur_text_index = self._next_output_index
@@ -486,6 +567,8 @@ class ResponsesStreamTranslator:
 
     def _feed_tool_calls(self, tool_calls: list[dict[str, Any]]) -> Iterator[str]:
         yield from self._close_text_block()
+        yield from self._close_reasoning()
+        self._leading_space = ""
         for tc in tool_calls:
             if not isinstance(tc, dict):
                 continue
@@ -567,6 +650,10 @@ class ResponsesStreamTranslator:
         }
         yield self._emit("response.output_item.done", {"output_index": text_oi, "item": item})
         self._output.append((text_oi, item))
+        held = self._held_reasoning.getvalue()
+        if held:
+            self._held_reasoning = io.StringIO()
+            yield from self._feed_reasoning(held)
 
     def finalize(self) -> Iterator[str]:
         """Emit the closing events, and ``response.completed``, ``.incomplete`` or ``.failed``."""
@@ -577,6 +664,7 @@ class ResponsesStreamTranslator:
             yield self._emit("error", self._error)
             return
 
+        yield from self._close_reasoning()
         for call in self._tool_calls.values():
             arguments = call["arguments"].getvalue()
             item = {
