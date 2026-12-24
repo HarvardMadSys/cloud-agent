@@ -50,8 +50,8 @@ export function SandboxStateNotes({
       )}
       {sandbox.state === 'cold' && failures === 0 && (
         <Notice>
-          It has no container on a host now. The next message to any of its chats restores it
-          from its latest checkpoint.
+          It has no container on a host now. The next message to any of its chats restores it from
+          its latest checkpoint.
         </Notice>
       )}
       {isRecoverable(sandbox) && (
