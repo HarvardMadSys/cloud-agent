@@ -12,8 +12,8 @@ import { useMountedRef } from '@/lib/useMountedRef';
 import { useNow } from '@/lib/useNow';
 import { PageHeader } from '@/components/ui/PageHeader';
 
-import { AdminNavigation } from './AdminNavigation';
 import { ADMIN_COLUMN } from './adminColumn';
+import { useAdminTitle } from './useAdminTitle';
 
 export const RETRY_DELAYS_S = [2, 4, 8, 15, 30];
 
@@ -172,6 +172,7 @@ export function AdminSessionOutage() {
   const section = adminSectionAt(pathname);
   const refused = !unreachable(state.errorStatus);
   const retry = useRetry(retrySession, !refused);
+  useAdminTitle(section?.key ?? 'notFound');
   return (
     <div lang="en" className="admin-canvas flex min-h-screen min-w-0 flex-col">
       <section className={ADMIN_COLUMN}>
@@ -179,11 +180,6 @@ export function AdminSessionOutage() {
           oneLine
           title={section?.label ?? 'Admin console'}
           description="This page opens once the Agent service confirms your admin access."
-        />
-        <AdminNavigation
-          current={section?.key ?? 'notFound'}
-          setupNotice={false}
-          queueNotice={false}
         />
         <AdminSectionLinks
           current={section?.key ?? null}
