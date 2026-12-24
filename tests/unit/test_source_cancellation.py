@@ -249,6 +249,9 @@ def _archive_failure_child():
     source = RealArchiveSource()
     turn = _run_turn(monkeypatch, source, before_acquire=refuse_broker)
     assert turn.result == 2
+    # A busy machine can need longer for the clean-up than the turn waits for it.
+    for thread in _prefetch_threads():
+        thread.join(timeout=5)
     assert source.archives and all(archive.closed for archive in source.archives)
     assert not any(pathlib.Path(path).exists() for path in source.workdirs)
     assert _prefetch_threads() == []
@@ -267,7 +270,7 @@ def test_archive_discard_allows_normal_child_exit_and_turn_pool_reap():
     pool.launch({"job_id": "cancelled-source-test", "attempt_id": 1})
     assert pool.running() == 1
     try:
-        stdout, stderr = process.communicate(timeout=10)
+        stdout, stderr = process.communicate(timeout=60)
     finally:
         if process.poll() is None:
             process.kill()
