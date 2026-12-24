@@ -4429,7 +4429,7 @@ dollar per request, as the inference gateway computes it), to the owner's use fo
 the day. An answer with no usage, or one cut short, is recorded by estimate (one
 token per four bytes of text; 85, 200 or 1,000 tokens per image, audio clip or
 video), and the usage table counts those separately. A request the provider did
-not serve records nothing.
+not serve records nothing, also when it answers 200 and sends only its error.
 
 **Nothing limits use here.** There is no budget, quota or cap on spending, per
 owner or per model. The provider's own budget and limits on the key bound

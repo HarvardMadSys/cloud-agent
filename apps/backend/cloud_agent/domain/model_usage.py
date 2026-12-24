@@ -46,6 +46,8 @@ _RESPONSE_ENDS = frozenset({"response.completed", "response.incomplete", "respon
 #: What each API writes as output text.
 _CHAT_DELTA_TEXT = ("content", "reasoning_content", "reasoning", "refusal")
 _MESSAGES_DELTA_TEXT = ("text", "thinking", "partial_json")
+#: What holds the output of a plain answer, in the three APIs.
+_ANSWERED = ("choices", "output", "content")
 
 
 @dataclass(frozen=True)
@@ -160,6 +162,9 @@ class UsageReader:
         #: Bytes of text produced so far: content, reasoning and tool calls.
         self._produced = 0
         self._ended = False
+        #: The provider's error came in the answer; a plain answer holds something it served.
+        self._error = False
+        self._served = False
         self._body_read = False
 
     def feed(self, chunk: bytes) -> None:
@@ -210,6 +215,15 @@ class UsageReader:
         return self.usage() is not None and self._ended
 
     @property
+    def refused(self) -> bool:
+        """Whether the answer holds the provider's error and nothing it served.
+
+        A provider that has sent its headers can only say in the answer that it is overloaded.
+        """
+        named = self.usage()  # First: it reads a plain answer.
+        return self._error and named is None and not (self._served or self._produced)
+
+    @property
     def produced_tokens(self) -> int:
         """The output tokens the text produced so far is taken to be."""
         return estimated_text_tokens(self._produced)
@@ -247,6 +261,7 @@ class UsageReader:
         self._kept.clear()
         self._counts.clear()
         self._ended = False
+        self._error = False
 
     def _keep(self, piece: bytes) -> None:
         if self._overflowed:
@@ -277,6 +292,8 @@ class UsageReader:
 
     def _event(self, event: dict[str, Any]) -> None:
         kind = event.get("type")
+        if event.get("error") or kind in ("error", "response.failed"):
+            self._error = True
         if self._api == MESSAGES:
             if kind == "message_stop":
                 self._ended = True
@@ -343,6 +360,8 @@ class UsageReader:
             return
         if isinstance(document, dict):
             self._ended = True
+            self._error = bool(document.get("error"))
+            self._served = any(document.get(name) for name in _ANSWERED)
             self._record(document.get("usage"))
 
     def _record(self, usage: Any) -> None:

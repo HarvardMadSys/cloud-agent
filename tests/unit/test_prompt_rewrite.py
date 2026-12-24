@@ -368,6 +368,26 @@ async def test_a_served_answer_that_could_not_be_used_is_still_recorded():
     assert [use.used.output for use in recorded] == [30]
 
 
+async def test_an_answer_of_the_providers_error_alone_records_nothing():
+    recorded: list[RewriteUse] = []
+
+    async def record(use: RewriteUse) -> None:
+        recorded.append(use)
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        error = b'data: {"error": {"message": "overloaded"}}\n\n'
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=error)
+
+    with pytest.raises(PromptRewriteError):
+        await _rewrite(
+            respond,
+            _body(model_connection_id=_PROVIDED),
+            store=_store(_row(_PROVIDED)),
+            record=record,
+        )
+    assert recorded == []
+
+
 async def test_an_owner_runs_one_rewrite_at_a_time_and_so_many_an_hour():
     now = [0.0]
     limiter = RewriteLimiter(limit=2, seconds=3600.0, clock=lambda: now[0])

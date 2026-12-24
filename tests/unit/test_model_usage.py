@@ -218,6 +218,48 @@ def test_an_answer_that_names_no_usage_has_none(api, body, content_type) -> None
     assert not reader.complete
 
 
+_OVERLOADED = {"type": "overloaded_error", "message": "Overloaded"}
+_FAILED = {"type": "response.failed", "response": {"error": _OVERLOADED, "usage": None}}
+
+
+@pytest.mark.parametrize(
+    ("api", "body", "content_type"),
+    [
+        (CHAT, _sse({"choices": [{"delta": {}}]}, {"error": _OVERLOADED}, "[DONE]"), _EVENTS),
+        (MESSAGES, _sse({"type": "error", "error": _OVERLOADED}), _EVENTS),
+        (RESPONSES, _sse({"type": "response.created", "response": {}}, _FAILED), _EVENTS),
+        (RESPONSES, _sse({"type": "error", "message": "Overloaded"}), _EVENTS),
+        (CHAT, json.dumps({"error": _OVERLOADED}).encode(), _JSON),
+    ],
+)
+def test_an_answer_of_the_providers_error_alone_was_not_served(api, body, content_type) -> None:
+    assert _read(api, body, content_type=content_type).refused
+
+
+@pytest.mark.parametrize(
+    ("api", "body", "content_type"),
+    [
+        # Cut off, or finished, without an error.
+        (CHAT, b"", _EVENTS),
+        (CHAT, _sse({"choices": [{"delta": {"content": ""}}], "error": None}, "[DONE]"), _EVENTS),
+        (CHAT, b'{"id": "answer"}', _JSON),
+        # The error came after some output, or beside it, or with the usage.
+        (CHAT, _sse({"choices": [{"delta": {"content": "Hi"}}]}, {"error": "busy"}), _EVENTS),
+        (CHAT, b'{"choices": [{"message": {"content": "Hi"}}], "error": "busy"}', _JSON),
+        (
+            MESSAGES,
+            _sse(
+                {"type": "message_start", "message": {"usage": {"input_tokens": 9}}},
+                {"type": "error", "error": _OVERLOADED},
+            ),
+            _EVENTS,
+        ),
+    ],
+)
+def test_an_answer_that_served_anything_is_still_recorded(api, body, content_type) -> None:
+    assert not _read(api, body, content_type=content_type).refused
+
+
 def test_an_encoded_answer_is_not_read() -> None:
     body = json.dumps({"usage": {"prompt_tokens": 40, "completion_tokens": 5}}).encode()
     for encoding in ("gzip", "br", "zstd"):
