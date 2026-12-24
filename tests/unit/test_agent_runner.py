@@ -25,7 +25,7 @@ from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.sandbox import ContainerBackend, ProcessBackend, SandboxError
 from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
-from cloud_agent_host.service import attempt_lease, host_capabilities, host_service, local_settings
+from cloud_agent_host.service import attempt_lease, host_capabilities, host_service
 from cloud_agent_host.turn import (
     group_reservation,
     run_failure,
@@ -36,6 +36,7 @@ from cloud_agent_host.turn import (
 )
 from cloud_agent_shared import operation_profiling, secret_redaction, shared_protocol
 from cloud_agent_shared.environment import BoundEnvironment
+from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
 
 
@@ -47,6 +48,7 @@ def _reset_profiling_cache():
     forget_profiling()
 
 
+_LEASE_TTL_S = HOST_SETTINGS_BY_KEY["lease_ttl_s"].default
 _JOB = ClaimedJob(
     job_id="ajob_1",
     attempt_id=7,
@@ -401,13 +403,9 @@ def _run_shared_boundary_case(
             **(job_changes or {}),
         ),
         control=control,
-        heart=heart
-        or SimpleNamespace(
-            cancel_requested=False, lease_lost=False, ttl=local_settings.DEFAULT_LEASE_TTL_S
-        ),
+        heart=heart or SimpleNamespace(cancel_requested=False, lease_lost=False, ttl=_LEASE_TTL_S),
         backend=backend,
         host="host-a",
-        agent_timeout_s=30,
         finish_attempt=finish,
         measurement=measurement,
     )
@@ -991,7 +989,7 @@ def test_a_settlement_the_control_plane_never_records_keeps_the_sandboxs_session
     """Once the sandbox has settled the turn, its session is never torn down as lost."""
     clock = _virtual_clock(monkeypatch)
     tries: list[float] = []
-    ttl = local_settings.DEFAULT_LEASE_TTL_S
+    ttl = _LEASE_TTL_S
 
     class Heart:
         cancel_requested = False

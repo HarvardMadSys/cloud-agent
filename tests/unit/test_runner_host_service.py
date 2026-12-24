@@ -27,7 +27,6 @@ from cloud_agent_host.service import (
     attempt_lease,
     host_capabilities,
     host_service,
-    local_settings,
     measurement_sender,
     runner_stop,
     turn_launch,
@@ -272,8 +271,6 @@ def test_the_deployment_canary_always_runs_the_full_probe(monkeypatch):
                 handover_fd=write_fd,
                 base_url="http://control",
                 worker_id="runner-a",
-                lease_ttl=120.0,
-                agent_timeout_s=3600.0,
                 host="host-a",
             )
             == 0
@@ -309,8 +306,6 @@ def test_a_handover_read_error_keeps_the_spawned_child_tracked(monkeypatch):
         _delivered_job(),
         base_url="http://control",
         worker_id="runner-a",
-        lease_ttl=120.0,
-        agent_timeout_s=3600.0,
         host="host-a",
     )
 
@@ -332,8 +327,6 @@ def test_a_handover_pipe_failure_is_not_started(monkeypatch):
         _delivered_job(),
         base_url="http://control",
         worker_id="runner-a",
-        lease_ttl=120.0,
-        agent_timeout_s=3600.0,
         host="host-a",
     )
 
@@ -371,8 +364,6 @@ def test_handover_eof_keeps_the_spawned_child_tracked(monkeypatch):
         _delivered_job(),
         base_url="http://control",
         worker_id="runner-a",
-        lease_ttl=120.0,
-        agent_timeout_s=3600.0,
         host="host-a",
     )
 
@@ -413,8 +404,6 @@ def test_ctrl_c_during_handover_kills_and_reaps_the_untracked_child(monkeypatch)
             _delivered_job(),
             base_url="http://control",
             worker_id="runner-a",
-            lease_ttl=120.0,
-            agent_timeout_s=3600.0,
             host="host-a",
         )
 
@@ -655,7 +644,7 @@ def test_each_turn_is_handed_the_admin_settings_from_the_latest_beat(service, mo
 
     _serve(backend, launch=launch)
 
-    assert handed[0]["_host_settings"]["agent_timeout_s"] == local_settings.DEFAULT_AGENT_TIMEOUT_S
+    assert handed[0]["_host_settings"]["agent_timeout_s"] == 7200
     assert handed[1]["_host_settings"]["agent_timeout_s"] == 900
     assert "terminal_max_sessions" not in handed[1]["_host_settings"], (
         "the sandbox manager's, not a turn's"
@@ -663,33 +652,14 @@ def test_each_turn_is_handed_the_admin_settings_from_the_latest_beat(service, mo
     beat = FakeHeartbeat.last
     report = beat.kwargs["report"]()
     applied, local = report["settings_applied"], report["settings_local"]
-    assert (applied["agent_timeout_s"], local["agent_timeout_s"]) == (
-        900,
-        local_settings.DEFAULT_AGENT_TIMEOUT_S,
-    )
+    assert (applied["agent_timeout_s"], local["agent_timeout_s"]) == (900, 7200)
     assert beat.wakes >= 1, "a changed report is sent now, not an interval later"
 
 
-def test_a_restarted_host_waits_for_its_first_answer_before_claiming(service, monkeypatch):
-    """A turn claimed before the admin's settings arrive would run without them."""
-    _identity, backend, _released = service
-    monkeypatch.setattr(FakeHeartbeat, "answers_on_start", False)
-    monkeypatch.setattr(host_service, "claim_payload", _queue([_job(0)]))
-    launched: list[dict] = []
-
-    _serve(
-        backend,
-        launch=lambda payload: launched.append(payload) or LaunchResult(LAUNCH_STARTED, None),
-    )
-
-    assert launched == [], "no answer within the wait, and the wait has not run out"
-
-
 def test_a_host_without_an_archive_policy_answer_never_claims(service, monkeypatch):
-    """The bounded settings fallback cannot bypass the archive safety boundary."""
+    """Nor without the admin's settings, which come with the same answer."""
     _identity, backend, _released = service
     monkeypatch.setattr(FakeHeartbeat, "answers_on_start", False)
-    monkeypatch.setattr(host_service, "FIRST_SETTINGS_WAIT_S", 0.0)
     claims: list[dict[str, Any]] = []
 
     def claim(**_kwargs: Any) -> dict[str, Any]:
@@ -1123,8 +1093,6 @@ def test_a_turn_process_declines_when_its_backend_is_not_usable(monkeypatch):
             handover_fd=write_fd,
             base_url="http://control",
             worker_id="runner-a",
-            lease_ttl=120.0,
-            agent_timeout_s=3600.0,
             host="host-a",
         )
         == 2
@@ -1479,8 +1447,6 @@ def test_a_turn_process_reattaches_the_selection_it_was_handed(monkeypatch):
         handover_fd=write_fd,
         base_url="http://control",
         worker_id="runner-a",
-        lease_ttl=120.0,
-        agent_timeout_s=3600.0,
         host="host-a",
     )
 
@@ -1545,8 +1511,6 @@ def test_a_child_never_refuses_a_turn_over_an_unusable_selection(monkeypatch, se
         handover_fd=write_fd,
         base_url="http://control",
         worker_id="runner-a",
-        lease_ttl=120.0,
-        agent_timeout_s=3600.0,
         host="host-a",
     )
 
@@ -1608,8 +1572,6 @@ def test_a_declining_child_does_not_emit_or_refund_the_parent_selection(monkeypa
         handover_fd=write_fd,
         base_url="http://control",
         worker_id="runner-a",
-        lease_ttl=120.0,
-        agent_timeout_s=3600.0,
         host="host-a",
     )
 

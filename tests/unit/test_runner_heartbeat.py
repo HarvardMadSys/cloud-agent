@@ -9,7 +9,7 @@ from unittest.mock import Mock
 import httpx
 import pytest
 
-from cloud_agent_host import claimed_job, control_plane_client, runner
+from cloud_agent_host import claimed_job, control_plane_client
 from cloud_agent_host.service import attempt_lease, local_settings
 from cloud_agent_host.turn import turn_stream
 
@@ -187,17 +187,8 @@ def test_a_lease_no_renewal_could_reach_is_not_used(monkeypatch, capsys):
     """A lease that ends before its next renewal would lose every attempt."""
     monkeypatch.setenv("AGENT_LEASE_TTL", "30")
 
-    assert runner.build_parser().parse_args([]).lease_ttl == local_settings.DEFAULT_LEASE_TTL_S
+    assert local_settings.host_setting("lease_ttl_s", None) == 120
     assert "ignoring AGENT_LEASE_TTL" in capsys.readouterr().err
-
-    with pytest.raises(SystemExit):
-        runner.build_parser().parse_args(["--lease-ttl", "30"])
-
-
-def test_a_lease_that_outlasts_its_first_renewal_is_used(monkeypatch):
-    monkeypatch.setenv("AGENT_LEASE_TTL", "45")
-    assert runner.build_parser().parse_args([]).lease_ttl == 45.0
-    assert runner.build_parser().parse_args(["--lease-ttl", "300"]).lease_ttl == 300.0
 
 
 @pytest.mark.parametrize("network_recovers_at", [105])

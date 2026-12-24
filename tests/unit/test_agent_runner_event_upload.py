@@ -11,6 +11,7 @@ import httpx
 import pytest
 from tests.unit.test_agent_runner import (  # noqa: F401 - the autouse pytest fixture
     _JOB,
+    _LEASE_TTL_S,
     _Control,
     _event_control,
     _reset_profiling_cache,
@@ -24,7 +25,6 @@ from tests.unit.test_secret_redaction import STRADDLED, held_pieces
 from cloud_agent_host import control_plane_client, question_change_signals, runtimes
 from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
-from cloud_agent_host.service import local_settings
 from cloud_agent_host.turn import shared_live_attempt, turn_stream
 from cloud_agent_shared.errors import SourceRefused
 from cloud_agent_shared.secret_redaction import SecretRedactor
@@ -358,9 +358,7 @@ def test_a_turn_whose_events_cannot_be_recorded_fails_instead_of_settling(monkey
     supervisor.settle_shared.assert_not_called()
     control.settle_chat_sandbox.assert_not_called()
     assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is True
-    assert (
-        clock.now <= control_plane_client._EVENT_RETRY_BUDGET_S + local_settings.DEFAULT_LEASE_TTL_S
-    )
+    assert clock.now <= control_plane_client._EVENT_RETRY_BUDGET_S + _LEASE_TTL_S
     assert delivered[-1]["event_type"] == "error"
 
 
@@ -423,9 +421,7 @@ def test_event_upload_gives_up_inside_its_budget(monkeypatch):
 
     assert len(tries) > 2
     assert max(clock.sleeps) == control_plane_client._RETRY_MAX_DELAY_S
-    assert (
-        clock.now <= control_plane_client._EVENT_RETRY_BUDGET_S < local_settings.DEFAULT_LEASE_TTL_S
-    )
+    assert clock.now <= control_plane_client._EVENT_RETRY_BUDGET_S < _LEASE_TTL_S
 
 
 #: How far into the value each cut falls: the fewest characters a piece holds,

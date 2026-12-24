@@ -36,8 +36,6 @@ from cloud_agent_host.turn import turn_child
 #: This host's configuration, which every child's command line carries.
 _CONFIG: dict[str, Any] = {
     "base_url": "http://control",
-    "lease_ttl": 120.0,
-    "agent_timeout_s": 7200.0,
     "host": "host-a",
 }
 
@@ -57,10 +55,6 @@ def _argv(handover_fd: str, worker_id: str) -> list[str]:
         worker_id,
         "--host",
         "host-a",
-        "--lease-ttl",
-        "120.0",
-        "--agent-timeout",
-        "7200.0",
     ]
 
 
@@ -371,8 +365,6 @@ def _serve(monkeypatch, raw: str, *, spare: bool) -> tuple[int, bytes]:
             handover_fd=write_fd,
             base_url="http://control",
             worker_id="runner-a",
-            lease_ttl=120.0,
-            agent_timeout_s=3600.0,
             host="host-a",
             spare=spare,
         )

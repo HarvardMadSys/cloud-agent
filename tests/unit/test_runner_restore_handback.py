@@ -76,7 +76,6 @@ def _restoring_turn(
         heart=SimpleNamespace(cancel_requested=False, lease_lost=False),
         backend=backend,
         host="host-a",
-        agent_timeout_s=30,
         finish_attempt=finish,
         host_settings={},
     )

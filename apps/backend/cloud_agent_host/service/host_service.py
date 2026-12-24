@@ -70,12 +70,7 @@ from cloud_agent_host.service.host_runtime import (
     default_slots,
     requested_slots,
 )
-from cloud_agent_host.service.local_settings import (
-    DEFAULT_AGENT_TIMEOUT_S,
-    DEFAULT_LEASE_TTL_S,
-    _runner_local_settings,
-    low_storage_error,
-)
+from cloud_agent_host.service.local_settings import _runner_local_settings, low_storage_error
 from cloud_agent_host.service.measurement_sender import enqueue_delivery
 from cloud_agent_host.service.profiling_policy import ProfilingPolicySync
 from cloud_agent_host.service.retained_sandbox_stop import RetainedSandboxStopWorker
@@ -97,10 +92,6 @@ if TYPE_CHECKING:
     from cloud_agent_host.service.enrollment import HostIdentity
 
 logger = get_logger("cloud_agent_host.runner")
-
-#: How long a freshly started host waits for its first heartbeat answer, which
-#: carries an admin's settings, before claiming with its own.
-FIRST_SETTINGS_WAIT_S = 30.0
 
 #: One attempt's startup, from the claim request to the prompt's handover; the
 #: name an experiment lists in its run descriptor's ``operations``.
@@ -429,8 +420,6 @@ class _HostConfig:
 
     base_url: str
     worker_id: str
-    lease_ttl: float
-    agent_timeout_s: float
     backend: SandboxBackend
     host: str
     #: Served until an operator's number replaces it.
@@ -472,8 +461,6 @@ def _turn_pool(
     spare = TurnSpare(
         base_url=config.base_url,
         worker_id=config.worker_id,
-        lease_ttl=config.lease_ttl,
-        agent_timeout_s=config.agent_timeout_s,
         host=config.host,
     )
     launch = launcher or (
@@ -481,8 +468,6 @@ def _turn_pool(
             payload,
             base_url=config.base_url,
             worker_id=str(payload.get("_worker_id") or config.worker_id),
-            lease_ttl=config.lease_ttl,
-            agent_timeout_s=config.agent_timeout_s,
             host=config.host,
             qualification=qualification,
             spare=spare,
@@ -502,7 +487,7 @@ def _admin_settings(
     if settings_sandbox_manager is not None:
         services.callback(settings_sandbox_manager.close)
     runtime_settings = RuntimeSettings(
-        _runner_local_settings(config.agent_timeout_s, config.lease_ttl),
+        _runner_local_settings(),
         sandbox_manager=None
         if settings_sandbox_manager is None
         else settings_sandbox_manager.apply_host_settings,
@@ -734,7 +719,6 @@ def _start_services(
     first_reading.start()
     first_reading.join(FIRST_STORAGE_ANSWER_S)
     pool.start()
-    settings_deadline = time.monotonic() + FIRST_SETTINGS_WAIT_S
     _drain_on_sigterm()
 
     print(
@@ -756,7 +740,6 @@ def _start_services(
         environment_tests=environment_tests,
         runtime_settings=runtime_settings,
         archive_settings=archive_settings,
-        settings_deadline=settings_deadline,
         client=keepalive_client(),
     )
 
@@ -774,8 +757,6 @@ class _ClaimLoop:
     environment_tests: EnvironmentTestWorker | None
     runtime_settings: RuntimeSettings
     archive_settings: SandboxArchiveRuntimeSettings
-    #: When to stop waiting for the first heartbeat answer's settings.
-    settings_deadline: float
     client: httpx.Client
     work: _WorkWaiter = field(init=False)
     refusals: ClaimRefusals = field(init=False)
@@ -894,12 +875,9 @@ class _ClaimLoop:
         # prevent qualification of a repair.
         if not _shared_live_deployment_ready(self.config.backend, self.status.stamp):
             return False
-        # A turn claimed before the first heartbeat answer would run without an
-        # admin's settings; bounded, so claiming never depends on the heartbeat.
-        if not self.runtime_settings.adopted and time.monotonic() < self.settings_deadline:
-            return False
         # A stop-safety boundary: the sandbox manager must have confirmed the
-        # complete revision, an explicit disabled policy included.
+        # complete revision, an explicit disabled policy included. It comes with a
+        # heartbeat answer, after that answer's settings.
         return self.archive_settings.ready
 
     def _claim_and_hand_over(self) -> None:
@@ -960,9 +938,7 @@ class _ClaimLoop:
                     base_url=self.config.base_url,
                     host_credential=self.pool.credential,
                     worker_id=turn_worker_id,
-                    lease_ttl=self.runtime_settings.turn_settings().get(
-                        "lease_ttl_s", self.config.lease_ttl
-                    ),
+                    lease_ttl=self.runtime_settings.turn_settings()["lease_ttl_s"],
                     attestation=attestation,
                     client=self.client,
                 )
@@ -999,8 +975,6 @@ def run_forever(
     *,
     base_url: str,
     worker_id: str,
-    lease_ttl: float = DEFAULT_LEASE_TTL_S,
-    agent_timeout_s: float = DEFAULT_AGENT_TIMEOUT_S,
     backend: SandboxBackend | None = None,
     host: str | None = None,
     spawn_turn: Callable[[dict[str, Any]], LaunchResult] | None = None,
@@ -1017,8 +991,6 @@ def run_forever(
     config = _HostConfig(
         base_url=base_url,
         worker_id=worker_id,
-        lease_ttl=lease_ttl,
-        agent_timeout_s=agent_timeout_s,
         backend=backend,
         host=host,
         host_default=host_default,

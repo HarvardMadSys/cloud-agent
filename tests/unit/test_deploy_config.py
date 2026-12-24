@@ -42,6 +42,7 @@ from cloud_agent.schemas.workspace import (
     AgentWorkspaceWriteRequest,
 )
 from cloud_agent_host.runner import build_parser
+from cloud_agent_host.service.local_settings import _runner_local_settings
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _COMPOSE = REPO_ROOT / "deploy/host/docker-compose.sandbox.yml"
@@ -1000,17 +1001,16 @@ def test_the_runner_reads_the_bounds_the_overlay_configures(monkeypatch, compose
 
     monkeypatch.setenv("AGENT_LEASE_TTL", "45")
     monkeypatch.setenv("AGENT_TIMEOUT_S", "600")
-    args = build_parser().parse_args([])
+    values = _runner_local_settings()
 
-    assert args.lease_ttl == 45.0
-    assert args.agent_timeout == 600.0
+    assert values["lease_ttl_s"] == 45
+    assert values["agent_timeout_s"] == 600
 
 
 def test_an_unparsable_bound_falls_back_rather_than_crash_looping(monkeypatch):
     """A typo in an env var must not take the runner down on every restart."""
     monkeypatch.setenv("AGENT_LEASE_TTL", "two minutes")
-    args = build_parser().parse_args([])
-    assert args.lease_ttl > 0
+    assert _runner_local_settings()["lease_ttl_s"] > 0
 
 
 def test_compose_file_has_no_duplicate_keys():

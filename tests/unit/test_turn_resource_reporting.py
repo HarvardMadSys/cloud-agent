@@ -171,7 +171,6 @@ def _run_terminal_turn(
         heart=SimpleNamespace(cancel_requested=False, lease_lost=False),
         backend=backend,
         host="host-a",
-        agent_timeout_s=30,
         finish_attempt=finish,
     )
     return SimpleNamespace(result=result, control=control, supervisor=supervisor, finish=finish)

@@ -111,8 +111,6 @@ def test_low_storage_declines_handover_before_the_turn_starts(monkeypatch):
                 handover_fd=write_fd,
                 base_url="http://control",
                 worker_id="runner",
-                lease_ttl=120,
-                agent_timeout_s=3600,
                 host="host",
             )
             == 2

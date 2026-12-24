@@ -223,7 +223,6 @@ def _run_shared_live_attempt(
     heart: Heartbeater,
     backend: SandboxBackend,
     host: str | None,
-    agent_timeout_s: float,
     finish_attempt: Any,
     measurement: operation_profiling.Measurement | None = None,
     host_settings: Mapping[str, float] | None = None,
@@ -245,7 +244,6 @@ def _run_shared_live_attempt(
             runtime=runtime,
             control=control,
             heart=heart,
-            agent_timeout_s=agent_timeout_s,
             finish_attempt=finish_attempt,
             measurement=measurement,
             settings=settings,
@@ -296,7 +294,6 @@ class _SharedLiveAttempt:
         runtime: AgentRuntime,
         control: ControlPlane,
         heart: Heartbeater,
-        agent_timeout_s: float,
         finish_attempt: Any,
         measurement: operation_profiling.Measurement | None,
         settings: Mapping[str, float],
@@ -306,7 +303,6 @@ class _SharedLiveAttempt:
         self.runtime = runtime
         self.control = control
         self.heart = heart
-        self.agent_timeout_s = agent_timeout_s
         self.finish_attempt = finish_attempt
         self.measurement = measurement
         self.settings = settings
@@ -1098,7 +1094,7 @@ class _SharedLiveAttempt:
                 control=control,
                 heart=self.heart,
                 lease_token=token,
-                timeout_s=self.agent_timeout_s,
+                timeout_s=host_setting("agent_timeout_s", self.settings),
                 measurement=self.measurement,
                 on_frozen=frozen,
             )

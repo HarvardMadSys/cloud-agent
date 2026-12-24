@@ -50,12 +50,6 @@ class RuntimeSettings:
         self._sandbox_manager_applied: dict[str, int | float] = {}
         self._sandbox_manager_local: dict[str, int | float] = {}
         self._sandbox_manager_error: str | None = None
-        self._adopted = threading.Event()
-
-    @property
-    def adopted(self) -> bool:
-        """Whether a heartbeat answer has been applied since this process started."""
-        return self._adopted.is_set()
 
     def apply(self, admin: Mapping[str, Any]) -> bool:
         """Adopt the admin values from a heartbeat answer and hand the sandbox manager its share.
@@ -73,7 +67,6 @@ class RuntimeSettings:
             self._admin = runner_admin
             now = resolve(self._admin, self._local)
             changed = was != now
-        self._adopted.set()
         if was != now:
             logger.info(
                 "agent_host_settings_changed",
