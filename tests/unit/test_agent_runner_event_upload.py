@@ -543,16 +543,15 @@ _CUTS = {
     # to the runner.
     "tool output": _left_to_runner("tool_result", "content", 4000, tool_use_id="t1"),
     "summary": _left_to_runner("lifecycle", "text", 4000, phase="compaction_summary"),
-    # A raw line, whose end an attempt quotes from the output tail.
+    # What the CLI printed last, whose end an attempt quotes from the output tail.
     "output tail": (
         lambda inside: [
             {
-                "kind": "event",
-                "event_type": "line",
-                "payload": {},
-                "raw_line": _straddling(500, inside, head=False),
+                "kind": "result",
+                "status": "failed",
+                "exit_code": 1,
+                "raw_tail": _straddling(500, inside, head=False),
             },
-            {"kind": "result", "status": "failed", "exit_code": 1},
         ],
         lambda _posted, outcome: outcome[1][-500:],
         500,

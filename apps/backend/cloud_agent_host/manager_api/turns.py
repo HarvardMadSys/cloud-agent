@@ -13,9 +13,10 @@ from typing import TYPE_CHECKING, Any
 from fastapi import HTTPException
 from fastapi.responses import StreamingResponse  # noqa: TC002 — FastAPI resolves it.
 
-from cloud_agent_host.bounded_output import STDERR_TAIL_BYTES, OutputPump, utf8_tail
+from cloud_agent_host.bounded_output import OutputPump, TextTail
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
+from cloud_agent_host.harness_event import LINE
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.manager_api.calls import _EndingStreamingResponse
 from cloud_agent_host.manager_api.context import owner_readable
@@ -159,6 +160,9 @@ class _TurnStream:
         owner, thread_id, turn = self._owner, self._thread_id, self._turn
         tool_windows = ToolWindowTracker()
         resources: dict[str, Any] | None = None
+        # What the CLI printed last. Sent once, with the result: the runner quotes only its end,
+        # and only when a turn failed and nothing else says why.
+        raw_tail = TextTail()
 
         def observed_events() -> Iterator[Any]:
             for event in turn.lines():
@@ -185,17 +189,17 @@ class _TurnStream:
                     continue
                 if event is None:
                     break
+                raw_tail.append(event.raw_line or "")
+                if event.event_type == LINE:
+                    # No event for the runner, so no frame. It still wakes this loop: it may be
+                    # the line that asked a question, which the next round reports.
+                    yield ""
+                    continue
                 yield _frame(
                     {
                         "kind": "event",
                         "event_type": event.event_type,
                         "payload": event.payload,
-                        # The runner keeps only this much of the raw lines.
-                        "raw_line": (
-                            None
-                            if event.raw_line is None
-                            else utf8_tail(event.raw_line, STDERR_TAIL_BYTES)
-                        ),
                     }
                 )
             result = turn.wait()
@@ -211,6 +215,7 @@ class _TurnStream:
                     "final_output": result.final_output,
                     "exit_code": result.exit_code,
                     "native_turn_settled": result.native_turn_settled,
+                    "raw_tail": raw_tail.text(),
                     # Whole: the runner masks it before it keeps its own tail, so a value the
                     # cut would split is masked first.
                     "stderr": turn.stderr_text(),
