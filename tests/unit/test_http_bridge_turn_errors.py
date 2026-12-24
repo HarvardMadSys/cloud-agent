@@ -284,6 +284,27 @@ def test_a_request_that_only_began_is_no_progress(clock, part):
     assert _failed(server) == "Overloaded"
 
 
+def test_a_provider_that_fails_during_a_summary_in_pieces_ends_the_turn(clock):
+    """The server is asked to stop, and its idle ends the piece and not yet the turn."""
+    server = Server()
+    errors = server.bridge._errors
+    errors.piece_ended = threading.Event()
+    _retry(server, clock, 30)
+    clock.advance(300)
+
+    assert errors.aborted
+    assert [line["detail"] for line in server.diagnostics] == ["Overloaded"]
+    server.aborted()
+    assert errors.piece_ended.is_set()
+    assert server.outcome is None
+
+    errors.piece_ended = None
+    with server.bridge._turn_lock:
+        server.bridge._end_pieces_locked("turn-a", summarized=False)
+    assert server.outcome == "failed"
+    assert server.errors == []
+
+
 def test_kilos_wait_for_a_connection_counts_as_a_provider_failure(clock):
     """Kilo reports no time for it, and says attempt 0 when it finds a network."""
     server = Server()

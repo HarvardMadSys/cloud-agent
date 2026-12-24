@@ -33,12 +33,13 @@ DENSE = "\u5b57"
 POINTS = ("summary 1", "summary 2", "request 1", "repetition")
 FAULTS = [None, *itertools.product(("error", "stop", "kill"), POINTS)]
 #: The same where the conversation is summarized in pieces. A kill can also come before the
-#: server knows which part of the conversation stays behind a summary.
-PIECE_POINTS = ("piece 1", "piece 2", "piece 3")
+#: server knows which part of the conversation stays behind a summary, and before it is
+#: asked to go on.
+PIECE_POINTS = ("piece 1", "piece 2", "piece 3", "after pieces")
 PIECE_FAULTS = [
     None,
     *itertools.product(("error", "stop", "kill"), PIECE_POINTS),
-    ("kill", "boundary"),
+    *itertools.product(("kill",), ("boundary", "last boundary", "deletion", "go on")),
 ]
 BRIDGE_NAMES = BRIDGE["Bridge"].command.__globals__
 
@@ -105,6 +106,10 @@ class OpenCode(Server):
         #: What the summaries of the last turn made in pieces were asked to take in.
         self.pieces: list[int] = []
         self.stopping: threading.Thread | None = None
+        #: The beginnings of the prompts before which the conversation was summarized in pieces.
+        self.in_pieces: set[str] = set()
+        #: The ids of the messages that went into a summary.
+        self.summarized: set[str] = set()
 
     @property
     def piece_file(self) -> Path:
@@ -123,7 +128,16 @@ class OpenCode(Server):
         if path.endswith("/summarize"):
             self._summarize()
             return True
-        if method == "PATCH" and self.piece_file.exists() and self._faulty("boundary"):
+        if method == "PATCH" and self.piece_file.exists():
+            until = json.loads(self.piece_file.read_text())["until"]
+            last = until == [m for m in self.history if _is_prompt(m)][-1]["info"]["id"]
+            if self._faulty("boundary") or (last and self._faulty("last boundary")):
+                raise Killed
+        if method == "DELETE" and self.piece_file.exists() and self._faulty("deletion"):
+            super()._request(method, path)
+            raise Killed
+        goes_on = path.endswith("/prompt_async") and payload["parts"] == [BRIDGE["GO_ON"]]
+        if goes_on and self._faulty("go on"):
             raise Killed
         answer = super()._request(method, path, payload, timeout=timeout)
         for message in self.history:
@@ -160,6 +174,7 @@ class OpenCode(Server):
         self.requests = self.compactions = 0
         self.aborting = False
         self.pieces = []
+        self.resumed = False
         answered = self._run(output)
         while WORK:
             self.asked = {}
@@ -172,7 +187,9 @@ class OpenCode(Server):
                 break
             self.add("user", *copy.deepcopy(self.asked["parts"]))
             self.status("busy")
+            self.resumed = True
             answered = self._run(0)
+            self.in_pieces.add(prompt[:20])
         if self.stopping is not None:
             self.stopping.join()
             self.stopping = None
@@ -180,6 +197,7 @@ class OpenCode(Server):
             # A new bridge resumes the session.
             self.bridge._turn_id = None
             self.bridge._compaction_open = True
+            self.bridge._no_pieces = False
             self.bridge._end_piece()
             return "kill"
         assert self.bridge._turn_id is None
@@ -240,6 +258,8 @@ class OpenCode(Server):
         fault = self._faulty("request 1") if self.requests == 1 else None
         if fault is None and self.compactions:
             fault = self._faulty("repetition")
+        if fault is None and self.resumed:
+            fault = self._faulty("after pieces")
         if fault is not None:
             info.update(self._failed(fault))
             return "error"
@@ -280,6 +300,7 @@ class OpenCode(Server):
             self.message(info["id"], summary=True, mode="compaction", finish="error")
             return False
         info["finish"] = "stop"
+        self.summarized |= {m["info"]["id"] for m in head[:tail_at]}
         summary["parts"].append({"type": "text", "text": "a summary " * 200})
         if tail_at is not None:
             request["parts"][0]["tail_start_id"] = head[tail_at]["info"]["id"]
@@ -321,6 +342,7 @@ class OpenCode(Server):
             self.event("session.error", error=OVERFLOW)
         else:
             info["finish"] = "stop"
+            self.summarized |= {message["info"]["id"] for message in taken}
             summary["parts"].append({"type": "text", "text": "a summary " * 200})
             if tail_at is not None:
                 request["parts"][0]["tail_start_id"] = head[tail_at]["info"]["id"]
@@ -336,15 +358,36 @@ class OpenCode(Server):
         first = next((i for i in range(starts[0], len(head)) if _size(head[i:]) <= TAIL), None)
         return first or None
 
+    def check_view(self, history: list[dict[str, Any]], case: Any) -> None:
+        """The model sees each prompt or a summary of it, and none twice for the pieces."""
+        prompts: dict[str, bool] = {}
+        for message in filter(_is_prompt, history):
+            for text in (p["text"] for p in message["parts"] if not p.get("synthetic")):
+                # The server may have written it again, and summarized that.
+                summarized = message["info"]["id"] in self.summarized
+                prompts[text[:20]] = prompts.get(text[:20], False) or summarized
+        for begins, summarized in prompts.items():
+            assert summarized or _seen(history, begins), (case, begins)
+        for begins in self.in_pieces:
+            if sum(prompt.startswith(begins) for prompt in self.sent) == 1:
+                assert _seen(history, begins) <= 1, (case, begins)
+
     def check(self, case: Any) -> None:
         """Every message of the owner is there, and each counts as one turn."""
         texts = [part["text"] for m in self.history for part in m["parts"] if "text" in part]
         for prompt in self.sent:
             ends = (prompt[:20], prompt[-20:])
             assert any(t.startswith(ends[0]) and t.endswith(ends[1]) for t in texts), case
+        self.check_view(self.history, case)
         assert BRIDGE["fork_payload"](self.history, len(self.sent)) == {}, case
         with pytest.raises(BRIDGE["BridgeError"]):
             BRIDGE["fork_payload"](self.history, len(self.sent) + 1)
+
+
+def _seen(history: list[dict[str, Any]], begins: str) -> int:
+    """How often the model is sent a text, outside the summaries."""
+    texts = [p.get("text", "") for m in BRIDGE["carried_messages"](history) for p in m["parts"]]
+    return sum(text.startswith(begins) for text in texts)
 
 
 def _prompt(number: int, size: int, filler: str = "x") -> str:
@@ -522,18 +565,121 @@ def test_a_chat_goes_on_after_its_summary_in_pieces_was_cut_off(history, fault) 
         assert "short message 2" in str(BRIDGE["carried_messages"](server.history)), case
 
 
-@pytest.mark.parametrize("turn", [1, 30, 50, 51, 53])
-def test_a_fork_from_before_or_after_the_summaries_goes_on(turn) -> None:
-    server = _history(*MANY["short"], slow=True)
-    server.move(120_000)
-    for number in range(3):
-        assert server.turn(f"message {number}") == "answered"
+@pytest.mark.parametrize("size", [100, 60_000])
+def test_the_model_is_sent_the_prompt_once_behind_the_summaries(size) -> None:
+    """In the request that answers it, on later turns, and in a Fork at every turn."""
+    server = _history(*(45_000,) * 7, slow=True)
+    earlier = {message["info"]["id"] for message in server.history}
+    server.move(OVERHEAD + 80_000)
+    prompt = _prompt(500, size)
+    assert server.turn(prompt) == "answered"
+    assert len(server.pieces) > 1
 
-    until = BRIDGE["fork_payload"](server.history, turn).get("messageID", "z")
-    server.history = [m for m in server.history if m["info"]["id"] < until]
-    server.sent = server.sent[:turn]
-    server.check(turn)
-    _goes_on(server, turn, server.turn("the fork's message"))
+    view = BRIDGE["carried_messages"](server.history)
+    asked = [part["text"] for message in view for part in message["parts"] if "text" in part]
+    assert asked[-2:] == [prompt, BRIDGE["GO_ON"]["text"]]
+    # What no summary took in is still sent.
+    assert earlier <= server.summarized | {message["info"]["id"] for message in view}
+    for number in range(4):
+        assert server.turn(f"message {number}") == "answered"
+        assert _seen(server.history, prompt[:20]) == 1
+    server.check(None)
+
+    history, sent = server.history, server.sent
+    for turn in range(1, len(sent) + 1):
+        until = BRIDGE["fork_payload"](history, turn).get("messageID", "z")
+        server.history = [m for m in copy.deepcopy(history) if m["info"]["id"] < until]
+        server.sent = sent[:turn]
+        server.check(turn)
+        assert _seen(server.history, prompt[:20]) == (turn > 7), turn
+        _goes_on(server, turn, server.turn("the fork's message"))
+
+
+@pytest.mark.parametrize(
+    "point", ["boundary", "last boundary", "deletion", "go on", "after pieces"]
+)
+def test_the_prompt_is_there_once_after_a_kill_behind_a_summary(point) -> None:
+    server = _history(*(45_000,) * 7, slow=True)
+    server.move(OVERHEAD + 80_000)
+    prompt = _prompt(500, 20_000)
+    assert server.turn(prompt, fault=("kill", point)) == "kill"
+    assert server.point is None
+    assert _seen(server.history, prompt[:20]) == 1
+    view = BRIDGE["carried_messages"](server.history)
+    # The summaries before the last one are in it.
+    assert sum(message["info"].get("summary") is True for message in view) == 1
+    assert sum(BRIDGE["_compaction_part"](message) is not None for message in view) == 1
+
+    assert server.turn("the next message") == "answered"
+    texts = [part.get("text") for message in server.history for part in message["parts"]]
+    assert "the next message" in texts
+    assert _seen(server.history, prompt[:20]) == 1
+    server.check(None)
+
+
+@pytest.mark.parametrize("kind", ["error", "stop", "kill"])
+@pytest.mark.parametrize("history", [(45_000,) * 7, (90_000, 45_000, 90_000)])
+def test_nothing_is_cut_after_a_turn_that_ended_before_the_first_piece(history, kind) -> None:
+    """The next message has the conversation summarized in pieces, and joins the last one."""
+    server = _history(*history, slow=True)
+    stored = copy.deepcopy(server.history)
+    server.move(OVERHEAD + 80_000)
+    prompt = _prompt(500, 5_000)
+    assert server.turn(prompt, fault=(kind, "piece 1")) == kind
+
+    assert server.turn("the next message") == "answered"
+    assert len(server.pieces) > 1
+    assert server.history[: len(stored)] == stored
+    message = next(m for m in server.history if BRIDGE["_texts"](m)[:1] == [prompt])
+    note = [BRIDGE["STOPPED_NOTE"]] * (kind == "stop")
+    assert [part["text"] for part in message["parts"]] == [prompt, *note, "the next message"]
+    assert _seen(server.history, prompt[:20]) == 1
+    _goes_on(server, None)
+
+
+def test_messages_that_joined_are_summarized_for_in_pieces() -> None:
+    server = _history(*(45_000,) * 7, slow=True)
+    server.move(OVERHEAD + 80_000)
+    prompts = [_prompt(500 + number, 5_000) for number in range(3)]
+    for prompt in prompts[:2]:
+        assert server.turn(prompt, fault=("error", "piece 1")) == "error"
+    assert server.turn(prompts[2]) == "answered"
+
+    view = BRIDGE["carried_messages"](server.history)
+    [message] = [m for m in view if BRIDGE["_texts"](m)[:1] == [prompts[0]]]
+    assert [part["text"] for part in message["parts"]] == prompts
+    _goes_on(server, None)
+
+
+@pytest.mark.parametrize("output", [10_000, 90_000, WINDOW])
+@pytest.mark.parametrize("fault", [None, *PIECE_FAULTS[1:]], ids=str)
+def test_the_steps_of_a_turn_stay_behind_the_summaries(output, fault) -> None:
+    """The request that did not fit is one after a tool call of the turn."""
+    # Without the tool's output the first request fits, and the summary does not.
+    server = _history(*(15_000,) * 20, slow=True)
+    server.window = OVERHEAD + _size(server.history) + 10_000
+    prompt = _prompt(500, 5_000)
+    end = server.turn(prompt, output=output, fault=fault)
+    assert end == "answered" or fault, end
+    _goes_on(server, (output, fault), end)
+
+
+def test_an_unforeseen_error_does_not_leave_the_turn_open() -> None:
+    server = _history(*(45_000,) * 7, slow=True)
+    server.move(OVERHEAD + 80_000)
+    piece = server.bridge._summarize_piece
+
+    def fails(*_args: Any) -> None:
+        raise StopIteration
+
+    server.bridge._summarize_piece = fails
+    assert server.turn("hello") == "too long"
+    assert server.bridge._errors.piece_ended is None
+    assert [e["properties"]["error"] for e in _told(server, "session.error")] == [OVERFLOW]
+
+    server.bridge._summarize_piece = piece
+    assert server.turn("again") == "answered"
+    _goes_on(server, None)
 
 
 def test_without_the_plugin_a_chat_ends_as_if_there_were_no_pieces() -> None:
@@ -542,7 +688,8 @@ def test_without_the_plugin_a_chat_ends_as_if_there_were_no_pieces() -> None:
     server.move(120_000)
     for number in range(4):
         assert server.turn(f"message {number}") == "too long"
-        assert len(server.pieces) == 1
+        # It is found out once.
+        assert len(server.pieces) == (number == 0)
         assert [e["properties"]["error"] for e in _told(server, "session.error")] == [OVERFLOW]
         server.check(number)
 
