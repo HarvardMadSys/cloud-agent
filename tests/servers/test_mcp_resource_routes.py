@@ -133,10 +133,38 @@ async def test_indeterminate_denied_template_cannot_fall_through_to_an_allow_rul
     denied = "repo://files/{a}{b}{a}{b}"
     store.snapshots[7]["resource_templates"].append({"name": denied})
     store.bindings[0]["resource_rules"][denied] = "deny"
-    monkeypatch.setattr(resource_template_values, "MAX_MATCH_STEPS", 10)
+    monkeypatch.setattr(resource_template_values, "MAX_MATCH_STEPS", 100)
     response = await _read(client, "mcp-resource://7/repo://files/different")
     assert "too ambiguous" in response.json()["error"]["message"]
     assert client[1].opened == []
+
+
+async def test_the_templates_of_one_read_share_its_limit(client, store, monkeypatch):
+    """The match found first is not used: a template that was not decided may deny it."""
+    from cloud_agent.mcp import resource_template_values
+
+    names = [_TEMPLATE, *(f"repo://files/{{name}}/part-{part}" for part in range(9))]
+    store.snapshots[7]["resource_templates"] = [{"name": name} for name in names]
+    store.bindings[0]["resource_rules"] = dict.fromkeys(names, "allow")
+    monkeypatch.setattr(resource_template_values, "MAX_MATCH_STEPS", 100)
+    response = await _read(client, "mcp-resource://7/repo://files/different")
+    assert "too ambiguous" in response.json()["error"]["message"]
+    assert client[1].opened == []
+
+
+async def test_a_hundred_templates_that_begin_alike_can_be_read(client, store):
+    names = [
+        f"app://workspaces/{{workspace}}/kinds/{kind:03d}/items/{{item}}/revisions/{{revision}}/files{{/path*}}{{?format,page}}"
+        for kind in range(100)
+    ]
+    store.snapshots[7]["resource_templates"] = [{"name": name} for name in names]
+    store.bindings[0]["resource_rules"] = dict.fromkeys(names, "allow")
+    uri = (
+        "app://workspaces/Research%20lab/kinds/042/items/7/revisions/3/files/src/main.py?format=md"
+    )
+    response = await _read(client, f"mcp-resource://7/{uri}")
+    assert "result" in response.json()
+    assert client[1].read == [{"uri": uri}]
 
 
 async def test_repeated_variable_denial_cannot_fall_through_to_a_broader_template(client, store):
@@ -155,7 +183,7 @@ async def test_unselected_ambiguous_template_does_not_break_an_allowed_read(
     from cloud_agent.mcp import resource_template_values
 
     store.snapshots[7]["resource_templates"].append({"name": "repo://files/{a}{b}{a}{b}"})
-    monkeypatch.setattr(resource_template_values, "MAX_MATCH_STEPS", 10)
+    monkeypatch.setattr(resource_template_values, "MAX_MATCH_STEPS", 100)
     response = await _read(client, "mcp-resource://7/repo://files/different")
     assert "result" in response.json()
     assert client[1].read == [{"uri": "repo://files/different"}]

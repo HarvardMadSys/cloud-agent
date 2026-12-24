@@ -25,6 +25,19 @@ class TemplateMatchLimit(ValueError):
     """
 
 
+class MatchBudget:
+    """The steps one lookup may still take, for all the templates it tries together."""
+
+    def __init__(self) -> None:
+        self._left = MAX_MATCH_STEPS
+
+    def spend(self, amount: int = 1) -> None:
+        """Take steps. Work on a text takes one more for every 64 of its characters."""
+        self._left -= amount
+        if self._left < 0:
+            raise TemplateMatchLimit("The resource URI template is too ambiguous to authorize.")
+
+
 def canonical_percent(uri: str) -> str:
     """Ignore hex-letter case without decoding reserved URI delimiters."""
     return _PERCENT_ESCAPE.sub(lambda match: match[0].upper(), uri)
@@ -206,7 +219,7 @@ def _fitting_bindings(
     expected: str,
 ) -> Iterator[_Binding]:
     for value in _values(token, raw, spend):
-        spend(1)
+        spend(1 + len(raw) // 64)
         if not _compatible(previous, value):
             continue
         prefix = token.prefix
@@ -219,16 +232,12 @@ def _fitting_bindings(
         yield _Binding(value, partial)
 
 
-def matches_expansion(expander: URITemplate, tokens: tuple[str | Variable, ...], uri: str) -> bool:
+def matches_expansion(
+    expander: URITemplate, tokens: tuple[str | Variable, ...], uri: str, budget: MatchBudget
+) -> bool:
     """Match only with a consistent assignment that recreates the complete URI."""
-    steps = 0
     target = canonical_percent(uri)
-
-    def spend(amount: int = 1) -> None:
-        nonlocal steps
-        steps += amount
-        if steps > MAX_MATCH_STEPS:
-            raise TemplateMatchLimit("The resource URI template is too ambiguous to authorize.")
+    spend = budget.spend
 
     def search(
         index: int, offset: int, bindings: dict[str, _Binding], emitted: bool = False
@@ -259,6 +268,7 @@ def matches_expansion(expander: URITemplate, tokens: tuple[str | Variable, ...],
             if token.prefix is not None and not isinstance(previous.value, str):
                 return False
             rendered = canonical_percent(token.render(previous.value, emitted))
+            spend(len(rendered) // 64)
             return target.startswith(rendered, offset) and search(
                 index + 1, offset + len(rendered), bindings, True
             )
@@ -276,7 +286,7 @@ def matches_expansion(expander: URITemplate, tokens: tuple[str | Variable, ...],
         # Literal anchors make long paths cheap; adjacent variables use the
         # same bounded search rather than trusting a greedy capture boundary.
         for end in _candidate_ends(uri, following, start, spend):
-            spend()
+            spend(1 + (end - start) // 64)
             raw = uri[start:end]
             if token.matcher.fullmatch(raw) is None:
                 continue

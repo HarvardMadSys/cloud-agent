@@ -3,9 +3,13 @@
 import pytest
 from uritemplate import URITemplate
 
-from cloud_agent.mcp.resource_template_values import TemplateMatchLimit
-from cloud_agent.mcp.resource_templates import matches_resource_template
+from cloud_agent.mcp import resource_templates
+from cloud_agent.mcp.resource_template_values import MatchBudget, TemplateMatchLimit
 from cloud_agent.mcp.resources import resource_uri, scope_resource_result, split_resource_uri
+
+
+def matches_resource_template(template, uri):
+    return resource_templates.matches_resource_template(template, uri, MatchBudget())
 
 
 @pytest.mark.parametrize(
@@ -36,6 +40,16 @@ from cloud_agent.mcp.resources import resource_uri, scope_resource_result, split
         ("repo://{x}{?x}", "repo://?x="),
         ("repo://literal%2f/{x}/{x}", "repo://literal%2F/a%2fb/a%2Fb"),
         ("repo://search{?path%2f}", "repo://search?path%2F=a"),
+        # As servers list them: several variables, escapes in either letter case, an empty value.
+        ("repo://{owner}/{repo}/contents{/path*}", "repo://octo/hello/contents/src/a%20b.py"),
+        ("repo://{owner}/{repo}/contents{/path*}", "repo://octo/hello/contents"),
+        (
+            "repo://{owner}/{repo}/refs/heads/{branch}/contents{/path*}",
+            "repo://octo/hello/refs/heads/fix%2fone/contents/README.md",
+        ),
+        ("file:///{path}", "file:///home%2Fcaf%c3%a9.txt"),
+        ("notes://caf%c3%a9/{id}/{part}{?format}", "notes://caf%C3%A9/7/?format=md"),
+        ("notes://café/{id}{?format,page}", "notes://caf%c3%a9/7?format="),
     ],
 )
 def test_resource_template_expansions(template, uri):
@@ -104,7 +118,7 @@ def test_repeated_variables_recreate_the_same_scalar_list_or_map(value, operator
 def test_ambiguous_search_exhaustion_is_distinct_from_a_non_match(monkeypatch):
     from cloud_agent.mcp import resource_template_values
 
-    monkeypatch.setattr(resource_template_values, "MAX_MATCH_STEPS", 10)
+    monkeypatch.setattr(resource_template_values, "MAX_MATCH_STEPS", 100)
     with pytest.raises(TemplateMatchLimit):
         matches_resource_template("repo://{a}{b}{c}{a}{b}{c}", "repo://different")
 
@@ -115,6 +129,7 @@ def test_ambiguous_search_exhaustion_is_distinct_from_a_non_match(monkeypatch):
     [
         ("repo://{+x}{+y}/{x}", "repo://" + "a" * 4000 + "/different"),
         ("repo://{+x*}/again/{x}", "repo://" + "=" * 4000 + "/again/x"),
+        ("repo://{x}-{x}", "repo://" + "a-" * 1000 + "b"),
     ],
 )
 def test_production_budget_stops_a_long_lexically_valid_ambiguous_uri(template, uri):

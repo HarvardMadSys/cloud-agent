@@ -10,7 +10,12 @@ from urllib.parse import quote
 import re2
 from uritemplate import URITemplate
 
-from cloud_agent.mcp.resource_template_values import Variable, canonical_percent, matches_expansion
+from cloud_agent.mcp.resource_template_values import (
+    MatchBudget,
+    Variable,
+    canonical_percent,
+    matches_expansion,
+)
 
 MAX_TEMPLATE_LENGTH = 2048
 MAX_RESOURCE_URI_LENGTH = 8192
@@ -21,6 +26,8 @@ _VARIABLE = re.compile(
 _UNRESERVED = r"[A-Za-z0-9_~.\-]"
 _RESERVED = r"[:/?#\[\]@!$&'()*+,;=]"
 _PERCENT = r"%[0-9A-Fa-f]{2}"
+#: How a template begins, up to what encoding could change: a matching URI begins the same way.
+_PLAIN_BEGINNING = re.compile(r"[A-Za-z0-9:/?#\[\]@!$&'()*+,;=._~-]*")
 
 
 def _variable_pattern(specification: str, operator: str) -> str:
@@ -133,10 +140,15 @@ def _compile(template: str) -> tuple[Any, URITemplate, tuple[str | Variable, ...
         return None
 
 
-def matches_resource_template(template: str, uri: str) -> bool:
+def matches_resource_template(template: str, uri: str, budget: MatchBudget) -> bool:
     """Whether a concrete URI matches the template within the relay's bounds."""
     if len(template) > MAX_TEMPLATE_LENGTH or not uri or len(uri) > MAX_RESOURCE_URI_LENGTH:
         return False
+    beginning = _PLAIN_BEGINNING.match(template)
+    if beginning and not uri.startswith(beginning[0]):
+        return False
+    # Compiling a template costs more for each character than any later work on it.
+    budget.spend(len(template) + len(uri) // 64)
     compiled = _compile(template)
     if compiled is None:
         return False
@@ -145,6 +157,6 @@ def matches_resource_template(template: str, uri: str) -> bool:
         uri = canonical_percent(uri)
         if pattern.fullmatch(uri) is None:
             return False
-        return matches_expansion(expander, tokens, uri)
+        return matches_expansion(expander, tokens, uri, budget)
     except UnicodeEncodeError:
         return False
