@@ -1786,6 +1786,33 @@ and a host without the relay gives the sandbox no placeholder. The workspace is 
 and its parent, with the base branch as a local branch at that commit, so a
 review can diff without fetching.
 
+#### Replacing the GitHub relay's certificate
+
+`relay.pem` lasts 397 days and its CA 1,825, and nothing renews either. Once
+`relay.pem` has ended, every `git` and `gh` request in every sandbox fails. The
+script prints the date. `openssl x509 -in <dir>/relay.pem -noout -enddate` shows
+it again.
+
+In the last 30 days the relay logs `agent_github_relay_certificate_ending` at
+start and once a day, and `agent_github_relay_certificate_ended` after the end.
+The sample alert `CloudAgentGitHubRelayCertificateEnding`
+([sample alerts](deployment-reliability.md#sample-dashboard-and-alerts)) fires at
+the same time if Prometheus scrapes the relay.
+
+A new certificate has a new CA, so the hosts must trust both before the relay
+changes:
+
+1. Run `deploy/control-plane/github-relay-certs.sh <new-dir>`.
+2. On every host, replace the file that `AGENT_SANDBOX_GITHUB_RELAY_CA_FILE`
+   names with the old and the new `ca.pem` one after the other
+   (`cat old/ca.pem new/ca.pem`), and run `deploy/host/sandbox_host.sh activate`.
+3. On the control-plane machine, replace `relay.pem` and `relay.key` in
+   `AGENT_GITHUB_RELAY_TLS_DIR` with the new ones, with the owner and mode that
+   step 2 of turning the relay on describes. Then run
+   `docker restart <project>-github-relay-1`, since the relay reads them only at
+   start. This cuts a clone or a push that takes longer than ten seconds.
+4. At the next change to a host, leave only the new `ca.pem` in its file.
+
 ## Running self-hosted
 
 Administrators can also attach an SSH server or provision a CloudLab experiment

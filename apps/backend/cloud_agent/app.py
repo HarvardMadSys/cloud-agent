@@ -382,6 +382,7 @@ def create_github_relay_app() -> FastAPI:
     configure_process_logging()
 
     from cloud_agent.api import github_relay
+    from cloud_agent.api._github_relay_certificate import certificate_end, certificate_watched
 
     @asynccontextmanager
     async def relay_lifespan(app: FastAPI) -> Any:
@@ -389,6 +390,7 @@ def create_github_relay_app() -> FastAPI:
         async with (
             lifespan(app, background=False, source_control=True),
             github_relay.relay_client() as client,
+            certificate_watched(app.state.certificate_end),
         ):
             app.state.github_relay_http = client
             try:
@@ -405,6 +407,7 @@ def create_github_relay_app() -> FastAPI:
         lifespan=relay_lifespan,
         **_NO_DOCS,
     )
+    app.state.certificate_end = certificate_end()
     app.include_router(github_relay.router)
     app.add_middleware(DatabaseUnavailableGuard, answer=github_relay.database_unavailable_response)
     return app
