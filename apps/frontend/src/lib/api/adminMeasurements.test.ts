@@ -6,9 +6,9 @@ import {
   measurementOperationsFor,
   startProfilingRun,
   summarizeProfilingRun,
-  type ProfilingControlSnapshot,
 } from './adminMeasurements';
 import * as client from './client';
+import { control } from '@/test/measurements';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -22,27 +22,6 @@ function stub() {
 
 function urlOf(fetch: { mock: { calls: unknown[][] } }, call = 0): URL {
   return new URL(String(fetch.mock.calls[call][0]), 'https://agent.example');
-}
-
-function control(overrides: Partial<ProfilingControlSnapshot> = {}): ProfilingControlSnapshot {
-  return {
-    revision: 12,
-    configured: true,
-    status: 'off',
-    run: null,
-    run_active: false,
-    last_stopped_run: null,
-    stored_samples: 0,
-    sync_note: 'the configuration reaches every process through a background sync',
-    operations: {
-      selectable: {
-        sandbox_startup: ['attempt.startup'],
-        terminal_open: ['terminal.open'],
-        file_access: ['files.list', 'files.open'],
-      },
-    },
-    ...overrides,
-  };
 }
 
 describe('admin measurements client', () => {
@@ -167,6 +146,7 @@ describe('admin measurements client', () => {
     const snapshot = control({
       operations: {
         selectable: { sandbox_startup: [], terminal_open: ['terminal.open'], file_access: [] },
+        all: ['terminal.open'],
       },
     });
     expect(measurementOperationsFor(['sandbox_startup', 'file_access'], snapshot)).toEqual([]);
@@ -183,6 +163,7 @@ describe('admin measurements client', () => {
           terminal_open: ['files.open'],
           file_access: ['files.open', 'files.list'],
         },
+        all: ['attempt.startup', 'files.list', 'files.open'],
       },
     });
     expect(measurementOperationsFor(['file_access', 'terminal_open'], snapshot)).toEqual([

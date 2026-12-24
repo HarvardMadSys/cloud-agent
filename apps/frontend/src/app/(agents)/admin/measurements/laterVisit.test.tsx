@@ -36,14 +36,14 @@ import {
   summarizeProfilingRun,
 } from '@/lib/api/adminMeasurements';
 import { deferred } from '@/test/deferred';
-import { group, page, row, run } from './measurementTestFixtures';
+import { catalogue, group, page, row, run, summary } from './measurementTestFixtures';
 import AdminMeasurementsPage from './page';
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(listProfilingRuns).mockResolvedValue({ runs: [run()] });
+  vi.mocked(listProfilingRuns).mockResolvedValue(catalogue([run()]));
   vi.mocked(listMeasurements).mockResolvedValue(page());
-  vi.mocked(summarizeProfilingRun).mockResolvedValue({ groups: [group()] });
+  vi.mocked(summarizeProfilingRun).mockResolvedValue(summary([group()]));
 });
 afterEach(cleanup);
 
@@ -103,8 +103,8 @@ it('shows the timings and samples of the last visit at once, and reads them and 
 
 // An effect that drops the old run's answer does so one commit late, after `act` has hidden it.
 it.each([
-  ['a newer run has started', { runs: [run({ run_id: 'run-2' }), run()] }, 'run-2'],
-  ['no run is left', { runs: [] }, undefined],
+  ['a newer run has started', catalogue([run({ run_id: 'run-2' }), run()]), 'run-2'],
+  ['no run is left', catalogue([]), undefined],
 ])('draws none of its samples in any commit once %s', async (_when, answer, next) => {
   const { list, drawn, visit } = await laterVisit();
   visit();
@@ -139,8 +139,8 @@ it('draws no error about a run in any commit once it has been deleted', async ()
   visit();
   await act(async () => {});
   vi.mocked(listMeasurements).mockResolvedValue(page());
-  vi.mocked(summarizeProfilingRun).mockResolvedValue({ groups: [group()] });
-  await act(async () => list.resolve({ runs: [run({ run_id: 'run-0' })] }));
+  vi.mocked(summarizeProfilingRun).mockResolvedValue(summary([group()]));
+  await act(async () => list.resolve(catalogue([run({ run_id: 'run-0' })])));
   await sampleButton('File listing');
   expect(vi.mocked(listMeasurements).mock.lastCall?.[0]).toMatchObject({ run_id: 'run-0' });
   expect(drawn.Samples.length).toBeGreaterThan(1);

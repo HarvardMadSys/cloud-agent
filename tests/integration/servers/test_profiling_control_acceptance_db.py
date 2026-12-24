@@ -32,6 +32,7 @@ from tests.integration.servers.test_measurement_acceptance_db import (
     _serve,
     _signed_in_owner,
 )
+from tests.servers.test_compute_response_models import described
 from tests.support.db import db_config
 from tests.support.local_accounts import LOCAL_SECRET
 from tests.support.process_state import (
@@ -47,6 +48,7 @@ from cloud_agent.app import create_app
 from cloud_agent.application.profiling_control import ProfilingControlService
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.profiling.profiling_control_config import profiling_control_deployment
+from cloud_agent.schemas import measurement_views as views
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.tokens import mint_host_token
 from cloud_agent.workers.profiling_control import ProfilingPolicyWorker
@@ -282,7 +284,7 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
 
         before_response = await admin.get("/admin/agent/profiling-control")
         assert before_response.status_code == 200, before_response.text
-        before = before_response.json()
+        before = described(views.ProfilingControlSnapshot, before_response.json())
         assert before["mode"] == operation_profiling.MODE_ADMIN
         assert before["deployment"] == "default"
         assert before["configured"] is True
@@ -306,7 +308,7 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
             },
         )
         assert started.status_code == 201, started.text
-        body = started.json()
+        body = described(views.ProfilingCommandResponse, started.json())
         run_id = body["run_id"]
         assert body["revision"] == 1
         assert body["control"]["run"]["run_id"] == run_id
@@ -404,7 +406,10 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
         assert record["run_source"] == operation_profiling.SOURCE_ADMIN
         assert record["control_revision"] == 1
 
-        live = (await admin.get("/admin/agent/profiling-control")).json()
+        live = described(
+            views.ProfilingControlSnapshot,
+            (await admin.get("/admin/agent/profiling-control")).json(),
+        )
         assert live["run"]["run_id"] == run_id
         assert live["stored_samples"] == 1
         assert live["status"] == "on"
@@ -417,6 +422,7 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
             assert live["run"]["seconds_remaining"] > 0
         history = await admin.get("/admin/agent/measurements", params={"run_id": run_id})
         assert history.status_code == 200
+        described(views.MeasurementPage, history.json())
         assert any(
             item["measurement_id"] == measurement_id for item in history.json()["measurements"]
         )
@@ -426,6 +432,7 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
             json={"request_id": STOP_REQUEST_ID},
         )
         assert stopped.status_code == 200, stopped.text
+        described(views.ProfilingCommandResponse, stopped.json())
         assert stopped.json()["revision"] == 2
         assert stopped.json()["control"]["status"] == "off"
         # Nothing is in force, and the stopped experiment is still named beside it.
@@ -454,7 +461,10 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
             "a measurement block for a request it did not measure"
         )
         assert await _measurement_count(chain, run_id) == 1
-        final = (await admin.get("/admin/agent/profiling-control")).json()
+        final = described(
+            views.ProfilingControlSnapshot,
+            (await admin.get("/admin/agent/profiling-control")).json(),
+        )
         assert final["status"] == "off"
         assert final["run"] is None
         assert final["last_stopped_run"]["run_id"] == run_id

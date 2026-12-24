@@ -17,7 +17,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   MeasurementDetail,
   MeasurementRecord,
-  ProfilingControlRun,
   ProfilingControlSnapshot,
   ProfilingControlStatus,
 } from '@/lib/api/adminMeasurements';
@@ -61,7 +60,17 @@ import {
   summarizeProfilingRun,
 } from '@/lib/api/adminMeasurements';
 import { openAbout } from '../aboutTestFixtures';
-import { group, host, page, row, run } from './measurementTestFixtures';
+import {
+  catalogue,
+  group,
+  host,
+  page,
+  row,
+  run,
+  summary,
+  writerStatus,
+} from './measurementTestFixtures';
+import { accepted, control, controlRun } from '@/test/measurements';
 import { deferred } from '@/test/deferred';
 import { STALLED_READ_MS } from '@/lib/usePoll';
 import AdminMeasurementsPage from './page';
@@ -99,60 +108,14 @@ function detail(overrides: Partial<MeasurementDetail> = {}): MeasurementDetail {
   return { ...row(), record: record(), payload_hash: 'sha256:abc', ...overrides };
 }
 
-function controlRun(overrides: Partial<ProfilingControlRun> = {}): ProfilingControlRun {
-  return {
-    run_id: 'prun-1',
-    operations: ['attempt.startup', 'terminal.open'],
-    target: { host: 'host-a' },
-    expires_at: '2026-09-21T10:10:00Z',
-    started_at: '2026-09-21T10:00:00Z',
-    stopped_at: null,
-    stop_reason: null,
-    seconds_remaining: 600,
-    ...overrides,
-  };
-}
-
-function control(overrides: Partial<ProfilingControlSnapshot> = {}): ProfilingControlSnapshot {
-  return {
-    revision: 3,
-    configured: true,
-    status: 'off',
-    run: null,
-    run_active: false,
-    last_stopped_run: null,
-    stored_samples: 0,
-    sync_note:
-      'the configuration reaches the control plane, runners and sandbox managers through a background ' +
-      'sync; allow up to 30 seconds for a change to take effect everywhere',
-    operations: {
-      selectable: {
-        sandbox_startup: ['attempt.startup'],
-        terminal_open: ['terminal.open'],
-        file_access: ['files.list', 'files.open'],
-      },
-    },
-    ...overrides,
-  };
-}
-
 beforeEach(() => {
   vi.clearAllMocks();
   search.value = '';
-  vi.mocked(listProfilingRuns).mockResolvedValue({ runs: [run()] });
+  vi.mocked(listProfilingRuns).mockResolvedValue(catalogue([run()]));
   vi.mocked(listMeasurements).mockResolvedValue(page());
-  vi.mocked(summarizeProfilingRun).mockResolvedValue({ groups: [group()] });
+  vi.mocked(summarizeProfilingRun).mockResolvedValue(summary([group()]));
   vi.mocked(getMeasurement).mockResolvedValue(detail());
-  vi.mocked(getMeasurementWriterStatus).mockResolvedValue({
-    counts: {
-      rejected: 0,
-      conflict: 0,
-      dropped_full: 0,
-      dropped_timeout: 0,
-      dropped_shutdown: 0,
-      failed: 0,
-    },
-  });
+  vi.mocked(getMeasurementWriterStatus).mockResolvedValue(writerStatus());
   vi.mocked(getProfilingControl).mockResolvedValue(control());
   vi.mocked(getAgentRunnerHosts).mockResolvedValue(
     runnerPool({ hosts: [host({ host: 'host-a' }), host({ host: 'host-b' })] }),
@@ -224,7 +187,7 @@ describe('admin measurements page', () => {
     // Reading every run first would flash a list the page is not about.
     expect(listMeasurements).not.toHaveBeenCalled();
 
-    await act(async () => answer({ runs: [run({ run_id: 'run-7' })] }));
+    await act(async () => answer(catalogue([run({ run_id: 'run-7' })])));
     await waitFor(() => expect(listMeasurements).toHaveBeenCalledTimes(1));
     expect(vi.mocked(listMeasurements).mock.calls[0][0]).toMatchObject({ run_id: 'run-7' });
   });
@@ -532,11 +495,11 @@ describe('admin measurements page', () => {
   });
 
   it('renders a percentile with nothing to compute from as a dash, and flags small samples', async () => {
-    vi.mocked(summarizeProfilingRun).mockResolvedValue({
-      groups: [
+    vi.mocked(summarizeProfilingRun).mockResolvedValue(
+      summary([
         group({ eligible_count: 0, p50_us: null, p95_us: null, min_us: null, max_us: null }),
-      ],
-    });
+      ]),
+    );
     render(<AdminMeasurementsPage />);
     const row = (
       await within(await timings()).findByRole('rowheader', { name: 'File listing' })
@@ -550,12 +513,12 @@ describe('admin measurements page', () => {
   });
 
   it('offers the other runs when there are several, and reads the one picked', async () => {
-    vi.mocked(listProfilingRuns).mockResolvedValue({
-      runs: [
+    vi.mocked(listProfilingRuns).mockResolvedValue(
+      catalogue([
         run({ run_id: 'run-2', created_at: '2026-09-18T09:30:00Z', target: {} }),
         run({ run_id: 'run-1' }),
-      ],
-    });
+      ]),
+    );
     const replace = vi.spyOn(window.history, 'replaceState');
     render(<AdminMeasurementsPage />);
     const picker = await within(await timings()).findByLabelText('Run');
@@ -573,16 +536,9 @@ describe('admin measurements page', () => {
   });
 
   it('shows lost samples only when this server lost some', async () => {
-    vi.mocked(getMeasurementWriterStatus).mockResolvedValue({
-      counts: {
-        rejected: 0,
-        conflict: 0,
-        dropped_full: 2,
-        dropped_timeout: 1,
-        dropped_shutdown: 0,
-        failed: 0,
-      },
-    });
+    vi.mocked(getMeasurementWriterStatus).mockResolvedValue(
+      writerStatus({ dropped_full: 2, dropped_timeout: 1 }),
+    );
     render(<AdminMeasurementsPage />);
     const lost = await screen.findByText(/3 samples were lost on this server/);
     expect(lost).toHaveAttribute(
@@ -689,7 +645,8 @@ describe('measurement collection control', () => {
     live = control({
       configured: false,
       status,
-      operations: { selectable: {} } as unknown as ProfilingControlSnapshot['operations'],
+      operations: { selectable: {}, all: [] },
+      bounds: {},
     });
     render(<AdminMeasurementsPage />);
     await within(card()).findByText(reason);
@@ -742,7 +699,7 @@ describe('measurement collection control', () => {
         }),
         stored_samples: 0,
       });
-      return { control: live };
+      return accepted(live);
     });
     render(<AdminMeasurementsPage />);
     await openForm();
@@ -780,7 +737,7 @@ describe('measurement collection control', () => {
         run_active: true,
         run: controlRun({ target: {}, operations: ['attempt.startup'] }),
       });
-      return { control: live };
+      return accepted(live);
     });
     render(<AdminMeasurementsPage />);
     await openForm();
@@ -834,7 +791,7 @@ describe('measurement collection control', () => {
       .mockRejectedValueOnce(new APIError('NETWORK_ERROR', 'offline'))
       .mockImplementationOnce(async () => {
         live = control({ revision: 4, status: 'on', run_active: true, run: controlRun() });
-        return { control: live };
+        return accepted(live);
       });
     render(<AdminMeasurementsPage />);
     await openForm();
@@ -867,7 +824,7 @@ describe('measurement collection control', () => {
           stopped_at: '2026-09-21T10:03:00Z',
         }),
       });
-      return { control: live };
+      return accepted(live);
     });
     const confirm = vi.spyOn(window, 'confirm');
     try {

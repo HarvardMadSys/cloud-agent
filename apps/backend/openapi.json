@@ -4585,6 +4585,25 @@
         "title": "AdminUsageResponse",
         "type": "object"
       },
+      "AdmissionInstance": {
+        "description": "One producer process's budget of root operations in a run.",
+        "properties": {
+          "instance": {
+            "title": "Instance",
+            "type": "string"
+          },
+          "max_operations": {
+            "title": "Max Operations",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "instance",
+          "max_operations"
+        ],
+        "title": "AdmissionInstance",
+        "type": "object"
+      },
       "AgentAccess": {
         "additionalProperties": false,
         "description": "Public admission and permissions returned with an authenticated profile.",
@@ -21239,6 +21258,792 @@
         "title": "MeasuredPrefix",
         "type": "object"
       },
+      "MeasurementDetail": {
+        "description": "One stored measurement with the producer's frozen record.",
+        "properties": {
+          "attempt_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id"
+          },
+          "boundary_version": {
+            "title": "Boundary Version",
+            "type": "integer"
+          },
+          "collection_complete": {
+            "title": "Collection Complete",
+            "type": "boolean"
+          },
+          "coverage_scope": {
+            "title": "Coverage Scope",
+            "type": "string"
+          },
+          "duration_us": {
+            "title": "Duration Us",
+            "type": "integer"
+          },
+          "end_to_end_complete": {
+            "title": "End To End Complete",
+            "type": "boolean"
+          },
+          "execution_profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Profile"
+          },
+          "host_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host Id"
+          },
+          "interaction_id": {
+            "title": "Interaction Id",
+            "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "lease_generation": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lease Generation"
+          },
+          "measurement_id": {
+            "title": "Measurement Id",
+            "type": "string"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "owner_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Id"
+          },
+          "payload_hash": {
+            "title": "Payload Hash",
+            "type": "string"
+          },
+          "producer": {
+            "title": "Producer",
+            "type": "string"
+          },
+          "producer_instance_id": {
+            "title": "Producer Instance Id",
+            "type": "string"
+          },
+          "profiling_run_id": {
+            "title": "Profiling Run Id",
+            "type": "string"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          },
+          "record": {
+            "additionalProperties": true,
+            "title": "Record",
+            "type": "object"
+          },
+          "request_kind": {
+            "title": "Request Kind",
+            "type": "string"
+          },
+          "runtime_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Id"
+          },
+          "runtime_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Version"
+          },
+          "sandbox_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sandbox Id"
+          },
+          "schema_version": {
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "startup_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startup Path"
+          },
+          "thread_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id"
+          }
+        },
+        "required": [
+          "measurement_id",
+          "interaction_id",
+          "profiling_run_id",
+          "schema_version",
+          "owner_id",
+          "job_id",
+          "thread_id",
+          "sandbox_id",
+          "host_id",
+          "attempt_id",
+          "lease_generation",
+          "operation",
+          "request_kind",
+          "boundary_version",
+          "coverage_scope",
+          "producer",
+          "producer_instance_id",
+          "duration_us",
+          "outcome",
+          "collection_complete",
+          "end_to_end_complete",
+          "startup_path",
+          "runtime_id",
+          "runtime_version",
+          "execution_profile",
+          "observed_at",
+          "received_at",
+          "record",
+          "payload_hash"
+        ],
+        "title": "MeasurementDetail",
+        "type": "object"
+      },
+      "MeasurementPage": {
+        "description": "One page of measurement summaries, newest first; ``count`` counts this page's rows.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "empty_reason": {
+            "title": "Empty Reason",
+            "type": "string"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "measurements": {
+            "items": {
+              "$ref": "#/components/schemas/MeasurementSummary"
+            },
+            "title": "Measurements",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "measurements",
+          "count",
+          "limit",
+          "next_cursor"
+        ],
+        "title": "MeasurementPage",
+        "type": "object"
+      },
+      "MeasurementRunSummary": {
+        "description": "One experiment's samples, grouped.",
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/MeasurementSummaryGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "groups"
+        ],
+        "title": "MeasurementRunSummary",
+        "type": "object"
+      },
+      "MeasurementSummary": {
+        "description": "One stored measurement, without the record it was frozen from.",
+        "properties": {
+          "attempt_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id"
+          },
+          "boundary_version": {
+            "title": "Boundary Version",
+            "type": "integer"
+          },
+          "collection_complete": {
+            "title": "Collection Complete",
+            "type": "boolean"
+          },
+          "coverage_scope": {
+            "title": "Coverage Scope",
+            "type": "string"
+          },
+          "duration_us": {
+            "title": "Duration Us",
+            "type": "integer"
+          },
+          "end_to_end_complete": {
+            "title": "End To End Complete",
+            "type": "boolean"
+          },
+          "execution_profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Profile"
+          },
+          "host_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host Id"
+          },
+          "interaction_id": {
+            "title": "Interaction Id",
+            "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "lease_generation": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lease Generation"
+          },
+          "measurement_id": {
+            "title": "Measurement Id",
+            "type": "string"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "owner_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Id"
+          },
+          "producer": {
+            "title": "Producer",
+            "type": "string"
+          },
+          "producer_instance_id": {
+            "title": "Producer Instance Id",
+            "type": "string"
+          },
+          "profiling_run_id": {
+            "title": "Profiling Run Id",
+            "type": "string"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          },
+          "request_kind": {
+            "title": "Request Kind",
+            "type": "string"
+          },
+          "runtime_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Id"
+          },
+          "runtime_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Version"
+          },
+          "sandbox_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sandbox Id"
+          },
+          "schema_version": {
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "startup_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startup Path"
+          },
+          "thread_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id"
+          }
+        },
+        "required": [
+          "measurement_id",
+          "interaction_id",
+          "profiling_run_id",
+          "schema_version",
+          "owner_id",
+          "job_id",
+          "thread_id",
+          "sandbox_id",
+          "host_id",
+          "attempt_id",
+          "lease_generation",
+          "operation",
+          "request_kind",
+          "boundary_version",
+          "coverage_scope",
+          "producer",
+          "producer_instance_id",
+          "duration_us",
+          "outcome",
+          "collection_complete",
+          "end_to_end_complete",
+          "startup_path",
+          "runtime_id",
+          "runtime_version",
+          "execution_profile",
+          "observed_at",
+          "received_at"
+        ],
+        "title": "MeasurementSummary",
+        "type": "object"
+      },
+      "MeasurementSummaryGroup": {
+        "description": "Counts and percentiles over one group of a run's samples.\n\nThe grouping columns are sent both at the top level and under ``group``. Percentiles and\nbounds are null when no sample was eligible.",
+        "properties": {
+          "boundary_version": {
+            "title": "Boundary Version",
+            "type": "integer"
+          },
+          "coverage_scope": {
+            "title": "Coverage Scope",
+            "type": "string"
+          },
+          "eligible_count": {
+            "title": "Eligible Count",
+            "type": "integer"
+          },
+          "execution_profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Profile"
+          },
+          "failed_count": {
+            "title": "Failed Count",
+            "type": "integer"
+          },
+          "group": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Group",
+            "type": "object"
+          },
+          "incomplete_count": {
+            "title": "Incomplete Count",
+            "type": "integer"
+          },
+          "interaction_count": {
+            "title": "Interaction Count",
+            "type": "integer"
+          },
+          "max_us": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Us"
+          },
+          "min_us": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Us"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "p50_us": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P50 Us"
+          },
+          "p95_us": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95 Us"
+          },
+          "request_kind": {
+            "title": "Request Kind",
+            "type": "string"
+          },
+          "runtime_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Id"
+          },
+          "runtime_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Version"
+          },
+          "sample_count": {
+            "title": "Sample Count",
+            "type": "integer"
+          },
+          "startup_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startup Path"
+          }
+        },
+        "required": [
+          "operation",
+          "request_kind",
+          "boundary_version",
+          "coverage_scope",
+          "runtime_id",
+          "runtime_version",
+          "execution_profile",
+          "startup_path",
+          "sample_count",
+          "interaction_count",
+          "eligible_count",
+          "incomplete_count",
+          "failed_count",
+          "p50_us",
+          "p95_us",
+          "min_us",
+          "max_us",
+          "group"
+        ],
+        "title": "MeasurementSummaryGroup",
+        "type": "object"
+      },
+      "MeasurementWriteCounts": {
+        "description": "What this process's writer did with the records it was handed.",
+        "properties": {
+          "conflict": {
+            "title": "Conflict",
+            "type": "integer"
+          },
+          "dropped_full": {
+            "title": "Dropped Full",
+            "type": "integer"
+          },
+          "dropped_shutdown": {
+            "title": "Dropped Shutdown",
+            "type": "integer"
+          },
+          "dropped_timeout": {
+            "title": "Dropped Timeout",
+            "type": "integer"
+          },
+          "duplicate": {
+            "title": "Duplicate",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "reasons": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Reasons",
+            "type": "object"
+          },
+          "rejected": {
+            "title": "Rejected",
+            "type": "integer"
+          },
+          "stored": {
+            "title": "Stored",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stored",
+          "duplicate",
+          "rejected",
+          "conflict",
+          "dropped_full",
+          "dropped_timeout",
+          "dropped_shutdown",
+          "failed",
+          "reasons"
+        ],
+        "title": "MeasurementWriteCounts",
+        "type": "object"
+      },
+      "MeasurementWriterStatus": {
+        "description": "This control-plane process's measurement writer, and nothing about other replicas.",
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/MeasurementWriteCounts"
+          },
+          "in_flight": {
+            "title": "In Flight",
+            "type": "integer"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "queued_bytes": {
+            "title": "Queued Bytes",
+            "type": "integer"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "scope": {
+            "const": "this_control_plane_process",
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "running",
+          "pending",
+          "in_flight",
+          "queued_bytes",
+          "counts"
+        ],
+        "title": "MeasurementWriterStatus",
+        "type": "object"
+      },
       "MemoryProjects": {
         "description": "Repositories that can have project memory.",
         "properties": {
@@ -23613,6 +24418,416 @@
           "companion_data_url"
         ],
         "title": "ProfileResponse",
+        "type": "object"
+      },
+      "ProfilingBounds": {
+        "description": "A timed run's allowed length; empty when the Admin API does not control.",
+        "properties": {
+          "max_duration_seconds": {
+            "title": "Max Duration Seconds",
+            "type": "integer"
+          },
+          "min_duration_seconds": {
+            "title": "Min Duration Seconds",
+            "type": "integer"
+          }
+        },
+        "title": "ProfilingBounds",
+        "type": "object"
+      },
+      "ProfilingCommandResponse": {
+        "description": "An accepted Start or Stop, with the control state it left.",
+        "properties": {
+          "control": {
+            "$ref": "#/components/schemas/ProfilingControlSnapshot"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          }
+        },
+        "required": [
+          "control",
+          "run_id",
+          "revision"
+        ],
+        "title": "ProfilingCommandResponse",
+        "type": "object"
+      },
+      "ProfilingControlRun": {
+        "description": "An experiment as the control card reads it.",
+        "properties": {
+          "continuous": {
+            "title": "Continuous",
+            "type": "boolean"
+          },
+          "control_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Control Revision"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "lifecycle": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pending",
+                  "active",
+                  "stopped",
+                  "expired",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lifecycle"
+          },
+          "operations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Operations",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seconds_remaining": {
+            "title": "Seconds Remaining",
+            "type": "integer"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "stop_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Reason"
+          },
+          "stopped_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stopped At"
+          },
+          "target": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Target",
+            "type": "object"
+          }
+        },
+        "required": [
+          "run_id",
+          "operations",
+          "target",
+          "expires_at",
+          "continuous",
+          "started_at",
+          "stopped_at",
+          "stop_reason",
+          "lifecycle",
+          "source",
+          "created_by",
+          "control_revision",
+          "seconds_remaining"
+        ],
+        "title": "ProfilingControlRun",
+        "type": "object"
+      },
+      "ProfilingControlSnapshot": {
+        "description": "Everything the Admin control card needs in one answer.",
+        "properties": {
+          "bounds": {
+            "$ref": "#/components/schemas/ProfilingBounds"
+          },
+          "budget_note": {
+            "title": "Budget Note",
+            "type": "string"
+          },
+          "budget_scope": {
+            "enum": [
+              "unlimited",
+              "producer_instance"
+            ],
+            "title": "Budget Scope",
+            "type": "string"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "deployment": {
+            "title": "Deployment",
+            "type": "string"
+          },
+          "last_stopped_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfilingControlRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mode": {
+            "enum": [
+              "disabled",
+              "environment",
+              "admin"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "operations": {
+            "$ref": "#/components/schemas/ProfilingOperations"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfilingControlRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run_active": {
+            "title": "Run Active",
+            "type": "boolean"
+          },
+          "server_time": {
+            "format": "date-time",
+            "title": "Server Time",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "off",
+              "on",
+              "unavailable",
+              "unmanaged"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "stored_samples": {
+            "title": "Stored Samples",
+            "type": "integer"
+          },
+          "sync_note": {
+            "title": "Sync Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deployment",
+          "mode",
+          "revision",
+          "configured",
+          "server_time",
+          "status",
+          "run",
+          "run_active",
+          "last_stopped_run",
+          "stored_samples",
+          "budget_scope",
+          "budget_note",
+          "sync_note",
+          "operations",
+          "bounds"
+        ],
+        "title": "ProfilingControlSnapshot",
+        "type": "object"
+      },
+      "ProfilingOperations": {
+        "description": "What an experiment can select.",
+        "properties": {
+          "all": {
+            "items": {
+              "type": "string"
+            },
+            "title": "All",
+            "type": "array"
+          },
+          "selectable": {
+            "$ref": "#/components/schemas/SelectableOperations"
+          }
+        },
+        "required": [
+          "selectable",
+          "all"
+        ],
+        "title": "ProfilingOperations",
+        "type": "object"
+      },
+      "ProfilingRun": {
+        "description": "One experiment in the catalogue, as its manifest was stored.",
+        "properties": {
+          "admission_instances": {
+            "items": {
+              "$ref": "#/components/schemas/AdmissionInstance"
+            },
+            "title": "Admission Instances",
+            "type": "array"
+          },
+          "config_version": {
+            "title": "Config Version",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "operations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Operations",
+            "type": "array"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "target": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Target",
+            "type": "object"
+          }
+        },
+        "required": [
+          "run_id",
+          "operations",
+          "target",
+          "expires_at",
+          "config_version",
+          "admission_instances",
+          "created_at",
+          "received_at"
+        ],
+        "title": "ProfilingRun",
+        "type": "object"
+      },
+      "ProfilingRunCatalogue": {
+        "description": "The experiments that stored samples, most recent first.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/ProfilingRun"
+            },
+            "title": "Runs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "runs",
+          "count",
+          "limit"
+        ],
+        "title": "ProfilingRunCatalogue",
         "type": "object"
       },
       "PromptRewriteAnswer": {
@@ -26493,6 +27708,34 @@
           "secret"
         ],
         "title": "SecretRequest",
+        "type": "object"
+      },
+      "SelectableOperations": {
+        "description": "The operations each checkbox selects; none is sent when the Admin API does not control.",
+        "properties": {
+          "file_access": {
+            "items": {
+              "type": "string"
+            },
+            "title": "File Access",
+            "type": "array"
+          },
+          "sandbox_startup": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sandbox Startup",
+            "type": "array"
+          },
+          "terminal_open": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Terminal Open",
+            "type": "array"
+          }
+        },
+        "title": "SelectableOperations",
         "type": "object"
       },
       "SelectedSkill": {
@@ -36371,9 +37614,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Measurement Writer Status Admin Agent Measurement Writer Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MeasurementWriterStatus"
                 }
               }
             },
@@ -36630,9 +37871,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Measurements Admin Agent Measurements Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MeasurementPage"
                 }
               }
             },
@@ -36688,9 +37927,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Measurement Admin Agent Measurements  Measurement Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MeasurementDetail"
                 }
               }
             },
@@ -37344,9 +38581,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Profiling Control Admin Agent Profiling Control Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ProfilingControlSnapshot"
                 }
               }
             },
@@ -37422,9 +38657,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Profiling Runs Admin Agent Profiling Runs Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ProfilingRunCatalogue"
                 }
               }
             },
@@ -37481,9 +38714,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Start Profiling Run Admin Agent Profiling Runs Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ProfilingCommandResponse"
                 }
               }
             },
@@ -37551,9 +38782,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Stop Profiling Run Admin Agent Profiling Runs  Run Id  Stop Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ProfilingCommandResponse"
                 }
               }
             },
@@ -37628,9 +38857,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Summarize Profiling Run Admin Agent Profiling Runs  Run Id  Summary Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MeasurementRunSummary"
                 }
               }
             },

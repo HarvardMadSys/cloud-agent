@@ -27,6 +27,7 @@ import {
   timelineRows,
   timingRows,
 } from './present';
+import { group } from './measurementTestFixtures';
 import { runLabel } from './runLabel';
 
 // A run's label says its time in the viewer's zone; these tests view it from New York.
@@ -38,30 +39,6 @@ function record(overrides: Partial<MeasurementRecord> = {}): MeasurementRecord {
     outcome: 'completed',
     duration_us: 2500,
     collection_complete: true,
-    ...overrides,
-  };
-}
-
-function group(overrides: Partial<MeasurementSummaryGroup> = {}): MeasurementSummaryGroup {
-  return {
-    group: {
-      operation: 'files.list',
-      request_kind: 'files.list',
-      boundary_version: 1,
-      coverage_scope: 'server_request',
-      runtime_id: null,
-      runtime_version: null,
-      execution_profile: null,
-      startup_path: null,
-    },
-    sample_count: 30,
-    eligible_count: 25,
-    incomplete_count: 3,
-    failed_count: 2,
-    p50_us: 2500,
-    p95_us: 9000,
-    min_us: 500,
-    max_us: 20000,
     ...overrides,
   };
 }
@@ -441,7 +418,7 @@ describe('timeline', () => {
 
 describe('timings', () => {
   function response(groups: MeasurementSummaryGroup[]): MeasurementSummaryResponse {
-    return { groups };
+    return { run_id: 'run-1', groups };
   }
 
   it('names the one reason a sample was left out', () => {
