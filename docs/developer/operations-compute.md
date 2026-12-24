@@ -1041,8 +1041,10 @@ new messages queue; no move kills an active turn. The worker then stops the
 runner, then the sandbox manager for up to 10 minutes (it stops each sandbox
 cleanly and, with lifecycle archives on, stores its final archive), then the
 remaining containers and daemons. It copies the final changes, transfers the
-database binding, and starts and verifies the replacement. Claims resume only
-after the takeover is recorded.
+database binding, and starts and verifies the replacement. The records of
+checkpoints that this stop left unfinished or unreported are copied too, and the
+replacement stores and reports them; the Host credential is not copied. Claims
+resume only after the takeover is recorded.
 
 Before the takeover, a failure restores the source. If the replacement cannot
 be confirmed stopped, claims stay paused and the operation blocks. A source

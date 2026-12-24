@@ -318,7 +318,8 @@ class HostBootstrap(Protocol):
         """Copy Docker's and containerd's state directly from source to target.
 
         ``first`` empties the staged target's fresh daemons before the copy;
-        ``final`` runs on a stopped source and deletes what it no longer has.
+        ``final`` runs on a stopped source, deletes what it no longer has, and
+        copies the checkpoints its stopped sandboxes still owe.
         """
         ...
 
