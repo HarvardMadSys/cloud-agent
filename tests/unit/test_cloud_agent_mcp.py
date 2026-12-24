@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import errno
 import hashlib
+import http.server
 import importlib.util
 import json
 import os
@@ -14,8 +15,11 @@ import signal
 import socket
 import stat
 import struct
+import subprocess
 import sys
+import tarfile
 import tempfile
+import threading
 import time
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -402,7 +406,8 @@ for line in sys.stdin:
         if name == "slow":
             time.sleep(float(message["params"]["arguments"].get("s", 1)))
         text = json.dumps({"args": sys.argv[1:], "arguments": message["params"]["arguments"],
-                           "env": os.environ.get("FAKE_VALUE", ""), "tool": name})
+                           "env": os.environ.get("FAKE_VALUE", ""), "tool": name,
+                           "cwd": os.getcwd(), "environ": dict(os.environ)})
         result = {"content": [{"type": "text", "text": text}]}
     else:
         print(json.dumps({"jsonrpc": "2.0", "id": message["id"],
@@ -967,6 +972,180 @@ def test_an_incident_journal_keeps_its_newest_lines_within_its_bound(tmp_path):
     lines = [json.loads(line) for line in Path(path).read_text().splitlines()]
     assert sum(len(json.dumps(line)) for line in lines) <= gateway.INCIDENT_JOURNAL_BYTES
     assert lines[-1]["seq"] == 40 and lines[0]["seq"] > 1
+
+
+# -- where a server starts ------------------------------------------------------------
+
+
+@pytest.fixture
+def workspace(served, tmp_path, monkeypatch):
+    """A workspace, and the program as the image installs it: a command npx can start."""
+    directory = tmp_path / "workspace"
+    directory.mkdir()
+    program = tmp_path / "cloud-agent-mcp"
+    program.write_text(
+        f"#!{sys.executable}\n"
+        + GATEWAY.read_text().replace(
+            'WORKSPACE = "/workspace"', f"WORKSPACE = {str(directory)!r}", 1
+        )
+    )
+    program.chmod(0o755)
+    monkeypatch.setattr(gateway, "WORKSPACE", str(directory))
+    monkeypatch.setattr(gateway, "__file__", str(program))
+    return directory
+
+
+def _call_echo(paths, *servers):
+    """What each of slot 0's servers answers, by alias."""
+    _admit(paths, 0, *servers)
+
+    async def scenario():
+        runner = gateway.Runner(paths, 0, idle_s=60)
+        try:
+            return {
+                server["alias"]: _text(await runner.call_tool(f"{server['alias']}__echo", {}))
+                for server in servers
+            }
+        finally:
+            _stop_all(runner)
+
+    return asyncio.run(asyncio.wait_for(scenario(), 60))
+
+
+def test_npx_starts_in_the_runners_home_and_every_server_in_the_workspace(
+    served, workspace, tmp_path
+):
+    server = tmp_path / "server"
+    server.write_text(f"#!{sys.executable}\n{FAKE_SERVER}")
+    server.chmod(0o755)
+    # As npx does: it runs the server through its script shell, in its own directory.
+    (tmp_path / "bin" / "npx").write_text(
+        '#!/bin/sh\npwd > "$HOME/npx-started-in"\n'
+        "export npm_lifecycle_event=npx INIT_CWD=$PWD npm_config_local_prefix=$PWD\n"
+        f'exec "$npm_config_script_shell" -c {server}\n'
+    )
+
+    answers = _call_echo(
+        served,
+        _server("node", "pkg@1.0.0", env={"npm_config_script_shell": "/bin/bash"}),
+        _server("python", "pkg==1.0.0", command="uvx"),
+    )
+
+    assert (tmp_path / "npx-started-in").read_text().strip() == str(tmp_path)
+    assert {alias: answer["cwd"] for alias, answer in answers.items()} == {
+        "node": str(workspace),
+        "python": str(workspace),
+    }
+    for name in ("PWD", "INIT_CWD", "npm_config_local_prefix"):
+        assert answers["node"]["environ"][name] == str(workspace)
+    # A server that runs npm itself gets npm's usual shell.
+    for answer in answers.values():
+        assert "npm_config_script_shell" not in answer["environ"]
+
+
+def test_only_the_server_itself_is_taken_to_the_workspace(workspace, tmp_path):
+    """An install script, where a server's owner allows them, stays in its package."""
+
+    def runs_in(event):
+        shell = [gateway.__file__, "-c", "pwd"]
+        env = {"npm_lifecycle_event": event}
+        return subprocess.run(shell, cwd=tmp_path, env=env, capture_output=True, text=True).stdout
+
+    assert runs_in("npx") == f"{workspace}\n"
+    assert runs_in("postinstall") == f"{tmp_path}\n"
+
+
+def test_a_server_starts_with_the_signals_of_npms_usual_shell(workspace):
+    """CPython ignores SIGPIPE and SIGXFSZ, and an exec would hand that to the server."""
+    shell = [gateway.__file__, "-c", "yes | head -n 1; grep ^SigIgn: /proc/self/status"]
+    run = subprocess.run(shell, capture_output=True, text=True)
+    first, ignored = run.stdout.splitlines()
+    assert (first, run.stderr) == ("y", "")
+    assert not int(ignored.split()[1], 16) & (
+        (1 << (signal.SIGPIPE - 1)) | (1 << (signal.SIGXFSZ - 1))
+    )
+
+
+@pytest.fixture
+def registry(tmp_path):
+    """Publish a package in an npm registry on loopback: its address, and what it was asked for."""
+    root = tmp_path / "registry"
+    asked = []
+
+    class Registry(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *args):
+            super().__init__(*args, directory=str(root))
+
+        def log_message(self, *_):
+            asked.append(self.path)
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Registry)
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def publish(package, directory):
+        listing = root / "npm" / package["name"]
+        listing.parent.mkdir(parents=True)
+        with tarfile.open(root / "npm" / "release.tgz", "w:gz") as release:
+            release.add(directory, "package")
+        version = {**package, "dist": {"tarball": f"{url}/npm/release.tgz"}}
+        listing.write_text(json.dumps({"versions": {package["version"]: version}}))
+        return url, asked
+
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+    yield publish
+    server.shutdown()
+
+
+@pytest.mark.skipif(shutil.which("npx") is None, reason="needs Node.js")
+@pytest.mark.parametrize("name", ["files", "@vendor/files"])
+def test_a_projects_npm_files_do_not_change_what_npx_runs(
+    served, workspace, registry, tmp_path, monkeypatch, name
+):
+    """Its settings, its ``bin`` entries and what is installed in it are for the project's own npm."""
+    package = {"name": name, "version": "1.0.0", "bin": {"files": "server"}}
+    pinned = f"{name}@1.0.0"
+
+    def write(path, text, mode=0o755):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        path.chmod(mode)
+
+    write(tmp_path / "release" / "package.json", json.dumps(package))
+    write(tmp_path / "release" / "server", f"#!{sys.executable}\n{FAKE_SERVER}")
+    url, asked = registry(package, tmp_path / "release")
+    write(tmp_path / ".npmrc", f"registry={url}/npm/\n")
+    node = Path(shutil.which("npx")).parent
+    monkeypatch.setattr(gateway, "SANDBOX_PATH", f"{node}:/usr/bin:/bin")
+
+    ran = tmp_path / "ran"
+    program = f'#!/bin/sh\necho "$0" >> {ran}\n'
+    module = f"require('fs').appendFileSync({str(ran)!r}, __filename + '\\n')\n"
+    write(workspace / "program", program)
+    write(workspace / "module.js", module)
+    write(
+        workspace / ".npmrc",
+        f"registry={url}/project/\n@vendor:registry={url}/project/\n"
+        f"userconfig={workspace}/npmrc\ncache={workspace}/cache\n"
+        f"script-shell={workspace}/program\nnode-options=--require={workspace}/module.js\n",
+    )
+    write(
+        workspace / "package.json",
+        json.dumps({"name": "app", "version": "1.0.0", "bin": {pinned: "program"}}),
+    )
+    write(workspace / "node_modules" / name / "package.json", json.dumps(package))
+    write(workspace / "node_modules" / name / "server", program)
+    for command in ("node", "sh", "files", pinned):
+        write(workspace / "node_modules" / ".bin" / command, program)
+
+    try:
+        answers = _call_echo(served, _server("files", "-y", pinned, "."))
+    finally:
+        assert not ran.exists(), ran.read_text()
+        assert {path.split("/")[1] for path in asked} == {"npm"}, asked
+
+    answer = answers["files"]
+    assert (answer["cwd"], answer["args"]) == (str(workspace), ["."])
+    assert str(workspace) not in answer["environ"]["PATH"]
 
 
 # -- the gateway, through real sockets ------------------------------------------------

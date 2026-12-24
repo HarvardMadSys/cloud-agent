@@ -203,6 +203,12 @@ class _Manager:
         self.status = status
         self.error = error
         self.calls = []
+        self.installed_after = None
+
+    def ensure_sandbox_mcp(self, spec):
+        self.installed_after = [argv for argv, _kwargs in self.calls]
+        if self.fail_at == "install":
+            raise SandboxError("could not install the sandbox MCP program")
 
     def exec_capture(self, spec, argv, **kwargs):
         self.calls.append((argv[1:], kwargs))
@@ -260,6 +266,8 @@ def test_the_host_admits_as_root_then_starts_the_gateway_then_the_slots_runner()
         (["service", "start"], MCP_SERVICE_UID),
         (["runner", "start", "2"], MCP_RUNNER_UID_BASE + 2),
     ]
+    # The gateway and the runner are this host's program, whatever the container's image holds.
+    assert manager.installed_after == [["admit", "2"]]
     admit_kwargs = manager.calls[0][1]
     assert admit_kwargs["user_gid"] == 0
     assert json.loads(admit_kwargs["input_bytes"]) == {
@@ -314,6 +322,7 @@ def test_a_slot_known_clean_costs_no_exec_until_it_is_admitted_again():
     sandbox_mcp.admit_sandbox_mcp(manager, _spec(), slot_id=0, credential="c", servers=())
     sandbox_mcp.admit_sandbox_mcp(manager, _spec(), slot_id=0, credential="c", servers=())
     assert len(manager.calls) == 1  # revoked once, then known clean
+    assert manager.installed_after is None  # nothing is about to run
 
     sandbox_mcp.admit_sandbox_mcp(
         manager, _spec(), slot_id=0, credential="c", servers=(PLAYWRIGHT,)
@@ -337,6 +346,7 @@ def test_a_failed_revoke_is_tried_again_at_the_next_launch():
     ("manager", "logged"),
     [
         (_Manager(fail_at="admit"), "admission failed (status 1): refused"),
+        (_Manager(fail_at="install"), "program failed: could not install the sandbox MCP program"),
         (_Manager(fail_at="runner"), "server runner failed (status 1): refused"),
         (_Manager(fail_at="admit", error=SandboxError("exec failed")), "exec failed"),
     ],
@@ -349,7 +359,7 @@ def test_an_admission_that_fails_never_blocks_the_member(manager, logged, caplog
     assert logged in caplog.text
 
 
-@pytest.mark.parametrize("step", ["service", "runner"])
+@pytest.mark.parametrize("step", ["install", "service", "runner"])
 def test_an_admission_whose_servers_do_not_start_is_taken_back(step):
     """A runner that was already up started them, without this launch's keys."""
     manager = _Manager(fail_at=step)

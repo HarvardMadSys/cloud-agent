@@ -108,6 +108,14 @@ def _step(
         raise _StepFailed(step, result.returncode, detail)
 
 
+def _install_program(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> None:
+    """Put this host's gateway and runner into the container, whose image can be an older one."""
+    try:
+        manager.ensure_sandbox_mcp(spec)
+    except SandboxError as exc:
+        raise _StepFailed("program", None, str(exc)) from exc
+
+
 def admit_sandbox_mcp(
     manager: ChatSandboxManager,
     spec: ChatSandboxSpec,
@@ -152,6 +160,7 @@ def admit_sandbox_mcp(
                 _known_clean.add(key)
             return False
         admitted = True
+        _install_program(manager, spec)
         # The gateway first: no server the runner starts can then take its fixed address.
         _step(manager, spec, "gateway", ["service", "start"], MCP_SERVICE_UID)
         uid = MCP_RUNNER_UID_BASE + slot_id

@@ -17,6 +17,7 @@ from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.member_setup import mcp_helpers, runtime_install
 from cloud_agent_host.member_setup.install_locks import install_lock
 from cloud_agent_host.runtimes.http_bridge.kilo_mcp import KILO_MCP_PATCH_SHA256, KILO_MCP_VERSION
+from cloud_agent_host.sandbox_mcp import GATEWAY
 from cloud_agent_shared.shared_protocol import FORK_HELPER
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -223,8 +224,14 @@ def test_an_adapter_is_remembered_with_its_content(monkeypatch):
     assert [key for _id, key in manager.exact.proven._helpers] == [current.key]
 
 
-def test_a_fork_uses_this_hosts_helper_whatever_the_image_holds(monkeypatch):
-    """The container outlives its image's release; only its Agent SDK is used from there."""
+@pytest.mark.parametrize(
+    ("ensure", "name"),
+    [("ensure_fork_helper", FORK_HELPER), ("ensure_sandbox_mcp", Path(GATEWAY).name)],
+)
+def test_a_retained_container_gets_this_hosts_program_whatever_its_image_holds(
+    monkeypatch, ensure, name
+):
+    """The container outlives its image's release; a fork uses only its Agent SDK from there."""
     manager, execs = _manager(monkeypatch, answers=[1, 0])
     spec = _spec()
     proven = manager.exact.proven.record(spec, _running("container-one"))
@@ -239,22 +246,26 @@ def test_a_fork_uses_this_hosts_helper_whatever_the_image_holds(monkeypatch):
 
     monkeypatch.setattr(manager.exact, "run_bytes", copy)
 
-    manager.ensure_fork_helper(spec)
-    manager.ensure_fork_helper(spec)
+    getattr(manager, ensure)(spec)
+    getattr(manager, ensure)(spec)
 
     ((argv, entry, content),) = copied
     assert argv[-1] == "container-one:/usr/local/bin"
-    assert content == (REPO_ROOT / "deploy/sandbox/claude-session-fork").read_bytes()
+    assert content == (REPO_ROOT / "deploy/sandbox" / name).read_bytes()
     assert (entry.uid, entry.gid, entry.mode) == (0, 0, 0o555)
     (probe, _uid), (activate, uid) = execs
-    assert probe[-3] == "/usr/local/bin/claude-session-fork"
+    assert probe[-3] == f"/usr/local/bin/{name}"
     assert activate[-3].startswith("/usr/local/bin/.install-")
-    assert (activate[-2], uid) == ("/usr/local/bin/claude-session-fork", 0)
+    assert (activate[-2], uid) == (f"/usr/local/bin/{name}", 0)
 
 
 def test_the_runner_image_holds_every_helper_it_installs():
     copied = (REPO_ROOT / "deploy/host/Dockerfile.agent-runner").read_text()
-    names = {FORK_HELPER, *(name for names in mcp_helpers._HELPERS.values() for name in names)}
+    names = {
+        FORK_HELPER,
+        Path(GATEWAY).name,
+        *(name for names in mcp_helpers._HELPERS.values() for name in names),
+    }
     assert [name for name in sorted(names) if f"deploy/sandbox/{name}" not in copied] == []
 
 

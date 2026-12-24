@@ -1,4 +1,4 @@
-"""Refresh this host's MCP adapters and fork helper in retained containers."""
+"""Refresh this host's MCP adapters, sandbox MCP program and fork helper in retained containers."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from cloud_agent_host.member_setup.install_locks import install_lock
 from cloud_agent_host.member_setup.trusted_files import install_trusted_file
+from cloud_agent_host.sandbox_mcp import GATEWAY
 from cloud_agent_shared.shared_protocol import FORK_HELPER
 
 if TYPE_CHECKING:
@@ -67,6 +68,11 @@ def install_mcp_helpers_once(
 ) -> None:
     """Install ``runtime``'s MCP adapters."""
     _install_once(manager, spec, _helpers(runtime), what=f"{runtime} MCP adapter")
+
+
+def install_sandbox_mcp_once(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> None:
+    """Install the program that is the sandbox MCP gateway and runner. One that is up stays up."""
+    _install_once(manager, spec, _shipped((Path(GATEWAY).name,)), what="sandbox MCP program")
 
 
 def install_fork_helper_once(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> None:

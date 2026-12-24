@@ -1352,12 +1352,12 @@ Apply migrations through head before replacing the API, then deploy the runner
 and sandbox artifacts from the same release; MCP is on for Claude Code,
 Codex, pi, OpenCode and Kilo.
 
-Before launching members, the runner upgrades retained containers' adapter files
-and the patched Kilo 7.4.17 (built from the revision and patch recorded beside
-`build-kilo.sh`; another version needs a reviewed build), and installs Codex's
-system allowlist, with no host bind mount or extra capability. A rollback must
-keep a schema-compatible service and the migrated data; fix forward when a
-downgrade would discard them. MCP credentials share
+Before launching members, the runner upgrades retained containers' adapter files,
+their sandbox MCP program and the patched Kilo 7.4.17 (built from the revision and
+patch recorded beside `build-kilo.sh`; another version needs a reviewed build), and
+installs Codex's system allowlist, with no host bind mount or extra capability. A
+rollback must keep a schema-compatible service and the migrated data; fix forward
+when a downgrade would discard them. MCP credentials share
 `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` with source control, separated by domain.
 
 A retained chat keeps the agent CLI it started on after the image moves to a
@@ -1487,13 +1487,24 @@ Chrome DevTools presets drive that browser.
   and arguments stay the same apart from the package release; any other change
   must send the keys again.
 - **How it runs.** Before configuring a member's CLI, the host writes the slot's
-  admission as root, starts the image's MCP gateway, `cloud-agent-mcp`, as
-  `agent-mcp` (uid 10003) on `http://127.0.0.1:47801/mcp`, then starts the
-  slot's runner as `agent-mcp-<slot>` (uid 12001 + slot). Only when all three
-  succeed is the CLI told of the MCP server `sandbox`, which it reaches with its
-  relay token. A server affects only its own slot, and a failure leaves the chat
-  without those tools but still runs the turn; the host logs the step that
-  failed.
+  admission as root and puts its own `cloud-agent-mcp` into a container whose
+  image has another version. It starts that program as the MCP gateway,
+  `agent-mcp` (uid 10003) on `http://127.0.0.1:47801/mcp`, then as the slot's
+  runner, `agent-mcp-<slot>` (uid 12001 + slot). One that is already up keeps its
+  version until the sandbox stops. Only when every step succeeds is the CLI told
+  of the MCP server `sandbox`, which it reaches with its relay token. A server
+  affects only its own slot, and a failure leaves the chat without those tools
+  but still runs the turn; the host logs the step that failed.
+- **Where it runs.** A server's working directory is the workspace. `npx` itself
+  starts in the runner's home and downloads the pinned package there, so a
+  project's `.npmrc`, `package.json` and `node_modules` play no part; `uvx` reads
+  no project's settings either. Name a private registry in the connection, as the
+  environment value `npm_config_registry` or the argument
+  `--@scope:registry=<url>` before the package, and its token as the argument
+  `--//<host>/:_authToken=${NAME}`; otherwise `npx` asks the public registry. npm's
+  and Node's own settings, such as `npm_config_userconfig` and `NODE_OPTIONS`, are
+  read before the server starts, so write a path in them in full. What the server
+  itself reads from its working directory is the project's.
 - **A server that is not ready.** Servers start when they are admitted, before the
   CLI asks for their tools. The gateway's answer leaves out a server whose program
   runs for a minute without answering, for example because it waits for a login,

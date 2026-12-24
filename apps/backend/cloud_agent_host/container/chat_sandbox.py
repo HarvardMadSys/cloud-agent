@@ -785,6 +785,12 @@ class ChatSandboxManager(
 
         install_mcp_helpers_once(self, spec, runtime)
 
+    def ensure_sandbox_mcp(self, spec: ChatSandboxSpec) -> None:
+        """Install this host's sandbox MCP program in a retained container."""
+        from cloud_agent_host.member_setup.mcp_helpers import install_sandbox_mcp_once
+
+        install_sandbox_mcp_once(self, spec)
+
     def ensure_fork_helper(self, spec: ChatSandboxSpec) -> None:
         """Install this host's Claude fork helper in a retained container."""
         from cloud_agent_host.member_setup.mcp_helpers import install_fork_helper_once
