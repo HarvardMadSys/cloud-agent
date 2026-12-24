@@ -23,18 +23,18 @@ PASS_DEADLINE_S = 60.0
 
 
 class SummaryKeeper:
-    """Settles the newest attempts on every pass, then goes back through the older ones once.
+    """Settles the newest attempts on every pass, and one window of the older ones in turn.
 
-    Once a process is enough: older summaries go out of date only when a release changes their
-    version, and a release starts a new process.
+    The older ones are gone through again and again: a release changes the version of all their
+    summaries, and a turn that ran for days ends among them. A window with nothing to build is
+    one short query.
     """
 
     def __init__(self, summaries: AttemptSummaries) -> None:
-        """Start with every older attempt still to look at."""
+        """Start with the newest attempts."""
         self._summaries = summaries
-        #: The oldest attempt looked at so far; None before the first look.
+        #: Where the next older window starts; None to begin below the newest one.
         self._reached: int | None = None
-        self._finished = False
 
     async def run_once(self) -> None:
         """One pass: the newest window, then one older window with what is left of the budget."""
@@ -42,20 +42,14 @@ class SummaryKeeper:
             before=None, window=WINDOW, max_events=MAX_EVENTS_PER_PASS
         )
         left = MAX_EVENTS_PER_PASS - newest.events
-        if self._finished or not newest.settled or left <= 0:
+        if not newest.settled or left <= 0:
             return
         if self._reached is None:
-            self._advance(newest.oldest)
+            self._reached = newest.oldest
             return
         older = await self._summaries.settle(before=self._reached, window=WINDOW, max_events=left)
         if older.settled:
-            self._advance(older.oldest)
-
-    def _advance(self, oldest: int | None) -> None:
-        if oldest is None:
-            self._finished = True
-        else:
-            self._reached = oldest
+            self._reached = older.oldest
 
 
 async def keep_attempt_summaries(

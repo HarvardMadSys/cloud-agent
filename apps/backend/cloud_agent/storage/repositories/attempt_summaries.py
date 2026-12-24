@@ -23,8 +23,8 @@ from cloud_agent.storage.repositories.context_queries import refresh_profiles
 
 logger = get_logger(__name__)
 
-#: What an attempt's own events can raise, as opposed to a database that does not answer.
-_UNREADABLE = (ArithmeticError, LookupError, TypeError, ValueError, RuntimeError, asyncpg.DataError)
+#: A database that does not answer, which says nothing about the attempt being summarized.
+_NO_DATABASE = (asyncpg.PostgresConnectionError, asyncpg.InterfaceError, OSError)
 
 #: The window's ended attempts whose rollup or profile does not cover their newest event, or is
 #: another reducer version's. Bounded by ids, so a pass costs the same on any history.
@@ -69,9 +69,9 @@ class PostgresAttemptSummaryRepository(AttemptSummaries):
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Share the existing pool."""
         self._pool = pool
-        #: Attempts that could not be summarized, and their newest event then: left alone until
-        #: they have another, or one would hold up those behind it on every pass.
-        self._unreadable: dict[int, int] = {}
+        #: Attempts whose summary failed or was cut short, and their newest event then: left alone
+        #: until they have another, or one would hold up those behind it on every pass.
+        self._given_up: dict[int, int] = {}
 
     @override
     async def settle(self, *, before: int | None, window: int, max_events: int) -> SummaryPass:
@@ -83,7 +83,7 @@ class PostgresAttemptSummaryRepository(AttemptSummaries):
             row
             for row in rows
             if row["attempt_id"] is not None
-            and self._unreadable.get(row["attempt_id"]) != row["event_seq"]
+            and self._given_up.get(row["attempt_id"]) != row["event_seq"]
         ]
         events = done = 0
         for row in stale:
@@ -91,15 +91,21 @@ class PostgresAttemptSummaryRepository(AttemptSummaries):
                 break
             # A connection for each attempt: a backlog must not keep one from the requests.
             async with self._pool.acquire() as conn:
+                # Before it starts, so that one the pass's deadline cancels is given up too.
+                self._given_up[row["attempt_id"]] = row["event_seq"]
                 try:
                     await self._summarize(conn, row)
-                except _UNREADABLE:
-                    self._unreadable[row["attempt_id"]] = row["event_seq"]
+                except _NO_DATABASE:
+                    del self._given_up[row["attempt_id"]]
+                    raise
+                except Exception:
                     logger.warning(
                         "agent_attempt_summary_failed",
                         exc_info=True,
                         extra={"attempt_id": row["attempt_id"]},
                     )
+                else:
+                    del self._given_up[row["attempt_id"]]
             events += int(row["event_seq"])
             done += 1
         return SummaryPass(

@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import threading
 from datetime import timedelta
 
 import pytest
 from tests.support.context_queries import BASE, OWNER, claude, events, thread
 
+from cloud_agent.storage._sql import attempt_rollups
 from cloud_agent.storage.repositories import attempt_summaries, context_queries
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -146,6 +149,49 @@ async def test_one_unreadable_attempt_does_not_hold_up_the_others(
     await events(ledger_db, broken, [claude("b", 2000)])
     await settle(before=None, window=100, max_events=1000)
     assert tried == [broken, older, broken]
+
+
+async def test_an_attempt_the_deadline_cuts_short_is_not_started_again(
+    ledger_db, ledger_store, monkeypatch
+):
+    [older, endless] = await thread(ledger_db, ledger_store, "athr_e", turns=2)
+    for job in (older, endless):
+        await events(ledger_db, job, [claude("a", 1000)])
+    build = attempt_summaries.refresh_profiles
+
+    async def refresh(conn, targets):
+        if targets[0]["job_id"] == endless:
+            await asyncio.Event().wait()
+        return await build(conn, targets)
+
+    monkeypatch.setattr(attempt_summaries, "refresh_profiles", refresh)
+    settle = ledger_store.attempt_summaries.settle
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(1):
+            await settle(before=None, window=100, max_events=1000)
+    async with asyncio.timeout(10):
+        await settle(before=None, window=100, max_events=1000)
+    assert (await _stored(ledger_db))[older] == (1, 1)
+
+
+async def test_events_are_folded_off_the_event_loop(ledger_db, ledger_store, monkeypatch):
+    [job] = await thread(ledger_db, ledger_store, "athr_loop")
+    await events(ledger_db, job, [claude("a", 1000)])
+    threads: list[threading.Thread] = []
+
+    def recorded(fold):
+        def run(*args):
+            threads.append(threading.current_thread())
+            return fold(*args)
+
+        return run
+
+    reduction = context_queries.ContextReduction
+    monkeypatch.setattr(reduction, "fold", recorded(reduction.fold))
+    monkeypatch.setattr(attempt_rollups, "_fold", recorded(attempt_rollups._fold))
+    await ledger_store.attempt_summaries.settle(before=None, window=100, max_events=1000)
+
+    assert len(threads) == 2 and threading.main_thread() not in threads
 
 
 async def test_insights_read_only_the_new_events_of_a_running_turn(

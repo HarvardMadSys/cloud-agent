@@ -1,4 +1,4 @@
-"""The attempt summary loop: the newest attempts on every pass, the older ones once."""
+"""The attempt summary loop: the newest attempts on every pass, the older ones in turn."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def _seen(*, events: int = 0, settled: bool = True, oldest: int | None) -> Summa
     return SummaryPass(events=events, attempts=0, settled=settled, oldest=oldest)
 
 
-async def test_it_goes_back_to_the_first_attempt_once_and_then_watches_the_newest() -> None:
+async def test_it_goes_back_to_the_first_attempt_and_then_starts_again() -> None:
     windows = Windows(
         {
             None: [_seen(oldest=9000)],
@@ -39,7 +39,16 @@ async def test_it_goes_back_to_the_first_attempt_once_and_then_watches_the_newes
     for _ in range(5):
         await keeper.run_once()
 
-    assert [before for before, _ in windows.asked] == [None, None, 9000, None, 8000, None, None]
+    assert [before for before, _ in windows.asked] == [
+        None,
+        None,
+        9000,
+        None,
+        8000,
+        None,
+        None,
+        9000,
+    ]
 
 
 async def test_the_newest_come_first_and_older_ones_get_what_is_left_of_the_budget() -> None:
