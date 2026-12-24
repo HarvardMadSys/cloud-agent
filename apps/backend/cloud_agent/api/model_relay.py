@@ -463,7 +463,8 @@ def _admit_model(admitted: _Admitted, read: ModelRequest) -> None:
         raise _Refused(
             403,
             "model_not_allowed",
-            "A request may name only its one model; model fallbacks and routes are not relayed.",
+            "A request may name only its one model; model fallbacks, routes and extra_body are "
+            "not relayed.",
         )
     if not model_paths(admitted.connection, read.model):
         raise _Refused(

@@ -25,6 +25,79 @@ def test_a_body_is_read_for_its_model_and_its_estimate() -> None:
     assert pickle.loads(pickle.dumps(read)) == read
 
 
+_IMAGE = {"type": "image_generation", "model": "m2"}
+_ADVISOR = {"type": "openrouter:advisor", "parameters": {"model": "m2"}}
+_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "model": {"type": "string"},
+        "agent": {"type": "object", "default": {"model": "m2"}},
+    },
+}
+_FUNCTION = {"type": "function", "name": "spawn", "parameters": _SCHEMA, "output_schema": _SCHEMA}
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"tools": [{"type": "image_generation", "svg": {"model": "m2"}}]},
+        {"tools": [_ADVISOR]},
+        {"tools": [{"type": "openrouter:fusion", "parameters": {"analysis_models": ["m1", "m2"]}}]},
+        {
+            "tools": [
+                {"type": "openrouter:subagent", "parameters": {"name": "a", "tools": [_ADVISOR]}}
+            ]
+        },
+        {"tools": [{**_ADVISOR, "type": "function", "Type": "openrouter:advisor"}]},
+        {"plugins": [{"id": "switchyard-router", "judge_model": "m2"}]},
+        {"input": [{"type": "additional_tools", "tools": [_IMAGE]}]},
+        {"input": [{"type": "configuration_update", "tools": {"add": [_IMAGE]}}]},
+        {"extra_body": {"model": "m2"}},
+    ],
+    ids=[
+        "tool-setting",
+        "tool-parameter",
+        "list-of-models",
+        "tool-of-a-tool",
+        "type-in-two-cases",
+        "plugin",
+        "input-item",
+        "input-change-of-tools",
+        "extra-body",
+    ],
+)
+def test_nothing_the_provider_runs_may_name_another_model(fields) -> None:
+    assert not read_model_request(json.dumps({"model": "m1", **fields}).encode()).names_one_model
+
+
+def test_an_input_item_that_declares_its_tools_twice_is_refused() -> None:
+    """Python keeps the last, a gateway may keep the first."""
+    item = f'{{"type": "additional_tools", "tools": [{json.dumps(_IMAGE)}], "tools": []}}'
+    body = f'{{"model": "m1", "input": [{item}]}}'.encode()
+    assert not read_model_request(body).names_one_model
+
+
+@pytest.mark.parametrize(
+    "tools",
+    [
+        [_FUNCTION],
+        [{"type": "function", "function": _FUNCTION}],
+        [{"name": "Task", "input_schema": _SCHEMA, "input_examples": [{"model": "m2"}]}],
+        [{"type": "namespace", "name": "mcp__agents", "tools": [_FUNCTION]}],
+        [{"type": "image_generation", "model": "m1", "svg": {"model": "m1"}}],
+        [{"type": ["function"], "name": "odd"}, 7],
+    ],
+    ids=["responses", "chat", "messages", "namespace", "own-model", "odd"],
+)
+def test_a_function_may_describe_a_model_of_its_own(tools) -> None:
+    for fields in (
+        {"tools": tools},
+        {"input": [{"type": "tool_search_output", "tools": tools}]},
+        {"input": [{"type": "configuration_update", "tools": {"add": tools}}]},
+    ):
+        assert read_model_request(json.dumps({"model": "m1", **fields}).encode()).names_one_model
+
+
 @pytest.mark.parametrize(
     ("body", "model", "repeats", "one_model"),
     [

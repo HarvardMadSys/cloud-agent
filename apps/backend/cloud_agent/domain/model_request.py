@@ -8,13 +8,17 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.model_usage import estimated_prompt_tokens
 
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
 #: Body fields with which a routing gateway serves another model than ``model``: OpenRouter's
-#: ``models`` and ``route``, and LiteLLM proxy's fallbacks, ``router_settings_override`` and
-#: ``user_config``. No agent CLI sends them; gateways read them only at the top level.
+#: ``models`` and ``route``, and LiteLLM proxy's fallbacks, ``router_settings_override``,
+#: ``user_config`` and ``extra_body``, which it writes over the fields it sends the provider.
+#: No agent CLI sends them; gateways read them only at the top level.
 MODEL_ROUTING_FIELDS = frozenset(
     {
         "models",
@@ -24,8 +28,12 @@ MODEL_ROUTING_FIELDS = frozenset(
         "content_policy_fallbacks",
         "router_settings_override",
         "user_config",
+        "extra_body",
     }
 )
+
+#: What describes a function to the model; a parameter in it may well be called ``model``.
+_FUNCTION_SCHEMAS = frozenset({"function", "input_schema", "output_schema", "input_examples"})
 
 
 @dataclass(frozen=True)
@@ -73,19 +81,50 @@ class _Repeats(dict[str, Any]):
 
 
 def _a_tool_names_another_model(document: dict[str, Any]) -> bool:
-    """Whether an entry of ``tools`` has a ``model`` of its own, other than the body's.
+    """Whether a tool or plugin that the provider runs names a model other than the body's.
 
-    Only the entry's own field: a function's schema may describe a parameter called ``model``.
+    The items of a Responses ``input`` may declare tools too.
     """
-    allowed = (None, *(value for key, value in document.items() if key.casefold() == "model"))
-    return any(
-        isinstance(tool, _Repeats)
-        or any(key.casefold() == "model" and value not in allowed for key, value in tool.items())
-        for key, tools in document.items()
-        if key.casefold() == "tools" and isinstance(tools, list)
-        for tool in tools
-        if isinstance(tool, dict)
-    )
+    declared = [value for key, value in document.items() if key.casefold() in ("tools", "plugins")]
+    for key, items in document.items():
+        if key.casefold() == "input" and isinstance(items, list):
+            declared += [
+                item
+                for item in items
+                if isinstance(item, dict) and "tools" in map(str.casefold, item)
+            ]
+    allowed = (None, _named_model(document))
+    return any(named not in allowed for named in _models_named(declared))
+
+
+def _models_named(declared: list[Any]) -> Iterator[Any]:
+    """The models that tools and plugins name, at any depth, in fields such as ``judge_model``.
+
+    An object that repeats a field stands for itself: a gateway may keep a name dropped here.
+    """
+    pending = list(declared)
+    while pending:
+        value = pending.pop()
+        if isinstance(value, list):
+            pending += value
+        elif isinstance(value, _Repeats):
+            yield value
+        elif isinstance(value, dict) and value:
+            for key, setting in _settings(value):
+                if key.endswith(("model", "models")) and not isinstance(setting, dict):
+                    yield from setting if isinstance(setting, list) else [setting]
+                pending.append(setting)
+
+
+def _settings(tool: dict[str, Any]) -> list[tuple[str, Any]]:
+    """The fields of a tool, or of a part of one, except those that describe a function.
+
+    ``parameters`` do so in a function; in a tool that the provider runs they are its settings.
+    """
+    fields = [(key.casefold(), value) for key, value in tool.items()]
+    is_function = [value for key, value in fields if key == "type"] == ["function"]
+    described = _FUNCTION_SCHEMAS | {"parameters"} if is_function else _FUNCTION_SCHEMAS
+    return [field for field in fields if field[0] not in described]
 
 
 def _decoded(body: bytes) -> tuple[Any, list[str]]:
