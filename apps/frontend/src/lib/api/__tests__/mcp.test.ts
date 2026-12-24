@@ -53,7 +53,7 @@ describe('mcp api', () => {
   });
 
   it('previews an import without saving it', async () => {
-    fetchWithAuth.mockResolvedValue(jsonResponse({ drafts: [], rejected: [], dialect: 'json' }));
+    fetchWithAuth.mockResolvedValue(jsonResponse({ drafts: [], rejected: [] }));
 
     await previewMcpImport('{"mcpServers":{}}');
 
@@ -68,9 +68,7 @@ describe('mcp api', () => {
   });
 
   it('saves the same paste with the locations its preview placed', async () => {
-    fetchWithAuth.mockResolvedValue(
-      jsonResponse({ drafts: [], saved: [], rejected: [], dialect: 'json' }),
-    );
+    fetchWithAuth.mockResolvedValue(jsonResponse({ drafts: [], saved: [], rejected: [] }));
 
     await saveMcpImport('paste', { files: 'sandbox' }, { files: { TOKEN: 'secret' } });
 

@@ -224,8 +224,6 @@ class McpConnection:
     oauth_generation: int = 0
     credential_version: int = 1
     capability_revision: int = 1
-    #: ``None`` means the platform's default.
-    request_timeout_s: float | None = None
 
 
 @dataclass(frozen=True)
@@ -254,7 +252,6 @@ class CapabilitySnapshot:
     resources: tuple[Capability, ...] = ()
     resource_templates: tuple[Capability, ...] = ()
     prompts: tuple[Capability, ...] = ()
-    support: Mapping[str, str] = field(default_factory=dict)
 
     def all_capabilities(self) -> tuple[Capability, ...]:
         """Every capability across the surfaces."""

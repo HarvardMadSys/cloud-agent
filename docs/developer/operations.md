@@ -1286,9 +1286,8 @@ OAuth uses `AGENT_MCP_PUBLIC_BASE_URL` for the API callback and
 `AGENT_WEB_BASE_URL` for the browser's return to `/settings/plugins`, for example
 `https://agents.example.org/api` and `https://agents.example.org`.
 
-Of the optional protocol capabilities, the platform answers only `roots`. When a
-server offers elicitation, sampling, resource subscriptions, tasks or MCP Apps,
-the connection's diagnostics mark them unsupported.
+Of the optional protocol capabilities, the platform answers only `roots`: not
+elicitation, sampling, resource subscriptions, tasks or MCP Apps.
 
 Discovery runs when a connection is tested
 (`POST /v1/agent/mcp/connections/{connection_id}/test`, which the

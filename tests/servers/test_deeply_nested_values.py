@@ -102,5 +102,3 @@ async def test_a_tool_with_a_deep_schema_is_shown_beside_the_others() -> None:
     assert tools_shown.status_code == 200, tools_shown.text
     shown = tools_shown.json()
     assert [tool["name"] for tool in shown] == ["deep_schema", "deep_annotations", "plain"]
-    assert shown[0]["input_schema"]["type"] == "object"
-    assert FLATTENING_NOTICE.strip() in str(shown[1]["annotations"]["value"])

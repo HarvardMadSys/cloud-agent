@@ -271,7 +271,6 @@ class SessionFingerprint:
     """What a live session was opened with, compared because its key carries none of it."""
 
     secret: str | None
-    request_timeout_s: float | None
     credential_version: int
     config_revision: int
     authorization_epoch: int
@@ -281,7 +280,6 @@ class SessionFingerprint:
         """Read the fingerprint of one connection as a caller offers it."""
         return cls(
             secret=secret,
-            request_timeout_s=connection.request_timeout_s,
             credential_version=connection.credential_version,
             config_revision=connection.config_revision,
             authorization_epoch=connection.authorization_epoch,
@@ -465,7 +463,6 @@ class McpHost:
             auth=connection.auth,
             policy=self._policy,
             secret=secret,
-            request_timeout=connection.request_timeout_s,
         )
         try:
             return await connect_streamable(remote)

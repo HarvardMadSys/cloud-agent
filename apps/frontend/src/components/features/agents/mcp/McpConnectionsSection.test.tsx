@@ -84,13 +84,11 @@ describe('McpConnectionsSection', () => {
     vi.mocked(previewMcpImport).mockResolvedValue({
       rejected: [],
       saved: [],
-      dialect: 'json',
       drafts: [mcpImportDraft({ label: connection.label, url: connection.url })],
     });
     vi.mocked(saveMcpImport).mockResolvedValue({
       rejected: [],
       drafts: [],
-      dialect: 'json',
       saved: [connection],
     });
     const finish = held<{ needs_client_id: boolean; message: string }>();
@@ -121,14 +119,9 @@ describe('McpConnectionsSection', () => {
       ok: true,
       error_kind: 'none',
       message: '',
-      protocol_version: '2025-06-18',
-      server_name: 'wiki',
-      server_version: '2.2.0',
       tool_count: 6,
       resource_count: 1,
       prompt_count: 2,
-      support: {},
-      capabilities: [],
     });
 
     render(<McpConnectionsSection />);
@@ -379,13 +372,11 @@ describe('McpConnectionsSection', () => {
       vi.mocked(previewMcpImport).mockResolvedValue({
         rejected: [],
         saved: [],
-        dialect: 'json',
         drafts: [mcpImportDraft({ label: 'Team wiki', url: connection.url })],
       });
       vi.mocked(saveMcpImport).mockResolvedValue({
         rejected: [],
         drafts: [],
-        dialect: 'json',
         saved: [saved],
       });
       mockedTest.mockResolvedValue(

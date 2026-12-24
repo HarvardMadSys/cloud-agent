@@ -25,7 +25,6 @@ from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.mcp import oauth_authorization
-from cloud_agent.mcp.errors import McpCredentialWriteRejected
 from cloud_agent.mcp.registry import mcp_cipher
 
 if TYPE_CHECKING:
@@ -92,7 +91,6 @@ class FakeStore(AllCapabilities):
             "launch_spec": kwargs.get("launch_spec"),
             "auth_kind": kwargs["auth_kind"],
             "auth_config": kwargs.get("auth_config") or {},
-            "request_timeout_s": kwargs.get("request_timeout_s"),
             "status": "draft",
             "error_kind": "none",
             "error_detail": None,
@@ -119,30 +117,21 @@ class FakeStore(AllCapabilities):
         }
         self.connections[connection_id] = row
         self.created.append(dict(row))
-        try:
-            if self.reject_credential_writes and kwargs.get("access_token_ciphertext") is not None:
-                raise RuntimeError("injected credential write rejection")
-            if kwargs.get("access_token_ciphertext") is not None:
-                written = await self.set_mcp_credential(
-                    connection_id=connection_id,
-                    expected_authorization_epoch=row["authorization_epoch"],
-                    access_token_ciphertext=kwargs["access_token_ciphertext"],
-                    auth_config_patch=kwargs.get("auth_config_patch"),
-                )
-                if not written:
-                    raise McpCredentialWriteRejected()
-            if kwargs.get("sealed_launch_spec") is not None:
-                written = await self.set_mcp_launch_spec(
-                    connection_id=connection_id,
-                    expected_authorization_epoch=row["authorization_epoch"],
-                    launch_spec=kwargs["sealed_launch_spec"],
-                )
-                if not written:
-                    raise McpCredentialWriteRejected()
-        except McpCredentialWriteRejected:
-            self.connections.pop(connection_id, None)
-            self.created.pop()
-            raise
+        if self.reject_credential_writes and kwargs.get("access_token_ciphertext") is not None:
+            raise RuntimeError("injected credential write rejection")
+        if kwargs.get("access_token_ciphertext") is not None:
+            await self.set_mcp_credential(
+                connection_id=connection_id,
+                expected_authorization_epoch=row["authorization_epoch"],
+                access_token_ciphertext=kwargs["access_token_ciphertext"],
+                auth_config_patch=kwargs.get("auth_config_patch"),
+            )
+        if kwargs.get("sealed_launch_spec") is not None:
+            await self.set_mcp_launch_spec(
+                connection_id=connection_id,
+                expected_authorization_epoch=row["authorization_epoch"],
+                launch_spec=kwargs["sealed_launch_spec"],
+            )
         return self._row(connection_id)
 
     async def create_mcp_connections(
@@ -169,7 +158,6 @@ class FakeStore(AllCapabilities):
             "url",
             "auth_kind",
             "account_label",
-            "request_timeout_s",
         ):
             if kwargs.get(key) is not None:
                 row[key] = kwargs[key]
@@ -320,26 +308,20 @@ class FakeStore(AllCapabilities):
         self.oauth_state_hash = kwargs["state_hash"]
         return generation
 
-    async def list_mcp_bindings(
-        self, *, thread_id: str, add_defaults: bool = True
-    ) -> list[dict[str, Any]]:
+    async def list_mcp_bindings(self, *, thread_id: str) -> list[dict[str, Any]]:
         return [
             {**binding, "label": self.connections[binding["connection_id"]]["label"]}
             for binding in self.bindings.get(thread_id, [])
         ]
 
-    async def replace_mcp_bindings(
-        self, *, thread_id: str, bindings: list[dict[str, Any]], merge: bool = False
-    ) -> None:
-        supplied = {item["connection_id"] for item in bindings}
-        previous = self.bindings.get(thread_id, [])
+    async def save_mcp_binding(self, *, thread_id: str, binding: dict[str, Any]) -> None:
         self.bindings[thread_id] = [
-            {**binding, "selection_pending": binding.get("selection_pending", False)}
-            for binding in bindings
-        ] + [
-            row if merge else {**row, "enabled": False}
-            for row in previous
-            if row["connection_id"] not in supplied
+            {**binding, "selection_pending": binding.get("selection_pending", False)},
+            *(
+                row
+                for row in self.bindings.get(thread_id, [])
+                if row["connection_id"] != binding["connection_id"]
+            ),
         ]
 
     async def set_mcp_connection_enabled(
@@ -509,66 +491,6 @@ class TestConnectionManagement:
         assert store.connections == {}
         assert store.created == []
 
-    def test_a_rejected_credential_write_leaves_no_connection(self, monkeypatch) -> None:
-        """Retrying a refused secret write must not pile up credential-less rows."""
-        store = FakeStore()
-        original = store.set_mcp_credential
-        fail = True
-
-        async def reject_once(**kwargs: Any) -> bool:
-            nonlocal fail
-            if fail:
-                return False
-            return await original(**kwargs)
-
-        monkeypatch.setattr(store, "set_mcp_credential", reject_once)
-        payload = {
-            "label": "GitHub",
-            "url": "https://mcp.example.com/mcp",
-            "auth_kind": "static",
-            "secret": "github-test-token",
-        }
-        with _client(store) as client:
-            rejected = client.post("/v1/agent/mcp/connections", json=payload)
-            assert rejected.status_code == 409
-            assert store.connections == {}
-            fail = False
-            created = client.post("/v1/agent/mcp/connections", json=payload)
-        assert created.status_code == 201
-        assert list(store.connections) == [created.json()["id"]]
-        stored = store.connections[created.json()["id"]]
-        assert mcp_cipher(_ENCRYPTION_KEY).decrypt(stored["access_token_ciphertext"]) == (
-            "github-test-token"
-        )
-
-    def test_a_rejected_env_secret_write_leaves_no_connection(self, monkeypatch) -> None:
-        """A stdio secret is part of the same insert as the connection."""
-        store = FakeStore()
-
-        async def reject(**kwargs: Any) -> bool:
-            del kwargs
-            return False
-
-        monkeypatch.setattr(store, "set_mcp_launch_spec", reject)
-        with _client(store) as client:
-            response = client.post(
-                "/v1/agent/mcp/connections",
-                json={
-                    "label": "Local",
-                    "transport": "stdio",
-                    "location": "sandbox",
-                    "auth_kind": "none",
-                    "launch": {
-                        "command": "npx",
-                        "args": ["server@1.0.0"],
-                        "env": {"API_KEY": "secret://API_KEY"},
-                    },
-                    "env_secrets": {"API_KEY": "literal-value"},
-                },
-            )
-        assert response.status_code == 409
-        assert store.connections == {}
-
     def test_a_location_with_no_runtime_is_refused(self) -> None:
         """A cloud worker runs nothing; the refusal names the locations that do."""
         store = FakeStore()
@@ -725,9 +647,9 @@ class TestConnectionManagement:
                     "replaces_identity": False,
                 },
             )
-            body = client.get(f"/v1/agent/mcp/connections/{connection_id}").text
+            body = client.get("/v1/agent/mcp/connections").text
         assert "ghp_abcdefghijklmnop" not in body
-        assert json.loads(body)["secret_hint"] == "gh****op"
+        assert json.loads(body)["connections"][0]["secret_hint"] == "gh****op"
 
     def test_another_users_connection_is_not_found(self) -> None:
         """Ownership is part of the read, not a check after it."""
@@ -735,7 +657,6 @@ class TestConnectionManagement:
         connection_id = _seed(store)
         with _client(store, user_id=_OTHER) as client:
             assert client.get("/v1/agent/mcp/connections").json()["connections"] == []
-            assert client.get(f"/v1/agent/mcp/connections/{connection_id}").status_code == 404
             assert client.delete(f"/v1/agent/mcp/connections/{connection_id}").status_code == 404
 
     def test_disconnecting_clears_the_credential(self) -> None:
@@ -831,7 +752,6 @@ class TestConnectionManagement:
                 resources=[],
                 resource_templates=[],
                 prompts=[],
-                support={},
             )
             return row
 
@@ -1594,7 +1514,6 @@ class TestImport:
                 json={
                     "text": json.dumps({"mcpServers": servers}),
                     "save": True,
-                    "env_secrets": {"UNRELATED": "do-not-use"},
                     "server_secrets": {
                         "wiki": {"Authorization": "wiki-token"},
                         "tracker": {"Authorization": "tracker-token"},
@@ -1608,43 +1527,6 @@ class TestImport:
             assert stored["auth_config"]["scheme"] == "Bearer"
             assert token not in response.text
         assert store.connections[3]["access_token_ciphertext"] is None
-
-    def test_a_later_draft_failing_to_store_a_secret_saves_nothing(self, monkeypatch) -> None:
-        """Import reports one error, so it must not keep the drafts that fitted."""
-        store = FakeStore()
-        original = store.set_mcp_credential
-        calls = 0
-
-        async def reject_the_second(**kwargs: Any) -> bool:
-            nonlocal calls
-            calls += 1
-            if calls >= 2:
-                return False
-            return await original(**kwargs)
-
-        monkeypatch.setattr(store, "set_mcp_credential", reject_the_second)
-        servers = {
-            name: {
-                "url": f"https://{name}.example.com/mcp",
-                "headers": {"Authorization": "Bearer ${env:API_KEY}"},
-            }
-            for name in ("wiki", "tracker")
-        }
-        with _client(store) as client:
-            response = client.post(
-                "/v1/agent/mcp/connections/import",
-                json={
-                    "text": json.dumps({"mcpServers": servers}),
-                    "save": True,
-                    "server_secrets": {
-                        "wiki": {"Authorization": "wiki-token"},
-                        "tracker": {"Authorization": "tracker-token"},
-                    },
-                },
-            )
-        assert response.status_code == 409
-        assert store.connections == {}
-        assert store.created == []
 
     def test_a_missing_key_does_not_keep_an_earlier_imported_draft(self, monkeypatch) -> None:
         """Encryption of a later secret happens before any draft is inserted."""
@@ -1726,30 +1608,6 @@ class TestImport:
 class TestBindings:
     """A session's capability selection."""
 
-    @pytest.mark.parametrize("duplicate", ["alias", "connection"])
-    def test_duplicate_binding_identities_are_rejected_without_writing(self, duplicate) -> None:
-        store = FakeStore()
-        first, second = _seed(store), _seed(store)
-        self._with_capabilities(store, first)
-        self._with_capabilities(store, second)
-        store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
-        with _client(store) as client:
-            response = client.put(
-                "/v1/agent/mcp/threads/thread-1/bindings",
-                json={
-                    "bindings": [
-                        {"connection_id": first, "alias": "docs", "tools": {"search": "allow"}},
-                        {
-                            "connection_id": second if duplicate == "alias" else first,
-                            "alias": "docs" if duplicate == "alias" else "other",
-                            "tools": {"search": "allow"},
-                        },
-                    ]
-                },
-            )
-        assert response.status_code == 400
-        assert "thread-1" not in store.bindings
-
     def _with_capabilities(self, store: FakeStore, connection_id: int) -> None:
         store.capabilities[connection_id] = {
             "connection_id": connection_id,
@@ -1762,7 +1620,6 @@ class TestBindings:
             "resources": [],
             "resource_templates": [],
             "prompts": [{"name": "summarize", "description": "Summarize"}],
-            "support": {},
             "discovered_at": datetime.now(UTC),
         }
 
@@ -1773,15 +1630,11 @@ class TestBindings:
         store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
         with _client(store) as client:
             response = client.put(
-                "/v1/agent/mcp/threads/thread-1/bindings",
+                f"/v1/agent/mcp/threads/thread-1/bindings/{connection_id}",
                 json={
-                    "bindings": [
-                        {
-                            "connection_id": connection_id,
-                            "alias": "docs",
-                            "tools": {"search": "allow"},
-                        }
-                    ]
+                    "connection_id": connection_id,
+                    "alias": "docs",
+                    "tools": {"search": "allow"},
                 },
             )
         assert response.status_code == 200
@@ -1797,10 +1650,8 @@ class TestBindings:
         store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
         with _client(store) as client:
             response = client.put(
-                "/v1/agent/mcp/threads/thread-1/bindings",
-                json={
-                    "bindings": [{"connection_id": connection_id, "tools": {"delete_all": "allow"}}]
-                },
+                f"/v1/agent/mcp/threads/thread-1/bindings/{connection_id}",
+                json={"connection_id": connection_id, "tools": {"delete_all": "allow"}},
             )
         assert response.status_code == 400
         assert "delete_all" in response.json()["detail"]["error"]["message"]
@@ -1813,8 +1664,8 @@ class TestBindings:
         store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
         with _client(store) as client:
             response = client.put(
-                "/v1/agent/mcp/threads/thread-1/bindings",
-                json={"bindings": [{"connection_id": connection_id, "tools": {}}]},
+                f"/v1/agent/mcp/threads/thread-1/bindings/{connection_id}",
+                json={"connection_id": connection_id, "tools": {}},
             )
         assert response.status_code == 200
         assert store.bindings["thread-1"][0]["enabled"] is False
@@ -1828,15 +1679,11 @@ class TestBindings:
         with _client(store) as client:
             for alias in ("../etc", "docs/api", "with space", "-leading", "x" * 41):
                 response = client.put(
-                    "/v1/agent/mcp/threads/thread-1/bindings",
+                    f"/v1/agent/mcp/threads/thread-1/bindings/{connection_id}",
                     json={
-                        "bindings": [
-                            {
-                                "connection_id": connection_id,
-                                "alias": alias,
-                                "tools": {"search": "allow"},
-                            }
-                        ]
+                        "connection_id": connection_id,
+                        "alias": alias,
+                        "tools": {"search": "allow"},
                     },
                 )
                 assert response.status_code == (422 if len(alias) > 40 else 400), alias
@@ -1849,8 +1696,8 @@ class TestBindings:
         store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
         with _client(store) as client:
             response = client.put(
-                "/v1/agent/mcp/threads/thread-1/bindings",
-                json={"bindings": [{"connection_id": connection_id, "tools": {"search": "allow"}}]},
+                f"/v1/agent/mcp/threads/thread-1/bindings/{connection_id}",
+                json={"connection_id": connection_id, "tools": {"search": "allow"}},
             )
         assert response.status_code == 200
         assert store.bindings["thread-1"][0]["alias"] == "docs"
@@ -1862,46 +1709,6 @@ class TestBindings:
         with _client(store, user_id=_OTHER) as client:
             response = client.get("/v1/agent/mcp/threads/thread-1/bindings")
         assert response.status_code == 404
-
-
-class TestPerServiceTimeouts:
-    """One service's patience is not every service's limit."""
-
-    def test_a_timeout_round_trips_and_has_bounds(self) -> None:
-        """A bound that cannot be set is a constant with extra steps."""
-        store = FakeStore()
-        with _client(store) as client:
-            created = client.post(
-                "/v1/agent/mcp/connections",
-                json={
-                    "label": "Slow search",
-                    "transport": "streamable-http",
-                    "location": "remote",
-                    "url": "https://mcp.example.com/mcp",
-                    "auth_kind": "none",
-                    "request_timeout_s": 45,
-                },
-            )
-            assert created.status_code == 201, created.text
-            assert created.json()["request_timeout_s"] == 45
-
-            listed = client.get("/v1/agent/mcp/connections").json()
-            assert listed["connections"][0]["request_timeout_s"] == 45
-
-            # Five seconds fails every real server; a day holds a job open past any attempt.
-            for value in (1, 3600):
-                refused = client.post(
-                    "/v1/agent/mcp/connections",
-                    json={
-                        "label": "No",
-                        "transport": "streamable-http",
-                        "location": "remote",
-                        "url": "https://mcp.example.com/mcp",
-                        "auth_kind": "none",
-                        "request_timeout_s": value,
-                    },
-                )
-                assert refused.status_code == 422, value
 
 
 class _CountingBody(httpx.AsyncByteStream):

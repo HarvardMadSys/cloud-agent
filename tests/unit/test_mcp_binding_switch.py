@@ -26,11 +26,10 @@ _PROGRAM = {
 class _Chat:
     """A conversation with one server, used through the routes as the web app uses them."""
 
-    def __init__(self, client: Any, store: FakeStore, connection_id: int, *, whole: bool) -> None:
+    def __init__(self, client: Any, store: FakeStore, connection_id: int) -> None:
         self._client = client
         self._store = store
         self._id = connection_id
-        self._whole = whole
 
     def lists(self, *names: str) -> None:
         """The server's last discovery."""
@@ -45,7 +44,6 @@ class _Chat:
             "resources": [],
             "resource_templates": [],
             "prompts": [],
-            "support": {},
             "discovered_at": datetime.now(UTC),
         }
 
@@ -55,10 +53,7 @@ class _Chat:
         return binding
 
     def put(self, **body: Any) -> Any:
-        entry = {"connection_id": self._id, **body}
-        if self._whole:
-            return self._client.put(_PATH, json={"bindings": [entry]})
-        return self._client.put(f"{_PATH}/{self._id}", json=entry)
+        return self._client.put(f"{_PATH}/{self._id}", json={"connection_id": self._id, **body})
 
     def switch(self, enabled: bool, **changes: Any) -> Any:
         """What both switches of the web app send (``bindingChanges.ts``)."""
@@ -81,8 +76,8 @@ class _Chat:
         return {name for name in names if binding["tools"].get(name, otherwise) != "deny"}
 
 
-@pytest.fixture(params=["one-server", "whole-selection"])
-def open_chat(request: pytest.FixtureRequest) -> Any:
+@pytest.fixture
+def open_chat() -> Any:
     clients = []
 
     def start(*listed: str, program: bool = False, **selection: Any) -> _Chat:
@@ -91,7 +86,7 @@ def open_chat(request: pytest.FixtureRequest) -> Any:
         store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
         client = _client(store)
         clients.append(client)
-        chat = _Chat(client, store, connection_id, whole=request.param == "whole-selection")
+        chat = _Chat(client, store, connection_id)
         chat.lists(*listed)
         answer = chat.put(**selection)
         assert answer.status_code == 200, answer.text

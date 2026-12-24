@@ -10682,11 +10682,6 @@
             "title": "Alias",
             "type": "string"
           },
-          "authorization_epoch": {
-            "default": 1,
-            "title": "Authorization Epoch",
-            "type": "integer"
-          },
           "available": {
             "title": "Available",
             "type": "boolean"
@@ -10697,16 +10692,6 @@
             },
             "title": "Capabilities",
             "type": "array"
-          },
-          "capability_revision": {
-            "default": 1,
-            "title": "Capability Revision",
-            "type": "integer"
-          },
-          "config_revision": {
-            "default": 1,
-            "title": "Config Revision",
-            "type": "integer"
           },
           "connection_id": {
             "title": "Connection Id",
@@ -10734,11 +10719,6 @@
           "location": {
             "$ref": "#/components/schemas/ExecutionLocation",
             "default": "remote"
-          },
-          "policy_revision": {
-            "default": 1,
-            "title": "Policy Revision",
-            "type": "integer"
           },
           "prompts": {
             "additionalProperties": {
@@ -11285,28 +11265,11 @@
         "type": "string"
       },
       "CapabilityView": {
-        "description": "One discovered capability, as the selection dialog shows it.\n\nIts server chose how deep the schema and the annotations nest.",
+        "description": "One discovered capability, as the selection dialog shows it.",
         "properties": {
-          "annotations": {
-            "additionalProperties": true,
-            "title": "Annotations",
-            "type": "object"
-          },
           "description": {
             "title": "Description",
             "type": "string"
-          },
-          "input_schema": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Input Schema"
           },
           "kind": {
             "$ref": "#/components/schemas/CapabilityKind"
@@ -11319,9 +11282,7 @@
         "required": [
           "kind",
           "name",
-          "description",
-          "input_schema",
-          "annotations"
+          "description"
         ],
         "title": "CapabilityView",
         "type": "object"
@@ -14302,27 +14263,10 @@
             "title": "Authorization Epoch",
             "type": "integer"
           },
-          "capability_revision": {
-            "default": 1,
-            "title": "Capability Revision",
-            "type": "integer"
-          },
           "config_revision": {
             "default": 1,
             "title": "Config Revision",
             "type": "integer"
-          },
-          "created_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created At"
           },
           "enabled": {
             "default": true,
@@ -14343,18 +14287,6 @@
           "error_kind": {
             "$ref": "#/components/schemas/ConnectionErrorKind",
             "default": "none"
-          },
-          "expires_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expires At"
           },
           "has_credential": {
             "default": false,
@@ -14387,17 +14319,6 @@
               }
             ],
             "title": "Protocol Version"
-          },
-          "request_timeout_s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Request Timeout S"
           },
           "resource_count": {
             "default": 0,
@@ -14440,11 +14361,6 @@
           "status": {
             "$ref": "#/components/schemas/ConnectionStatus"
           },
-          "support": {
-            "additionalProperties": true,
-            "title": "Support",
-            "type": "object"
-          },
           "template": {
             "anyOf": [
               {
@@ -14463,18 +14379,6 @@
           },
           "transport": {
             "$ref": "#/components/schemas/Transport"
-          },
-          "updated_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Updated At"
           },
           "url": {
             "anyOf": [
@@ -15800,19 +15704,6 @@
             "default": "remote",
             "title": "Location",
             "type": "string"
-          },
-          "request_timeout_s": {
-            "anyOf": [
-              {
-                "maximum": 900.0,
-                "minimum": 5.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Request Timeout S"
           },
           "secret": {
             "anyOf": [
@@ -20482,11 +20373,6 @@
       "ImportPreview": {
         "description": "What a paste turned into, and the connections an explicit save created.",
         "properties": {
-          "dialect": {
-            "default": "unknown",
-            "title": "Dialect",
-            "type": "string"
-          },
           "drafts": {
             "items": {
               "$ref": "#/components/schemas/ImportDraftView"
@@ -20535,24 +20421,6 @@
         "additionalProperties": false,
         "description": "Parse a pasted configuration, and optionally save what it produced.",
         "properties": {
-          "env_secrets": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Env Secrets",
-            "type": "object"
-          },
-          "format_hint": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Format Hint"
-          },
           "locations": {
             "additionalProperties": {
               "type": "string"
@@ -26009,21 +25877,6 @@
         "title": "RenewalPolicy",
         "type": "object"
       },
-      "ReplaceBindingsRequest": {
-        "additionalProperties": false,
-        "description": "Replace a session's selection wholesale.",
-        "properties": {
-          "bindings": {
-            "items": {
-              "$ref": "#/components/schemas/McpBindingInput"
-            },
-            "title": "Bindings",
-            "type": "array"
-          }
-        },
-        "title": "ReplaceBindingsRequest",
-        "type": "object"
-      },
       "RepoBranchesResponse": {
         "description": "Branches of one repository the caller is entitled to.",
         "properties": {
@@ -30433,13 +30286,6 @@
       "TestResult": {
         "description": "What a staged diagnostic found.",
         "properties": {
-          "capabilities": {
-            "items": {
-              "$ref": "#/components/schemas/CapabilityView"
-            },
-            "title": "Capabilities",
-            "type": "array"
-          },
           "error_kind": {
             "$ref": "#/components/schemas/ConnectionErrorKind",
             "default": "none"
@@ -30458,48 +30304,10 @@
             "title": "Prompt Count",
             "type": "integer"
           },
-          "protocol_version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Protocol Version"
-          },
           "resource_count": {
             "default": 0,
             "title": "Resource Count",
             "type": "integer"
-          },
-          "server_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Server Name"
-          },
-          "server_version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Server Version"
-          },
-          "support": {
-            "additionalProperties": true,
-            "title": "Support",
-            "type": "object"
           },
           "tool_count": {
             "default": 0,
@@ -31590,19 +31398,6 @@
               }
             ],
             "title": "Launch"
-          },
-          "request_timeout_s": {
-            "anyOf": [
-              {
-                "maximum": 900.0,
-                "minimum": 5.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Request Timeout S"
           },
           "url": {
             "anyOf": [
@@ -50106,63 +49901,6 @@
           "agent-mcp"
         ]
       },
-      "get": {
-        "description": "One connection, with what discovery last found.",
-        "operationId": "get_connection_v1_agent_mcp_connections__connection_id__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "connection_id",
-            "required": true,
-            "schema": {
-              "title": "Connection Id",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConnectionView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Connection",
-        "tags": [
-          "agent-mcp"
-        ]
-      },
       "patch": {
         "description": "Edit a connection.\n\nA target change refuses calls being prepared for the old one and drops the stored credential.",
         "operationId": "update_connection_v1_agent_mcp_connections__connection_id__patch",
@@ -50692,73 +50430,6 @@
           }
         },
         "summary": "Get Thread Bindings",
-        "tags": [
-          "agent-mcp"
-        ]
-      },
-      "put": {
-        "description": "Replace explicit conversation overrides.",
-        "operationId": "replace_thread_bindings_v1_agent_mcp_threads__thread_id__bindings_put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "thread_id",
-            "required": true,
-            "schema": {
-              "title": "Thread Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReplaceBindingsRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BindingsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Replace Thread Bindings",
         "tags": [
           "agent-mcp"
         ]

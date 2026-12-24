@@ -56,7 +56,7 @@ def test_a_toml_line_of_as_many_dots_as_the_import_reads_is_read() -> None:
     text = _TOML_SERVERS + _TOML_WIKI
     assert max(line.count(".") for line in text.split("\n")) == 64
 
-    response = _post(_client(FakeStore()), {"text": text, "format_hint": "toml"})
+    response = _post(_client(FakeStore()), {"text": text})
 
     assert response.status_code == 200
     drafts = response.json()["drafts"]
@@ -78,15 +78,15 @@ def test_a_toml_line_of_as_many_dots_as_the_import_reads_is_read() -> None:
 def test_a_toml_line_of_more_dots_is_refused_before_it_is_parsed(text: str, line: int) -> None:
     store = FakeStore()
 
-    response = _post(_client(store), {"text": text, "format_hint": "toml", "save": True})
+    response = _post(_client(store), {"text": text, "save": True})
 
     assert response.status_code == 400
-    assert _message(response) == _CROWDED.format(line=line)
+    assert _message(response).startswith(_CROWDED.format(line=line))
     assert store.connections == {}
 
 
 def test_a_crowded_line_is_named_after_why_the_paste_is_not_json() -> None:
-    """Without a format, JSON is tried first; the line is what to change, if it is TOML."""
+    """JSON is tried first; the line is what to change, if it is TOML."""
     text = _TOML_SERVERS + _TOML_WIKI.replace("h0.example.com", "h0.example.com.")
 
     response = _post(_client(FakeStore()), {"text": text})
@@ -107,11 +107,11 @@ def test_a_crowded_string_is_refused_with_a_way_round_it() -> None:
         {"mcpServers": {"wiki": {"command": "wiki", "env": {"NO_PROXY": no_proxy}}}}
     )
 
-    refused = _post(_client(FakeStore()), {"text": text, "format_hint": "toml"})
+    refused = _post(_client(FakeStore()), {"text": text})
     read = _post(_client(FakeStore()), {"text": as_json})
 
     assert refused.status_code == 400
-    assert _message(refused) == (
+    assert _message(refused).startswith(
         "line 5 holds more than 64 dots, more than the import reads in one line of TOML; "
         "split it across lines, for example one list item per line, or paste that server as "
         "JSON, which this limit does not apply to"

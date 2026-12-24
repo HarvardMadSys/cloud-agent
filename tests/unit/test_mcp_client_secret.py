@@ -35,7 +35,7 @@ class TestTheClientSecretIsNotACredential:
                 json={"client_id": "our-client", "client_secret": "shh"},
             )
             assert store.connections[connection_id]["client_secret_ciphertext"]
-            view = client.get(f"/v1/agent/mcp/connections/{connection_id}").json()
+            [view] = client.get("/v1/agent/mcp/connections").json()["connections"]
             with caplog.at_level("WARNING"):
                 result = client.post(f"/v1/agent/mcp/connections/{connection_id}/test").json()
         assert view["has_credential"] is False

@@ -75,7 +75,6 @@ class ConnectionsMixin(McpRepositoryBase, McpConnectionRepository):
         auth_config: dict[str, Any],
         template: str | None = None,
         account_label: str | None = None,
-        request_timeout_s: float | None = None,
         reuse_pending: bool = False,
         access_token_ciphertext: str | None = None,
         auth_config_patch: Mapping[str, Any] | None = None,
@@ -105,7 +104,6 @@ class ConnectionsMixin(McpRepositoryBase, McpConnectionRepository):
                 WHERE user_id = $1 AND label = $2 AND transport = $3
                   AND location = $4 AND url = $5 AND launch_spec IS NULL
                   AND account_label IS NOT DISTINCT FROM $6::text
-                  AND request_timeout_s IS NOT DISTINCT FROM $7::double precision
                   AND auth_kind IN ('none', 'oauth')
                   AND access_token_ciphertext IS NULL AND refresh_token_ciphertext IS NULL
                   AND deleted_at IS NULL AND status <> 'disabled'
@@ -117,7 +115,6 @@ class ConnectionsMixin(McpRepositoryBase, McpConnectionRepository):
                 location,
                 url,
                 account_label,
-                request_timeout_s,
             )
             if existing is not None:
                 return self._mcp_connection(existing)
@@ -130,9 +127,9 @@ class ConnectionsMixin(McpRepositoryBase, McpConnectionRepository):
             INSERT INTO agent_mcp_connections
                 (user_id, label, template, transport, location, url, launch_spec,
                  auth_kind, auth_config, account_label, status,
-                 request_timeout_s, access_token_ciphertext, credential_version)
+                 access_token_ciphertext, credential_version)
             VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10, 'draft',
-                    $11, $12, CASE WHEN $12::text IS NULL THEN 1 ELSE 2 END)
+                    $11, CASE WHEN $11::text IS NULL THEN 1 ELSE 2 END)
             RETURNING {self._MCP_CONNECTION_COLUMNS}
             """,
             user_id,
@@ -145,7 +142,6 @@ class ConnectionsMixin(McpRepositoryBase, McpConnectionRepository):
             auth_kind,
             json.dumps(stored_auth_config),
             account_label,
-            request_timeout_s,
             access_token_ciphertext,
         )
         return self._mcp_connection(row)
@@ -162,7 +158,6 @@ class ConnectionsMixin(McpRepositoryBase, McpConnectionRepository):
         launch_spec: dict[str, Any] | None = None,
         auth_kind: str | None = None,
         account_label: str | None = None,
-        request_timeout_s: float | None = None,
     ) -> dict[str, Any] | None:
         security_relevant = any(value is not None for value in (url, launch_spec, auth_kind))
         # SET sees the row as it was, so re-saving an unchanged address keeps the credential.
@@ -198,18 +193,17 @@ class ConnectionsMixin(McpRepositoryBase, McpConnectionRepository):
                         THEN auth_config - 'client_id' - 'managed_github_oauth' - 'hint'
                         ELSE auth_config END,
                     account_label = COALESCE($7, account_label),
-                    request_timeout_s = COALESCE($8, request_timeout_s),
-                    status = CASE WHEN $9::boolean THEN 'draft' ELSE status END,
-                    error_kind = CASE WHEN $9::boolean THEN 'none' ELSE error_kind END,
-                    error_detail = CASE WHEN $9::boolean THEN NULL ELSE error_detail END,
+                    status = CASE WHEN $8::boolean THEN 'draft' ELSE status END,
+                    error_kind = CASE WHEN $8::boolean THEN 'none' ELSE error_kind END,
+                    error_detail = CASE WHEN $8::boolean THEN NULL ELSE error_detail END,
                     {cleared},
                     refresh_rotates = refresh_rotates AND NOT {retargeted},
                     credential_version = credential_version + {retargeted}::int,
                     oauth_generation = oauth_generation + {retargeted}::int,
-                    config_revision = config_revision + $9::boolean::int,
-                    authorization_epoch = authorization_epoch + $9::boolean::int,
+                    config_revision = config_revision + $8::boolean::int,
+                    authorization_epoch = authorization_epoch + $8::boolean::int,
                     updated_at = NOW()
-                WHERE id = $1 AND user_id = $2 AND config_revision = $10 AND deleted_at IS NULL
+                WHERE id = $1 AND user_id = $2 AND config_revision = $9 AND deleted_at IS NULL
                 RETURNING {self._MCP_CONNECTION_COLUMNS}
                 """,
                 connection_id,
@@ -219,7 +213,6 @@ class ConnectionsMixin(McpRepositoryBase, McpConnectionRepository):
                 json.dumps(launch_spec) if launch_spec is not None else None,
                 auth_kind,
                 account_label,
-                request_timeout_s,
                 security_relevant,
                 expected_config_revision,
             )

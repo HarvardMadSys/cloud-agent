@@ -53,10 +53,6 @@ MCP_CREDENTIAL_DOMAIN = b"hybridinference/mcp-connection/v1"
 MCP_OAUTH_DOMAIN = b"hybridinference/mcp-oauth/v1"
 
 
-class McpRegistryError(Exception):
-    """Raised when a caller asks for something its session may not use."""
-
-
 def _credential_cipher(secret: str | None, *, domain: bytes) -> CredentialCipher:
     material = secret if secret is not None else setting_env(USER_CREDENTIAL_ENCRYPTION_KEY) or ""
     return CredentialCipher(material, domain=domain)
@@ -159,9 +155,6 @@ def connection_from_row(row: Mapping[str, Any]) -> McpConnection:
         oauth_generation=int(row.get("oauth_generation") or 0),
         credential_version=int(row.get("credential_version") or 1),
         capability_revision=int(row.get("capability_revision") or 1),
-        request_timeout_s=(
-            float(row["request_timeout_s"]) if row.get("request_timeout_s") else None
-        ),
     )
 
 
@@ -227,7 +220,6 @@ def snapshot_from_row(row: Mapping[str, Any]) -> CapabilitySnapshot:
         resources=surface("resources", CapabilityKind.RESOURCE),
         resource_templates=surface("resource_templates", CapabilityKind.RESOURCE_TEMPLATE),
         prompts=surface("prompts", CapabilityKind.PROMPT),
-        support=row.get("support") or {},
     )
 
 

@@ -206,17 +206,6 @@ def input_required(result: Any) -> bool:
     return isinstance(result, Mapping) and result.get("resultType") == RESULT_TYPE_INPUT_REQUIRED
 
 
-#: Optional capabilities, and what each lets a server do.
-OPTIONAL_CAPABILITY_HANDLERS: Mapping[str, str] = {
-    "elicitation": "the server may ask your user a question mid-call",
-    "sampling": "the server may ask this platform to run a model call",
-    "roots": "the server may ask which workspace roots are exposed",
-    "resources.subscribe": "the server may push resource updates",
-    "tasks": "the server may run long-lived asynchronous work",
-    "apps": "the server may render an interactive application",
-}
-
-
 class ProtocolError(RuntimeError):
     """Raised when a version cannot be agreed or a reply is malformed."""
 
@@ -308,20 +297,6 @@ async def discover_server(transport: ProtocolTransport) -> Handshake:
     meta = result.get("_meta")
     server_info = meta.get(META_SERVER_INFO) if isinstance(meta, Mapping) else None
     return _agreed(agreed, server_info, result.get("capabilities"))
-
-
-def support_states(capabilities: Mapping[str, Any]) -> dict[str, str]:
-    """Say, per optional capability a server offers, whether we can honour it."""
-    states: dict[str, str] = {}
-    for name, description in OPTIONAL_CAPABILITY_HANDLERS.items():
-        root, _, child = name.partition(".")
-        declared = capabilities.get(root)
-        offered = isinstance(declared, Mapping) and (not child or child in declared)
-        if not offered:
-            continue
-        states[name] = "platform-bridge" if name == "roots" else "unsupported"
-        states[f"{name}.detail"] = description
-    return states
 
 
 def _page_items(result: Any, key: str) -> tuple[list[Mapping[str, Any]], str | None]:
@@ -533,7 +508,6 @@ async def discover(
         resources=resources,
         resource_templates=templates,
         prompts=prompts,
-        support=support_states(capabilities),
     )
 
 

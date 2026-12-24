@@ -45,33 +45,14 @@ def _snapshot(connection_id: int) -> dict[str, Any]:
         "resources": [{"name": "page", "description": "A page", "input_schema": None}],
         "resource_templates": [],
         "prompts": [{"name": "summarize", "description": "Summarize"}],
-        "support": {},
         "discovered_at": datetime.now(UTC),
     }
 
 
 _CAPABILITIES = [
-    {
-        "kind": "tool",
-        "name": "search",
-        "description": "Find",
-        "input_schema": {"type": "object", "properties": {"q": {"type": "string"}}},
-        "annotations": {"readOnlyHint": True},
-    },
-    {
-        "kind": "resource",
-        "name": "page",
-        "description": "A page",
-        "input_schema": None,
-        "annotations": {},
-    },
-    {
-        "kind": "prompt",
-        "name": "summarize",
-        "description": "Summarize",
-        "input_schema": None,
-        "annotations": {},
-    },
+    {"kind": "tool", "name": "search", "description": "Find"},
+    {"kind": "resource", "name": "page", "description": "A page"},
+    {"kind": "prompt", "name": "summarize", "description": "Summarize"},
 ]
 
 
@@ -91,9 +72,9 @@ def test_templates_are_sent_as_written(monkeypatch, browser_sign_in) -> None:
 
 def test_a_connection_is_sent_with_its_enum_values() -> None:
     store = FakeStore()
-    connection_id = _seed(store, status="error", error_kind="needs_authorization")
+    _seed(store, status="error", error_kind="needs_authorization")
     with _client(store) as client:
-        sent = client.get(f"/v1/agent/mcp/connections/{connection_id}").json()
+        [sent] = client.get("/v1/agent/mcp/connections").json()["connections"]
     assert {key: sent[key] for key in ("transport", "location", "auth_kind", "status")} == {
         "transport": "streamable-http",
         "location": "remote",
@@ -109,17 +90,14 @@ def test_a_listing_takes_its_counts_from_the_database(monkeypatch) -> None:
     read, new = _seed(store), _seed(store)
     server = {"server_name": "wiki", "server_version": "1", "protocol_version": "2025-11-25"}
     counts = {"tool_count": 3, "resource_count": 2, "prompt_count": 1}
-    summaries = AsyncMock(return_value={read: {**server, **counts, "support": {"tools": "yes"}}})
+    summaries = AsyncMock(return_value={read: {**server, **counts}})
     monkeypatch.setattr(store, "get_mcp_capability_summaries", summaries, raising=False)
     full_read = AsyncMock(side_effect=AssertionError("a stored list was read"))
     monkeypatch.setattr(store, "get_mcp_capabilities", full_read)
     with _client(store) as client:
         sent = client.get("/v1/agent/mcp/connections").json()["connections"]
-    shown = [{key: view[key] for key in (*server, *counts, "support")} for view in sent]
-    assert shown == [
-        {**server, **counts, "support": {"tools": "yes"}},
-        {**dict.fromkeys(server), **dict.fromkeys(counts, 0), "support": {}},
-    ]
+    shown = [{key: view[key] for key in (*server, *counts)} for view in sent]
+    assert shown == [{**server, **counts}, {**dict.fromkeys(server), **dict.fromkeys(counts, 0)}]
     summaries.assert_awaited_once_with(connection_ids=[read, new])
 
 
@@ -140,17 +118,13 @@ def test_a_binding_sends_its_policies_and_capabilities_as_stored() -> None:
     store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
     with _client(store) as client:
         written = client.put(
-            "/v1/agent/mcp/threads/thread-1/bindings",
+            f"/v1/agent/mcp/threads/thread-1/bindings/{connection_id}",
             json={
-                "bindings": [
-                    {
-                        "connection_id": connection_id,
-                        "alias": "docs",
-                        "tools": {"search": "allow"},
-                        "resources": {"page": "deny"},
-                        "prompts": {"summarize": "allow"},
-                    }
-                ]
+                "connection_id": connection_id,
+                "alias": "docs",
+                "tools": {"search": "allow"},
+                "resources": {"page": "deny"},
+                "prompts": {"summarize": "allow"},
             },
         )
         read = client.get("/v1/agent/mcp/threads/thread-1/bindings")
@@ -170,10 +144,6 @@ def test_a_binding_sends_its_policies_and_capabilities_as_stored() -> None:
         "tools",
         "resources",
         "prompts",
-        "config_revision",
-        "authorization_epoch",
-        "capability_revision",
-        "policy_revision",
     ]
     assert binding["location"] == "remote"
     assert (binding["tools"], binding["resources"], binding["prompts"]) == (
@@ -219,7 +189,6 @@ def test_an_import_preview_is_sent_as_the_drafts_summarize_it() -> None:
             "drafts": drafts,
             "saved": [],
             "rejected": [{"name": name, "reason": reason} for name, reason in result.rejected],
-            "dialect": "json",
         },
     )
     assert response.json()["rejected"]

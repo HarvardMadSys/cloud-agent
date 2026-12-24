@@ -16,10 +16,8 @@ from tests.support.mcp_connections import (
     permission_binding as _permission_binding,
 )
 
-from cloud_agent.api.mcp_thread_bindings import ReplaceBindingsRequest, replace_thread_bindings
 from cloud_agent.mcp import refresh
 from cloud_agent.mcp.registry import mcp_cipher, oauth_cipher
-from cloud_agent.schemas.mcp import McpBindingInput
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -291,7 +289,6 @@ async def test_disconnecting_clears_the_secret_and_bumps_the_epoch(
             resources=[],
             resource_templates=[],
             prompts=[],
-            support={},
         )
         == 0
     )
@@ -469,122 +466,43 @@ async def test_a_connection_and_its_credential_commit_together(mcp_store: Storag
     ]
 
 
-async def test_replacing_a_threads_bindings_is_wholesale(mcp_store: Storage) -> None:
-    """A selection is a decision about the *set*, not about one row."""
-    job = await _create_job(mcp_store)
-    github = await _connect(mcp_store, _OWNER, label="GitHub")
-    wiki = await _connect(mcp_store, _OWNER, label="DeepWiki", template="deepwiki")
-
-    def binding(connection: dict[str, Any], alias: str) -> dict[str, Any]:
-        return {
-            "connection_id": connection["id"],
-            "alias": alias,
-            "enabled": True,
-            "config_revision": connection["config_revision"],
-            "authorization_epoch": connection["authorization_epoch"],
-            "capability_revision": connection["capability_revision"],
-            "policy_revision": 1,
-            "rules": {"get_issue": {"policy": "allow"}},
-            "resource_rules": {"docs": "confirm"},
-            "prompt_rules": {},
-        }
-
-    await mcp_store.mcp.replace_mcp_bindings(
-        thread_id=str(job["thread_id"]),
-        bindings=[binding(github, "github"), binding(wiki, "deepwiki")],
-    )
-    listed = await mcp_store.mcp.list_mcp_bindings(thread_id=str(job["thread_id"]))
-    assert [row["alias"] for row in listed] == ["deepwiki", "github"]
-    by_alias = {row["alias"]: row for row in listed}
-    assert by_alias["github"]["rules"]["get_issue"] == {"policy": "allow"}
-    assert by_alias["github"]["resource_rules"] == {"docs": "confirm"}
-    # The join carries display data, so a page needs no second query.
-    assert by_alias["deepwiki"]["label"] == "DeepWiki"
-    assert by_alias["deepwiki"]["connection_status"] == "draft"
-
-    await mcp_store.mcp.replace_mcp_bindings(
-        thread_id=str(job["thread_id"]), bindings=[binding(wiki, "deepwiki")]
-    )
-    remaining = await mcp_store.mcp.list_mcp_bindings(thread_id=str(job["thread_id"]))
-    assert [row["alias"] for row in remaining if row["enabled"]] == ["deepwiki"]
-    assert next(row for row in remaining if row["alias"] == "github")["enabled"] is False
-
-
-@pytest.mark.parametrize(
-    "change",
-    ["tool", "remove"],
-)
-async def test_replacing_permissions_moves_their_revision(mcp_store: Storage, change) -> None:
-    """Changing or reattaching a binding cannot pass for the earlier selection."""
-    job = await _create_job(mcp_store)
-    connection = await _connect(mcp_store, _OWNER)
-    thread_id = str(job["thread_id"])
-    selection = {
-        "connection_id": connection["id"],
-        "alias": "github",
-        "enabled": True,
-        "config_revision": connection["config_revision"],
-        "authorization_epoch": connection["authorization_epoch"],
-        "capability_revision": connection["capability_revision"],
-        "policy_revision": 1,
-        "rules": {"get_issue": {"policy": "confirm"}},
-        "resource_rules": {"docs": "allow"},
-        "prompt_rules": {},
-    }
-    await mcp_store.mcp.replace_mcp_bindings(thread_id=thread_id, bindings=[selection])
-    original = (await mcp_store.mcp.list_mcp_bindings(thread_id=thread_id))[0]
-    if change == "remove":
-        await mcp_store.mcp.replace_mcp_bindings(thread_id=thread_id, bindings=[])
-    else:
-        selection["rules"] = {"get_issue": {"policy": "deny"}}
-    await mcp_store.mcp.replace_mcp_bindings(thread_id=thread_id, bindings=[selection])
-    changed = (await mcp_store.mcp.list_mcp_bindings(thread_id=thread_id))[0]
-    assert changed["policy_revision"] > original["policy_revision"]
-
-
-async def test_unchanged_permissions_keep_their_revision(mcp_store: Storage):
+async def test_only_a_changed_binding_moves_its_revision(mcp_store: Storage):
     """Saving another connection must not refuse a call this connection is preparing."""
     job = await _create_job(mcp_store)
     first, second = await _connect(mcp_store, _OWNER), await _connect(mcp_store, _OWNER)
     thread_id = str(job["thread_id"])
     selections = [_permission_binding(first, "first"), _permission_binding(second, "second")]
-    await mcp_store.mcp.replace_mcp_bindings(thread_id=thread_id, bindings=selections)
+    for selection in selections:
+        await mcp_store.mcp.save_mcp_binding(thread_id=thread_id, binding=selection)
     original = await mcp_store.mcp.list_mcp_bindings(thread_id=thread_id)
-    await mcp_store.mcp.replace_mcp_bindings(thread_id=thread_id, bindings=selections)
-    unchanged = await mcp_store.mcp.list_mcp_bindings(thread_id=thread_id)
-    assert [row["policy_revision"] for row in unchanged] == [
-        row["policy_revision"] for row in original
-    ]
-    selections[1]["enabled"] = False
-    await mcp_store.mcp.replace_mcp_bindings(thread_id=thread_id, bindings=selections)
-    changed = await mcp_store.mcp.list_mcp_bindings(thread_id=thread_id)
-    assert changed[0]["policy_revision"] == original[0]["policy_revision"]
-    assert changed[1]["policy_revision"] > original[1]["policy_revision"]
+    assert [row["alias"] for row in original] == ["first", "second"]
+    await mcp_store.mcp.save_mcp_binding(thread_id=thread_id, binding=selections[1])
+    assert await mcp_store.mcp.list_mcp_bindings(thread_id=thread_id) == original
+    for change in ({"enabled": False}, {"rules": {"get_issue": {"policy": "deny"}}}):
+        selections[1] |= change
+        await mcp_store.mcp.save_mcp_binding(thread_id=thread_id, binding=selections[1])
+        changed = await mcp_store.mcp.list_mcp_bindings(thread_id=thread_id)
+        assert changed[0] == original[0]
+        assert changed[1]["policy_revision"] > original[1]["policy_revision"]
+        original = changed
 
 
-async def test_concurrent_replacements_cannot_merge_two_distinct_selections(mcp_store: Storage):
-    """The thread lock also serializes writes when there are no bindings yet."""
+async def test_saves_of_one_binding_take_turns(mcp_store: Storage):
+    """Also before the conversation has it: every save stores, and one of them is what stays."""
     job = await _create_job(mcp_store)
-    first, second = await _connect(mcp_store, _OWNER), await _connect(mcp_store, _OWNER)
+    connection = await _connect(mcp_store, _OWNER)
     thread_id = str(job["thread_id"])
+    aliases = [f"alias-{number}" for number in range(8)]
     await asyncio.gather(
-        *[
-            mcp_store.mcp.replace_mcp_bindings(
-                thread_id=thread_id, bindings=[_permission_binding(row, alias)]
+        *(
+            mcp_store.mcp.save_mcp_binding(
+                thread_id=thread_id, binding=_permission_binding(connection, alias)
             )
-            for row, alias in [(first, "first"), (second, "second")]
-        ]
-    )
-    assert (
-        len(
-            [
-                row
-                for row in await mcp_store.mcp.list_mcp_bindings(thread_id=thread_id)
-                if row["enabled"]
-            ]
+            for alias in aliases
         )
-        == 1
     )
+    [stored] = await mcp_store.mcp.list_mcp_bindings(thread_id=thread_id)
+    assert stored["alias"] in aliases
 
 
 async def test_saving_capabilities_moves_the_revision_it_is_fenced_against(
@@ -604,7 +522,6 @@ async def test_saving_capabilities_moves_the_revision_it_is_fenced_against(
         resources=[],
         resource_templates=[],
         prompts=[],
-        support={},
     )
 
     assert revision == row["capability_revision"] + 1
@@ -626,7 +543,6 @@ async def test_saving_capabilities_moves_the_revision_it_is_fenced_against(
         resources=[],
         resource_templates=[],
         prompts=[],
-        support={},
     )
     assert second == revision + 1
     replaced = await mcp_store.mcp.get_mcp_capabilities(connection_id=row["id"])
@@ -648,7 +564,6 @@ async def test_a_summary_counts_what_each_server_offers(mcp_store: Storage) -> N
             resources=[{"name": f"{name}.md"} for name in names[:1]],
             resource_templates=[],
             prompts=[],
-            support={"tools": "supported"},
         )
     summaries = await mcp_store.mcp.get_mcp_capability_summaries(
         connection_ids=[row["id"] for row in (offers, empty, unread)]
@@ -657,7 +572,6 @@ async def test_a_summary_counts_what_each_server_offers(mcp_store: Storage) -> N
         "server_name": "github",
         "server_version": "1.0",
         "protocol_version": "2026-07-28",
-        "support": {"tools": "supported"},
         "prompt_count": 0,
     }
     assert summaries == {
@@ -703,7 +617,6 @@ async def test_late_discovery_and_status_cannot_overwrite_changed_connection(
         resources=[],
         resource_templates=[],
         prompts=[],
-        support={},
     )
     assert revision == 0
     assert await mcp_store.mcp.get_mcp_capabilities(connection_id=row["id"]) is None
@@ -764,7 +677,6 @@ async def test_target_edit_invalidates_only_its_previous_discovery_and_flow(mcp_
         resources=[],
         resource_templates=[],
         prompts=[],
-        support={},
     )
     await mcp_store.mcp.set_mcp_connection_status(connection_id=row["id"], status="active")
     created_generation = await mcp_store.mcp.create_mcp_oauth_flow(
@@ -925,7 +837,6 @@ async def test_concurrent_diagnostics_publish_one_consistent_catalogue(mcp_store
             resources=[],
             resource_templates=[],
             prompts=[],
-            support={},
         )
 
     revisions = await asyncio.gather(save("first"), save("second"))
@@ -1289,9 +1200,7 @@ async def test_new_servers_join_existing_conversations_without_reenabling_opt_ou
     first = await _connect(mcp_store, _OWNER)
     thread = job["thread_id"]
     initial = (await mcp_store.mcp.list_mcp_bindings(thread_id=thread))[0]
-    await mcp_store.mcp.replace_mcp_bindings(
-        thread_id=thread, bindings=[{**initial, "enabled": False}], merge=True
-    )
+    await mcp_store.mcp.save_mcp_binding(thread_id=thread, binding={**initial, "enabled": False})
     second = await _connect(mcp_store, _OWNER)
     results = await asyncio.gather(
         *(mcp_store.mcp.list_mcp_bindings(thread_id=thread) for _ in range(3))
@@ -1334,19 +1243,3 @@ async def test_pausing_server_keeps_credentials_and_diagnostics_cannot_reenable_
     )
     assert resumed["enabled"]
     assert resumed["access_token_ciphertext"] == connection["access_token_ciphertext"]
-
-
-async def test_a_whole_selection_does_not_turn_off_a_server_it_never_saw(mcp_store):
-    job = await _create_job(mcp_store)
-    chosen = await _connect(mcp_store, _OWNER)
-    unseen = await _connect(mcp_store, _OWNER)
-    answer = await replace_thread_bindings(
-        job["thread_id"],
-        ReplaceBindingsRequest(
-            bindings=[McpBindingInput(connection_id=chosen["id"], enabled=False)]
-        ),
-        {"user_id": _OWNER},
-        mcp_store,
-    )
-    enabled = {binding.connection_id: binding.enabled for binding in answer.bindings}
-    assert enabled == {chosen["id"]: False, unseen["id"]: True}

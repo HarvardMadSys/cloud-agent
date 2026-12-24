@@ -6,13 +6,13 @@ import type {
   McpImportDraftApi,
 } from '@/lib/api/mcp';
 
-/** A discovered capability with no input schema and no annotations. */
+/** A discovered capability. */
 export function mcpCapability(
   kind: McpCapabilityKind,
   name: string,
   description = '',
 ): McpCapabilityApi {
-  return { kind, name, description, input_schema: null, annotations: {} };
+  return { kind, name, description };
 }
 
 /** A tested remote connection signed in with OAuth. */
@@ -33,20 +33,14 @@ export function mcpConnection(overrides: Partial<McpConnectionApi> = {}): McpCon
     account_label: null,
     has_credential: true,
     secret_hint: null,
-    expires_at: null,
     config_revision: 1,
     authorization_epoch: 1,
-    capability_revision: 1,
-    request_timeout_s: null,
     server_name: 'notion',
     server_version: '1.0.0',
     protocol_version: '2025-06-18',
     tool_count: 2,
     resource_count: 0,
     prompt_count: 0,
-    support: {},
-    created_at: null,
-    updated_at: null,
     ...overrides,
   };
 }
@@ -66,10 +60,6 @@ export function mcpBinding(overrides: Partial<McpBindingApi> = {}): McpBindingAp
     tools: {},
     resources: {},
     prompts: {},
-    config_revision: 1,
-    authorization_epoch: 1,
-    capability_revision: 1,
-    policy_revision: 1,
     ...overrides,
   };
 }

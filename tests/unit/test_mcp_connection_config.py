@@ -271,7 +271,6 @@ class TestConfigImport:
             args = ["mcp-server-fetch==1.2.3"]
             """
         )
-        assert result.dialect == "toml"
         draft = result.drafts[0]
         assert draft.package_ecosystem == "pypi"
         assert draft.launch is not None and draft.launch.command == "uvx"

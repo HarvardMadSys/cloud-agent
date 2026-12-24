@@ -24,7 +24,7 @@ pytestmark = pytest.mark.asyncio
 @pytest.mark.parametrize("owned", [True, False])
 async def test_streamable_session_releases_only_its_own_client(monkeypatch, owned):
     http = _client(lambda request: httpx.Response(204))
-    monkeypatch.setattr(transports, "build_client", lambda config: http)
+    monkeypatch.setattr(transports, "build_client", lambda: http)
     monkeypatch.setattr(
         transports, "discover_server", AsyncMock(return_value=protocol.Handshake("2025-11-25"))
     )

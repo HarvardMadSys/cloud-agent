@@ -34,7 +34,6 @@ class McpConnectionRepository(Protocol):
         auth_config: dict[str, Any],
         template: str | None = None,
         account_label: str | None = None,
-        request_timeout_s: float | None = None,
         reuse_pending: bool = False,
         access_token_ciphertext: str | None = None,
         auth_config_patch: Mapping[str, Any] | None = None,
@@ -51,10 +50,8 @@ class McpConnectionRepository(Protocol):
         instead of inserting another row. Existing credentials and settings are
         never changed; authenticated accounts remain independent.
 
-        ``access_token_ciphertext`` and ``sealed_launch_spec`` are written in
-        the same transaction as the insert. A rejected write raises
-        :class:`~cloud_agent.mcp.errors.McpCredentialWriteRejected` and leaves
-        no row.
+        ``access_token_ciphertext`` and ``sealed_launch_spec`` are part of the
+        inserted row.
         """
         ...
 
@@ -63,9 +60,8 @@ class McpConnectionRepository(Protocol):
     ) -> list[dict[str, Any]]:
         """Insert every draft, with its credentials, in one transaction.
 
-        One rejected credential write or a later insert failure rolls the whole
-        batch back. Callers encrypt before this call, so a missing key never
-        reaches it.
+        A failed insert rolls the whole batch back. Callers encrypt before this
+        call, so a missing key never reaches it.
         """
         ...
 
@@ -80,7 +76,6 @@ class McpConnectionRepository(Protocol):
         launch_spec: dict[str, Any] | None = None,
         auth_kind: str | None = None,
         account_label: str | None = None,
-        request_timeout_s: float | None = None,
     ) -> dict[str, Any] | None:
         """Apply a configuration edit, refusing a stale revision.
 
@@ -314,7 +309,6 @@ class McpConnectionRepository(Protocol):
         resources: list[dict[str, Any]],
         resource_templates: list[dict[str, Any]],
         prompts: list[dict[str, Any]],
-        support: dict[str, Any],
         expected_authorization_epoch: int | None = None,
         expected_capability_revision: int | None = None,
         expected_credential_version: int | None = None,
@@ -379,21 +373,10 @@ class McpConnectionRepository(Protocol):
         """
         ...
 
-    async def list_mcp_bindings(
-        self, *, thread_id: str, add_defaults: bool = True
-    ) -> list[dict[str, Any]]:
-        """Ensure default bindings for the owner's servers and return all overrides.
-
-        With add_defaults=False nothing is written, and a server without a binding is left out.
-        """
+    async def list_mcp_bindings(self, *, thread_id: str) -> list[dict[str, Any]]:
+        """Ensure default bindings for the owner's servers and return all overrides."""
         ...
 
-    async def replace_mcp_bindings(
-        self, *, thread_id: str, bindings: list[dict[str, Any]], merge: bool = False
-    ) -> None:
-        """Replace a conversation's selection wholesale.
-
-        With merge=True only named servers change. Otherwise unmentioned
-        existing bindings become disabled opt-outs instead of disappearing.
-        """
+    async def save_mcp_binding(self, *, thread_id: str, binding: dict[str, Any]) -> None:
+        """Store one server of a conversation's selection; the others keep theirs."""
         ...

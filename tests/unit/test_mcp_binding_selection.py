@@ -58,7 +58,6 @@ class _Store:
                 "resources": [],
                 "resource_templates": [],
                 "prompts": [],
-                "support": {},
                 "discovered_at": datetime.now(UTC),
             }
         return connection_id

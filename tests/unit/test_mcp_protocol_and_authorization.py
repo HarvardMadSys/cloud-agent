@@ -627,13 +627,6 @@ class TestSessions:
         assert second is not first
         assert [secret for _, secret in opened] == ["token-v1", "token-v2"]
 
-        # And the timeout, which lives on the connection rather than the token.
-        third = await built.open(
-            self._connection(request_timeout_s=45.0), secret="token-v2", key=key
-        )
-        assert third is not second
-        assert len(opened) == 3
-
     @pytest.mark.asyncio
     async def test_a_repointed_connection_rebuilds_the_session(self) -> None:
         """The target is part of what a cached session was opened for."""

@@ -301,16 +301,13 @@ def without_short_keys(
 
 
 def import_secrets(
-    draft: config_import.ImportDraft,
-    *,
-    env_secrets: Mapping[str, str],
-    server_secrets: Mapping[str, Mapping[str, str]],
+    draft: config_import.ImportDraft, *, server_secrets: Mapping[str, Mapping[str, str]]
 ) -> dict[str, str]:
     """Values an imported draft carries or the caller supplied for it."""
     secrets = {secret.name: secret.value for secret in draft.secrets if secret.value}
     supplied = server_secrets.get(draft.label, {})
     for secret in draft.secrets:
-        value = supplied.get(secret.name, env_secrets.get(secret.name))
+        value = supplied.get(secret.name)
         if secret.value is None and value is not None:
             secrets[secret.name] = value
     return secrets
@@ -321,7 +318,6 @@ def prepare_import_draft(
     *,
     user_id: str,
     locations: Mapping[str, str],
-    env_secrets: Mapping[str, str],
     server_secrets: Mapping[str, Mapping[str, str]],
 ) -> dict[str, Any]:
     """One import draft, with credentials encrypted and nothing written yet."""
@@ -349,7 +345,7 @@ def prepare_import_draft(
             if header_name == draft.header_auth.header_name
             else "",
         }
-    secrets = import_secrets(draft, env_secrets=env_secrets, server_secrets=server_secrets)
+    secrets = import_secrets(draft, server_secrets=server_secrets)
     if refusal := sandbox.refusal(parsed_location, draft.auth_kind):
         raise _invalid(f"{draft.label}: {refusal}")
     access_token_ciphertext = None

@@ -189,24 +189,19 @@ class RemoteTransportConfig:
     secret: str | None = None
     protocol_version: str = ""
     session_id: str | None = None
-    request_timeout: float | None = None
 
 
-def _request_timeout(config: RemoteTransportConfig) -> float:
-    if config.request_timeout is not None:
-        return config.request_timeout
-    return number_setting("mcp_request_timeout_s")
-
-
-def _http_timeout(config: RemoteTransportConfig) -> httpx.Timeout:
-    return httpx.Timeout(_request_timeout(config), connect=number_setting("mcp_connect_timeout_s"))
+def _http_timeout() -> httpx.Timeout:
+    return httpx.Timeout(
+        number_setting("mcp_request_timeout_s"), connect=number_setting("mcp_connect_timeout_s")
+    )
 
 
 @contextlib.asynccontextmanager
-async def _call_deadline(config: RemoteTransportConfig, method: str) -> AsyncIterator[None]:
+async def _call_deadline(method: str) -> AsyncIterator[None]:
     """Bound one whole call by the request timeout, which httpx applies to each operation."""
     try:
-        async with asyncio.timeout(_request_timeout(config)):
+        async with asyncio.timeout(number_setting("mcp_request_timeout_s")):
             yield
     except TimeoutError as exc:
         raise TransportError(f"the server did not answer {method!r} before the timeout") from exc
@@ -349,7 +344,7 @@ class StreamableHttpTransport:
 
         One the server refused because it had ended the session is sent once more, in a new one.
         """
-        async with _call_deadline(self._config, method):
+        async with _call_deadline(method):
             try:
                 return await self._exchange(method, params, input_schema=input_schema)
             except SessionEnded as exc:
@@ -432,7 +427,7 @@ class StreamableHttpTransport:
 
     async def notify(self, method: str) -> None:
         """Send one notification, which expects no reply."""
-        async with _call_deadline(self._config, method):
+        async with _call_deadline(method):
             response = await self._post(encode_notification(method), method=method, params=None)
             try:
                 await self._raise_for_status(response, method)
@@ -463,7 +458,7 @@ class StreamableHttpTransport:
             config.endpoint.url,
             content=payload,
             headers=headers,
-            timeout=_http_timeout(config),
+            timeout=_http_timeout(),
         )
         try:
             # Streamed: read_bounded bounds the body, and a server may hold it open for an answer to
@@ -518,7 +513,7 @@ class StreamableHttpTransport:
                     "DELETE",
                     config.endpoint.url,
                     headers=build_headers(config, body=False),
-                    timeout=_http_timeout(config),
+                    timeout=_http_timeout(),
                 )
                 await read_bounded(await self._client.send(request, stream=True))
             except (httpx.HTTPError, TransportError):
@@ -597,9 +592,9 @@ async def _resolve_or_refuse(endpoint: NormalizedEndpoint, policy: EgressPolicy)
         ) from exc
 
 
-def build_client(config: RemoteTransportConfig) -> httpx.AsyncClient:
+def build_client() -> httpx.AsyncClient:
     """Build the HTTP client a transport dials with."""
-    return pinned_client(_http_timeout(config))
+    return pinned_client(_http_timeout())
 
 
 def pinned_client(timeout: httpx.Timeout) -> httpx.AsyncClient:
@@ -782,7 +777,7 @@ async def connect_streamable(
 ) -> tuple[StreamableHttpTransport, Handshake]:
     """Open an HTTP connection, detecting which protocol era the server speaks."""
     transport = StreamableHttpTransport(
-        config, client or build_client(config), owns_client=client is None
+        config, client or build_client(), owns_client=client is None
     )
     try:
         return transport, await _agree(transport)

@@ -19,13 +19,6 @@ async def test_handshake_does_not_offer_an_unimplemented_elicitation_form():
     assert protocol.request_meta("2026-07-28")[protocol.META_CLIENT_CAPABILITIES] == advertised
 
 
-def test_diagnostics_report_unimplemented_optional_handlers_truthfully():
-    states = protocol.support_states({"elicitation": {"form": {}}, "roots": {}, "sampling": {}})
-    assert states["elicitation"] == "unsupported"
-    assert states["sampling"] == "unsupported"
-    assert states["roots"] == "platform-bridge"
-
-
 def test_advertised_roots_request_returns_the_empty_authorized_set():
     request = decode('{"jsonrpc":"2.0","id":7,"method":"roots/list"}')[0]
     answer = json.loads(transports._answer(request))
