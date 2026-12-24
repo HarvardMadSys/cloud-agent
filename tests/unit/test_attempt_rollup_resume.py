@@ -409,12 +409,12 @@ def _small_job() -> list[dict[str, Any]]:
     ]
 
 
-#: Attempt 1's responses (10 + 20 input) and attempt 2's last total (40 input).
+#: Attempt 1's responses (10 + 20 input) and attempt 2's two results (30 + 40 input).
 _SMALL_JOB_TOTALS = {
-    "input_tokens": 70,
-    "output_tokens": 35,
-    "cache_read_tokens": 700,
-    "cache_write_tokens": 14,
+    "input_tokens": 100,
+    "output_tokens": 48,
+    "cache_read_tokens": 1000,
+    "cache_write_tokens": 21,
     "reasoning_tokens": 4,
 }
 
@@ -422,10 +422,10 @@ _SMALL_JOB_TOTALS = {
 @pytest.mark.parametrize(
     ("runtime", "normalized"),
     [
-        # Disjoint counters: (10 + 100 + 5) + (20 + 200 + 0) + (40 + 400 + 9).
-        ("claude-code", 784),
-        # Input already includes cache hits: 10 + 20 + 40.
-        ("codex", 70),
+        # Disjoint counters: (10 + 100 + 5) + (20 + 200 + 0) + (30 + 300 + 7) + (40 + 400 + 9).
+        ("claude-code", 1121),
+        # Input already includes cache hits: 10 + 20 + 30 + 40.
+        ("codex", 100),
         (None, None),
     ],
 )
@@ -616,6 +616,10 @@ def test_a_stored_state_that_cannot_be_resumed_is_logged_with_its_cause(caplog) 
         ([state], "state_malformed"),
         ({**state, "reducer_version": ATTEMPT_ROLLUP_VERSION - 1}, "state_reducer_version"),
         ({"reducer_version": ATTEMPT_ROLLUP_VERSION}, "state_malformed"),
+        (
+            {key: value for key, value in state.items() if key != "result_usage"},
+            "state_malformed",
+        ),
         ({**state, "event_seq": len(events) + 1}, "state_ahead"),
     ]
     for stored, cause in cases:

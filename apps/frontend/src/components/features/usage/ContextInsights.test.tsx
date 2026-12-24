@@ -65,6 +65,7 @@ function row(id: string, overrides: Partial<ConversationContext> = {}): Conversa
     attempts: 3,
     attempts_profiled: 3,
     main_requests: 40,
+    subagent_requests: 0,
     peak_prompt_tokens: 120_000,
     latest_prompt_tokens: 40_000,
     context_window: 272_000,
@@ -87,6 +88,7 @@ function page(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage
       compactions: 2,
       peak_prompt_tokens: 120_000,
       deleted_conversation_runs: 4,
+      turns: 9,
     },
     profiling: { pending_attempts: 0, pending_capped: false, complete: true },
     conversations: [

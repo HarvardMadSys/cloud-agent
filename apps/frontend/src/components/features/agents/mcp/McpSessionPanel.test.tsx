@@ -104,6 +104,55 @@ describe('McpSessionPanel', () => {
     );
   });
 
+  it.each([
+    ['chosen tools', { selection_pending: false, tools: { search: 'deny', fetch: 'allow' } }],
+    ['only denials', { selection_pending: false, tools: { search: 'deny', fetch: 'deny' } }],
+    ['every tool but one', { selection_pending: true, tools: { search: 'deny' } }],
+    ['a program', { selection_pending: false, location: 'sandbox', tools: { search: 'deny' } }],
+  ] as Array<[string, Partial<McpBindingApi>]>)(
+    'changes no permission when it switches a server with %s off and on',
+    async (_name, chosen) => {
+      const saved = { ...binding, ...chosen };
+      mockedBindings.mockResolvedValue({ bindings: [saved] });
+      mockedUpdate.mockImplementation(async (_thread, request) => ({
+        bindings: [{ ...saved, enabled: request.enabled }],
+      }));
+      render(<McpSessionPanel threadId="thread-1" />);
+      const use = await screen.findByRole('switch', { name: /Use Team wiki/ });
+      for (const enabled of [false, true]) {
+        fireEvent.click(use);
+        await waitFor(() =>
+          expect(mockedUpdate).toHaveBeenLastCalledWith('thread-1', {
+            connection_id: 3,
+            alias: 'wiki',
+            enabled,
+            use_defaults: saved.selection_pending,
+            tools: saved.tools,
+            resources: {},
+            prompts: {},
+          }),
+        );
+        await waitFor(() => expect(use).toHaveAttribute('aria-checked', String(enabled)));
+      }
+    },
+  );
+
+  it('keeps the denial of a tool the server does not list at the moment', async () => {
+    mockedBindings.mockResolvedValue({
+      bindings: [{ ...binding, tools: { search: 'allow', remove: 'deny', gone: 'allow' } }],
+    });
+    render(<McpSessionPanel threadId="thread-1" />);
+    fireEvent.click(await screen.findByText('Tools and permissions'));
+    expect(screen.queryByRole('radiogroup', { name: 'Policy for remove' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save permissions' }));
+    await waitFor(() =>
+      expect(mockedUpdate).toHaveBeenCalledWith(
+        'thread-1',
+        expect.objectContaining({ tools: { search: 'allow', remove: 'deny' } }),
+      ),
+    );
+  });
+
   it('saves tool, prompt and resource permissions for only the edited server', async () => {
     mockedBindings.mockResolvedValue({ bindings: [binding, unavailable] });
     render(<McpSessionPanel threadId="thread-1" />);

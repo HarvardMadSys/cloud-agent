@@ -1,29 +1,12 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
-import { createAgentJob } from '@/lib/api/agents';
-import type {
-  AgentConfigApi,
-  AgentJobApi,
-  AgentPluginInputApi,
-  CreateAgentJobRequest,
-  GoalInputApi,
-} from '@/lib/api/agents';
-import { isComposerSubmit } from './composerKeys';
-import { isFirstVisit, NEW_TASK_PROMPT_ID, useFirstRun } from '../firstRun';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import type { AgentConfigApi, AgentPluginInputApi } from '@/lib/api/agents';
+import { isFirstVisit, useFirstRun } from '../firstRun';
 import { GettingStartedChecklist } from './GettingStartedChecklist';
-import { githubAccessUrl, leaveFor } from '../githubAccess';
-import {
-  forgetComposerDraft,
-  onGitHubAccessRequest,
-  peekComposerDraft,
-  rememberReturn,
-} from '../githubReturn';
-import { useComposerConfig } from './useComposerConfig';
+import { forgetComposerDraft, peekComposerDraft } from '../githubReturn';
 import { useOfferedEffort } from './effort';
 import { useAuth, useT } from '@/components/providers';
-import { failure, say } from '@/lib/i18n/translate';
 import { useComposerDraftStore } from './useComposerDraft';
 import { Picker } from './Picker';
 import { PromptRewrite } from './PromptRewrite';
@@ -38,18 +21,13 @@ import {
 } from '../job-detail/ComposerOptions';
 import { DeferredCreateRepositoryDialog } from './DeferredCreateRepositoryDialog';
 import { ComposerPlusMenu } from './ComposerPlusMenu';
-import { ComposerCommandMenu } from './ComposerCommandMenu';
 import { useContextCommandDialog } from '../context/ContextCommandDialog';
-import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import { useAttachments } from '../attachments/useAttachments';
 import { useFileDrop } from '../attachments/useFileDrop';
 import { useGoalCommand } from '../goal/useGoalCommand';
 import { mcpBlockedReason, useComposerMcp } from '../mcp/useComposerMcp';
 import { useComposerSsh } from '../ssh/useComposerSsh';
-import { useSkillLibrary } from '../skills/useSkillLibrary';
-import type { SelectedSkillApi } from '@/lib/api/skills';
 import { readNewTaskDraft } from './newTaskDraft';
-import { newTaskRequest } from './newTaskRequest';
 import { pluginGate } from './pluginGate';
 import { branchListNote, ownBranch, useBranchChoice, useBranchList } from './useBranchChoice';
 import { useRepositoryChoice } from './useRepositoryChoice';
@@ -59,13 +37,19 @@ import { NewTaskContextBar, useEnvironmentSummary } from './NewTaskContextBar';
 import { NewTaskDialogs } from './NewTaskDialogs';
 import { NewTaskFrame, NewTaskHeading } from './NewTaskHeading';
 import { NewTaskNotices } from './NewTaskNotices';
+import { NewTaskPrompt } from './NewTaskPrompt';
+import { NewTaskStatus } from './NewTaskStatus';
 import { SourceControlNotice } from './SourceControlNotice';
-import { canRunInRepository, selectableRepos } from './repositoryChoice';
+import { selectableRepos } from './repositoryChoice';
+import { runReadiness } from './runReadiness';
 import { useRoomUnderBox } from './roomUnderBox';
-import { forgetComposerConfig } from './keptComposerConfig';
 import { ComposerModeNotices, PlanHint } from './SubscriptionMode';
-import { TASK_PROMPT, taskBoxClass, TaskControlsOutline } from './taskBox';
+import { taskBoxClass, TaskControlsOutline } from './taskBox';
 import { useFocusOnArrival } from './useFocusOnArrival';
+import { useGitHubTrip } from './useGitHubTrip';
+import { useNewTaskConfig } from './useNewTaskConfig';
+import { useNewTaskSend } from './useNewTaskSend';
+import { useSkillChoice } from './useSkillChoice';
 import { useTypedTask } from './useTypedTask';
 import { useComposerMode } from './useComposerMode';
 import { useComposerModel } from './useComposerModel';
@@ -74,15 +58,12 @@ import { EnvironmentPicker, type EnvironmentSelection } from '../environment/Env
 import { UserAvatar } from './UserAvatar';
 import { UserHomeInsights } from './UserHomeInsights';
 import { useUserHomeProfile } from './useUserHomeProfile';
-import { AUTO_GROW_CLASS, useAutoGrow } from './useAutoGrow';
+import { useAutoGrow } from './useAutoGrow';
 import { useStarterInsert } from './suggestionStarter';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { useAction } from '@/lib/useAction';
 import { useMountedRef } from '@/lib/useMountedRef';
-import { useAgentReads } from '../AgentReadProvider';
 import { useWasDrawn } from '../opening';
-import { openCreatedTask } from '../taskOpening';
-import { ErrorText } from '@/components/ui/ErrorText';
 
 export function TaskComposer({ initialRepo }: { initialRepo?: string }) {
   const { state } = useAuth();
@@ -93,8 +74,6 @@ export function TaskComposer({ initialRepo }: { initialRepo?: string }) {
 }
 
 function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; userId?: string }) {
-  const router = useRouter();
-  const reads = useAgentReads();
   const t = useT();
   const userProfile = useUserHomeProfile(userId);
   // A create made before New task was opened again can land while it shows that task's text, which
@@ -114,12 +93,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     return saved ?? (returning ? { ...returning, effort: '', branch: '', plugins: [] } : null);
   });
   const [task, setTask] = useState(() => draft?.task ?? '');
-  const skillLibrary = useSkillLibrary(userId);
-  const [chosenSkills, setChosenSkills] = useState<SelectedSkillApi[] | null>(null);
-  const selectedSkills =
-    chosenSkills ?? skillLibrary.skills.filter((skill) => skill.default_enabled);
-  const pendingSkillDefaults =
-    chosenSkills === null && (skillLibrary.loading || !!skillLibrary.error);
+  const skills = useSkillChoice(userId);
+  const { chosenSkills, selectedSkills } = skills;
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [plugins, setPlugins] = useState<AgentPluginInputApi[]>(() => draft?.plugins ?? []);
   const [pluginsOpen, setPluginsOpen] = useState(false);
@@ -151,16 +126,14 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const [unavailableRepo, setUnavailableRepo] = useState<string | null>(null);
   const { busy: refreshing, run: runRefresh } = useAction();
   const [createRepositoryOpen, setCreateRepositoryOpen] = useState(false);
-  const [leaving, setLeaving] = useState<'connect' | 'manage' | null>(null);
   const keyboardHintId = useId();
   const firstRun = useFirstRun();
-  const { configRead } = firstRun;
   const branchChoice = useBranchChoice(draft);
   const { branches, branch, branchOptionsRepo } = branchChoice;
   const modes = useComposerMode(config, draft);
   const { mode, runtime, setRuntime } = modes;
   const composerModel = useComposerModel(draft, runtime, mode, modes.switchMode);
-  const { draftFields, requestFields, adoptModels, missingModel } = composerModel;
+  const { draftFields, requestFields, missingModel } = composerModel;
   const { model, connectionId } = composerModel.choice;
   const [effort, setEffort] = useState(draft?.effort ?? '');
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -186,43 +159,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     });
   const draftValue = draftFor(repository.held);
   useEffect(() => saveDraft(draftValue), [saveDraft, draftValue]);
-  const goalCommand = useGoalCommand({
-    value: task,
-    setValue: setTask,
-    focusComposer: () => taskBox.current?.focus(),
-    setHint: setGoalHint,
-    onApply: applyGoalObjective,
-    onError: setError,
-    onContext: contextCommand.open,
-  });
-
-  // Depending on `t` would refetch the config on every language change.
-  const tRef = useRef(t);
-  tRef.current = t;
-
-  const applyConfig = useCallback(
-    (cfg: AgentConfigApi, kept = false) => {
-      // This locks the box, and a browser may keep the caret in it, where every key is lost.
-      if (cfg.github_load_status === 'unavailable') taskBox.current?.blur();
-      setConfig(cfg);
-      setProvisional(kept);
-      adoptModels(cfg, kept);
-      // What a kept answer does not offer may have been added since: it takes no choice away.
-      if (kept) return;
-      configRead(cfg);
-      // A re-read keeps every choice still on offer and drops only the others.
-      const repos = selectableRepos(cfg);
-      setRepo((current) =>
-        current === TEMPORARY_WORKSPACE || (current && repos.includes(current))
-          ? current
-          : repos.length === 0
-            ? TEMPORARY_WORKSPACE
-            : '',
-      );
-      setRuntime((current) => (current && cfg.runtimes.includes(current) ? current : ''));
-    },
-    [adoptModels, configRead, setRepo, setRuntime],
-  );
 
   useRepositoryRequest({
     initialRepo,
@@ -241,26 +177,19 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     if (draft) forgetComposerDraft(userId);
   }, [draft, userId]);
 
-  // A configured App that failed to load stops every new task, a temporary workspace's too: the
-  // create endpoint answers 503 until it is back.
-  const locked = config?.github_load_status === 'unavailable';
-  const {
-    loading,
-    refreshing: configRefreshing,
-    refresh: refreshConfig,
-  } = useComposerConfig(
-    applyConfig,
-    (cause) => {
-      setProvisional(false);
-      setConfig((current) => (current?.github_load_status === 'unavailable' ? current : null));
-      setError(say(tRef.current, failure(cause, 'composer.loadConfigFailed')));
-    },
-    locked,
+  const { applyConfig, locked, loading, configRefreshing, refreshConfig } = useNewTaskConfig({
+    config,
+    setConfig,
+    setProvisional,
+    taskBox,
+    adoptModels: composerModel.adoptModels,
+    configRead: firstRun.configRead,
+    setRepo,
+    setRuntime,
+    setError,
+    t,
     userId,
-    // However recent, the kept answer can predate the owner's newest turn, whose model a new task
-    // starts on.
-    true,
-  );
+  });
 
   // A switch to a pair without the chosen level puts it back on Auto.
   const effortChoice = useOfferedEffort(
@@ -282,60 +211,77 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     t,
   );
 
+  const send = useNewTaskSend({
+    userId,
+    task,
+    draftStore,
+    mounted,
+    attachments,
+    choices: {
+      temporary,
+      repo,
+      chosenSkills,
+      mcp,
+      ssh,
+      plugins,
+      runtime,
+      requestFields,
+      environmentSelection,
+      effort,
+    },
+    branch,
+    branchOptionsRepo,
+    savedBranch,
+    pluginsBlocked,
+    pluginBlockedReason,
+    setGoalHint,
+    setSubmitting,
+    setError,
+    t,
+  });
+  const goalCommand = useGoalCommand({
+    value: task,
+    setValue: setTask,
+    focusComposer: () => taskBox.current?.focus(),
+    setHint: setGoalHint,
+    onApply: send.applyGoalObjective,
+    onError: setError,
+    onContext: contextCommand.open,
+  });
+
   const disconnected = config?.github_connected === false;
   const canConnect = Boolean(config?.github_install_url) && !locked;
   // Connected, but the App has been given no repository yet.
   const noRepositories = config?.github_connected === true && config.repos.length === 0;
-  const busy = submitting || goalCommand.busy || Boolean(repo && environmentStatus === 'loading');
-  const missingRepository = config?.github_connected === true && !repo;
-  const canRun =
-    canRunInRepository(config, repo, configRefreshing) &&
-    task.trim().length > 0 &&
-    !busy &&
-    !(repo && !environmentSelection && environmentStatus !== 'error') &&
-    // A file still in flight has no id yet: running now would queue a job without the attachment.
-    !attachments.uploading &&
-    !pluginsBlocked &&
-    Boolean(repo && runtime && model);
+  const { busy, missingRepository, canRun } = runReadiness({
+    config,
+    repo,
+    configRefreshing,
+    task,
+    starting: submitting || goalCommand.busy,
+    environmentStatus,
+    environmentSelection,
+    uploading: attachments.uploading,
+    pluginsBlocked,
+    runtime,
+    model,
+  });
   useFocusOnArrival(taskBox, locked);
   const drop = useFileDrop({
     disabled: locked || busy,
     onDrop: (files) => void attachments.addDropped(files, setError),
   });
 
-  /** Go to GitHub for one step and come back here with the draft intact. */
-  async function goToGitHub(kind: 'connect' | 'manage') {
-    setLeaving(kind);
-    setError(null);
-    // Either trip is for a repository: come back to the picker, not to the temporary workspace.
-    if (temporary) saveDraft(draftFor(''));
-    rememberReturn(
-      // A temporary workspace's link would ask for one again, ahead of the draft.
-      initialRepo && initialRepo !== TEMPORARY_WORKSPACE
-        ? `/?repo=${encodeURIComponent(initialRepo)}`
-        : '/',
-      { task, repo: temporary ? '' : repo, runtime, ...draftFields },
-      userId,
-    );
-    try {
-      const url = await githubAccessUrl(kind);
-      if (url) {
-        // The trip changes what the account's last answer says.
-        forgetComposerConfig();
-        leaveFor(url);
-        return;
-      }
-      router.push('/settings/integrations');
-    } catch (cause: unknown) {
-      setError(say(t, failure(cause, 'composer.loadConfigFailed')));
-    }
-    setLeaving(null);
-  }
-
-  // The sidebar's getting-started step leaves from here, so the draft goes with it.
-  const goToGitHubRef = useRef(goToGitHub);
-  goToGitHubRef.current = goToGitHub;
-  useEffect(() => onGitHubAccessRequest((kind) => void goToGitHubRef.current(kind)), []);
+  const { leaving, goToGitHub } = useGitHubTrip({
+    initialRepo,
+    userId,
+    temporary,
+    returnDraft: { task, repo: temporary ? '' : repo, runtime, ...draftFields },
+    saveDraft,
+    repositoryDraft: () => draftFor(''),
+    setError,
+    t,
+  });
 
   function openRepositoryPicker(fromTask: boolean) {
     setRepoPickerFromTask(fromTask);
@@ -359,56 +305,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     }
   }
 
-  function requestBody(prompt: string, goal?: GoalInputApi): CreateAgentJobRequest {
-    return newTaskRequest(
-      {
-        temporary,
-        repo,
-        chosenSkills,
-        attachments,
-        mcp,
-        ssh,
-        plugins,
-        runtime,
-        requestFields,
-        // `branch` is empty until the list is read; the owner's own pick need not wait for it. A
-        // temporary workspace has no branch, though a draft carried from one may name it.
-        branch: temporary || branchOptionsRepo === repo ? branch : savedBranch,
-        environmentSelection,
-        effort,
-      },
-      prompt,
-      goal,
-    );
-  }
-
-  /**
-   * `/goal <objective>` on a task that does not exist yet: one request, so a failure leaves no task
-   * behind. A refused creation is thrown; the command reports it and keeps the text. No
-   * `max_rounds`: an absent bound is what "unlimited" means.
-   */
-  async function applyGoalObjective(objective: string): Promise<void> {
-    if (pluginsBlocked) throw new Error(pluginBlockedReason);
-    const snapshot = draftStore.capture();
-    setGoalHint(null);
-    const job = await attachments.whileSending(
-      createAgentJob(requestBody(objective, { objective }), { account: userId }),
-    );
-    draftStore.acknowledge(snapshot);
-    openCreated(job, objective);
-  }
-
-  /**
-   * Go to the task just created from `sent`, which its page shows until the conversation has
-   * loaded.
-   */
-  function openCreated(job: AgentJobApi, sent: string, firstMessage = false) {
-    if (!mounted.current) return;
-    reads.prefetch(job.id, { opening: true });
-    openCreatedTask(job, sent, { firstMessage });
-    router.push(`/${job.id}`);
-  }
-
   async function run() {
     if (!canRun) {
       if (missingRepository && task.trim() && !busy) openRepositoryPicker(true);
@@ -416,19 +312,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       return;
     }
     if (await goalCommand.submit()) return;
-    setSubmitting(true);
-    setError(null);
-    try {
-      const snapshot = draftStore.capture();
-      const job = await attachments.whileSending(
-        createAgentJob(requestBody(task.trim()), { account: userId }),
-      );
-      draftStore.acknowledge(snapshot);
-      openCreated(job, task.trim(), true);
-    } catch (cause: unknown) {
-      setError(say(t, failure(cause, 'composer.startFailed')));
-      setSubmitting(false);
-    }
+    await send.sendTask();
   }
 
   const firstVisit = !loading && isFirstVisit(firstRun);
@@ -464,49 +348,20 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         className={`${taskBoxClass(still)} ${drop.className} ${locked || noRepositories ? 'mt-3' : 'mt-8'} ${locked ? 'bg-surface-muted' : ''}`}
       >
         <ComposerFrame.Provider value={composerFrame}>
-          <ComposerCommandMenu
-            id={goalCommand.menuId}
-            entries={goalCommand.entries}
-            activeIndex={goalCommand.activeIndex}
-            onHighlight={goalCommand.onHighlight}
-            onChoose={goalCommand.onChoose}
-          />
-          <AttachmentStrip
-            entries={attachments.entries}
-            onRemove={attachments.remove}
-            disabled={submitting}
-          />
-
-          <textarea
-            ref={taskBox}
-            rows={3}
-            value={task}
-            onPaste={(event) => {
-              if (locked || busy) return;
-              attachments.onPaste(event);
-            }}
-            onChange={(event) => {
-              setTask(event.target.value);
+          <NewTaskPrompt
+            taskBox={taskBox}
+            task={task}
+            onTaskChange={(next) => {
+              setTask(next);
               if (goalHint) setGoalHint(null);
             }}
-            onKeyDown={(event) => {
-              // While the menu shows, Enter confirms the highlighted command instead of sending.
-              if (goalCommand.onKeyDown(event)) return;
-              if (!isComposerSubmit(event)) return;
-              event.preventDefault();
-              void run();
-            }}
-            // The caret never leaves the box, so the highlighted row is named to it. No `aria-
-            // expanded`: the textbox role does not support it.
-            aria-autocomplete="list"
-            aria-controls={goalCommand.open ? goalCommand.menuId : undefined}
-            aria-activedescendant={goalCommand.activeId}
-            id={NEW_TASK_PROMPT_ID}
-            disabled={locked}
-            aria-label={t('composer.heading')}
-            placeholder={t('composer.placeholder')}
-            aria-describedby={modes.describedBy(keyboardHintId)}
-            className={`${TASK_PROMPT} ${AUTO_GROW_CLASS}`}
+            goalCommand={goalCommand}
+            attachments={attachments}
+            submitting={submitting}
+            locked={locked}
+            busy={busy}
+            describedBy={modes.describedBy(keyboardHintId)}
+            onRun={() => void run()}
           />
 
           {loading ? (
@@ -549,7 +404,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                     onFiles={attachments.add}
                     onOpenSkills={() => setSkillsOpen(true)}
                     skillSummary={
-                      pendingSkillDefaults
+                      skills.pendingSkillDefaults
                         ? t('attach.skillsDefaults')
                         : String(selectedSkills.length)
                     }
@@ -630,25 +485,13 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         </ComposerFrame.Provider>
       </div>
 
-      {pluginsBlocked ? (
-        <ErrorText role="alert" className="mt-3 text-center text-sm">
-          {pluginBlockedReason}{' '}
-          <button type="button" className="underline" onClick={() => setPluginsOpen(true)}>
-            {t('plugins.manage')}
-          </button>
-        </ErrorText>
-      ) : null}
-
-      {leaving === 'connect' ? (
-        <p role="status" className="mt-3 text-center text-xs leading-5 text-secondary">
-          {t('connect.leaving')}
-        </p>
-      ) : null}
-
-      {/* Not drawn: Run's mark and title say the key. It still describes the box. */}
-      <p id={keyboardHintId} hidden>
-        {t('composer.keyboardHint')}
-      </p>
+      <NewTaskStatus
+        pluginsBlocked={pluginsBlocked}
+        pluginBlockedReason={pluginBlockedReason}
+        onManagePlugins={() => setPluginsOpen(true)}
+        leaving={leaving === 'connect'}
+        keyboardHintId={keyboardHintId}
+      />
 
       {userId ? (
         <UserHomeInsights
@@ -674,7 +517,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         setSkillsOpen={setSkillsOpen}
         config={config}
         selectedSkills={selectedSkills}
-        setChosenSkills={setChosenSkills}
+        setChosenSkills={skills.setChosenSkills}
       />
       <DeferredCreateRepositoryDialog
         open={createRepositoryOpen}
@@ -687,7 +530,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       />
 
       <NewTaskNotices
-        skillLibrary={skillLibrary}
+        skillLibrary={skills.skillLibrary}
         goalHint={goalHint}
         unavailableHint={composerModel.unavailableHint}
         unavailableRepo={unavailableRepo}

@@ -16,8 +16,10 @@ from tests.support.mcp_connections import (
     permission_binding as _permission_binding,
 )
 
+from cloud_agent.api.mcp_thread_bindings import ReplaceBindingsRequest, replace_thread_bindings
 from cloud_agent.mcp import refresh
 from cloud_agent.mcp.registry import mcp_cipher, oauth_cipher
+from cloud_agent.schemas.mcp import McpBindingInput
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -1294,3 +1296,19 @@ async def test_pausing_server_keeps_credentials_and_diagnostics_cannot_reenable_
     )
     assert resumed["enabled"]
     assert resumed["access_token_ciphertext"] == connection["access_token_ciphertext"]
+
+
+async def test_a_whole_selection_does_not_turn_off_a_server_it_never_saw(mcp_store):
+    job = await _create_job(mcp_store)
+    chosen = await _connect(mcp_store, _OWNER)
+    unseen = await _connect(mcp_store, _OWNER)
+    answer = await replace_thread_bindings(
+        job["thread_id"],
+        ReplaceBindingsRequest(
+            bindings=[McpBindingInput(connection_id=chosen["id"], enabled=False)]
+        ),
+        {"user_id": _OWNER},
+        mcp_store,
+    )
+    enabled = {binding.connection_id: binding.enabled for binding in answer.bindings}
+    assert enabled == {chosen["id"]: False, unseen["id"]: True}

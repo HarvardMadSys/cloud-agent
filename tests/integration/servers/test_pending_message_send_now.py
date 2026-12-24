@@ -226,6 +226,56 @@ async def test_a_turn_that_answers_without_taking_it_sends_it_as_the_next_turn(a
     )
 
 
+@pytest.mark.parametrize(("ending", "paused"), [("cancelled", "stopped"), ("failed", "failed")])
+async def test_a_message_the_turn_accepted_and_never_took_is_back_in_the_queue(
+    api, monkeypatch, ending, paused
+):
+    """Codex holds an accepted message while a command runs; a Stop or a crash drops it."""
+    await _steerable(api)
+    sandbox_manager = _SandboxManager()
+    _route_input_to(monkeypatch, sandbox_manager)
+    job, thread_id, running, waiting = await _waiting_behind_a_running_turn(api)
+    held = (await _send_now(api, thread_id, waiting)).json()["pending"]
+    assert held["state"] == "sending"
+
+    # Until the turn takes it, nobody edits, removes or sends it again.
+    (held,) = (await api.queue(thread_id))["messages"]
+    assert (await api.edit(thread_id, held, prompt="something else")).status_code == 409
+    assert (await api.delete(thread_id, held)).status_code == 409
+    assert (await _send_now(api, thread_id, held)).status_code == 409
+    async with api.pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_pending_messages "
+            "SET send_now_requested_at = NOW() - INTERVAL '30 minutes', "
+            "updated_at = NOW() - INTERVAL '20 minutes' WHERE id = $1",
+            waiting["id"],
+        )
+    assert await send_now_delivery.recover_handoffs(api.store) == {
+        "claimed": 0,
+        "accepted": 0,
+        "requeued": 0,
+    }
+    assert len(sandbox_manager.calls) == 1
+
+    if ending == "cancelled":
+        await api.client.post(f"/v1/agent/jobs/{job['id']}/cancel")
+    await api.finish(running, ending)
+
+    queue = await api.queue(thread_id)
+    assert queue["queue_paused_reason"] == paused
+    (message,) = queue["messages"]
+    assert (message["prompt"], message["state"]) == ("also check the docs", "queued")
+    assert "not delivered" in message["last_error"]
+    assert (await _mid_turn_rows(api, job["id"]))[0] == []
+    # The owner continues, and it is sent once.
+    assert (await api.resume(thread_id)).status_code == 200
+    assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == [
+        "fix it",
+        "also check the docs",
+    ]
+    assert (await api.queue(thread_id))["messages"] == []
+
+
 async def test_a_host_out_of_reach_leaves_it_waiting(api, monkeypatch):
     await _steerable(api)
     _route_input_to(monkeypatch, None)

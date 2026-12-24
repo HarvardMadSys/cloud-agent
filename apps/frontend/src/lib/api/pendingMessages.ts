@@ -7,74 +7,36 @@ import { fetchWithAuth } from './client';
 import { jsonOrThrowKeeping, jsonRequest } from './request';
 import type { AgentJobApi } from './agents';
 import { submitOnce } from './agents/idempotency';
+import type { ApiSchemas } from './generated';
 import { APIError } from '@/lib/utils/errors';
 
-/** `held`: being edited, or refused by a check (`last_error`). Nothing goes past it. */
-type PendingMessageState = 'queued' | 'held' | 'sending';
+/**
+ * `position` is the send order, assigned once; an edit never moves it. A `held` message is being
+ * edited, or was refused by a check (`last_error`); nothing goes past it.
+ */
+export type PendingMessageApi = ApiSchemas['AgentPendingMessageResponse'];
 
 /** Only the owner's continue clears it. */
-export type QueuePausedReason = 'stopped' | 'failed' | 'archived';
+export type QueuePausedReason = NonNullable<PendingQueue['queue_paused_reason']>;
 
-interface PendingMessageAttachmentApi {
-  id: number;
-  path: string;
-  size_bytes: number;
-}
-
-export interface PendingMessageApi {
-  id: string;
-  thread_id: string;
-  /** Send order, assigned once; an edit never moves it. */
-  position: number;
-  state: PendingMessageState;
-  revision: number;
-  prompt: string;
-  attachments?: PendingMessageAttachmentApi[];
-  model?: string | null;
-  /** The source of `model`; null is no model override. */
-  model_connection_id?: string | null;
-  /** Why the platform held this message instead of sending it. */
-  last_error?: string | null;
-}
-
-export interface ThreadMessageResultApi {
+/**
+ * `job` stays the client's own job type. `not_delivered_reason`, send-now only: why the live turn
+ * cannot have it. It still waits, and goes when the turn ends.
+ */
+export type ThreadMessageResultApi = Omit<
+  ApiSchemas['AgentThreadMessageResult'],
+  'job' | 'pending'
+> & {
   pending: PendingMessageApi | null;
   /** The turn this request started: the message just sent, or one that waited before it. */
   job: AgentJobApi | null;
-  queue_paused_reason?: QueuePausedReason | null;
-  /**
-   * Send-now only: why the live turn cannot have it. It still waits, and goes when the turn ends.
-   */
-  not_delivered_reason?: string | null;
-}
+};
 
-export interface ThreadMessageRequest {
-  prompt: string;
-  /** Require idle chats, empty queues and a published shared workspace. */
-  require_idle?: boolean;
-  /** The newest turn verified by the caller; required with `require_idle`. */
-  expected_latest_job_id?: string;
-  /** Omitted inherits the previous turn's skills; `[]` clears them. */
-  skill_ids?: number[];
-  attachment_ids?: number[];
-  model?: string;
-  /** Sent only with `model`; omitting both inherits the previous turn's. */
-  model_connection_id?: string;
-  /** `'auto'` resets an inherited effort; omitted inherits it. */
-  reasoning_effort?: string;
-}
+export type ThreadMessageRequest = ApiSchemas['AgentThreadMessageCreate'];
 
-interface PendingMessageEdit {
-  prompt?: string;
-  skill_ids?: number[] | null;
-  attachment_ids?: number[] | null;
-  /** Leave both unset to keep the stored model and its source. */
-  model?: string | null;
-  model_connection_id?: string | null;
-  reasoning_effort?: string | null;
-  /** `held` while an editor has it open; `queued` lets it go again. */
-  state?: 'held' | 'queued';
-}
+type PendingMessageEdit = Omit<ApiSchemas['AgentPendingMessageUpdate'], 'revision'>;
+
+type PendingQueue = ApiSchemas['AgentThreadQueueResponse'];
 
 function threadPath(threadId: string): string {
   return `/v1/agent/threads/${encodeURIComponent(threadId)}`;
@@ -169,16 +131,8 @@ export async function resumeThreadQueue(threadId: string): Promise<ThreadMessage
   );
 }
 
-export interface ThreadQueueApi {
-  thread_id: string;
-  pending_messages: PendingMessageApi[];
-  queue_paused_reason: QueuePausedReason | null;
-  latest_job_id: string | null;
-  latest_turn_no: number | null;
-  latest_job_state: string | null;
-  /** Whether a waiting message can be sent into the newest turn while it runs. */
-  mid_turn_input_supported?: boolean;
-}
+/** Every field is sent. */
+export type ThreadQueueApi = Required<PendingQueue>;
 
 export async function getThreadQueue(
   threadId: string,

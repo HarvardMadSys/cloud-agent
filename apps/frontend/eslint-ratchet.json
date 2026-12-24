@@ -101,6 +101,10 @@
       "rules": { "complexity": ["error", 27] }
     },
     {
+      "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
+      "rules": { "complexity": ["error", 28] }
+    },
+    {
       "files": ["src/app/(agents)/admin/settings/page.tsx"],
       "rules": { "complexity": ["error", 29] }
     },
@@ -150,10 +154,6 @@
     {
       "files": ["src/components/features/agents/sidebar/AgentsSidebar.tsx"],
       "rules": { "complexity": ["error", 41] }
-    },
-    {
-      "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
-      "rules": { "complexity": ["error", 46] }
     }
   ]
 }

@@ -928,9 +928,16 @@ Release requires complete scope, no global placement reference, no running,
 in-flight or retained dependencies, and a fresh inventory of the sandbox manager
 and the machine; there is no force. Stopped or unknown containers, orphan
 networks or volumes, an offline sandbox manager, and any file under the Host's
-state directory other than its enrollment credential, checkpoint receipts and
-confirmed removal receipts block it. Only a CloudLab node whose host-key
-registration never completed needs no inventory.
+state directory other than its enrollment credential, checkpoint receipts,
+confirmed removal receipts and the receipts of a finished sandbox deletion block
+it. A receipt counts only when it matches what the control plane recorded; the
+audit log keeps a deletion's record after its account is erased. A deletion that
+is not finished, or left a part of its archive on the disk, blocks the release.
+The receipts of an aborted deletion block it too, until the sandbox is deleted
+or removed. [Earlier releases](upgrade-notes.md#archives-deleted-by-earlier-releases-keep-their-server-from-being-released)
+left receipts that always block it.
+Only a CloudLab node whose host-key registration never completed needs no
+inventory.
 
 While the provider does not list every node of the server, as during a restart of
 the server or maintenance at the provider, the release waits
@@ -1041,8 +1048,10 @@ new messages queue; no move kills an active turn. The worker then stops the
 runner, then the sandbox manager for up to 10 minutes (it stops each sandbox
 cleanly and, with lifecycle archives on, stores its final archive), then the
 remaining containers and daemons. It copies the final changes, transfers the
-database binding, and starts and verifies the replacement. Claims resume only
-after the takeover is recorded.
+database binding, and starts and verifies the replacement. The records of
+checkpoints that this stop left unfinished or unreported are copied too, and the
+replacement stores and reports them; the Host credential is not copied. Claims
+resume only after the takeover is recorded.
 
 Before the takeover, a failure restores the source. If the replacement cannot
 be confirmed stopped, claims stay paused and the operation blocks. A source
