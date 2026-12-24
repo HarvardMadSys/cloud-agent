@@ -18,6 +18,7 @@ import { LanguageMenu } from '@/test/locale';
 
 import AccountsPage from './page';
 import { daysWaiting } from './UserTable';
+import { defaultRunningTurns } from '@/test/accounts';
 
 const auth = vi.hoisted(() => ({ state: { user: { id: 'admin' } }, refreshUser: vi.fn() }));
 vi.mock('@/components/providers/AuthProvider', () => ({
@@ -51,6 +52,7 @@ function applicant(id: string, submitted: string, overrides: Partial<AccountEntr
       reviewed_at: null,
     },
     created_at: '2026-12-01T12:00:00Z',
+    running_turns: defaultRunningTurns,
     ...overrides,
   } satisfies AccountEntry;
 }
