@@ -245,7 +245,13 @@ async def test_queue_health_counts_a_host_only_under_a_policy_it_can_read(
         fetchrow=AsyncMock(
             side_effect=[
                 stored.row,
-                {"queued": 1, "unavailable": 1, "restore_failing": 0, "running": 0},
+                {
+                    "queued": 1,
+                    "unavailable": 1,
+                    "storage_low": 0,
+                    "restore_failing": 0,
+                    "running": 0,
+                },
             ]
         ),
     )

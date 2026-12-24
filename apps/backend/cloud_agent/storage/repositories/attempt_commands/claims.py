@@ -346,6 +346,8 @@ class _ClaimAttestation(NamedTuple):
     creates_groups: bool
     #: Whether it may continue a group it already owns.
     serves_followups: bool
+    #: Whether its host has no room for another container.
+    storage_low: bool
 
 
 def _parse_attestation(
@@ -377,6 +379,7 @@ def _parse_attestation(
             expected_deployment_sha=expected_deployment_sha,
         ),
         serves_followups=compatible_shared_sandbox_followup_attested(attestation),
+        storage_low=attestation.get("storage_low") is True,
     )
 
 
@@ -433,6 +436,9 @@ async def _claim_gate(
     resource_new, resource_claims = await host_compute_admission(conn, host)
     if not resource_claims:
         return None
+    # A new chat and a restore each need a container. Refused here and not by the host after
+    # the claim, so the turns of the groups it holds are found behind them.
+    resource_new = resource_new and not attestation.storage_low
     active_host = None if policy is None else policy["active_host"]
     selected_versions = {} if policy is None else load_json(policy["runtime_versions"]) or {}
     pin_allows_new_sandbox = resource_new and (active_host is None or host == active_host)

@@ -74,6 +74,13 @@ class OwnerQueueStatus(BaseModel):
             "the turn again. Always false while `stalled` is set."
         )
     )
+    waits_for_sandbox_storage: bool = Field(
+        description=(
+            "Whether the turn named by `job_id` needs a new sandbox and waits because every "
+            "server that could run it is short of storage. Always false while `stalled` or "
+            "`at_running_turn_cap` is set."
+        )
+    )
     sandbox_restore_failed: bool = Field(
         description=(
             "Whether the last server that tried to restore the sandbox of the "
@@ -91,14 +98,15 @@ class AdminQueueStatus(BaseModel):
     alarm: str = Field(
         description=(
             "Empty when turns are starting; otherwise `execution_unconfigured`, "
-            "`queued_without_host`, `queue_not_starting`, `sandbox_restore_failing` "
-            "or `queue_health_unavailable` (the queue could not be read)."
+            "`queued_without_host`, `queued_without_storage`, `queue_not_starting`, "
+            "`sandbox_restore_failing` or `queue_health_unavailable` (the queue could not be read)."
         )
     )
     queue: dict[str, int] = Field(
         description=(
             "`queued` (turns waiting past the alert age), `unavailable` (of "
-            "those, turns no serving host may take), `restore_failing` (sandboxes "
+            "those, turns no serving host may take), `storage_low` (turns that only "
+            "hosts short of storage could take), `restore_failing` (sandboxes "
             "with a waiting turn that several restores have failed), `running`, and when the "
             "sandbox manager credential is empty `sandbox_manager_credential_missing` "
             "and `sandbox_manager_credential_in_environment`; when the host and "
@@ -184,6 +192,20 @@ async def _sandbox_restore_failed(
     )
 
 
+async def _waits_for_sandbox_storage(
+    store: _QueueStorage | None, user_id: str, waiting_job_id: str | None, queue: dict[str, int]
+) -> bool:
+    """Whether this turn is one of those that no host has storage for; a failed read is no."""
+    if store is None or waiting_job_id is None or not queue.get("storage_low"):
+        return False
+    return bool(
+        await _owner_read(
+            "owner_new_sandbox_read_failed",
+            store.conversation_queries.needs_new_sandbox(job_id=waiting_job_id, user_id=user_id),
+        )
+    )
+
+
 async def _owner_read[Answer](failed_event: str, read: Awaitable[Answer]) -> Answer | None:
     """One read about the owner's turns, or ``None`` when it fails or takes too long."""
     try:
@@ -212,12 +234,16 @@ async def owner_queue_status(
             stalled=cast("OwnerQueueStall", status.alarm),
             at_running_turn_cap=False,
             waits_for_disk_space=False,
+            waits_for_sandbox_storage=False,
             sandbox_restore_failed=False,
         )
+    at_cap = await _at_running_turn_cap(store, user["user_id"], job_id)
     return OwnerQueueStatus(
         stalled=None,
-        at_running_turn_cap=await _at_running_turn_cap(store, user["user_id"], job_id),
+        at_running_turn_cap=at_cap,
         waits_for_disk_space=await _waits_for_disk_space(store, user["user_id"], job_id),
+        waits_for_sandbox_storage=not at_cap
+        and await _waits_for_sandbox_storage(store, user["user_id"], job_id, status.queue),
         sandbox_restore_failed=await _sandbox_restore_failed(store, user["user_id"], job_id),
     )
 

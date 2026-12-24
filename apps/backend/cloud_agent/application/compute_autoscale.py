@@ -606,7 +606,10 @@ class CloudLabAutoscaler:
         # Releasing a server needs answers from its Host, and a release that stops for
         # attention stops the pool.
         reporting = _reporting(slot_status)
-        ready = _with_readiness(slot_status, readiness.READY) & _staying(members)
+        # One without room for a new sandbox keeps its own chats, but does not stand in for
+        # another server.
+        full = {str(host.get("allocation_id")) for host in hosts if host.get("new_sandbox_error")}
+        ready = (_with_readiness(slot_status, readiness.READY) & _staying(members)) - full
         unsized = _with_readiness(slot_status, readiness.UNSIZED)
         active = {
             str(member["allocation_id"]): member

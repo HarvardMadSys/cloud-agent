@@ -2047,7 +2047,7 @@ sharding.
 | `AGENT_HOST_SLOTS` | `3` | Turns at once until an admin sets a number on the Servers page; 2 to 128 |
 | `AGENT_RETAINED_DOCKER_DATA_ROOT` | `/var/lib/docker` | Expected daemon `DockerRootDir`. Keep the default; see [Retained Docker storage](#retained-docker-storage-on-a-host) |
 | `AGENT_HOST_STORAGE_PROBE` | `overlay_root` | Probe behind the Servers page's Storage column; `off` turns it off. See [How full is the sandbox storage?](#how-full-is-the-sandbox-storage) |
-| `AGENT_STORAGE_MIN_AVAILABLE_MIB` | `1024` | Bootstrap value for **Storage reserve for new sandboxes**, replaced by the admin setting after the first settings heartbeat. Below it, a new sandbox allocation is declined without spending the turn; existing sandboxes may resume. It is an admission guard, not a disk quota |
+| `AGENT_STORAGE_MIN_AVAILABLE_MIB` | `1024` | Bootstrap value for **Storage reserve for new sandboxes**, replaced by the admin setting after the first settings heartbeat. Below it, the host claims only turns of sandboxes it already holds; new chats and restores wait or go to another host. It is an admission guard, not a disk quota |
 | `AGENT_SANDBOX_UID` / `_GID` | `10001` | Only for a custom sandbox image; must match its user |
 | `AGENT_SANDBOX_MCP_URL` | derived | Host only: the MCP-only relay URL as this host's sandboxes see it, derived from the MCP tunnel alias. Never point it at the full control API |
 | `AGENT_MCP_TUNNEL_*` | none | MCP-only listener destination and its own restricted SSH key and known-hosts; see `ENVIRONMENT.md` |
@@ -3321,9 +3321,19 @@ the sandbox writable layers is in use, in `df` terms. It covers the filesystem,
 not one chat; a stopped container still holds its repository, dependencies,
 changes and native session there. The same reading feeds
 **Storage reserve for new sandboxes** (default 1024 MiB): below it, the runner
-declines a turn that would create a sandbox and returns it to the queue. Free
-Docker storage or lower the reserve to allow new allocations
+claims only turns of sandboxes the host already holds. New chats and restores
+from a checkpoint stay queued for another host. The Servers page gives the reason
+on the host's row until the host reports enough room again, and the host logs
+`agent_host_storage_low` and `agent_host_storage_recovered`. Free Docker storage
+or lower the reserve to allow new sandboxes
 ([sandbox settings](configuration.md#sandbox-settings-from-the-admin-pages)).
+
+When only hosts below their reserve could run a waiting turn, its owner reads that
+the servers are short of storage, and the queue monitor reports
+[`queued_without_storage`](deployment-reliability.md#detection-after-deployment). An
+[auto-scaling pool](operations-compute.md#when-the-auto-scaling-pool-grows) then
+adds a server. A test of a repository's environment does not look at the reserve:
+a host below it still runs one, and the test can fail when the disk fills up.
 
 #### What the reading measures
 

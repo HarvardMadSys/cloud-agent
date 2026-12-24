@@ -134,10 +134,12 @@ def claim_attestation(
     *,
     sandbox_archive_settings_applied_revision: int | None = None,
     host_settings: Mapping[str, float] | None = None,
+    storage_low: bool = False,
 ) -> dict[str, Any]:
     """Build the exact-replica proof required for every claim.
 
-    ``host_settings`` are what a turn claimed now would be handed.
+    ``host_settings`` are what a turn claimed now would be handed. With ``storage_low`` the
+    claim asks only for turns of sandboxes this host already holds.
     """
     stamp = backend.version_stamp()
     stamp["runner_capabilities"] = _environment_host_capabilities(backend, stamp)
@@ -147,6 +149,7 @@ def claim_attestation(
         stamp["sandbox_disk_limit_mib"] = int(host_setting("sandbox_disk_mib", host_settings))
     except ValueError:
         stamp["sandbox_disk_limit_mib"] = 0
+    stamp["storage_low"] = storage_low
     if sandbox_archive_settings_applied_revision is not None:
         stamp["sandbox_archive_settings_applied_revision"] = (
             sandbox_archive_settings_applied_revision

@@ -10,12 +10,13 @@ from types import SimpleNamespace
 import pytest
 from tests.support.claims import CLAIM_DEFAULTS
 from tests.support.owners import connection_access
+from tests.unit.test_runner_host_service import FakeHeartbeat, service as service
 
 from cloud_agent_host import storage_admission
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.host_capacity import StorageMissing, StorageSample
-from cloud_agent_host.service import local_settings
+from cloud_agent_host.service import host_service, local_settings, runner_stop
 from cloud_agent_host.service.host_runtime import HANDOVER_DECLINED, encode_turn
 from cloud_agent_host.turn import turn_child
 
@@ -123,3 +124,41 @@ def test_low_storage_declines_handover_before_the_turn_starts(monkeypatch):
         assert started == []
     finally:
         os.close(read_fd)
+
+
+def test_a_host_with_low_storage_goes_on_claiming_and_says_what_it_leaves_out(service, monkeypatch):
+    """Its own chats need no new sandbox, so their turns must still be asked for."""
+    low = "new sandbox allocation declined: 900 MiB available"
+    now: list[str | None] = [None]
+
+    def measure(*, minimum_mib: float) -> str | None:
+        assert minimum_mib == 1024
+        return now[0]
+
+    monkeypatch.setattr(local_settings, "new_sandbox_storage_error", measure)
+    coming = iter([low, low, None])
+    seen: list[tuple[bool, str, str, int]] = []
+
+    def claim(**kwargs):
+        beat = FakeHeartbeat.last
+        assert beat is not None
+        report = beat.kwargs["report"]()
+        asked = bool(kwargs["attestation"]["storage_low"])
+        seen.append((asked, report["new_sandbox_error"], report["launch_error"], beat.wakes))
+        if len(seen) == 4:
+            runner_stop.STOPPING.set()
+        else:
+            now[0] = next(coming)
+
+    monkeypatch.setattr(host_service, "claim_payload", claim)
+    assert (
+        host_service.run_forever(
+            base_url="http://control",
+            worker_id="runner-a",
+            backend=ProcessBackend(acknowledged_unsafe=True),
+            host="host-a",
+        )
+        == 0
+    )
+    # It reports no launch error, and a change is sent at once.
+    assert seen == [(False, "", "", 0), (True, low, "", 1), (True, low, "", 1), (False, "", "", 2)]

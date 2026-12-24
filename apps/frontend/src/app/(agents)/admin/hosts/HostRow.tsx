@@ -243,6 +243,11 @@ function SlotsCell({
             {concurrency.launchError}
           </ErrorText>
         )}
+        {concurrency.newSandboxError !== null && (
+          <span role="alert" className="mt-1 block text-xs text-status-warning">
+            {concurrency.newSandboxError}
+          </span>
+        )}
       </div>
     </td>
   );

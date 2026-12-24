@@ -173,13 +173,15 @@ interface ConcurrencyFacts {
   finishing: number;
   /** Why a host with room is claiming nothing, straight from the host. */
   launchError: string | null;
+  /** Why it takes only turns of the sandboxes it holds, straight from the host. */
+  newSandboxError: string | null;
   explanation: string | null;
 }
 
 export function concurrencyFacts(
   host: Pick<
     AgentRunnerHost,
-    'slots_used' | 'slots_total' | 'slots_desired' | 'status' | 'launch_error'
+    'slots_used' | 'slots_total' | 'slots_desired' | 'status' | 'launch_error' | 'new_sandbox_error'
   >,
 ): ConcurrencyFacts {
   const requested = host.slots_desired;
@@ -187,6 +189,7 @@ export function concurrencyFacts(
   const enforced = executionCeiling(reported, requested);
   const running = host.slots_used;
   const launchError = (host.launch_error ?? '').trim() || null;
+  const newSandboxError = (host.new_sandbox_error ?? '').trim() || null;
   const offline = host.status === 'offline' || host.status === 'enrolling';
 
   let state: ConcurrencyState = 'default';
@@ -212,6 +215,7 @@ export function concurrencyFacts(
     free: enforced === null ? null : Math.max(enforced - running, 0),
     finishing: enforced === null ? 0 : Math.max(running - enforced, 0),
     launchError,
+    newSandboxError,
     explanation,
   };
 }
@@ -233,7 +237,7 @@ export function concurrencyFacts(
 export function executionSlotsCell(
   host: Pick<
     AgentRunnerHost,
-    'slots_used' | 'slots_total' | 'slots_desired' | 'status' | 'launch_error'
+    'slots_used' | 'slots_total' | 'slots_desired' | 'status' | 'launch_error' | 'new_sandbox_error'
   >,
 ): CapacityCell {
   const facts = concurrencyFacts(host);
@@ -245,10 +249,13 @@ export function executionSlotsCell(
   if (facts.state === 'offline') notes.push(`${facts.requested} not applied`);
   if (facts.finishing > 0) notes.push(`${facts.finishing} finishing`);
   if (facts.launchError !== null) notes.push('not claiming');
+  else if (facts.newSandboxError !== null) notes.push('no new chats');
   return {
     text: `${facts.running} / ${facts.enforced} in use`,
     note: notes.join(' · '),
-    title: [facts.explanation, facts.launchError].filter(Boolean).join(' ') || null,
+    title:
+      [facts.explanation, facts.launchError, facts.newSandboxError].filter(Boolean).join(' ') ||
+      null,
   };
 }
 

@@ -38,6 +38,7 @@ it('stays a plain waiting line while turns start', async () => {
     stalled: null,
     at_running_turn_cap: false,
     waits_for_disk_space: false,
+    waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
   });
   renderNotice(true);
@@ -52,6 +53,7 @@ it('names an unconfigured deployment and where an administrator fixes it', async
     stalled: 'execution_unconfigured',
     at_running_turn_cap: false,
     waits_for_disk_space: false,
+    waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
   });
   renderNotice(true);
@@ -67,6 +69,7 @@ it('says no server can run the turn', async () => {
     stalled: 'queued_without_host',
     at_running_turn_cap: false,
     waits_for_disk_space: false,
+    waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
   });
   renderNotice(true);
@@ -78,6 +81,7 @@ it('says the server has no room for the files of the chat, before the owner limi
     stalled: null,
     at_running_turn_cap: true,
     waits_for_disk_space: true,
+    waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
   });
   renderNotice(true);
@@ -91,6 +95,7 @@ it('keeps the reason of a turn that a server took and handed back, and not for a
     stalled: null,
     at_running_turn_cap: false,
     waits_for_disk_space: true,
+    waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
   });
   const { rerender } = renderNotice(true);
@@ -114,6 +119,7 @@ it('says that the sandbox could not be restored, and that it is tried again', as
     stalled: null,
     at_running_turn_cap: true,
     waits_for_disk_space: false,
+    waits_for_sandbox_storage: false,
     sandbox_restore_failed: true,
   });
   renderNotice(true);
@@ -122,12 +128,27 @@ it('says that the sandbox could not be restored, and that it is tried again', as
   expect(notice).toHaveTextContent('from its saved copy. It is tried again.');
 });
 
+it('says that no server has storage for a new sandbox', async () => {
+  vi.mocked(getQueueStatus).mockResolvedValue({
+    stalled: null,
+    at_running_turn_cap: false,
+    waits_for_disk_space: false,
+    waits_for_sandbox_storage: true,
+    sandbox_restore_failed: true,
+  });
+  renderNotice(true);
+  const notice = await screen.findByRole('status');
+  expect(notice).toHaveAttribute('data-stall', 'storage_low');
+  expect(notice).toHaveTextContent('short of storage for a new sandbox');
+});
+
 it('says in Chinese that the server has no room', async () => {
   localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
   vi.mocked(getQueueStatus).mockResolvedValue({
     stalled: null,
     at_running_turn_cap: false,
     waits_for_disk_space: true,
+    waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
   });
   renderNotice(true);
@@ -139,6 +160,7 @@ it('says an owner at their limit waits for another of their tasks, as plain info
     stalled: null,
     at_running_turn_cap: true,
     waits_for_disk_space: false,
+    waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
   });
   renderNotice(true);
@@ -154,6 +176,7 @@ it('names a stall of the service before the owner limit', async () => {
     stalled: 'queued_without_host',
     at_running_turn_cap: true,
     waits_for_disk_space: false,
+    waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
   });
   renderNotice(true);
@@ -176,6 +199,7 @@ it('asks again while waiting and keeps its answer when a read fails', async () =
       stalled: 'queue_not_starting',
       at_running_turn_cap: false,
       waits_for_disk_space: false,
+      waits_for_sandbox_storage: false,
       sandbox_restore_failed: false,
     })
     .mockRejectedValueOnce(new Error('offline'))
@@ -183,6 +207,7 @@ it('asks again while waiting and keeps its answer when a read fails', async () =
       stalled: null,
       at_running_turn_cap: false,
       waits_for_disk_space: false,
+      waits_for_sandbox_storage: false,
       sandbox_restore_failed: false,
     });
   renderNotice(true);
@@ -207,6 +232,7 @@ it('asks nothing while the page is hidden, and at once when it shows again', asy
       stalled: null,
       at_running_turn_cap: false,
       waits_for_disk_space: false,
+      waits_for_sandbox_storage: false,
       sandbox_restore_failed: false,
     });
     renderNotice(true);

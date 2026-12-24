@@ -78,6 +78,8 @@ class WorkerClaimAttestation(BaseModel):
     guest_kernel: ReportedText | None = Field(None, max_length=256)
     #: The writable-layer quota a group this claim creates would get; 0 is none.
     sandbox_disk_limit_mib: StrictInt | None = Field(None, ge=0, le=MAX_SANDBOX_DISK_MIB)
+    #: The host's storage is below its reserve: it takes only turns of sandboxes it holds.
+    storage_low: bool = False
 
 
 class WorkerClaimRequest(BaseModel):

@@ -353,6 +353,20 @@ msgstr ""
 "沙箱的轮次，任何能做恢复的主机都算数，但它刚离开的那台主机只要还留着它的容器，就不算。"
 
 #: ../developer/deployment-reliability.md
+msgid "`queued_without_storage`"
+msgstr "`queued_without_storage`"
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"Some of the waiting turns need a new sandbox, for a new chat or a "
+"restore, and every host that could run them is below its [storage "
+"reserve](operations.md#how-full-is-the-sandbox-storage). `storage_low` "
+"counts them. Turns of sandboxes those hosts hold go on."
+msgstr ""
+"等待的轮次中有一些需要新沙箱（新对话或恢复），而能运行它们的主机可用空间都低于[存储预留](operations.md#how-full-is-"
+"the-sandbox-storage)。`storage_low` 是这些轮次的数量。沙箱已在这些主机上的轮次照常进行。"
+
+#: ../developer/deployment-reliability.md
 msgid "`queue_not_starting`"
 msgstr ""
 

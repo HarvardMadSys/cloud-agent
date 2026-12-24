@@ -261,6 +261,14 @@ class HostHeartbeatRequest(BaseModel):
         max_length=HOST_LAUNCH_ERROR_MAX_CHARS,
         description="Why this host claims nothing despite having room; an empty string clears it.",
     )
+    new_sandbox_error: ReportedText | None = Field(
+        None,
+        max_length=HOST_LAUNCH_ERROR_MAX_CHARS,
+        description=(
+            "Why this host takes only turns of sandboxes it holds, such as low storage. Left out "
+            "or empty, it takes new sandboxes too."
+        ),
+    )
     runner_version: ReportedText | None = Field(None, max_length=128)
     sandbox_manager_url: str | None = Field(None, max_length=2048)
     capabilities: list[_HostCapability] | None = Field(None, max_length=64)

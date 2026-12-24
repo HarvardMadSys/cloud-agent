@@ -59,6 +59,12 @@ class AgentRunnerHost(BaseModel):
         None,
         description="Why this host claims nothing despite having room; null means not reported.",
     )
+    new_sandbox_error: str | None = Field(
+        None,
+        description=(
+            "Why this host takes only turns of sandboxes it holds; null when it takes new ones too."
+        ),
+    )
     runner_version: str | None = None
     sandbox_manager_url: str | None = Field(
         None,

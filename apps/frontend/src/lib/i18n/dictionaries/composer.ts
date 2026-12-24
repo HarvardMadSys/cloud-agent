@@ -74,6 +74,8 @@ export const composerEn = {
     'No turn is running on this service right now; this one starts when they do.',
   'jobPage.queueStall.diskFull':
     'It starts once the server has room to save this chat’s files from its last run.',
+  'jobPage.queueStall.storageLow':
+    'The servers are short of storage for a new sandbox. It starts once one has room.',
   'jobPage.queueStall.restoreFailed':
     'A server could not restore this chat’s sandbox from its saved copy. It is tried again.',
   'jobPage.terminal': 'Terminal',

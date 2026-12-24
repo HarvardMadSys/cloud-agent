@@ -618,6 +618,18 @@ being replaced serves on the revision. The revision waits at most five seconds
 for its locks on `agent_threads` and `agent_jobs` and fails without a change when
 it cannot get them; apply it again. The downgrade drops the table.
 
+### Hosts say when they are short of storage
+
+`0178_new_sandbox_error` adds a nullable column to `agent_runner_hosts` for why a
+host takes no turn that needs a new sandbox. The control plane being replaced
+serves on the revision. The revision waits at most five seconds for its lock and
+fails without a change when it cannot get it; apply it again. The downgrade drops
+the column.
+
+Hosts and the control plane can be updated in either order. A host of the earlier
+release does not report the state, so until it is updated it still claims a turn
+for a new sandbox and hands it back.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier

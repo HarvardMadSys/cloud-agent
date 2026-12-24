@@ -45,6 +45,9 @@ def _resolving(monkeypatch: pytest.MonkeyPatch, *answers: str) -> list[str]:
         ({"queued": 2, "unavailable": 0, "running": 3}, ""),
         ({"queued": 2, "unavailable": 1, "running": 3}, "queued_without_host"),
         ({"queued": 2, "unavailable": 0, "running": 0}, "queue_not_starting"),
+        ({"queued": 2, "unavailable": 0, "running": 3, "storage_low": 1}, "queued_without_storage"),
+        ({"queued": 2, "unavailable": 0, "running": 0, "storage_low": 2}, "queued_without_storage"),
+        ({"queued": 2, "unavailable": 1, "running": 0, "storage_low": 1}, "queued_without_host"),
         (
             {"queued": 0, "unavailable": 0, "running": 3, "restore_failing": 1},
             "sandbox_restore_failing",

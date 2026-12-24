@@ -78,13 +78,14 @@ async def test_queue_age_is_bound_as_a_runtime_value_in_health_query():
         async def __aexit__(self, *args):
             return None
 
+    counts = {"queued": 2, "unavailable": 1, "storage_low": 0, "running": 0}
     connection = SimpleNamespace(
         fetchrow=AsyncMock(
             side_effect=[
                 None,
-                {"queued": 2, "unavailable": 1, "restore_failing": 1, "running": 0},
+                {**counts, "restore_failing": 1},
                 None,
-                {"queued": 2, "unavailable": 1, "restore_failing": 1, "running": 0},
+                {**counts, "restore_failing": 1},
             ]
         ),
         execute=AsyncMock(),
@@ -104,6 +105,7 @@ async def test_queue_age_is_bound_as_a_runtime_value_in_health_query():
     ) == {
         "queued": 2,
         "unavailable": 1,
+        "storage_low": 0,
         "restore_failing": 1,
         "running": 0,
     }

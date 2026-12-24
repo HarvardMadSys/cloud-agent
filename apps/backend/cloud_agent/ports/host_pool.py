@@ -200,6 +200,7 @@ class HostPoolRepository(Protocol):
         physical_host: str | None = None,
         slots_total: int | None = None,
         launch_error: str | None = None,
+        new_sandbox_error: str | None = None,
         runner_version: str | None = None,
         sandbox_manager_url: str | None = None,
         capabilities: list[str] | None = None,
@@ -258,6 +259,9 @@ class HostPoolRepository(Protocol):
                 wrong. ``None`` is a host that does not report this at all and
                 leaves whatever is stored in place, the same way an unreported
                 runtime does.
+            new_sandbox_error: Why it takes only turns of sandboxes it holds.
+                Every beat replaces it: ``None`` and ``""`` both say that it
+                takes new sandboxes too.
             runner_version: Runner build the host is running.
             sandbox_manager_url: Address the control plane reaches this host's sandbox manager.
             capabilities: What this host can run.

@@ -74,6 +74,7 @@ from cloud_agent_host.service.local_settings import (
     DEFAULT_AGENT_TIMEOUT_S,
     DEFAULT_LEASE_TTL_S,
     _runner_local_settings,
+    low_storage_error,
 )
 from cloud_agent_host.service.measurement_sender import enqueue_delivery
 from cloud_agent_host.service.profiling_policy import ProfilingPolicySync
@@ -582,6 +583,9 @@ def _host_heartbeat(
         return {
             "slots_total": status.limit,
             "launch_error": status.qualification_error or turns.launch_error,
+            # Measured for each beat, so it ends with the shortage also on a host that has
+            # stopped claiming for another reason.
+            "new_sandbox_error": low_storage_error(runtime_settings.turn_settings()) or "",
             "sandbox_manager_url": _sandbox_manager_url_from_env(),
             "capabilities": _environment_host_capabilities(backend, status.stamp),
             "runner_version": _runner_version(),
@@ -722,6 +726,8 @@ class _ClaimLoop:
     client: httpx.Client
     work: _WorkWaiter = field(init=False)
     refusals: ClaimRefusals = field(init=False)
+    #: Whether the last claim asked only for turns of sandboxes this host holds.
+    storage_low: bool = False
     #: Whether the loop ended because the control plane rejected this host.
     rejected: bool = False
     claims: int = 0
@@ -876,6 +882,22 @@ class _ClaimLoop:
             client=self.client,
         )
 
+    def _measure_storage(self) -> bool:
+        """Whether a new sandbox has no room here, and have a change reported at once.
+
+        Asked before the claim: a new chat that is claimed and then declined comes back first
+        in the queue, and its launch failures would pause the claims of this host's own chats.
+        """
+        error = low_storage_error(self.runtime_settings.turn_settings())
+        if (error is not None) != self.storage_low:
+            self.storage_low = error is not None
+            event = "agent_host_storage_low" if error else "agent_host_storage_recovered"
+            logger.warning(
+                event, extra={"event": event, "host": self.identity.host, "detail": error or ""}
+            )
+            self.pool.wake()
+        return self.storage_low
+
     def _claim(
         self, turn_worker_id: str, measurement: operation_profiling.Measurement | None
     ) -> tuple[dict[str, Any], dict[str, Any] | None] | None:
@@ -888,6 +910,7 @@ class _ClaimLoop:
                     self.config.backend,
                     sandbox_archive_settings_applied_revision=self.archive_settings.report(),
                     host_settings=self.runtime_settings.turn_settings(),
+                    storage_low=self._measure_storage(),
                 )
                 payload = claim_payload(
                     base_url=self.config.base_url,

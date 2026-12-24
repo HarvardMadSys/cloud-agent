@@ -113,6 +113,7 @@ def host(
     sampled_at: datetime | None = NOW,
     heartbeat_at: datetime | None = NOW,
     launch_error: str | None = None,
+    new_sandbox_error: str | None = None,
     drain_fence_active: bool = False,
     snapshot: object | None = None,
 ) -> dict[str, Any]:
@@ -123,6 +124,7 @@ def host(
         "enrolled": True,
         "last_heartbeat_at": heartbeat_at,
         "launch_error": launch_error,
+        "new_sandbox_error": new_sandbox_error,
         "drain_fence_active": drain_fence_active,
         "slots_used": slots_used,
         "slots_total": slots_total,
@@ -1499,4 +1501,42 @@ async def test_scale_down_keeps_a_server_that_may_soon_take_chats(
     await autoscaler(repository, pool).reconcile()
 
     assert slot(repository, "healthy")["readiness"] == "settling"
+    assert [queued["allocation_id"] for queued in repository.scale_downs] == released
+
+
+@pytest.mark.parametrize(
+    ("minimum", "retained", "released"),
+    [
+        # The low one goes first: it takes no new chat.
+        (1, 0, ["low"]),
+        # It does not stand in for the one that does.
+        (2, 0, []),
+        # Its own chats keep it, and the pool is not idle then.
+        (1, 1, []),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_server_short_of_storage_is_sized_and_goes_first_when_idle(
+    minimum: int, retained: int, released: list[str]
+) -> None:
+    repository = Repository(
+        configured_policy=policy(min_hosts=minimum, max_hosts=4, scale_down_enabled=True),
+        configured_runtime=runtime(idle_since=NOW - timedelta(hours=1)),
+        members=[
+            member("low", created_at=NOW - timedelta(days=2)),
+            member("roomy", created_at=NOW - timedelta(days=1)),
+            member("full", created_at=NOW - timedelta(days=3)),
+        ][: 3 if minimum == 2 else 2],
+    )
+    hosts = [
+        host("low", new_sandbox_error="low storage", retained_groups=retained),
+        host("roomy"),
+    ]
+    if minimum == 2:
+        hosts.append(host("full", new_sandbox_error="low storage", slots_used=0))
+
+    await autoscaler(repository, HostPool(hosts=hosts)).reconcile()
+
+    assert slot(repository, "low")["readiness"] == "ready"
+    assert slot(repository, "low")["blocker_code"] is None
     assert [queued["allocation_id"] for queued in repository.scale_downs] == released

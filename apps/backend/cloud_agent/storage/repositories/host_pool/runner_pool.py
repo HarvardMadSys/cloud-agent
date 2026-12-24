@@ -13,6 +13,7 @@ from cloud_agent.storage._sql.hosts import (
     HOST_COLUMNS,
     JOB_HOST_SQL,
     QUALIFIED_HOST_COLUMNS,
+    TAKES_NEW_SANDBOXES_SQL,
     UNDELETED_GROUP_SQL,
 )
 from cloud_agent.storage._sql.jobs import first_unfinished_turn
@@ -51,21 +52,34 @@ _LATELY_CAPPED_SQL = f""",
                           WHERE {last_at_running_cap("o.user_id", "$6", since=_ALERT_WINDOW_START, until="NOW()")} IS NOT NULL
                       ))) AS capped"""
 
-#: Whether no host could run a ``waiting`` turn, however many slots were free.
-_NO_HOST_SERVES_SQL = """NOT EXISTS (
+
+def _no_host_serves(new_sandbox: str = "TRUE") -> str:
+    """SQL: whether no host could run a ``waiting`` turn, however many slots were free.
+
+    ``new_sandbox`` is a further condition on the host ``h`` of a turn that needs a new sandbox.
+    """
+    return f"""NOT EXISTS (
                            SELECT 1 FROM serving h
                            WHERE (waiting.execution_profile = 'trusted-v1' OR h.sandbox_runtime = $2)
                              AND (
                                  (waiting.owner IS NOT NULL AND NOT waiting.cold
                                   AND h.host = waiting.owner)
-                                 OR (waiting.cold AND $4::boolean
+                                 OR (waiting.cold AND $4::boolean AND {new_sandbox}
                                      AND (waiting.uncontained OR h.host <> waiting.owner))
-                                 OR (waiting.owner IS NULL
+                                 OR (waiting.owner IS NULL AND {new_sandbox}
                                      AND ($1 = '' OR h.capabilities ? ('shared-sandbox-deployment:' || $1))
                                      AND ((SELECT active_host FROM agent_runner_policy WHERE id) IS NULL
                                           OR h.host = (SELECT active_host FROM agent_runner_policy WHERE id)))
                              )
                        )"""
+
+
+_NO_HOST_SERVES_SQL = _no_host_serves()
+
+#: Whether a host could run a ``waiting`` turn, but none that has room for its new sandbox.
+_ONLY_FULL_HOSTS_SERVE_SQL = (
+    f"({_no_host_serves(TAKES_NEW_SANDBOXES_SQL)} AND NOT {_NO_HOST_SERVES_SQL})"
+)
 
 #: Turns whose sandbox several restores in a row have failed. Not limited to old queue entries:
 #: each try writes the turn.
@@ -267,6 +281,8 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
                 )
                 SELECT COUNT(*) FILTER (WHERE NOT {held} OR {_NO_HOST_SERVES_SQL}) AS queued,
                        COUNT(*) FILTER (WHERE {_NO_HOST_SERVES_SQL}) AS unavailable,
+                       COUNT(*) FILTER (WHERE NOT {held} AND {_ONLY_FULL_HOSTS_SERVE_SQL})
+                           AS storage_low,
                        ({_RESTORE_FAILING_SQL}) AS restore_failing,
                        (SELECT COUNT(*) FROM agent_jobs WHERE state = 'running') AS running
                 FROM waiting
@@ -280,7 +296,8 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
                 timeout=10,
             )
         return {
-            key: int(row[key]) for key in ("queued", "unavailable", "restore_failing", "running")
+            key: int(row[key])
+            for key in ("queued", "unavailable", "storage_low", "restore_failing", "running")
         }
 
     @override

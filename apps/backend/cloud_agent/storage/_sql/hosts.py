@@ -33,6 +33,7 @@ HOST_COLUMN_NAMES = (
     "slots_used",
     "slots_desired",
     "launch_error",
+    "new_sandbox_error",
     "runner_version",
     "sandbox_manager_url",
     "last_heartbeat_at",
@@ -63,6 +64,9 @@ HOST_COLUMNS = (
     + ", (credential_hash IS NOT NULL) AS enrolled"
 )
 
+
+#: Whether host ``h`` takes turns that need a new sandbox: a new chat or a restore.
+TAKES_NEW_SANDBOXES_SQL = "COALESCE(h.new_sandbox_error, '') = ''"
 
 # The same list qualified with ``h.``, for a query that joins another table with
 # a ``status``.
