@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -177,6 +178,39 @@ def test_shipped_edges_accept_advertised_uploads_and_enforce_bounded_limits(edge
     assert oversized.status_code == 413
     other_route = client.post(base + "/other", content=bytes(1024 * 1024 + 1))
     assert other_route.status_code == 413, "the larger cap is confined to uploads"
+
+
+def test_the_edges_command_raises_the_connections_of_the_pinned_image(tmp_path):
+    """The image's file is changed by its text, so a new image must still have that line.
+
+    Its entrypoint still runs, and a relative include in the mounted file is found in /etc/nginx.
+    """
+    if not shutil.which("docker") or docker("image", "inspect", IMAGE, check=False).returncode:
+        pytest.skip(f"needs the local Docker daemon and the image {IMAGE}")
+    (tmp_path / "default.conf").write_text("include snippets/extra.conf;\n")
+    (tmp_path / "extra.conf").write_text("server { listen 80; }\n")
+    stack = yaml.safe_load((REPO_ROOT / "deploy/control-plane/docker-compose.yml").read_text())
+    shell, flag, script = stack["services"]["edge"]["command"]
+    mounts = [
+        f"--volume={tmp_path}/default.conf:/etc/nginx/conf.d/default.conf:ro",
+        f"--volume={tmp_path}/extra.conf:/etc/nginx/snippets/extra.conf:ro",
+    ]
+    # `-T` prints the configuration in place of starting.
+    started = docker(
+        *("run", "--rm", "--pull", "never", "--network", "none", *mounts, IMAGE),
+        *(shell, flag, script.replace("'daemon off;'", "'daemon off;' -T")),
+    )
+    assert re.findall(r"worker_connections\s+(\d+);", started.stdout) == ["8192"]
+    assert "listen 80;" in started.stdout
+    assert "docker-entrypoint.d" in started.stdout + started.stderr
+    # A container whose /etc/nginx cannot be written starts with the image's own limit.
+    started = docker(
+        *("run", "--rm", "--pull", "never", "--network", "none", "--read-only"),
+        *("--tmpfs", "/var/cache/nginx", "--tmpfs", "/var/run", *mounts, IMAGE),
+        *(shell, flag, script.replace("'daemon off;'", "'daemon off;' -T")),
+    )
+    assert re.findall(r"worker_connections\s+(\d+);", started.stdout) == ["1024"]
+    assert "worker_connections stays as in the image" in started.stderr
 
 
 @pytest.mark.parametrize("edge", [CASES[0]], ids=["standalone"], indirect=True)
