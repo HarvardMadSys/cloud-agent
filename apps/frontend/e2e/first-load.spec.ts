@@ -37,12 +37,15 @@ for (const [name, page, limit] of [
   });
 }
 
-/** The scripts of a part loaded on its own, without those that `/` has anyway. */
-function part(name: string): string[] {
+/**
+ * The scripts of a part loaded on its own, without those that `/` has anyway. A part that several
+ * files import lists for each `importer` what the pages with that file still lack.
+ */
+function part(name: string, importer = ''): string[] {
   const parts = manifest<Record<string, { files: string[] }>>('react-loadable-manifest.json');
   const shared = scripts('/(agents)/page');
   const files = Object.entries(parts)
-    .filter(([id]) => id.endsWith(`/${name}`))
+    .filter(([id]) => id.startsWith(importer) && id.endsWith(`/${name}`))
     .flatMap(([, { files }]) => files)
     .filter((file) => file.endsWith('.js') && !shared.includes(file));
   expect(files.length).toBeGreaterThan(0);
@@ -52,7 +55,8 @@ function part(name: string): string[] {
 test("a signed-in reader gets the visitors' home page with signing out, not before", async ({
   page,
 }) => {
-  const landing = part('LandingPage');
+  // As the signed-in app needs it. The waiting list's own page has less of it loaded already.
+  const landing = part('LandingPage', 'app/(agents)/layout.tsx ');
   const requested = new Set<string>();
   page.on('request', (request) => {
     const file = landing.find((name) => request.url().endsWith(name));
