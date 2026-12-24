@@ -16,8 +16,7 @@ the web app. What it must get right besides the split (which
   claims and each job's calls through its control tunnel; the edge answers
   404 for those prefixes, and only for them.
 - **A path reaches the route the browser checked.** A dot segment that an
-  escape hides from the browser is refused before nginx resolves it, here and
-  at the local stack's edge.
+  escape hides from the browser is refused before nginx resolves it.
 
 And the control plane's Docker logs rotate, while the API keeps the access log
 that is the only record of requests that never pass the edge.
@@ -46,7 +45,6 @@ from cloud_agent.api._admitted_bodies import AdmittedBodyRoute
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EDGE = REPO_ROOT / "deploy/control-plane/edge.nginx.conf"
-LOCAL_EDGE = REPO_ROOT / "deploy/local/nginx.conf"
 COMPOSE = REPO_ROOT / "deploy/control-plane/docker-compose.yml"
 HOST_COMPOSE = REPO_ROOT / "deploy/host/docker-compose.sandbox.yml"
 API_DOCKERFILE = REPO_ROOT / "deploy/control-plane/Dockerfile"
@@ -512,8 +510,7 @@ PLAIN_PATHS = [
 ]
 
 
-@pytest.mark.parametrize("config", [EDGE, LOCAL_EDGE], ids=["standalone", "local"])
-def test_a_dot_segment_hidden_by_an_escape_is_refused_before_any_location(config: Path) -> None:
+def test_a_dot_segment_hidden_by_an_escape_is_refused_before_any_location() -> None:
     """nginx decodes a path and resolves its dot segments before choosing a location.
 
     A browser resolves only the dot segments it can see, so `..%2F` under
@@ -522,7 +519,7 @@ def test_a_dot_segment_hidden_by_an_escape_is_refused_before_any_location(config
     before any location, and it checks every path: the browser and nginx both
     decode escapes in the prefix too.
     """
-    server = _block(_parse(config.read_text()), "server")
+    server = _block(_parse(EDGE.read_text()), "server")
     checks = [
         (arguments, children)
         for arguments, children in server
@@ -642,8 +639,7 @@ def _regex_locations(items: list):
             yield re.compile(_unquote(arguments[2]), flags)
 
 
-@pytest.mark.parametrize("config", [EDGE, LOCAL_EDGE], ids=["standalone", "local"])
-def test_the_edge_refuses_every_host_route_and_no_other(config: Path) -> None:
+def test_the_edge_refuses_every_host_route_and_no_other() -> None:
     """Each Host route gets the 404, and nothing else does.
 
     nginx first picks the longest prefix location, then lets a matching regex
@@ -651,7 +647,7 @@ def test_the_edge_refuses_every_host_route_and_no_other(config: Path) -> None:
     before `/api/` is entered at all, so none may match a Host route; inside
     `/api/` the refusals' `^~` rules regexes out.
     """
-    server = _block(_parse(config.read_text()), "server")
+    server = _block(_parse(EDGE.read_text()), "server")
     api_block = _block(server, "location", "/api/")
     refused = _refusals(api_block)
     assert sorted(refused) == sorted("/api" + prefix for prefix in HOST_ONLY_PREFIXES)
@@ -667,9 +663,8 @@ def test_the_edge_refuses_every_host_route_and_no_other(config: Path) -> None:
             assert not pattern.search(concrete), f"{pattern.pattern} takes {concrete} first"
 
 
-@pytest.mark.parametrize("config", [EDGE, LOCAL_EDGE], ids=["standalone", "local"])
-def test_the_edge_s_own_questions_are_closed_to_everybody_else(config: Path) -> None:
-    server = _block(_parse(config.read_text()), "server")
+def test_the_edge_s_own_questions_are_closed_to_everybody_else() -> None:
+    server = _block(_parse(EDGE.read_text()), "server")
     served = {path for path, _route in _main_api_routes()}
     for path in EDGE_QUESTIONS:
         assert path in served
@@ -741,10 +736,9 @@ def test_a_route_that_takes_more_than_a_mebibyte_confirms_its_caller_first() -> 
     assert unconfirmed == []
 
 
-@pytest.mark.parametrize("config", [EDGE, LOCAL_EDGE], ids=["standalone", "local"])
-def test_the_edge_takes_a_large_body_only_after_the_route_s_own_check(config: Path) -> None:
+def test_the_edge_takes_a_large_body_only_after_the_route_s_own_check() -> None:
     """Each larger limit belongs to routes that confirm the caller, and the edge asks first."""
-    server = _block(_parse(config.read_text()), "server")
+    server = _block(_parse(EDGE.read_text()), "server")
     routes = _main_api_routes()
     served = {path: route for path, route in routes if "POST" in route.methods}
     taken = set()

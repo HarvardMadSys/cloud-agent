@@ -212,11 +212,11 @@ def test_the_kata_job_runs_on_its_own_classification() -> None:
 
 def _compose_inputs() -> list[str]:
     """The repository files `Compose resolves` renders, starts or runs."""
-    from tests.external.test_upload_edge_limits import CASES
+    from tests.external.test_upload_edge_limits import EDGE
 
     text = "\n".join(str(entry.get("run", "")) for entry in workflow()["jobs"]["compose"]["steps"])
     paths = set(re.findall(r"(?:deploy|tests/external)/[\w./-]+\.(?:ya?ml|conf|py)", text))
-    paths |= {source for source, _, _ in CASES}
+    paths.add(EDGE.relative_to(REPO_ROOT).as_posix())
     # What the upload test imports, and what every `uv run` resolves.
     paths |= {"apps/backend/cloud_agent/attachments/models.py", "pyproject.toml", "uv.lock"}
     assert all((REPO_ROOT / path).is_file() for path in paths), sorted(paths)

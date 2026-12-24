@@ -56,7 +56,7 @@ def _local_up(
         'case "$*" in\n'
         "  *' exec -T postgres pg_isready') exit 0 ;;\n"
         # The full stack is where this test stops: nothing after it is asked.
-        f"  *' up --detach {full_stack}') exit 23 ;;\n"
+        f"  *' up --detach {full_stack} --remove-orphans') exit 23 ;;\n"
         "  *) exit 0 ;;\n"
         "esac\n"
     )
@@ -87,13 +87,15 @@ def test_local_up_probes_the_database_before_migrating_it(tmp_path: Path) -> Non
     )
     migrate = first(" run --rm --no-deps migrate")
     assert probe < migrate
-    assert any(call.endswith(" up --detach --no-build") for call in calls[migrate:])
+    assert any(
+        call.endswith(" up --detach --no-build --remove-orphans") for call in calls[migrate:]
+    )
 
 
 def test_local_dev_without_a_command_builds_and_starts_the_stack(tmp_path: Path) -> None:
     result, calls = _local_up(tmp_path, full_stack="--build")
     assert result.returncode == 23, result.stderr
-    assert calls[-1].endswith(" up --detach --build")
+    assert calls[-1].endswith(" up --detach --build --remove-orphans")
 
 
 def test_an_env_file_without_the_model_relay_port_gets_the_local_one(tmp_path: Path) -> None:
@@ -106,6 +108,19 @@ def test_an_env_file_without_the_model_relay_port_gets_the_local_one(tmp_path: P
     )
     assert _local_config(script, fake_bin).returncode == 0
     assert seen.read_text() == "18002"
+
+
+def test_the_browser_reaches_the_stack_through_the_production_edge(tmp_path: Path) -> None:
+    """A second edge would have to repeat every rule of the first."""
+    script, fake_bin = _local_checkout(tmp_path)
+    (script.parent / ".env.local").write_text(_RETAINED_LOCAL_ENV + "COMPOSE_PROFILES=pgadmin\n")
+    seen = tmp_path / "edge"
+    (fake_bin / "docker-compose").write_text(
+        "#!/bin/sh\n"
+        f'printf "%s %s:%s" "$COMPOSE_PROFILES" "$AGENT_EDGE_BIND" "$AGENT_EDGE_PORT" >"{seen}"\n'
+    )
+    assert _local_config(script, fake_bin).returncode == 0
+    assert seen.read_text() == "edge,pgadmin 127.0.0.1:13002"
 
 
 def _local_config(script: Path, fake_bin: Path) -> subprocess.CompletedProcess:

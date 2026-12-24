@@ -24,9 +24,11 @@ compose() {
   AGENT_MODEL_RELAY_PORT=$(env_file_value AGENT_MODEL_RELAY_PORT)
   AGENT_MODEL_RELAY_PORT=${AGENT_MODEL_RELAY_PORT:-18002}
   export LOCAL_SANDBOX_IMAGE LOCAL_HOST_SLOTS AGENT_DEPLOYMENT_SHA AGENT_MODEL_RELAY_PORT
+  # The browser's one origin: the production file's edge, which a profile turns on.
+  profiles=edge,$(env_file_value COMPOSE_PROFILES)
   # Intentional word splitting: COMPOSE is either one command or `docker compose`.
   # shellcheck disable=SC2086
-  $COMPOSE --env-file "$ENV_FILE" --project-name "$(local_project_name)" \
+  COMPOSE_PROFILES=$profiles $COMPOSE --env-file "$ENV_FILE" --project-name "$(local_project_name)" \
     -f "$REPO_ROOT/deploy/control-plane/docker-compose.yml" \
     -f "$SCRIPT_DIR/docker-compose.yml" "$@"
 }
@@ -37,7 +39,9 @@ configure_browser_urls() {
   edge_port=$(local_edge_port)
   AGENT_WEB_BASE_URL=${AGENT_WEB_BASE_URL:-http://127.0.0.1:${edge_port}}
   AGENT_PUBLIC_API_URL=${AGENT_PUBLIC_API_URL:-http://127.0.0.1:${edge_port}/api}
-  export AGENT_WEB_BASE_URL AGENT_PUBLIC_API_URL
+  AGENT_EDGE_BIND=127.0.0.1
+  AGENT_EDGE_PORT=$edge_port
+  export AGENT_WEB_BASE_URL AGENT_PUBLIC_API_URL AGENT_EDGE_BIND AGENT_EDGE_PORT
 }
 
 local_project_name() {
@@ -334,7 +338,7 @@ wait_ready() {
   attempts=0
   # The published port names this project, so another stack on the same port is
   # not mistaken for this one.
-  until [ "$(compose port local-edge 8088 2>/dev/null)" = "127.0.0.1:$(local_edge_port)" ] \
+  until [ "$(compose port edge 80 2>/dev/null)" = "127.0.0.1:$(local_edge_port)" ] \
     && curl --fail --silent --show-error "$base_url/api/healthz" >/dev/null; do
     attempts=$((attempts + 1))
     if [ "$attempts" -ge 90 ]; then
@@ -371,7 +375,7 @@ case "$command" in
       compose build sandbox-image keys
     fi
     start_database_and_probe
-    compose up --detach "$build_flag"
+    compose up --detach "$build_flag" --remove-orphans
     wait_ready
     echo "Local Cloud Agent is ready: $(local_base_url)"
     echo "Create the first administrator at $(local_base_url)/setup/administrator with the code in '$0 logs control-plane'."

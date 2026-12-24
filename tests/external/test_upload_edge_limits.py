@@ -36,10 +36,7 @@ def _edge_image() -> str:
 
 
 IMAGE = os.environ.get("AGENT_UPLOAD_TEST_NGINX_IMAGE") or _edge_image()
-CASES = [
-    ("deploy/control-plane/edge.nginx.conf", "/api", 80),
-    ("deploy/local/nginx.conf", "/api", 8088),
-]
+EDGE = REPO_ROOT / "deploy/control-plane/edge.nginx.conf"
 MOCKS = r"""
 server {
     listen 8000;
@@ -126,10 +123,9 @@ def nginx_network():
         docker("network", "rm", network, check=False)
 
 
-@pytest.fixture(params=CASES, ids=["standalone", "local"])
-def edge(request, tmp_path: Path, nginx_network):
-    source, prefix, port = request.param
-    configuration = (REPO_ROOT / source).read_text()
+@pytest.fixture
+def edge(tmp_path: Path, nginx_network):
+    configuration = EDGE.read_text()
     config = tmp_path / "nginx.conf"
     config.write_text("events {}\nhttp { access_log off;\n" + configuration + MOCKS + "\n}")
     name = "review-test-upload-" + uuid.uuid4().hex[:12]
@@ -150,14 +146,14 @@ def edge(request, tmp_path: Path, nginx_network):
             "--mount",
             f"type=bind,src={config},dst=/etc/nginx/nginx.conf,readonly",
             "-p",
-            f"127.0.0.1::{port}",
+            "127.0.0.1::80",
             "--entrypoint",
             "nginx",
             IMAGE,
             "-g",
             "daemon off;",
         )
-        mapped = docker("port", name, f"{port}/tcp").stdout.strip()
+        mapped = docker("port", name, "80/tcp").stdout.strip()
         origin = "http://" + mapped
         deadline = time.monotonic() + 15
         with httpx.Client(trust_env=False, timeout=15) as client:
@@ -171,7 +167,7 @@ def edge(request, tmp_path: Path, nginx_network):
                     time.sleep(0.05)
             syntax = docker("exec", name, "nginx", "-t")
             assert "test is successful" in syntax.stderr
-            yield client, origin + prefix
+            yield client, origin + "/api"
     finally:
         docker("rm", "-fv", name, check=False)
 
@@ -378,7 +374,6 @@ def test_the_edges_command_raises_the_connections_of_the_pinned_image(tmp_path):
     assert "worker_connections stays as in the image" in started.stderr
 
 
-@pytest.mark.parametrize("edge", [CASES[0]], ids=["standalone"], indirect=True)
 def test_the_standalone_edge_reuses_its_upstream_connection(edge):
     """With `Connection: close` upstream, every request opened a new connection."""
     client, base = edge
@@ -388,7 +383,6 @@ def test_the_standalone_edge_reuses_its_upstream_connection(edge):
     assert int(second["requests"]) == int(first["requests"]) + 1
 
 
-@pytest.mark.parametrize("edge", [CASES[0]], ids=["standalone"], indirect=True)
 def test_the_standalone_edge_gzips_json_and_no_event_stream(edge):
     """An event stream is never compressed, on a listed stream route or any other."""
     client, base = edge

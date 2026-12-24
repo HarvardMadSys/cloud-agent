@@ -281,13 +281,9 @@ def test_local_up_stops_before_full_stack_when_retained_database_auth_fails(
     assert "cannot authenticate to the existing Postgres volume" in result.stderr
 
 
-def test_complete_local_stack_exposes_only_its_loopback_edge(local_compose: dict):
-    services = local_compose["services"]
-
-    assert services["local-edge"]["ports"] == ["127.0.0.1:${LOCAL_EDGE_PORT:-13002}:8088"]
-    assert "edge" not in services
-    assert "local-gateway" not in services
-    assert "ports" not in services["local-repo"]
+def test_complete_local_stack_publishes_nothing_of_its_own(local_compose: dict):
+    """Its browser entrypoint is the production file's edge, which dev.sh turns on."""
+    assert [name for name, service in local_compose["services"].items() if "ports" in service] == []
 
 
 def test_complete_local_sandbox_network_has_only_narrow_relays(local_compose: dict):
@@ -411,12 +407,9 @@ def test_edge_allows_the_largest_supported_attachment_json(file, prefix, upstrea
     assert config.count("client_max_body_size") == 7, "other routes retain the default"
 
 
-@pytest.mark.parametrize(
-    "file", ["deploy/control-plane/edge.nginx.conf", "deploy/local/nginx.conf"]
-)
-def test_edge_allows_the_largest_profile_request_the_api_reads(file):
+def test_edge_allows_the_largest_profile_request_the_api_reads():
     """Any other route's 1 MiB default would refuse a picture the form and the API accept."""
-    config = (REPO_ROOT / file).read_text()
+    config = (REPO_ROOT / "deploy/control-plane/edge.nginx.conf").read_text()
     match = re.search(r"location = /api/v1/agent/profile\s*\{([^}]+)\}", config)
     assert match is not None
     limit = re.search(r"client_max_body_size\s+(\d+)m;", match.group(1))
@@ -425,9 +418,6 @@ def test_edge_allows_the_largest_profile_request_the_api_reads(file):
     assert "proxy_pass http://cloud_agent_api/v1/agent/profile;" in match.group(1)
 
 
-@pytest.mark.parametrize(
-    "file", ["deploy/control-plane/edge.nginx.conf", "deploy/local/nginx.conf"]
-)
 @pytest.mark.parametrize(
     ("location", "check", "limit"),
     [
@@ -443,10 +433,8 @@ def test_edge_allows_the_largest_profile_request_the_api_reads(file):
         ),
     ],
 )
-def test_a_large_body_has_the_api_s_limit_and_is_taken_only_after_a_check(
-    file, location, check, limit
-):
-    config = (REPO_ROOT / file).read_text()
+def test_a_large_body_has_the_api_s_limit_and_is_taken_only_after_a_check(location, check, limit):
+    config = (REPO_ROOT / "deploy/control-plane/edge.nginx.conf").read_text()
     match = re.search(r"location " + re.escape(location) + r" \{\n(.*?)\n        \}", config, re.S)
     assert match is not None
     block = match.group(1)
