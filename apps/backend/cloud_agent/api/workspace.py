@@ -128,6 +128,7 @@ class _WriteFileRoute(AdmittedBodyRoute):
     admit = staticmethod(require_agent_owner)
     body_limit: ClassVar[int] = MAX_WORKSPACE_WRITE_REQUEST_BYTES
     body_name: ClassVar[str] = "A file save"
+    places: ClassVar[str] = "file saves"
     text_limit: ClassVar[int | None] = MAX_WORKSPACE_WRITE_CHARACTERS
 
 

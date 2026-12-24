@@ -1,4 +1,4 @@
-"""The two API routes with a large body confirm the caller before they read any of it."""
+"""The API routes with a large body confirm the caller before they read any of it."""
 
 from __future__ import annotations
 
@@ -12,10 +12,11 @@ import pytest
 from fastapi import Depends
 from tests.support.jobs import _build_app, store as store
 
-from cloud_agent.api import _admitted_bodies, admin_compute, session
+from cloud_agent.api import _admitted_bodies, admin_compute, session, uploads, user_profile
 from cloud_agent.api._admitted_bodies import (
     LARGE_BODIES_AT_A_TIME,
     MAX_STRUCTURE_BYTES,
+    AdmittedBodyRoute,
     least_characters,
     mostly_text,
 )
@@ -23,6 +24,7 @@ from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api._parameters import refuse_unstorable_parameters
 from cloud_agent.api.deps import get_storage, verify_admin_access
 from cloud_agent.app import install_admin_no_store
+from cloud_agent.profile.user_profile import MAX_PROFILE_REQUEST_BYTES
 from cloud_agent.schemas.compute import MAX_DEPLOYMENT_PROFILE_REQUEST_BYTES
 from cloud_agent.schemas.workspace import (
     MAX_WORKSPACE_WRITE_CHARACTERS,
@@ -38,7 +40,9 @@ pytestmark = pytest.mark.asyncio
 
 SETUP = ("POST", "/admin/agent/compute-deployment-profiles", MAX_DEPLOYMENT_PROFILE_REQUEST_BYTES)
 SAVE = ("PUT", "/v1/agent/jobs/ajob_1/files", MAX_WORKSPACE_WRITE_REQUEST_BYTES)
-ROUTES = pytest.mark.parametrize(("method", "path", "limit"), [SETUP, SAVE])
+UPLOAD = ("POST", "/v1/agent/uploads", uploads.MAX_UPLOAD_REQUEST_BYTES)
+PROFILE = ("PATCH", "/v1/agent/profile", MAX_PROFILE_REQUEST_BYTES)
+ROUTES = pytest.mark.parametrize(("method", "path", "limit"), [SETUP, SAVE, UPLOAD, PROFILE])
 
 
 @pytest.fixture
@@ -50,6 +54,8 @@ def app(store) -> FastAPI:
     app.state.compute_commands = object()
     app.include_router(admin_compute.router)
     app.include_router(session.router)
+    app.include_router(uploads.router)
+    app.include_router(user_profile.router)
     return app
 
 
@@ -117,7 +123,7 @@ async def test_a_body_is_read_no_further_than_its_limit(app, method, path, limit
     status, body, taken = await _call(app, method, path, chunks)
     assert status == 413
     assert json.loads(body)["detail"]["error"]["type"] == "payload_too_large"
-    assert taken == limit + chunk
+    assert taken == (limit // chunk + 1) * chunk
 
 
 @ROUTES
@@ -178,7 +184,7 @@ def _save(text: str) -> bytes:
 
 async def test_two_large_bodies_are_held_at_a_time(app, saving, monkeypatch) -> None:
     """A third waits without its body, and is answered 503 when neither of them ends soon."""
-    monkeypatch.setattr(_admitted_bodies, "LARGE_BODY_WAIT_S", 0.2)
+    monkeypatch.setattr(AdmittedBodyRoute, "place_wait_s", 0.2)
     method, path, _limit = SAVE
     text = "😀" + "x" * (MAX_WORKSPACE_WRITE_CHARACTERS - 1)
     calls = [asyncio.create_task(_call(app, method, path, [_save(text)])) for _ in range(8)]
@@ -193,7 +199,7 @@ async def test_two_large_bodies_are_held_at_a_time(app, saving, monkeypatch) -> 
 
 
 async def test_a_small_body_needs_no_place(app, saving, monkeypatch) -> None:
-    monkeypatch.setattr(_admitted_bodies, "LARGE_BODY_WAIT_S", 0.05)
+    monkeypatch.setattr(AdmittedBodyRoute, "place_wait_s", 0.05)
     method, path, _limit = SAVE
     large, small = _save("x" * 1_500_000), _save("x")
     held = [
@@ -207,6 +213,21 @@ async def test_a_small_body_needs_no_place(app, saving, monkeypatch) -> None:
     assert [status for status, _body, _taken in await asyncio.gather(*held, saves)] == [404] * 3
 
 
+async def test_file_saves_on_a_slow_host_do_not_stop_an_upload(app, saving) -> None:
+    method, path, _limit = SAVE
+    held = [
+        asyncio.create_task(_call(app, method, path, [_save("x" * 1_500_000)]))
+        for _ in range(LARGE_BODIES_AT_A_TIME)
+    ]
+    await _until(lambda: saving["inside"] == LARGE_BODIES_AT_A_TIME)
+    # Not base64, so the route refuses it after it was read.
+    upload = json.dumps({"path": "a.bin", "content_base64": "!" * 1_500_000}).encode()
+    async with asyncio.timeout(3):
+        assert (await _call(app, *UPLOAD[:2], [upload]))[0] == 400
+    saving["finish"].set()
+    await asyncio.gather(*held)
+
+
 async def _until(reached: Callable[[], bool]) -> None:
     async with asyncio.timeout(5):
         while not reached():
@@ -214,7 +235,7 @@ async def _until(reached: Callable[[], bool]) -> None:
 
 
 async def test_a_slow_sender_gives_its_place_back(app, saving, monkeypatch) -> None:
-    monkeypatch.setattr(_admitted_bodies, "LARGE_BODY_READ_S", 0.05)
+    monkeypatch.setattr(AdmittedBodyRoute, "read_s", 0.05)
     method, path, _limit = SAVE
     slow = [_call(app, method, path, [b"x"], slow=True) for _ in range(LARGE_BODIES_AT_A_TIME)]
     assert [status for status, _body, _taken in await asyncio.gather(*slow)] == [408] * len(slow)
