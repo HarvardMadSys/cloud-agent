@@ -222,3 +222,29 @@ def test_the_shortage_ends_on_a_host_that_claims_nothing(service, monkeypatch):
     _serve(monkeypatch, lambda **_kw: pytest.fail("a draining host claimed"))
     assert _reported() == ""
     assert passes[-1] == ""
+
+
+def test_a_reading_that_does_not_end_is_reported_as_why_the_host_claims_nothing(
+    service, monkeypatch
+):
+    clock = [1000.0]
+    reported: list[str] = []
+    monkeypatch.setattr(
+        host_service, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=lambda _s: None)
+    )
+
+    def measure(**_kw) -> None:
+        heartbeat = FakeHeartbeat.last
+        if heartbeat is None:
+            return
+        for waited in (0.0, 59.0, 61.0):
+            clock[0] = 1000.0 + waited
+            reported.append(heartbeat.kwargs["report"]()["launch_error"])
+        runner_stop.STOPPING.set()
+
+    monkeypatch.setattr(local_settings, "new_sandbox_storage_error", measure)
+    _serve(monkeypatch, lambda **_kw: None)
+    assert reported[:2] == ["", ""]
+    assert "does not answer" in reported[2]
+    assert FakeHeartbeat.last is not None
+    assert FakeHeartbeat.last.kwargs["report"]()["launch_error"] == ""

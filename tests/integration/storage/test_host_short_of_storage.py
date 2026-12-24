@@ -335,3 +335,51 @@ async def test_a_pool_adds_no_server_beside_an_empty_one_short_of_storage(
     await _reconcile(db, controller)
     runtime = (await store.compute_resources.get_cloudlab_autoscaling())["runtime"]
     assert runtime["last_decision"]["action"] == "steady"
+
+
+@pytest.mark.parametrize(("maximum", "queued"), [(2, "acquire"), (1, "retire")])
+async def test_a_server_that_filled_up_after_its_chats_does_not_stop_the_pool(
+    host_pool_db, host_pool_store, hosts, maximum: int, queued: str
+):
+    """The pool adds one, or at its maximum first releases the server that takes no chat."""
+    db, store = host_pool_db, host_pool_store
+    controller = await _pool_member(db, store, hosts)
+    await covered(db, store)
+    # The chat's sandbox left the server for its checkpoint.
+    await db.execute("UPDATE agent_sandboxes SET state = 'cold', container_id = NULL")
+    await db.execute(
+        "UPDATE agent_cloudlab_autoscaling_policy SET max_hosts=$1, scale_down_enabled=TRUE",
+        maximum,
+    )
+    await create_job(store, task_prompt="a new chat")
+    await _beat(store, "runner-a", new_sandbox_error=LOW)
+
+    async def pending() -> list[str]:
+        operations = await store.compute_resources.list_operations()
+        return [operation["kind"] for operation in operations if operation["state"] == "pending"]
+
+    # A turn that was handed back before it had a sandbox shows nothing.
+    await _reconcile(db, controller)
+    assert await pending() == []
+
+    await db.execute("UPDATE agent_attempts SET context_status = 'new'")
+    await _reconcile(db, controller)
+    assert await pending() == [queued]
+
+
+async def test_a_turn_from_before_the_server_joined_the_pool_does_not_count(
+    host_pool_db, host_pool_store, hosts
+):
+    db, store = host_pool_db, host_pool_store
+    await _pool_member(db, store, hosts)
+    await settled_stopped_group(db, store)
+    await db.execute("UPDATE agent_attempts SET context_status = 'new'")
+
+    async def held() -> bool:
+        seen = await store.host_pool.autoscaling_observation(expected_deployment_sha="")
+        (host,) = seen["hosts"]
+        return host["held_sandboxes"]
+
+    assert await held()
+    await db.execute("UPDATE agent_attempts SET started_at = NOW() - INTERVAL '1 day'")
+    assert not await held()

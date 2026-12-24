@@ -52,6 +52,9 @@ class HostPoolRepository(Protocol):
         retried for ever: ``repeated_restores`` counts them, and each host's the ones
         it runs now. They are still unmatched demand when due.
 
+        ``held_sandboxes`` of a host of the pool is whether a turn has run in a sandbox
+        there since the host's server joined the pool.
+
         With ``max_running_turns_per_user`` above zero, or while
         ``running_turn_exceptions`` says an account may have a cap of its own,
         each owner's waiting turns count, in either number, only up to the

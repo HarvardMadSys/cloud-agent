@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -173,6 +173,8 @@ class _Plan:
 
     decision: dict[str, Any]
     action: Literal["grow", "shrink"] | None = None
+    #: The member to release although turns wait.
+    release: str | None = None
 
 
 def _hold(code: str, message: str) -> _Plan:
@@ -200,7 +202,7 @@ def _without_growth(plan: _Plan, failures: Mapping[str, Any]) -> tuple[str, str,
         + "Check its account, node types and profile at the provider. To let it try again, save "
         "a change to its settings, or turn auto-scaling off and on."
     )
-    if plan.action == "grow":
+    if plan.action == "grow" or plan.release is not None:
         plan = _Plan({"action": "blocked", "reason": FAILED_SERVERS})
     return FAILED_SERVERS, message, plan
 
@@ -259,27 +261,18 @@ def _slot_limit_hold(slot_status: list[dict[str, Any]]) -> _Plan | None:
     return None
 
 
-def _storage_hold(hosts: list[dict[str, Any]], slot_status: list[dict[str, Any]]) -> _Plan | None:
-    """Add no server while one that holds nothing is already short of storage.
-
-    Another would be no better, and the pool would add them up to its maximum. The wait ends when
-    that server reports enough room, or is gone.
-    """
+def _empty_and_short(
+    hosts: list[dict[str, Any]], slot_status: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The reporting members that hold nothing and have no storage for a new sandbox."""
     reporting = _reporting(slot_status)
-    for host in hosts:
-        if (
-            str(host.get("allocation_id")) in reporting
-            and host.get("new_sandbox_error")
-            and not _holds_work(host)
-        ):
-            return _hold(
-                "server_short_of_storage",
-                f"Turns wait, but the server {host['host']} runs no chats and is already below the "
-                "storage reserve for new sandboxes. Another one could be the same, so the pool "
-                "adds none. Free storage on it, lower the reserve, or choose a server type with a "
-                "larger disk and remove this server.",
-            )
-    return None
+    return [
+        host
+        for host in hosts
+        if str(host.get("allocation_id")) in reporting
+        and host.get("new_sandbox_error")
+        and not _holds_work(host)
+    ]
 
 
 def _holds_work(host: Mapping[str, Any]) -> bool:
@@ -289,7 +282,8 @@ def _holds_work(host: Mapping[str, Any]) -> bool:
 def _plan_under_load(
     policy: Mapping[str, Any],
     *,
-    hosts: list[dict[str, Any]],
+    short: list[dict[str, Any]],
+    release: str | None,
     slot_status: list[dict[str, Any]],
     silent: set[str],
     live: int,
@@ -301,17 +295,32 @@ def _plan_under_load(
     waited: timedelta,
 ) -> _Plan:
     """Whether the pool grows for the turns that wait, or what holds it back."""
-    # Before the maximum: raising that would not help.
-    if (short_of_storage := _storage_hold(hosts, slot_status)) is not None:
-        return short_of_storage
-    if live >= maximum:
+    # A server that was short of storage before its first chat shows that the next one would be
+    # too, and the pool would add them up to its maximum. One that filled up later does not.
+    unused = next((host for host in short if not host.get("held_sandboxes")), None)
+    if unused is not None:
         return _hold(
-            "at_maximum",
-            f"Turns wait, but the pool is at its maximum number of servers ({maximum}).{leaving}",
+            "server_short_of_storage",
+            f"Turns wait, but the server {unused['host']} has not run a chat yet and is already "
+            "below the storage reserve for new sandboxes. Another one could be the same, so the "
+            "pool adds none. Free storage on it, lower the reserve, or choose a server type with "
+            "a larger disk and remove this server.",
         )
+    sustain = _seconds(policy, "scale_up_sustain_seconds")
+    sustained = waited >= timedelta(seconds=sustain)
+    unconfirmed = _slot_limit_hold(slot_status)
+    if live >= maximum:
+        full = f"Turns wait, but the pool is at its maximum number of servers ({maximum}).{leaving}"
+        if not short:
+            return _hold("at_maximum", full)
+        idle = next((h for h in short if str(h["allocation_id"]) == release), short[0])
+        full += f" The server {idle['host']} runs nothing and has no storage for a new sandbox."
+        if release is None or unconfirmed is not None or cooling_down or not sustained:
+            return _hold("at_maximum", f"{full} Free storage on it, or remove it.")
+        return replace(_hold("at_maximum", full), release=release)
     # Pressure must not fan out a pool before its first member shows a safe applied
     # slot limit: allow one probe above a zero minimum until then.
-    if (unconfirmed := _slot_limit_hold(slot_status)) is not None:
+    if unconfirmed is not None:
         return unconfirmed
     if not has_template and live - len(silent) >= max(minimum, 1):
         return _hold(
@@ -322,8 +331,7 @@ def _plan_under_load(
         return _hold(
             "cooldown", "Turns wait. The pool can add a server once its cooldown has ended."
         )
-    sustain = _seconds(policy, "scale_up_sustain_seconds")
-    if waited < timedelta(seconds=sustain):
+    if not sustained:
         return _hold(
             "not_sustained",
             f"Turns wait. The pool adds a server once they have waited {sustain:.0f} seconds.",
@@ -447,6 +455,13 @@ class CloudLabAutoscaler:
             await self._report_failed_servers(policy, counted)
         if plan.action == "grow":
             await self._queue_scale_up(policy=policy, runtime=updated, decision=plan.decision)
+        elif plan.release is not None:
+            await self._queue_scale_down(
+                policy=policy,
+                runtime=updated,
+                allocation_id=plan.release,
+                action="release_short_of_storage",
+            )
         elif plan.action == "shrink":
             candidate = self._scale_down_candidate(
                 members, observation.get("hosts") or [], slot_status, minimum=keep
@@ -501,9 +516,16 @@ class CloudLabAutoscaler:
                 )
             return _grow("scale_up_minimum", silent)
         if pressure_since is not None:
+            short = _empty_and_short(hosts, slot_status)
+            unusable = CloudLabAutoscaler._scale_down_candidate(
+                members, hosts, slot_status, minimum=keep, of=short
+            )
             return _plan_under_load(
                 policy,
-                hosts=hosts,
+                short=short,
+                release=str(unusable["allocation_id"])
+                if unusable and policy.get("scale_down_enabled")
+                else None,
                 slot_status=slot_status,
                 silent=silent,
                 live=live,
@@ -647,7 +669,9 @@ class CloudLabAutoscaler:
         slot_status: list[dict[str, Any]],
         *,
         minimum: int,
+        of: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any] | None:
+        """The idle member to release first, of all ``hosts`` or only ``of`` some."""
         # Releasing a server needs answers from its Host, and a release that stops for
         # attention stops the pool.
         reporting = _reporting(slot_status)
@@ -665,7 +689,7 @@ class CloudLabAutoscaler:
         }
         candidates = [
             host
-            for host in hosts
+            for host in (hosts if of is None else of)
             if str(host.get("allocation_id")) in active
             and not bool(host.get("drain_fence_active"))
             and not _holds_work(host)
@@ -790,6 +814,7 @@ class CloudLabAutoscaler:
         policy: Mapping[str, Any],
         runtime: Mapping[str, Any],
         allocation_id: str,
+        action: str = "scale_down_idle",
     ) -> None:
         policy_revision = int(policy["revision"])
         generation = int(runtime["generation"])
@@ -811,7 +836,7 @@ class CloudLabAutoscaler:
                 parameters=parameters,
                 requested_by="system:cloudlab-autoscaler",
                 decision={
-                    "action": "scale_down_idle",
+                    "action": action,
                     "allocation_id": allocation_id,
                     **kept_failures(runtime),
                 },

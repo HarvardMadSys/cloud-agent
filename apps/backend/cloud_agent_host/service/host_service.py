@@ -152,6 +152,8 @@ class _WorkWaiter:
 #: How long the heartbeat thread waits on the sandbox manager. One that is busy or
 #: restarting costs a beat its observation or its cleanup, never the beat.
 _HOST_BEAT_SANDBOX_MANAGER_TIMEOUT_S = 10.0
+#: How long one reading of the sandbox storage may take before the beats report that it hangs.
+STORAGE_ANSWER_S = 60.0
 
 
 class _HostBeatSandboxManager:
@@ -445,6 +447,15 @@ class _HostStatus:
     qualification_error: str = ""
     #: Why this host takes no turn that needs a new sandbox, as last measured.
     new_sandbox_error: str = ""
+    #: When the reading of the storage began that has not ended yet, by the monotonic clock.
+    reading_storage_since: float | None = None
+
+    def storage_hang(self) -> str:
+        """Why this host claims nothing while its storage does not answer, or ``""``."""
+        since = self.reading_storage_since
+        if since is None or time.monotonic() - since < STORAGE_ANSWER_S:
+            return ""
+        return "the file system of the sandbox storage does not answer, so this host claims no turn"
 
 
 def _turn_pool(
@@ -572,7 +583,11 @@ def _measure_storage(
     Asked before the claim: a new chat that is claimed and then declined comes back first
     in the queue, and its launch failures would pause the claims of this host's own chats.
     """
-    error = low_storage_error(settings.turn_settings()) or ""
+    status.reading_storage_since = time.monotonic()
+    try:
+        error = low_storage_error(settings.turn_settings()) or ""
+    finally:
+        status.reading_storage_since = None
     changed = bool(error) != bool(status.new_sandbox_error)
     status.new_sandbox_error = error
     if changed:
@@ -601,7 +616,9 @@ def _host_heartbeat(
         settings_applied, settings_local = runtime_settings.report()
         return {
             "slots_total": status.limit,
-            "launch_error": status.qualification_error or turns.launch_error,
+            "launch_error": status.qualification_error
+            or turns.launch_error
+            or status.storage_hang(),
             # The claim loop's last reading: a file system that hangs must not stop the beats.
             "new_sandbox_error": status.new_sandbox_error,
             "sandbox_manager_url": _sandbox_manager_url_from_env(),

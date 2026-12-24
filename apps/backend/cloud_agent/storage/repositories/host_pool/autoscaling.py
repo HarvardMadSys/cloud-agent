@@ -273,7 +273,11 @@ class AutoscalingMixin(HostPoolBase, HostPoolRepository):
                        (SELECT COUNT(*) FROM agent_sandboxes g
                         WHERE g.host=h.host AND g.state = {GroupState.RESTORING.sql}
                           AND {restore_failures("g")} >= {RESTORE_ALERT_FAILURES})
-                           AS repeated_restores
+                           AS repeated_restores,
+                       EXISTS (SELECT 1 FROM agent_attempts a
+                               WHERE a.host_id=h.host AND a.started_at >= am.created_at
+                                 AND a.context_status IN ('new', 'live', 'restored'))
+                           AS held_sandboxes
                 FROM agent_runner_hosts h
                 LEFT JOIN agent_compute_nodes n ON n.id=h.compute_node_id
                 LEFT JOIN agent_cloudlab_autoscaling_members am
@@ -308,6 +312,7 @@ class AutoscalingMixin(HostPoolBase, HostPoolRepository):
                 host["allocation_id"] = raw["allocation_id"]
                 host["retained_groups"] = int(raw["retained_groups"])
                 host["repeated_restores"] = int(raw["repeated_restores"])
+                host["held_sandboxes"] = bool(raw["held_sandboxes"])
                 hosts.append(host)
 
                 capabilities = host.get("capabilities") or []
