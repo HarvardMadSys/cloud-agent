@@ -171,6 +171,9 @@ def _control_receipt(record: dict[str, Any]) -> dict[str, Any]:
     return receipt if isinstance(receipt, dict) else {}
 
 
+#: A line by which Claude says that it has read messages, and those messages.
+Replay = tuple[str, list[PendingInput]]
+
 #: Begins the id of a request that withdraws a message, and the message's own id follows.
 _WITHDRAW = "withdraw-"
 
@@ -229,6 +232,8 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         #: then written, then taken once the CLI echoes them.
         self._held: list[PendingInput] = []
         self._written: list[PendingInput] = []
+        #: The messages that the line just yielded says were taken, once the turn has settled.
+        self._taken_late: list[PendingInput] = []
         #: The ids of the messages taken this turn, so a replay whose answer was lost is not
         #: written to the CLI a second time.
         self._input_receipts: set[str] = set()
@@ -373,8 +378,9 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
     def _follow_agent_calls(self, record: dict[str, Any]) -> None:
         """Keep which tool calls of agents have no result yet.
 
-        An agent whose own call has its result writes none for the calls it had open. That of a
-        background agent comes as it starts, before it calls anything.
+        A foreground agent that a Stop ended writes none for the calls it had open, only the
+        result of its own call. Before a Stop that result may be a background agent's, which
+        says that it was launched and can come after its first calls, so it ends none of them.
         """
         message = record.get("message")
         content = message.get("content") if isinstance(message, dict) else None
@@ -387,7 +393,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             elif block.get("type") == "tool_result":
                 ended = [str(block.get("tool_use_id"))]
                 self._agent_calls.get(str(agent), set()).discard(ended[0])
-                while ended:
+                while self._cancelled and ended:
                     ended.extend(self._agent_calls.pop(ended.pop(), ()))
 
     @property
@@ -421,7 +427,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                     # the next turn's.
                     replays = self._session.discard_unanswered_turn(unread)
                     if stopped:
-                        yield from self._taken_after_all(unread, replays)
+                        yield from self._taken_after_all(replays)
                 if self._cancelled:
                     yield from self._stopped_agent_calls()
                 yield from self._stop_tasks()
@@ -429,17 +435,16 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                 self._process.poll()
                 return
 
-    def _taken_after_all(self, unread: list[PendingInput], replays: list[str]) -> Iterator[str]:
-        """The replays that show which of ``unread`` Claude had begun to answer at a Stop.
+    def _taken_after_all(self, replays: list[Replay]) -> Iterator[str]:
+        """The replays of the messages that Claude had begun to answer at a Stop.
 
         The Stop was for that answer too, and the message is in Claude's conversation: as one
         this turn took, the queue does not send it again.
         """
-        with self._input_lock:
-            self._written = unread
-        yield from replays
-        with self._input_lock:
-            self._written = []
+        for line, taken in replays:
+            self._taken_late = taken
+            yield line
+        self._taken_late = []
 
     def _stopped_agent_calls(self) -> Iterator[str]:
         """What Claude still writes of the agents a Stop ended, until each call has its result.
@@ -520,6 +525,8 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         never an owner's message.
         """
         record, echoed, notice = self._background.read(line)
+        if self._taken_late:
+            return [user_message_event(pending, raw_line=line) for pending in self._taken_late]
         if echoed is not None and notice is None:
             with self._input_lock:
                 taken = self._session.echoed_messages(self._written, record or {}, echoed)
@@ -796,7 +803,7 @@ class _UnansweredTurn:
         #: may end meanwhile.
         self._kept: list[str] = []
         #: The lines by which Claude said that it has read some of the messages.
-        self.replays: list[str] = []
+        self.replays: list[Replay] = []
 
     def read_to_its_end(self) -> bool:
         """Interrupt and read the turn; whether it was the last.
@@ -827,7 +834,7 @@ class _UnansweredTurn:
         elif echoed is not None:
             taken = self._session.echoed_messages(self._waiting, record, echoed)
             self._waiting = [pending for pending in self._waiting if pending not in taken]
-            self.replays += [line] if taken else []
+            self.replays += [(line, taken)] if taken else []
         if not self._interrupted and kind == "system" and record.get("subtype") == "init":
             with contextlib.suppress(DriverError, OSError):
                 self._session.interrupt_turn(None)
@@ -1028,7 +1035,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
                 return
             yield line
 
-    def discard_unanswered_turn(self, unread: list[PendingInput]) -> list[str]:
+    def discard_unanswered_turn(self, unread: list[PendingInput]) -> list[Replay]:
         """Stop the turn Claude opens by itself for ``unread``, the messages it read too late.
 
         It belongs to nobody: it is interrupted and read to its end. Its messages go as the

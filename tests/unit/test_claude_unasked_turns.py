@@ -316,6 +316,30 @@ def test_a_stop_does_not_wait_for_the_calls_of_an_agent_that_has_its_result(resi
     assert time.monotonic() - stopped < CLAUDE_AGENT_CALLS_S / 2
 
 
+def test_an_agents_late_launch_result_does_not_end_its_calls(resident):  # noqa: F811
+    """A slow hook of the member's holds the launch result back until the agent has called."""
+    turn = _turn(resident, "check it")
+    resident.process.emit(
+        _INIT,
+        _read("check it"),
+        _call("toolu_agent", "check"),
+        _running(("agent-1", "local_agent")),
+        _agent_call("toolu_inner"),
+        _tool_result("toolu_agent", "Async agent launched successfully."),
+    )
+    seen: list[Any] = []
+    reading = _Background(lambda: seen.extend(turn.iter_events()))
+    assert reading.still_running()
+    turn.interrupt()
+    ended = {**_task_ended("agent-1", "toolu_agent"), "status": "stopped"}
+    stopped = {**_RESULT, "is_error": True}
+    resident.process.emit(ended, _running(), _INTERRUPTED, stopped, _agent_result("toolu_inner"))
+    reading.result()
+
+    results = [event.payload["tool_use_id"] for event in seen if event.event_type == "tool_result"]
+    assert results == ["toolu_agent", "toolu_inner"]
+
+
 def test_a_turn_of_claudes_own_is_not_read_into_the_stopped_one(resident):  # noqa: F811
     """It would add its answer to the stopped turn; the next turn stops it instead."""
     seen, took = _stopped_beside_agents(resident, _INIT, _say("Nobody asked."))

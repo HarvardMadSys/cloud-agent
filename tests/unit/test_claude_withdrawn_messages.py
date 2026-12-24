@@ -168,6 +168,24 @@ def test_a_stop_ends_the_turn_claude_had_begun_for_a_message(resident):  # noqa:
     assert not resident.session.retire_after_turn
 
 
+def test_a_message_given_back_is_not_taken_with_another_that_holds_its_text(resident):  # noqa: F811
+    """The replay's text holds both, but only one was read: the other is still to be sent."""
+    reading, seen, ids = _stopped_with_messages(resident, "test", "also test ")
+    resident.process.emit(
+        *_STOPPED,
+        _withdrawal(ids[0], True),
+        _withdrawal(ids[1], False),
+        _INIT,
+        {**_read("also test"), "uuid": ids[1]},
+        {**_RESULT, "is_error": True},
+        _INTERRUPTED,
+    )
+    reading.result()
+
+    assert _taken(seen) == ["also test "]
+    assert not resident.session.retire_after_turn
+
+
 def test_a_message_whose_ends_claude_trims_is_known_by_its_id(resident):  # noqa: F811
     turn = _turn(resident, "build it")
     resident.process.emit(_INIT, _read("build it"), _call("toolu_1", "make"))
