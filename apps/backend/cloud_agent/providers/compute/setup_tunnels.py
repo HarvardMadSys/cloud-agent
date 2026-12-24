@@ -124,6 +124,10 @@ _BLOCKERS = {
     "ssh_policy_conflict": "An existing SSH policy prevents the required restricted tunnel settings",
     "ssh_admission_blocked": "Existing SSH account or public-key restrictions do not admit the generated tunnel accounts",
     "ssh_conditional_policy": "An existing conditional SSH policy may block or widen tunnel access from future compute hosts",
+    "ssh_probes_disabled": (
+        "An SSH Match block on the control-plane machine turns off the check for lost hosts: in"
+        " /etc/ssh, remove its ClientAliveInterval 0 or ClientAliveCountMax 0, or raise it above 0"
+    ),
     "ssh_reload_failed": "SSH could not reload the validated tunnel configuration",
     "reverse_port_unavailable": "The selected sandbox manager reverse port is already in use on the control plane",
     "tunnel_firewall_unavailable": "The control-plane machine needs nftables (/usr/sbin/nft) to keep sandbox manager routes on its Docker bridge",
@@ -243,6 +247,7 @@ def _validate_identity(setup_id: str, public_key: str) -> None:
 # accepts commands from stdin, prints subprocess diagnostics, or returns keys.
 _REMOTE_SCRIPT = r"""
 import fcntl
+import fnmatch
 import glob
 import grp
 import hashlib
@@ -444,11 +449,22 @@ def match_context(arguments, username, groups):
             conditional = True
     return applicable, conditional
 
+# sshd's own probes of the client. Without them a client the network lost, or one
+# that died with its machine, keeps its reverse port until TCP gives up, which
+# can take hours, and every new tunnel from that Host is refused the port.
+LIVENESS = {'clientaliveinterval': '15', 'clientalivecountmax': '3'}
+
+def policy_name(username):
+    return ('00-cloud-agent-tunnels-' + username + '.conf')
+
 def check_conditional_policy(username, groups, desired):
     # Parse the trusted configuration's Include tree, preserving the parent's
     # Match context exactly as OpenSSH does. Do not try to prove arbitrary
     # network conditions by probing a finite set of sample addresses.
     limits = {'files': 0, 'bytes': 0}
+    # sshd takes the first matching block's value, so one read after this
+    # setup's own file, which may not be written yet, cannot stop the probes.
+    own_file, own_read = '/etc/ssh/sshd_config.d/' + policy_name(username), []
     admission = {'allowusers', 'denyusers', 'allowgroups', 'denygroups', 'pubkeyacceptedalgorithms'}
 
     def inspect(path, inherited=(True, False), depth=0):
@@ -488,18 +504,22 @@ def check_conditional_policy(username, groups, desired):
                     pattern = os.path.expanduser(value)
                     if not os.path.isabs(pattern):
                         pattern = '/etc/ssh/' + pattern
-                    for included in sorted(glob.glob(pattern)):
-                        inspect(Path(included), context, depth + 1)
+                    names = set(glob.glob(pattern))
+                    if fnmatch.fnmatch(own_file, pattern):
+                        names.add(own_file)
+                    for included in sorted(names):
+                        if included == own_file:
+                            own_read.append(True)
+                        if os.path.exists(included):
+                            inspect(Path(included), context, depth + 1)
             elif context[0] and context[1]:
                 if keyword in admission or (keyword in desired and ' '.join(values) != desired[keyword]):
                     refuse('ssh_conditional_policy')
+                # Zero in any unit, as OpenSSH reads times.
+                if keyword in LIVENESS and not own_read and not ' '.join(values).strip('0smhdwSMHDW'):
+                    refuse('ssh_probes_disabled')
 
     inspect(Path('/etc/ssh/sshd_config'))
-
-# sshd's own probes of the client. Without them a client the network lost, or one
-# that died with its machine, keeps its reverse port until TCP gives up, which
-# can take hours, and every new tunnel from that Host is refused the port.
-LIVENESS = {'clientaliveinterval': '15', 'clientalivecountmax': '3'}
 
 def desired_policy(username, port, reverse=None):
     values = {
@@ -535,6 +555,8 @@ def validate_reload_policy(username, groups, desired):
     check_admission(username, groups, active)
     if not all(active.get(key) == value for key, value in desired.items()):
         refuse('ssh_policy_conflict')
+    if any(active.get(key) == '0' for key in LIVENESS):
+        refuse('ssh_probes_disabled')
     for service in ('ssh', 'sshd'):
         result = subprocess.run(['systemctl', 'reload', service], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
         if result.returncode == 0:
@@ -543,7 +565,8 @@ def validate_reload_policy(username, groups, desired):
 
 def ensure_policy(username, port, reverse=None):
     desired, content = desired_policy(username, port, reverse)
-    # An operator's own probe interval that sshd reads first stays: it widens nothing.
+    # An operator's own probes, read first, stay: they widen nothing. Only a 0,
+    # which turns them off, is refused.
     required = {key: value for key, value in desired.items() if key not in LIVENESS}
     policy = ssh_policy(username)
     groups = user_groups(username)
@@ -555,7 +578,7 @@ def ensure_policy(username, port, reverse=None):
     directory = Path('/etc/ssh/sshd_config.d')
     if not directory.is_dir() or directory.is_symlink():
         refuse('ssh_config_unsupported')
-    path = directory / ('00-cloud-agent-tunnels-' + username + '.conf')
+    path = directory / policy_name(username)
     if path.is_symlink():
         refuse('ssh_config_unsupported')
     previous = path.read_bytes() if path.exists() else None

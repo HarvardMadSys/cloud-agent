@@ -561,10 +561,31 @@ each account of an earlier setup, and each one authorized by hand:
 2. Run `sudo sshd -t`. Go on only if it prints nothing.
 3. Check that
    `sudo sshd -T -C user=<account>,host=localhost,addr=127.0.0.1 | grep clientalive`
-   shows `15` and `3`.
+   shows `15` and `3`. Other values come from a `Match` block that sshd reads
+   earlier. A higher number may stay. `0` turns the check off: remove it or
+   raise it. Server setup refuses a `0` and names these two settings.
 4. Reload sshd with `sudo systemctl reload ssh` (`sshd` on some systems). Open
-   sessions stay open, and keep the old policy until they reconnect. Deploying
-   the host reconnects its tunnels.
+   sessions stay open and keep the old policy.
+5. Reconnect the tunnels of each host. Deploying a host does this only when its
+   tunnel image or configuration changed, so restart them on the host yourself,
+   where `<project>` is the `COMPOSE_PROJECT` in the host's `.env`:
+
+   ```bash
+   docker restart <project>-control-plane-tunnel-1 <project>-mcp-tunnel-1 <project>-model-tunnel-1
+   ```
+
+   Add `<project>-github-tunnel-1` on a host that has the GitHub relay's tunnel.
+
+   This cuts the host's route for a few seconds, so choose a quiet moment. A
+   running turn goes on: the host sends its events and renews its lease again
+   once the route is back. A model request through the model relay is cut and the
+   agent's CLI sends it again, but an MCP tool call or a `git` or `gh` command in
+   flight can fail, and the agent has to repeat it. Files and terminals answer
+   503 in the meantime.
+6. On the control-plane machine, `ps -u <account> -o lstart,args` lists an
+   account's session with its start time, which must be later than the reload.
+   The accounts are the user names in the host's `AGENT_*_TUNNEL_SSH_DESTINATION`
+   values. Then check in **Admin → Servers** that the host is online.
 
 ### Archive reads name an exact object version
 

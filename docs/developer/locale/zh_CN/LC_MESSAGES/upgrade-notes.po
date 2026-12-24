@@ -1034,19 +1034,63 @@ msgstr "运行 `sudo sshd -t`。没有任何输出时才继续。"
 #: ../developer/upgrade-notes.md:562
 msgid ""
 "Check that `sudo sshd -T -C user=<account>,host=localhost,addr=127.0.0.1 "
-"| grep clientalive` shows `15` and `3`."
+"| grep clientalive` shows `15` and `3`. Other values come from a `Match` "
+"block that sshd reads earlier. A higher number may stay. `0` turns the "
+"check off: remove it or raise it. Server setup refuses a `0` and names "
+"these two settings."
 msgstr ""
 "确认 `sudo sshd -T -C user=<account>,host=localhost,addr=127.0.0.1 | grep "
-"clientalive` 显示 `15` 和 `3`。"
+"clientalive` 显示 `15` 和 `3`。如果是别的值，说明 sshd 先读到的某个 `Match` "
+"块设置了它。更大的数值可以保留。`0` 会关闭这项检查：删掉它，或改成大于 0 的值。服务器设置遇到 `0` 会拒绝，并指出这两个设置。"
 
-#: ../developer/upgrade-notes.md:565
+#: ../developer/upgrade-notes.md:567
 msgid ""
 "Reload sshd with `sudo systemctl reload ssh` (`sshd` on some systems). "
-"Open sessions stay open, and keep the old policy until they reconnect. "
-"Deploying the host reconnects its tunnels."
+"Open sessions stay open and keep the old policy."
 msgstr ""
 "用 `sudo systemctl reload ssh` 重新加载 sshd（有些系统上是 "
-"`sshd`）。已打开的会话不会断开，重新连接之前仍使用旧策略。部署主机会让它的隧道重新连接。"
+"`sshd`）。已打开的会话不会断开，并继续使用旧策略。"
+
+#: ../developer/upgrade-notes.md:569
+msgid ""
+"Reconnect the tunnels of each host. Deploying a host does this only when "
+"its tunnel image or configuration changed, so restart them on the host "
+"yourself, where `<project>` is the `COMPOSE_PROJECT` in the host's "
+"`.env`:"
+msgstr ""
+"让每台主机的隧道重新连接。部署主机时，只有隧道镜像或配置有变化才会重连，所以要自己在主机上重启它们，其中 `<project>` 是主机 "
+"`.env` 里的 `COMPOSE_PROJECT`："
+
+#: ../developer/upgrade-notes.md:577
+msgid ""
+"Add `<project>-github-tunnel-1` on a host that has the GitHub relay's "
+"tunnel."
+msgstr "如果主机有 GitHub 中继的隧道，再加上 `<project>-github-tunnel-1`。"
+
+#: ../developer/upgrade-notes.md:579
+msgid ""
+"This cuts the host's route for a few seconds, so choose a quiet moment. A"
+" running turn goes on: the host sends its events and renews its lease "
+"again once the route is back. A model request through the model relay is "
+"cut and the agent's CLI sends it again, but an MCP tool call or a `git` "
+"or `gh` command in flight can fail, and the agent has to repeat it. Files"
+" and terminals answer 503 in the meantime."
+msgstr ""
+"这会让主机的线路中断几秒，所以选一个空闲的时候。正在运行的轮次会继续：线路恢复后，主机会补发事件并续租。经过模型中继的模型请求会被切断，由 "
+"agent 的 CLI 重新发送；但正在进行的 MCP 工具调用，或者 `git`、`gh` 命令可能失败，需要 agent "
+"重新执行。这段时间里，文件和终端返回 503。"
+
+#: ../developer/upgrade-notes.md:585
+msgid ""
+"On the control-plane machine, `ps -u <account> -o lstart,args` lists an "
+"account's session with its start time, which must be later than the "
+"reload. The accounts are the user names in the host's "
+"`AGENT_*_TUNNEL_SSH_DESTINATION` values. Then check in **Admin → "
+"Servers** that the host is online."
+msgstr ""
+"在控制平面机器上，`ps -u <account> -o lstart,args` 会列出账号的会话和开始时间，这个时间必须晚于重新加载 sshd"
+" 的时间。账号就是主机的 `AGENT_*_TUNNEL_SSH_DESTINATION` 里的用户名。最后在 **Admin → "
+"Servers** 里确认主机在线。"
 
 #: ../developer/upgrade-notes.md:501
 msgid "Archive reads name an exact object version"
