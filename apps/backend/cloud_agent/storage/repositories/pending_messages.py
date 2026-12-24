@@ -592,6 +592,27 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
         return None if message is None else {"message": message}
 
     @override
+    async def key_holder(self, *, user_id: str, client_request_id: str) -> dict[str, Any] | None:
+        async with self._pool.acquire() as conn:
+            # The message first: it leaves in the commit that makes its turn.
+            message_id = await conn.fetchval(
+                "SELECT id FROM agent_pending_messages "
+                "WHERE user_id = $1 AND client_request_id = $2",
+                user_id,
+                client_request_id,
+            )
+            if message_id is not None:
+                message = await read_pending_message(conn, str(message_id))
+                if message is not None:
+                    return {"message": message}
+            job_id = await conn.fetchval(
+                "SELECT id FROM agent_jobs WHERE user_id = $1 AND client_request_id = $2",
+                user_id,
+                client_request_id,
+            )
+        return None if job_id is None else {"job_id": str(job_id)}
+
+    @override
     async def queue_state(self, *, thread_id: str, user_id: str) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn:
             reason = await conn.fetchrow(

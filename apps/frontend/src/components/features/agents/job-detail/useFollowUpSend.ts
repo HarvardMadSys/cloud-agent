@@ -10,6 +10,7 @@ import {
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { APIError, failureText } from '@/lib/utils/errors';
 import { composerOverrides } from '../composer/ConversationComposer';
+import { alreadyArrivedText, messageModel, messageSkills } from '../composer/messageChoices';
 import { notDeliveredText } from '../composer/PendingMessageQueue';
 import type { ComposerDraftStore } from '../composer/useComposerDraft';
 import {
@@ -81,7 +82,7 @@ export function useFollowUpSend({
 }) {
   const { inherited, settings, attachments, mcp, ssh } = followUp;
   const { choice, effort } = settings;
-  const { chosenSkills, setChosenSkills, setGoalHint } = followUp;
+  const { chosenSkills, setChosenSkills, selectedSkills, setGoalHint } = followUp;
   const { submitting, setSubmitting, sendRequestedRef, actionRequestedRef } = followUp;
   const { actionAcceptedJobId, setActionAcceptedJobId, setActionError } = followUp;
   // True only while the draft's own command starts (`startCommand`).
@@ -173,6 +174,27 @@ export function useFollowUpSend({
     return actionRequestedRef.current || drafting;
   }
 
+  /** Why nothing was sent. An earlier send that had arrived is shown where it waits or runs. */
+  function sendFailure(cause: unknown, fallback: string): string {
+    const arrived = alreadyArrivedText(cause, t);
+    if (arrived) void queue.refresh();
+    return arrived ?? failureText(cause, fallback);
+  }
+
+  /**
+   * After a send that failed, keep what the draft was sent with, also when another turn has started
+   * meanwhile, unless the owner has picked something else since.
+   */
+  function keepChoices(named: readonly number[] | null | undefined, cause: unknown) {
+    settings.setChosenModel((picked) => picked ?? choice);
+    settings.setChosenEffort((picked) => picked ?? effort);
+    // Skills nobody picked are not kept after a refusal, which may be about them.
+    const refused = cause instanceof APIError && (cause.statusCode ?? 500) < 500;
+    if (!named || refused) return;
+    const kept = selectedSkills.filter((skill) => named.includes(skill.id));
+    setChosenSkills((picked) => picked ?? kept);
+  }
+
   /** Send what the composer holds; the result, or `null` if nothing went. */
   async function sendDraft(command: GoalCommand): Promise<ThreadMessageResultApi | null> {
     if (sendBlocked()) return null;
@@ -182,16 +204,17 @@ export function useFollowUpSend({
     sendRequestedRef.current = true;
     setSubmitting('draft');
     setActionError(null);
+    let skills: Pick<ThreadMessageRequest, 'skill_ids'> = {};
     try {
       if (await startCommand(command)) return null;
       if (settings.inheritedUnavailable) return null;
       // An idle conversation takes the message as its next turn; a busy one queues it.
+      skills = await messageSkills(chosenSkills, selectedSkills, queue.messages);
       const request = submitThreadMessage(threadId, {
         prompt,
-        ...skillChoice,
+        ...skills,
         ...(attachments.ids.length ? { attachment_ids: attachments.ids } : {}),
-        // Omitted controls inherit from the latest turn, which need not be the one on screen.
-        ...composerOverrides(inherited, choice, effort),
+        ...messageModel(choice, effort),
       });
       const result = await attachments.whileSending(
         outgoing.send(snapshot, request, attachments.sent),
@@ -204,7 +227,8 @@ export function useFollowUpSend({
       return result;
     } catch (cause: unknown) {
       if (!composerMounted.current || currentDraftScope.current !== snapshot.scope) return null;
-      setActionError(failureText(cause, t('transcript.sendFailed')));
+      keepChoices(skills.skill_ids, cause);
+      setActionError(sendFailure(cause, t('transcript.sendFailed')));
       return null;
     } finally {
       sendRequestedRef.current = false;
@@ -266,7 +290,7 @@ export function useFollowUpSend({
     } catch (cause: unknown) {
       if (!composerMounted.current || currentDraftScope.current !== actionScope) return;
       if (cause instanceof APIError && cause.code === 'conversation_changed') void queue.refresh();
-      setActionError(failureText(cause, t(ACTION_FAILED[action])));
+      setActionError(sendFailure(cause, t(ACTION_FAILED[action])));
     } finally {
       actionRequestedRef.current = false;
       if (composerMounted.current) setSubmitting(null);

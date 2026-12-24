@@ -365,12 +365,82 @@ async def submit_thread_message(
 
     The answer is ``job`` or ``pending``. A resend with the same ``Idempotency-Key`` answers
     with what the first send made; the same key under different content is a 409
-    ``idempotency_conflict``. ``require_idle`` binds the send to ``expected_latest_job_id`` and
+    ``idempotency_conflict``. If only the model, level or skills differ, the error's ``made``
+    has the message the key made, in this answer's form. ``require_idle`` binds the send to ``expected_latest_job_id`` and
     refuses it with ``conversation_changed`` if any chat sharing the workspace is active. A
     message that would become a turn now is refused with 429 ``queued_turn_limit`` past the
     owner's limit.
     """
     job_store = require_store(store)
+    try:
+        return await _submit_message(
+            thread_id,
+            body,
+            idempotency_key,
+            user=user,
+            job_store=job_store,
+            app_credentials=app_credentials,
+            owners=owners,
+        )
+    except ClientRequestConflict as exc:
+        assert idempotency_key is not None
+        made = await _same_message_under_key(
+            job_store, thread_id=thread_id, body=body, key=idempotency_key, user=user
+        )
+        if made is None:
+            raise
+        raise HTTPException(
+            status_code=409,
+            detail=error_detail(exc.type, exc.message, made=made.model_dump(mode="json")),
+        ) from exc
+
+
+async def _same_message_under_key(
+    job_store: _TurnsStorage,
+    *,
+    thread_id: str,
+    body: AgentThreadMessageCreate,
+    key: str,
+    user: dict[str, Any],
+) -> AgentThreadMessageResult | None:
+    """The message a key was used for, if it has the text and files of ``body``.
+
+    Its other choices differ, so its sender has to see what it runs on. A guarded message is
+    left out: under a new key its guard lets it through only if the conversation is as its sender
+    saw it, so it is not made twice.
+    """
+    if body.require_idle:
+        return None
+    held = await job_store.pending_messages.key_holder(
+        user_id=user["user_id"], client_request_id=key
+    )
+    if held is None:
+        return None
+    files = sorted(body.attachment_ids or [])
+    if "message" in held:
+        pending = _pending_response(held["message"])
+        same = (pending.thread_id, pending.prompt) == (thread_id, body.prompt)
+        if same and sorted(pending.attachment_ids or []) == files:
+            return AgentThreadMessageResult(pending=pending)
+        return None
+    job = _job_response(await _owned_job(job_store.conversation_queries, held["job_id"], user))
+    same = (job.thread_id, job.task_prompt) == (thread_id, body.prompt)
+    if same and sorted(file.id for file in job.attachments) == files:
+        return AgentThreadMessageResult(job=job)
+    return None
+
+
+async def _submit_message(
+    thread_id: str,
+    body: AgentThreadMessageCreate,
+    idempotency_key: str | None,
+    *,
+    user: dict[str, Any],
+    job_store: _TurnsStorage,
+    app_credentials: Any | None,
+    owners: Any,
+) -> AgentThreadMessageResult:
+    """Make the message, or answer with what an earlier send under this key made."""
     latest = await _owned_latest_turn(job_store, thread_id, user)
     fingerprint = (
         request_fingerprint(

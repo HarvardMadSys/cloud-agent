@@ -838,6 +838,15 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
                 return {"message": dict(row)}
         return None
 
+    async def key_holder(self, *, user_id: str, client_request_id: str) -> dict[str, Any] | None:
+        for row in self.pending.values():
+            if (row["user_id"], row["client_request_id"]) == (user_id, client_request_id):
+                return {"message": dict(row)}
+        for job in self.jobs.values():
+            if (job.get("user_id"), job.get("client_request_id")) == (user_id, client_request_id):
+                return {"job_id": job["id"]}
+        return None
+
     async def submit_message(
         self,
         *,

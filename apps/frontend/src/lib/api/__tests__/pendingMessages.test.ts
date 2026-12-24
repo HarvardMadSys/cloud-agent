@@ -129,6 +129,77 @@ describe('pending messages api', () => {
     expect(second['Idempotency-Key']).not.toBe(first['Idempotency-Key']);
   });
 
+  describe('a send whose answer was lost, sent again after the composer changed', () => {
+    const onLarge = {
+      prompt: 'Go on',
+      model: 'large',
+      model_connection_id: 'mconn_1',
+      reasoning_effort: 'auto',
+    };
+    const turn = { id: 'ajob_1', ...onLarge, reasoning_effort: null, skills: [{ id: 7 }] };
+    const conflict = (made?: object) =>
+      jsonResponse({ detail: { error: { type: 'idempotency_conflict', made } } }, 409);
+    const keys = () =>
+      fetchWithAuth.mock.calls.map(([, init]: unknown[]) =>
+        new Headers((init as RequestInit).headers).get('Idempotency-Key'),
+      );
+
+    /** The answer to a message sent on other choices, after one whose answer was lost. */
+    async function again(made: object | undefined, request: object = onLarge) {
+      fetchWithAuth
+        .mockRejectedValueOnce(new TypeError('Load failed'))
+        .mockResolvedValueOnce(conflict(made))
+        .mockResolvedValue(jsonResponse({ pending: { ...waiting, id: 'apmsg_new' }, job: null }));
+      const body = { ...onLarge, ...request };
+      await expect(submitThreadMessage('athr_1', body)).rejects.toThrow('Load failed');
+      return submitThreadMessage('athr_1', body);
+    }
+
+    it.each([
+      ['turn', { pending: null, job: turn }, {}],
+      ['turn with its skills', { pending: null, job: turn }, { skill_ids: [7] }],
+      ['waiting message', { pending: { ...waiting, ...onLarge }, job: null }, {}],
+    ])('answers with the %s it made, on the same choices', async (_, made, request) => {
+      expect(await again(made, request)).toEqual(made);
+      expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ['model', { ...turn, model: 'small' }],
+      ['source', { ...turn, model_connection_id: 'mconn_2' }],
+      ['level', { ...turn, reasoning_effort: 'high' }],
+      ['skills', { ...turn, skills: [] }],
+    ])('says that it arrived with another %s, and sends a new one next', async (_, job) => {
+      const made = { pending: null, job };
+      await expect(again(made, { skill_ids: [7] })).rejects.toMatchObject({
+        code: 'message_already_arrived',
+        details: { made },
+      });
+      expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+      expect((await submitThreadMessage('athr_1', onLarge)).pending?.id).toBe('apmsg_new');
+      expect(new Set(keys()).size).toBe(2);
+    });
+
+    it('is sent under a new key when the key made another message', async () => {
+      expect((await again(undefined)).pending?.id).toBe('apmsg_new');
+      expect(new Set(keys()).size).toBe(2);
+    });
+
+    it('keeps no text in the browser', async () => {
+      const kept: string[] = [];
+      vi.stubGlobal('sessionStorage', {
+        getItem: () => null,
+        setItem: (_key: string, value: string) => kept.push(value),
+        removeItem: () => {},
+      });
+      fetchWithAuth.mockRejectedValueOnce(new TypeError('Load failed'));
+      await expect(submitThreadMessage('athr_text', onLarge)).rejects.toThrow('Load failed');
+      vi.unstubAllGlobals();
+      expect(kept).toHaveLength(1);
+      expect(kept[0]).not.toContain('Go on');
+    });
+  });
+
   it('keeps a caller-owned key across lost and successful responses', async () => {
     fetchWithAuth
       .mockRejectedValueOnce(new TypeError('network error'))
