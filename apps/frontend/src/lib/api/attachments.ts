@@ -4,12 +4,12 @@
 
 import { APIError, worded } from '@/lib/utils/errors';
 import { fetchWithAuth, jsonOrThrow } from './client';
+import type { ApiSchemas } from './generated';
 import { pause, reconnectDelay, retryAfterMs } from './reconnect';
 import { jsonRequest, requestOk } from './request';
 
-export interface AttachmentApi {
-  id: number;
-}
+/** The client keeps only the id: it already has the file's name and size. */
+export type AttachmentApi = Pick<ApiSchemas['AttachmentView'], 'id'>;
 
 const PATH = '/v1/agent/uploads';
 

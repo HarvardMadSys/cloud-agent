@@ -5,11 +5,15 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { clearAccountResources } from '@/components/features/profile/accountResource';
-import { getAdminQueueStatus } from '@/lib/api/queueStatus';
+import { getAdminQueueStatus, type AdminQueueStatus } from '@/lib/api/queueStatus';
 
 import { AdminQueueNotice, queueNoticeText } from './AdminQueueNotice';
 
 vi.mock('@/lib/api/queueStatus', () => ({ getAdminQueueStatus: vi.fn() }));
+
+function status(alarm: string, queue: Record<string, number> = {}): AdminQueueStatus {
+  return { alarm, queue, checked_at: '2026-01-01T00:00:00Z' };
+}
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
@@ -17,13 +21,12 @@ afterEach(() => {
 
 describe('admin queue outage notice', () => {
   it('names the empty credential, the value to save and where', async () => {
-    vi.mocked(getAdminQueueStatus).mockResolvedValue({
-      alarm: 'execution_unconfigured',
-      queue: {
+    vi.mocked(getAdminQueueStatus).mockResolvedValue(
+      status('execution_unconfigured', {
         sandbox_manager_credential_missing: 1,
         sandbox_manager_credential_in_environment: 1,
-      },
-    });
+      }),
+    );
     render(<AdminQueueNotice />);
     const notice = await screen.findByRole('alert');
     expect(notice).toHaveTextContent('Turns are not starting.');
@@ -47,14 +50,14 @@ describe('admin queue outage notice', () => {
       false,
     ],
   ])('names the empty signing key (%o)', (queue, text, inEnvironment) => {
-    const notice = queueNoticeText({ alarm: 'execution_unconfigured', queue });
+    const notice = queueNoticeText(status('execution_unconfigured', queue));
     expect(notice?.text).toContain(text);
     expect(notice?.text.includes('AGENT_CONTROL_TOKEN_SECRET')).toBe(inEnvironment);
     expect(notice?.href).toBe('/admin/settings');
   });
 
   it('shows nothing while turns start or when the read fails', async () => {
-    vi.mocked(getAdminQueueStatus).mockResolvedValueOnce({ alarm: '', queue: {} });
+    vi.mocked(getAdminQueueStatus).mockResolvedValueOnce(status(''));
     render(<AdminQueueNotice />);
     await waitFor(() => expect(getAdminQueueStatus).toHaveBeenCalled());
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -80,16 +83,20 @@ describe('admin queue outage notice', () => {
     ],
     ['queue_health_unavailable', {}, 'could not be read'],
   ])('says what %s means and links Servers', (alarm, queue, text) => {
-    const notice = queueNoticeText({ alarm, queue });
+    const notice = queueNoticeText(status(alarm, queue));
     expect(notice?.text).toContain(text);
     expect(notice?.href).toBe('/admin/hosts');
   });
 
   it('says that restores keep failing and links Sandboxes', () => {
-    const notice = queueNoticeText({
-      alarm: 'sandbox_restore_failing',
-      queue: { queued: 0, unavailable: 0, restore_failing: 1, running: 2 },
-    });
+    const notice = queueNoticeText(
+      status('sandbox_restore_failing', {
+        queued: 0,
+        unavailable: 0,
+        restore_failing: 1,
+        running: 2,
+      }),
+    );
     expect(notice?.text).toContain('failing to restore 1 sandbox that a message waits for');
     expect(notice?.href).toBe('/admin/sandboxes');
   });

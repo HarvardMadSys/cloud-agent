@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { answerQueue } from '@/test/jobDetailPage';
 import { displayJob } from '@/test/displayJob';
+import { jobUsage } from '@/test/responses';
 import { TEST_CONNECTION } from '@/test/connectionConfig';
 import '@testing-library/jest-dom/vitest';
 
@@ -211,14 +212,9 @@ describe('a running turn’s usage line', () => {
     // in the Context tab.
     vi.mocked(getAgentJobUsage)
       .mockClear()
-      .mockResolvedValue({
-        runtime: {
-          input_tokens: 1200,
-          output_tokens: 80,
-          cache_read_tokens: null,
-        },
-        source: 'provided',
-      });
+      .mockResolvedValue(
+        jobUsage({ input_tokens: 1200, output_tokens: 80 }, { source: 'provided' }),
+      );
     const { rerender } = render(<JobDetail job={running(ANSWERING)} />);
     const usage = await screen.findByRole('region', { name: 'Usage' });
     expect(usage).toHaveTextContent(/a model this deployment provides/);

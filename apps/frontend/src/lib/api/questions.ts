@@ -1,28 +1,12 @@
 import type { ApiSchemas } from './generated';
 import { jsonRequest, requestJson } from './request';
+import type { Sent } from './sent';
 
-interface AgentQuestionApi {
-  id: string;
-  header: string;
-  question: string;
-  multiple: boolean;
-  options: { label: string; description: string }[];
-  allow_custom: boolean;
-  /** `plan_approval` renders the question as the plan's Markdown with feedback. */
-  kind?: 'plan_approval' | null;
-}
-
-export interface AgentQuestionRequestApi {
-  request_id: string;
-  questions: AgentQuestionApi[];
-}
+/** A question of `kind` `plan_approval` renders as the plan's Markdown with feedback. */
+export type AgentQuestionRequestApi = Sent<ApiSchemas['AgentQuestionRequest']>;
 
 /** The live turn that owns these requests, even when no question is waiting. */
-export interface AgentQuestionsApi {
-  questions: AgentQuestionRequestApi[];
-  job_id: string | null;
-  attempt_id: number | null;
-}
+export type AgentQuestionsApi = Sent<ApiSchemas['AgentThreadQuestionsResponse']>;
 
 type AgentQuestionAnswerApi = ApiSchemas['AgentQuestionAnswer'];
 

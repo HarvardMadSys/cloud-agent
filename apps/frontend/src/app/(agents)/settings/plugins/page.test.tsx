@@ -60,6 +60,7 @@ import { listMcpConnections, testMcpConnection } from '@/lib/api/mcp';
 import { agentConfig } from '@/test/connectionConfig';
 import { expectReady } from '@/test/heldRequest';
 import { mcpConnection } from '@/test/mcp';
+import { agentMemoryScope } from '@/test/responses';
 
 const connection = mcpConnection({
   id: 3,
@@ -87,15 +88,10 @@ beforeEach(() => {
   vi.mocked(getAgentIntegrations).mockResolvedValue({ providers: [] });
   vi.mocked(listMcpConnections).mockResolvedValue({ connections: [connection], templates: [] });
   vi.mocked(getInsights).mockResolvedValue({
-    avatar: { data_url: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' },
+    avatar: { data_url: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=', style: 'illustrated' },
     suggestions: [],
   });
-  vi.mocked(getMemories).mockResolvedValue({
-    repo: null,
-    enabled: true,
-    memories: [],
-    archived: [],
-  });
+  vi.mocked(getMemories).mockResolvedValue(agentMemoryScope());
 });
 afterEach(() => {
   cleanup();

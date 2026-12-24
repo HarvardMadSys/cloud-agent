@@ -27,7 +27,7 @@ const profile: UserProfile = {
 const photo = 'data:image/png;base64,cGhvdG8=';
 
 const view: WorkInsights = {
-  avatar: { data_url: 'data:image/svg+xml,<svg></svg>' },
+  avatar: { data_url: 'data:image/svg+xml,<svg></svg>', style: 'illustrated' },
   suggestions: [],
 };
 

@@ -1,4 +1,5 @@
 import { fetchWithAuth } from './client';
+import type { ApiSchemas } from './generated';
 import {
   getJson,
   jsonOrThrowKeeping,
@@ -7,31 +8,18 @@ import {
   requestOk,
   withQuery,
 } from './request';
+import type { Sent } from './sent';
 
 const MEMORIES = '/v1/agent/memories';
 
-export interface AgentMemory {
-  id: string;
-  repo: string | null;
-  content: string;
-  /** `native`: imported from the notes an agent's own CLI kept in a chat's sandbox. */
-  origin: 'agent' | 'manual' | 'native';
-  version: number;
-  last_used_at: string | null;
-}
+/** `native` `origin`: imported from the notes an agent's own CLI kept in a chat's sandbox. */
+export type AgentMemory = Sent<ApiSchemas['AgentMemoryView']>;
 
-/** The user's (`repo` null) or one repository's. */
-export interface AgentMemoryScope {
-  repo: string | null;
-  enabled: boolean;
-  /** Whether the notes Claude Code keeps are imported; never for the user's scope. */
-  native_import?: boolean;
-  memories: AgentMemory[];
-  /** Imported memories that no task sees until the owner approves them. */
-  pending?: AgentMemory[];
-  archived: AgentMemory[];
-  archived_next_cursor?: string | null;
-}
+/**
+ * The user's (`repo` null) or one repository's. `native_import` is never on for the user's scope;
+ * `pending` memories reach no task until the owner approves them.
+ */
+export type AgentMemoryScope = Sent<ApiSchemas['AgentMemoryScopeView']>;
 
 export async function getMemories(
   repo: string | null,

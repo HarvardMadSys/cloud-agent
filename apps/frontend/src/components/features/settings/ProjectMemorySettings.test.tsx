@@ -7,6 +7,7 @@ import { getMemories, getMemoryProjects } from '@/lib/api/agentMemory';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { ProjectMemorySettings } from './ProjectMemorySettings';
 import { chooseOption } from '@/components/ui/__tests__/select';
+import { agentMemoryScope } from '@/test/responses';
 
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ state: { user: { id: 'alice' } } }),
@@ -35,12 +36,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
   localStorage.setItem(LOCALE_STORAGE_KEY, 'en');
-  vi.mocked(getMemories).mockImplementation(async (repo) => ({
-    repo,
-    enabled: true,
-    memories: [],
-    archived: [],
-  }));
+  vi.mocked(getMemories).mockImplementation(async (repo) => agentMemoryScope({ repo }));
 });
 afterEach(cleanup);
 

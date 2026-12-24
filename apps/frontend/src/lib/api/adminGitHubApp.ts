@@ -15,17 +15,8 @@ interface GitHubAppManifestStart {
   manifest: string;
 }
 
-export interface GitHubAppCreated {
-  app_id: number;
-  slug: string;
-  name: string;
-  owner: string;
-  html_url: string;
-  install_url: string;
-  /** Empty when GitHub did not name the bot. */
-  coauthor: string;
-  revision: number;
-}
+/** `coauthor` is empty when GitHub did not name the bot. */
+export type GitHubAppCreated = ApiSchemas['GitHubAppCreated'];
 
 export async function startGitHubAppManifest(
   request: GitHubAppManifestRequest,

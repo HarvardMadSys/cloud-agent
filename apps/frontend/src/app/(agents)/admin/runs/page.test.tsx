@@ -62,6 +62,7 @@ import { listMeasurements } from '@/lib/api/adminMeasurements';
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { deferred } from '@/test/deferred';
+import { jobUsage } from '@/test/responses';
 import { openAbout } from '../aboutTestFixtures';
 import AdminRunPage from './[jobId]/page';
 
@@ -89,14 +90,12 @@ function run(overrides: Partial<AdminRun> = {}): AdminRun {
 }
 
 function usage(): AgentJobUsageApi {
-  return {
-    runtime: {
-      input_tokens: 20374,
-      normalized_input_tokens: 40086,
-      output_tokens: 413,
-      cache_read_tokens: 19712,
-    },
-  };
+  return jobUsage({
+    input_tokens: 20374,
+    normalized_input_tokens: 40086,
+    output_tokens: 413,
+    cache_read_tokens: 19712,
+  });
 }
 
 function detail(overrides: Partial<AdminRunDetail> = {}): AdminRunDetail {
@@ -567,13 +566,7 @@ describe('admin run observation', () => {
         run: run({ state: 'failed' }),
         failure: { reason: 'agent_exited', exit_code: 137 },
         session_statistics: null,
-        usage: {
-          runtime: {
-            input_tokens: null,
-            output_tokens: null,
-            cache_read_tokens: null,
-          },
-        },
+        usage: jobUsage(),
       }),
     );
     render(<AdminRunPage />);

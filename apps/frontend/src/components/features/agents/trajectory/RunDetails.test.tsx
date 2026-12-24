@@ -18,6 +18,7 @@ import { loadDictionary } from '@/lib/i18n/translate';
 import { jobRow, RUNNING_JOB } from '@/test/agentJobs';
 import { LanguageMenu } from '@/test/locale';
 import { event as storedEvent } from '@/test/storedEvents';
+import { jobUsage } from '@/test/responses';
 import { deferred } from '@/test/deferred';
 
 import { RunDetails } from './RunDetails';
@@ -109,9 +110,7 @@ const CURRENT_JOB: AgentJob = {
 };
 
 function usage(): AgentJobUsageApi {
-  return {
-    runtime: { input_tokens: 1000, output_tokens: 200, cache_read_tokens: null },
-  };
+  return jobUsage({ input_tokens: 1000, output_tokens: 200 });
 }
 
 /** Usage whose runtime-reported input names the snapshot, for assertions. */

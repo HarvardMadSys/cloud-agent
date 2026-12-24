@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { answerQueue } from '@/test/jobDetailPage';
 import { displayJob } from '@/test/displayJob';
+import { jobUsage } from '@/test/responses';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -237,14 +238,9 @@ it('another conversation never shows the previous one’s context', async () => 
 });
 
 it('shows the run’s reported tokens in Context, named by its run, and not under its answer', async () => {
-  vi.mocked(getAgentJobUsage).mockResolvedValue({
-    runtime: {
-      input_tokens: 48_900,
-      normalized_input_tokens: 48_900,
-      output_tokens: 474,
-      cache_read_tokens: null,
-    },
-  });
+  vi.mocked(getAgentJobUsage).mockResolvedValue(
+    jobUsage({ input_tokens: 48_900, normalized_input_tokens: 48_900, output_tokens: 474 }),
+  );
   const answered = { ...job('job-a', 'thread-a'), turnNo: 2 };
   answered.events = [{ kind: 'message', text: 'The fix is ready.' }];
   render(<JobDetail job={answered} />);

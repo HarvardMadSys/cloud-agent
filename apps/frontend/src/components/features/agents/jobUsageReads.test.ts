@@ -2,16 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAgentJobUsage, type AgentJobUsageApi } from '@/lib/api/agents';
 import { deferred } from '@/test/deferred';
+import { jobUsage } from '@/test/responses';
 
 import { createJobUsageReads } from './jobUsageReads';
 
 vi.mock('@/lib/api/agents', () => ({ getAgentJobUsage: vi.fn() }));
 
 function usage(input: number, version?: string): AgentJobUsageApi {
-  return {
-    runtime: { input_tokens: input, output_tokens: 1, cache_read_tokens: null },
-    ...(version ? { version } : {}),
-  };
+  return jobUsage({ input_tokens: input, output_tokens: 1 }, { version: version ?? null });
 }
 
 const inputOf = (kept: AgentJobUsageApi | null | undefined) => kept?.runtime?.input_tokens;
