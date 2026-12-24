@@ -181,6 +181,10 @@ class ModelConnectionRepository(Protocol):
         """
         ...
 
+    async def operator_context_length(self, *, connection_id: str, model: str) -> int | None:
+        """The context size in tokens that a provided model's provider lists, if any."""
+        ...
+
     async def bind_operator_residency(
         self,
         *,

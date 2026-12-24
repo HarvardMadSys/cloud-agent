@@ -78,6 +78,8 @@ class SharedResidentLaunchConfig(BaseModel):
     # ``"1"`` on its owner's own vendor sign-in: the CLI runs on the login in
     # its member's home, with no key, relay or translation.
     inference_subscription: Literal["", "1"] = ""
+    # The model's context size in tokens, for a CLI that has to be told it.
+    inference_context_length: int | None = Field(None, ge=1)
     # What the deployment keeps of a subscription's sign-in, taken into the member's login dir
     # before its CLI starts.
     kept_login: KeptLogin | None = Field(None, repr=False)
@@ -168,5 +170,6 @@ def resident_launch(
         inference_client_protocol=body.inference_client_protocol,
         inference_local_token=body.inference_local_token,
         inference_subscription=body.inference_subscription,
+        inference_context_length=body.inference_context_length,
         kept_login=body.kept_login,
     )

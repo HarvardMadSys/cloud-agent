@@ -19,6 +19,10 @@ PI_PACKAGES = ("@mariozechner/pi-coding-agent", "@earendil-works/pi-coding-agent
 #: The first release that gates a repository's own resources behind project
 #: trust, and the first that accepts ``--approve``.
 PROJECT_TRUST_SINCE = (0, 79, 0)
+#: pi compacts once 16,384 tokens of the window are left, and keeps the last
+#: 20,000. With a window not far above both it would compact after every run, so
+#: a smaller one is left to pi's own default and its recovery from a full context.
+MIN_CONTEXT_WINDOW = 40_000
 
 
 def plugin_args() -> list[str]:
@@ -96,6 +100,10 @@ def main() -> None:
         # Without this pi 0.73.1 ignores `--thinking`. Only for a turn that
         # asked for a depth: always set, pi would send `medium` on every turn.
         entry["reasoning"] = True
+    window = os.environ.get("PI_GATEWAY_CONTEXT_WINDOW", "")
+    if window.isdecimal() and int(window) >= MIN_CONTEXT_WINDOW:
+        # pi takes 128,000 tokens for a model that does not say.
+        entry["contextWindow"] = int(window)
     config = {
         "providers": {
             "freeinference": {

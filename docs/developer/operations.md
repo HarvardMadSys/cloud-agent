@@ -4425,7 +4425,8 @@ A model's context size is the
 listing's `context_length`, a positive whole number of tokens; anything else is
 kept as none. A connection saved before context sizes were kept has none until
 its listing is read again, by **Read models again** or by saving a new key or
-Base URL. A model ID can come from at most
+Base URL. Pi is told this size and compacts by it, from 40,000 tokens up; for
+every other model it assumes 128,000 tokens. A model ID can come from at most
 one provided connection, and an owner's own enabled connection offering the same
 model takes precedence for that owner.
 

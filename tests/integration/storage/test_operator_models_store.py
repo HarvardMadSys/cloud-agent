@@ -18,6 +18,7 @@ from tests.support.model_connections import OTHER_OWNER_ID, OWNER_ID, admit_owne
 
 from cloud_agent.domain.model_connections import ModelConnectionConflict, model_paths
 from cloud_agent.domain.operator_models import ModelPrices
+from cloud_agent.storage.repositories.model_connections import PostgresModelConnectionRepository
 from cloud_agent.storage.repositories.operator_models import PostgresOperatorModelRepository
 
 if TYPE_CHECKING:
@@ -118,7 +119,9 @@ async def test_prices_are_stored_for_listed_models_and_removed_when_the_listing_
     }
 
 
-async def test_context_sizes_follow_the_listing_with_or_without_prices(models) -> None:
+async def test_context_sizes_follow_the_listing_with_or_without_prices(
+    models, credential_db
+) -> None:
     await _create(models)
     # An existing row has none until the listing is read again.
     await models.set_operator_prices(connection_id=_ID, prices={"m1": _PRICES})
@@ -141,6 +144,10 @@ async def test_context_sizes_follow_the_listing_with_or_without_prices(models) -
         context_lengths={"m1": 400_000, "m2": None},
     )
     assert (await models.operator_context_lengths(connection_ids=[_ID]))[_ID] == {"m1": 400_000}
+    of_one = PostgresModelConnectionRepository(credential_db).operator_context_length
+    assert await of_one(connection_id=_ID, model="m1") == 400_000
+    assert await of_one(connection_id=_ID, model="m2") is None
+    assert await of_one(connection_id=other, model="m1") is None
     assert (await models.operator_prices(connection_ids=[_ID]))[_ID] == {"m2": _PRICES}
     # A model the connection stops listing takes its size along.
     row = await models.update_operator_connection(connection_id=_ID, changes={"models": ["m2"]})

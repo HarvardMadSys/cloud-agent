@@ -50,6 +50,7 @@ from cloud_agent_shared.model_connections import (
     ProtocolPlan,
     is_operator_connection_id,
 )
+from cloud_agent_shared.runtime_catalog import PI
 from cloud_agent_shared.subscriptions import is_subscription_source
 
 if TYPE_CHECKING:
@@ -211,6 +212,7 @@ def connection_access(
     user_id: str,
     thread_id: str,
     model: str,
+    context_length: int | None = None,
 ) -> ModelConnectionAccess:
     """What a host needs to start ``thread_id``'s member on ``row``: URL, plan and key.
 
@@ -241,6 +243,7 @@ def connection_access(
         local_token=token,
         relayed=relayed,
         subscription=False,
+        context_length=context_length,
     )
 
 
@@ -269,13 +272,21 @@ async def access_for_job(
     if row.get("subscription"):
         # The member's CLI holds the only credential, its owner's own sign-in.
         return subscription_access(str(connection_id), plan)
+    model = str(job["model"])
+    context_length = None
+    if job["runtime"] == PI.name and is_operator_connection_id(connection_id):
+        # pi compacts by the size it is told, and takes 128,000 tokens for any other model.
+        context_length = await connections.operator_context_length(
+            connection_id=str(connection_id), model=model
+        )
     return connection_access(
         row,
         plan,
         _turn_cipher(str(connection_id)),
         user_id=str(job["user_id"]),
         thread_id=member or str(job["thread_id"]),
-        model=str(job["model"]),
+        model=model,
+        context_length=context_length,
     )
 
 

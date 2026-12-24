@@ -37,6 +37,8 @@ class InferenceFacet(LaunchFacet):
     metered: bool = False
     # ``"1"`` on its owner's own vendor sign-in: no key, URL, meter or helper.
     subscription: str = ""
+    # The model's context size in tokens, which only pi has to be told.
+    context_length: int | None = None
 
     @override
     def fingerprint(self) -> Mapping[str, object]:
@@ -48,6 +50,7 @@ class InferenceFacet(LaunchFacet):
             "inference_client_protocol": self.client_protocol,
             "inference_local_token": self.local_token,
             "inference_relayed": self.relayed,
+            "inference_context_length": self.context_length,
         }
 
     @override
@@ -58,7 +61,10 @@ class InferenceFacet(LaunchFacet):
     @override
     def env(self) -> dict[str, str]:
         # Read, and removed, by the launcher alone.
-        return {ENV_TOKEN: self.local_token} if self.local_token else {}
+        env = {ENV_TOKEN: self.local_token} if self.local_token else {}
+        if self.context_length is not None:
+            env["PI_GATEWAY_CONTEXT_WINDOW"] = str(self.context_length)
+        return env
 
     @override
     def secrets(self) -> dict[str, str]:

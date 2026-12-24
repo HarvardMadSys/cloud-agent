@@ -88,6 +88,7 @@ def subscription_access(source_id: str, plan: ProtocolPlan) -> ModelConnectionAc
         local_token="",
         relayed=False,
         subscription=True,
+        context_length=None,
     )
 
 
