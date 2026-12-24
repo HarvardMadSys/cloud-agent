@@ -167,19 +167,6 @@ interface DraftChecks {
   configurationStarted: boolean;
 }
 
-/** What in the policy blocks every save, with the renewal timing's error on its own. */
-function listPolicyBlockers(policy: CloudLabAutoscalingPolicy) {
-  const policyBlockers: string[] = [];
-  if (policy.renewal_policy.rotation_enabled) {
-    policyBlockers.push('Lease rotation is not available for auto-scaled members yet.');
-  }
-  const renewalError = renewalPolicyError(policy.renewal_policy);
-  if (renewalError) {
-    policyBlockers.push(renewalError);
-  }
-  return { renewalError, policyBlockers };
-}
-
 /** What in the configuration blocks a save, unless the save only pauses the pool. */
 function listConfigurationBlockers({
   policy,
@@ -316,7 +303,8 @@ export function autoscalingView({
     sshBlocker: oneSshKeyBlocker(ssh),
     configurationStarted: draftStartsConfiguration(draft, nodeTypeDefaults[providerId]),
   };
-  const { renewalError, policyBlockers } = listPolicyBlockers(policy);
+  const renewalError = renewalPolicyError(policy.renewal_policy);
+  const policyBlockers = renewalError ? [renewalError] : [];
   const configurationBlockers = listConfigurationBlockers(checks);
   return {
     ssh,
@@ -366,10 +354,9 @@ export interface AutoscalingRequest {
 
 /**
  * What a save sends. A save that only pauses the pool sends the policy
- * unchanged. Any other save trims the storage path, keeps lease rotation off,
- * and sends no configuration until one is started; a started one loses its
- * blank optional fields and gains the node types, host-key registration and,
- * for CloudLab, the bindings.
+ * unchanged. Any other save trims the storage path, and sends no configuration
+ * until one is started; a started one loses its blank optional fields and gains
+ * the node types, host-key registration and, for CloudLab, the bindings.
  */
 export function autoscalingWrite({
   policy,
@@ -404,10 +391,6 @@ export function autoscalingWrite({
     requestPolicy = {
       ...writePolicy,
       sandbox_storage_path: writePolicy.sandbox_storage_path?.trim() || null,
-      renewal_policy: {
-        ...writePolicy.renewal_policy,
-        rotation_enabled: false,
-      },
       configuration,
     };
   }

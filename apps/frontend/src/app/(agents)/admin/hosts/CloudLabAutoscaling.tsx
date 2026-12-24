@@ -211,10 +211,7 @@ export default function CloudLabAutoscaling({
   const changeRenewalPolicy = (change: (renewal: RenewalPolicy) => RenewalPolicy) =>
     changePolicy((policy) => ({
       ...policy,
-      renewal_policy: {
-        ...change(policy.renewal_policy),
-        rotation_enabled: false,
-      },
+      renewal_policy: change(policy.renewal_policy),
     }));
 
   const changeRenewalMinutes = (field: RenewalLeadField, minutes: number) =>

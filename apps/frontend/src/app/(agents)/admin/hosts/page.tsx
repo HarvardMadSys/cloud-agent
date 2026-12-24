@@ -311,16 +311,7 @@ function HostsView() {
   );
   const activeHost = pool?.activeHost ?? null;
   const selectionUnavailable = Boolean(
-    activeHost &&
-    !hosts.some(
-      (host) =>
-        host.host === activeHost &&
-        computeInventory?.hosts.find((resource) => resource.host === host.host)
-          ?.allows_new_groups !== false &&
-        host.enrolled &&
-        host.status === 'online' &&
-        (executionProfile === 'trusted-v1' || host.sandbox_runtime === 'io.containerd.kata.v2'),
-    ),
+    activeHost && !availableHosts.some((host) => host.host === activeHost),
   );
   // The local half of staleness. `performance.now()` cannot be moved by a clock
   // adjustment, which is the property that matters: an operator watching a sick
@@ -415,7 +406,7 @@ function HostsView() {
     run(
       () => setActiveAgentRunnerHost(host),
       host
-        ? `New chats now go to ${serverInventory(hosts, executionProfile).find((server) => server.host?.host === host)?.name ?? host}. Existing retained chats stay on their owning hosts.`
+        ? `New chats now go to ${servers.find((server) => server.host?.host === host)?.name ?? host}. Existing retained chats stay on their owning hosts.`
         : 'New chats are assigned automatically. Existing retained chats stay on their owning hosts.',
     );
 

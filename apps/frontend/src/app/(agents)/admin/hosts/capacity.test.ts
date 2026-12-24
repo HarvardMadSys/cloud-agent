@@ -171,7 +171,6 @@ describe('cells', () => {
     expect(facts).toMatchObject({
       state: 'pending',
       requested: 2,
-      reported: 5,
       enforced: 2,
       running: 5,
       free: 0,
@@ -408,10 +407,6 @@ describe('one physical server', () => {
     const facts = groupCapacityFacts([stale, fresh]);
     expect(facts.source?.host).toBe('runner-a');
     expect(facts.capacity?.cpu_percent).toBe(11);
-    // The expired source contributes nothing to this row — not its CPU, not
-    // its sandbox count — so it must not set the row's age either. Its own
-    // time is listed in the panel, next to the number it belongs to.
-    expect(facts.oldestSampleAgeSeconds).toBe(12);
     // The row still says something on it has expired.
     expect(facts.stale).toBe(true);
   });
@@ -460,12 +455,10 @@ describe('one physical server', () => {
 
     expect(summary.text).toBe('2 running · 0 stopped');
     expect(summary.explanation).toContain('newer');
-    expect(summary.contributingHosts).toEqual(['newer']);
-    // The number and the age describe the same machine.
+    // The number and the CPU describe the same machine.
     expect(facts.source?.host).toBe('newer');
     // With nothing fresh, the newest expired observation is the fallback.
     expect(facts.capacity).toEqual(newer.capacity);
-    expect(facts.oldestSampleAgeSeconds).toBe(120);
     expect(facts.stale).toBe(true);
   });
 
@@ -553,7 +546,6 @@ describe('one physical server', () => {
     expect(covered.sandboxes.partial).toBe(false);
     expect(covered.sandboxes.reasons).not.toContain('source_stale');
     expect(covered.stale).toBe(false);
-    expect(covered.oldestSampleAgeSeconds).toBe(5);
     // Both are still listed, so the panel can show which replica is behind.
     expect(covered.sandboxes.perSource.map((line) => line.host)).toEqual(['fresh', 'same-boot']);
   });
@@ -562,7 +554,6 @@ describe('one physical server', () => {
     const facts = groupCapacityFacts([host({ capacity: null })]);
     expect(facts.source).toBeNull();
     expect(facts.capacity).toBeNull();
-    expect(facts.oldestSampleAgeSeconds).toBeNull();
     expect(facts.stale).toBe(false);
   });
 });

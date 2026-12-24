@@ -17,7 +17,6 @@ import {
   type ServerRequest,
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { ErrorText } from '@/components/ui/ErrorText';
 import { SECTION_HEADING, Section } from '@/components/ui/Section';
 
 import {
@@ -25,9 +24,7 @@ import {
   CredentialNotes,
   CredentialPicker,
   CREDENTIALS_SETUP,
-  initialCredential,
   SETUP_SECTION,
-  type CredentialDraft,
 } from './ComputeCredentials';
 import { FINE_PRINT, Notice } from '../console';
 import {
@@ -257,7 +254,9 @@ export default function AddComputeServer({
   const sandboxStoragePath = sandboxStorageInput ?? defaultSandboxStoragePath(providerId, mode);
   // A node the provider creates may prepare its own storage: nothing to ask.
   const preparedStorage = (mode === 'provision' && provider?.provision_storage_path) || null;
-  const [account, setAccount] = useState(() => initialCredential(provider, connections));
+  const accountsOf = (owner?: ComputeProvider) =>
+    connections.filter((item) => item.provider_id === owner?.id);
+  const [account, setAccount] = useState(() => credentialChoice('', accountsOf(provider)));
   const deploymentConfigured = catalog.deployment_profiles.length > 0;
   const [values, setValues] = useState(() => initialFields(provider?.fields ?? []));
   const [busy, setBusy] = useState(false);
@@ -305,9 +304,9 @@ export default function AddComputeServer({
   }, [fieldErrors]);
 
   /** The saved cloud account chosen for this server. */
-  function chosen(draft: CredentialDraft, owner: ComputeProvider): string {
-    const saved = connections.filter((item) => item.provider_id === owner.id);
-    const id = credentialChoice(draft.selection, saved);
+  function chosen(owner: ComputeProvider): string {
+    const saved = accountsOf(owner);
+    const id = credentialChoice(account, saved);
     if (!id) {
       const what = `a ${owner.label} account`;
       throw new Error(
@@ -340,7 +339,7 @@ export default function AddComputeServer({
         observeOnly || preparedStorage ? undefined : parseSandboxStoragePath(sandboxStoragePath);
       stage = 'account';
       // An existing machine names no key: it signs in with the one SSH key.
-      const connectionId = cloud ? chosen(account, provider) : undefined;
+      const connectionId = cloud ? chosen(provider) : undefined;
       const body: ServerRequest = {
         request_id: requestId,
         name,
@@ -421,7 +420,7 @@ export default function AddComputeServer({
                       setMode(item.modes.includes('provision') ? 'provision' : 'attach');
                       setObserveOnly(false);
                       setValues(initialFields(item.fields));
-                      setAccount(initialCredential(item, connections));
+                      setAccount(credentialChoice('', accountsOf(item)));
                     }}
                   />
                   <span className="min-w-0 text-sm font-medium text-foreground">{item.label}</span>
@@ -519,11 +518,6 @@ export default function AddComputeServer({
               onChange={setValues}
               errors={fieldErrors}
             />
-            {!cloud && accountError && (
-              <ErrorText role="alert" className="mt-2 text-sm leading-6">
-                {accountError}
-              </ErrorText>
-            )}
           </Section>
         )}
         {(advancedFields.length > 0 || canObserve) && (

@@ -49,7 +49,6 @@ export interface SandboxSourceLine {
   /** ISO-8601 UTC of the observation behind this line, or null. */
   sampledAt: string | null;
   reason: string | null;
-  duplicateSandboxId: boolean;
 }
 
 export interface SandboxSummary {
@@ -63,12 +62,6 @@ export interface SandboxSummary {
   explanation: string | null;
   /** Every contributing enrollment, newest first, for the expanded panel. */
   perSource: SandboxSourceLine[];
-  /**
-   * The enrollments whose counts are inside `text`. Empty when nothing was
-   * counted, which is what tells the caller that a number on screen is a last
-   * observation rather than a current total.
-   */
-  contributingHosts: string[];
   /**
    * True when every report behind `text` is stale: the number is the last
    * thing measured, and the caller must not draw it as the current count.
@@ -227,7 +220,6 @@ function sourceLine(report: InventoryReport): SandboxSourceLine {
     counts: countsPhrase(report.inventory),
     sampledAt: report.capacity.sampled_at,
     reason: report.inventory.reason,
-    duplicateSandboxId: report.inventory.duplicate_sandbox_id,
   };
 }
 
@@ -298,12 +290,11 @@ export function summarizeSandboxes(
   const established = countable.filter((report) => countsPhrase(report.inventory) !== NOT_COUNTED);
   if (established.length === 0) return lastObservation(server);
 
-  const countedHosts = countable.map((report) => report.host);
   if (!summable(countable)) {
     reasons.add('sources_not_summed');
-    return perEnvironment(server, countable, countedHosts);
+    return perEnvironment(server, countable);
   }
-  return totalOf(server, countable, countedHosts);
+  return totalOf(server, countable);
 }
 
 /** Each member's observation, in the order the members came. */
@@ -354,7 +345,6 @@ function notMeasured(perSource: SandboxSourceLine[]): SandboxSummary {
     reasons: [],
     explanation: 'No capacity observation has arrived from this server.',
     perSource,
-    contributingHosts: [],
     staleOnly: false,
     stale: false,
   };
@@ -445,9 +435,6 @@ function lastObservation({ stale, reasons, perSource }: ServerReports): SandboxS
         `The newest observation for this server is stale. This is what ${last.host} ` +
         'last reported, not the current count.',
       perSource,
-      // The counts in `text` do belong to this host, so the row's age is
-      // this host's age. `staleOnly` is what says they are not current.
-      contributingHosts: [last.host],
       staleOnly: true,
       stale: true,
     };
@@ -458,7 +445,6 @@ function lastObservation({ stale, reasons, perSource }: ServerReports): SandboxS
     reasons: [...reasons],
     explanation: 'No source established a count for this server.',
     perSource,
-    contributingHosts: [],
     staleOnly: false,
     stale: false,
   };
@@ -496,7 +482,6 @@ function summable(countable: InventoryReport[]): boolean {
 function perEnvironment(
   { reasons, perSource, missing }: ServerReports,
   countable: InventoryReport[],
-  countedHosts: string[],
 ): SandboxSummary {
   return {
     text: countable
@@ -511,7 +496,6 @@ function perEnvironment(
       'These sources cannot be proven to describe the same Docker host, so their counts are' +
       ' listed per environment rather than added together.',
     perSource,
-    contributingHosts: countedHosts,
     staleOnly: false,
     stale: missing.length > 0,
   };
@@ -521,7 +505,6 @@ function perEnvironment(
 function totalOf(
   { perSource, unreported, contributing, unscoped, missing, reasons }: ServerReports,
   countable: InventoryReport[],
-  countedHosts: string[],
 ): SandboxSummary {
   const total = emptyTally();
   for (const report of countable) addTally(total, tallyOf(report.inventory));
@@ -541,7 +524,6 @@ function totalOf(
       reasons: [],
       explanation: null,
       perSource,
-      contributingHosts: countedHosts,
       staleOnly: false,
       stale: false,
     };
@@ -552,7 +534,6 @@ function totalOf(
     reasons: [...reasons],
     explanation: staleExplanations(missing, unreported, countable, contributing, unscoped),
     perSource,
-    contributingHosts: countedHosts,
     staleOnly: false,
     // The row is missing coverage from an environment whose last reading has
     // expired: what is on screen is current, but it is not the whole server.

@@ -489,7 +489,6 @@ describe('autoscalingView: pausing', () => {
 });
 
 describe('autoscalingView: blockers', () => {
-  const ROTATION = 'Lease rotation is not available for auto-scaled members yet.';
   const ORDERING =
     'Lease timing must satisfy horizon > renewal lead > stop new sandboxes, with stop new turns no longer than stop new sandboxes.';
 
@@ -549,7 +548,7 @@ describe('autoscalingView: blockers', () => {
   });
 
   it('orders renewal, then configuration, then enable-only blockers, and reports the timing error on its own', () => {
-    const renewal = renewalPolicy({ rotation_enabled: true, extend_to_horizon_seconds: 0 });
+    const renewal = renewalPolicy({ extend_to_horizon_seconds: 0 });
     const unavailable = 'Remove unavailable deployment profiles: gone.';
     const result = view({
       draft: asDraft(
@@ -565,9 +564,8 @@ describe('autoscalingView: blockers', () => {
     });
 
     expect(result.renewalError).toBe(ORDERING);
-    expect(result.saveBlockers).toEqual([ROTATION, ORDERING, unavailable]);
+    expect(result.saveBlockers).toEqual([ORDERING, unavailable]);
     expect(result.enableBlockers).toEqual([
-      ROTATION,
       ORDERING,
       unavailable,
       'Set Maximum hosts to at least 1.',
@@ -589,14 +587,17 @@ describe('autoscalingView: blockers', () => {
     expect(result.saveBlockers).toEqual([]);
     expect(result.enableBlockers).toEqual(['Select a verified CloudLab account connection.']);
 
-    const rotating = { ...enabled, renewal_policy: renewalPolicy({ rotation_enabled: true }) };
+    const mistimed = {
+      ...enabled,
+      renewal_policy: renewalPolicy({ extend_to_horizon_seconds: 0 }),
+    };
     expect(
       view({
-        snapshot: snapshot({ policy: rotating }),
-        draft: asDraft({ ...rotating, enabled: false }, DEFAULTS),
+        snapshot: snapshot({ policy: mistimed }),
+        draft: asDraft({ ...mistimed, enabled: false }, DEFAULTS),
         connections: pending,
       }).saveBlockers,
-    ).toEqual([ROTATION]);
+    ).toEqual([ORDERING]);
   });
 });
 
@@ -784,7 +785,6 @@ describe('autoscalingWrite', () => {
     const paused = policy({
       revision: 7,
       sandbox_storage_path: '  /mnt/pool  ',
-      renewal_policy: renewalPolicy({ rotation_enabled: true }),
       configuration: { project: '', node_types: ['c6620'] },
     });
     const { revision: _revision, ...expected } = paused;
@@ -801,7 +801,6 @@ describe('autoscalingWrite', () => {
       configurationStarted: false,
       policy: policy({
         sandbox_storage_path: '  /mnt/pool  ',
-        renewal_policy: renewalPolicy({ rotation_enabled: true }),
         configuration: { project: 'FAST25' },
       }),
     });
@@ -810,7 +809,6 @@ describe('autoscalingWrite', () => {
     expect(write.policy).not.toHaveProperty('revision');
     expect(write.policy.configuration).toEqual({});
     expect(write.policy.sandbox_storage_path).toBe('/mnt/pool');
-    expect(write.policy.renewal_policy.rotation_enabled).toBe(false);
   });
 
   it('sends a blank storage path as none', () => {

@@ -55,16 +55,6 @@ interface CapacityPanelProps {
   restarted: boolean;
 }
 
-/**
- * One labelled fact in the panel's meta line.
- *
- * The whole fact is one text node, and the colon is part of it. Rendering the
- * label and its value as two boxes with a gap between them looks the same and
- * is not: a visual gap is not a text gap, so the two halves are concatenated
- * into one word for a screen reader and for anything matching on text —
- * "Curvebox-a-kata". The emphasis the two-tone version bought is not worth a
- * fact that cannot be read back.
- */
 export default function CapacityPanel({
   id,
   name,

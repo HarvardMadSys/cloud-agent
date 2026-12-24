@@ -481,7 +481,7 @@ function AddConnectionForm({
   const ssh = provider.id === SSH;
   const title = ssh ? 'Add SSH key' : 'Add account';
   const suggested = ssh ? 'SSH key' : `${provider.label} account`;
-  const [draft, setDraft] = useState(() => initialCredential(provider, []));
+  const [draft, setDraft] = useState(() => initialCredential(provider));
   const { busy, error, run } = useAction();
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {

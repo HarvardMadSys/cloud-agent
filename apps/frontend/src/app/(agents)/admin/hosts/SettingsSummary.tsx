@@ -12,6 +12,7 @@ import { Section } from '@/components/ui/Section';
 import { CREDENTIALS_SETUP, SSH_KEY_SECTION, providerSettingsSection } from './ComputeCredentials';
 import { EMPTY_VALUE } from '../console';
 import { buttonClass, TEXT_LINK, WARNING_TEXT } from './compute-ui';
+import { oneSshKey } from './OneSshKey';
 import SshKeyFacts from './SshKeyFacts';
 import SshKeyName from './SshKeyName';
 
@@ -38,10 +39,7 @@ export function signInKey(
     !observeOnly &&
     (provider.requires_ssh_connection || provider.id === 'existing_ssh'),
   );
-  const key = connections.find(
-    (item) => item.provider_id === 'existing_ssh' && item.id === catalog.ssh_connection_id,
-  );
-  return { needed, key: needed ? key : undefined };
+  return { needed, key: needed ? oneSshKey(catalog, connections) : undefined };
 }
 
 /**
