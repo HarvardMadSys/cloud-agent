@@ -67,7 +67,7 @@ function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
         models: ['model-a'],
         model_runtimes: { 'model-a': ['claude-code'] },
         model_efforts: {
-          'model-a': { 'claude-code': { status: 'supported', levels: ['high'] } },
+          'model-a': { 'claude-code': { status: 'supported', levels: ['high'], reason: '' } },
         },
       },
     ],

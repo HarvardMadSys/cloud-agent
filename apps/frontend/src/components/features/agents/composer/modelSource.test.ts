@@ -178,6 +178,9 @@ describe('models the deployment provides', () => {
       'house-fast': ['codex'],
       'house-open': ['codex'],
     }),
+    model_prices: {},
+    model_context_lengths: {},
+    model_notes: {},
   };
   /** A second provided source, with two models. */
   const spentHouse = {
@@ -186,6 +189,9 @@ describe('models the deployment provides', () => {
     models: ['house-spent', 'house-idle'],
     model_runtimes: { 'house-spent': ['codex'], 'house-idle': ['codex'] },
     model_efforts: undeclaredEfforts({ 'house-spent': ['codex'], 'house-idle': ['codex'] }),
+    model_prices: {},
+    model_context_lengths: {},
+    model_notes: {},
   };
   const provided = {
     ...config,
