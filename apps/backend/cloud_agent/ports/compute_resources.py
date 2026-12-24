@@ -265,7 +265,10 @@ class ComputeResourceRepository(Protocol):
         ...
 
     async def scheduling_inventory(self) -> ComputeSchedulingSnapshot:
-        """Read allocations and both operation histories from one consistent snapshot."""
+        """Read allocations and both operation histories from one consistent snapshot.
+
+        The histories hold no ended inspection.
+        """
         ...
 
     async def server_inventory(self) -> dict[str, Any]:
