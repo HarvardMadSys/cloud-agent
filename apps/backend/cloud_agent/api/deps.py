@@ -65,10 +65,10 @@ async def get_storage(request: Request) -> Storage | None:
 class _NoDirectory:
     """The directory of an application with no store: every question is a 503."""
 
-    async def _unavailable(self, user_id: str) -> Any:
+    async def _unavailable(self, asked: object) -> Any:
         raise OwnerDirectoryError("no account store is configured")
 
-    agent_access = user_email = user_name = account_standing = _unavailable
+    agent_access = user_email = accounts = _unavailable
 
 
 def app_owner_directory(request: Request) -> LocalOwnerDirectory | _NoDirectory:

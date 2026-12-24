@@ -13,20 +13,23 @@ from __future__ import annotations
 import contextlib
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.accounts import tokens
 from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.application.model_connections import model_connection_cipher
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
-from cloud_agent.domain.accounts import AccountRecord, AccountStanding
+from cloud_agent.domain.accounts import AccountRecord
 from cloud_agent.ports.accounts import BrowserAccount, BrowserState
 from cloud_agent_shared.model_connections import (
     PROTOCOLS,
     ModelConnectionAccess,
     runtime_protocol,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 #: The account key session hashes are derived under in these tests.
 SESSION_SECRET = "owner-session-secret-for-tests-0123456789"
@@ -107,15 +110,13 @@ class FakeOwners:
         self._check(user_id)
         return self.emails.get(user_id, f"{user_id}@example.org")
 
-    async def user_name(self, user_id: str) -> str:
-        """The name of an account that has no email; these all have one."""
-        self._check(user_id)
-        return ""
-
-    async def account_standing(self, user_id: str) -> AccountStanding:
-        """Whether the account may use Agent, for the admin team pages."""
-        self._check(user_id)
-        return "active" if self.permissions.get(user_id, ["agent.use"]) else "no_access"
+    async def accounts(self, user_ids: Iterable[str]) -> dict[str, AccountRecord]:
+        """The accounts of the people on one page."""
+        found = {}
+        for user_id in user_ids:
+            self._check(user_id)
+            found[user_id] = account_record(user_id, email=self.emails.get(user_id))
+        return found
 
 
 class SessionAccounts:
