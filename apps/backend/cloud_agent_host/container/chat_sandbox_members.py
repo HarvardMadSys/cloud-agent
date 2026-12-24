@@ -7,7 +7,6 @@ import json
 import os
 import re
 import subprocess
-import tempfile
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -18,6 +17,7 @@ from cloud_agent_host.bounded_output import (
     TextTail,
     capture_bounded,
     protocol_lines,
+    stderr_tails,
     text_chunks,
 )
 from cloud_agent_host.container import chat_sandbox_writers as writers
@@ -723,53 +723,46 @@ class MemberExecMixin(GuestRootExec):
             ),
         )
         deadline = time.monotonic() + timeout_s
-        processes: builtins.list[subprocess.Popen[bytes]] = []
-        with (
-            tempfile.TemporaryFile(prefix="cloud-agent-member-pipe-") as source_stderr,
-            tempfile.TemporaryFile(prefix="cloud-agent-member-pipe-") as target_stderr,
-        ):
+        # Leaving waits for each process, so one that still runs is killed first.
+        with contextlib.ExitStack() as running:
             try:
-                source = subprocess.Popen(
-                    commands[0],
-                    env=self.exec_client_env(),
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.PIPE,
-                    stderr=source_stderr,
+                source = running.enter_context(
+                    subprocess.Popen(
+                        commands[0],
+                        env=self.exec_client_env(),
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                    )
                 )
-                processes.append(source)
+                running.callback(source.kill)
                 assert source.stdout is not None
                 try:
-                    processes.append(
+                    target = running.enter_context(
                         subprocess.Popen(
                             commands[1],
                             env=self.exec_client_env(),
                             stdin=source.stdout,
                             stdout=subprocess.DEVNULL,
-                            stderr=target_stderr,
+                            stderr=subprocess.PIPE,
                         )
                     )
+                    running.callback(target.kill)
                 finally:
                     # The target owns the read end; one that exits early ends the source on a broken
                     # pipe.
                     source.stdout.close()
+                tails = stderr_tails((source, target), deadline=deadline, timeout=timeout_s)
                 codes = [
                     process.wait(timeout=max(0.0, deadline - time.monotonic()))
-                    for process in reversed(processes)
+                    for process in (source, target)
                 ]
             except (OSError, subprocess.TimeoutExpired) as exc:
                 raise SandboxError(f"chat sandbox member pipe failed: {exc}") from exc
-            finally:
-                for process in processes:
-                    if process.poll() is None:
-                        process.kill()
-                        with contextlib.suppress(subprocess.TimeoutExpired):
-                            process.wait(timeout=5)
-            results = []
-            for command, code, stderr in zip(
-                commands, reversed(codes), (source_stderr, target_stderr), strict=True
-            ):
-                stderr.seek(max(0, stderr.seek(0, os.SEEK_END) - 4096))
-                results.append(subprocess.CompletedProcess(command, code, b"", stderr.read()))
+        results = [
+            subprocess.CompletedProcess(command, code, b"", tail)
+            for command, code, tail in zip(commands, codes, tails, strict=True)
+        ]
         self.exact.checked_exec(spec, proven, results[0] if results[0].returncode else results[1])
         return results[0], results[1]
 

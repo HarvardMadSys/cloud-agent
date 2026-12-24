@@ -15,6 +15,7 @@ import pytest
 
 from cloud_agent_host.bounded_output import (
     OUTPUT_CHUNK_BYTES,
+    OVERFLOW_TAIL_BYTES,
     STDERR_TAIL_BYTES,
     OutputLimitExceeded,
     capture_bounded,
@@ -27,9 +28,11 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxStatus,
 )
 from cloud_agent_host.container.chat_sandbox_members import EXEC_CAPTURE_LIMIT_BYTES
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import (
     ContainerBackend,
     ProcessBackend,
+    SandboxError,
     SandboxSpec,
 )
 from cloud_agent_host.drivers import DriverError
@@ -176,13 +179,16 @@ def _endless(stream: str) -> str:
     )
 
 
-def _exec_runs(monkeypatch, source: str) -> list[subprocess.Popen[bytes]]:
-    """Have every ``docker exec`` client run ``source`` here instead; the processes started."""
+def _exec_runs(monkeypatch, source: str | None = None) -> list[subprocess.Popen[bytes]]:
+    """Have every ``docker exec`` client run ``source`` here instead; the processes started.
+
+    Without a ``source``, each runs the one that is its command's last argument.
+    """
     real_popen = subprocess.Popen
     started: list[subprocess.Popen[bytes]] = []
 
-    def local(_argv, **kwargs):
-        started.append(real_popen([sys.executable, "-c", source], **kwargs))
+    def local(argv, **kwargs):
+        started.append(real_popen([sys.executable, "-c", source or argv[-1]], **kwargs))
         return started[-1]
 
     monkeypatch.setattr(chat_sandbox_mod.subprocess, "Popen", local)
@@ -219,6 +225,64 @@ def test_a_caller_whose_honest_reply_is_larger_names_its_own_bound(monkeypatch):
     result = manager.exec_capture(spec, ["cat", "reply"], max_stdout_bytes=size)
 
     assert (result.returncode, result.stdout) == (0, b"x" * size)
+
+
+def _member_pipe(manager, spec, source: str, target: str, *, timeout_s: float = 60):
+    """Pipe one member's Python source into another's."""
+    return manager.pipe_member_exec(
+        spec,
+        source_argv=["python3", "-c", source],
+        source_uid=MEMBER_UID_BASE,
+        target_argv=["python3", "-c", target],
+        target_uid=MEMBER_UID_BASE + 1,
+        user_gid=manager.backend.gid,
+        timeout_s=timeout_s,
+    )
+
+
+def _warns(last: str, *, exit_code: int) -> str:
+    """Python source with 2 MiB of warnings, which may write no file larger than 64 KiB.
+
+    It passes a MiB on only after them, so a pair is done only if both sides' errors are read.
+    """
+    return (
+        "import resource, sys\n"
+        "resource.setrlimit(resource.RLIMIT_FSIZE, (65536, 65536))\n"
+        "sys.stderr.write('file changed as we read it\\n' * 80000)\n"
+        "sys.stdin.read()\n"
+        "sys.stdout.write('x' * 1048576)\n"
+        f"sys.stderr.write({last!r})\n"
+        f"sys.exit({exit_code})\n"
+    )
+
+
+@pytest.mark.parametrize("exit_codes", [(0, 0), (0, 3), (2, 0)])
+def test_a_member_pipe_keeps_the_tail_of_each_sides_errors_and_no_file(monkeypatch, exit_codes):
+    manager, spec = _running(monkeypatch)
+    _exec_runs(monkeypatch)
+
+    source, target = _member_pipe(
+        manager,
+        spec,
+        _warns("the source's last line\n", exit_code=exit_codes[0]),
+        _warns("the target's last line\n", exit_code=exit_codes[1]),
+    )
+
+    assert (source.returncode, target.returncode) == exit_codes
+    assert source.stderr.endswith(b"\nthe source's last line\n")
+    assert target.stderr.endswith(b"\nthe target's last line\n")
+    assert len(source.stderr) == len(target.stderr) == OVERFLOW_TAIL_BYTES
+
+
+def test_a_member_pipe_past_its_timeout_ends_both_sides(monkeypatch):
+    manager, spec = _running(monkeypatch)
+    started = _exec_runs(monkeypatch)
+    waits = "import time; time.sleep(60)"
+
+    with pytest.raises(SandboxError, match="member pipe failed"):
+        _member_pipe(manager, spec, waits, waits, timeout_s=0.1)
+
+    assert [process.returncode for process in started] == [-signal.SIGKILL] * 2
 
 
 def test_a_capture_writes_its_input_while_it_reads_the_output():
