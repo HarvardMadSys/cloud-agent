@@ -114,28 +114,25 @@ _PAGE_SQL = f"""
             SELECT t.id, LEFT(t.title, 160) AS title, t.archived_at IS NOT NULL AS archived,
                    (
                        SELECT j.id FROM agent_jobs j
-                       WHERE j.thread_id = t.id AND j.user_id = t.user_id
+                       WHERE j.thread_id = t.id
                        ORDER BY j.turn_no DESC, j.id DESC
                        LIMIT 1
                    ) AS job_id,
                    ROW_NUMBER() OVER (
                        ORDER BY t.archived_at IS NOT NULL, t.updated_at DESC, t.id
                    ) AS n
-            FROM agent_threads t
+            FROM (
+                SELECT m.thread_id FROM agent_thread_sandbox_memberships m
+                WHERE m.sandbox_id = p.id
+                UNION ALL
+                SELECT p.origin_thread_id
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM agent_thread_sandbox_memberships m
+                    WHERE m.thread_id = p.origin_thread_id
+                )
+            ) held
+            JOIN agent_threads t ON t.id = held.thread_id
             WHERE t.user_id = $1 AND t.deleted_at IS NULL
-              AND (
-                  t.id IN (
-                      SELECT m.thread_id FROM agent_thread_sandbox_memberships m
-                      WHERE m.sandbox_id = p.id
-                  )
-                  OR (
-                      t.id = p.origin_thread_id
-                      AND NOT EXISTS (
-                          SELECT 1 FROM agent_thread_sandbox_memberships m
-                          WHERE m.thread_id = t.id
-                      )
-                  )
-              )
         ) c
     ) chats
     ORDER BY p.rank, p.last_activity_at DESC, p.id DESC

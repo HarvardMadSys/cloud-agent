@@ -17,8 +17,13 @@ from tests.support.plans import PLANNED_EVERY_RUN, read_on_one_connection
 from tests.unit.test_sandbox_resource_protocol import sample
 
 from cloud_agent.domain.cursors import decode_cursor
-from cloud_agent.storage.repositories.owner_usage import PostgresOwnerUsageRepository
-from cloud_agent.usage.owner_usage import CONTAINER_CURSOR_SCOPE, OwnerContainerCursor
+from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
+from cloud_agent.storage.repositories.owner_usage import _PAGE_SQL, PostgresOwnerUsageRepository
+from cloud_agent.usage.owner_usage import (
+    ACTIVE_STATES,
+    CONTAINER_CURSOR_SCOPE,
+    OwnerContainerCursor,
+)
 from cloud_agent.usage.usage_range import buckets
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -27,6 +32,11 @@ DAY = datetime(2026, 9, 20, tzinfo=UTC)
 #: Far from either midnight: a sample taken then stands for time on DAY alone.
 NOON = DAY + timedelta(hours=12)
 GIB = 1024**3
+#: The rows of chats and turns this transaction has read so far.
+_CHAT_ROWS_READ_SQL = """
+    SELECT SUM(seq_tup_read + COALESCE(idx_tup_fetch, 0)) FROM pg_stat_xact_user_tables
+    WHERE relname IN ('agent_threads', 'agent_jobs')
+"""
 
 
 async def container(
@@ -490,6 +500,38 @@ async def test_a_sample_across_utc_midnight_counts_on_both_days(ledger_db, ledge
     assert [day.measured_seconds for day in history.days] == pytest.approx([20.0, 10.0])
 
 
+async def _seed_a_container_for_each_chat(conn) -> None:
+    """One owner's 200 chats among many small owners', each the only member of a container."""
+    await _seed_one_heavy_owner(conn)
+    await conn.execute(
+        """INSERT INTO agent_sandboxes
+           (id, user_id, origin_thread_id, host, container_id, container_name,
+            runtime_id, execution_profile, state, created_at, last_activity_at, updated_at)
+           SELECT 'asbx' || substr(id, 5), user_id, id, 'runner-one',
+                  'container' || substr(id, 5), 'agent' || substr(id, 5), 'claude-code',
+                  'untrusted-kata-v1', 'stopped', $1, $1, $1
+           FROM agent_threads""",
+        DAY,
+    )
+    await conn.execute(
+        """INSERT INTO agent_thread_sandbox_memberships (thread_id, user_id, sandbox_id)
+           SELECT id, user_id, 'asbx' || substr(id, 5) FROM agent_threads"""
+    )
+    await conn.execute("ANALYZE agent_sandboxes, agent_thread_sandbox_memberships")
+
+
+async def test_a_page_of_containers_reads_only_their_own_chats(ledger_db):
+    async with ledger_db.acquire() as conn, conn.transaction():
+        await _seed_a_container_for_each_chat(conn)
+        await conn.execute(CUSTOM_PLANS_SQL)
+        before = await conn.fetchval(_CHAT_ROWS_READ_SQL)
+        page = await conn.fetch(_PAGE_SQL, _HEAVY_OWNER, list(ACTIVE_STATES), None, None, None, 50)
+        read = await conn.fetchval(_CHAT_ROWS_READ_SQL) - before
+    assert [row["chat_count"] for row in page] == [1] * 50
+    # The owner's 200 chats once, to find the page, then a few rows for each container on it.
+    assert read < 2_000
+
+
 async def test_containers_are_planned_for_their_owner_on_every_read(ledger_db):
     """A connection that has served the read five times still plans it for its owner.
 
@@ -497,23 +539,7 @@ async def test_containers_are_planned_for_their_owner_on_every_read(ledger_db):
     their containers.
     """
     async with ledger_db.acquire() as conn:
-        await _seed_one_heavy_owner(conn)
-        # One container behind each conversation, its only member.
-        await conn.execute(
-            """INSERT INTO agent_sandboxes
-               (id, user_id, origin_thread_id, host, container_id, container_name,
-                runtime_id, execution_profile, state, created_at, last_activity_at, updated_at)
-               SELECT 'asbx' || substr(id, 5), user_id, id, 'runner-one',
-                      'container' || substr(id, 5), 'agent' || substr(id, 5), 'claude-code',
-                      'untrusted-kata-v1', 'stopped', $1, $1, $1
-               FROM agent_threads""",
-            DAY,
-        )
-        await conn.execute(
-            """INSERT INTO agent_thread_sandbox_memberships (thread_id, user_id, sandbox_id)
-               SELECT id, user_id, 'asbx' || substr(id, 5) FROM agent_threads"""
-        )
-        await conn.execute("ANALYZE agent_sandboxes, agent_thread_sandbox_memberships")
+        await _seed_a_container_for_each_chat(conn)
 
     answers, plans, setting = await read_on_one_connection(
         lambda reading: PostgresOwnerUsageRepository(reading).containers(
