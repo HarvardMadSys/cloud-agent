@@ -9,8 +9,8 @@ const english: Translator = (key, vars) => translate('en', key, vars);
 const chinese: Translator = (key, vars) => translate('zh-CN', key, vars);
 const notes = new File(['data'], 'notes.md');
 
-function dropped(unreadable: number, tooDeep: number): DroppedFiles {
-  return { files: [notes], skipped: { unreadable, tooDeep, tooMany: false } };
+function dropped(unreadable: number, tooDeep: number, tooMany = false): DroppedFiles {
+  return { files: [notes], skipped: { unreadable, tooDeep, tooMany } };
 }
 
 function noticeFor(drop: DroppedFiles, t: Translator = english) {
@@ -51,6 +51,13 @@ describe('droppedFiles', () => {
       '2 dropped items were not attached: they could not be read. ' +
         '1 dropped item was not attached: it is more than 16 folders deep.',
     ]);
+  });
+
+  it('says how many files it read when the drop held more', () => {
+    expect(noticeFor(dropped(0, 0, true))).toEqual([
+      'Only the first 1000 dropped files were read.',
+    ]);
+    expect(noticeFor(dropped(0, 0, true), chinese)).toEqual(['仅读取了拖入的前 1000 个文件。']);
   });
 
   it('says it in the reader’s language', () => {

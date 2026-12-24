@@ -123,6 +123,14 @@ describe('filesFromDataTransfer', () => {
     expect(found.skipped).toEqual({ ...NOTHING_SKIPPED, tooMany: true });
   });
 
+  it('misses nothing when only the repository itself follows the last file it may read', async () => {
+    const files = Array.from({ length: 1_000 }, (_, at) => fileEntry(`/app/${at}.ts`));
+    const git = directoryEntry('/app/.Git', [[fileEntry('/app/.Git/HEAD')]]);
+    const found = await filesFromDataTransfer(transfer([directoryEntry('/app', [files, [git]])]));
+    expect(found.files).toHaveLength(1_000);
+    expect(found.skipped).toEqual(NOTHING_SKIPPED);
+  });
+
   it('keeps what it can read and counts each file or folder it cannot', async () => {
     const found = await filesFromDataTransfer(
       transfer([

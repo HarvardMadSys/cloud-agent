@@ -52,6 +52,8 @@ function readBatch(reader: ReturnType<FileSystemEntryLike['createReader']>) {
 }
 
 async function walk(entry: FileSystemEntryLike, depth: number, into: DroppedFiles): Promise<void> {
+  // No path with a `.git` in it can be attached (`isSafeUploadPath`), and it holds thousands.
+  if (entry.isDirectory && entry.fullPath.toLowerCase().endsWith('/.git')) return;
   if (depth > MAX_DROP_DEPTH) {
     into.skipped.tooDeep += 1;
     return;
@@ -72,8 +74,7 @@ async function walk(entry: FileSystemEntryLike, depth: number, into: DroppedFile
     into.files.push(file);
     return;
   }
-  // No path with a `.git` in it can be attached (`isSafeUploadPath`), and it holds thousands.
-  if (!entry.isDirectory || entry.fullPath.endsWith('/.git')) return;
+  if (!entry.isDirectory) return;
   const reader = entry.createReader();
   for (;;) {
     const batch = await readBatch(reader);
