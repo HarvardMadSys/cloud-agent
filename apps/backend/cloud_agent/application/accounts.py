@@ -199,6 +199,15 @@ def require_strong_password(password: str) -> None:
         raise WeakPassword(message or "Password does not meet security requirements")
 
 
+def require_usable_signup(email: str, password: str) -> tuple[str, str]:
+    """:func:`normalize_email` of a sign-up's address; refuses one or a password it cannot have."""
+    display, normalized = normalize_email(email)
+    if is_email_domain_blocked(normalized):
+        raise BlockedEmailDomain("This email domain is not allowed.")
+    require_strong_password(password)
+    return display, normalized
+
+
 def refuse_unusable_account(account: AccountRecord) -> None:
     """Refuse a sign-in whose proof was right but whose account cannot sign in."""
     if account.status == "deleted":
@@ -302,10 +311,7 @@ class LocalAccountFlows:
         ``use_case`` submits the Agent application with the sign-up; without one the
         account applies later from the waiting list.
         """
-        display, normalized = normalize_email(email)
-        if is_email_domain_blocked(normalized):
-            raise BlockedEmailDomain("This email domain is not allowed.")
-        require_strong_password(password)
+        display, normalized = require_usable_signup(email, password)
         # Hashed before the lookup, so a taken address costs the same time.
         hashed = await hash_password(password)
         verified_now = not require_email_verification()

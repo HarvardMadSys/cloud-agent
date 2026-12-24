@@ -5,10 +5,9 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING
 
-from cloud_agent.accounts.mail import SmtpAccountMailer
+from cloud_agent.accounts.mail import SmtpAccountMailer, run_apart
 from cloud_agent.accounts.ses_tencent import TencentSesMailer, template_refusal
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import text_setting
@@ -46,15 +45,15 @@ class DeliveryMailer:
         transport = _transport()
         return transport is not None and transport.carries_codes
 
-    async def send(self, mail: AccountMail) -> bool:
-        """Deliver one message through the selected transport; ``False`` on failure."""
+    async def send(self, mail: AccountMail) -> bool | None:
+        """Deliver one message through the selected transport (``AccountMailer.send``)."""
         transport = _transport()
         if transport is None:
             return False
         if isinstance(transport, SmtpAccountMailer):
             return await transport.send(mail)
         try:
-            return await asyncio.to_thread(transport.send, mail)
+            return await run_apart(lambda: transport.send(mail))
         except Exception as exc:
             logger.warning(
                 "agent_account_mail_failed kind=%s cause=%s",

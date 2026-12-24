@@ -18,6 +18,7 @@ from cloud_agent.accounts.config import (
 )
 from cloud_agent.accounts.delivery import DeliveryMailer
 from cloud_agent.accounts.mail import AccountMail
+from cloud_agent.accounts.mail_retries import MailRetries
 from cloud_agent.accounts.passwords import HasherBusy
 from cloud_agent.accounts.policy import (
     admin_notify_enabled,
@@ -264,6 +265,15 @@ def account_mailer(request: Request) -> AccountMailer:
     return mailer
 
 
+def _mail_retries(request: Request) -> MailRetries:
+    """The application's further attempts at mail, which its shutdown drops."""
+    retries = getattr(request.app.state, "mail_retries", None)
+    if retries is None:
+        retries = MailRetries()
+        request.app.state.mail_retries = retries
+    return retries
+
+
 def sms_sender(request: Request) -> SmsSender | None:
     """The application's text message provider: a test's substitute, or the configured one."""
     return getattr(request.app.state, "sms_sender", None) or configured_sender()
@@ -335,7 +345,7 @@ def local_flows(
 
     def send(mail: Any) -> None:
         if background is not None and base is not None and mailer.configured:
-            background.add_task(mailer.send, mail)
+            background.add_task(_mail_retries(request).send, mailer, mail)
 
     accounts = local_accounts(request)
     return LocalAccountFlows(

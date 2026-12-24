@@ -624,6 +624,11 @@ phone-code checks and the sign-in provider count them in none: their tokens
 and codes cannot be guessed, or are limited per number, and a shared window
 would only let one caller lock everyone out.
 
+A sign-up counts toward the limits per email only once it would mail that
+address: after the terms, the captcha, the address and the password are
+accepted. The limits per address come first, so they also bound the captcha
+checks.
+
 A code request refused by its 60-second wait uses up nothing of the number's
 hourly and daily limits. One past the wait counts whether or not a code is
 sent, and a closed account's number is answered as one without an account, so
@@ -797,6 +802,23 @@ addresses receive it. A message the transport would refuse is refused at
 preview, with the reason: Tencent SES sends only approved templates, and a
 message without its own goes through the notice template, whose variables are
 limited to 800 bytes. SMTP takes any message.
+
+Mail about one account (links, codes, decisions, notices) is sent after the
+response. When the mail server answers with a temporary refusal (`4xx`) or
+cannot be reached, the message is tried again after 30 seconds, 2 minutes and
+8 minutes. A permanent refusal is never tried again, nor is a message whose
+connection broke while it was handed over, since it may have arrived. A newer
+verification or reset link to the same address replaces one still waiting. At
+most 200 messages wait per process, and a restart drops them; the log says
+`agent_account_mail_given_up` for each message given up. A message to many
+accounts and an administrator's test message are tried once.
+
+Through Tencent SES, a use case or a reason for a refusal that does not fit the
+800 bytes is cut and ends in "…"; the whole text stays on the People page and,
+for the reason, on the applicant's waiting-list page.
+
+An international domain is mailed, and compared with the signup domain list, in
+its `xn--` form. The list takes either form.
 
 One process at a time sends a message, under a claim another process may take
 over once it is 15 minutes old. Each recipient's outcome is recorded as soon as

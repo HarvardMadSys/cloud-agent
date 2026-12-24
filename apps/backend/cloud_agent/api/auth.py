@@ -58,6 +58,7 @@ from cloud_agent.application.accounts import (
     identifier_key,
     normalize_login_name,
     require_strong_password,
+    require_usable_signup,
 )
 from cloud_agent.application.sign_in_provider import offered_provider
 from cloud_agent.deployment.site_content import site_content
@@ -139,12 +140,16 @@ async def enforce_login_limits(request: Request, identifier: str) -> None:
 
 def mail_rules(request: Request, email: str) -> list[RateRule]:
     """The windows a request that mails an address counts in."""
+    return [*_mail_client_rules(request), *_mailbox_rules(email)]
+
+
+def _mail_client_rules(request: Request) -> list[RateRule]:
+    return address_windows(request, ("mail_ip", HOUR, 10), shared=True)
+
+
+def _mailbox_rules(email: str) -> list[RateRule]:
     key = identifier_key(email)
-    return [
-        *address_windows(request, ("mail_ip", HOUR, 10), shared=True),
-        ("mail_email", key, HOUR, 3),
-        ("mail_email_day", key, DAY, 10),
-    ]
+    return [("mail_email", key, HOUR, 3), ("mail_email_day", key, DAY, 10)]
 
 
 async def record_sign_in(
@@ -311,10 +316,14 @@ async def sign_up(
     """
     if not signup_enabled(request):
         raise typed_error(403, "signup_disabled", "Sign-up is not open on this deployment.")
-    await enforce_rate_limits(request, [*signup_rules(request), *mail_rules(request, body.email)])
+    # The client's windows also bound the captcha checks. The mailbox's count only what mails it,
+    # or a few refused forms would keep its owner from the mail they need.
+    await enforce_rate_limits(request, [*signup_rules(request), *_mail_client_rules(request)])
     await require_signup_consent(request, body.accepted_tos, body.turnstile_token)
+    require_usable_signup(body.email, body.password)
     mails = require_email_verification()
     flows = local_flows(request, background, mails=mails)
+    await enforce_rate_limits(request, _mailbox_rules(body.email))
     outcome = await flows.sign_up(
         body.email,
         body.password,
