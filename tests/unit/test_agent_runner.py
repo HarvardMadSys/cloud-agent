@@ -1268,21 +1268,21 @@ def test_a_turn_reports_its_clis_last_error_as_the_reason():
     """A Codex turn refused with 403 printed a config warning last."""
     *_, reported = _run_frames(
         [
-            {
-                "kind": "event",
-                "event_type": "error",
-                "payload": {"text": "an earlier error"},
-                "raw_line": "raw\n",
-            },
+            {"kind": "event", "event_type": "error", "payload": {"text": "an earlier error"}},
             {
                 "kind": "event",
                 "event_type": "error",
                 "payload": {
                     "text": "unexpected status 403 Forbidden: This account has no active API key"
                 },
-                "raw_line": "raw\n",
             },
-            {"kind": "result", "status": "failed", "exit_code": 1, "stderr": "WARN bubblewrap"},
+            {
+                "kind": "result",
+                "status": "failed",
+                "exit_code": 1,
+                "raw_tail": "raw\n",
+                "stderr": "WARN bubblewrap",
+            },
         ]
     )
 
@@ -1323,12 +1323,12 @@ def test_shared_turn_streams_events_and_requires_a_result(runtime_id):
                 "kind": "event",
                 "event_type": "assistant",
                 "payload": {"text": "done"},
-                "raw_line": "raw\n",
             },
             {
                 "kind": "result",
                 "status": "completed",
                 "exit_code": 0,
+                "raw_tail": "raw\n",
                 "stderr": "",
             },
         ]

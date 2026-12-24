@@ -57,7 +57,7 @@ class SharedTurnStream:
 
     def frames(self) -> Iterator[dict[str, Any]]:
         """Yield validated object frames until result/error."""
-        # A frame holds both the normalized content and the raw CLI record, JSON-escaped.
+        # A frame holds the normalized content of a CLI record, JSON-escaped.
         for line in protocol_lines(
             self._response.iter_text(), max_bytes=MAX_PROTOCOL_LINE_BYTES * 4
         ):

@@ -12,7 +12,6 @@ import httpx
 from cloud_agent_host import question_change_signals
 from cloud_agent_host.bounded_output import OutputPump, TextTail
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
-from cloud_agent_host.drivers import LINE
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.runtimes import SERVER_FAILED_PREFIX, NormalizedEvent, cut_once_masked
 from cloud_agent_host.sandbox_manager_client import (
@@ -253,6 +252,9 @@ class _TurnRelay:
             return None
         if kind == "result":
             self._result_frame = frame
+            raw_tail = str(frame.get("raw_tail") or "")
+            if raw_tail:
+                self._tail.append(self._control.redactor.text(raw_tail))
             stderr = str(frame.get("stderr") or "")
             if stderr.strip():
                 self._tail.append(self._control.redactor.tail(stderr, 2000))
@@ -281,9 +283,6 @@ class _TurnRelay:
 
     def _relay_event(self, frame: dict[str, Any]) -> None:
         """Relay one event of the CLI, noting a failed tool call or the CLI's own error."""
-        raw_line = frame.get("raw_line")
-        if isinstance(raw_line, str):
-            self._tail.append(self._control.redactor.text(raw_line))
         event_type = str(frame.get("event_type") or "")
         payload = _relayed_payload(self._control, frame.get("payload"))
         # A call stopped on purpose, or an edit with nothing to change, did not fail.
@@ -298,7 +297,7 @@ class _TurnRelay:
             text = str(payload.get("text") or payload.get("detail") or "").strip()
             if text:
                 self._agent_error = text
-        if event_type and event_type != LINE:
+        if event_type:
             self._control.append_event(NormalizedEvent(event_type, payload))
 
     def _outcome_of_result(self) -> _TurnOutcome:
