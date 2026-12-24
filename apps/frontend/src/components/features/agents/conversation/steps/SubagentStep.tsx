@@ -372,7 +372,10 @@ function SwitchTarget({ children }: { children: ReactNode }) {
   );
 }
 
-/** The overview is built anew for each streamed event, so a subagent is compared by its record. */
+/**
+ * A change to any call of the turn builds the overview anew, so a subagent is compared by its
+ * record.
+ */
 function sameAgent(left: SubagentChatRow['agent'], right: SubagentChatRow['agent']): boolean {
   if (left === right) return true;
   if (!left || !right) return false;

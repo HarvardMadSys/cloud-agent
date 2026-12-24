@@ -5,6 +5,7 @@ import {
   startsSubagent,
   subagentLaunches,
   subagentStatus,
+  turnActivityOverview,
 } from './activityOverview';
 import { EMPTY_TOOL_OUTPUT } from '../adapt/events';
 import type { AgentEvent } from '../types';
@@ -712,5 +713,35 @@ describe('subagentLaunches', () => {
     expect(
       subagentLaunches([tool('Read', { file_path: 'a.ts' }, { parentToolUseId: 'x' })]),
     ).toEqual(new Map());
+  });
+});
+
+describe('turnActivityOverview', () => {
+  const say = (text: string): AgentEvent => ({ kind: 'message', text, attemptNo: 1 }) as AgentEvent;
+  const plan = tool('TaskCreate', { id: '1', subject: 'Write the parser' }, { id: 'todo_1' });
+  const start = tool('Agent', { description: 'Look around' }, { id: 'agent_1' });
+  const own = tool('Grep', { pattern: 'x' }, { id: 'grep_1', parentToolUseId: 'agent_1' });
+
+  it('keeps the overview while only text streams, for the whole list and for the one without a subagent', () => {
+    const whole = turnActivityOverview([plan, start, own, say('I')]);
+    const without = turnActivityOverview([plan, start, say('I')]);
+
+    expect(turnActivityOverview([plan, start, own, say('I am')])).toBe(whole);
+    expect(turnActivityOverview([plan, start, say('I am')])).toBe(without);
+  });
+
+  it('reads the calls again when one starts, changes or moves', () => {
+    turnActivityOverview([plan, start, say('I')]);
+    const answered: ToolUseEvent = { ...start, ...result({ agent_id: 'a1' }) };
+    const second = tool('TaskCreate', { id: '2', subject: 'Test it' }, { id: 'todo_2' });
+
+    for (const events of [
+      [plan, answered, say('I')],
+      [plan, start, second],
+      [say('First'), plan, start],
+    ]) {
+      expect(turnActivityOverview(events)).toEqual(buildActivityOverview(events));
+    }
+    expect(turnActivityOverview([plan, start, second]).taskActivity?.tasks).toHaveLength(2);
   });
 });
