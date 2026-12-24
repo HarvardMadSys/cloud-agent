@@ -12,7 +12,7 @@ import {
   startEnvironmentAction,
   stopEnvironmentAction,
 } from '@/lib/api/environments';
-import type { EnvironmentBinding } from '@/lib/api/environments';
+import type { ActionRunView, EnvironmentBinding } from '@/lib/api/environments';
 import { WorkspaceEnvironment } from './WorkspaceEnvironment';
 import { expectWaiting, held, press } from '@/test/heldRequest';
 import { globalEnvironment, savedEnvironment } from '@/test/environments';
@@ -76,15 +76,48 @@ const binding: EnvironmentBinding = {
   binding_id: 'b',
   environment_id: 'env',
   environment_name: 'Development',
+  team: null,
   revision: 2,
-  required: true,
+  global_revision: 0,
   runtime_revision: 3,
-  variables: [],
+  required: true,
+  environment_archived: false,
+  has_new_version: false,
+  skip_start: false,
+  setup_fingerprint: '',
   setup_script: 'original',
   start_script: 'start',
+  verify_script: '',
+  update_script: '',
   actions: [],
+  variables: [],
+  runtime_variables: null,
+  action_runs: [],
   steps: [],
 };
+
+function actionRun(fields: Partial<ActionRunView>): ActionRunView {
+  return {
+    id: 'run-1',
+    user_id: 'user',
+    thread_id: 'thread',
+    binding_id: 'b',
+    action_id: 'serve',
+    idempotency_key: 'key',
+    terminal_id: null,
+    state: 'running',
+    exit_code: null,
+    output: '',
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    ...fields,
+  };
+}
+
+/** `run` as the workspace lists it: without its output. */
+function listed({ id, action_id, state, terminal_id, exit_code }: ActionRunView) {
+  return { id, action_id, state, terminal_id, exit_code, output: '' as const };
+}
 
 it('leads with a failed start and arms only one startup recovery', async () => {
   vi.mocked(getWorkspaceEnvironment).mockResolvedValue({
@@ -94,7 +127,7 @@ it('leads with a failed start and arms only one startup recovery', async () => {
       { phase: 'start', state: 'failed', output: 'redis: not found', exit_code: 127 },
     ],
   });
-  vi.mocked(skipWorkspaceStart).mockResolvedValue({});
+  vi.mocked(skipWorkspaceStart).mockResolvedValue({ skip_start_next_turn: true });
   vi.mocked(retryWorkspaceEnvironment).mockResolvedValue({});
   render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
   expect(await screen.findByText('environment.status.failed')).toBeInTheDocument();
@@ -116,7 +149,7 @@ it('updates runtime variables by their version', async () => {
     ...binding,
     steps: [{ phase: 'setup', state: 'succeeded', output: '' }],
   });
-  vi.mocked(refreshWorkspaceRuntime).mockResolvedValue({});
+  vi.mocked(refreshWorkspaceRuntime).mockResolvedValue({ runtime_revision: 4 });
   render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
   expect(await screen.findByText('environment.status.ready')).toBeInTheDocument();
   fireEvent.click(screen.getByText('environment.configuration'));
@@ -136,6 +169,7 @@ it('starts a task on a newer version inside the app', async () => {
 it('opens the saved environment as it is now in the shared editor', async () => {
   vi.mocked(getWorkspaceEnvironment).mockResolvedValue(binding);
   vi.mocked(listEnvironments).mockResolvedValue({
+    snapshots_enabled: false,
     globals: globalEnvironment(),
     environments: [savedEnvironment({ revision: 5 })],
   });
@@ -154,6 +188,7 @@ it('keeps focus on the button that opens the editor while the editor loads', asy
   press(edit);
   expectWaiting(edit, listEnvironments);
   await listed.answer({
+    snapshots_enabled: false,
     globals: globalEnvironment(),
     environments: [savedEnvironment({ revision: 5 })],
   });
@@ -175,7 +210,7 @@ it('keeps focus on Skip and Retry while they are sent, then gives it to the name
   const skip = await screen.findByRole('button', { name: 'environment.skipStart' });
   press(skip);
   expectWaiting(skip);
-  await skipped.answer({});
+  await skipped.answer({ skip_start_next_turn: true });
   expectWaiting(skip);
   expect(skipWorkspaceStart).toHaveBeenCalledOnce();
 
@@ -205,7 +240,7 @@ it('keeps focus on Refresh while the runtime variables are sent', async () => {
   press(refresh);
   expectWaiting(refresh);
   expect(refreshWorkspaceRuntime).toHaveBeenCalledOnce();
-  await refreshed.answer({});
+  await refreshed.answer({ runtime_revision: 4 });
   expect(refresh).toHaveFocus();
 });
 
@@ -214,15 +249,7 @@ it('clears a failed read of the environment once a later read succeeds', async (
   try {
     vi.mocked(getWorkspaceEnvironment)
       .mockRejectedValueOnce(new Error('Temporarily unavailable'))
-      .mockResolvedValue({
-        binding_id: 'b',
-        runtime_revision: 1,
-        variables: [],
-        setup_script: '',
-        start_script: '',
-        actions: [],
-        steps: [],
-      });
+      .mockResolvedValue({ ...binding, runtime_revision: 1, setup_script: '', start_script: '' });
     render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Temporarily unavailable');
     await vi.advanceTimersByTimeAsync(5000);
@@ -238,7 +265,8 @@ it('names the team whose environment the workspace uses, and opens it to view', 
     team: { id: 'team-1', name: 'Platform' },
   });
   vi.mocked(listEnvironments).mockResolvedValue({
-    globals: { ...binding, id: 'global', repo: null, name: 'Global', revision: 0 } as never,
+    snapshots_enabled: false,
+    globals: globalEnvironment(),
     environments: [
       savedEnvironment({ revision: 2, team: { id: 'team-1', name: 'Platform' }, can_edit: false }),
     ],
@@ -257,7 +285,7 @@ describe('an action outliving its panel', () => {
   };
 
   it('offers Stop, not a second Run, when the panel is opened again mid-run', async () => {
-    const running = { id: 'run-1', action_id: 'serve', state: 'running', output: 'listening' };
+    const running = actionRun({ id: 'run-1', state: 'running', output: 'listening' });
     vi.mocked(getWorkspaceEnvironment).mockResolvedValue({ ...withAction, action_runs: [] });
     vi.mocked(startEnvironmentAction).mockResolvedValue(running);
     vi.mocked(getEnvironmentActionRun).mockResolvedValue(running);
@@ -269,7 +297,7 @@ describe('an action outliving its panel', () => {
     first.unmount();
     vi.mocked(getWorkspaceEnvironment).mockResolvedValue({
       ...withAction,
-      action_runs: [{ ...running, output: '' }],
+      action_runs: [listed(running)],
     });
     render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
     expect(await screen.findByRole('button', { name: 'environment.stop' })).toBeInTheDocument();
@@ -278,7 +306,7 @@ describe('an action outliving its panel', () => {
   });
 
   it('keeps focus on Run, and on the Stop that takes its place, while each is sent', async () => {
-    const running = { id: 'run-1', action_id: 'serve', state: 'running', output: '' };
+    const running = actionRun({ id: 'run-1', state: 'running' });
     const stopped = { ...running, state: 'stopped' };
     const started = held<typeof running>();
     const stopping = held<typeof running>();
@@ -305,11 +333,11 @@ describe('an action outliving its panel', () => {
   it('shows the last finished run with its output, and adopts a newer run from another tab without remounting the panel', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      const done = { id: 'run-1', action_id: 'serve', state: 'succeeded', output: '' };
-      const running = { id: 'run-2', action_id: 'serve', state: 'running', output: '' };
+      const done = actionRun({ id: 'run-1', state: 'succeeded' });
+      const running = actionRun({ id: 'run-2', state: 'running' });
       vi.mocked(getWorkspaceEnvironment)
-        .mockResolvedValueOnce({ ...withAction, action_runs: [done] })
-        .mockResolvedValue({ ...withAction, action_runs: [running] });
+        .mockResolvedValueOnce({ ...withAction, action_runs: [listed(done)] })
+        .mockResolvedValue({ ...withAction, action_runs: [listed(running)] });
       vi.mocked(getEnvironmentActionRun).mockResolvedValue({ ...done, output: 'served' });
       render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
       expect(await screen.findByRole('button', { name: 'environment.run' })).toBeInTheDocument();
@@ -329,11 +357,11 @@ describe('an action outliving its panel', () => {
   it('keeps a local start newer than a workspace read already in flight', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      const done = { id: 'run-1', action_id: 'serve', state: 'succeeded', output: '' };
-      const running = { id: 'run-2', action_id: 'serve', state: 'running', output: 'new run' };
+      const done = actionRun({ id: 'run-1', state: 'succeeded' });
+      const running = actionRun({ id: 'run-2', state: 'running', output: 'new run' });
       const stale = held<EnvironmentBinding>();
       vi.mocked(getWorkspaceEnvironment)
-        .mockResolvedValueOnce({ ...withAction, action_runs: [done] })
+        .mockResolvedValueOnce({ ...withAction, action_runs: [listed(done)] })
         .mockReturnValueOnce(stale.promise);
       vi.mocked(getEnvironmentActionRun).mockResolvedValue({ ...done, output: 'served' });
       vi.mocked(startEnvironmentAction).mockResolvedValue(running);
@@ -344,7 +372,7 @@ describe('an action outliving its panel', () => {
 
       fireEvent.click(runButton);
       expect(await screen.findByText('new run')).toBeInTheDocument();
-      await stale.answer({ ...withAction, action_runs: [done] });
+      await stale.answer({ ...withAction, action_runs: [listed(done)] });
 
       expect(screen.getByRole('button', { name: 'environment.stop' })).toBeInTheDocument();
       expect(screen.getByText('new run')).toBeInTheDocument();
@@ -356,12 +384,12 @@ describe('an action outliving its panel', () => {
   it('does not let an older run poll replace a newer listed run', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      const first = { id: 'run-1', action_id: 'serve', state: 'running', output: '' };
-      const second = { id: 'run-2', action_id: 'serve', state: 'running', output: '' };
+      const first = actionRun({ id: 'run-1', state: 'running' });
+      const second = actionRun({ id: 'run-2', state: 'running' });
       const stale = held<typeof first>();
       vi.mocked(getWorkspaceEnvironment)
-        .mockResolvedValueOnce({ ...withAction, action_runs: [first] })
-        .mockResolvedValue({ ...withAction, action_runs: [second] });
+        .mockResolvedValueOnce({ ...withAction, action_runs: [listed(first)] })
+        .mockResolvedValue({ ...withAction, action_runs: [listed(second)] });
       vi.mocked(getEnvironmentActionRun).mockReturnValue(stale.promise);
       vi.mocked(stopEnvironmentAction).mockResolvedValue({ ...second, state: 'stopped' });
       render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
@@ -383,7 +411,7 @@ describe('an action outliving its panel', () => {
     vi.mocked(getWorkspaceEnvironment).mockResolvedValue({ ...withAction, action_runs: [] });
     vi.mocked(startEnvironmentAction)
       .mockReturnValueOnce(new Promise(() => {}))
-      .mockResolvedValue({ id: 'run-1', action_id: 'serve', state: 'running', output: '' });
+      .mockResolvedValue(actionRun({ id: 'run-1', state: 'running' }));
     const first = render(
       <WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />,
     );

@@ -21,8 +21,15 @@ from tests.integration.servers.test_pending_message_queue import (
     Api,
     api as api,
 )
+from tests.integration.servers.test_pending_message_send_now import (
+    _report,
+    _route_input_to,
+    _SandboxManager,
+    _send_now,
+    _steerable,
+)
 
-from cloud_agent.application import follow_ups, job_admission
+from cloud_agent.application import follow_ups, job_admission, send_now
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
@@ -210,3 +217,82 @@ async def test_a_key_used_for_another_message_does_not_name_that_one(api: Api, c
 
     assert again.status_code == 409
     assert "made" not in again.json()["detail"]["error"]
+
+
+async def _taken_by_a_running_turn(api: Api, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """A turn that took "also the docs", sent under "message-key", while it ran."""
+    await _steerable(api)
+    _route_input_to(monkeypatch, _SandboxManager())
+    turn = await api.start(await api.create())
+    sent = await api.send(turn["thread_id"], "also the docs", key="message-key", model="glm-5.1")
+    waiting = sent.json()["pending"]
+    assert (await _send_now(api, turn["thread_id"], waiting)).status_code == 200
+    taken = {"text": waiting["prompt"], "pending_message_id": waiting["id"]}
+    assert (await _report(api, turn, "user_message", taken, 1)).status_code == 201
+    await asyncio.gather(*list(send_now._hand_overs))
+    return turn
+
+
+@pytest.mark.parametrize("ended", [False, True], ids=["running", "ended"])
+async def test_a_message_sent_again_after_a_running_turn_took_it_is_answered_with_that_turn(
+    api: Api, monkeypatch: pytest.MonkeyPatch, ended: bool
+):
+    turn = await _taken_by_a_running_turn(api, monkeypatch)
+    if ended:
+        await api.finish(turn)
+
+    again = await api.send(turn["thread_id"], "also the docs", key="message-key", model="glm-5.1")
+
+    assert again.status_code == 201, again.text
+    assert (again.json()["job"]["id"], again.json()["pending"]) == (turn["job_id"], None)
+    assert (await api.queue(turn["thread_id"]))["messages"] == []
+    assert len(await api.turns(turn["thread_id"])) == 1
+
+
+async def test_a_message_a_running_turn_took_is_named_to_a_send_on_other_choices(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+):
+    turn = await _taken_by_a_running_turn(api, monkeypatch)
+    thread_id = turn["thread_id"]
+
+    again = await api.send(thread_id, "also the docs", key="message-key", model="glm-4.6")
+    other = await api.send(thread_id, "something else", key="message-key", model="glm-5.1")
+
+    assert (again.status_code, other.status_code) == (409, 409)
+    assert again.json()["detail"]["error"]["made"]["job"]["id"] == turn["job_id"]
+    assert "made" not in other.json()["detail"]["error"]
+    assert (await api.queue(thread_id))["messages"] == []
+
+
+async def test_a_deleted_message_is_not_made_again_by_its_repeated_send(api: Api):
+    job = await api.create()
+    await api.start(job)
+    thread_id = job["thread_id"]
+    waiting = (await api.send(thread_id, "continue", key="message-key")).json()["pending"]
+    assert (await api.delete(thread_id, waiting)).status_code == 200
+
+    again = await api.send(thread_id, "continue", key="message-key")
+
+    assert again.status_code == 409, again.text
+    assert again.json()["detail"]["error"]["type"] == "idempotency_conflict"
+    assert "made" not in again.json()["detail"]["error"]
+    assert (await api.queue(thread_id))["messages"] == []
+    assert (await api.send(thread_id, "continue", key="new-key")).json()["pending"] is not None
+
+
+async def test_deleting_a_chat_removes_the_keys_of_its_messages(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+):
+    turn = await _taken_by_a_running_turn(api, monkeypatch)
+    thread_id = turn["thread_id"]
+    withdrawn = (await api.send(thread_id, "continue", key="another-key")).json()["pending"]
+    assert (await api.delete(thread_id, withdrawn)).status_code == 200
+    await api.finish(turn)
+    keys = "SELECT client_request_id FROM agent_spent_message_keys ORDER BY 1"
+    assert [row[0] for row in await api.pool.fetch(keys)] == ["another-key", "message-key"]
+
+    await api.store.conversation_commands.delete_sessions(thread_ids=[thread_id], user_id=_OWNER)
+
+    assert await api.pool.fetch(keys) == []
+    again = await api.send(thread_id, "also the docs", key="message-key", model="glm-5.1")
+    assert again.status_code == 404, again.text

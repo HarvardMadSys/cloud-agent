@@ -325,7 +325,7 @@ async def _made_by_key(
     client_request_id: str | None,
     fingerprint: str | None,
 ) -> AgentThreadMessageResult | None:
-    """The message an earlier send under this key left waiting, or the turn it became."""
+    """The message an earlier send under this key left waiting, or the turn that has it."""
     if client_request_id is None:
         return None
     key = {
@@ -335,14 +335,18 @@ async def _made_by_key(
     }
     # The message first: it leaves in the commit that makes its turn, so one that is gone by
     # this read has a turn by the next.
-    waiting = await job_store.pending_messages.replayed_message(**key)
-    if waiting is not None:
-        return AgentThreadMessageResult(pending=_pending_response(waiting["message"]))
-    job = await job_store.conversation_commands.replayed_submission(**key)
-    if job is None:
-        return None
+    made = await job_store.pending_messages.replayed_message(**key)
+    if made is not None and "message" in made:
+        return AgentThreadMessageResult(pending=_pending_response(made["message"]))
+    if made is None:
+        job = await job_store.conversation_commands.replayed_submission(**key)
+        if job is None:
+            return None
+        made = {"job_id": job["id"]}
     return AgentThreadMessageResult(
-        job=_job_response(await _owned_job(job_store.conversation_queries, str(job["id"]), user))
+        job=_job_response(
+            await _owned_job(job_store.conversation_queries, str(made["job_id"]), user)
+        )
     )
 
 
@@ -364,8 +368,8 @@ async def submit_thread_message(
     """Send a message: the next turn now if nothing is running, otherwise queued.
 
     The answer is ``job`` or ``pending``. A resend with the same ``Idempotency-Key`` answers
-    with what the first send made; the same key under different content is a 409
-    ``idempotency_conflict``. If only the model, level or skills differ, the error's ``made``
+    with what the first send made, or with the running turn that took it; the same key under
+    different content, or for a message deleted since, is a 409 ``idempotency_conflict``. If only the model, level or skills differ, the error's ``made``
     has the message the key made, in this answer's form. ``require_idle`` binds the send to ``expected_latest_job_id`` and
     refuses it with ``conversation_changed`` if any chat sharing the workspace is active. A
     message that would become a turn now is refused with 429 ``queued_turn_limit`` past the
@@ -424,10 +428,12 @@ async def _same_message_under_key(
             return AgentThreadMessageResult(pending=pending)
         return None
     job = _job_response(await _owned_job(job_store.conversation_queries, held["job_id"], user))
-    same = (job.thread_id, job.task_prompt) == (thread_id, body.prompt)
-    if same and sorted(file.id for file in job.attachments) == files:
-        return AgentThreadMessageResult(job=job)
-    return None
+    if "inputs" in held:
+        # Only a message without files goes into a running turn.
+        same = body.prompt in held["inputs"] and not files
+    else:
+        same = job.task_prompt == body.prompt and sorted(f.id for f in job.attachments) == files
+    return AgentThreadMessageResult(job=job) if same and job.thread_id == thread_id else None
 
 
 async def _submit_message(

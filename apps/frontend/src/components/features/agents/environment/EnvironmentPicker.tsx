@@ -9,7 +9,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import type {
   EnvironmentConfig,
   EnvironmentVariable,
-  SavedEnvironment,
+  ListedEnvironment,
 } from '@/lib/api/environments';
 import { DeferredEnvironmentDialog } from './DeferredEnvironmentDialog';
 import { emptyEnvironment } from './emptyEnvironment';
@@ -105,7 +105,7 @@ export function EnvironmentPicker({
 }) {
   const t = useT();
   const titleId = useId();
-  const [items, setItems] = useState<SavedEnvironment[]>([]);
+  const [items, setItems] = useState<ListedEnvironment[]>([]);
   const [globals, setGlobals] = useState<EnvironmentConfig | null>(null);
   const [selected, setSelected] = useState('');
   // The dialog keeps the globals it opened with: a reload after its save replaces `globals` while

@@ -22,6 +22,7 @@ import { agentConfig, offering } from '@/test/connectionConfig';
 import { FirstRunProvider } from '../firstRun';
 import { TaskComposer } from './TaskComposer';
 import { RETURN_REFRESH_MS } from './useComposerConfig';
+import { environmentList, globalEnvironment } from '@/test/environments';
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/' }));
@@ -91,18 +92,8 @@ beforeEach(() => {
   vi.mocked(listSkills).mockResolvedValue([]);
   vi.mocked(listMcpConnections).mockResolvedValue({ connections: [], templates: [] });
   vi.mocked(listSshServers).mockResolvedValue({ servers: [] } as never);
-  const globals = {
-    id: null,
-    name: 'Global',
-    repo: null,
-    revision: 0,
-    variables: [],
-    setup_script: '',
-    start_script: '',
-    verify_script: '',
-    actions: [],
-  };
-  vi.mocked(listEnvironments).mockResolvedValue({ environments: [], globals });
+  const globals = globalEnvironment();
+  vi.mocked(listEnvironments).mockResolvedValue(environmentList(globals));
   vi.mocked(getGlobalEnvironment).mockResolvedValue(globals);
   vi.mocked(listAgentConversations)
     .mockReset()

@@ -8,7 +8,6 @@ import { createAgentJob, getAgentConfig, listRepoBranches } from '@/lib/api/agen
 import type { AgentConfigApi, AgentJobApi } from '@/lib/api/agents';
 import { uploadAttachment } from '@/lib/api/attachments';
 import { getGlobalEnvironment, listEnvironments } from '@/lib/api/environments';
-import type { EnvironmentConfig } from '@/lib/api/environments';
 import { getInsights } from '@/lib/api/insights';
 import { getMcpConnectionCapabilities, listMcpConnections } from '@/lib/api/mcp';
 import { listSkills } from '@/lib/api/skills';
@@ -19,6 +18,7 @@ import { mcpCapability, mcpConnection } from '@/test/mcp';
 import { chooseIn } from '@/test/runSettings';
 
 import { TaskComposer } from './TaskComposer';
+import { environmentList, globalEnvironment, savedEnvironment } from '@/test/environments';
 
 // The exact create request, byte for byte, for each kind of choice the composer holds, so that a
 // change in a value, a key or the keys' order fails.
@@ -78,21 +78,6 @@ function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
   });
 }
 
-function environment(overrides: Partial<EnvironmentConfig> = {}): EnvironmentConfig {
-  return {
-    id: null,
-    name: 'Global',
-    repo: null,
-    revision: 0,
-    variables: [],
-    setup_script: '',
-    start_script: '',
-    verify_script: '',
-    actions: [],
-    ...overrides,
-  };
-}
-
 function skill(id: number, name: string) {
   return {
     id,
@@ -146,7 +131,7 @@ beforeEach(() => {
   vi.mocked(listEnvironments).mockReset();
   vi.mocked(getGlobalEnvironment)
     .mockReset()
-    .mockResolvedValue(environment({ revision: 3 }));
+    .mockResolvedValue(globalEnvironment({ revision: 3 }));
   vi.mocked(listSkills)
     .mockReset()
     .mockResolvedValue([skill(9, 'Review'), skill(10, 'Tests')]);
@@ -266,20 +251,18 @@ async function sentBody(choices: Choices): Promise<string> {
       truncated: false,
     });
   }
-  const globals = environment({ revision: 2 });
-  vi.mocked(listEnvironments).mockResolvedValue({
-    globals,
-    environments: [
-      {
-        ...globals,
+  const globals = globalEnvironment({ revision: 2 });
+  vi.mocked(listEnvironments).mockResolvedValue(
+    environmentList(globals, [
+      savedEnvironment({
         id: 'env',
         name: 'Development',
         repo: 'owner/repository',
         revision: 4,
         is_default: true,
-      },
-    ],
-  });
+      }),
+    ]),
+  );
   const view = render(<TaskComposer />);
   if (scratch) {
     expect(await screen.findByRole('button', { name: 'Project: Scratch' })).toBeInTheDocument();

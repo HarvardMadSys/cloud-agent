@@ -1031,6 +1031,23 @@ msgid ""
 "The downgrade drops the column."
 msgstr "`0176_fork_end_due` 为 `agent_session_forks` 增加一个可为空的列：主机没有回复的 Fork，在没有主机确认的情况下于何时失败。已有的 Fork 这一列都为空，仍和以前一样，在最后一次请求 15 分钟后失败。被替换的控制平面可以在这个版本上继续服务。迁移最多等待锁五秒，拿不到锁就失败，不做任何改动；重新应用即可。降级会删除这一列。"
 
+#: ../developer/upgrade-notes.md:603
+msgid "Repeated sends of a message that is gone"
+msgstr "重复发送已不在队列中的消息"
+
+#: ../developer/upgrade-notes.md:605
+msgid ""
+"`0177_spent_message_keys` adds a table with the `Idempotency-Key` of each"
+" message that a running turn took or that its owner deleted. A repeated "
+"send is then answered with that turn, or refused with 409 for a deleted "
+"message, where it made a second message before. The table starts empty, "
+"so sending a message again that was taken or deleted before the upgrade "
+"still makes a new one. The control plane being replaced serves on the "
+"revision. The revision waits at most five seconds for its locks on "
+"`agent_threads` and `agent_jobs` and fails without a change when it "
+"cannot get them; apply it again. The downgrade drops the table."
+msgstr "`0177_spent_message_keys` 增加一个表，保存每条被正在运行的轮次取走或被所有者删除的消息的 `Idempotency-Key`。此后重复发送会得到取走它的那一轮；如果消息已被删除，则以 409 拒绝。以前这样会产生第二条消息。该表开始时为空，因此重复发送升级前已被取走或删除的消息仍会产生一条新消息。被替换的控制平面可以在该修订上继续服务。该修订最多等待五秒获取 `agent_threads` 和 `agent_jobs` 上的锁，若未能获取则失败且不作任何更改；此时请重新应用。降级会删除该表。"
+
 #: ../developer/upgrade-notes.md:473
 msgid "Requests that span the upgrade"
 msgstr "跨越升级的请求"

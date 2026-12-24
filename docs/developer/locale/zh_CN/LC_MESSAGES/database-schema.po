@@ -985,6 +985,22 @@ msgstr ""
 "`sending`。它变成下一轮，或者被发进正在运行的轮次时，就会被删除。"
 
 #: ../developer/database-schema.md
+msgid "`agent_spent_message_keys`"
+msgstr "`agent_spent_message_keys`"
+
+#: ../developer/database-schema.md
+msgid ""
+"The `Idempotency-Key` of a message that a running turn took (`job_id`) or"
+" that its owner deleted, so that a repeated send does not make the "
+"message again. A message that becomes the next turn hands its key to "
+"`agent_jobs`."
+msgstr "一条消息的 `Idempotency-Key`：该消息已被正在运行的轮次取走（`job_id`），或者已被所有者删除，因此重复发送不会再次创建它。变成下一轮的消息会把它的键交给 `agent_jobs`。"
+
+#: ../developer/database-schema.md
+msgid "`0177_spent_message_keys.py`"
+msgstr "`0177_spent_message_keys.py`"
+
+#: ../developer/database-schema.md
 msgid "`agent_job_attachments`"
 msgstr ""
 

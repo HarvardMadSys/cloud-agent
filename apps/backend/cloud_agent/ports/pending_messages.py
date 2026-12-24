@@ -73,16 +73,20 @@ class PendingMessageRepository(Protocol):
     async def replayed_message(
         self, *, user_id: str, client_request_id: str, fingerprint: str | None
     ) -> dict[str, Any] | None:
-        """The pending message an owner's key already made, or ``None``.
+        """The message an owner's key already made, or ``None``.
 
-        Raises ``ClientRequestConflict`` when the key named another submission.
+        ``{"message": row}`` while it waits, ``{"job_id": id}`` once the running turn it was sent
+        into has it. One that became a turn of its own is ``replayed_submission``'s. Raises
+        ``ClientRequestConflict`` when the key named another submission, or a message its owner
+        has deleted.
         """
         ...
 
     async def key_holder(self, *, user_id: str, client_request_id: str) -> dict[str, Any] | None:
         """What an owner's key made, whatever the request asked for.
 
-        ``{"message": row}`` while the message waits, ``{"job_id": id}`` once it is a turn.
+        ``{"message": row}`` while the message waits, ``{"job_id": id}`` once it is a turn, and
+        with ``inputs`` too, the messages sent into that turn, once it was sent into one.
         """
         ...
 

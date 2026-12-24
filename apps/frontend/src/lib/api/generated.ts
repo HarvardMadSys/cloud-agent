@@ -1796,6 +1796,15 @@ export interface ApiSchemas {
   BindingsResponse: {
     bindings?: ApiSchemas['BindingResponse'][];
   };
+  /** A variable of the version a workspace was prepared with. */
+  BoundVariableView: {
+    is_set: boolean;
+    name: string;
+    phase: 'setup' | 'runtime' | 'both';
+    secret: boolean;
+    source: 'global' | 'environment' | null;
+    value: string | null;
+  };
   /** One broadcast and a page of its recipients. */
   BroadcastDetailResponse: {
     broadcast: ApiSchemas['BroadcastEntry'];
@@ -2822,6 +2831,157 @@ export interface ApiSchemas {
     id: string;
     name: string;
   };
+  /** A run of a saved command in a workspace. */
+  EnvironmentActionRunView: {
+    action_id: string;
+    binding_id: string;
+    created_at: string;
+    exit_code: number | null;
+    id: string;
+    idempotency_key: string;
+    job_id?: string | null;
+    output: string;
+    state: string;
+    terminal_id: string | null;
+    thread_id: string;
+    updated_at: string;
+    user_id: string;
+  };
+  /** A repository's default environment; a null ``environment_id`` is the platform base. */
+  EnvironmentDefault: {
+    environment_id: string | null;
+    repo: string;
+    revision: number;
+    user_id: string;
+  };
+  /** What an import would save, and the versions it was made against. */
+  EnvironmentImportPreview: {
+    global_revision: number;
+    revision: number;
+    variables: ApiSchemas['EnvironmentImportVariable'][];
+  };
+  /** One variable an import would save, without its value. */
+  EnvironmentImportVariable: {
+    name: string;
+    operation: 'add' | 'replace';
+    phase: 'setup' | 'runtime' | 'both';
+    secret: boolean;
+    secret_allowed: boolean;
+  };
+  /** The owner's environments and global variables. */
+  EnvironmentList: {
+    environments: ApiSchemas['EnvironmentListEntry'][];
+    globals: ApiSchemas['GlobalEnvironmentView'];
+    snapshots_enabled: boolean;
+  };
+  /** An environment in the list, with its repository default and latest test. */
+  EnvironmentListEntry: {
+    actions: ApiSchemas['EnvironmentAction'][];
+    archived: boolean;
+    can_edit: boolean;
+    default_revision: number;
+    id: string;
+    is_default: boolean;
+    latest_test: ApiSchemas['LatestEnvironmentTest'] | null;
+    name: string;
+    repo: string | null;
+    revision: number;
+    setup_script: string;
+    snapshot: ApiSchemas['EnvironmentSnapshotSummary'] | null;
+    start_script: string;
+    team: ApiSchemas['EnvironmentTeamView'] | null;
+    update_script?: string;
+    updated_at: string;
+    variables: ApiSchemas['SavedVariableView'][];
+    verify_script: string;
+  };
+  /** An environment test or snapshot build. */
+  EnvironmentRunView: {
+    base_sha: string;
+    binding_id: string;
+    cancel_requested: boolean;
+    cleanup_complete: boolean;
+    created_at: string;
+    detail: string | null;
+    execution_profile: 'trusted-v1' | 'untrusted-kata-v1';
+    finished_at: string | null;
+    host: string | null;
+    id: string;
+    image_digest: string | null;
+    lease_expires_at: string | null;
+    lease_generation: number;
+    purpose: 'test' | 'prebuild';
+    repo: string;
+    snapshot_id: string | null;
+    started_at: string | null;
+    state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+    steps: Record<string, unknown>[];
+    updated_at: string;
+    user_id: string;
+  };
+  /** The installation snapshot new tasks of an environment would start from. */
+  EnvironmentSnapshotSummary: {
+    created_at: string;
+    detail: string | null;
+    id: string;
+    last_used_at: string | null;
+    ready_at: string | null;
+    size_bytes: number | null;
+    state: 'queued' | 'building' | 'ready' | 'failed';
+  };
+  /** The team an environment belongs to. */
+  EnvironmentTeamView: {
+    id: string;
+    name: string;
+  };
+  /** One saved version, newest first. */
+  EnvironmentVersion: {
+    actions: ApiSchemas['EnvironmentAction'][];
+    archived: boolean;
+    can_edit: boolean;
+    changes: ApiSchemas['EnvironmentVersionChange'][];
+    created_at: string;
+    id: string;
+    name: string;
+    repo: string | null;
+    revision: number;
+    setup_script: string;
+    start_script: string;
+    team: ApiSchemas['EnvironmentTeamView'] | null;
+    update_script?: string;
+    updated_at: string;
+    variables: ApiSchemas['SavedVariableView'][];
+    verify_script: string;
+  };
+  /** What one version changed: a variable edit, a copy, or a restore. */
+  EnvironmentVersionChange: {
+    name?: string;
+    operation: 'keep' | 'replace' | 'remove' | 'copy' | 'restore';
+    phase?: 'setup' | 'runtime' | 'both';
+    secret?: boolean;
+    source_revision?: number;
+  };
+  /** A page of an environment's versions. */
+  EnvironmentVersions: {
+    versions: ApiSchemas['EnvironmentVersion'][];
+  };
+  /** A saved environment, or the owner's saved global variables (no ``repo``). */
+  EnvironmentView: {
+    actions: ApiSchemas['EnvironmentAction'][];
+    archived: boolean;
+    can_edit: boolean;
+    id: string;
+    name: string;
+    repo: string | null;
+    revision: number;
+    setup_script: string;
+    start_script: string;
+    team: ApiSchemas['EnvironmentTeamView'] | null;
+    update_script?: string;
+    updated_at: string;
+    variables: ApiSchemas['SavedVariableView'][];
+    verify_script: string;
+  };
   /** Permanently erase a deleted account: its id typed out again. */
   EraseAccountRequest: {
     confirm: string;
@@ -2986,6 +3146,23 @@ export interface ApiSchemas {
     connections?: Record<string, unknown>[];
     install_url?: string | null;
     repos?: string[];
+  };
+  /** The owner's global variables; ``id`` is null and the saved fields absent until saved. */
+  GlobalEnvironmentView: {
+    actions: ApiSchemas['EnvironmentAction'][];
+    archived?: boolean;
+    can_edit?: boolean;
+    id: string | null;
+    name: string;
+    repo: null;
+    revision: number;
+    setup_script: string;
+    start_script: string;
+    team?: ApiSchemas['EnvironmentTeamView'] | null;
+    update_script?: string;
+    updated_at?: string;
+    variables: ApiSchemas['SavedVariableView'][];
+    verify_script: string;
   };
   /** Modify personal variables without enabling global scripts. */
   GlobalInput: {
@@ -3416,6 +3593,16 @@ export interface ApiSchemas {
     compacted_after: boolean;
     point: ApiSchemas['ContextPoint'];
     turn_active: boolean;
+  };
+  /** The latest test of an environment. */
+  LatestEnvironmentTest: {
+    base_sha: string;
+    finished_at: string | null;
+    global_revision: number;
+    id: string;
+    image_digest: string | null;
+    revision: number;
+    state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
   };
   /** Runner pool, new-chat placement, and selected CLI versions. */
   ListAgentRunnerHostsResponse: {
@@ -4264,6 +4451,10 @@ export interface ApiSchemas {
   RuntimeRefreshInput: {
     runtime_revision: number;
   };
+  /** The runtime selection's new revision. */
+  RuntimeRefreshed: {
+    runtime_revision: number;
+  };
   /** One agent: what new chats run, and what npm has. */
   RuntimeUpgradeItem: {
     /** The version new chats use; null when servers disagree. */
@@ -4313,6 +4504,14 @@ export interface ApiSchemas {
     normalized_input_tokens?: number | null;
     output_tokens?: number | null;
     reasoning_tokens?: number | null;
+  };
+  /** A workspace's variable, and which configuration it came from. */
+  RuntimeVariableView: {
+    name: string;
+    phase: 'setup' | 'runtime' | 'both';
+    secret: boolean;
+    source: 'global' | 'environment' | null;
+    value: string | null;
   };
   /** The npm releases an admin can move one agent to. */
   RuntimeVersionsResponse: {
@@ -4440,6 +4639,25 @@ export interface ApiSchemas {
     update_script?: string;
     variables?: ApiSchemas['VariableEdit'][];
     verify_script?: string;
+  };
+  /** A saved variable; a Secret's value is never sent. */
+  SavedVariableView: {
+    is_set: boolean;
+    name: string;
+    phase: 'setup' | 'runtime' | 'both';
+    secret: boolean;
+    updated_at: string;
+    value: string | null;
+  };
+  /** An installation command for a lockfile at the repository's top level. */
+  ScriptSuggestion: {
+    file: string;
+    script: string;
+  };
+  /** The commit read and the commands its lockfiles suggest. */
+  ScriptSuggestions: {
+    commit: string;
+    suggestions: ApiSchemas['ScriptSuggestion'][];
   };
   /** Set or replace a connection's static credential. */
   SecretRequest: {
@@ -4663,6 +4881,11 @@ export interface ApiSchemas {
     source_url?: string | null;
     updated_at: string;
   };
+  /** The snapshot build queued, and the commit it installs. */
+  SnapshotQueued: {
+    base_sha: string;
+    snapshot_id: string;
+  };
   /** How the CLI's account relates to this request: read when its turn started. */
   SnapshotRelation: {
     compacted_since?: boolean;
@@ -4797,6 +5020,10 @@ export interface ApiSchemas {
     status: string;
     updated_at: string;
     username: string;
+  };
+  /** The next turn starts without the failed start script. */
+  StartSkipped: {
+    skip_start_next_turn: boolean;
   };
   /**
    * An agent this deployment lets an owner run on their own vendor subscription.
@@ -5612,5 +5839,38 @@ export interface ApiSchemas {
     /** The newest environment run no claim has taken; null when none waits. */
     environment?: string | null;
     token: string;
+  };
+  /** A saved command's latest run in a workspace, without its output. */
+  WorkspaceActionRun: {
+    action_id: string;
+    exit_code: number | null;
+    id: string;
+    output: '';
+    state: string;
+    terminal_id: string | null;
+  };
+  /** The versions a workspace was prepared with, and how its preparation went. */
+  WorkspaceEnvironmentView: {
+    action_runs: ApiSchemas['WorkspaceActionRun'][];
+    actions: ApiSchemas['EnvironmentAction'][];
+    binding_id: string;
+    environment_archived: boolean;
+    environment_id: string | null;
+    environment_name: string | null;
+    global_revision: number;
+    has_new_version: boolean;
+    required: boolean;
+    revision: number;
+    runtime_revision: number;
+    runtime_variables: ApiSchemas['RuntimeVariableView'][] | null;
+    setup_fingerprint: string;
+    setup_script: string;
+    skip_start: boolean;
+    start_script: string;
+    steps: Record<string, unknown>[];
+    team: ApiSchemas['EnvironmentTeamView'] | null;
+    update_script: string;
+    variables: ApiSchemas['BoundVariableView'][];
+    verify_script: string;
   };
 }

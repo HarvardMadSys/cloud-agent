@@ -18,6 +18,7 @@ import { announceModelConnectionsChanged } from './modelConnectionEvents';
 import { composerDraftStorageKey } from './useComposerDraft';
 import { agentConfig, undeclaredEfforts } from '@/test/connectionConfig';
 import { chooseIn, chosen, composerControl } from '@/test/runSettings';
+import { environmentList } from '@/test/environments';
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/' }));
@@ -130,20 +131,7 @@ beforeEach(() => {
   vi.mocked(listSkills).mockResolvedValue([]);
   vi.mocked(listMcpConnections).mockResolvedValue({ connections: [], templates: [] });
   vi.mocked(listSshServers).mockResolvedValue({ servers: [] } as never);
-  vi.mocked(listEnvironments).mockResolvedValue({
-    environments: [],
-    globals: {
-      id: null,
-      name: 'Global',
-      repo: null,
-      revision: 0,
-      variables: [],
-      setup_script: '',
-      start_script: '',
-      verify_script: '',
-      actions: [],
-    },
-  });
+  vi.mocked(listEnvironments).mockResolvedValue(environmentList());
   vi.mocked(listRepoBranches)
     .mockReset()
     .mockResolvedValue({ default: 'dev', branches: ['dev'], truncated: false });

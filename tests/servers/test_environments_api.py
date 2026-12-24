@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -14,6 +16,7 @@ from cloud_agent.api import environments
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.environments.environments import EnvironmentAccessRevoked, EnvironmentNotFound
+from cloud_agent.schemas.environments import EnvironmentTeamView, described
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentScripts
 
 pytestmark = pytest.mark.asyncio
@@ -707,3 +710,25 @@ async def test_a_team_environment_is_created_for_its_team_and_refusals_say_why(m
     # Saving an existing environment never moves it to another owner.
     assert saved.status_code == 200
     assert repository.save_environment.await_args_list[2].kwargs["team_id"] is None
+
+
+async def test_a_described_answer_is_sent_exactly_as_the_dictionary_was():
+    """The schema names the model; the body keeps the store's keys, order and time format."""
+    built = {"name": "Platform", "at": datetime(2026, 1, 2, 3, 4, 5, 6, tzinfo=UTC), "id": "é"}
+    app = FastAPI()
+
+    @app.get("/plain")
+    async def plain() -> dict[str, Any]:
+        return built
+
+    @app.get("/described", response_model=described(EnvironmentTeamView))
+    async def answer() -> dict[str, Any]:
+        return built
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+        expected = (await http.get("/plain")).content
+        assert (await http.get("/described")).content == expected
+    schema = app.openapi()["paths"]["/described"]["get"]["responses"]["200"]["content"]
+    assert schema["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/EnvironmentTeamView"
+    }

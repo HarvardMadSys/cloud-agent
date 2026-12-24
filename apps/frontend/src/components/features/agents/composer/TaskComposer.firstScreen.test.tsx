@@ -11,11 +11,7 @@ import {
   listRepoBranches,
   type AgentConfigApi,
 } from '@/lib/api/agents';
-import {
-  getGlobalEnvironment,
-  listEnvironments,
-  type EnvironmentConfig,
-} from '@/lib/api/environments';
+import { getGlobalEnvironment, listEnvironments } from '@/lib/api/environments';
 import { getInsights } from '@/lib/api/insights';
 import { listMcpConnections } from '@/lib/api/mcp';
 import { listKeptModels } from '@/lib/api/modelConnections';
@@ -28,6 +24,7 @@ import { held } from '@/test/heldRequest';
 import { githubAccessUrl, leaveFor } from '../githubAccess';
 import { TaskComposer } from './TaskComposer';
 import { stubMedia } from '@/lib/mediaTestSupport';
+import { environmentList, globalEnvironment } from '@/test/environments';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -61,17 +58,7 @@ vi.mock('@/lib/api/modelConnections', async (original) => ({
 }));
 vi.mock('../githubAccess', () => ({ githubAccessUrl: vi.fn(), leaveFor: vi.fn() }));
 
-const GLOBALS: EnvironmentConfig = {
-  id: null,
-  name: 'Global',
-  repo: null,
-  revision: 3,
-  variables: [],
-  setup_script: '',
-  start_script: '',
-  verify_script: '',
-  actions: [],
-};
+const GLOBALS = globalEnvironment({ revision: 3 });
 
 function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
   return agentConfig({
@@ -105,7 +92,7 @@ beforeEach(() => {
   vi.mocked(listSkills).mockResolvedValue([]);
   vi.mocked(listMcpConnections).mockResolvedValue({ connections: [], templates: [] });
   vi.mocked(listSshServers).mockResolvedValue({ servers: [] } as never);
-  vi.mocked(listEnvironments).mockResolvedValue({ environments: [], globals: GLOBALS });
+  vi.mocked(listEnvironments).mockResolvedValue(environmentList(GLOBALS));
   vi.mocked(getGlobalEnvironment).mockResolvedValue(GLOBALS);
   vi.mocked(listKeptModels).mockResolvedValue([]);
   vi.mocked(getAgentConfig).mockResolvedValue(config());

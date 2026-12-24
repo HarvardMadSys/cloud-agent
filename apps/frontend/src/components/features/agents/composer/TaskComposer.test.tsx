@@ -58,26 +58,10 @@ vi.mock('next/navigation', () => ({
 }));
 
 import { getGlobalEnvironment, listEnvironments } from '@/lib/api/environments';
-import type { EnvironmentConfig } from '@/lib/api/environments';
 vi.mock('@/lib/api/environments', () => ({
   listEnvironments: vi.fn(),
   getGlobalEnvironment: vi.fn(),
 }));
-
-function globalEnvironment(overrides: Partial<EnvironmentConfig> = {}): EnvironmentConfig {
-  return {
-    id: null,
-    name: 'Global',
-    repo: null,
-    revision: 0,
-    variables: [],
-    setup_script: '',
-    start_script: '',
-    verify_script: '',
-    actions: [],
-    ...overrides,
-  };
-}
 
 // A temporary workspace has no repository, so its environment is the owner's
 // global variables alone.
@@ -117,6 +101,7 @@ import { githubAccessUrl, leaveFor } from '../githubAccess';
 import { chooseIn, chosen } from '@/test/runSettings';
 import { mcpCapability, mcpConnection } from '@/test/mcp';
 import { skillSummary } from '@/test/skills';
+import { environmentList, globalEnvironment, savedEnvironment } from '@/test/environments';
 vi.mock('../githubAccess', () => ({ githubAccessUrl: vi.fn(), leaveFor: vi.fn() }));
 
 function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
@@ -264,30 +249,18 @@ async function chooseRepository(name = 'owner/repository') {
 
 describe('TaskComposer source-control onboarding', () => {
   it('applies the repository default without showing environment controls in the composer', async () => {
-    const globals = {
-      id: 'global',
-      name: 'Global',
-      repo: null,
-      revision: 2,
-      variables: [],
-      setup_script: '',
-      start_script: '',
-      verify_script: '',
-      actions: [],
-    };
-    vi.mocked(listEnvironments).mockResolvedValue({
-      globals,
-      environments: [
-        {
-          ...globals,
+    const globals = globalEnvironment({ id: 'global', revision: 2 });
+    vi.mocked(listEnvironments).mockResolvedValue(
+      environmentList(globals, [
+        savedEnvironment({
           id: 'env',
           name: 'Development',
           repo: 'owner/repository',
           revision: 4,
           is_default: true,
-        },
-      ],
-    });
+        }),
+      ]),
+    );
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'new-job' } as AgentJobApi);
     render(<TaskComposer />);
     await chooseRepository();
@@ -312,19 +285,17 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('keeps the chosen environment after closing and reopening the dialog', async () => {
-    vi.mocked(listEnvironments).mockResolvedValue({
-      globals: globalEnvironment({ revision: 2 }),
-      environments: [
-        {
-          ...globalEnvironment(),
+    vi.mocked(listEnvironments).mockResolvedValue(
+      environmentList(globalEnvironment({ revision: 2 }), [
+        savedEnvironment({
           id: 'env',
           name: 'Development',
           repo: 'owner/repository',
           revision: 4,
           is_default: true,
-        },
-      ],
-    });
+        }),
+      ]),
+    );
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'new-job' } as AgentJobApi);
     render(<TaskComposer />);
     await chooseRepository();
@@ -427,20 +398,7 @@ describe('TaskComposer source-control onboarding', () => {
       target: { value: 'Fix tests' },
     });
     expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled();
-    vi.mocked(listEnvironments).mockResolvedValueOnce({
-      environments: [],
-      globals: {
-        id: null,
-        name: 'Global',
-        repo: null,
-        revision: 0,
-        variables: [],
-        setup_script: '',
-        start_script: '',
-        verify_script: '',
-        actions: [],
-      },
-    });
+    vi.mocked(listEnvironments).mockResolvedValueOnce(environmentList());
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled());
   });
@@ -465,22 +423,7 @@ describe('TaskComposer source-control onboarding', () => {
     sessionStorage.clear();
     vi.mocked(githubAccessUrl).mockReset();
     vi.mocked(leaveFor).mockReset();
-    vi.mocked(listEnvironments)
-      .mockReset()
-      .mockResolvedValue({
-        environments: [],
-        globals: {
-          id: null,
-          name: 'Global',
-          repo: null,
-          revision: 0,
-          variables: [],
-          setup_script: '',
-          start_script: '',
-          verify_script: '',
-          actions: [],
-        },
-      });
+    vi.mocked(listEnvironments).mockReset().mockResolvedValue(environmentList());
     vi.mocked(listSkills).mockResolvedValue([]);
     vi.mocked(listMcpConnections).mockResolvedValue({ connections: [], templates: [] });
     vi.mocked(getMcpConnectionCapabilities).mockResolvedValue([]);

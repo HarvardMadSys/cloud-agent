@@ -1,13 +1,14 @@
 import { fetchWithAuth, jsonOrThrow } from './client';
+import type { ApiSchemas } from './generated';
+import type { Sent } from './sent';
 
-export type EnvironmentPhase = 'setup' | 'runtime' | 'both';
-export interface EnvironmentVariable {
-  name: string;
-  secret: boolean;
-  phase: EnvironmentPhase;
-  value: string | null;
-  source?: 'global' | 'environment';
-}
+export type EnvironmentPhase = ApiSchemas['SavedVariableView']['phase'];
+/** A saved variable, one a workspace was prepared with, or one typed and not yet saved. */
+export type EnvironmentVariable = Pick<
+  ApiSchemas['SavedVariableView'],
+  'name' | 'secret' | 'phase' | 'value'
+> &
+  Partial<Pick<ApiSchemas['RuntimeVariableView'], 'source'>>;
 export interface VariableEdit extends Omit<EnvironmentVariable, 'value'> {
   operation: 'keep' | 'replace' | 'remove';
   value?: string | null;
@@ -33,12 +34,12 @@ function variableEditPayload(variables: VariableEdit[]) {
       ...(v.operation === 'replace' ? { value: v.value ?? '' } : {}),
     }));
 }
-export interface EnvironmentAction {
-  id: string;
-  name: string;
-  command: string;
-  cwd: string;
-}
+/** The server sends `cwd` with every saved action. */
+export type EnvironmentAction = Sent<ApiSchemas['EnvironmentAction']>;
+/**
+ * A step a host reported. The schema leaves it free-form, as hosts choose its keys; these are the
+ * ones they send.
+ */
 export interface EnvironmentStep {
   phase: string;
   state: string;
@@ -50,73 +51,41 @@ export interface EnvironmentStep {
   ran?: boolean;
   snapshot_id?: string;
 }
-export interface EnvironmentSnapshotSummary {
-  state: 'queued' | 'building' | 'ready' | 'failed';
-  ready_at?: string | null;
-  detail?: string | null;
-}
-export interface EnvironmentRun {
-  id: string;
-  state: string;
+export type EnvironmentSnapshotSummary = ApiSchemas['EnvironmentSnapshotSummary'];
+export type EnvironmentRun = Omit<ApiSchemas['EnvironmentRunView'], 'steps'> & {
   steps: EnvironmentStep[];
-  detail?: string;
-  base_sha: string;
-  cleanup_complete?: boolean;
-  host?: string | null;
-}
-export interface EnvironmentTeam {
-  id: string;
-  name: string;
-}
-export interface EnvironmentConfig {
-  /** Null until first saved. */
-  id: string | null;
-  name: string;
-  repo: string | null;
-  revision: number;
-  variables: EnvironmentVariable[];
-  setup_script: string;
-  start_script: string;
-  verify_script: string;
-  /** Runs instead of the setup script when a workspace starts from a snapshot. */
-  update_script?: string;
+};
+export type EnvironmentTeam = ApiSchemas['EnvironmentTeamView'];
+type WithActions<T> = Omit<T, 'actions'> & { actions: EnvironmentAction[] };
+export type SavedEnvironment = WithActions<ApiSchemas['EnvironmentView']>;
+export type ListedEnvironment = WithActions<ApiSchemas['EnvironmentListEntry']>;
+export type EnvironmentVersion = WithActions<ApiSchemas['EnvironmentVersion']>;
+export type GlobalEnvironment = WithActions<ApiSchemas['GlobalEnvironmentView']>;
+/**
+ * What the dialog edits: a saved environment, a listed one, a version in its history, the owner's
+ * global variables, or a new one (`id` null until first saved).
+ */
+export type EnvironmentConfig = Omit<
+  SavedEnvironment,
+  'id' | 'repo' | 'variables' | 'team' | 'can_edit' | 'archived' | 'updated_at'
+> &
+  Partial<Pick<SavedEnvironment, 'team' | 'can_edit' | 'archived' | 'updated_at'>> &
+  Partial<Pick<ListedEnvironment, 'is_default' | 'default_revision' | 'latest_test' | 'snapshot'>> &
+  Partial<Pick<EnvironmentVersion, 'created_at' | 'changes'>> & {
+    id: string | null;
+    repo: string | null;
+    variables: EnvironmentVariable[];
+  };
+export type EnvironmentBinding = Omit<
+  ApiSchemas['WorkspaceEnvironmentView'],
+  'actions' | 'steps'
+> & {
   actions: EnvironmentAction[];
-  is_default?: boolean;
-  snapshot?: EnvironmentSnapshotSummary | null;
-  default_revision?: number;
-  latest_test?: { id: string; state: string; revision: number; global_revision: number } | null;
-  /** On version history entries. */
-  created_at?: string;
-  /** The team whose environment this is; null or absent for your own. */
-  team?: EnvironmentTeam | null;
-  can_edit?: boolean;
-}
-export type SavedEnvironment = EnvironmentConfig & { id: string };
-export interface EnvironmentBinding {
-  binding_id: string | null;
-  environment_id?: string | null;
-  environment_name?: string | null;
-  team?: EnvironmentTeam | null;
-  revision?: number;
-  required?: boolean;
-  environment_archived?: boolean;
-  has_new_version?: boolean;
-  runtime_revision?: number;
-  runtime_variables?: EnvironmentVariable[] | null;
-  variables: EnvironmentVariable[];
-  setup_script: string;
-  start_script: string;
-  actions: EnvironmentAction[];
-  /** Without their output. */
-  action_runs?: ActionRun[];
   steps: EnvironmentStep[];
-}
-export interface ActionRun {
-  id: string;
-  action_id?: string;
-  state: string;
-  output: string;
-}
+};
+export type ActionRunView = ApiSchemas['EnvironmentActionRunView'];
+/** What a workspace's list of latest runs shares with a run read on its own. */
+export type ActionRun = Pick<ActionRunView, keyof ApiSchemas['WorkspaceActionRun']>;
 async function call<T>(
   path: string,
   method = 'GET',
@@ -135,17 +104,18 @@ async function call<T>(
   return jsonOrThrow<T>(response);
 }
 export const listEnvironments = (repo?: string) =>
-  call<{
-    environments: SavedEnvironment[];
-    globals: EnvironmentConfig;
-    snapshots_enabled?: boolean;
-  }>(`environments${repo ? `?repo=${encodeURIComponent(repo)}` : ''}`);
+  call<
+    Omit<ApiSchemas['EnvironmentList'], 'environments' | 'globals'> & {
+      environments: ListedEnvironment[];
+      globals: GlobalEnvironment;
+    }
+  >(`environments${repo ? `?repo=${encodeURIComponent(repo)}` : ''}`);
 export const rebuildEnvironmentSnapshot = (id: string) =>
-  call<{ snapshot_id: string; base_sha: string }>(`environments/${id}/snapshot`, 'POST', {});
+  call<ApiSchemas['SnapshotQueued']>(`environments/${id}/snapshot`, 'POST', {});
 /** New tasks then install in full. */
 export const deleteEnvironmentSnapshot = (id: string) =>
   call<void>(`environments/${id}/snapshot`, 'DELETE');
-export const getGlobalEnvironment = () => call<EnvironmentConfig>('environment-globals');
+export const getGlobalEnvironment = () => call<GlobalEnvironment>('environment-globals');
 export const saveEnvironment = (
   value: Omit<EnvironmentConfig, 'variables'> & { variables: VariableEdit[] },
 ) => {
@@ -188,10 +158,14 @@ export const setEnvironmentDefault = (
   environment_id: string | null,
   revision: number,
 ) =>
-  call<unknown>(`environment-default?repo=${encodeURIComponent(repo)}`, 'PUT', {
-    environment_id,
-    revision,
-  });
+  call<ApiSchemas['EnvironmentDefault']>(
+    `environment-default?repo=${encodeURIComponent(repo)}`,
+    'PUT',
+    {
+      environment_id,
+      revision,
+    },
+  );
 export const copyEnvironment = (
   id: string,
   revision: number,
@@ -208,7 +182,7 @@ export const copyEnvironment = (
     key,
   );
 export const getEnvironmentHistory = (id: string, global = false) =>
-  call<{ versions: SavedEnvironment[] }>(
+  call<{ versions: EnvironmentVersion[] }>(
     `${global ? 'environment-globals' : `environments/${id}`}/versions`,
   );
 export const restoreEnvironment = (
@@ -222,17 +196,13 @@ export const restoreEnvironment = (
     'POST',
     { revision, source_revision },
   );
+/** Its `revision` and `global_revision`, the versions it was made against, go with the import. */
 export const previewEnvironmentImport = (
   environment_id: string | null,
   revision: number,
   text: string,
 ) =>
-  call<{
-    /** The versions it was made against, which importing it names. */
-    revision: number;
-    global_revision: number;
-    variables: { name: string; operation: string; secret: boolean; secret_allowed: boolean }[];
-  }>('environment-import/preview', 'POST', {
+  call<ApiSchemas['EnvironmentImportPreview']>('environment-import/preview', 'POST', {
     environment_id,
     revision,
     text,
@@ -252,11 +222,7 @@ export const importEnvironmentVariables = (
     ordinary_names,
   });
 export const suggestEnvironmentScript = (repo: string) =>
-  call<{ suggestions: { file: string; script: string }[] }>(
-    'environment-script-suggestions',
-    'POST',
-    { repo },
-  );
+  call<ApiSchemas['ScriptSuggestions']>('environment-script-suggestions', 'POST', { repo });
 /**
  * A test whose response was lost may be running: the retry carries the same key, so the control
  * plane answers with that run instead of refusing a second one.
@@ -290,18 +256,20 @@ export const getWorkspaceEnvironment = (jobId: string, signal?: AbortSignal) =>
 export const retryWorkspaceEnvironment = (jobId: string) =>
   call<unknown>(`jobs/${jobId}/thread/environment/retry`, 'POST');
 export const startEnvironmentAction = (jobId: string, actionId: string, key: string) =>
-  call<ActionRun>(
+  call<ActionRunView>(
     `jobs/${jobId}/thread/environment/actions/${actionId}/runs`,
     'POST',
     undefined,
     key,
   );
 export const getEnvironmentActionRun = (id: string, signal?: AbortSignal) =>
-  call<ActionRun>(`environment-action-runs/${id}`, 'GET', undefined, undefined, signal);
+  call<ActionRunView>(`environment-action-runs/${id}`, 'GET', undefined, undefined, signal);
 export const stopEnvironmentAction = (id: string) =>
-  call<ActionRun>(`environment-action-runs/${id}/stop`, 'POST');
+  call<ActionRunView>(`environment-action-runs/${id}/stop`, 'POST');
 
 export const refreshWorkspaceRuntime = (jobId: string, runtime_revision: number) =>
-  call<unknown>(`jobs/${jobId}/thread/environment/runtime`, 'POST', { runtime_revision });
+  call<ApiSchemas['RuntimeRefreshed']>(`jobs/${jobId}/thread/environment/runtime`, 'POST', {
+    runtime_revision,
+  });
 export const skipWorkspaceStart = (jobId: string) =>
-  call<unknown>(`jobs/${jobId}/thread/environment/skip-start`, 'POST');
+  call<ApiSchemas['StartSkipped']>(`jobs/${jobId}/thread/environment/skip-start`, 'POST');
