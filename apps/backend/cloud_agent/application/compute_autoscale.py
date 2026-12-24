@@ -26,12 +26,10 @@ from cloud_agent.application.compute_pool_failures import (
 )
 from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
 from cloud_agent.deployment.operational_health import deliver_event
-from cloud_agent.domain.chameleon import DEFAULT_CHAMELEON_NODE_TYPES
 from cloud_agent.domain.compute import fingerprint
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
-from cloud_agent.schemas.compute import CloudLabDefaults
 from cloud_agent.settings import integer_setting
 
 if TYPE_CHECKING:
@@ -741,65 +739,18 @@ class CloudLabAutoscaler:
         policy_revision = int(policy["revision"])
         generation = int(runtime["generation"])
         provider_id = str(policy.get("provider_id") or "cloudlab")
-        label = _PROVIDER_LABELS.get(provider_id, provider_id)
-        request_id = f"autoscale:{provider_id}:up:{policy_revision}:{generation}"
-        effective_configuration = dict(policy.get("configuration") or {})
-        if provider_id == "chameleon":
-            effective_configuration.setdefault("node_types", list(DEFAULT_CHAMELEON_NODE_TYPES))
-        elif (
-            "node_types" not in effective_configuration
-            or "node_type_binding" not in effective_configuration
-        ):
-            defaults = CloudLabDefaults.model_validate(
-                await self.repository.provider_defaults("cloudlab")
-            )
-            effective_configuration.setdefault("node_types", list(defaults.node_types))
-            effective_configuration.setdefault("node_type_binding", defaults.node_type_binding)
-        # Frozen per operation: changed defaults affect only the next allocation.
-        supplied = dict(effective_configuration)
-        # The adapter derives a name from the new allocation id.
-        supplied.pop("name", None)
-        supplied["credential_ref"] = policy["connection_id"]
-        ssh_connection_id = await self.repository.sign_in_key()
-        if ssh_connection_id:
-            supplied["ssh_credential_ref"] = ssh_connection_id
-            if supplied.get("host_key_source") == "known_hosts":
-                supplied["ssh_known_hosts_ref"] = f"{ssh_connection_id}:known_hosts"
-            else:
-                supplied.pop("ssh_known_hosts_ref", None)
         parameters = {
             "trigger": "autoscaler",
             "policy_revision": policy_revision,
             "runtime_generation": generation,
-            "provider_id": provider_id,
-            "mode": "provision",
-            "connection_id": policy["connection_id"],
-            "ssh_connection_id": ssh_connection_id,
-            "configuration": effective_configuration,
-            "deployment_profiles": list(policy.get("deployment_profiles") or []),
-            "sandbox_storage_path": policy.get("sandbox_storage_path"),
-            "policy": policy.get("renewal_policy") or {},
-        }
-        allocation = {
-            "name": f"{label} autoscale {generation}",
-            "provider_id": provider_id,
-            "mode": "provision",
-            "connection_id": policy["connection_id"],
-            "ssh_connection_id": ssh_connection_id,
-            "management_mode": "manage",
-            "lease_managed": True,
-            "release_supported": True,
-            "configuration": supplied,
-            "deployment_profile": {},
-            "policy": policy.get("renewal_policy") or {},
         }
         try:
             await self.repository.create_autoscale_allocation_operation(
                 expected_revision=policy_revision,
                 expected_generation=generation,
-                request_id=request_id,
+                request_id=f"autoscale:{provider_id}:up:{policy_revision}:{generation}",
                 fingerprint=fingerprint("acquire", parameters),
-                allocation=allocation,
+                name=f"{_PROVIDER_LABELS.get(provider_id, provider_id)} autoscale {generation}",
                 parameters=parameters,
                 requested_by="system:cloudlab-autoscaler",
                 decision={**decision, **kept_failures(runtime)},

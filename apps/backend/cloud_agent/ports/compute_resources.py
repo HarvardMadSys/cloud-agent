@@ -298,13 +298,13 @@ class ComputeResourceRepository(Protocol):
         expected_generation: int,
         request_id: str,
         fingerprint: str,
-        allocation: dict[str, Any],
+        name: str,
         parameters: dict[str, Any],
         requested_by: str | None,
         decision: dict[str, Any],
         cooldown_seconds: int,
     ) -> dict[str, Any]:
-        """Reserve one free policy profile and atomically queue one owned acquire."""
+        """Reserve one free policy profile and queue its acquire, as the saved policy describes it."""
         ...
 
     async def assert_autoscale_acquire_connections_verified(

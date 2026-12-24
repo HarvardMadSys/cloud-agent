@@ -629,7 +629,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
         expected_generation: int,
         request_id: str,
         fingerprint: str,
-        allocation: dict[str, Any],
+        name: str,
         parameters: dict[str, Any],
         requested_by: str | None,
         decision: dict[str, Any],
@@ -734,7 +734,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
             )
             if storage_path is not None:
                 profile["sandbox_storage_path"] = storage_path
-            allocation_id = allocation.get("id") or str(uuid4())
+            allocation_id = str(uuid4())
             configuration = dict(policy.get("configuration") or {})
             for own in ("external_id", "name", "server_id"):
                 configuration.pop(own, None)
@@ -756,7 +756,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                    VALUES ($1,$2,$8,$3,$4,'provision','manage',$5::jsonb,
                            $6::jsonb,$7::jsonb,TRUE,TRUE)""",
                 allocation_id,
-                allocation.get("name") or f"Autoscaled server {allocation_id[:8]}",
+                name,
                 policy["connection_id"],
                 sign_in_key,
                 _json(configuration),

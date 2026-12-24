@@ -12,8 +12,6 @@ from cloud_agent.application.compute_autoscale import (
     CloudLabAutoscaler,
     desired_slots_v1,
 )
-from cloud_agent.domain.chameleon import DEFAULT_CHAMELEON_NODE_TYPES
-from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES
 from cloud_agent.domain.compute import fingerprint
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 
@@ -147,7 +145,6 @@ class Repository:
         configured_runtime: dict[str, Any],
         members: list[dict[str, Any]],
         slot_results: dict[str, dict[str, Any]] | None = None,
-        cloudlab_defaults: dict[str, Any] | None = None,
     ) -> None:
         self.state: dict[str, Any] = {
             "policy": configured_policy,
@@ -160,15 +157,7 @@ class Repository:
         self.scale_downs: list[dict[str, Any]] = []
         self.slot_target_writes: list[dict[str, Any]] = []
         self.slot_results = slot_results or {}
-        self.cloudlab_defaults = cloudlab_defaults or {}
         self.now = NOW
-
-    async def provider_defaults(self, provider_id: str) -> dict[str, Any]:
-        assert provider_id == "cloudlab"
-        return deepcopy(self.cloudlab_defaults)
-
-    async def sign_in_key(self) -> str | None:
-        return "ssh-connection"
 
     async def get_cloudlab_autoscaling(self) -> dict[str, Any]:
         return deepcopy(self.state)
@@ -330,13 +319,8 @@ async def test_below_minimum_queues_one_acquire_immediately() -> None:
     queued = repository.scale_ups[0]
     assert queued["decision"] == {"action": "scale_up_minimum"}
     assert queued["expected_generation"] == 1
-    assert queued["allocation"]["configuration"]["host_key_source"] == "registration"
-    # It signs in with the one SSH key every server does.
-    assert queued["allocation"]["ssh_connection_id"] == "ssh-connection"
-    assert queued["allocation"]["configuration"]["ssh_credential_ref"] == "ssh-connection"
-    assert queued["allocation"]["configuration"]["node_types"] == list(DEFAULT_CLOUDLAB_NODE_TYPES)
-    assert queued["parameters"]["configuration"]["node_types"] == list(DEFAULT_CLOUDLAB_NODE_TYPES)
-    assert queued["parameters"]["configuration"]["node_type_binding"] == "phystype"
+    assert queued["request_id"] == "autoscale:cloudlab:up:4:1"
+    assert queued["name"] == "CloudLab autoscale 1"
     assert queued["fingerprint"] == fingerprint("acquire", queued["parameters"])
 
 
@@ -373,86 +357,16 @@ async def test_a_refused_action_is_a_blocker_unless_the_view_was_stale(
 @pytest.mark.asyncio
 async def test_a_chameleon_policy_queues_a_chameleon_lease() -> None:
     repository = Repository(
-        configured_policy=policy(
-            min_hosts=1,
-            provider_id="chameleon",
-            connection_id="chameleon-connection",
-            configuration={"duration": 24, "host_key_source": "registration"},
-        ),
+        configured_policy=policy(min_hosts=1, provider_id="chameleon"),
         configured_runtime=runtime(),
         members=[],
     )
 
     await autoscaler(repository, HostPool()).reconcile()
 
-    assert len(repository.scale_ups) == 1
-    queued = repository.scale_ups[0]
+    (queued,) = repository.scale_ups
     assert queued["request_id"].startswith("autoscale:chameleon:up:")
-    for snapshot in (queued["allocation"], queued["parameters"]):
-        assert snapshot["provider_id"] == "chameleon"
-        assert snapshot["configuration"]["node_types"] == list(DEFAULT_CHAMELEON_NODE_TYPES)
-        # CloudLab's profile parameter means nothing to a Chameleon lease.
-        assert "node_type_binding" not in snapshot["configuration"]
-    assert queued["allocation"]["name"].startswith("Chameleon autoscale")
-    assert queued["allocation"]["configuration"]["credential_ref"] == "chameleon-connection"
-    assert queued["fingerprint"] == fingerprint("acquire", queued["parameters"])
-
-
-@pytest.mark.asyncio
-async def test_existing_policy_snapshots_current_defaults_for_each_new_allocation() -> None:
-    configured_policy = policy(min_hosts=1)
-    repository = Repository(
-        configured_policy=configured_policy,
-        configured_runtime=runtime(),
-        members=[],
-        cloudlab_defaults={"node_types": ["r650", "c6620"], "node_type_binding": "hardware"},
-    )
-    controller = autoscaler(repository, HostPool())
-
-    await controller.reconcile()
-    repository.cloudlab_defaults = {
-        "node_types": ["c6620", "r6615"],
-        "node_type_binding": "nodeType",
-    }
-    await controller.reconcile()
-
-    assert len(repository.scale_ups) == 2
-    first, second = repository.scale_ups
-    for snapshot_name in ("allocation", "parameters"):
-        assert first[snapshot_name]["configuration"]["node_types"] == ["r650", "c6620"]
-        assert first[snapshot_name]["configuration"]["node_type_binding"] == "hardware"
-        assert second[snapshot_name]["configuration"]["node_types"] == ["c6620", "r6615"]
-        assert second[snapshot_name]["configuration"]["node_type_binding"] == "nodeType"
-    assert "node_types" not in configured_policy["configuration"]
-    assert first["fingerprint"] == fingerprint("acquire", first["parameters"])
-    assert second["fingerprint"] == fingerprint("acquire", second["parameters"])
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("node_types", [["r650"], []])
-async def test_explicit_policy_preferences_override_saved_defaults(node_types: list[str]) -> None:
-    configuration = {
-        **policy()["configuration"],
-        "node_types": node_types,
-        "node_type_binding": "customType",
-        "bindings": {"phystype": "c6525-25g"},
-    }
-    repository = Repository(
-        configured_policy=policy(min_hosts=1, configuration=configuration),
-        configured_runtime=runtime(),
-        members=[],
-        cloudlab_defaults={"node_types": ["c6620"], "node_type_binding": "hardware"},
-    )
-
-    await autoscaler(repository, HostPool()).reconcile()
-
-    assert len(repository.scale_ups) == 1
-    queued = repository.scale_ups[0]
-    for snapshot_name in ("allocation", "parameters"):
-        supplied = queued[snapshot_name]["configuration"]
-        assert supplied["node_types"] == node_types
-        assert supplied["node_type_binding"] == "customType"
-        assert supplied["bindings"] == {"phystype": "c6525-25g"}
+    assert queued["name"].startswith("Chameleon autoscale")
 
 
 @pytest.mark.asyncio

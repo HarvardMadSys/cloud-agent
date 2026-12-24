@@ -36,7 +36,7 @@ def _policy(**changes) -> dict:
         "min_hosts": 0,
         "max_hosts": 1,
         "connection_id": "chi-account",
-        "configuration": {"duration": 24, "ssh_username": "cc"},
+        "configuration": {"duration": 24, "ssh_username": "cc", "node_types": ["compute_zen3"]},
         "deployment_profiles": ["route-a"],
         "sandbox_storage_path": None,
         "renewal_policy": {},
@@ -61,13 +61,15 @@ async def test_a_chameleon_pool_creates_chameleon_servers(host_pool_db, host_poo
         requested_by="admin",
     )
     assert saved["policy"]["provider_id"] == "chameleon"
+    # A saved policy keeps its own values: a default changed later is not the pool's.
+    await repo.set_provider_defaults("chameleon", {"node_types": ["changed_later"]})
 
     queued = await repo.create_autoscale_allocation_operation(
         expected_revision=1,
         expected_generation=1,
         request_id="chameleon-up",
         fingerprint="chameleon-up",
-        allocation={},
+        name="pool member",
         parameters={},
         requested_by="system:cloudlab-autoscaler",
         decision={"action": "scale_up"},
@@ -78,6 +80,8 @@ async def test_a_chameleon_pool_creates_chameleon_servers(host_pool_db, host_poo
     assert allocation["provider_id"] == "chameleon"
     assert allocation["connection_id"] == "chi-account"
     assert allocation["configuration"]["credential_ref"] == "chi-account"
+    assert allocation["configuration"]["ssh_credential_ref"] == "deploy-key"
+    assert allocation["configuration"]["node_types"] == ["compute_zen3"]
     assert allocation["configuration"]["host_key_source"] == "registration"
     # The policy names no storage path: the node prepares its own.
     assert allocation["deployment_profile"]["sandbox_storage_path"] == (

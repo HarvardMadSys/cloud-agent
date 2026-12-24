@@ -101,7 +101,7 @@ async def test_rotation_cannot_cross_autoscale_assertion_to_provider_resolution(
         expected_generation=1,
         request_id="credential-race",
         fingerprint="credential-race",
-        allocation={"name": "credential race"},
+        name="credential race",
         parameters={},
         requested_by="system:cloudlab-autoscaler",
         decision={"action": "scale_up"},
