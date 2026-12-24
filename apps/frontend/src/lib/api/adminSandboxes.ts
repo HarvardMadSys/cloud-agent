@@ -115,9 +115,18 @@ export function restoreAdminSandbox(
   return postSandboxAction(sandboxId, 'restore', reviewed, signal);
 }
 
+/** Lets a lost sandbox be restored from its checkpoint again. */
+export function restoreAdminSandboxCheckpoint(
+  sandboxId: string,
+  reviewed: AdminSandboxInventoryRequest,
+  signal?: AbortSignal,
+): Promise<AdminSandboxDetail> {
+  return postSandboxAction(sandboxId, 'restore-checkpoint', reviewed, signal);
+}
+
 function postSandboxAction(
   sandboxId: string,
-  operation: 'stop' | 'archive' | 'restore' | 'delete',
+  operation: 'stop' | 'archive' | 'restore' | 'restore-checkpoint' | 'delete',
   reviewed: AdminSandboxStopRequest | AdminSandboxInventoryRequest,
   signal?: AbortSignal,
   options: Record<string, true | undefined> = {},

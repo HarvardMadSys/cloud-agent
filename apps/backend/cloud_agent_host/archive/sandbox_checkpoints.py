@@ -550,6 +550,12 @@ class SandboxCheckpointCapture:
                 raise CheckpointArchiveInvalid(str(exc)) from exc
             prepared.flush()
             prepared.seek(0)
+            self._load_checked(prepared, reference, deadline)
+        return reference
+
+    def _load_checked(self, prepared: IO[bytes], reference: str, deadline: float) -> None:
+        """Load an archive whose content was checked, so that a failure is this host's."""
+        try:
             loaded = self._run(
                 [self._docker, "image", "load", "--quiet"],
                 stdin=prepared,
@@ -558,9 +564,11 @@ class SandboxCheckpointCapture:
                 timeout=min(_LOAD_TIMEOUT_S, self._remaining(deadline)),
                 check=False,
             )
-        if loaded.returncode != 0 or not self._image_present(reference, deadline):
+            present = loaded.returncode == 0 and self._image_present(reference, deadline)
+        except (subprocess.TimeoutExpired, SandboxCheckpointError) as exc:
+            raise CheckpointNotLoaded("sandbox checkpoint was not loaded in time") from exc
+        if not present:
             raise CheckpointNotLoaded("sandbox checkpoint could not be loaded")
-        return reference
 
     def _image_present(self, image: str, deadline: float) -> bool:
         inspected = self._run(

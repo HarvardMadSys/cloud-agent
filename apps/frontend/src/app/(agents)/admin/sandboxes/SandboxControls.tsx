@@ -13,7 +13,12 @@ import {
   discardSummary,
   sandboxActionButton,
 } from './actionLabels';
-import { givesUpArchive, type SandboxAction, type sandboxActionState } from './sandboxActions';
+import {
+  givesUpArchive,
+  isRecoverable,
+  type SandboxAction,
+  type sandboxActionState,
+} from './sandboxActions';
 
 /** What each control reads: the reviewed sandbox, its rules, and the action in flight. */
 interface ControlProps {
@@ -27,7 +32,7 @@ interface ControlProps {
 }
 
 /**
- * The four sandbox controls, each with the reason it is blocked or what it does.
+ * The sandbox controls, each with the reason it is blocked or what it does.
  * A reason that blocks every control is shown once, above them.
  */
 export function SandboxControls(props: ControlProps) {
@@ -35,11 +40,29 @@ export function SandboxControls(props: ControlProps) {
   return (
     <>
       {controlsBlocked && <p className="text-xs text-secondary">{controlsBlocked}</p>}
+      {isRecoverable(props.sandbox) && <RecoverControl {...props} />}
       <StopControl {...props} />
       <InventoryControl {...props} />
       <DeleteControl {...props} />
       <DiscardControl {...props} />
     </>
+  );
+}
+
+/** Restore from checkpoint, shown only for a lost sandbox that still has one. */
+function RecoverControl({ actionState, pendingAction, busy, loading, onAction }: ControlProps) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-t border-border/60 pt-3">
+      <button
+        type="button"
+        className={`${BUTTON} ui-button-held`}
+        disabled={actionState.controlsBlocked !== null}
+        aria-disabled={busy || loading}
+        onClick={() => void onAction('recover')}
+      >
+        {pendingAction === 'recover' ? 'Checking the checkpoint…' : 'Restore from checkpoint'}
+      </button>
+    </div>
   );
 }
 

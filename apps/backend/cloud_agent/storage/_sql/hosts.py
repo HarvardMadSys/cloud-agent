@@ -467,6 +467,24 @@ _CAN_RESTORE_SQL = f"""({RESTORE_POINT_SQL} AND EXISTS (
     WHERE (archives.sandbox_archive_settings->>'enabled')::boolean
 ))"""
 
+#: Whether membership ``awaiting_member`` kept the context that a restore brings back.
+_KEPT_CONTEXT_SQL = (
+    "(awaiting_member.context_status <> 'lost' AND awaiting_member.native_state <> 'lost')"
+)
+
+#: Whether chat ``awaiting`` still has an owner: neither it nor its owner's account is deleted.
+_OWNED_CHAT_SQL = """(awaiting.deleted_at IS NULL AND NOT EXISTS (
+    SELECT 1 FROM agent_local_accounts closed
+    WHERE closed.id = awaiting.user_id AND closed.status = 'deleted'
+))"""
+
+#: Whether a message could still continue a chat of group ``g`` once the group is restored.
+CONTINUABLE_GROUP_SQL = f"""EXISTS (
+    SELECT 1 FROM agent_thread_sandbox_memberships awaiting_member
+    JOIN agent_threads awaiting ON awaiting.id = awaiting_member.thread_id
+    WHERE awaiting_member.sandbox_id = g.id AND {_OWNED_CHAT_SQL} AND {_KEPT_CONTEXT_SQL}
+)"""
+
 #: What a chat still waits for from group ``g``, which records no container, or NULL. ``restore``:
 #: another try to restore it from its checkpoint. ``turn``: a queued message, which runs once the
 #: group is restored or its host makes the first container. An administrator may not delete the group
@@ -488,15 +506,8 @@ AWAITED_GROUP_SQL = f"""CASE WHEN {UNCONTAINED_GROUP_SQL} THEN (
     END
     FROM agent_thread_sandbox_memberships awaiting_member
     JOIN agent_threads awaiting ON awaiting.id = awaiting_member.thread_id
-    WHERE awaiting_member.sandbox_id = g.id AND awaiting.deleted_at IS NULL
-      AND (
-          g.state = {GroupState.LOST.sql}
-          OR (awaiting_member.context_status <> 'lost' AND awaiting_member.native_state <> 'lost')
-      )
-      AND NOT EXISTS (
-          SELECT 1 FROM agent_local_accounts closed
-          WHERE closed.id = awaiting.user_id AND closed.status = 'deleted'
-      )
+    WHERE awaiting_member.sandbox_id = g.id AND {_OWNED_CHAT_SQL}
+      AND (g.state = {GroupState.LOST.sql} OR {_KEPT_CONTEXT_SQL})
     HAVING COUNT(*) > 0
 ) END"""
 

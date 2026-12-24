@@ -37,6 +37,9 @@ RESTORE_OTHER_HOSTS_FIRST_S: Final = 300.0
 #: failure does. How long after one host's report another host's has to come: a store that answers
 #: "not found" for a short time would otherwise lose every chat messaged in that time.
 SECOND_HOST_CONFIRMS_AFTER_S: Final = 1800.0
+#: How long after its last report a host's reports still count. Two short faults days apart say
+#: nothing together, and while a message waits a host tries again within the hour.
+INVALID_REPORTS_COUNT_FOR_S: Final = 24 * 3600.0
 #: How many one host has to give while no other host is online to try it.
 INVALID_REPORTS_OF_ONE_HOST: Final = len(RESTORE_RETRY_DELAYS_S) + 1
 #: How many one host has to give, and over what time, while others are online and take no try.

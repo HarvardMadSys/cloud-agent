@@ -514,6 +514,9 @@ class _SharedLiveAttempt:
             raise
         self.lease = lease
         self.lease_token = str(lease["token"])
+        if self.restore is not None:
+            # The host made the container from it, whatever fails from here on.
+            self.checkpoint_valid = True
         self._accept_lease(lease, acquire_calls[-1])
         self.startup_container_action = acquire_container_action(
             [refusal.container_action for refusal in refusals], self.container_action

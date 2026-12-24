@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 
 import type { AdminSandbox, AdminSandboxDetail } from '@/lib/api/adminSandboxes';
 
-import { sandboxActionBlocked, sandboxActionState, type SandboxAction } from './sandboxActions';
+import {
+  isRecoverable,
+  sandboxActionBlocked,
+  sandboxActionState,
+  type SandboxAction,
+} from './sandboxActions';
 
 const OBSERVED_AT = '2026-10-10T10:00:00.000Z';
 const OBSERVED_MS = Date.parse(OBSERVED_AT);
@@ -725,6 +730,21 @@ describe('sandboxActionState', () => {
   });
 });
 
+describe('isRecoverable', () => {
+  const lost: Partial<AdminSandbox> = { state: 'lost', container_id: null, restorable: true };
+  it.each<[string, Partial<AdminSandbox>, boolean]>([
+    ['a lost sandbox with its checkpoint', lost, true],
+    ['one whose deletion failed', { ...lost, deletion_state: 'failed' }, true],
+    ['one that is being deleted', { ...lost, deletion_state: 'pending' }, false],
+    ['a deleted one', { ...lost, deletion_state: 'deleted' }, false],
+    ['one without a checkpoint', { ...lost, restorable: false }, false],
+    ['one that records a container', { ...lost, container_id: 'container-one' }, false],
+    ['one that waits in its checkpoint', { ...lost, state: 'cold' }, false],
+  ])('%s', (_name, sandbox, recoverable) => {
+    expect(isRecoverable({ ...SANDBOX_DEFAULTS, ...sandbox } as AdminSandbox)).toBe(recoverable);
+  });
+});
+
 describe('sandboxActionBlocked', () => {
   it('reads the reason of each action, with archive and restore sharing one', () => {
     const state = {
@@ -745,6 +765,7 @@ describe('sandboxActionBlocked', () => {
       restore: 'inventory',
       delete: 'delete',
       discard: 'discard',
+      recover: null,
     };
     for (const [kind, reason] of Object.entries(reasons)) {
       expect(sandboxActionBlocked(kind as SandboxAction, state)).toBe(reason);
