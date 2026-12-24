@@ -49,6 +49,7 @@ import {
   getSecurityChecks,
 } from '@/lib/api/adminOverview';
 import { getComputeServers } from '@/lib/api/compute';
+import { allocationFields, hostFields, nodeAddress } from '@/test/compute';
 
 import AdminOverviewPage from './page';
 
@@ -149,6 +150,7 @@ function securityChecks(): AdminSecurityChecks {
 
 function allocation(over: Partial<ComputeAllocation>): ComputeAllocation {
   return {
+    ...allocationFields,
     id: 'alloc-1',
     name: 'cloudlab-a',
     provider_id: 'cloudlab',
@@ -160,7 +162,7 @@ function allocation(over: Partial<ComputeAllocation>): ComputeAllocation {
     revision: 1,
     allowed_actions: [],
     blocked_reasons: [],
-    nodes: [{ id: 'node-1', name: 'node-1', hosts: ['compute-a'] }],
+    nodes: [{ ...nodeAddress, id: 'node-1', name: 'node-1', hosts: ['compute-a'] }],
     policy: {} as ComputeAllocation['policy'],
     ...over,
   };
@@ -174,12 +176,13 @@ function inventory(): ComputeServerSnapshot {
         id: 'alloc-2',
         name: 'cloudlab-b',
         expires_at: iso(NOW + 5 * HOUR),
-        nodes: [{ id: 'node-2', name: 'node-2', hosts: ['compute-b'] }],
+        nodes: [{ ...nodeAddress, id: 'node-2', name: 'node-2', hosts: ['compute-b'] }],
       }),
       allocation({ id: 'alloc-3', name: 'released-c', state: 'terminated', nodes: [] }),
     ],
     hosts: [
       {
+        ...hostFields,
         host: 'compute-a',
         compute_node_id: 'node-1',
         allocation_id: 'alloc-1',
@@ -187,6 +190,7 @@ function inventory(): ComputeServerSnapshot {
         status: 'online',
       },
       {
+        ...hostFields,
         host: 'compute-b',
         compute_node_id: 'node-2',
         allocation_id: 'alloc-2',
@@ -194,6 +198,7 @@ function inventory(): ComputeServerSnapshot {
         status: 'offline',
       },
       {
+        ...hostFields,
         host: 'lab-box',
         compute_node_id: null,
         allocation_id: null,

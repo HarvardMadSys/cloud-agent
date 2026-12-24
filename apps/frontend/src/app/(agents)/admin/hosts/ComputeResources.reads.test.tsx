@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/compute';
 import type { ComputeOperation, ComputeServerSnapshot } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
-import { renewalPolicy } from '@/test/compute';
+import { allocationFields, operationFields, renewalPolicy } from '@/test/compute';
 import { deferred } from '@/test/deferred';
 import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 import ComputeResources from './ComputeResources';
@@ -34,6 +34,7 @@ afterEach(() => {
 const servers: ComputeServerSnapshot = {
   allocations: [
     {
+      ...allocationFields,
       id: 'allocation-1',
       name: 'node-one',
       provider_id: 'existing_ssh',
@@ -94,6 +95,7 @@ it('says when the servers kept from the last visit were read, when they cannot b
 
 it('holds the form of every unknown operation while one is reconciled', async () => {
   const unknown = (id: string): ComputeOperation => ({
+    ...operationFields,
     id,
     request_id: `request-${id}`,
     kind: 'acquire',
@@ -133,6 +135,7 @@ it('holds the form of every unknown operation while one is reconciled', async ()
 
 it('cancels a move kept from the last visit only for the reason it shows', async () => {
   const waiting: ComputeOperation = {
+    ...operationFields,
     id: 'move-1',
     request_id: 'request-1',
     kind: 'rotate',
@@ -152,7 +155,7 @@ it('cancels a move kept from the last visit only for the reason it shows', async
     message: 'The old server ended.',
     cancel_acknowledgement: 'source_ended_copy_kept',
   };
-  const cancelled = { ...stopped, state: 'cancelled', allowed_actions: [] };
+  const cancelled = { ...stopped, state: 'cancelled' as const, allowed_actions: [] };
   vi.mocked(api.getComputeServers).mockResolvedValue(servers);
   vi.mocked(api.getComputeOperations).mockResolvedValueOnce({ operations: [waiting] });
   const visit = render(<ComputeResources onHostsChanged={vi.fn()} />);

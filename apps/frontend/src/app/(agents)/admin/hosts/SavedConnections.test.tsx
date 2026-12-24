@@ -13,7 +13,7 @@ import type {
   ComputeConnection,
 } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
-import { renewalPolicy } from '@/test/compute';
+import { allocationFields, connectionFields, providerFields, renewalPolicy } from '@/test/compute';
 
 import { openAbout } from '../aboutTestFixtures';
 import ComputeResources from './ComputeResources';
@@ -38,17 +38,21 @@ const IN_USE =
 
 const catalog: ComputeCatalog = {
   secret_store_configured: true,
+  ssh_connection_id: null,
   deployment_profiles: [],
   providers: [
     {
+      ...providerFields,
       id: 'existing_ssh',
       label: 'Existing SSH server',
       modes: ['attach'],
       capabilities: {},
       fields: [],
       connection_fields: [],
+      secret_label: 'SSH private key',
     },
     {
+      ...providerFields,
       id: 'cloudlab',
       label: 'CloudLab',
       modes: ['provision'],
@@ -57,6 +61,7 @@ const catalog: ComputeCatalog = {
       connection_fields: [],
     },
     {
+      ...providerFields,
       id: 'chameleon',
       label: 'Chameleon',
       modes: ['provision'],
@@ -78,6 +83,7 @@ const catalog: ComputeCatalog = {
 
 function connection(id: string, name: string, provider_id = 'existing_ssh'): ComputeConnection {
   return {
+    ...connectionFields,
     id,
     name,
     provider_id,
@@ -103,6 +109,7 @@ const connections = [
 
 function server(over: Partial<ComputeAllocation>): ComputeAllocation {
   return {
+    ...allocationFields,
     id: 'web-1',
     name: 'web-1',
     provider_id: 'existing_ssh',
@@ -304,7 +311,7 @@ describe('SavedConnections', () => {
     fireEvent.change(within(form).getByLabelText('Key name'), {
       target: { value: 'deploy key' },
     });
-    fireEvent.change(within(form).getByLabelText('Credential'), {
+    fireEvent.change(within(form).getByLabelText('SSH private key'), {
       target: { value: 'PRIVATE KEY' },
     });
     fireEvent.click(within(form).getByRole('button', { name: 'Save and check' }));

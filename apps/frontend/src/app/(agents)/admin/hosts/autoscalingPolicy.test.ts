@@ -7,7 +7,7 @@ import type {
   ComputeCatalog,
   ComputeConnection,
 } from '@/lib/api/compute';
-import { renewalPolicy } from '@/test/compute';
+import { connectionFields, providerFields, renewalPolicy } from '@/test/compute';
 
 import {
   asDraft,
@@ -35,6 +35,7 @@ const catalog: ComputeCatalog = {
   ssh_connection_id: 'ssh-key',
   providers: [
     {
+      ...providerFields,
       id: 'cloudlab',
       label: 'CloudLab',
       modes: ['provision'],
@@ -56,6 +57,7 @@ const catalog: ComputeCatalog = {
       ],
     },
     {
+      ...providerFields,
       id: 'chameleon',
       label: 'Chameleon',
       modes: ['attach', 'provision'],
@@ -80,6 +82,7 @@ const catalog: ComputeCatalog = {
 
 function connection(over: Partial<ComputeConnection>): ComputeConnection {
   return {
+    ...connectionFields,
     id: 'cloudlab-account',
     name: 'CloudLab account',
     provider_id: 'cloudlab',

@@ -82,6 +82,7 @@ it('reads nothing while the page is hidden, and each list once when it is shown 
 it('stops offering Add server when a later read of the providers fails, and says where to retry', async () => {
   fakePollTimers();
   vi.mocked(api.getComputeProviders).mockResolvedValueOnce({
+    ssh_connection_id: null,
     providers: [{ id: 'existing_ssh', label: 'Existing server' } as never],
     deployment_profiles: [],
     secret_store_configured: true,
@@ -133,6 +134,7 @@ it('replaces a read that has not answered within the limit', async () => {
 it('reads again after a change rather than wait for a read sent before it', async () => {
   const before = deferred<ComputeServerSnapshot>();
   vi.mocked(api.getComputeProviders).mockResolvedValueOnce({
+    ssh_connection_id: null,
     providers: [{ id: 'existing_ssh', label: 'Existing server' } as never],
     deployment_profiles: [],
     secret_store_configured: true,

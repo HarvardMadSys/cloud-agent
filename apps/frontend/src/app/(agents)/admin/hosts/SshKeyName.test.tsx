@@ -5,6 +5,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { ComputeConnection } from '@/lib/api/compute';
+import { connectionFields } from '@/test/compute';
 
 import { timeTitle } from '../shared';
 import { OneSshKeyNote } from './OneSshKey';
@@ -16,6 +17,7 @@ const added = new Date(Date.now() - 2 * 3_600_000).toISOString();
 
 function key(over: Partial<ComputeConnection> = {}): ComputeConnection {
   return {
+    ...connectionFields,
     id: 'node-key',
     name: 'Node key',
     provider_id: 'existing_ssh',

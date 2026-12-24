@@ -64,7 +64,8 @@ export default function OperationActions({
     return agreed && act(() => cancelMoveAndDeleteCopy(id, reason));
   }
 
-  const allows = (action: string) => operation.allowed_actions.includes(action);
+  const allows = (action: ComputeOperation['allowed_actions'][number]) =>
+    operation.allowed_actions.includes(action);
   return (
     <>
       <div className="mt-4 flex flex-wrap gap-2">
