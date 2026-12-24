@@ -11,7 +11,7 @@ from cloud_agent.mcp.models import (
     ThreadBinding,
     ToolPolicy,
 )
-from cloud_agent.mcp.resource_template_values import TemplateMatchLimit
+from cloud_agent.mcp.resource_template_values import MatchBudget, TemplateMatchLimit
 from cloud_agent.mcp.resource_templates import MAX_RESOURCE_URI_LENGTH, matches_resource_template
 
 _PREFIX = "mcp-resource://"
@@ -52,6 +52,7 @@ def resource_capability(
     exact = next((item for item in snapshot.resources if item.name == uri), None)
     if exact is not None:
         return exact
+    budget = MatchBudget()
     try:
         matching = [
             item
@@ -60,7 +61,7 @@ def resource_capability(
                 binding.rule_for(CapabilityKind.RESOURCE_TEMPLATE, item.name) is not None
                 or binding.selection_pending
             )
-            and matches_resource_template(item.name, uri)
+            and matches_resource_template(item.name, uri, budget)
         ]
     except TemplateMatchLimit as exc:
         raise ResourceResolutionError(str(exc)) from exc
