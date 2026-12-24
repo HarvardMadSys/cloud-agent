@@ -40,7 +40,7 @@ from cloud_agent_host.observe.guest_observer import (
     GuestObservation,
     GuestObserverCursor,
 )
-from cloud_agent_host.resident_probe import probe_refusal_message
+from cloud_agent_host.resident_probe import borrowed_secrets, probe_refusal_message
 from cloud_agent_host.session_lifecycle import (
     CONTAINER_ACTION_NONE,
     SessionBusy,
@@ -539,6 +539,10 @@ class MemberSessions:
                 recorded=recorder is not None,
                 truncated=recorder is not None and recorder.stopped_early(),
             )
+
+    def borrowed_secrets(self, thread_id: str, token: str) -> dict[str, str]:
+        """The values, by name, that a turn masks for the live process it borrows."""
+        return borrowed_secrets(self._state, thread_id, token)
 
     def start_turn(
         self,

@@ -862,6 +862,10 @@ class _SharedLiveAttempt:
         )
         if resident_descriptor is None:
             launch, resident_descriptor, resident_call = self._open_resident(launch)
+        else:
+            # What the process was started with and this turn was never sent. Taken out of the
+            # answer, which the measurement reads next.
+            self.control.add_secrets(resident_descriptor.pop("launch_secrets", {}))
         self.launch = launch
         self._record_resident(resident_descriptor, resident_call)
 

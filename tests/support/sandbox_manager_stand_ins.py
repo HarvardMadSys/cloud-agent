@@ -304,6 +304,9 @@ class SharedSupervisor:
         self.calls.append(("resident", thread_id, profiling))
         return session_descriptor(thread_id)
 
+    def borrowed_secrets(self, _thread_id, _token):
+        return {}
+
     def acquire(
         self,
         spec,

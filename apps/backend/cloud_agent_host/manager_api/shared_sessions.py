@@ -52,6 +52,7 @@ from cloud_agent_shared.secret_redaction import merged_secrets
 
 if TYPE_CHECKING:
     from cloud_agent_host.manager_api.context import ManagerContext
+    from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 logger = get_logger("cloud_agent_host.sandbox_manager")
 
@@ -160,20 +161,25 @@ class SharedSessionRoutes:
     async def ensure_shared_resident(
         self, thread_id: str, body: SharedResidentLaunchRequest
     ) -> dict[str, Any]:
-        """Open or reuse one member's resident process."""
-        descriptor = await self._context.supervisor_call(
-            lambda owner: owner.ensure_resident(
+        """Open or reuse one member's resident process.
+
+        A probe's answer also carries ``launch_secrets``, what its turn masks for that process.
+        """
+
+        def ensure(owner: SharedChatSessionSupervisor) -> dict[str, Any]:
+            descriptor = owner.ensure_resident(
                 thread_id,
                 body.token,
                 resident_launch(thread_id, body.launch),
                 profiling=body.profiling,
                 borrow_only=body.borrow_only,
-            ),
-            DriverError,
-            SandboxError,
-            ValueError,
-        )
-        return asdict(descriptor)
+            )
+            answer = asdict(descriptor)
+            if body.borrow_only:
+                answer["launch_secrets"] = owner.borrowed_secrets(thread_id, body.token)
+            return answer
+
+        return await self._context.supervisor_call(ensure, DriverError, SandboxError, ValueError)
 
     @route("POST", "/shared-sandboxes/{thread_id}/interrupt")
     async def interrupt_shared_turn(

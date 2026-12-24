@@ -34,6 +34,7 @@ from tests.unit.test_shared_session_supervisor import (
 from cloud_agent_host import resident_probe
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
+from cloud_agent_host.session_lifecycle import SessionLeaseLost
 from cloud_agent_host.turn import shared_live_attempt
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.model_connections import ModelConnectionAccess
@@ -274,6 +275,31 @@ def test_a_probe_reaches_the_supervisor_as_one_that_may_only_borrow():
         client.close()
 
     assert asked == [True, False]
+
+
+def test_only_a_probes_answer_names_what_the_live_process_was_started_with():
+    """Its turn masks those values; a launch that opens a process brought its own."""
+    launch = _launch("athr_source", native_session_id="native-source", slot=0)
+    supervisor, lease = _settled_member(_TransportFactory(), launch)
+    client = _runner_client(manager_app(supervisor))
+    try:
+        probed = client.ensure_shared_resident(
+            "athr_source",
+            token=lease.token,
+            launch=replace(launch, credential=None),
+            borrow_only=True,
+        )
+        opened = client.ensure_shared_resident(
+            "athr_source", token=lease.token, launch=replace(launch, model="glm-5.2")
+        )
+    finally:
+        client.close()
+
+    assert (probed["resident_action"], opened["resident_action"]) == ("reuse", "resume")
+    assert probed["launch_secrets"] == {"inference_credential": launch.credential}
+    assert launch.credential not in json.dumps(opened)
+    with pytest.raises(SessionLeaseLost):
+        supervisor.borrowed_secrets("athr_source", "another turn's")
 
 
 def test_a_runner_probes_as_a_borrower_and_opens_only_with_the_new_grant(monkeypatch):

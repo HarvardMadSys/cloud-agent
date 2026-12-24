@@ -136,6 +136,7 @@ class SharedChatSessionSupervisor:
         self.acquire = self._sessions.acquire
         self.release_unanswered = self._sessions.release_unanswered
         self.ensure_resident = self._sessions.ensure_resident
+        self.borrowed_secrets = self._sessions.borrowed_secrets
         self.start_turn = self._sessions.start_turn
         self.complete_turn = self._sessions.complete_turn
         self.abort_turn = self._sessions.abort_turn
