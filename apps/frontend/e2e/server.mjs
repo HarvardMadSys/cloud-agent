@@ -10,7 +10,6 @@ import {
   verifyStandaloneVariant,
   waitForResponse,
 } from '../scripts/standalone-harness.mjs';
-import { createE2EServerLifecycle, unexpectedExitCode } from '../scripts/e2e-server-lifecycle.mjs';
 import { parseBrowserTestPorts } from '../scripts/browser-test-ports.mjs';
 import { startControlPlane, STUB_SESSION } from './controlPlane.mjs';
 import { createFixture } from './service.mjs';
@@ -41,36 +40,13 @@ const controlPlane = await startControlPlane();
 const readingApp = await startStandalone({
   env: { ...env, AGENT_CONTROL_PLANE_URL: controlPlane.url },
 });
-const lifecycle = createE2EServerLifecycle({
-  app: {
-    child: app.child,
-    get terminated() {
-      return app.terminated;
-    },
-    stop: async () => {
-      controlPlane.close();
-      await Promise.all([app.stop(), readingApp.stop()]);
-    },
-  },
-  onUnexpectedAppExit(code, error) {
-    if (error) console.error(error);
-    process.exitCode = unexpectedExitCode(code);
-  },
-});
-try {
-  await Promise.all(
-    [app, readingApp].map((server) =>
-      waitForResponse(`http://127.0.0.1:${server.port}/login`, {
-        server,
-        timeoutMs: 10_000,
-        acceptResponse: (response) => response.ok,
-      }),
-    ),
-  );
-} catch (error) {
-  await lifecycle.stop();
-  throw error;
+// The proxies and fixtures end with this process, so only the apps have to be stopped first.
+async function quit(error) {
+  if (error) console.error(error);
+  await Promise.allSettled([app.stop(), readingApp.stop()]);
+  process.exit(1);
 }
+for (const { child } of [app, readingApp]) child.once('exit', () => void quit());
 // The apps hold no test state, so the workers share them.
 const proxyTo = (fixture) =>
   createServer(async (req, res) => {
@@ -99,9 +75,24 @@ const proxyTo = (fixture) =>
       res.writeHead(500).end('Fixture error');
     }
   });
-await lifecycle.listen({
-  servers: ports.map((port) => {
-    const fixture = createFixture();
-    return { proxy: proxyTo(fixture), fixture, port };
-  }),
-});
+try {
+  await Promise.all(
+    [app, readingApp].map((server) =>
+      waitForResponse(`http://127.0.0.1:${server.port}/login`, {
+        server,
+        timeoutMs: 10_000,
+        acceptResponse: (response) => response.ok,
+      }),
+    ),
+  );
+  // In order: the Playwright config waits for the last port to answer.
+  for (const port of ports) {
+    const proxy = proxyTo(createFixture());
+    await new Promise((resolve, reject) => {
+      proxy.once('error', reject);
+      proxy.listen(port, '127.0.0.1', resolve);
+    });
+  }
+} catch (error) {
+  await quit(error);
+}
