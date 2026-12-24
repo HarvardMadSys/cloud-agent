@@ -51,9 +51,12 @@ from cloud_agent.source_control.github_relay_policy import (
     MAX_PUSH_COMMAND_BYTES,
     RELAY_HOSTS,
     WEB_HOST,
+    AnswerWithheld,
     Decision,
     Outcome,
     PushRefused,
+    check_lfs_answer,
+    check_lfs_request,
     check_pull_request_head,
     check_push_commands,
     check_ref_creation,
@@ -119,6 +122,7 @@ _UPSTREAM_LIMITS = httpx.Limits(
 _MAX_JSON_BODY = 1 << 20
 #: How long such a body may take to arrive: carries the largest at 17 KB/s.
 _JSON_BODY_DEADLINE_S = 60.0
+_LFS_MEDIA_TYPE = "application/vnd.git-lfs+json"
 _PULL_REQUEST_URL = re.compile(
     r"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/([0-9]+)"
 )
@@ -220,6 +224,36 @@ def _push_refusal(message: str) -> Response:
         _pkt(f"ERR {message}"),
         status_code=200,
         media_type="application/x-git-receive-pack-result",
+    )
+
+
+def _lfs_refusal(status: int, message: str) -> Response:
+    """Refuse a Git LFS request the way ``git lfs`` shows: it prints only a JSON ``message``."""
+    return JSONResponse({"message": message}, status_code=status, media_type=_LFS_MEDIA_TYPE)
+
+
+def _refused(host: str, decision: Decision) -> Response:
+    """The policy's refusal, as the client that sent the request shows one."""
+    if decision.inspect_push:
+        return _push_refusal(decision.reason)
+    if decision.lfs:
+        return _lfs_refusal(403, decision.reason)
+    return _refusal(host, 403, decision.reason)
+
+
+async def _lfs_as_nobody(response: Response) -> Response:
+    """GitHub's answer about another repository's Git LFS objects, but never its 401.
+
+    ``git lfs`` answers a 401 with the placeholder it holds, again and without end.
+    """
+    if response.status_code != 401:
+        return response
+    if isinstance(response, RelayedAnswer):
+        await response.close()
+    return _lfs_refusal(
+        403,
+        "GitHub asks for a credential for these Git LFS objects, and this session has one only "
+        "for its own repository",
     )
 
 
@@ -541,11 +575,10 @@ async def relay(
     )
     if decision.outcome is Outcome.REFUSE:
         _log_refusal(caller, request.method, host)
-        if decision.inspect_push:
-            return _push_refusal(decision.reason)
-        return _refusal(host, 403, decision.reason)
+        return _refused(host, decision)
     if decision.outcome is Outcome.ANONYMOUS:
-        return await _forward_as_sent(request, http, limits, key, host=host, authorization=None)
+        response = await _forward_as_sent(request, http, limits, key, host=host, authorization=None)
+        return await _lfs_as_nobody(response) if decision.lfs else response
 
     token = await _owner_token(host, caller, store, app_credentials)
     if isinstance(token, Response):
@@ -664,8 +697,8 @@ async def _forward_as_owner(
         host=host,
         authorization=_authorization_for(host, token.value),
         content=content,
-        content_type="application/json" if decision.inspect_json else None,
-        buffer=decision.records_pull_request,
+        content_type=_checked_body_type(decision),
+        buffer=decision.records_pull_request or decision.inspect_lfs,
     )
     try:
         if response.status_code == 401 and await _token_refused(http, token.value):
@@ -679,6 +712,34 @@ async def _forward_as_owner(
         created = _created_pull_request(caller, response)
         if created is not None:
             await records.record(store, created)
+    if decision.inspect_lfs:
+        return _checked_lfs_answer(caller, response, token.value)
+    return response
+
+
+def _checked_body_type(decision: Decision) -> str | None:
+    """What a body the relay wrote out again is sent as; ``None`` for the request's own."""
+    if decision.inspect_lfs:
+        return _LFS_MEDIA_TYPE
+    return "application/json" if decision.inspect_json else None
+
+
+def _checked_lfs_answer(caller: dict[str, Any], response: Response, token: str) -> Response:
+    """GitHub's answer to a Git LFS request, unless it holds more than addresses."""
+    if response.status_code != 200:
+        return response
+    try:
+        check_lfs_answer(bytes(response.body), token=token)
+    except AnswerWithheld as exc:
+        logger.warning(
+            "agent_github_relay_lfs_answer_withheld",
+            extra={
+                "event": "agent_github_relay_lfs_answer_withheld",
+                "thread_id": caller["thread_id"],
+                "job_id": caller["job_id"],
+            },
+        )
+        return _lfs_refusal(502, str(exc))
     return response
 
 
@@ -709,10 +770,14 @@ async def _checked_body(
             check_ref_creation(document.get("ref") if isinstance(document, dict) else None)
         if decision.records_pull_request:
             check_pull_request_head(document, str(caller["repo"]))
+        if decision.inspect_lfs:
+            check_lfs_request(document)
     except _BodyLate:
         return None, _refusal(host, 408, "The request body did not arrive in time.")
     except PushRefused as exc:
         _log_refusal(caller, request.method, host)
+        if decision.lfs:
+            return None, _lfs_refusal(status, str(exc))
         return None, _refusal(host, status, str(exc))
     return written, None
 

@@ -618,6 +618,131 @@ async def test_a_process_that_stops_tries_each_waiting_record_once_more(caplog, 
     assert len(lost) == (0 if database_back else 1)
 
 
+_LFS_BATCH = "https://github.com/owner/repo.git/info/lfs/objects/batch"
+_LFS_TYPE = "application/vnd.git-lfs+json"
+
+
+async def _lfs(github: _GitHub, body: Any) -> httpx.Response:
+    """What ``git lfs`` gets for a batch request, sent as it sends one."""
+    return await _send(
+        _Store(),
+        github,
+        "POST",
+        _LFS_BATCH,
+        auth=_basic(_placeholder()),
+        content=json.dumps(body).encode(),
+        headers={"Accept": _LFS_TYPE, "Content-Type": f"{_LFS_TYPE}; charset=utf-8"},
+    )
+
+
+def _lfs_objects(**step: Any) -> dict[str, Any]:
+    download = {"href": "https://objects.example/1?X-Amz-Signature=abc", "expires_in": 3600, **step}
+    return {"objects": [{"oid": "1" * 64, "size": 3, "actions": {"download": download}}]}
+
+
+async def test_git_lfs_reads_the_conversation_s_objects_as_its_owner():
+    """Without the owner's token a private repository's files stayed pointers."""
+    github = _GitHub(body=_lfs_objects())
+    asked = {"operation": "download", "transfers": ["basic"], "objects": [{"oid": "1" * 64}]}
+    response = await _lfs(github, asked)
+    assert response.status_code == 200
+    assert response.json() == _lfs_objects()
+    (sent,) = github.requests
+    assert sent.headers["authorization"] == _basic(_OWNER_TOKEN)
+    assert sent.headers["accept"] == sent.headers["content-type"] == _LFS_TYPE
+    assert json.loads(github.bodies[0]) == asked
+
+
+@pytest.mark.parametrize(
+    ("body", "said"),
+    [
+        ({"operation": "upload", "objects": []}, "uploading Git LFS objects"),
+        ({"objects": []}, "only a Git LFS download"),
+        ([], "only a Git LFS download"),
+    ],
+)
+async def test_a_git_lfs_upload_does_not_reach_github(body, said):
+    """An answer to one can hold a credential; ``git lfs`` prints a JSON answer's message."""
+    github = _GitHub()
+    response = await _lfs(github, body)
+    assert response.status_code == 403
+    assert response.headers["content-type"] == _LFS_TYPE
+    assert said in response.json()["message"]
+    assert github.requests == []
+
+
+async def test_a_refused_git_lfs_request_says_why_in_json():
+    github = _GitHub()
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        "https://github.com/owner/repo.git/info/lfs/locks",
+        auth=_basic(_placeholder()),
+        json={"path": "a.bin"},
+    )
+    assert response.status_code == 403
+    assert "Git LFS" in response.json()["message"]
+    assert github.requests == []
+
+
+@pytest.mark.parametrize(("status", "answered"), [(200, 200), (401, 403), (404, 404)])
+async def test_git_lfs_of_another_repository_is_never_asked_for_a_credential(status, answered):
+    """``git lfs`` met GitHub's 401 with the same placeholder, thousands of times."""
+    github, limits = _GitHub(status, {"message": "GitHub"}), RelayLimits()
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        "https://github.com/other/repo.git/info/lfs/objects/batch",
+        auth=_basic(_placeholder()),
+        json={"operation": "download", "objects": []},
+        limits=limits,
+    )
+    assert response.status_code == answered
+    assert "authorization" not in github.requests[0].headers
+    assert limits.in_flight == 0
+
+
+async def test_a_git_lfs_request_without_a_credential_is_asked_for_one():
+    """The first request of ``git lfs`` holds none; it asks its helper once GitHub says so."""
+    github = _GitHub(401, {"message": "Requires authentication"})
+    response = await _send(_Store(), github, "POST", _LFS_BATCH, json={"operation": "download"})
+    assert response.status_code == 401
+
+
+async def test_an_operation_named_twice_does_not_reach_github():
+    github = _GitHub()
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        _LFS_BATCH,
+        auth=_basic(_placeholder()),
+        content=b'{"operation": "download", "Operation": "upload", "objects": []}',
+        headers={"Content-Type": _LFS_TYPE},
+    )
+    assert response.status_code == 400
+    assert github.requests == []
+
+
+async def test_a_git_lfs_answer_that_holds_a_credential_is_withheld(caplog):
+    github = _GitHub(body=_lfs_objects(header={"Authorization": _basic(_OWNER_TOKEN)}))
+    with caplog.at_level(logging.INFO, logger="cloud_agent.github_relay"):
+        response = await _lfs(github, {"operation": "download", "objects": []})
+    assert response.status_code == 502
+    assert _OWNER_TOKEN not in response.text and _basic(_OWNER_TOKEN) not in response.text
+    [logged] = _logged(caplog.records, "agent_github_relay_lfs_answer_withheld")
+    assert logged.thread_id == "athr_1"
+
+
+async def test_github_s_own_refusal_of_a_git_lfs_request_is_passed_on():
+    github = _GitHub(404, {"message": "Not Found"})
+    response = await _lfs(github, {"operation": "download", "objects": []})
+    assert response.status_code == 404
+    assert response.json() == {"message": "Not Found"}
+
+
 _RENEWAL_FAILURES = [
     pytest.param(GitHubAppError("could not refresh (502)", status=502), id="refused"),
     pytest.param(httpx.ReadTimeout("timed out"), id="timeout"),

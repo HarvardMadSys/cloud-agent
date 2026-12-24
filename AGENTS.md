@@ -321,8 +321,9 @@ and vulnerability alerts), also with whitespace or a `;` parameter beside the
 name; comparing with a branch of another repository, or opening a pull
 request from one; an API path with an
 empty or a dot segment, also with whitespace or a `;` parameter beside it, or
-a backslash; and anything but git's smart HTTP
-protocol at its Git address. A chat may have 32 requests at GitHub
+a backslash; and anything at its Git address but git's smart HTTP protocol, a
+Git LFS download, whose answer is withheld if it holds more than signed
+addresses, and the list of Git LFS locks. A chat may have 32 requests at GitHub
 at once, and requests without a placeholder 500 together; past either, the
 relay answers 429 at once. A request counts from before any of its body is
 read, and a body the relay holds to check must arrive within a minute. Commits are authored as the owner; the owner's token and refresh

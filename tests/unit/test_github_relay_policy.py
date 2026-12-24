@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from cloud_agent.source_control.github_relay_policy import (
     API_HOST,
     WEB_HOST,
+    AnswerWithheld,
     Outcome,
     PushRefused,
     RefUpdate,
+    check_lfs_answer,
+    check_lfs_request,
     check_pull_request_head,
     check_push_commands,
     check_ref_creation,
@@ -520,3 +525,110 @@ def test_a_pull_request_from_the_session_s_repository_is_allowed(document):
 def test_a_pull_request_from_another_repository_is_refused(document):
     with pytest.raises(PushRefused, match="another repository"):
         check_pull_request_head(document, "owner/repo")
+
+
+# -- Git LFS --------------------------------------------------------------------
+
+_LFS = "/info/lfs/objects/batch"
+
+
+def test_a_git_lfs_request_of_the_conversation_s_repository_speaks_as_the_owner():
+    for path in ("/owner/repo.git" + _LFS, "/OWNER/REPO.git" + _LFS):
+        decision = _web("POST", path)
+        assert decision.outcome is Outcome.CREDENTIAL
+        assert decision.inspect_lfs and decision.inspect_json
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "repo"),
+    [
+        ("POST", "/owner/other.git" + _LFS, _REPO),
+        ("POST", "/other/repo.git" + _LFS, _REPO),
+        ("POST", "/owner/repo.git" + _LFS, None),
+        ("POST", "/owner/other.git/info/lfs/locks/verify", _REPO),
+        ("POST", "/owner/repo" + _LFS, _REPO),
+        ("POST", "/owner/repo.git/x" + _LFS, _REPO),
+    ],
+)
+def test_git_lfs_elsewhere_goes_to_github_as_nobody(method, path, repo):
+    assert _web(method, path, repo=repo).outcome is Outcome.ANONYMOUS
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "query"),
+    [
+        ("GET", _LFS, ""),
+        ("POST", _LFS + "/x", ""),
+        ("POST", _LFS, "operation=upload"),
+        # Taking or breaking a lock writes to the repository.
+        ("POST", "/info/lfs/locks", ""),
+        ("POST", "/info/lfs/locks/1/unlock", ""),
+        ("POST", "/info/lfs/locks/verify/", ""),
+        ("GET", "/info/lfs/locks", ""),
+        ("GET", "/info/lfs", ""),
+    ],
+)
+def test_the_rest_of_git_lfs_in_the_conversation_s_repository_is_refused(method, path, query):
+    """Sent as nobody, ``git lfs`` met a 401 and presented the same placeholder without end."""
+    decision = _web(method, "/owner/repo.git" + path, query)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.lfs
+
+
+def test_the_locks_read_before_a_push_are_listed_as_the_owner():
+    decision = _web("POST", "/owner/repo.git/info/lfs/locks/verify")
+    assert decision.outcome is Outcome.CREDENTIAL
+    assert not decision.inspect_json
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        {"operation": "upload", "objects": []},
+        {"operation": ["download"]},
+        {"Operation": "download"},
+        {},
+        [],
+        "download",
+    ],
+)
+def test_only_a_git_lfs_download_is_asked_for(document):
+    with pytest.raises(PushRefused):
+        check_lfs_request(document)
+    check_lfs_request({"operation": "download", "objects": []})
+
+
+def _lfs_answer(**action) -> dict:
+    step = {"href": "https://objects.example/1?X-Amz-Signature=abc", "expires_in": 3600, **action}
+    return {"objects": [{"oid": "1" * 64, "size": 3, "actions": {"download": step}}]}
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _lfs_answer(),
+        _lfs_answer(header={}),
+        {"objects": [{"oid": "1" * 64, "size": 3, "error": {"code": 404, "message": "gone"}}]},
+        {"transfer": "basic", "objects": []},
+    ],
+)
+def test_the_signed_addresses_of_git_lfs_objects_are_passed_on(answer):
+    check_lfs_answer(json.dumps(answer).encode(), token="ghu_owner")
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _lfs_answer(header={"Authorization": "Basic eDp5"}),
+        _lfs_answer(header={"X-Anything": "x"}),
+        _lfs_answer(href="https://x:ghu_owner@objects.example/1"),
+        {"objects": [{"actions": {"upload": {"href": "https://objects.example/1"}}}]},
+        {"objects": [{"actions": {"download": None}}]},
+        {"objects": None},
+        {},
+        [],
+    ],
+)
+def test_a_git_lfs_answer_that_could_hold_a_credential_is_withheld(answer):
+    with pytest.raises(AnswerWithheld):
+        check_lfs_answer(json.dumps(answer).encode(), token="ghu_owner")

@@ -1687,7 +1687,20 @@ refuses:
   repository's owner, are accepted;
 - an API path with an empty or a dot segment, also when whitespace or a `;`
   parameter sits beside it, or with a backslash, and anything but git's smart
-  HTTP protocol at the repository's Git address.
+  HTTP protocol at the repository's Git address, apart from the Git LFS requests
+  below.
+
+**Git LFS.** `git lfs pull` works in the conversation's repository: the relay
+sends the download request, and the list of locks that `git lfs` reads before a
+push, with the owner's token. GitHub's answer to a download holds an address for
+each object, signed for an hour, and the sandbox reads the object there directly.
+An answer that names a header to send as well could hold a credential, so the
+relay withholds it (`502`, logged as `agent_github_relay_lfs_answer_withheld`).
+Uploads are refused, because the answer to one can hold a credential for GitHub:
+a commit that adds a file to Git LFS cannot be pushed from a chat. Taking and
+breaking locks is refused too. A download is asked for by the object's hash, and
+counts toward the repository owner's Git LFS bandwidth. Git LFS of another
+repository works where GitHub needs no credential for it.
 
 Reviewing a pull request is on the allowlist, approving and dismissing reviews
 included. Accepted: an agent can therefore approve, or dismiss a review of, any

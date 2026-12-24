@@ -11,6 +11,7 @@ everything not allowed on the conversation's repository are refused
 
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -53,11 +54,17 @@ class Decision:
     records_pull_request: bool = False
     #: ``POST /repos/{owner}/{repo}/git/refs``: the body's ``ref`` must be a branch.
     inspect_ref_creation: bool = False
+    #: A Git LFS request: ``git lfs`` shows the reason of a refusal only from a JSON answer.
+    lfs: bool = False
+    #: A Git LFS batch request: the body must ask for a download
+    #: (:func:`check_lfs_request`), and GitHub's answer is read before it is
+    #: relayed (:func:`check_lfs_answer`).
+    inspect_lfs: bool = False
 
     @property
     def inspect_json(self) -> bool:
         """Whether the relay reads the JSON body, and sends GitHub only what it read."""
-        return self.records_pull_request or self.inspect_ref_creation
+        return self.records_pull_request or self.inspect_ref_creation or self.inspect_lfs
 
 
 _NAME = r"[A-Za-z0-9_.-]{1,100}"
@@ -65,6 +72,8 @@ _SMART_HTTP = re.compile(
     rf"^/(?P<owner>{_NAME})/(?P<repo>{_NAME}?)(?:\.git)?/"
     r"(?P<service>info/refs|git-upload-pack|git-receive-pack)$"
 )
+#: GitHub answers ``git lfs`` only with the ``.git``.
+_LFS = re.compile(rf"^/(?P<owner>{_NAME})/(?P<repo>{_NAME}\.git)/info/lfs(?P<rest>/.*)?$")
 _API_REPO = re.compile(rf"^/repos/(?P<owner>{_NAME})/(?P<repo>{_NAME})(?P<rest>/.*)?$")
 
 #: Writes the owner's token may make in the conversation's repository: the
@@ -217,6 +226,11 @@ def decide(*, host: str, method: str, path: str, query: str, session_repo: str |
 
 
 def _decide_web(*, method: str, path: str, query: str, session_repo: str | None) -> Decision:
+    lfs = _LFS.match(path)
+    if lfs is not None:
+        if not _same_repo(lfs["owner"], lfs["repo"], session_repo):
+            return Decision(Outcome.ANONYMOUS, lfs=True)
+        return _decide_lfs(method=method, rest=lfs["rest"] or "", query=query)
     match = _SMART_HTTP.match(path)
     if match is None or not _same_repo(match["owner"], match["repo"], session_repo):
         # A web page, or another repository: as nobody.
@@ -235,6 +249,23 @@ def _decide_web(*, method: str, path: str, query: str, session_repo: str | None)
     if service == "git-receive-pack":
         return Decision(Outcome.CREDENTIAL, inspect_push=True)
     return Decision(Outcome.CREDENTIAL)
+
+
+def _decide_lfs(*, method: str, rest: str, query: str) -> Decision:
+    """A Git LFS request about the conversation's repository.
+
+    Downloads, and the list of locks that ``git lfs`` reads before each push. The
+    rest is refused here: sent as nobody, GitHub answers 401, and ``git lfs``
+    presents the same placeholder again without end.
+    """
+    if method == "POST" and not query:
+        if rest == "/objects/batch":
+            return Decision(Outcome.CREDENTIAL, lfs=True, inspect_lfs=True)
+        if rest == "/locks/verify":
+            return Decision(Outcome.CREDENTIAL, lfs=True)
+    return Decision(
+        Outcome.REFUSE, "only downloads and the list of locks are relayed for Git LFS", lfs=True
+    )
 
 
 def _decide_api(*, method: str, path: str, query: str, session_repo: str | None) -> Decision:
@@ -390,3 +421,53 @@ def check_pull_request_head(document: object, session_repo: str) -> None:
             "a pull request from another repository is not relayed: "
             "name a branch of this repository as `head`, without `head_repo`"
         )
+
+
+# -- Git LFS ----------------------------------------------------------------
+
+
+class AnswerWithheld(Exception):
+    """An answer of GitHub's that the relay will not pass on, with the reason the agent is shown."""
+
+
+def check_lfs_request(document: object) -> None:
+    """A Git LFS batch request may ask only for downloads.
+
+    The answer to an upload may tell the client to send a header of its own to
+    GitHub, an ``Authorization`` among them, and no credential that GitHub
+    accepts enters a sandbox. An upload also writes to the repository without
+    naming a ref, so nothing in it could be checked as a push is.
+    """
+    operation = document.get("operation") if isinstance(document, dict) else None
+    if operation == "upload":
+        raise PushRefused(
+            "uploading Git LFS objects is not available from this session, so a commit that adds "
+            "one cannot be pushed. Commit the file without Git LFS, or leave the push to the "
+            "repository's owner."
+        )
+    if operation != "download":
+        raise PushRefused("only a Git LFS download is relayed")
+
+
+def check_lfs_answer(answer: bytes, *, token: str) -> None:
+    """GitHub's answer to a download may hold signed addresses, and no credential.
+
+    The protocol lets a server name headers for the client to send with each
+    address. GitHub signs the address itself and names none, so an answer that
+    does is not one these rules were written for.
+    """
+    withheld = AnswerWithheld(
+        "GitHub's answer about these Git LFS objects holds more than their addresses, "
+        "so it is not passed on"
+    )
+    if token.encode() in answer:
+        raise withheld
+    try:
+        objects = json.loads(answer)["objects"]
+        actions = [(entry.get("actions") or {}) for entry in objects]
+        named = {name for action in actions for name in action}
+        headers = [step.get("header") for action in actions for step in action.values()]
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        raise AnswerWithheld("GitHub's answer about these Git LFS objects is unreadable") from None
+    if named - {"download"} or any(headers):
+        raise withheld
