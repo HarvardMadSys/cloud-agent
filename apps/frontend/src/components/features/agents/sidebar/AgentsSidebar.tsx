@@ -20,14 +20,12 @@ import { createProjectRefreshTracker } from './sidebarProjectRefresh';
 import { createSidebarReadQueue } from './sidebarReadQueue';
 import { sidebarFolders } from './sidebarFolders';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
-import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '../agentPush';
-import { changesSidebarRows, SIDEBAR_ACTIVITY_REFRESH_MS } from './sidebarRecordChanges';
 import { GettingStarted } from './GettingStarted';
 import { PaneResizer } from '../PaneResizer';
 import { useSectionPath } from '../sectionOpening';
 import { useStaleFade } from '../ReconnectingNotice';
 import { useAgentProjects } from '../useAgentProjects';
-import { useSidebarBackgroundRefresh } from './useSidebarBackgroundRefresh';
+import { useSidebarRefresh } from './useSidebarRefresh';
 import { announcePaneResize, useResizablePane } from '../useResizablePane';
 import { useSidebarPreferences, manualOrder } from './sidebarPreferences';
 import { withNewProjects, withNewTasks, withViewOption } from './sidebarManualOrder';
@@ -115,29 +113,19 @@ export function AgentsSidebar({
     () => ({ userId, updates: new Map<string, SidebarPinUpdate>() }),
     [userId],
   ).updates;
-  const pushedRecords = useMemo(
-    () => ({ userId, shown: new Map<string, string>() }),
-    [userId],
-  ).shown;
-  const [refresh, setRefresh] = useState(0);
-  const refreshRef = useRef(refresh);
-  refreshRef.current = refresh;
-  const reload = useCallback(() => {
-    refreshRef.current += 1;
-    setRefresh(refreshRef.current);
-  }, []);
   const {
     projects,
     loading: projectsLoading,
     error: projectsError,
     reload: reloadProjects,
   } = useAgentProjects(false, active);
-  const { refreshInBackground, reorderInBackground, activityMoved } = useSidebarBackgroundRefresh(
+  const { refresh, refreshRef, reload, activityMoved } = useSidebarRefresh({
     active,
-    reload,
-    reloadProjects,
+    userId,
     pathname,
-  );
+    hasActiveProjects: projects.some((project) => project.active_count > 0),
+    reloadProjects,
+  });
 
   const [selected, setSelected] = useState<SelectedConversation | null>(null);
   const sessionGeneration = useRef(0);
@@ -256,37 +244,6 @@ export function AgentsSidebar({
     setSelected,
     updatePreferences,
   });
-  const activityRefresh = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => {
-    if (!active) return;
-    const unsubscribe = onAgentRecordsChanged((change) => {
-      // Usage and queue hints belong to detail panes.
-      if (!change.resync && change.jobs.length === 0 && change.threads.length === 0) return;
-      if (changesSidebarRows(change, pushedRecords)) {
-        if (activityRefresh.current) clearTimeout(activityRefresh.current);
-        activityRefresh.current = null;
-        refreshInBackground();
-        return;
-      }
-      // Only activity moved, which can only reorder rows: read it at most once per window.
-      activityRefresh.current ??= setTimeout(() => {
-        activityRefresh.current = null;
-        reorderInBackground();
-      }, SIDEBAR_ACTIVITY_REFRESH_MS);
-    });
-    return () => {
-      unsubscribe();
-      if (activityRefresh.current) clearTimeout(activityRefresh.current);
-      activityRefresh.current = null;
-    };
-  }, [active, pushedRecords, refreshInBackground, reorderInBackground]);
-  const pushLive = useAgentPushLive();
-  const hasActiveProjects = projects.some((project) => project.active_count > 0);
-  useEffect(() => {
-    if (!active || !hasActiveProjects) return;
-    const timer = setInterval(refreshInBackground, pushLive ? PUSH_FALLBACK_POLL_MS : 10000);
-    return () => clearInterval(timer);
-  }, [active, hasActiveProjects, pushLive, refreshInBackground]);
   const closeSearch = useSearchShortcut(searchState, {
     active,
     collapsed,
