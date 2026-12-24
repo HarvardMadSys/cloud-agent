@@ -201,7 +201,7 @@ export function JobDetail({
     scroll,
   });
   const { queue, outgoing, canWatchPr, watchPr } = send;
-  const { insertGoalCommand, applyGoalObjective, submitFollowUp, steerNow } = send;
+  const { applyGoalObjective, submitFollowUp, steerNow } = send;
   const signInAgain = useSignInAgain({ job, config, queue, panels, onError: setActionError });
   // A stopped or failed run's card: Resume, Retry, and a fork from an earlier run.
   const recovery = runRecovery({
@@ -353,7 +353,6 @@ export function JobDetail({
                 setActionError={setActionError}
                 submitFollowUp={submitFollowUp}
                 steerNow={steerNow}
-                insertGoalCommand={insertGoalCommand}
                 onReload={onReload}
                 todo={tab === 'chat' ? todoControl : undefined}
                 view={showingSubagent ? 'subagent' : tab}

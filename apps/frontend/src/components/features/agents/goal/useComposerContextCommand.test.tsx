@@ -28,7 +28,7 @@ function Composer({
     value,
     setValue,
     focusComposer: () => box.current?.focus(),
-    onNeedsObjective: vi.fn(),
+    setHint: vi.fn(),
     onApply,
     onError: vi.fn(),
     onContext: withContext ? context.open : undefined,
