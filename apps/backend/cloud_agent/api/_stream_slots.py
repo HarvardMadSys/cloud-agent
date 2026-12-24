@@ -1,7 +1,7 @@
-"""A ceiling on how many event streams one account holds open on this process.
+"""A ceiling on how many streams of a kind one account holds open on this process.
 
-Each keeps reading Postgres while open. In memory and per process, because what it
-protects is this process's pool and event loop.
+An open event stream keeps reading Postgres, and an open workspace download keeps its archive
+on the host's disk. In memory and per process: the packaged deployment runs one.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from cloud_agent.api.errors import typed_error
 from cloud_agent.settings import SETTINGS_BY_KEY, integer_setting
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterable, AsyncIterator
 
 _T = TypeVar("_T")
 
@@ -52,7 +52,7 @@ class StreamSlot:
         """Give the slot back when the response's body never started, so ``hold`` never ran."""
         self.release()
 
-    async def hold(self, stream: AsyncIterator[_T]) -> AsyncIterator[_T]:
+    async def hold(self, stream: AsyncIterable[_T]) -> AsyncIterator[_T]:
         """Yield ``stream``'s items, closing it and releasing this slot at the end."""
         try:
             async for item in stream:
@@ -67,22 +67,32 @@ class StreamSlot:
 
 
 class StreamSlots:
-    """The open-stream count for every account on this process."""
+    """The count of one kind of open stream, for every account on this process."""
 
-    def __init__(self) -> None:
-        """Start with nothing open."""
+    def __init__(
+        self,
+        *,
+        limit: int | None = None,
+        error_type: str = "too_many_streams",
+        message: str = (
+            "This account already has {limit} live updates open. Close a tab or two and try again."
+        ),
+    ) -> None:
+        """Start with nothing open; with no ``limit``, ``streams.max_per_user`` is the ceiling."""
         self._open: dict[str, int] = {}
+        self._limit = limit
+        self._error_type = error_type
+        self._message = message
 
     def acquire(self, user_id: str) -> StreamSlot:
         """Count one more open stream for ``user_id``, or refuse it with a 429."""
-        limit = max_streams_per_user()
+        limit = self._limit or max_streams_per_user()
         held = self._open.get(user_id, 0)
         if held >= limit:
             raise typed_error(
                 429,
-                "too_many_streams",
-                f"This account already has {limit} live updates open. "
-                "Close a tab or two and try again.",
+                self._error_type,
+                self._message.format(limit=limit),
                 **{"Retry-After": str(_RETRY_AFTER_S)},
             )
         self._open[user_id] = held + 1
@@ -97,3 +107,9 @@ class StreamSlots:
 
 
 STREAM_SLOTS = StreamSlots()
+#: Two, because a person downloads one workspace at a time and may start it again.
+DOWNLOAD_SLOTS = StreamSlots(
+    limit=2,
+    error_type="too_many_downloads",
+    message="This account already has {limit} workspace downloads open. Try again when one ends.",
+)
