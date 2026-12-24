@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.lock_gate import run_from_one_lock
 from tests.support.model_connections import (
     CHAT_COMPLETIONS_ONLY as _WORKS,
     OWNER_ID,
@@ -197,8 +198,11 @@ async def test_saves_that_overlap_list_a_model_once(job_pool, job_store, monkeyp
                 json={"models": [*_CREATE["models"], "shared"]},
             )
         )
-        answers = await asyncio.gather(
-            client.post(PATH, json={**_CREATE, "name": "One", "models": ["shared"]}), other
+        answers = await run_from_one_lock(
+            job_pool,
+            f"agent-model-connection-models:{OWNER_ID}",
+            client.post(PATH, json={**_CREATE, "name": "One", "models": ["shared"]}),
+            other,
         )
 
     listed = [model for row in await _rows(job_pool) for model in row["models"]]
