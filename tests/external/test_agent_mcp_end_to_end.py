@@ -21,7 +21,6 @@ import os
 import pathlib
 import re
 import shutil
-import socket
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -72,13 +71,6 @@ def _pi_under_test() -> tuple[str, str]:
     package = re.search(r"install-runtimes\.sh pi (\S+) pi ", dockerfile)
     assert package, "the sandbox Dockerfile no longer installs pi"
     return package.group(1), version.group(1)
-
-
-def _free_port() -> int:
-    """One port nothing is listening on, for a server this test starts."""
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
 
 
 async def _serve(app: Any, port: int, *, lifespan: str = "auto") -> uvicorn.Server:
@@ -311,7 +303,7 @@ def pi_install(tmp_path_factory: pytest.TempPathFactory) -> pathlib.Path:
     return binary
 
 
-async def test_a_tool_call_travels_the_whole_chain(pi_install: pathlib.Path) -> None:
+async def test_a_tool_call_travels_the_whole_chain(pi_install: pathlib.Path, free_port) -> None:
     """One call from a real CLI, out to a user's server and back to the model."""
     db = db_config()
     try:
@@ -337,7 +329,7 @@ async def test_a_tool_call_travels_the_whole_chain(pi_install: pathlib.Path) -> 
 
     upstream = _Recorder()
     upstream_port, model_port = upstream.start()
-    relay_port = _free_port()
+    relay_port = free_port()
     servers: list[uvicorn.Server] = []
     try:
         apply_migrations(db)
@@ -381,7 +373,9 @@ async def test_a_tool_call_travels_the_whole_chain(pi_install: pathlib.Path) -> 
     assert _TOOL_TEXT in " ".join(upstream.tool_results), upstream.tool_results
 
 
-async def test_an_agent_saves_a_memory_through_the_whole_chain(pi_install: pathlib.Path) -> None:
+async def test_an_agent_saves_a_memory_through_the_whole_chain(
+    pi_install: pathlib.Path, free_port
+) -> None:
     """A real CLI calls memory_save; the row lands for the task the token names."""
     db = db_config()
     try:
@@ -409,7 +403,7 @@ async def test_an_agent_saves_a_memory_through_the_whole_chain(pi_install: pathl
         model_arguments={"content": "Use pnpm, not npm."},
     )
     upstream_port, model_port = upstream.start()
-    relay_port = _free_port()
+    relay_port = free_port()
     servers: list[uvicorn.Server] = []
     try:
         apply_migrations(db)

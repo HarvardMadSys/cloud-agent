@@ -24,11 +24,12 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.support.ports import held_ports
 
 from cloud_agent.workers.stop_notice import STOP_NOTICE, StopNotice
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 # RFC 6761 reserves these top-level names: no resolver anywhere answers them.
 _RESERVED_SUFFIXES = ("test", "invalid", "example")
@@ -86,6 +87,13 @@ def new_york() -> Iterator[None]:
     else:
         os.environ["TZ"] = before
     time.tzset()
+
+
+@pytest.fixture
+def free_port() -> Iterator[Callable[[], int]]:
+    """Ports kept for the servers this test starts; see `held_ports`."""
+    with held_ports() as port:
+        yield port
 
 
 def never_resolves(host: str | bytes | None) -> bool:

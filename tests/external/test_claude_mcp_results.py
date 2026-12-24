@@ -17,7 +17,7 @@ import subprocess
 import pytest
 import uvicorn
 from fastapi import FastAPI
-from tests.external.test_agent_mcp_end_to_end import _decode, _free_port, _reply_json
+from tests.external.test_agent_mcp_end_to_end import _decode, _reply_json
 from tests.external.test_resident_mcp_parity import Gateway
 from tests.servers.test_mcp_relay_host import FakeStore, _binding, _connection, _snapshot, _token
 from tests.support.model_urls import connection_url
@@ -65,7 +65,7 @@ class ResultGateway(Gateway):
 )
 @pytest.mark.timeout(420)
 async def test_claude_receives_github_results_through_the_relay(
-    tmp_path, monkeypatch, tool, value, with_text
+    tmp_path, monkeypatch, tool, value, with_text, free_port
 ):
     binary = os.environ.get("MCP_TEST_CLAUDE_BINARY")
     if not binary:
@@ -102,7 +102,7 @@ async def test_claude_receives_github_results_through_the_relay(
         app = FastAPI()
         app.include_router(mcp_relay.router)
         app.dependency_overrides[get_storage] = lambda: store
-        relay_port = _free_port()
+        relay_port = free_port()
         relay = uvicorn.Server(
             uvicorn.Config(app, host="127.0.0.1", port=relay_port, log_level="warning")
         )

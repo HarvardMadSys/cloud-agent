@@ -128,11 +128,6 @@ def _answers(port: int) -> bool:
     return True
 
 
-def _free_port() -> int:
-    with socket.create_server(("127.0.0.1", 0)) as probe:
-        return probe.getsockname()[1]
-
-
 @pytest.fixture(autouse=True)
 def _secret(monkeypatch) -> None:
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "relay-metrics-test-secret")
@@ -140,9 +135,9 @@ def _secret(monkeypatch) -> None:
 
 @pytest.mark.parametrize("service", RELAYS)
 async def test_a_relay_serves_its_own_requests_and_pool_and_nothing_else(
-    service, monkeypatch
+    service, monkeypatch, free_port
 ) -> None:
-    port = _free_port()
+    port = free_port()
     relay = _Relay(service, port, monkeypatch)
     status, route = STRANGER[service]
     async with (
@@ -180,9 +175,11 @@ async def test_a_relay_serves_its_own_requests_and_pool_and_nothing_else(
 
 
 @pytest.mark.parametrize("factory", ["create_control_plane_app", *(r[0] for r in RELAYS.values())])
-async def test_only_the_api_serves_the_queue_the_hosts_and_the_loops(factory, monkeypatch) -> None:
+async def test_only_the_api_serves_the_queue_the_hosts_and_the_loops(
+    factory, monkeypatch, free_port
+) -> None:
     """The same process state behind each real factory: a relay's lifespan runs loops too."""
-    port = _free_port()
+    port = free_port()
     install = metrics.install_metrics
 
     @asynccontextmanager
@@ -208,8 +205,8 @@ async def test_only_the_api_serves_the_queue_the_hosts_and_the_loops(factory, mo
     assert served == RELAY_METRICS.keys() | api_only
 
 
-async def test_the_mcp_relay_s_route_is_recorded_as_its_template(monkeypatch) -> None:
-    port = _free_port()
+async def test_the_mcp_relay_s_route_is_recorded_as_its_template(monkeypatch, free_port) -> None:
+    port = free_port()
     relay = _Relay("mcp-relay", port, monkeypatch)
     async with (
         relay.app.router.lifespan_context(relay.app),
@@ -221,8 +218,8 @@ async def test_the_mcp_relay_s_route_is_recorded_as_its_template(monkeypatch) ->
 
 
 @pytest.mark.parametrize("service", RELAYS)
-async def test_the_port_a_sandbox_reaches_has_no_metrics(service, monkeypatch) -> None:
-    relay = _Relay(service, _free_port(), monkeypatch)
+async def test_the_port_a_sandbox_reaches_has_no_metrics(service, monkeypatch, free_port) -> None:
+    relay = _Relay(service, free_port(), monkeypatch)
     async with relay.app.router.lifespan_context(relay.app), relay.client() as sandbox:
         for path in ("/metrics", "/metrics/", "/v1/agent/mcp/metrics"):
             answer = await sandbox.get(path)
@@ -240,9 +237,9 @@ async def test_a_taken_port_leaves_the_relay_running(service, monkeypatch) -> No
 
 @pytest.mark.parametrize("service", RELAYS)
 async def test_a_relay_stops_its_listener_first_and_leaves_nothing_behind(
-    service, monkeypatch
+    service, monkeypatch, free_port
 ) -> None:
-    port = _free_port()
+    port = free_port()
     relay = _Relay(service, port, monkeypatch)
     before = asyncio.all_tasks()
     async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}") as scraper:
@@ -309,10 +306,10 @@ def _write_certificate(directory: Path) -> None:
 
 @pytest.mark.parametrize("service", RELAYS)
 async def test_a_relay_s_own_command_serves_metrics_and_keeps_its_request_log(
-    service, tmp_path
+    service, tmp_path, free_port
 ) -> None:
     """Both servers share uvicorn's process-wide loggers, so this runs Compose's command."""
-    own_port, metrics_port = _free_port(), _free_port()
+    own_port, metrics_port = free_port(), free_port()
     factory = RELAYS[service][0]
     (tmp_path / "served.py").write_text(_SERVED.format(port=metrics_port, factory=factory))
     _write_certificate(tmp_path)
@@ -470,9 +467,11 @@ def _forwarding(monkeypatch):
     return answering
 
 
-async def _counted(service: str, caller: _Leaver, monkeypatch, leave_when: Any = None) -> Any:
+async def _counted(
+    service: str, caller: _Leaver, port: int, monkeypatch, leave_when: Any = None
+) -> Any:
     """Serve ``caller`` until it has left; the requests and durations that were recorded."""
-    relay = _Relay(service, _free_port(), monkeypatch)
+    relay = _Relay(service, port, monkeypatch)
     app = relay.app
     if service == "model-relay":
         app.dependency_overrides[get_storage] = _model_store
@@ -520,27 +519,27 @@ async def _public(_base_url: str) -> None:
 @pytest.mark.parametrize("spec_version", ["2.3", "2.4"])
 @pytest.mark.parametrize("service", RELAYS)
 async def test_a_caller_that_stops_reading_a_streamed_answer_is_counted_once_by_its_status(
-    service, spec_version, monkeypatch, _forwarding
+    service, spec_version, monkeypatch, free_port, _forwarding
 ) -> None:
     """The answer had begun, so its status is known; leaving later adds nothing."""
     caller = _Leaver(service, spec_version=spec_version)
-    counted = await _counted(service, caller, monkeypatch, caller.heard.wait)
+    counted = await _counted(service, caller, free_port(), monkeypatch, caller.heard.wait)
     assert caller.statuses == [200]
     assert counted == {"2xx": 1, "durations": 1}
 
 
 @pytest.mark.parametrize("service", RELAYS)
 async def test_an_upload_abandoned_at_a_relay_is_a_client_disconnect(
-    service, monkeypatch, _forwarding
+    service, monkeypatch, free_port, _forwarding
 ) -> None:
     caller = _Leaver(service, upload=True)
-    counted = await _counted(service, caller, monkeypatch)
+    counted = await _counted(service, caller, free_port(), monkeypatch)
     assert caller.statuses == []
     assert counted == {"client_disconnect": 1}
 
 
 async def test_a_caller_that_leaves_before_the_provider_answers_is_no_server_error(
-    monkeypatch, _forwarding
+    monkeypatch, free_port, _forwarding
 ) -> None:
     """The model relay ends such a request with a 499 of its own, which nobody receives."""
     _forwarding.clear()
@@ -551,7 +550,7 @@ async def test_a_caller_that_leaves_before_the_provider_answers_is_no_server_err
             await asyncio.sleep(0.01)
         await asyncio.sleep(0.05)
 
-    counted = await _counted("model-relay", caller, monkeypatch, sent)
+    counted = await _counted("model-relay", caller, free_port(), monkeypatch, sent)
     assert counted == {"4xx": 1, "durations": 1}
 
 
