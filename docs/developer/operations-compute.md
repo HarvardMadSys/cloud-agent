@@ -911,6 +911,16 @@ not clear a manual drain or resource-owned admission holds. The claim
 transaction enforces the last known lease cutoff even if the resource worker
 stops.
 
+An automatic renewal that the provider refuses or does not confirm ends as
+`blocked`, and `compute_operation_failing` is sent once for that lease end. The
+control plane asks again after 5 minutes, then waits twice as long after each
+further refusal, up to an hour, until the lease is extended or ends. Each request
+reads the lease first and asks for the current policy's horizon from the time it
+is made. It asks for nothing when the lease already ends later, when renewal was
+turned off meanwhile, or when the policy now allows less. Nothing is asked for a
+server whose release is committed, nor while the provider refuses the account's
+credential.
+
 | Action | Effect |
 | --- | --- |
 | `Remove from pool` | Revokes the Host credential and leaves the machine intact. If another Host can take its sandboxes, the Host first moves them out as [before a lease ends](#moving-sandboxes-out-before-a-lease-ends): it shows `removing`, takes no new work, stops each idle sandbox into a checkpoint for handover, and is revoked once none is left and its turns have finished. Stopped sandboxes covered by a checkpoint move when it is revoked. Before leaving any sandbox behind, because no Host can take it or it can never move, the page asks; removing anyway leaves it on the Host until the Host returns. |

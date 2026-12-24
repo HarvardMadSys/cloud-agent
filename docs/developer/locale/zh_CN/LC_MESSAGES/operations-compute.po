@@ -2261,6 +2261,23 @@ msgstr ""
 "停止，认领事务也会执行最后已知的租期截止时间。"
 
 #: ../developer/operations-compute.md
+msgid ""
+"An automatic renewal that the provider refuses or does not confirm ends "
+"as `blocked`, and `compute_operation_failing` is sent once for that lease"
+" end. The control plane asks again after 5 minutes, then waits twice as "
+"long after each further refusal, up to an hour, until the lease is "
+"extended or ends. Each request reads the lease first and asks for the "
+"current policy's horizon from the time it is made. It asks for nothing "
+"when the lease already ends later, when renewal was turned off meanwhile,"
+" or when the policy now allows less. Nothing is asked for a server whose "
+"release is committed, nor while the provider refuses the account's "
+"credential."
+msgstr ""
+"自动续期如果被服务商拒绝或没有得到确认，会以 `blocked` 结束，并为这个租约到期时间发送一次 "
+"`compute_operation_failing` 告警。控制平面在 5 "
+"分钟后再次申请，之后每再被拒绝一次，等待时间就加倍，最长一小时，直到租约延长或到期。每次申请都先读取租约，再按当前策略的续期时长从申请时刻起算。如果租约的到期时间已经更晚、续期已被关闭，或者策略现在允许的时长更短，就不再申请。释放已提交的服务器不会续期；服务商拒绝账号凭证期间也不会申请。"
+
+#: ../developer/operations-compute.md
 msgid "Action"
 msgstr "操作"
 
