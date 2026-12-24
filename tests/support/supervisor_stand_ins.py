@@ -422,6 +422,9 @@ class StandInTransport:
     def reserve(self) -> bool:
         return self.alive
 
+    def release(self) -> None:
+        """Nothing to undo."""
+
     def close(self) -> None:
         self.alive = False
 

@@ -170,6 +170,8 @@ class _Member:
     # Only the last completed activation can replay its acknowledgement.
     settlement_receipt: tuple[str, SharedSessionDescriptor] | None = field(default=None, repr=False)
     transport: ResidentTransport[DialectRuntime] | None = None
+    #: The last lease that opened the transport or sent it a prompt.
+    transport_used_by: str | None = None
     current_turn: HarnessTurn[DialectRuntime] | None = None
     activation_processes: tuple[tuple[int, int], ...] | None = None
     observer_cursor: GuestObserverCursor | None = None

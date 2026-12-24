@@ -141,8 +141,9 @@ async def _beat(store, job, sandbox, *, running=True, resident_state="restarting
                     {
                         "thread_id": job["thread_id"],
                         "activation_generation": sandbox["activation_generation"],
-                        "process_generation": 0,
-                        "residency_generation": 0,
+                        # A report older than the membership is not taken.
+                        "process_generation": sandbox["process_generation"],
+                        "residency_generation": sandbox["residency_generation"],
                         "resident_state": resident_state,
                     }
                 ],
@@ -235,3 +236,17 @@ async def test_a_lost_chats_container_is_stopped_by_the_next_beat(job_pool, job_
     assert left["state"] == "stopping" and left["idle_deadline"] is None
     stop = await _beat(job_store, job, sandbox, resident_state="lost")
     assert stop is not None and stop["reason"] == "lost"
+
+
+async def test_a_process_the_host_kept_is_live_again_from_its_next_beat(job_pool, job_store):
+    """The host keeps the CLI of an earlier turn, which this one sent nothing."""
+    job, claim, sandbox = await _second_turn(job_pool, job_store)
+    await _abandon(job_store, job, claim, sandbox)
+    await _finish(job_store, job, claim, "cancelled")
+
+    stop = await _beat(job_store, job, sandbox, resident_state="live")
+
+    assert stop is None
+    left = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    assert (left["resident_state"], left["state"]) == ("live", "running")
+    await _assert_next_message_is_claimed(job_pool, job_store, job)

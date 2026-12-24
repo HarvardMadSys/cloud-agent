@@ -663,6 +663,9 @@ class HarnessSession(Generic[_RuntimeT]):
         """
         return self.process_alive()
 
+    def release(self) -> None:
+        """Undo :meth:`reserve`: the turn that was about to start does not."""
+
     def turn_finished(self) -> None:
         """A settled turn leaves the live session ready for another turn."""
 

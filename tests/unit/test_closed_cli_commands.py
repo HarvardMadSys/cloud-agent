@@ -172,6 +172,51 @@ def test_a_cli_that_goes_takes_its_commands_with_it(host, goes: Callable[[Any], 
     assert host.factory.lock_was_free == [True]
 
 
+@pytest.mark.parametrize("borrowed", [False, True], ids=["before the CLI", "with the CLI"])
+def test_a_turn_that_ends_before_its_prompt_keeps_the_commands_of_earlier_ones(host, borrowed):
+    """It was stopped or handed back: nothing reached the CLI, which the next turn uses again."""
+    token = _acquire(host.owner, 2)
+    if borrowed:
+        host.owner.ensure_resident("athr_source", token, host.launch)
+
+    left = host.owner.abandon("athr_source", token, lost=False)
+
+    assert (left.resident_state, left.busy) == ("live", False)
+    assert left.idle_deadline_monotonic is not None
+    assert host.factory.ended == []
+    session = host.owner.state.members["athr_source"].members["athr_source"].transport.session
+    assert not session._reserved, "a process nobody waits for could not be given up"
+
+    token = _acquire(host.owner, 3)
+    answer = host.owner.ensure_resident("athr_source", token, host.launch)
+    assert (answer.resident_action, len(host.factory.processes)) == ("reuse", 1)
+
+
+def _send_prompt(host, token: str) -> None:
+    host.owner.ensure_resident("athr_source", token, host.launch)
+    host.owner.start_turn("athr_source", token, prompt="go", model="glm-5.1", reasoning_effort=None)
+
+
+def _open_another(host, token: str) -> None:
+    host.owner.ensure_resident("athr_source", token, replace(host.launch, model="another"))
+
+
+def _find_it_dead(host, _token: str) -> None:
+    host.factory.processes[0].kill()
+
+
+@pytest.mark.parametrize("use", [_send_prompt, _open_another, _find_it_dead])
+def test_a_cli_that_an_abandoned_turn_used_is_closed(host, use):
+    token = _acquire(host.owner, 2)
+    use(host, token)
+
+    left = host.owner.abandon("athr_source", token, lost=False)
+
+    assert left.resident_state == "restarting"
+    assert all(process.poll() is not None for process in host.factory.processes)
+    assert host.owner.state.members["athr_source"].members["athr_source"].transport is None
+
+
 def test_a_cli_given_up_between_turns_is_replaced_and_not_used(host):
     """It is still running when it is given up."""
     session = host.owner.state.members["athr_source"].members["athr_source"].transport.session

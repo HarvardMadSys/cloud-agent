@@ -301,6 +301,10 @@ class ResidentTransport(Generic[_RuntimeT]):
         """Whether the process is alive and is kept for a turn about to start."""
         return self.session.reserve()
 
+    def release(self) -> None:
+        """Undo :meth:`reserve`, for a turn that ended before its prompt."""
+        self.session.release()
+
     def close(self) -> None:
         """Flush/terminate this process generation and its commands, without deleting state.
 

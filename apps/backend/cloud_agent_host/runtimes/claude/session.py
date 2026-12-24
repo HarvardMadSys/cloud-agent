@@ -884,6 +884,11 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             self._reserved = True
             return self.process_alive()
 
+    def release(self) -> None:
+        """Let the process be given up again while nothing waits for it."""
+        with self._idle_choice:
+            self._reserved = False
+
     def process_alive(self) -> bool:
         """Whether the process still runs and takes another turn."""
         return not self._given_up and super().process_alive()

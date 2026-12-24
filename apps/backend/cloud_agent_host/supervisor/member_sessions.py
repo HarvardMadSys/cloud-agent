@@ -435,6 +435,7 @@ class MemberSessions:
                 raise SandboxError("member resident transport is not live")
             fence = Fence.of(group, member)
             group.idle_deadline = None
+            member.transport_used_by = token
         if not member.turn_lock.acquire(blocking=False):
             raise SessionBusy(f"chat {thread_id!r} already has a running turn")
         fences: TurnFences | None = None
@@ -1045,6 +1046,10 @@ class MemberSessions:
     ) -> SharedSessionDescriptor:
         """Release one failed member; restart/lose it without killing siblings.
 
+        A process from an earlier turn that this activation sent nothing stays, and with it the
+        commands that turn left in the background: a Stop before the prompt, or a turn handed
+        back to the queue, is not about them. The next beat reports it live.
+
         ``residency`` releases the lease only while it still names that residency.
         """
         with self._state.lock:
@@ -1069,7 +1074,12 @@ class MemberSessions:
             # start, a turn in admission and a fork each release their own, and releasing
             # theirs would let a second launch or turn run beside it.
             release_turn_lock = member.current_turn is not None
-            member.transport = None
+            unused = member.transport_used_by != token
+            if transport is not None and unused and not lost and transport.alive:
+                transport.release()
+                transport = None
+            else:
+                member.transport = None
             member.clear_turn()
             member.lease_token = None
             member.lease_owner = None
@@ -1077,6 +1087,8 @@ class MemberSessions:
             member.settlement_receipt = None
             if lost:
                 member.lose()
+            elif member.transport is not None:
+                member.resident_state = "live"
             else:
                 member.resident_state = "restarting" if member.native_session_id else "stopped"
             self._state.arm_idle_if_quiescent(group)
@@ -1311,6 +1323,7 @@ class MemberSessions:
     ) -> None:
         """Make a freshly opened process the member's live transport."""
         member.transport = transport
+        member.transport_used_by = lease_token
         member.process_generation += 1
         member.residency_generation = launch.residency_generation
         if lease_token is not None:
