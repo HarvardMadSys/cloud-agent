@@ -214,7 +214,8 @@ async def arm_finish_wakeup(conn: Any, turn: Any, *, job_id: str) -> None:
 
     Every wakeup parked behind this turn is released, and an automatic round
     arms a ``finish`` wakeup of its own, identified by the turn, so that a
-    replayed finish finds the one it already made.
+    replayed finish finds the one it already made. A report counts for the goal as
+    the owner has written it since, in place of the round that the write asked for.
     """
     thread_id = turn["thread_id"]
     if thread_id is None:
@@ -230,6 +231,12 @@ async def arm_finish_wakeup(conn: Any, turn: Any, *, job_id: str) -> None:
     )
     if turn["turn_source"] != "goal" or turn["goal_id"] is None:
         return
+    if await _reported_to_a_newer_revision(conn, thread_id=thread_id, job_id=job_id):
+        await void_goal_wakeups(conn, thread_id, "the round reported on the goal")
+        await arm_goal_wakeup(
+            conn, thread_id=thread_id, trigger="finish", trigger_ref=f"job:{job_id}"
+        )
+        return
     await insert_goal_wakeup(
         conn,
         thread_id=thread_id,
@@ -237,6 +244,32 @@ async def arm_finish_wakeup(conn: Any, turn: Any, *, job_id: str) -> None:
         revision=int(turn["goal_revision"] or 0),
         trigger="finish",
         trigger_ref=f"job:{job_id}",
+    )
+
+
+async def _reported_to_a_newer_revision(conn: Any, *, thread_id: str, job_id: str) -> bool:
+    """Whether a round reported on the active goal, which its owner wrote during the round.
+
+    A resume or a new round limit asks for the next round without looking at the last one, but
+    this one has said that the goal is complete, or needs an answer. A new objective is another
+    goal, about which the report says nothing, and a person's message comes before either.
+    """
+    return bool(
+        await conn.fetchval(
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM agent_jobs j JOIN agent_threads t ON t.id = j.thread_id
+                WHERE j.id = $2 AND t.id = $1
+                  AND t.goal_state = 'active' AND t.goal_id = j.goal_id
+                  AND t.goal_revision <> j.goal_revision
+                  AND j.state = 'succeeded' AND NOT j.cancel_requested
+                  AND j.goal_report_parse = 'valid'
+                  AND t.user_input_seq = j.input_seq_at_create
+            )
+            """,
+            thread_id,
+            job_id,
+        )
     )
 
 
