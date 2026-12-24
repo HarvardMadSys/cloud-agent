@@ -16,6 +16,10 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.service.enrollment import credential_path
 
 
+def _key(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
 def _receipt(
     terminal_id: str,
     state: str,
@@ -41,14 +45,23 @@ def _receipt(
 
 
 class ActionReceipts:
-    """Reserve before spawning; keep results after terminal eviction and broker restart."""
+    """Reserve before spawning; keep results until the workspace's sandbox is deleted."""
 
     def __init__(self, root: Path | None = None) -> None:
         self.root = root or credential_path().parent / "environment-actions"
 
     def _path(self, workspace_id: str, terminal_id: str) -> Path:
-        key = hashlib.sha256(json.dumps([workspace_id, terminal_id]).encode()).hexdigest()
-        return self.root / f"{key}.json"
+        return self.root / f"{_key(workspace_id)}-{_key(terminal_id)}.json"
+
+    def forget(self, workspace_id: str) -> None:
+        """Drop every receipt of a deleted sandbox, also a write that was cut short."""
+        for path in self.root.glob(f"{_key(workspace_id)}-*.lock"):
+            # A result being written is written first, or finds no receipt afterwards.
+            with path.open("a+") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                path.with_suffix(".json").unlink(missing_ok=True)
+        for path in self.root.glob(f"*{_key(workspace_id)}-*"):
+            path.unlink(missing_ok=True)
 
     def read(self, workspace_id: str, terminal_id: str) -> dict[str, Any] | None:
         """Return a terminal result, explicitly marking an interrupted launch as unknown."""
@@ -88,7 +101,8 @@ class ActionReceipts:
     def finish(self, workspace_id: str, terminal_id: str, result: dict[str, Any]) -> None:
         """Keep the first final result; reaping must not overwrite a successful exit."""
         path = self._path(workspace_id, terminal_id)
-        with path.with_suffix(".lock").open("a+") as lock:
+        # Not created: a command that ends after its sandbox was deleted leaves no file behind.
+        with path.with_suffix(".lock").open("r+") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             saved = json.loads(path.read_text())
             if saved["result"]["state"] in {"exited", "closed", "failed", "unknown"}:

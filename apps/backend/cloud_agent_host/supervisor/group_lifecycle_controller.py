@@ -17,6 +17,7 @@ from dataclasses import asdict, dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, NoReturn
 
+from cloud_agent_host.action_receipts import ActionReceipts
 from cloud_agent_host.archive.archive_failure_diagnostics import (
     _archive_failure_diagnostic,
     logged_stopped_archive_failure,
@@ -1157,6 +1158,8 @@ class GroupLifecycleController:
             with self._state.lock:
                 if check is not None:
                     self._state.require_lifecycle_check_locked(check)
+                # Together with the group, so that a late terminal DELETE adds none in between.
+                ActionReceipts().forget(spec.thread_id)
                 if group is not None:
                     self._forget_deleted_group_locked(spec, group)
                 self._state.condition.notify_all()

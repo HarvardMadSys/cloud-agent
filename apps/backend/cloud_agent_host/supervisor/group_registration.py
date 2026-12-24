@@ -12,6 +12,7 @@ import logging
 import time
 from typing import TYPE_CHECKING
 
+from cloud_agent_host.action_receipts import ActionReceipts
 from cloud_agent_host.archive.sandbox_checkpoints import (
     CheckpointArchiveInvalid,
     CheckpointNotLoaded,
@@ -42,7 +43,7 @@ from cloud_agent_host.supervisor.shared_session_state import (
 
 if TYPE_CHECKING:
     import builtins
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef
     from cloud_agent_shared.operation_profiling import (
@@ -434,6 +435,13 @@ class GroupRegistration:
         with self._state.lock:
             return thread_id in self._state.members
 
+    @contextlib.contextmanager
+    def holding(self, origin_thread_id: str) -> Iterator[bool]:
+        """Whether this supervisor holds that chat's sandbox, whose deletion waits meanwhile."""
+        with self._state.lock:
+            groups = self._state.groups.values()
+            yield any(group.spec.thread_id == origin_thread_id for group in groups)
+
     def admin_deletion_target_absent(
         self,
         thread_id: str,
@@ -450,6 +458,7 @@ class GroupRegistration:
         def forget(container_name: str) -> None:
             assert on_absent is not None
             on_absent(container_name)
+            ActionReceipts().forget(thread_id)
             self._archive.forget(sandbox_id)
 
         return prove_admin_deletion_target_absent(

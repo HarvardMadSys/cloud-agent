@@ -2953,12 +2953,14 @@ stored like a checkpoint.
 - **Preparation marker.** Installation writes
   `/var/lib/freeinference-broker/environment-setup-v1.json`, which the sandbox
   user cannot write. A container the host has no preparation receipt for, from a
-  snapshot or restored from a checkpoint, skips the install script when the
-  marker's fingerprint matches. Only one from a snapshot then runs the optional
-  update script (for steps that follow the source, such as code generation or
-  migrations), before the start script, with setup-time variables and a
-  15-minute limit. A failed update stops the turn like a failed installation and
-  can be retried.
+  snapshot, restored from a checkpoint or kept through an update of the host,
+  skips the install script when the marker's fingerprint matches. A script without
+  a fingerprint, such as the `setup_script` a chat was started with, is skipped
+  when the marker is that chat's own. Only a container from a snapshot then runs
+  the optional update script (for steps that follow the source, such as code
+  generation or migrations), before the start script, with setup-time variables
+  and a 15-minute limit. A failed update stops the turn like a failed
+  installation and can be retried.
 - **Team environments.** A team environment's snapshot serves every active
   member and counts toward the quota of the member who queued it; only the
   team's owner and admins can delete or rebuild it.
@@ -4874,19 +4876,25 @@ returns with expired tests removes their labelled containers before it
 acknowledges cleanup, and claims nothing new until then. Do not delete unrelated
 groups, or bypass lease and container identity checks, to free capacity.
 
-**Host state.** Keep these directories, in the host credential directory, across
-sandbox manager restarts:
+**Host state.** The sandbox manager keeps two directories of receipts under its
+`/var/lib/hybridinference`:
 
 - `environment-preparation` holds preparation receipts: binding, container and
   boot identities and masked steps, never values. Installation succeeds once per
   fixed workspace, and startup runs once per boot. A failed step stays visible
-  in the Environment tab and can be retried against the original binding.
+  in the Environment tab and can be retried against the original binding. An
+  update of the host starts with an empty directory: the
+  [preparation marker](#environment-installation-snapshots) in each sandbox then
+  says that its installation is done, and the start script runs again in the
+  chat's next turn.
 - `environment-actions` holds manual-action receipts. Each reserves its run
   before launching the command and keeps the masked result after the terminal is
-  gone. Deleting the directory removes the host's replay fence for requests
-  whose acknowledgement was lost. An interrupted launch without a recoverable
-  result is reported as `unknown` and never replayed automatically; check its
-  external effects before starting a new run with a different idempotency key.
+  gone, until the sandbox is deleted. Host Compose mounts the directory from
+  `AGENT_HOST_STATE_ROOT`, so that it outlives an update. Deleting it removes the
+  host's replay fence for requests whose acknowledgement was lost. An interrupted
+  launch without a recoverable result is reported as `unknown` and never replayed
+  automatically; check its external effects before starting a new run with a
+  different idempotency key.
 
 **A failed script.** When an environment's setup, update or start script fails
 or runs out of time, the run's recorded reason is

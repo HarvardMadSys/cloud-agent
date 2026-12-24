@@ -173,6 +173,8 @@ class _Backend:
             ),
             # Makes the shared tool home, which this container always can.
             exec_capture=lambda *_args, **_kwargs: SimpleNamespace(returncode=0),
+            read_environment_setup_marker=lambda *_args, **_kwargs: None,
+            write_environment_setup_marker=lambda *_args, **_kwargs: None,
             backend=SimpleNamespace(gid=10001),
         )
 

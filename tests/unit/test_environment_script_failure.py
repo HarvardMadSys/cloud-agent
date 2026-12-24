@@ -72,6 +72,7 @@ def _backend(script: Any) -> Any:
         manager=SimpleNamespace(
             inspect=lambda _name: inspection,
             exec_capture=lambda *_args, **_kwargs: SimpleNamespace(returncode=0),
+            read_environment_setup_marker=lambda *_args, **_kwargs: None,
             backend=SimpleNamespace(gid=10001),
         ),
         spawn_environment_script=lambda **_kwargs: script,

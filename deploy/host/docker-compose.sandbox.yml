@@ -260,8 +260,11 @@ services:
       # file.
       - ${AGENT_SANDBOX_GITHUB_RELAY_CA_FILE:-/dev/null}:/etc/hybridinference/github-relay-ca.pem:ro
       - ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/sandbox-archives:/var/lib/hybridinference/sandbox-archives
-      # The receipt child, never the credential-bearing parent.
+      # The receipt children, never the credential-bearing parent.
       - ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/upload-receipts:/var/lib/hybridinference/upload-receipts
+      # Which manual actions ran, and their results: kept only in the container,
+      # they are lost with every update, and a repeated request runs one again.
+      - ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/environment-actions:/var/lib/hybridinference/environment-actions
       # Read-only image blobs, named by digest.
       - ${AGENT_HOST_CONTAINERD_CONTENT_DIR:-/var/lib/containerd/io.containerd.content.v1.content}:/var/lib/hybridinference/containerd-content:ro
     networks:

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from cloud_agent_host.atomic_file import atomic_replace_bytes
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.service.enrollment import credential_path
 from cloud_agent_host.setup import run_setup
 from cloud_agent_shared.secret_redaction import SecretRedactor
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.setup import SetupResult
     from cloud_agent_shared.environment import BoundEnvironment
 
+logger = get_logger(__name__)
 
 # A running receipt is a recovery checkpoint, not a terminal stream; transitions and final
 # output are saved without delay.
@@ -215,7 +217,7 @@ class EnvironmentPreparation:
             receipt.setdefault("binding_id", environment.binding_id)
             receipt.setdefault("container_id", container_id)
             receipt.setdefault("steps", [])
-            if not receipt.get("setup_done") and environment.setup_fingerprint:
+            if not receipt.get("setup_done") and environment.setup_script:
                 self._adopt_installation(backend, environment, receipt, container_id, callback)
                 self._save(path, receipt)
             redactor = SecretRedactor(environment.secrets())
@@ -362,9 +364,10 @@ class EnvironmentPreparation:
     ) -> None:
         """Count an installation this container's layer already holds as done.
 
-        The container was created from an installation snapshot or restored from a checkpoint.
-        The same fingerprint means the same script and setup values. A snapshot was built for
-        another workspace, so its update script still runs here.
+        The container was created from an installation snapshot, restored from a checkpoint or
+        kept through an update that lost the receipt. The same fingerprint means the same script
+        and setup values; without one, only this binding's own marker does. A snapshot was built
+        for another workspace, so its update script still runs here.
         """
         try:
             raw = backend.manager.read_environment_setup_marker(
@@ -380,6 +383,8 @@ class EnvironmentPreparation:
         ):
             return
         from_snapshot = marker.get("binding_id") != environment.binding_id
+        if from_snapshot and not environment.setup_fingerprint:
+            return
         snapshot_id = marker.get("snapshot_id") if from_snapshot else None
         step: dict[str, Any] = {
             "phase": "setup",
@@ -403,15 +408,23 @@ class EnvironmentPreparation:
         backend: RetainedChatBackend, environment: BoundEnvironment, container_id: str
     ) -> None:
         """Record in the layer that this binding's installation is complete."""
-        if not environment.setup_fingerprint:
+        if not environment.setup_script:
             return
-        write_setup_marker(
-            backend.manager.write_environment_setup_marker,
-            backend.spec,
-            container_id,
-            setup_fingerprint=environment.setup_fingerprint,
-            binding_id=environment.binding_id,
-        )
+        try:
+            write_setup_marker(
+                backend.manager.write_environment_setup_marker,
+                backend.spec,
+                container_id,
+                setup_fingerprint=environment.setup_fingerprint,
+                binding_id=environment.binding_id,
+            )
+        except SandboxError:
+            # The script succeeded and the receipt says so. Failing here would only repeat it.
+            logger.warning(
+                "environment_setup_marker_not_written",
+                exc_info=True,
+                extra={"binding_id": environment.binding_id, "container_id": container_id},
+            )
 
     def status(self, backend: RetainedChatBackend, binding_id: str) -> dict[str, Any]:
         """Read a masked receipt for this exact running container only."""

@@ -178,6 +178,53 @@ def test_stop_before_delayed_action_launch_persists_a_tombstone(tmp_path):
     assert ActionReceipts(tmp_path).reserve("w", "term_run", "bound", "deploy")["state"] == "closed"
 
 
+def test_action_receipts_are_private_in_the_directory_docker_creates(tmp_path):
+    """Docker makes a missing mount source readable to every user of the server."""
+    tmp_path.chmod(0o755)
+    receipts = ActionReceipts(tmp_path)
+    receipts.reserve("w", "term_run", "bound", "deploy")
+    receipts.finish("w", "term_run", {"id": "term_run", "state": "exited", "output": "private"})
+    receipts.stop("w", "term_stopped")
+
+    assert {path.stat().st_mode & 0o777 for path in tmp_path.iterdir()} == {0o600}
+
+
+def test_a_deleted_sandbox_leaves_no_action_receipt(tmp_path):
+    """They lie in the host's state directory, from which nothing else removes them."""
+    receipts = ActionReceipts(tmp_path)
+    for workspace in ("w", "another-workspace"):
+        assert receipts.reserve(workspace, "term_run", "bound", "deploy") is None
+    receipts.stop("w", "term_stopped")
+    # What a write leaves whose manager was killed.
+    (tmp_path / f".{receipts._path('w', 'term_run').name}.x1y2z3.tmp").write_text("{")
+
+    receipts.forget("w")
+    # The command's process can end after its container is gone.
+    with pytest.raises(FileNotFoundError):
+        receipts.finish("w", "term_run", {"state": "exited"})
+
+    kept = receipts._path("another-workspace", "term_run")
+    assert set(tmp_path.iterdir()) == {kept, kept.with_suffix(".lock")}
+
+
+def test_a_result_written_while_its_sandbox_is_deleted_leaves_no_receipt(tmp_path, monkeypatch):
+    receipts = ActionReceipts(tmp_path)
+    receipts.reserve("w", "term_run", "bound", "deploy")
+    deletion = threading.Thread(target=receipts.forget, args=("w",))
+    save = receipts._save
+
+    def save_during_deletion(path, receipt):
+        deletion.start()
+        deletion.join(0.2)
+        save(path, receipt)
+
+    monkeypatch.setattr(receipts, "_save", save_during_deletion)
+    receipts.finish("w", "term_run", {"id": "term_run", "state": "exited"})
+    deletion.join(5)
+
+    assert list(tmp_path.iterdir()) == []
+
+
 class _RecordingSlowSpawner(_SlowSpawner):
     def __init__(self) -> None:
         super().__init__()
@@ -573,6 +620,7 @@ def _run_a_chatty_step(monkeypatch, tmp_path, phase, *, answer):
                 container_id="container-1", running=True, started_at="boot"
             ),
             exec_capture=lambda *_args, **_kwargs: SimpleNamespace(returncode=0),
+            read_environment_setup_marker=lambda *_args, **_kwargs: None,
             backend=SimpleNamespace(gid=10001),
         ),
         spawn_environment_script=lambda **_: script,

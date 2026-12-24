@@ -16,6 +16,8 @@ import pytest
 import yaml
 from deploy.release import artifact_compose as ac
 
+from cloud_agent_host.action_receipts import ActionReceipts
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 LOCAL_SOURCE = REPO_ROOT / "deploy/local/docker-compose.yml"
 LOCAL_DEV_SCRIPT = REPO_ROOT / "deploy/local/dev.sh"
@@ -301,6 +303,19 @@ def test_host_stacks_share_receipts_without_the_credential_root():
             if receipt_mount in service.get("volumes", [])
         } == {"runner", "sandbox-manager"}
         assert credential_mount not in services["sandbox-manager"]["volumes"]
+
+
+def test_action_receipts_outlive_the_sandbox_managers_container(monkeypatch):
+    """An update replaces that container, and every file no mount keeps is lost with it."""
+    monkeypatch.delenv("AGENT_HOST_CREDENTIAL_FILE", raising=False)
+    manager = rendered("host", None)["services"]["sandbox-manager"]
+    # No setting names the directory, so the mount must be where the code looks.
+    assert "AGENT_HOST_CREDENTIAL_FILE" not in manager["environment"]
+    # In the short form Docker creates it on a server that has none yet.
+    assert (
+        "${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/environment-actions:"
+        f"{ActionReceipts().root}"
+    ) in manager["volumes"]
 
 
 @pytest.mark.parametrize(

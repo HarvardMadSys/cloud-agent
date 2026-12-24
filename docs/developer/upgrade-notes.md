@@ -634,6 +634,25 @@ Hosts and the control plane can be updated in either order. A host of the earlie
 release does not report the state, so until it is updated it still claims a turn
 for a new sandbox and hands it back.
 
+### Servers keep which scripts and actions ran
+
+An update of a server no longer makes it forget which manual actions ran, and
+which chats ran the `setup_script` they were started with. The script is now
+recorded inside the chat's sandbox, so a restore or a move to another server
+keeps the record too. The receipts of actions are kept in `environment-actions`
+under `AGENT_HOST_STATE_ROOT`.
+
+- The update to this release still forgets the earlier ones. Such a script runs
+  once more in its chat's next turn, as after every update before.
+- There is nothing to prepare. Docker creates the directory, and the sandbox
+  manager runs as root, so it can also write to one that another user owns. With
+  an earlier Compose file a server keeps forgetting its actions.
+- A sandbox's receipts are deleted with the sandbox. The previous release does
+  not delete them: if a managed server goes back to it, remove
+  `environment-actions` before you release the server. Otherwise the release
+  stops with `orphan_state_present`. Nothing is lost, but the server stays leased
+  until you remove the directory and retry the release.
+
 ### Environment tests and prebuilds get the size set for sandboxes
 
 The container of an environment test or a prebuild now gets the CPU, memory and

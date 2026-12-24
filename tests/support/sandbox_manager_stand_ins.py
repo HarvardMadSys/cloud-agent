@@ -11,6 +11,7 @@ also be suspended, or stay open.
 from __future__ import annotations
 
 import threading
+from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -281,6 +282,9 @@ class SharedSupervisor:
 
     def owns(self, thread_id: str) -> bool:
         return thread_id in self.threads
+
+    def holding(self, _origin_thread_id: str):
+        return nullcontext(True)
 
     def status(self, thread_id: str):
         if not self.owns(thread_id):

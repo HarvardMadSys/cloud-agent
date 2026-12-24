@@ -534,6 +534,12 @@ def test_real_compose_keeps_persistent_mounts_outside_the_recipe(tmp_path: Path,
                 == (state / "enrollment/upload-receipts").resolve()
             )
             assert not receipt.get("read_only", False)
+        actions = manager_mounts["/var/lib/hybridinference/environment-actions"]
+        assert (
+            Path(actions["source"]).resolve()
+            == (state / "enrollment/environment-actions").resolve()
+        )
+        assert not actions.get("read_only", False)
         assert str(state / "enrollment") not in manager_mounts
     else:
         edge = document["services"]["edge"]["volumes"][0]

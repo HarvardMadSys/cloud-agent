@@ -541,8 +541,17 @@ class _TerminalManager:
                 raise HTTPException(status_code=409, detail="terminal workspace is not ready")
             return session
 
-    def delete(self, workspace_id: str, terminal_id: str) -> dict[str, Any]:
-        """Close a terminal, retaining it when cleanup needs to be retried."""
+    def delete(
+        self,
+        workspace_id: str,
+        terminal_id: str,
+        *,
+        sandbox_held: contextlib.AbstractContextManager[bool] | None = None,
+    ) -> dict[str, Any]:
+        """Close a terminal, retaining it when cleanup needs to be retried.
+
+        ``sandbox_held`` says whether the workspace's sandbox still exists, and keeps it so.
+        """
         with self._lock:
             session = self._sessions.get(workspace_id, {}).get(terminal_id)
         if session is None:
@@ -557,7 +566,10 @@ class _TerminalManager:
                         r"term_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
                         terminal_id,
                     ):
-                        self._action_receipts.stop(workspace_id, terminal_id)
+                        # A tombstone of a deleted sandbox would never be removed.
+                        with sandbox_held or contextlib.nullcontext(True) as held:
+                            if held:
+                                self._action_receipts.stop(workspace_id, terminal_id)
                     return {
                         "id": terminal_id,
                         "shell": "sh",
