@@ -205,6 +205,8 @@ export interface AgentDiffFile {
   add: number;
   del: number;
   lines: DiffLine[];
+  /** On either side: its lines are then where the link points. */
+  symlink?: true;
 }
 
 /** What one tool call consumed, as far as the turn's readings can say. */

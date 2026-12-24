@@ -32,6 +32,32 @@ function useNearView(ref: RefObject<HTMLElement>): boolean {
   return near;
 }
 
+/** Long enough for the files above to be drawn, and most of their reads to answer. */
+const SETTLE_MS = 1000;
+const READER_ACTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+
+/**
+ * Brings the section to the top, and again as the files above it are drawn at another height than
+ * the one held for them, until the reader does something. Returns what lets go of it.
+ */
+function holdInView(section: HTMLElement, stack: HTMLElement): () => void {
+  const place = () => section.scrollIntoView?.({ block: 'start' });
+  place();
+  if (typeof ResizeObserver === 'undefined') return () => {};
+  const observer = new ResizeObserver(place);
+  observer.observe(stack);
+  const acted = new AbortController();
+  const release = () => {
+    observer.disconnect();
+    acted.abort();
+  };
+  for (const act of READER_ACTS)
+    window.addEventListener(act, release, { signal: acted.signal, capture: true, passive: true });
+  const timer = setTimeout(release, SETTLE_MS);
+  acted.signal.addEventListener('abort', () => clearTimeout(timer));
+  return release;
+}
+
 export function LineCounts({
   of: { add, del },
   className = '',
@@ -108,12 +134,14 @@ export function ChangedFilesStack({
   // After the render that follows the choice: the jump selector gives focus back to itself as it
   // closes, and the file must have it in the end.
   useEffect(() => {
-    if (!reveal) return;
+    if (!reveal) return undefined;
     const section = Array.from(
       stack.current?.querySelectorAll<HTMLElement>('[data-changed-file]') ?? [],
     ).find((node) => node.dataset.changedFile === reveal.path);
-    section?.scrollIntoView?.({ block: 'start' });
-    section?.querySelector('h3')?.focus({ preventScroll: true });
+    if (!section) return undefined;
+    const release = holdInView(section, stack.current!);
+    section.querySelector('h3')?.focus({ preventScroll: true });
+    return release;
   }, [reveal]);
 
   return (

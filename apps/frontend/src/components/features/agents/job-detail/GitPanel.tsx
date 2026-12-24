@@ -40,10 +40,15 @@ const REPOSITORY_VIEWS: GitView[] = ['diff', 'review', 'commits'];
 // Without a repository there is no pull request to review.
 const SCRATCH_VIEWS: GitView[] = ['preview', 'diff', 'commits'];
 
-/** About how tall a file's diff is drawn. */
+/** About how tall a file's diff is drawn: its labels, its pictures and its lines. */
 const diffHeight = (file: AgentDiffFile, pictures: boolean) => {
-  const lines = Math.min(file.lines.length, MAX_DIFF_LINES) * 1.22;
-  return `${(lines + (pictures && changedPicture(file) ? 19.5 : 0)).toFixed(2)}rem`;
+  // Not `file.lines`: a binary patch runs to thousands of lines, and none is drawn.
+  const { lines, facts } = diffDisplay(file);
+  const shown = lines.slice(0, MAX_DIFF_LINES);
+  // A hunk's own line has room around it.
+  const rows = shown.length * 1.22 + shown.filter(({ marker }) => marker === 'hunk').length * 0.5;
+  const labels = facts.length || !lines.length ? 2.4 : 0;
+  return `${(labels + (pictures && changedPicture(file) ? 19.5 : 0) + rows).toFixed(2)}rem`;
 };
 const PREVIEW_HEIGHT = 'min(28rem, 60vh)';
 

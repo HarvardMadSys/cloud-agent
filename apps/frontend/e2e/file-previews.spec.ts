@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 import { openFiles } from './workspaceFiles';
@@ -189,24 +190,9 @@ test('a PDF shows its pages with their fonts, and one past the limit is read who
   expect(failures).toEqual([]);
 });
 
-test('a changed plot shows before and after in Diff, one above the other on a phone', async ({
-  page,
-}, info) => {
-  const { workspace, views } = await openFiles(page, {});
-  const title = await page.title();
-  const changed = [
-    'diff --git a/plot.png b/plot.png',
-    'index 1111111..2222222 100644',
-    'Binary files a/plot.png and b/plot.png differ',
-    'diff --git a/loss.svg b/loss.svg',
-    'index 1111111..2222222 100644',
-    '--- a/loss.svg',
-    '+++ b/loss.svg',
-    '@@ -1 +1 @@',
-    '-<svg>old</svg>',
-    '+<svg>new</svg>',
-  ].join('\n');
-  const changes = ['plot.png', 'loss.svg'].map((path) => ({ code: ' M', path }));
+/** Answers Git's reads with `patch`, and each picture with an old and a new one. */
+async function changePictures(page: Page, paths: string[], patch: string) {
+  const changes = paths.map((path) => ({ code: ' M', path }));
   await page.route(/\/jobs\/source\/git(\/metadata)?(\?|$)/, (route) =>
     route.fulfill({
       json: {
@@ -215,7 +201,7 @@ test('a changed plot shows before and after in Diff, one above the other on a ph
         branch: 'main',
         changes,
         change_count: changes.length,
-        patch: changed,
+        patch,
         commits: [],
       },
     }),
@@ -224,7 +210,11 @@ test('a changed plot shows before and after in Diff, one above the other on a ph
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
     'base64',
   );
-  const file = (path: string | null) => (path === 'loss.svg' ? PLOT : image);
+  const old = PLOT.replace('viewBox="0 0 200 100"', 'width="40" height="30"');
+  const file = (url: URL) => {
+    if (url.searchParams.get('path') !== 'loss.svg') return image;
+    return url.pathname.endsWith('/git/file') ? old : PLOT;
+  };
   for (const pattern of [
     '**/jobs/source/git/file?*',
     '**/jobs/source/files/download?*',
@@ -232,10 +222,33 @@ test('a changed plot shows before and after in Diff, one above the other on a ph
   ])
     await page.route(pattern, (route) =>
       route.fulfill({
-        body: file(new URL(route.request().url()).searchParams.get('path')),
+        body: file(new URL(route.request().url())),
         contentType: pattern.includes('image') ? 'image/png' : 'application/octet-stream',
       }),
     );
+}
+
+test('a changed plot shows before and after in Diff, one above the other on a phone', async ({
+  page,
+}, info) => {
+  const { workspace, views } = await openFiles(page, {});
+  const title = await page.title();
+  const changed = [
+    'diff --git a/plot.png b/plot.png',
+    'index 1111111..2222222 100644',
+    'GIT binary patch',
+    'literal 70',
+    'zcmeAS@N?(olHy`uVBq!ia0vp^j3CUx0wlM}@Gt=>Zci7-kP61+7cw2;s;>Yx',
+    '',
+    'diff --git a/loss.svg b/loss.svg',
+    'index 1111111..2222222 100644',
+    '--- a/loss.svg',
+    '+++ b/loss.svg',
+    '@@ -1 +1 @@',
+    '-<svg>old</svg>',
+    '+<svg>new</svg>',
+  ].join('\n');
+  await changePictures(page, ['plot.png', 'loss.svg'], changed);
   await views.getByRole('tab', { name: /^Git/ }).click();
   const git = workspace.getByLabel('Git workspace');
   await git.getByRole('button', { name: 'Refresh' }).click();
@@ -250,9 +263,51 @@ test('a changed plot shows before and after in Diff, one above the other on a ph
     expect(below.y).toBeGreaterThan(above.y + above.height);
     expect(below.x + below.width).toBeLessThanOrEqual(390);
   }
+  const width = (side: string) =>
+    git
+      .getByRole('img', { name: `loss.svg ${side} the change` })
+      .evaluate((node: HTMLImageElement) => node.naturalWidth);
+  expect(await width('before')).toBe(40);
+  expect(await width('after')).not.toBe(40);
   await expect(git.getByRole('region', { name: 'Diff for loss.svg' })).toContainText('new');
   await expect(git.getByText('Binary files have no line diff.')).toHaveCount(0);
   await git.getByRole('img', { name: 'loss.svg before the change' }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('diff.png') });
   expect(await page.title()).toBe(title);
+});
+
+test('a jump past plots that are not drawn yet lands on its file, and lets go of it', async ({
+  page,
+}) => {
+  const { workspace, views } = await openFiles(page, {});
+  const plots = Array.from({ length: 6 }, (_, index) => `plot-${index}.png`);
+  const patch = [
+    ...plots.flatMap((path) => [
+      `diff --git a/${path} b/${path}`,
+      'index 1111111..2222222 100644',
+      `Binary files a/${path} and b/${path} differ`,
+    ]),
+    'diff --git a/notes.txt b/notes.txt',
+    'new file mode 100644',
+    '@@ -0,0 +1,90 @@',
+    ...Array.from({ length: 90 }, (_, line) => `+line ${line}`),
+  ].join('\n');
+  await changePictures(page, [...plots, 'notes.txt'], patch);
+  await views.getByRole('tab', { name: /^Git/ }).click();
+  const git = workspace.getByLabel('Git workspace');
+  await git.getByRole('button', { name: 'Refresh' }).click();
+  await git.getByRole('combobox', { name: 'Jump to a file' }).click();
+  await page.getByRole('option', { name: /^notes\.txt / }).click();
+
+  const heading = git.getByRole('heading', { name: 'notes.txt' });
+  await expect(heading).toBeFocused();
+  await expect(git.getByRole('img', { name: 'plot-5.png after the change' })).toBeAttached();
+  const picker = (await git.locator('.agent-git-file-picker').boundingBox())!;
+  const section = git.locator('[data-changed-file="notes.txt"]');
+  const off = async () => (await section.boundingBox())!.y - (picker.y + picker.height);
+  await expect.poll(async () => Math.abs(await off())).toBeLessThan(2);
+
+  await section.hover();
+  await page.mouse.wheel(0, 300);
+  await expect.poll(off).toBeLessThan(-250);
 });

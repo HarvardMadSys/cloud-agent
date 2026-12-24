@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-24 00:30+0000\n"
+"POT-Creation-Date: 2026-12-24 00:42+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -3142,7 +3142,8 @@ msgstr ""
 "`.git/info/exclude`。一轮会显示该轮期间写入其中的图片（`GET "
 "/v1/agent/jobs/{job_id}/artifacts/images`，最多 200 张），`GET "
 "/v1/agent/jobs/{job_id}/files/image` 可以打开不超过 10 MiB 的 PNG、JPEG、GIF 和 WebP"
-" 文件。`GET /v1/agent/jobs/{job_id}/files/download` 以附件形式返回不超过 10 MiB 的任何工作区文件。"
+" 文件。`GET /v1/agent/jobs/{job_id}/files/download` 以附件形式返回不超过 10 MiB "
+"的任何工作区文件。"
 
 #: ../developer/operations.md:1347
 msgid ""
@@ -9383,7 +9384,7 @@ msgstr ""
 "`model_context_lengths` 和 `model_prices` 返回它们；缓存价格和 Base URL "
 "只在管理页面显示。列表没有给出的部分不显示；既没有描述、列表也没有给出任何数值的模型只显示它的 ID。"
 
-#: ../developer/operations.md:4427
+#: ../developer/operations.md:4426
 msgid ""
 "**What a request records.** When an answer ends, the relay adds its "
 "reported tokens, and their cost at the listed prices (rounded half up to "
@@ -9399,7 +9400,7 @@ msgstr ""
 " token；图像、音频和视频分别计 85、200 和 1,000 个 "
 "token），用量表会单独统计这些请求。服务商没有处理的请求不记录任何内容。"
 
-#: ../developer/operations.md:4435
+#: ../developer/operations.md:4434
 msgid ""
 "**Nothing limits use here.** There is no budget, quota or cap on "
 "spending, per owner or per model. The provider's own budget and limits on"
@@ -9411,7 +9412,7 @@ msgstr ""
 "**这里不限制用量**。花费没有预算、配额或上限，既不按所有者，也不按模型。花费由服务商对该密钥设置的预算和限制约束，所以请在服务商那里设置，并清楚一个所有者的大量使用会消耗所有人的额度。记录的费用只是按列表价格算出的数字，不是账单。Admin"
 " → Usage 把它显示为估算费用（[管理端 Usage 页面](#the-admin-usage-page)）。"
 
-#: ../developer/operations.md:4442
+#: ../developer/operations.md:4441
 msgid ""
 "**What the relay holds at once is bounded.** Every turn's requests pass "
 "through the one `model-relay` process, so what a single sandbox can make "
@@ -9420,14 +9421,14 @@ msgstr ""
 "**中继同时持有的内容有上限**。所有轮次的请求都经过同一个 `model-relay` "
 "进程，所以单个沙箱能让它持有多少内容是有上限的（`api/_model_relay_limits.py`）："
 
-#: ../developer/operations.md:4446
+#: ../developer/operations.md:4445
 msgid ""
 "A request's placeholder is checked against its turn before any of its "
 "body is read. A placeholder never expires, but one from a turn that is "
 "over costs a lookup and nothing more."
 msgstr "读取请求体之前，先按轮次检查请求的占位符。占位符永不过期，但已结束轮次的占位符只会消耗一次查询，别无其他。"
 
-#: ../developer/operations.md:4449
+#: ../developer/operations.md:4448
 msgid ""
 "At most 32 requests are in flight per residency, and 1,000 in all, as "
 "many as the relay keeps connections to providers. Each counts until its "
@@ -9436,14 +9437,14 @@ msgstr ""
 "每个 residency 同时最多有 32 个进行中的请求，总计最多 1,000 "
 "个，与中继到服务商保持的连接数相同。每个请求在其应答转发完毕之前都会计数。"
 
-#: ../developer/operations.md:4452
+#: ../developer/operations.md:4451
 msgid ""
 "A body is at most 32 MB and is held only until it has been handed to the "
 "provider: at most 64 MB per residency and 1 GB in all at once. It must "
 "arrive within two minutes."
 msgstr "请求体最大 32 MB，只在交给服务商之前暂存：同一时刻每个 residency 最多 64 MB，总计最多 1 GB。请求体必须在两分钟内到达。"
 
-#: ../developer/operations.md:4456
+#: ../developer/operations.md:4455
 msgid ""
 "A request past an in-flight cap is answered 429 with `Retry-After: 5` at "
 "once, before its body is read; a body past a byte cap is refused the same"
@@ -9461,7 +9462,7 @@ msgstr ""
 "同时也只解码一个，所以过大或故意构造得很耗资源的请求体不会让中继暂停其他应答；耗尽内存的请求体只会结束那个进程，而不是中继。这些上限按进程计算：要么只运行一个"
 " `model-relay` 副本，要么接受每个副本各自计数。"
 
-#: ../developer/operations.md:4465
+#: ../developer/operations.md:4464
 msgid ""
 "**Setting it up.** The control plane always runs the `model-relay` "
 "service on `127.0.0.1:8002` (`AGENT_MODEL_RELAY_BIND` / "
@@ -9482,7 +9483,7 @@ msgstr ""
 "`AGENT_MODEL_TUNNEL_*`。这样的主机会声明 `model-"
 "relay-v1`；只有这些主机会接到使用部署提供模型的轮次，没有这样的主机时管理页面会发出警告。"
 
-#: ../developer/operations.md:4475
+#: ../developer/operations.md:4474
 msgid ""
 "Make sure at least one host advertises the model relay. A host that **Add"
 " server** did not set up needs `AGENT_SANDBOX_MODEL_RELAY_URL=http"
@@ -9497,23 +9498,23 @@ msgstr ""
 "/sshd-tunnels.conf.example`](../../deploy/host/sshd-tunnels.conf.example)"
 " 中模型中继的 `Match User` 块，让这个账号只能做这一项转发："
 
-#: ../developer/operations.md:4486
+#: ../developer/operations.md:4485
 msgid ""
 "In **Admin → Settings → Models**, add the connection (a name, the Base "
 "URL and the key), let the save verify it, then enable it."
 msgstr "在 **Admin → Settings → Models** 中添加连接（名称、Base URL 和密钥），等保存时完成验证，然后启用它。"
 
-#: ../developer/operations.md:4489
+#: ../developer/operations.md:4488
 msgid "**Operating it:**"
 msgstr "**运维要点**："
 
-#: ../developer/operations.md:4491
+#: ../developer/operations.md:4490
 msgid ""
 "**A new key closes nothing**, because no process holds it. A new Base "
 "URL, disabling and deleting close every member process on the connection."
 msgstr "**换新密钥不会关闭任何进程**，因为没有进程持有它。新的 Base URL、停用和删除会关闭该连接上的所有成员进程。"
 
-#: ../developer/operations.md:4493
+#: ../developer/operations.md:4492
 msgid ""
 "**A new Base URL needs the key again.** The saved key goes only to the "
 "Base URL it was saved with, so an edit that changes the Base URL without "
@@ -9527,7 +9528,7 @@ msgstr ""
 "operator_model_connection_key_required`）；Base URL "
 "一旦改变，编辑表单就会要求输入密钥。想迁移连接而不轮换密钥，重新输入同一个密钥即可。"
 
-#: ../developer/operations.md:4498
+#: ../developer/operations.md:4497
 msgid ""
 "**The relay is on the path.** Requests and answers pass through the "
 "control plane, which stores and logs none of their content: one log line "
@@ -9540,7 +9541,7 @@ msgstr ""
 "ID、模型、状态、耗时），以及记录用量的 `agent_model_relay_charged`。`model-relay` "
 "重启（例如控制平面发布时）会切断进行中的响应；CLI 会重试，被切断的响应按估算记录。"
 
-#: ../developer/operations.md:4503
+#: ../developer/operations.md:4502
 msgid ""
 "**Use that could not be written** is retried after 1, 2, 5, 10, 30, 60 "
 "and 120 seconds, then every 5 minutes (`agent_model_relay_charge_retry`, "
@@ -9553,7 +9554,7 @@ msgstr ""
 " `agent_model_relay_charge_lost`，为可能已经写入的记录记录 "
 "`agent_model_relay_charge_unknown`。"
 
-#: ../developer/operations.md:4508
+#: ../developer/operations.md:4507
 msgid ""
 "**A refused key.** If the provider answers `401`, the relay answers `502`"
 " and lists the provider's models with the key itself, the way a "
@@ -9572,24 +9573,24 @@ msgstr ""
 "`agent_model_relay_key_refused` 并返回 "
 "`provider_refused_credential`，管理页面会显示从何时开始，直到某个请求成功或密钥被替换。否则，被拒绝的是请求而不是密钥（`provider_refused_request`），不会做任何标记。"
 
-#: ../developer/operations.md:4517
+#: ../developer/operations.md:4516
 msgid ""
 "**Nothing falls back** between a provided connection and an owner's own. "
 "`AGENT_MODEL_CONNECTIONS_ENABLED` switches both off."
 msgstr "部署提供的连接与所有者自己的连接之间**不会互相回退**。`AGENT_MODEL_CONNECTIONS_ENABLED` 会同时关闭两者。"
 
-#: ../developer/operations.md:4519
+#: ../developer/operations.md:4518
 msgid ""
 "**Claude Code** decides some features from the host name it is pointed "
 "at, so a provided connection to its vendor's own API behaves like any "
 "third-party endpoint."
 msgstr "**Claude Code** 会根据它所指向的主机名决定部分功能，所以连接到其厂商自家 API 的部署提供连接，表现与任何第三方端点相同。"
 
-#: ../developer/operations.md:4523
+#: ../developer/operations.md:4522
 msgid "Reusable cloud environments"
 msgstr "可复用的云环境"
 
-#: ../developer/operations.md:4525
+#: ../developer/operations.md:4524
 msgid ""
 "Environments are always available: Settings, task selection and the "
 "Environment tab always show them, and `/config` always returns "
@@ -9599,7 +9600,7 @@ msgstr ""
 "环境功能始终可用：Settings、任务选择和 Environment 标签页总会显示它们，`/config` "
 "也总会返回环境限制。没有环境的任务使用基础环境，不做任何准备。"
 
-#: ../developer/operations.md:4529
+#: ../developer/operations.md:4528
 msgid ""
 "Environment variables and Secrets are encrypted with "
 "`AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under a separate `hybridinference"
@@ -9611,7 +9612,7 @@ msgstr ""
 "`hybridinference/environment-variable/v1` "
 "域下加密。把这个密钥与凭据存储一起备份；不重新加密就更换它，会让旧的绑定无法读取。所有者的读取和历史 API 从不返回 Secrets。"
 
-#: ../developer/operations.md:4535
+#: ../developer/operations.md:4534
 msgid ""
 "**Environment tests** obey the deployment pin, compute admission, replica"
 " attestation and host slot limits. Each reserves one local slot on a "
@@ -9628,13 +9629,13 @@ msgstr ""
 " 或仓库写入授权。取消会立即用栅栏封住结果，但槽位在确认清理完成或租约过期之前一直保持租用；回收进程会让租约和超过 30 "
 "分钟的执行过期。带着已过期测试回来的主机，会在确认清理之前先删除那些带标签的容器，在此之前不认领新任务。不要为了腾出容量而删除无关的组，或绕过租约和容器身份检查。"
 
-#: ../developer/operations.md:4545
+#: ../developer/operations.md:4544
 msgid ""
 "**Host state.** Keep these directories, in the host credential directory,"
 " across sandbox manager restarts:"
 msgstr "**主机状态**。以下目录位于主机凭据目录中，在 Sandbox Manager 重启之间要保留："
 
-#: ../developer/operations.md:4548
+#: ../developer/operations.md:4547
 msgid ""
 "`environment-preparation` holds preparation receipts: binding, container "
 "and boot identities and masked steps, never values. Installation succeeds"
@@ -9646,7 +9647,7 @@ msgstr ""
 "保存准备回执：绑定、容器和启动的身份，以及屏蔽后的步骤，从不包含变量值。每个固定的工作区只安装成功一次，每次启动运行一次启动脚本。失败的步骤会一直显示在"
 " Environment 标签页中，可以针对原来的绑定重试。"
 
-#: ../developer/operations.md:4552
+#: ../developer/operations.md:4551
 msgid ""
 "`environment-actions` holds manual-action receipts. Each reserves its run"
 " before launching the command and keeps the masked result after the "
@@ -9660,7 +9661,7 @@ msgstr ""
 "保存手动操作的回执。每个回执在启动命令之前预留其运行，并在终端关闭后保留屏蔽后的结果。删除该目录会移除主机针对确认丢失的请求的重放栅栏。中断且无法恢复结果的启动会报告为"
 " `unknown`，从不自动重放；在用不同的幂等键开始新的运行之前，先检查它在外部造成的影响。"
 
-#: ../developer/operations.md:4559
+#: ../developer/operations.md:4558
 msgid ""
 "**A failed script.** When an environment's setup, update or start script "
 "fails or runs out of time, the run's recorded reason is `Environment "
@@ -9676,7 +9677,7 @@ msgstr ""
 "124。Chat 和 Trajectory 中的运行详情会显示该原因；管理页面只显示脚本失败及其退出码。准备过程的其他任何失败，例如 Docker"
 " 的失败，按下一段所述记录。"
 
-#: ../developer/operations.md:4567
+#: ../developer/operations.md:4566
 msgid ""
 "When a sandbox or the start of its agent fails for another reason, the "
 "error's text may quote Docker, the host or the agent's CLI, so the run "
@@ -9696,7 +9697,7 @@ msgstr ""
 "`shared live chat failed unexpectedly`。管理页面会区分每一种失败。主机以 `run failed` "
 "记录原因，其中包含阶段和任务 ID，已知的 Secrets 已遮盖。专为所有者编写的原因保留原文，例如 agent 需要登录，或仓库超过导入上限。"
 
-#: ../developer/operations.md:4578
+#: ../developer/operations.md:4577
 msgid ""
 "A terminal's owner sees the same script message when the script runs "
 "because they opened a terminal, and never the text of a Docker or host "
@@ -9709,7 +9710,7 @@ msgstr ""
 "或主机错误的原文。如果无法为终端连接或启动工作区，所有者只会看到 `terminal is unavailable`。sandbox "
 "manager 以 `terminal request failed` 记录原因，其中环境的 Secrets 已遮盖。"
 
-#: ../developer/operations.md:4584
+#: ../developer/operations.md:4583
 msgid ""
 "The Files and Git views and the workspace download never show an owner "
 "the text of a Docker or host error either. A failure whose text could "
@@ -9724,7 +9725,7 @@ msgstr ""
 "workspace inspection failed` 答复，sandbox manager 以 `workspace request "
 "failed` 记录原因。终端请求也可能得到 `workspace is unavailable`，因为控制平面会先向主机登记该聊天。"
 
-#: ../developer/operations.md:4592
+#: ../developer/operations.md:4591
 msgid ""
 "When the host cannot copy the chat for a Fork, a failure whose text could"
 " quote Docker, the host or the agent's CLI is answered with `chat could "
@@ -9735,7 +9736,7 @@ msgstr ""
 "forked` 答复。sandbox manager 以 `fork request failed` 记录原因，其中两个聊天的凭据和 "
 "Secrets 都已遮盖。"
 
-#: ../developer/operations.md:4597
+#: ../developer/operations.md:4596
 msgid ""
 "The output of tests, preparation and actions is stored masked and "
 "bounded, with each NUL and unpaired surrogate replaced by U+FFFD, because"
@@ -9746,7 +9747,7 @@ msgstr ""
 "测试、准备和操作的输出会经过屏蔽并限制大小后保存，其中每个 NUL 和未配对的代理字符都会替换为 U+FFFD，因为 Postgres "
 "两者都无法存储。归档且不再被引用的环境版本会在 30 天后回收；已有的工作区和测试绑定会保留其加密值，用于屏蔽。"
 
-#: ../developer/operations.md:4603
+#: ../developer/operations.md:4602
 msgid ""
 "Setup, startup and actions share executable package data in `/workspace"
 "/.cloud-agent-tools`, excluded through Git's local exclude file, and "
@@ -9757,7 +9758,7 @@ msgstr ""
 "安装脚本、启动脚本和操作共享 `/workspace/.cloud-agent-tools` 中的可执行包数据，该目录通过 Git "
 "的本地排除文件排除，成员的凭据主目录保持私有。运行时刷新从下一轮开始生效，正在运行的服务保留旧值。启动恢复只允许接下来再进行一轮人工对话，从不算作永久成功。"
 
-#: ../developer/operations.md:4609
+#: ../developer/operations.md:4608
 msgid ""
 "Owner-provided credentials can be read and sent outside by user code over"
 " the normal network. Masking known values does not cover encoded secrets,"
@@ -9768,11 +9769,11 @@ msgstr ""
 "所有者提供的凭据可以被用户代码读取，并通过普通网络发送出去。对已知值的屏蔽不覆盖编码后的秘密、所有者直接打开的终端或文件，也不覆盖 Git "
 "推送，平台也不会扫描任何推送。平台持有的长期凭据、保留的变量名和固定的网络仍受保护。"
 
-#: ../developer/operations.md:4615
+#: ../developer/operations.md:4614
 msgid "Team environments"
 msgstr "团队环境"
 
-#: ../developer/operations.md:4617
+#: ../developer/operations.md:4616
 msgid ""
 "A team's owner and admins can create environments for the team: in "
 "**Settings → Environments**, **New environment** or **Copy** offers the "
@@ -9788,7 +9789,7 @@ msgstr ""
 "会列出他们拥有或管理的团队。每个活跃成员都能在那里以及新任务选择器中看到这些环境（标有团队名称），并可以查看、测试、复制和选用。只有所有者和管理员能编辑、恢复、移除、重建或删除快照（其他人会得到"
 " 403），创建、编辑和移除团队环境都会记录在团队的审计日志中。"
 
-#: ../developer/operations.md:4625
+#: ../developer/operations.md:4624
 msgid ""
 "**Each member's own container.** A team environment is shared "
 "configuration, not a shared workspace. A member's task runs in that "
@@ -9802,7 +9803,7 @@ msgstr ""
 " MCP "
 "连接，并且只在运行时加入该成员的个人全局变量（仅安装阶段的变量不加入，同名变量以团队的定义为准）。因此每个成员的安装结果都相同，团队才能共享快照。"
 
-#: ../developer/operations.md:4632
+#: ../developer/operations.md:4631
 msgid ""
 "**Secrets are shared.** Every member who can run a task with a team "
 "environment can read its Secrets from inside that task, as the dialog "
@@ -9812,7 +9813,7 @@ msgstr ""
 "**Secrets 是共享的**。每个能用团队环境运行任务的成员，都能在任务内部读取它的 "
 "Secrets，对话框中也会这样提示。请把它们视为整个团队都知道的内容，有不应继续持有的成员离开后，及时轮换。"
 
-#: ../developer/operations.md:4636
+#: ../developer/operations.md:4635
 msgid ""
 "**Leaving.** A binding records the team and the member's access "
 "generation. When a member leaves or is removed, or the team is deleted, "
@@ -9833,7 +9834,7 @@ msgstr ""
 " 409；成员仍然可以关闭自己已打开的终端，在关闭之前，终端的 shell "
 "会保留它已经读到的内容。重新加入不会让旧对话恢复，成员的仓库默认设置如果指向他已无法使用的团队环境，会在他下次创建任务时被清除；他在该仓库创建自己的环境时也会清除，新环境随即成为默认环境。"
 
-#: ../developer/operations.md:4648
+#: ../developer/operations.md:4647
 msgid ""
 "**Removal.** Removing a team environment clears every member's default "
 "that names it; conversations already bound keep their fixed "

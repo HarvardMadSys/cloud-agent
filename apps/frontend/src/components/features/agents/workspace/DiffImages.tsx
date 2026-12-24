@@ -22,7 +22,7 @@ const isSvg = (path: string) => /\.svg$/i.test(path);
 
 /** Null for a file that is no picture, or whose picture did not change. */
 export function changedPicture(file: AgentDiffFile): ChangedPicture | null {
-  if (!isSvg(file.path) && !looksLikeImage(file.path)) return null;
+  if (file.symlink || !(isSvg(file.path) || looksLikeImage(file.path))) return null;
   const { lines, facts } = diffDisplay(file);
   const has = (kind: string) => facts.some((fact) => fact.kind === kind);
   if (has('typeChanged') || !(lines.length || has('binary'))) return null;
@@ -36,13 +36,17 @@ export function changedPicture(file: AgentDiffFile): ChangedPicture | null {
 type Side = 'before' | 'after';
 type Shown = { url: string; drawing?: { fill: boolean } };
 
+/** What a repository holds in place of a file that Git LFS keeps elsewhere. */
+const LFS_POINTER = 'version https://git-lfs.github.com/spec/v1';
+
 async function readPicture(jobId: string, side: Side, path: string, signal: AbortSignal) {
   if (side === 'after' && !isSvg(path)) return getAgentJobImage(jobId, path, signal);
   const read = side === 'after' ? downloadAgentJobFile : downloadAgentJobBaseFile;
   return read(jobId, path, signal);
 }
 
-async function shownPicture(path: string, blob: Blob): Promise<Shown> {
+async function shownPicture(path: string, blob: Blob): Promise<Shown | 'lfs'> {
+  if ((await blob.slice(0, LFS_POINTER.length).text()) === LFS_POINTER) return 'lfs';
   if (!isSvg(path)) return { url: URL.createObjectURL(blob) };
   const source = await blob.text();
   return { url: svgDataUrl(source), drawing: { fill: !svgHasWidth(source) } };
@@ -50,7 +54,7 @@ async function shownPicture(path: string, blob: Blob): Promise<Shown> {
 
 /** The last picture read stays until the next one is here. */
 function usePicture(jobId: string, side: Side, path: string, version: string) {
-  const [shown, setShown] = useState<Shown | 'failed' | null>(null);
+  const [shown, setShown] = useState<Shown | 'lfs' | 'failed' | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
@@ -58,14 +62,14 @@ function usePicture(jobId: string, side: Side, path: string, version: string) {
     const read = async () => {
       const next = await shownPicture(path, await readPicture(jobId, side, path, signal));
       if (!signal.aborted) setShown(next);
-      else if (next.url.startsWith('blob:')) URL.revokeObjectURL(next.url);
+      else if (next !== 'lfs' && next.url.startsWith('blob:')) URL.revokeObjectURL(next.url);
     };
     read().catch(() => {
       if (!signal.aborted) setShown('failed');
     });
     return () => controller.abort();
   }, [attempt, jobId, path, side, version]);
-  const url = shown && shown !== 'failed' ? shown.url : undefined;
+  const url = shown && typeof shown !== 'string' ? shown.url : undefined;
   useEffect(
     () => () => {
       if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
@@ -111,6 +115,10 @@ function Picture({
             onRetry={retry}
             className="m-auto p-4 text-[12px]"
           />
+        ) : shown === 'lfs' ? (
+          <p className="m-auto p-4 text-center text-[12px] text-secondary">
+            {t('gitPanel.pictureInLfs')}
+          </p>
         ) : shown ? (
           <FittedImage src={shown.url} alt={name} onError={fail} drawing={shown.drawing} />
         ) : (

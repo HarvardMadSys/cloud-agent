@@ -208,7 +208,7 @@ async def test_a_file_as_it_was_is_read_from_the_commit_the_diff_starts_at(
         transport=ASGITransport(app=_build_app(store)), base_url="http://t"
     ) as c:
         job_id, workspace_id, foreign = await _owned_and_foreign(c, store)
-        job = await store.conversation_queries.get_job(job_id)
+        store.jobs[job_id]["base_sha"] = "b" * 40
         fetched = await c.get(f"/v1/agent/jobs/{job_id}/git/file", params={"path": "a/plot.png"})
         refused = await c.get(f"/v1/agent/jobs/{foreign}/git/file", params={"path": "a/plot.png"})
         traversal = await c.get(f"/v1/agent/jobs/{job_id}/git/file", params={"path": "../x"})
@@ -218,7 +218,7 @@ async def test_a_file_as_it_was_is_read_from_the_commit_the_diff_starts_at(
     assert fetched.headers["content-type"] == "application/octet-stream"
     assert refused.status_code == 404
     assert traversal.status_code == 400
-    assert sandbox_manager.calls == [("base", workspace_id, ("a/plot.png", job["base_sha"]))]
+    assert sandbox_manager.calls == [("base", workspace_id, ("a/plot.png", "b" * 40))]
 
 
 async def test_the_artifacts_screenshots_are_listed_since_a_time(store: FakeStorage, monkeypatch):
