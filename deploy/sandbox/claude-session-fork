@@ -122,6 +122,8 @@ def _is_interrupt(entry: dict[str, Any], content: object) -> bool:
         return True
     return (
         entry.get("rowSource") != "local"
+        # What a prompt has instead in the files of 2.1.200 to 2.1.300.
+        and not entry.get("promptSource")
         and isinstance(content, list)
         and len(content) == 1
         and isinstance(content[0], dict)

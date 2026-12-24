@@ -163,6 +163,7 @@ def test_claude_fork_does_not_count_a_task_notification_as_a_turn(
         anchor(messages, 4)
 
 
+@pytest.mark.parametrize("prompt", [{"rowSource": "local"}, {"promptSource": "sdk"}])
 @pytest.mark.parametrize(
     ("text", "mark"),
     [
@@ -174,11 +175,12 @@ def test_claude_fork_does_not_count_a_task_notification_as_a_turn(
     ],
 )
 def test_claude_fork_does_not_count_an_interrupt_as_a_turn(
-    monkeypatch: pytest.MonkeyPatch, text: str, mark: dict
+    monkeypatch: pytest.MonkeyPatch, text: str, mark: dict, prompt: dict
 ) -> None:
     """A Stop leaves a user record of Claude's own after the stopped prompt.
 
-    So does the host's stop of a turn that Claude opened between two prompts.
+    So does the host's stop of a turn that Claude opened between two prompts. A prompt names
+    its source, in one field or, up to 2.1.300, in the other.
     """
     anchor = _claude_script(monkeypatch)["assistant_anchor"]
 
@@ -192,13 +194,13 @@ def test_claude_fork_does_not_count_an_interrupt_as_a_turn(
         }
 
     messages = [
-        message("user", "user-1", "run the server", rowSource="local"),
+        message("user", "user-1", "run the server", **prompt),
         message("assistant", "assistant-1"),
         message("user", "interrupt", text, **mark),
-        message("user", "user-2", "go on", rowSource="local"),
+        message("user", "user-2", "go on", **prompt),
         message("assistant", "assistant-2"),
         # The same words from the owner are their turn.
-        message("user", "user-3", text, rowSource="local"),
+        message("user", "user-3", text, **prompt),
         message("assistant", "assistant-3"),
     ]
 
