@@ -315,11 +315,14 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             candidates = await conn.fetch(
                 "SELECT h.host FROM agent_runner_hosts h "
                 "WHERE h.removal_requested_at IS NOT NULL AND h.slots_used = 0 "
-                f"AND {env_runs_holding_slots('h.host')} = 0 "
                 "AND NOT (" + _REMOVAL_WAITS_SQL + ") ORDER BY h.host"
             )
             for candidate in candidates:
                 host = candidate["host"]
+                # Not in the query above: without a removal this pass, which also recovers
+                # attempts, must not wait for the environments' own maintenance.
+                if await conn.fetchval(f"SELECT {env_runs_holding_slots('$1')}", host):
+                    continue
                 async with conn.transaction():
                     # Before any row: a registration that already checked its token finishes
                     # first, and a later one finds it deleted.
