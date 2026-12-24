@@ -1400,6 +1400,20 @@ Chrome DevTools presets drive that browser.
   relay token. A server affects only its own slot, and a failure leaves the chat
   without those tools but still runs the turn; the host logs the step that
   failed.
+- **A server that is not ready.** Servers start when they are admitted, before the
+  CLI asks for their tools. The gateway's answer leaves out a server whose program
+  runs for a minute without answering, for example because it waits for a login,
+  and one still being installed after two and a half minutes. The first message
+  waits that long, and the other servers' tools are there. The server left out goes
+  on starting, up to three minutes in all, and its tools appear the next time the
+  chat's CLI starts. Until it has answered once, each new start of it is waited for
+  only 10 seconds. It is recorded as `mcp_server_failed`
+  ([Sandbox incidents](#sandbox-incidents)), so the chat shows it and the agent's
+  next prompt says it.
+- **How long the CLIs wait.** Every CLI waits up to 180 seconds for the gateway
+  (`SANDBOX_TOOLS_LIMIT_S`), Pi longer. Claude Code has one limit for all its MCP
+  servers, so in a chat with sandbox servers it waits that long for the relay too,
+  if the relay accepts a connection and never answers.
 - **The gateway's address.** The gateway starts at the first launch that names
   sandbox servers. Its start fails while another user listens where a
   connection to its address would arrive, and the host's log names that uid:

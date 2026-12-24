@@ -17,6 +17,7 @@ from tests.unit.test_live_sessions import _LiveProcess, _protocol_context, _turn
 from cloud_agent_host.drivers import TurnInput
 from cloud_agent_host.runtimes import TEXT_LIMITS, OpencodeRuntime, cut_once_masked
 from cloud_agent_host.runtimes.live import driver_for
+from cloud_agent_shared.sandbox_mcp import SANDBOX_TOOLS_LIMIT_S
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 
@@ -1533,6 +1534,33 @@ def _alive(pid: int) -> bool:
     except (OSError, IndexError):
         return False
     return state not in {"Z", "X"}
+
+
+@pytest.mark.parametrize("runtime", ["opencode", "kilo"])
+@pytest.mark.parametrize(
+    ("servers", "limit"),
+    [(["session"], 35), (["session", "sandbox"], SANDBOX_TOOLS_LIMIT_S)],
+)
+def test_the_start_waits_for_the_sandbox_s_own_servers(
+    runtime, servers, limit, tmp_path, monkeypatch
+):
+    """The turn failed after 35 s, while the sandbox's gateway still waited for a server."""
+    live = _StuckAbortBridge(runtime, tmp_path, monkeypatch)
+    monkeypatch.setenv("AGENT_MCP_SERVERS", json.dumps(dict.fromkeys(servers, "http://x/mcp")))
+    request, limits = live.bridge.request, []
+
+    def answered(method, path, *args, **kwargs):
+        if path != "/mcp":
+            return request(method, path, *args, **kwargs)
+        limits.append(kwargs["timeout"])
+        return {name: {"status": "connected"} for name in servers}
+
+    live.bridge.request = answered
+    try:
+        live.bridge.start()
+        assert limits == [limit]
+    finally:
+        live.bridge.stop()
 
 
 @pytest.mark.parametrize("runtime", ["opencode", "kilo"])
