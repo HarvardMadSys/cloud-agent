@@ -955,6 +955,190 @@
   }
 
   /*
+   * Nimbo, the mascot, on the edge of the new-task box with its feet over the side. It is out of
+   * the flow, so nothing makes way for it. Its mood is in `data-mood`; reduced motion stops the
+   * movements below, and the face still changes.
+   */
+  .ui-nimbo {
+    @apply absolute z-10 block cursor-grab touch-none select-none rounded-2xl;
+    --ui-nimbo-look: translate(0, 0);
+    color: #46557a;
+    right: 12px;
+    bottom: calc(100% - 9px);
+    width: 52px;
+    height: 45px;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .dark .ui-nimbo {
+    color: #8c9cc4;
+  }
+
+  .ui-nimbo[data-mood='held'] {
+    @apply z-20 cursor-grabbing;
+  }
+
+  @media (min-width: 640px) {
+    .ui-nimbo {
+      right: 28px;
+      bottom: calc(100% - 12px);
+      width: 74px;
+      height: 64px;
+    }
+  }
+
+  .ui-nimbo svg * {
+    transform-box: fill-box;
+  }
+
+  .ui-nimbo-puff {
+    fill: #e3ebf8;
+    transition: fill var(--ui-duration-enter) var(--ui-ease);
+  }
+
+  .ui-nimbo[data-mood='stormy'] .ui-nimbo-puff {
+    fill: #aab6cd;
+  }
+
+  .ui-nimbo-cheeks {
+    opacity: 0.6;
+    transition: opacity var(--ui-duration-enter) var(--ui-ease);
+  }
+
+  .ui-nimbo[data-mood='happy'] .ui-nimbo-cheeks,
+  .ui-nimbo[data-mood='cheering'] .ui-nimbo-cheeks {
+    opacity: 1;
+  }
+
+  .ui-nimbo-body {
+    transform-origin: 50% 100%;
+    animation: ui-nimbo-breathe 3.6s ease-in-out infinite;
+  }
+
+  .ui-nimbo[data-mood='asleep'] .ui-nimbo-body {
+    animation: ui-nimbo-breathe 5.4s ease-in-out infinite;
+  }
+
+  .ui-nimbo-eyes {
+    transform: var(--ui-nimbo-look);
+    transition: transform var(--ui-duration-fast) var(--ui-ease);
+  }
+
+  .ui-nimbo-eyes ellipse {
+    transform-origin: center;
+    animation: ui-nimbo-blink 5.2s linear infinite;
+  }
+
+  .ui-nimbo-feet rect {
+    transform-origin: 50% 0;
+    animation: ui-nimbo-kick 2.8s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo-feet rect:last-child {
+    animation-delay: -1.4s;
+  }
+
+  .ui-nimbo[data-mood='held'] .ui-nimbo-feet rect {
+    animation: ui-nimbo-kick 0.28s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo[data-mood='asleep'] .ui-nimbo-feet rect {
+    animation: none;
+  }
+
+  .ui-nimbo-scarf {
+    transform-origin: 0 0;
+    animation: ui-nimbo-kick 3.2s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo-rain path {
+    animation: ui-nimbo-rain 0.7s linear infinite;
+  }
+
+  .ui-nimbo-rain path:nth-child(even) {
+    animation-delay: -0.35s;
+  }
+
+  .ui-nimbo-rainbow {
+    animation: ui-fade-in var(--ui-duration-gentle) var(--ui-ease) backwards;
+  }
+
+  .ui-nimbo-snore path {
+    animation: ui-nimbo-snore 2.8s ease-out infinite backwards;
+  }
+
+  .ui-nimbo-snore path:last-child {
+    animation-delay: 0.9s;
+  }
+
+  .ui-nimbo-sparks path {
+    transform-origin: center;
+    animation: ui-nimbo-spark 0.9s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo-sparks path:nth-child(2) {
+    animation-delay: -0.5s;
+  }
+
+  @keyframes ui-nimbo-breathe {
+    50% {
+      transform: scale(1.02, 0.965);
+    }
+  }
+
+  @keyframes ui-nimbo-blink {
+    0%,
+    95%,
+    100% {
+      transform: none;
+    }
+    97.5% {
+      transform: scaleY(0.1);
+    }
+  }
+
+  @keyframes ui-nimbo-kick {
+    from {
+      transform: rotate(-9deg);
+    }
+    to {
+      transform: rotate(9deg);
+    }
+  }
+
+  @keyframes ui-nimbo-rain {
+    from {
+      opacity: 1;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+  }
+
+  @keyframes ui-nimbo-snore {
+    from {
+      opacity: 0;
+      transform: translate(-4px, 8px) scale(0.6);
+    }
+    40% {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+      transform: translate(4px, -8px);
+    }
+  }
+
+  @keyframes ui-nimbo-spark {
+    from {
+      opacity: 0.35;
+      transform: scale(0.6);
+    }
+  }
+
+  /*
    * The new-task page's parts arrive one after another. Filled backwards only, so nothing is left
    * on them at rest. The workspace's own entrance (pageEntrance.ts) runs over the same time and
    * curve, so the two multiply into one fade.

@@ -39,6 +39,7 @@ import { NewTaskFrame, NewTaskHeading } from './NewTaskHeading';
 import { NewTaskNotices } from './NewTaskNotices';
 import { NewTaskPrompt } from './NewTaskPrompt';
 import { NewTaskStatus } from './NewTaskStatus';
+import { NimboOnBox } from './nimbo/NimboOnBox';
 import { SourceControlNotice } from './SourceControlNotice';
 import { selectableRepos } from './repositoryChoice';
 import { runReadiness } from './runReadiness';
@@ -347,6 +348,15 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         style={{ '--ui-welcome-order': 1 } as CSSProperties}
         className={`${taskBoxClass(still)} ${drop.className} ${locked || noRepositories ? 'mt-3' : 'mt-8'} ${locked ? 'bg-surface-muted' : ''}`}
       >
+        {/* Before the prompt, where the caret starts: Tab goes on to the task's own controls. */}
+        <NimboOnBox
+          locked={locked}
+          noRepositories={noRepositories}
+          config={config}
+          modes={modes}
+          taskBox={taskBox}
+          cheering={submitting}
+        />
         <ComposerFrame.Provider value={composerFrame}>
           <NewTaskPrompt
             taskBox={taskBox}

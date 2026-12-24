@@ -5,6 +5,7 @@ import { useT } from '@/components/providers';
 import { NEW_TASK_PROMPT_ID } from '../firstRun';
 import { useOpening } from '../opening';
 import { NewTaskFrame, NewTaskHeading, SUGGESTIONS_ROOM } from './NewTaskHeading';
+import { NimboSeated } from './nimbo/Nimbo';
 import { AvatarTile } from './UserAvatar';
 import { TASK_PROMPT, taskBoxClass, TaskControlsOutline } from './taskBox';
 
@@ -35,6 +36,7 @@ export function NewTaskOpening({ userId }: { userId: string | undefined }) {
     <NewTaskFrame>
       <NewTaskHeading avatar={<AvatarTile />} temporary={false} firstVisit={false} still />
       <div className={`${taskBoxClass(true)} mt-8`}>
+        <NimboSeated />
         <textarea
           ref={prompt}
           rows={3}
