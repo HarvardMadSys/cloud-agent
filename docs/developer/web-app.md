@@ -2481,9 +2481,11 @@ A Markdown file reads as a document, rendered the way GitHub renders it, and
 relative link opens that file in the pane, and any other link opens in a new
 tab. A picture the repository holds is read like any other file; a picture
 from anywhere else is never fetched and stays a link. HTML in the file stays
-text, except that comments are dropped and `<br>` breaks the line. **Full
-screen** in the workspace's tab bar gives the workspace the whole window, and
-Esc, pressed outside a text box or the terminal, gives the page back.
+text, except that comments are dropped and `<br>` breaks the line. Markdown that
+nests too deeply or holds too much to draw, such as a table of more than about
+10,000 cells, is shown as written, in an answer too. **Full screen** in the
+workspace's tab bar gives the workspace the whole window, and Esc, pressed
+outside a text box or the terminal, gives the page back.
 
 A **PDF** shows its pages one under another, with the page number and a zoom
 ([`WorkspacePdf.tsx`](../../apps/frontend/src/components/features/agents/workspace/WorkspacePdf.tsx)).
