@@ -213,6 +213,8 @@ class MemberSessions:
     ) -> SharedSessionLease:
         recorder = start_stage_recording(profiling)
         call_id = context_call_id(profiling)
+        # Before the manifest, which brings only an unleased member up to date.
+        self._end_superseded_lease(spec, thread_id, owner, activation_generation)
         self._registration.register_manifest(
             spec,
             manifest,
@@ -315,6 +317,79 @@ class MemberSessions:
                 call_id=call_id,
                 network_verified=True,
             )
+
+    def release_unanswered(self, thread_id: str, token: str) -> None:
+        """Release a lease whose token was never handed over, because its caller had gone.
+
+        Nothing has used it, so the member's process stays, as after a settlement.
+        """
+        with self._state.lock:
+            group, member = self._state.leased_member(thread_id, token)
+            member.lease_token = None
+            member.lease_owner = None
+            self._state.arm_idle_if_quiescent(group)
+
+    def _end_superseded_lease(
+        self, spec: ChatSandboxSpec, thread_id: str, owner: str, activation_generation: int
+    ) -> None:
+        """Release a lease that an older activation of the member left behind.
+
+        An acquire whose answer was lost leaves a lease whose token nobody has, and
+        :meth:`release_unanswered` does not see every such loss. The control plane gives out a
+        newer generation only once the older attempt gave the chat up, ended, or let its own
+        lease expire, after which its runner stops too. From here on the older token is refused
+        everywhere, and a turn it is about to send is checked again before the prompt is
+        written. A lease that is still doing something is left alone, and the newer activation
+        is refused as busy. So is one in an older generation of the group, which registration
+        replaces only when nothing can write to it.
+        """
+        with self._state.lock:
+            group = self._state.members.get(thread_id)
+            member = None if group is None else group.members.get(thread_id)
+            if (
+                group is None
+                or group.spec.generation != spec.generation
+                or member is None
+                or member.lease_token is None
+                or member.lease_owner == owner
+                or activation_generation <= member.activation_generation
+                # Held through a turn, and while a process or a turn is being started.
+                or member.current_turn is not None
+                or member.turn_lock.locked()
+                # A request on the chat's workspace that was already running.
+                or thread_id in group.operation_tokens.values()
+                # Held through an Environment preparation, an initial archive and a start.
+                or group.life.exclusive is not None
+                or group.life.start is not None
+            ):
+                return
+            # A process that activation took on is ended as `abandon` ends it, with the commands
+            # it left in the background. One that only an earlier, settled activation used is
+            # left to its residency, which the control plane ends when a turn gives the chat up.
+            residency = member.lease_residency
+            opened = residency is not None and residency[0] == member.lease_token
+            transport = member.transport if opened else None
+            if opened:
+                member.transport = None
+                member.resident_state = "restarting" if member.native_session_id else "stopped"
+            older_generation = member.activation_generation
+            member.lease_token = None
+            member.lease_owner = None
+            member.settlement_receipt = None
+            member.lost_turn = None
+            self._state.arm_idle_if_quiescent(group)
+        logger.warning(
+            "released the lease an older activation of a shared member left behind",
+            extra={
+                "event": "shared_member_superseded_lease_released",
+                "thread_id": thread_id,
+                "activation_generation": older_generation,
+                "next_activation_generation": activation_generation,
+            },
+        )
+        if transport is not None:
+            with contextlib.suppress(Exception):
+                transport.close()
 
     @staticmethod
     def _refuse_moved_on_locked(

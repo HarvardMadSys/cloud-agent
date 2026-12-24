@@ -6,7 +6,7 @@ import time
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
-from fastapi import HTTPException, Query
+from fastapi import HTTPException, Query, Request
 
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
@@ -63,7 +63,7 @@ class SharedSessionRoutes:
 
     @route("POST", "/shared-sandboxes/{thread_id}/acquire")
     async def acquire_shared_chat_sandbox(
-        self, thread_id: str, body: SharedSandboxAcquireRequest
+        self, thread_id: str, body: SharedSandboxAcquireRequest, request: Request
     ) -> dict[str, Any]:
         """Lease one member while preserving sibling concurrency."""
         # A caller's budget runs while its call is queued, so its wait is counted from here.
@@ -106,6 +106,13 @@ class SharedSessionRoutes:
                     str(exc)[:300],
                 )
             raise supervisor_error(exc) from exc
+        if await request.is_disconnected():
+            # The runner stopped waiting, and never asks again for the same attempt. Kept, the
+            # lease would hold the chat busy and its container running.
+            logger.warning("shared_acquire_unanswered thread_id=%s owner=%s", thread_id, body.owner)
+            await self._context.endpoint_calls.run_on(
+                None, owner.release_unanswered, thread_id, lease.token
+            )
         return asdict(lease)
 
     @route("POST", "/shared-sandboxes/{thread_id}/register")
