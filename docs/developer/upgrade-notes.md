@@ -508,6 +508,63 @@ which S3 keeps and charges for otherwise.
 The downgrade drops the column. A control plane of the earlier release cannot
 verify an archive stored in parts, so let deletions finish before it.
 
+### Archives deleted by earlier releases keep their server from being released
+
+A release of a server excuses the receipts of a finished sandbox deletion, but
+only in the form this release writes. **Archive to S3 and delete**, carried out
+or aborted by a release that did not yet upload archives in parts, left a
+`prepare.json` of another form. The release of such a server stops with
+`orphan_state_present`. Nothing is lost, and no chat is affected: a server gets
+this far only when it runs no turn and every sandbox on it is deleted or handed
+over. But its runner is stopped by then and the release can no longer be
+cancelled, so the server takes no new turns and stays leased until these
+directories are dealt with and the release is retried. List them on the server,
+with its Host name in place of `HOST`:
+
+```bash
+sudo find /var/lib/cloud-agent/HOST/sandbox-archives -name prepare.json \
+  -exec grep -L '"parts":{' {} +
+```
+
+Look at each one with `sudo ls -A DIRECTORY` and compare the complete listing.
+Remove files only in the first two cases, by name as shown, and never with
+`rm -r`: `rmdir` refuses a directory that still holds something. Finish one
+directory before the next, because the search finds only those that still have
+their `prepare.json`.
+
+**The deletion finished.** The directory holds exactly `commit.json`,
+`deleted.json`, `prepare.json` and `upload.json`. The archive was verified in S3
+before the container was removed, and only the receipts are left:
+
+```bash
+sudo rm DIRECTORY/commit.json DIRECTORY/deleted.json \
+  DIRECTORY/prepare.json DIRECTORY/upload.json
+sudo rmdir DIRECTORY
+```
+
+**The request was aborted.** The directory holds exactly `abort.json` and
+`prepare.json`, with or without `upload.json`. Its archive is gone from the
+server, and the request deleted nothing. First check that the sandbox is gone:
+**Admin → Sandboxes** shows the one that `sandbox_id` in `prepare.json` names as
+deleted. If its account was erased, the page does not have it. Then check
+instead that `sudo docker ps -aq --no-trunc --filter id=CONTAINER_ID`, with the
+`container_id` in `prepare.json`, prints neither a container nor an error. If
+neither check succeeds, leave the directory as it is. Otherwise remove the
+receipts, without `upload.json` if it is not there:
+
+```bash
+sudo rm DIRECTORY/abort.json DIRECTORY/prepare.json DIRECTORY/upload.json
+sudo rmdir DIRECTORY
+```
+
+**Anything else.** Leave the directory as it is. The server then stays leased and
+takes no new turns, because the release cannot finish while the directory is
+there. `archive.head`, `container-rootfs.tar` and `rootfs.partial` are the
+archive itself, and may be the only copy of a sandbox. Without `deleted.json` the
+deletion may not have finished.
+
+Once every directory of the first two kinds is removed, retry the release.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier
