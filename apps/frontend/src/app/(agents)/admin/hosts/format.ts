@@ -98,8 +98,6 @@ export function serverInventory(hosts: AgentRunnerHost[], profile: string) {
       // one member's CPU is the machine's, but retained sandboxes are counted
       // across all of them, and a previous enrollment's containers are real.
       members,
-      available: Boolean(host?.enrolled && host.status === 'online'),
-      selected: members.some((member) => member.active),
     };
   });
 }

@@ -125,16 +125,15 @@
       "rules": { "complexity": ["error", 32] }
     },
     {
-      "files": ["src/components/features/agents/composer/RepositoryPicker.tsx"],
+      "files": [
+        "src/app/(agents)/admin/hosts/AddComputeServer.tsx",
+        "src/components/features/agents/composer/RepositoryPicker.tsx"
+      ],
       "rules": { "complexity": ["error", 33] }
     },
     {
       "files": ["src/components/features/agents/conversation/useSideChatSession.ts"],
       "rules": { "complexity": ["error", 34] }
-    },
-    {
-      "files": ["src/app/(agents)/admin/hosts/AddComputeServer.tsx"],
-      "rules": { "complexity": ["error", 35] }
     },
     {
       "files": ["src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx"],

@@ -12,7 +12,7 @@ import { APIError } from '@/lib/utils/errors';
 import { allocationFields, connectionFields, providerFields, renewalPolicy } from '@/test/compute';
 import { expectReady } from '@/test/heldRequest';
 
-import { CredentialPicker, type CredentialDraft } from './ComputeCredentials';
+import { CredentialPicker } from './ComputeCredentials';
 import ServerAccess from './ServerAccess';
 
 vi.mock('@/lib/api/compute', () => ({
@@ -133,12 +133,11 @@ describe('an account the provider rejects', () => {
   });
 
   it('is marked in the account picker and explains itself once chosen', () => {
-    const draft: CredentialDraft = { selection: '', name: '', values: {}, secret: '' };
     const { rerender } = render(
       <CredentialPicker
         provider={provider}
         connections={[rejected, { ...account, id: 'other', name: 'agent26' }]}
-        value={draft}
+        value=""
         onChange={() => undefined}
       />,
     );
@@ -151,7 +150,7 @@ describe('an account the provider rejects', () => {
       <CredentialPicker
         provider={provider}
         connections={[rejected]}
-        value={{ ...draft, selection: rejected.id }}
+        value={rejected.id}
         onChange={() => undefined}
       />,
     );

@@ -29,7 +29,6 @@ export default function ComputeConnectionForm({
   const formProvider =
     preserveConfiguration && provider ? { ...provider, connection_fields: [] } : provider;
   const [draft, setDraft] = useState<CredentialDraft>({
-    selection: connection.id,
     name: connection.name,
     values: Object.fromEntries(
       Object.entries(connection.configuration).map(([key, value]) => [key, String(value)]),

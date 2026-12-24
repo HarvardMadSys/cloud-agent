@@ -158,14 +158,13 @@ type ConcurrencyState =
  * Saving a number and a host serving it are two different events, and a page
  * that showed only the saved number would report a change that had not
  * happened. So every field here is separately true: `requested` is what was
- * saved, `reported` is what the host last said it serves, `enforced` is what
- * the scheduler will actually admit against, `running` is what is running, and
- * `finishing` is how many of those are above a limit that has since come down.
+ * saved, `enforced` is what the scheduler will actually admit against,
+ * `running` is what is running, and `finishing` is how many of those are above
+ * a limit that has since come down.
  */
 interface ConcurrencyFacts {
   state: ConcurrencyState;
   requested: number | null;
-  reported: number | null;
   enforced: number | null;
   running: number;
   free: number | null;
@@ -209,7 +208,6 @@ export function concurrencyFacts(
   return {
     state,
     requested,
-    reported,
     enforced,
     running,
     free: enforced === null ? null : Math.max(enforced - running, 0),
@@ -494,8 +492,6 @@ export interface HostGroupCapacity {
   /** The enrollment whose observation the row's CPU and memory cells show. */
   source: AgentRunnerHost | null;
   capacity: AgentHostCapacity | null;
-  /** Age of the oldest contributing observation, at the pool read instant. */
-  oldestSampleAgeSeconds: number | null;
   /** True when any contributing observation is stale. */
   stale: boolean;
   sandboxes: SandboxSummary;
@@ -539,23 +535,9 @@ export function groupCapacityFacts(members: AgentRunnerHost[], elapsedMs = 0): H
   const fresh = measured.filter((member) => !isStale(member));
   const source = capacitySource(fresh) ?? capacitySource(measured);
   const sandboxes = summarizeSandboxes(members, isStale);
-  // The age is the oldest of what the row actually shows: the CPU and memory
-  // source, plus the sources whose counts are in the sandbox cell. A source
-  // that was deduped away or has expired is not one of them — letting it set
-  // the age would make the row look older than anything on it.
-  const ingredients = new Set(sandboxes.contributingHosts);
-  if (source !== null) ingredients.add(source.host);
-  const ages = measured
-    .filter((member) => ingredients.has(member.host))
-    .map((member) => member.capacity.sample_age_seconds)
-    .filter((age) => Number.isFinite(age))
-    .map((age) => Math.max(0, age));
   return {
     source,
     capacity: source?.capacity ?? null,
-    // The oldest ingredient decides: a fresh CPU sample must not pass an
-    // inventory from ten minutes ago off as having just been collected.
-    oldestSampleAgeSeconds: ages.length === 0 ? null : Math.max(...ages),
     // Expired data on this row, in either of the two shapes it takes: the
     // counts shown are a last observation, or an environment this server
     // holds has stopped reporting. A stale report that a current one already

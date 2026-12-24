@@ -21,10 +21,7 @@ import {
   WARNING_TEXT,
 } from './compute-ui';
 
-export const NEW_CREDENTIAL = '__new__';
-
 export interface CredentialDraft {
-  selection: string;
   name: string;
   values: Record<string, string>;
   secret: string;
@@ -34,17 +31,8 @@ export function credentialLabel(providerId: string, providerName?: string): stri
   return providerId === 'existing_ssh' ? 'SSH key' : `${providerName ?? providerId} account`;
 }
 
-export function initialCredential(
-  provider: ComputeProvider | undefined,
-  connections: ComputeConnection[],
-): CredentialDraft {
-  const saved = connections.filter((item) => item.provider_id === provider?.id);
-  return {
-    selection: saved.length === 1 ? saved[0].id : '',
-    name: '',
-    values: initialFields(provider?.connection_fields ?? []),
-    secret: '',
-  };
+export function initialCredential(provider: ComputeProvider | undefined): CredentialDraft {
+  return { name: '', values: initialFields(provider?.connection_fields ?? []), secret: '' };
 }
 
 /** Where every account and SSH key is added, checked and edited. */
@@ -59,13 +47,13 @@ export function providerSettingsSection(providerId: string): string {
   return `compute-setting-${providerId}`;
 }
 
-/** Settings' Compute tab, opening its form to add an account or key of this provider. */
+/** Settings' Compute tab, opening its form to add an account of this provider. */
 function credentialSetupHref(providerId: string): string {
   return `${CREDENTIALS_SETUP}&add=${encodeURIComponent(providerId)}#${ACCOUNTS_SECTION}`;
 }
 
 /**
- * The saved account or key a choice names. One saved is the choice until
+ * The saved account a choice names. One saved is the choice until
  * another is made, also when it was saved after the form opened.
  */
 export function credentialChoice(selection: string, saved: ComputeConnection[]): string {
@@ -154,7 +142,7 @@ export function CredentialFields({
 }
 
 /**
- * Choose one of a provider's saved accounts, or one of the saved SSH keys.
+ * Choose one of a provider's saved accounts.
  * Nothing is added here: Settings' Compute tab adds, checks and edits them.
  */
 export function CredentialPicker({
@@ -163,17 +151,13 @@ export function CredentialPicker({
   value,
   onChange,
   error = null,
-  suppressUnverified = false,
-  requireHostKeys = false,
 }: {
   provider: ComputeProvider;
   connections: ComputeConnection[];
-  value: CredentialDraft;
-  onChange: (value: CredentialDraft) => void;
+  /** The chosen account's ID, or empty. */
+  value: string;
+  onChange: (value: string) => void;
   error?: string | null;
-  suppressUnverified?: boolean;
-  /** The server checks the host keys saved on this SSH key. */
-  requireHostKeys?: boolean;
 }) {
   const [editingSelection, setEditingSelection] = useState<string | null>(null);
   const fieldset = useRef<HTMLFieldSetElement>(null);
@@ -182,8 +166,7 @@ export function CredentialPicker({
   }, [error]);
   const saved = connections.filter((item) => item.provider_id === provider.id);
   const label = credentialLabel(provider.id, provider.label);
-  const ssh = provider.id === 'existing_ssh';
-  const selection = credentialChoice(value.selection, saved);
+  const selection = credentialChoice(value, saved);
   const selected = saved.find((item) => item.id === selection);
   const choosing = saved.length > 0 && (!selected || editingSelection === selection);
   const picker = useRef<HTMLButtonElement>(null);
@@ -204,8 +187,7 @@ export function CredentialPicker({
       <div className="clear-both" />
       {saved.length === 0 && (
         <EmptyState>
-          No {ssh ? 'SSH key' : label} is saved yet. Add {ssh ? 'one' : 'it'} under Settings →
-          Compute, then choose it here.
+          No {label} is saved yet. Add it under Settings → Compute, then choose it here.
         </EmptyState>
       )}
       {selected && !choosing && (
@@ -230,7 +212,7 @@ export function CredentialPicker({
           required
           value={selection}
           onValueChange={(next) => {
-            onChange({ ...value, selection: next, secret: '' });
+            onChange(next);
             setEditingSelection(null);
           }}
           options={[
@@ -255,21 +237,16 @@ export function CredentialPicker({
       <Notice error className="my-3">
         {error}
       </Notice>
-      <CredentialNotes
-        selected={selected}
-        requireHostKeys={requireHostKeys}
-        suppressUnverified={suppressUnverified}
-      />
+      <CredentialNotes selected={selected} />
     </fieldset>
   );
 }
 
-/** The link to Settings' Compute tab, where an account or key of this provider is added. */
+/** The link to Settings' Compute tab, where an account of this provider is added. */
 function AddInSettings({ providerId, another }: { providerId: string; another: boolean }) {
-  const what = providerId === 'existing_ssh' ? 'SSH key' : 'account';
   return (
     <Link href={credentialSetupHref(providerId)} className={`inline-block text-sm ${TEXT_LINK}`}>
-      {another ? `Add another ${what}` : `Add an ${what}`} in Settings
+      {another ? 'Add another account' : 'Add an account'} in Settings
     </Link>
   );
 }
@@ -277,12 +254,13 @@ function AddInSettings({ providerId, another }: { providerId: string; another: b
 /** What the chosen account or key still needs before this server can use it. */
 export function CredentialNotes({
   selected,
-  requireHostKeys,
-  suppressUnverified,
+  requireHostKeys = false,
+  suppressUnverified = false,
 }: {
   selected: ComputeConnection | undefined;
-  requireHostKeys: boolean;
-  suppressUnverified: boolean;
+  /** The server checks the host keys saved on this SSH key. */
+  requireHostKeys?: boolean;
+  suppressUnverified?: boolean;
 }) {
   if (!selected) return null;
   return (

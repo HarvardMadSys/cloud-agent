@@ -30,7 +30,7 @@ import {
   WARNING_TEXT,
 } from './compute-ui';
 
-import { initialCredential, NEW_CREDENTIAL, saveNewCredential } from './ComputeCredentials';
+import { initialCredential, saveNewCredential } from './ComputeCredentials';
 import { coversHost } from './SshKeyFacts';
 import ThisNodeFields, { NEW_KEY_NAME } from './ThisNodeFields';
 
@@ -121,9 +121,9 @@ function saveSetupIntent(saved: SavedAutomaticSetup | null) {
   }
 }
 
-// Automatic setup reaches this node with a saved SSH key. Like
-// Add server, it adds one in the form when none is saved, and asks for its
-// verified host keys too: setup refuses a key without them.
+// Automatic setup reaches this node with a saved SSH key. It adds one in the
+// form when none is saved, and asks for its verified host keys too: setup
+// refuses a key without them.
 function setupKeyProvider(catalog?: ComputeCatalog | null): ComputeProvider | undefined {
   const provider = catalog?.secret_store_configured
     ? catalog.providers.find((item) => item.id === 'existing_ssh')
@@ -134,11 +134,6 @@ function setupKeyProvider(catalog?: ComputeCatalog | null): ComputeProvider | un
       connection_fields: provider.connection_fields.map((field) => ({ ...field, required: true })),
     }
   );
-}
-
-/** The one SSH key every machine signs in with, or a new one while none is named. */
-function keyChoice(oneKey: ComputeConnection | undefined, provider: ComputeProvider | undefined) {
-  return oneKey?.id ?? (provider ? NEW_CREDENTIAL : '');
 }
 
 /** The addresses setup accepts (`SetupMachine.address`). */
@@ -174,7 +169,8 @@ function hostKeyWarning(
 
 /**
  * The key setup signs in with: a pending request's own, so resuming it stays
- * the same request, else the one key every machine signs in with.
+ * the same request, else the one key every machine signs in with, or a new one
+ * while none is named.
  */
 function setupKeyView(
   resumeKey: string | null,
@@ -186,19 +182,16 @@ function setupKeyView(
     const shown = saved.find((connection) => connection.id === resumeKey);
     return {
       resumed: resumeKey,
-      choice: resumeKey,
       shown,
       keyName: shown?.name ?? 'The key the pending setup started with',
       addingKey: false,
     };
   }
-  const choice = keyChoice(oneKey, provider);
   return {
     resumed: null,
-    choice,
     shown: oneKey,
     keyName: oneKey?.name ?? null,
-    addingKey: choice === NEW_CREDENTIAL,
+    addingKey: !oneKey && provider !== undefined,
   };
 }
 
@@ -293,7 +286,7 @@ function AutomaticComputeSetup({
   const sshConnections = connections.filter(
     (connection) => connection.provider_id === 'existing_ssh',
   );
-  const [newKey, setNewKey] = useState(() => initialCredential(sshProvider, []));
+  const [newKey, setNewKey] = useState(() => initialCredential(sshProvider));
   // A key this form added and named, until the page's lists show it.
   const [added, setAdded] = useState<ComputeConnection | null>(null);
   // The key this form last named as the one key, so a retry names it only once.
@@ -368,7 +361,7 @@ function AutomaticComputeSetup({
   // Setup signs in with the one SSH key every machine does; none is chosen here.
   const oneKey = namedKey(oneKeyId, sshConnections, added);
   const view = setupKeyView(pending ? resumeKey : null, oneKey, sshConnections, sshProvider);
-  const choice = view.choice;
+  const hasKey = view.resumed !== null || oneKey !== undefined || view.addingKey;
   const keyWarning = hostKeyWarning(view.shown, control.address.trim(), Number(control.port));
 
   // A new key is saved, verified and named as the one key before the setup is
@@ -381,7 +374,7 @@ function AutomaticComputeSetup({
       if (!key && sshProvider) {
         key = changed = await saveNewCredential(sshProvider, newKey, NEW_KEY_NAME);
         setAdded(key);
-        setNewKey(initialCredential(sshProvider, []));
+        setNewKey(initialCredential(sshProvider));
       }
       if (key && key.status !== 'verified') {
         key = changed = (await validateComputeConnection(key.id)).connection;
@@ -396,7 +389,7 @@ function AutomaticComputeSetup({
     } finally {
       if (changed) onConnectionSaved?.(changed);
     }
-    return key?.id ?? choice;
+    return key?.id ?? '';
   }
 
   async function submit() {
@@ -553,7 +546,7 @@ function AutomaticComputeSetup({
       <div className="flex justify-end border-t border-border pt-4">
         <button
           className={`${primaryClass} ui-button-held`}
-          disabled={!status?.available || !choice}
+          disabled={!status?.available || !hasKey}
           aria-disabled={busy}
           aria-busy={busy}
           type="submit"

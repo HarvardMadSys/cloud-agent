@@ -127,7 +127,6 @@ export function chartYForValue(value: number): number {
 
 interface PlottedPoint {
   point: CapacitySeriesPoint;
-  value: number;
   x: number;
   y: number;
 }
@@ -180,16 +179,14 @@ export function chartGeometry(
       previousGroup = null;
       continue;
     }
-    const value = point.value as number;
     const jumped = previousAtMs !== null && atMs - previousAtMs > resolutionSeconds * 1500;
     const changedHost =
       previousGroup !== null && point.groupKey !== null && point.groupKey !== previousGroup;
     if (jumped || changedHost) flush();
     const plotted: PlottedPoint = {
       point,
-      value,
       x: chartXForTime(atMs, sinceMs, untilMs),
-      y: chartYForValue(value),
+      y: chartYForValue(point.value as number),
     };
     current.push(plotted);
     points.push(plotted);
@@ -247,8 +244,6 @@ interface ChartGap {
   key: string;
   startX: number;
   endX: number;
-  /** Buckets in the run. */
-  minutes: number;
 }
 
 /**
@@ -289,7 +284,6 @@ export function gapSpans(
           key: series[runStart].bucketAt,
           startX: xAt(runStart - 1),
           endX: xAt(index),
-          minutes: index - runStart,
         });
         runStart = -1;
       }
@@ -302,7 +296,6 @@ export function gapSpans(
       key: series[runStart].bucketAt,
       startX: xAt(runStart - 1),
       endX: xAt(last),
-      minutes: last - runStart + 1,
     });
   }
   return gaps;

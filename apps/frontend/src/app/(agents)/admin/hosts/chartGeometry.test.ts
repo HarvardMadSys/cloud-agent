@@ -157,9 +157,10 @@ describe('gaps', () => {
     );
     const gaps = gapSpans(series, AT(0), AT(5));
     expect(gaps).toHaveLength(1);
-    expect(gaps[0].minutes).toBe(2);
     expect(gaps[0].key).toBe(AT(3));
-    expect(gaps[0].startX).toBeLessThan(gaps[0].endX);
+    const [since, last, next, until] = [0, 2, 5, 5].map((minute) => Date.parse(AT(minute)));
+    expect(gaps[0].startX).toBe(chartXForTime(last, since, until));
+    expect(gaps[0].endX).toBe(chartXForTime(next, since, until));
   });
 
   it('has nothing to annotate when the window holds no observation', () => {

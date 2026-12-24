@@ -197,7 +197,6 @@ describe('retained sandboxes', () => {
     });
     const summary = summarizeSandboxes([newer, older]);
     expect(summary.text).toBe('4 running · 9 stopped');
-    expect(summary.contributingHosts).toEqual(['runner-new']);
 
     // Two replicas sampled at the same instant: the one received later counts.
     const receivedFirst = host({
@@ -311,7 +310,6 @@ describe('one physical server', () => {
     expect(summary.text).toBe('2 observed · Partial');
     expect(summary.partial).toBe(true);
     expect(summary.reasons).toContain('source_stale');
-    expect(summary.contributingHosts).toEqual(['runner-now']);
     expect(summary.explanation).toContain('runner-old');
 
     // Both sources are still listed, each with the time it belongs to.
@@ -337,9 +335,6 @@ describe('one physical server', () => {
     expect(summary.text).toBe('9 running · 0 stopped');
     expect(summary.staleOnly).toBe(true);
     expect(summary.partial).toBe(true);
-    // The counts in `text` are this host's, so it is the row's ingredient —
-    // `staleOnly` is what says they are not current.
-    expect(summary.contributingHosts).toEqual(['runner-old']);
     expect(summary.stale).toBe(true);
     expect(summary.explanation).toContain('runner-old');
   });
@@ -368,7 +363,6 @@ describe('one physical server', () => {
 
     expect(summary.text).toBe('Unavailable');
     expect(summary.staleOnly).toBe(false);
-    expect(summary.contributingHosts).toEqual([]);
     expect(summary.reasons).toContain('docker_timeout');
   });
 
@@ -408,7 +402,6 @@ describe('one physical server', () => {
     const none = summarizeSandboxes([nothingCounted], () => true);
     expect(none.text).toBe('Unavailable');
     expect(none.staleOnly).toBe(false);
-    expect(none.contributingHosts).toEqual([]);
     expect(none.perSource[0].counts).toBe('Not counted');
 
     const some = summarizeSandboxes([someCounted], () => true);

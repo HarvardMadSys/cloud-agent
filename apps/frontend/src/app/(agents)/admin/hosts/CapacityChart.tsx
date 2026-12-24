@@ -230,9 +230,7 @@ export default function CapacityChart({
               key={tick}
               x={chartXForTime(Date.parse(tick), sinceMs, untilMs)}
               y={geometry.plotBottom + 15}
-              textAnchor={
-                index === 0 ? 'start' : index === labelTicks.length - 1 ? 'end' : 'middle'
-              }
+              textAnchor={index === 0 ? 'start' : 'end'}
               fontSize={10}
               className="fill-muted"
             >
