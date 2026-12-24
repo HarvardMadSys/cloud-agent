@@ -298,6 +298,15 @@ class McpConnectionRepository(Protocol):
         """
         ...
 
+    async def list_mcp_offers(
+        self, *, connection_ids: list[int]
+    ) -> dict[int, list[dict[str, Any]]]:
+        """The kind, name and description of everything each connection offers.
+
+        The database picks them out, so no schema is read or decoded.
+        """
+        ...
+
     async def save_mcp_capabilities(
         self,
         *,

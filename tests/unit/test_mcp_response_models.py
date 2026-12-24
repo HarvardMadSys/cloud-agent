@@ -101,6 +101,43 @@ def test_a_listing_takes_its_counts_from_the_database(monkeypatch) -> None:
     summaries.assert_awaited_once_with(connection_ids=[read, new])
 
 
+def test_a_chat_reads_what_its_servers_offer_at_once(monkeypatch) -> None:
+    """In one query for all of them, and without any server's stored lists."""
+    store = FakeStore()
+    first, second, off = _seed(store), _seed(store), _seed(store, enabled=False)
+    store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
+    with _client(store) as client:
+        path = "/v1/agent/mcp/threads/thread-1/bindings"
+        for connection_id in (first, second, off):
+            body = {"connection_id": connection_id, "alias": f"server-{connection_id}"}
+            assert client.put(f"{path}/{connection_id}", json=body).status_code == 200
+        offers = AsyncMock(
+            return_value={first: [{"kind": "tool", "name": "search", "description": None}]}
+        )
+        monkeypatch.setattr(store, "list_mcp_offers", offers, raising=False)
+        full_read = AsyncMock(side_effect=AssertionError("a stored list was read"))
+        monkeypatch.setattr(store, "get_mcp_capabilities", full_read)
+        sent = client.get(path).json()["bindings"]
+    assert {view["connection_id"]: view["capabilities"] for view in sent} == {
+        first: [{"kind": "tool", "name": "search", "description": ""}],
+        second: [],
+        off: [],
+    }
+    (asked,) = offers.await_args_list
+    assert sorted(asked.kwargs["connection_ids"]) == [first, second]
+
+
+def test_a_chat_without_servers_reads_no_connections(monkeypatch) -> None:
+    store = FakeStore()
+    store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
+    connections = AsyncMock(return_value=[])
+    monkeypatch.setattr(store, "list_mcp_connections", connections)
+    with _client(store) as client:
+        sent = client.get("/v1/agent/mcp/threads/thread-1/bindings").json()
+    assert sent == {"bindings": []}
+    connections.assert_not_awaited()
+
+
 def test_capabilities_keep_the_form_the_selection_dialog_reads() -> None:
     store = FakeStore()
     connection_id = _seed(store)
