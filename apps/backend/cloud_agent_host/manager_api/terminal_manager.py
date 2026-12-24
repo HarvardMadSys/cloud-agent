@@ -33,6 +33,22 @@ logger = get_logger("cloud_agent_host.sandbox_manager")
 _DEFAULT_SETTINGS = default_values(SANDBOX_MANAGER_SETTING_KEYS)
 MAX_TERMINAL_SESSIONS_PER_WORKSPACE = _DEFAULT_SETTINGS["terminal_max_sessions_per_workspace"]
 
+#: How long input still being written may hold up a pause, whatever the number of terminals.
+_INPUT_PAUSE_S = 3.0
+
+
+@contextlib.contextmanager
+def _input_hurried(sessions: list[_TerminalSession]) -> Iterator[None]:
+    """Give the input being written in all of ``sessions`` one common end while they are paused."""
+    by = time.monotonic() + _INPUT_PAUSE_S
+    for session in sessions:
+        session.hurry_input(by)
+    try:
+        yield
+    finally:
+        for session in sessions:
+            session.hurry_input(None)
+
 
 class _TerminalManager:
     """Ephemeral registry of terminals inside retained chat containers."""
@@ -406,8 +422,9 @@ class _TerminalManager:
                 self._suspended_workspaces.add(workspace_id)
                 sessions = list(self._sessions.get(workspace_id, {}).values())
             try:
-                for session in sessions:
-                    session.suspend()
+                with _input_hurried(sessions):
+                    for session in sessions:
+                        session.suspend()
             except (SandboxError, OSError) as exc:
                 raise HTTPException(
                     status_code=503,
@@ -434,9 +451,10 @@ class _TerminalManager:
             except (SandboxError, OSError) as exc:
                 # Suspend every PTY already resumed: one shell could otherwise mutate the
                 # shared tree inside a quiescent capture.
-                for session in attempted:
-                    with contextlib.suppress(SandboxError, OSError):
-                        session.suspend()
+                with _input_hurried(attempted):
+                    for session in attempted:
+                        with contextlib.suppress(SandboxError, OSError):
+                            session.suspend()
                 with self._lock:
                     suspensions.add(job_id)
                 raise HTTPException(
