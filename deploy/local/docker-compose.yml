@@ -8,23 +8,6 @@ services:
     volumes:
       - local-empty-github-key:/etc/cloud-agent/github-app.pem:ro
 
-  # One same-origin browser entrypoint, published on loopback only. Not named
-  # `edge`: Compose would merge it with the production file's profiled service
-  # of that name, and the default stack would be unreachable.
-  local-edge:
-    build:
-      context: ../..
-      dockerfile: deploy/local/Dockerfile.edge
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:${LOCAL_EDGE_PORT:-13002}:8088"
-    depends_on:
-      control-plane:
-        condition: service_started
-      web:
-        condition: service_started
-    networks: [control-plane]
-
   # A tiny read-only repository the runner clones, over the private Docker
   # network.
   local-repo:

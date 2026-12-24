@@ -19,7 +19,6 @@ from deploy.release import artifact_compose as ac
 REPO_ROOT = Path(__file__).resolve().parents[3]
 LOCAL_SOURCE = REPO_ROOT / "deploy/local/docker-compose.yml"
 LOCAL_DEV_SCRIPT = REPO_ROOT / "deploy/local/dev.sh"
-LOCAL_EDGE_DOCKERFILE = REPO_ROOT / "deploy/local/Dockerfile.edge"
 SOURCES = {
     "control-plane": REPO_ROOT / "deploy/control-plane/docker-compose.yml",
     "host": REPO_ROOT / "deploy/host/docker-compose.sandbox.yml",
@@ -167,21 +166,14 @@ def test_a_third_party_service_on_the_host_is_held_to_the_same_rule() -> None:
 
 def test_the_local_stack_runs_the_third_party_images_the_deployment_pins() -> None:
     """Locally as deployed: the pinned image, never whatever a tag means today."""
-    services = source("control-plane")["services"]
-    postgres, edge = services["postgres"]["image"], services["edge"]["image"]
-    assert ac.is_pinned(postgres) and ac.is_pinned(edge)
+    postgres = source("control-plane")["services"]["postgres"]["image"]
+    assert ac.is_pinned(postgres)
 
     local = yaml.safe_load(LOCAL_SOURCE.read_text())["services"]
     assert local["local-bootstrap"]["image"] == postgres
     # An image reference, not the `@postgres:5432` of a database URL.
     named = re.findall(r"(?<![@\w.-])postgres:[^\s\\'\"]+", LOCAL_DEV_SCRIPT.read_text())
     assert named and set(named) == {postgres}
-    bases = [
-        line.split(maxsplit=1)[1]
-        for line in LOCAL_EDGE_DOCKERFILE.read_text().splitlines()
-        if line.startswith("FROM ")
-    ]
-    assert bases == [edge]
 
 
 CONTROL_FOLLOWERS = ("migrate", "control-plane", "mcp-relay", "github-relay")

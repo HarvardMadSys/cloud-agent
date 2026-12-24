@@ -587,9 +587,9 @@ session authorizes every admin route. The proxy therefore adds a second
 workers under its own path, plus `frame-ancestors 'self'`, `nosniff`,
 `X-Frame-Options: SAMEORIGIN` and `Cross-Origin-Opener-Policy: same-origin`.
 For the policy to hold, the proxy keeps pgAdmin's redirects under its path, and
-the shipped nginx edges refuse a path with a dot segment hidden by an escape,
+the shipped nginx edge refuses a path with a dot segment hidden by an escape,
 which the browser checks as part of pgAdmin's path but nginx would resolve to
-another route; a proxy that takes their place must refuse it too.
+another route; a proxy that takes its place must refuse it too.
 This narrows what an injected script could do, but it is not an origin boundary:
 pgAdmin shares the origin's browser storage, and only a separate origin would
 remove the shared session, which this release does not provide. Keep the pinned

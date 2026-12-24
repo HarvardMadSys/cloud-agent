@@ -575,7 +575,6 @@ def test_no_tunnel_forwards_to_the_metrics_port() -> None:
         "deploy/host/docker-compose.sandbox.yml",
         "deploy/host/sshd-tunnels.conf.example",
         "deploy/local/docker-compose.yml",
-        "deploy/local/nginx.conf",
     ):
         assert str(METRICS_PORT) not in (ROOT / path).read_text(), path
 
