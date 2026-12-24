@@ -3662,14 +3662,16 @@ hex digits derived from `AGENT_SANDBOX_NAMESPACE`, then eight derived from the
 group. Docker routes and masquerades the bridge, and this deployment's host
 nftables tables decide what it reaches.
 
-A chat's optional `setup_script` runs inside the retained container before the
-first Agent CLI turn, on the same network the agent gets afterwards. Its files
-persist in the container's writable layer; there is no host-side setup cache.
-Package managers reach public registries directly over HTTPS, with no proxy to
-configure. Anything that needs another port, such as Git over SSH, is refused,
-except an owner's own checked [SSH servers](#ssh-servers) in the chats that
-enabled them. The sandbox runs unprivileged, so `apt install` does not work; use
-`pip --user`, a virtualenv or `npm ci`.
+A chat's install script, its environment's or the `setup_script` sent when the
+chat was created, runs inside the retained container before the first Agent CLI
+turn, on the same network the agent gets afterwards. Its files persist in the
+container's writable layer, and a new task has them only when it starts from an
+[installation snapshot](#environment-installation-snapshots). Package managers
+reach public registries directly over HTTPS, with no proxy to configure.
+Anything that needs another port, such as Git over SSH, is refused, except an
+owner's own checked [SSH servers](#ssh-servers) in the chats that enabled them.
+The sandbox runs unprivileged, so `apt install` does not work; use `pip --user`,
+a virtualenv or `npm ci`.
 
 New chats can select up to eight runtime plugins (**+ → Plugins**, or the create
 request's `plugins` field); follow-ups keep them and Fork copies them. Claude

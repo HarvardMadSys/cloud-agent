@@ -36,6 +36,15 @@ def _payload(**changes: Any) -> bytes:
     return json.dumps({**fields, **changes}, sort_keys=True, separators=(",", ":")).encode()
 
 
+def test_an_update_of_the_host_leaves_the_markers_there_valid():
+    """The install script does not run again: a new checkout would lack what it installed."""
+    assert _payload() == (
+        b'{"base_ref":null,"base_sha":"%b","container_id":"same-container",'
+        b'"environment_snapshot_id":null,"format":1,"repo":"o/n","setup_sha256":null,'
+        b'"thread_id":"athr_1"}' % _BASE.encode()
+    )
+
+
 def _phases(turn: Any, phase: str) -> list[dict[str, Any]]:
     events = [call.args[0] for call in turn.control.append_event.call_args_list]
     return [event.payload for event in events if event.payload.get("phase") == phase]
@@ -113,7 +122,6 @@ def test_the_next_first_turn_keeps_that_tree_and_clones_nothing(monkeypatch, con
         {"base_sha": "d" * 40},
         {"base_ref": "main"},
         {"repo": "o/other"},
-        {"setup_sha256": "e" * 64},
         {"environment_snapshot_id": "snap_1"},
         {"format": 0},
     ],

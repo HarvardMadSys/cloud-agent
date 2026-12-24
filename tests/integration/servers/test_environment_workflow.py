@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
@@ -151,6 +152,53 @@ async def test_environment_create_test_bind_rotate_reuse_and_archive_via_http(ap
     assert archived.json()["environment_archived"] is True
     assert archived.json()["has_new_version"] is False
     assert "http-secret-one" not in archived.text
+
+
+async def test_every_chat_that_has_an_install_script_has_it_in_its_environment(api, monkeypatch):
+    """A host runs the script of the claim's environment and no other."""
+    api.app.include_router(environments.router)
+    monkeypatch.setattr(
+        "cloud_agent.sandbox_manager.sandbox_manager_routing.sandbox_manager_for_job",
+        AsyncMock(return_value=SimpleNamespace(require_reachable=AsyncMock())),
+    )
+    body = {"name": "Development", "repo": "owner/name", "revision": 0, "setup_script": "npm ci"}
+    saved = _sent(EnvironmentView, await api.client.post("/v1/agent/environments", json=body), 201)
+    development, none = {"environment_id": saved["id"]}, {"environment_id": None}
+    own = {"setup_script": "make deps"}
+
+    async def handed(job: dict[str, Any]) -> str | None:
+        """The script a host gets with this turn, which then ends."""
+        claim = await api.claim(job["id"])
+        assert claim["setup_script"] is None
+        ended = await api.client.post(
+            f"/v1/agent/worker/jobs/{job['id']}/finish",
+            json={"state": "failed", "detail": "ended failed"},
+            headers={"Authorization": f"Bearer {claim['worker_token']}"},
+        )
+        assert ended.status_code == 200, ended.text
+        return (claim["environment"] or {}).get("setup_script")
+
+    starts = {
+        "nothing chosen": ({}, "npm ci"),
+        "an environment": (development, "npm ci"),
+        "an environment, its script switched off": ({**development, "setup_script": None}, None),
+        "an environment, with another script": ({**development, **own}, "make deps"),
+        "no environment": (none, None),
+        "no environment, with a script": ({**none, **own}, "make deps"),
+        "no repository, with a script": ({"repo": None, "base_sha": None, **own}, "make deps"),
+    }
+    scripts = {
+        name: await handed(await api.create(name, **fields))
+        for name, (fields, _script) in starts.items()
+    }
+    source = await api.create("to fork", **none, **own)
+    await api.run(source)
+    sent = await api.send((await api.fork(source))["thread_id"], "go on")
+    assert sent.status_code == 201, sent.text
+    scripts["a fork"] = await handed(sent.json()["job"])
+
+    expected = {name: script for name, (_fields, script) in starts.items()}
+    assert scripts == {**expected, "a fork": "make deps"}
 
 
 async def test_environment_answers_are_what_their_published_models_describe(api, monkeypatch):

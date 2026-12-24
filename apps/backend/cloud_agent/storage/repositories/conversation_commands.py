@@ -192,32 +192,29 @@ class PostgresConversationCommands(ConversationCommands):
         user_input_seq = 1 if goal is not None else 0
         try:
             async with self._pool.acquire() as conn, conn.transaction():
-                binding_id, setup_script = await bind_environment(
-                    conn, user_id, repo, environment_selection
-                )
+                binding_id = await bind_environment(conn, user_id, repo, environment_selection)
                 await conn.execute(
                     """
                     INSERT INTO agent_threads
                         (id, user_id, repo, title, title_source,
-                         setup_script, execution_profile,
+                         execution_profile,
                          goal_id, goal_objective, goal_state, goal_max_rounds,
                          goal_revision, goal_created_at, goal_updated_at,
                          user_input_seq, plugins, environment_binding_id)
-                    VALUES ($1, $2, $3, $4, 'fallback', $5, $6,
-                            CASE WHEN $7::text IS NULL THEN NULL ELSE $9 END,
-                            $7, CASE WHEN $7::text IS NULL THEN NULL ELSE 'active' END,
-                            $8,
-                            CASE WHEN $7::text IS NULL THEN 0 ELSE 1 END,
-                            CASE WHEN $7::text IS NULL THEN NULL ELSE NOW() END,
-                            CASE WHEN $7::text IS NULL THEN NULL ELSE NOW() END,
+                    VALUES ($1, $2, $3, $4, 'fallback', $5,
+                            CASE WHEN $6::text IS NULL THEN NULL ELSE $8 END,
+                            $6, CASE WHEN $6::text IS NULL THEN NULL ELSE 'active' END,
+                            $7,
+                            CASE WHEN $6::text IS NULL THEN 0 ELSE 1 END,
+                            CASE WHEN $6::text IS NULL THEN NULL ELSE NOW() END,
+                            CASE WHEN $6::text IS NULL THEN NULL ELSE NOW() END,
                             -- As the first turn below stamps itself.
-                            $10, $11::jsonb, $12)
+                            $9, $10::jsonb, $11)
                     """,
                     thread_id,
                     user_id,
                     repo,
                     fallback_title(task_prompt),
-                    setup_script,
                     execution_profile,
                     goal.objective if goal is not None else None,
                     goal.max_rounds if goal is not None else None,

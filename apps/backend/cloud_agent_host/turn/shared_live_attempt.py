@@ -51,7 +51,6 @@ from cloud_agent_host.service.attempt_lease import (
 from cloud_agent_host.service.local_settings import host_setting, source_import_max_bytes
 from cloud_agent_host.service.measurement_sender import enqueue_delivery
 from cloud_agent_host.session_lifecycle import CONFLICT_DISK_FULL
-from cloud_agent_host.setup import run_setup
 from cloud_agent_host.turn import prepared_workspace
 from cloud_agent_host.turn.acquire_retry import (
     AcquireStopped,
@@ -592,15 +591,16 @@ class _SharedLiveAttempt:
         )
         return None
 
-    def _prepare_workspace(self) -> int | None:
+    def _prepare_workspace(self) -> None:
         """Check out a new chat's source, or bring a follow-up's workspace to its base."""
         if self.has_context:
             self._resume_workspace()
-            return None
+            return
         # A container this acquire created holds no marker it wrote.
         if self.startup_container_action != "create":
             self._resolve_initial_archive()
-        return None if self.recovered_initial else self._prepare_new_workspace()
+        if not self.recovered_initial:
+            self._prepare_new_workspace()
 
     def _resolve_initial_archive(self) -> None:
         # A previous activation may have committed the initial archive and died
@@ -634,11 +634,11 @@ class _SharedLiveAttempt:
         elif not (isinstance(enabled, bool) and prepared is False and stored is False):
             raise SandboxError("sandbox manager returned an invalid initial archive status")
 
-    def _prepare_new_workspace(self) -> int | None:
+    def _prepare_new_workspace(self) -> None:
         job, spec = self.job, self.spec
         self.stage = _stage(self.measurement, "workspace_reset")
         if prepared_workspace.take_for(self):
-            return None
+            return
         self.manager.reset_unsettled_state(spec, keep_workspace=self.from_snapshot)
         self.stage = _stage(self.measurement, "checkout")
         if self.source is None:
@@ -657,14 +657,10 @@ class _SharedLiveAttempt:
                 base_sha=self.base_sha,
             )
         self.reused_workspace = False
-        if job.setup_script and job.environment is None:
-            exit_code = self._run_setup_script(job.setup_script)
-            if exit_code is not None:
-                return exit_code
         self.stage = _stage(self.measurement, "workspace_permissions")
         if not self._needs_binary():
             self.manager.prepare_shared_workspace(spec)
-            return None
+            return
         # The preflight's question about PATH, which nothing from here to there changes: asked now,
         # its exec costs the turn no time of its own.
         self.binary_found, _ = run_beside(
@@ -672,7 +668,6 @@ class _SharedLiveAttempt:
             lambda: self.manager.prepare_shared_workspace(spec),
             name="turn-binary-check",
         )
-        return None
 
     def _needs_binary(self) -> bool:
         """Whether this turn may start a CLI that its container must hold on PATH.
@@ -687,25 +682,6 @@ class _SharedLiveAttempt:
 
     def _has_binary(self) -> bool:
         return self.retained.has_binary(self.runtime.binary)
-
-    def _run_setup_script(self, script: str) -> int | None:
-        self.stage = _stage(self.measurement, "setup")
-        if self._stopped_before_admission(self.base_sha):
-            return 0
-        setup = run_setup(
-            script=script,
-            workdir=CHAT_WORKDIR,
-            backend=self.retained,
-            stop=self._cancelled,
-        )
-        self._lifecycle("setup", ran=setup.ran)
-        if self._stopped_before_admission(self.base_sha):
-            return 0
-        if setup.quotes_docker():
-            raise SandboxError(setup.detail)
-        if setup.exit_code != 0:
-            return self._fail(f"setup failed ({setup.exit_code}): {setup.detail}", lost=False)
-        return None
 
     def _resume_workspace(self) -> None:
         job = self.job
@@ -823,8 +799,8 @@ class _SharedLiveAttempt:
         """Prove the bridge, grant SSH access and prepare the environment, then free terminals."""
         job = self.job
         self.stage = _stage(self.measurement, "agent_network")
-        # Setup ran on this same group bridge: proved still in place before the
-        # CLI starts, unless the activation's own proof is recent enough.
+        # The environment's scripts and the CLI use the group's bridge: proved in place
+        # before they start, unless the activation's own proof is recent enough.
         self.retained.require_network(observer=operation_profiling.stage_observer(self.measurement))
         if job.ssh_access is not None:
             # A newer state the control plane already pushed wins: what it

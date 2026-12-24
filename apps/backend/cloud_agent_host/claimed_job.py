@@ -40,7 +40,6 @@ class ClaimedJob:
     execution_profile: str = "trusted-v1"
     # None is Auto: no flag, whatever the CLI and model default to.
     reasoning_effort: str | None = None
-    setup_script: str | None = None
     environment: BoundEnvironment | None = field(default=None, repr=False)
     # What a new workspace of this binding may start from.
     environment_snapshot: EnvironmentSnapshotRef | None = None
@@ -93,7 +92,6 @@ class ClaimedJob:
             repo=body["repo"],
             base_sha=body["base_sha"],
             task_prompt=body["task_prompt"],
-            setup_script=body["setup_script"],
             environment=BoundEnvironment.model_validate(environment) if environment else None,
             environment_snapshot=(
                 EnvironmentSnapshotRef.model_validate(snapshot) if snapshot else None

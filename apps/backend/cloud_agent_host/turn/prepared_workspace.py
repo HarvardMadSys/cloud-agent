@@ -10,7 +10,6 @@ tree is that archive's to recover and no marker is left.
 
 from __future__ import annotations
 
-import hashlib
 import json
 from typing import TYPE_CHECKING
 
@@ -28,7 +27,6 @@ def prepared_workspace_payload(
     job: ClaimedJob, *, container_id: str, base_sha: str, snapshot_id: str | None
 ) -> bytes:
     """The marker for ``job``'s workspace at ``base_sha``: everything that decided it."""
-    setup = job.setup_script if job.environment is None else None
     return json.dumps(
         {
             "format": _FORMAT,
@@ -37,7 +35,9 @@ def prepared_workspace_payload(
             "repo": job.repo,
             "base_sha": base_sha,
             "base_ref": job.base_ref,
-            "setup_sha256": hashlib.sha256(setup.encode("utf-8")).hexdigest() if setup else None,
+            # Always null, so that a marker an earlier commit left still matches: a tree prepared
+            # again lacks what the install script, which runs once per container, put in it.
+            "setup_sha256": None,
             "environment_snapshot_id": snapshot_id,
         },
         sort_keys=True,

@@ -230,7 +230,7 @@ class PostgresEnvironmentRepository(
                     user_id,
                 ):
                     raise EnvironmentBusy("An environment test is already queued or running")
-                binding_id, _ = await bind_environment(conn, user_id, repo, selection)
+                binding_id = await bind_environment(conn, user_id, repo, selection)
                 row = await conn.fetchrow(
                     "INSERT INTO agent_environment_runs(id,user_id,repo,base_sha,binding_id,idempotency_key,fingerprint,execution_profile) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *",
                     _id(),
@@ -253,7 +253,7 @@ class PostgresEnvironmentRepository(
             env = await self._environment_row(conn, user_id, environment_id)
             if env["repo"] is None:
                 raise EnvironmentNotFound("Global variables have no installation")
-            binding_id, _ = await bind_environment(
+            binding_id = await bind_environment(
                 conn,
                 user_id,
                 env["repo"],
@@ -264,7 +264,7 @@ class PostgresEnvironmentRepository(
 
 async def bind_environment(
     conn: Any, user_id: str, repo: str | None, selection: dict[str, Any]
-) -> tuple[str, str | None]:
+) -> str:
     """Freeze an environment snapshot in the caller's work-item transaction.
 
     Temporary workspaces bind globals only. Team bindings use member globals at
@@ -327,4 +327,4 @@ async def bind_environment(
         team_id,
         env["team_access_generation"] if env and team_id else None,
     )
-    return binding_id, setup
+    return binding_id

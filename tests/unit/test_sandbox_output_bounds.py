@@ -93,14 +93,15 @@ class _ProcessBackend(ProcessBackend):
         self.processes.append(process)
         return process
 
+    def spawn_environment_script(self, *, phase, script, env):
+        return self.spawn(SandboxSpec(argv=["/bin/sh", "-c", script], workdir="/", env=env))
 
-def test_a_setup_flood_with_no_newline_is_never_held_whole(tmp_path):
+
+def test_a_setup_flood_with_no_newline_is_never_held_whole():
     backend = _ProcessBackend()
     script = f"{sys.executable} -c {shlex.quote(_flood(stderr='y', exit_code=7))}"
 
-    result, peak = _peak_while(
-        lambda: run_setup(script=script, workdir=str(tmp_path), backend=backend)
-    )
+    result, peak = _peak_while(lambda: run_setup(script=script, backend=backend, phase="setup"))
 
     assert result.exit_code == 7
     # The failure detail is the tail of what setup printed, stderr last.

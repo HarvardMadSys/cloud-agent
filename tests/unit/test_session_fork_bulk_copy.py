@@ -64,7 +64,6 @@ class _Connection:
             return {
                 "repo": "example/repo",
                 "title": "Source",
-                "setup_script": None,
                 "execution_profile": "trusted-v1",
             }
         if "FROM agent_jobs j" in sql:

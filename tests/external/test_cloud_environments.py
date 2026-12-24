@@ -275,7 +275,6 @@ def test_fast_script_failures_are_never_success_in_real_container(
         assert prepare.status(backend, bound.binding_id)["setup_done"] is False
     verify = run_setup(
         script="sleep 0.1; exit 9",
-        workdir="/workspace",
         backend=backend,
         phase="verify",
         timeout_s=10,

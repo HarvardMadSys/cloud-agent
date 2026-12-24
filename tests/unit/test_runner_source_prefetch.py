@@ -23,9 +23,7 @@ from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
-from cloud_agent_host.setup import SetupResult
 from cloud_agent_host.turn import group_reservation, shared_live_attempt, source_preparation
-from cloud_agent_host.turn.run_failure import SANDBOX_NOT_PREPARED
 from cloud_agent_host.turn.source_preparation import RepositoryNotFetched, WorktreeError
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
@@ -77,7 +75,6 @@ def _run_turn(
     *,
     has_context: bool = False,
     before_acquire: Callable[[], None] | None = None,
-    setup_script: str | None = None,
     heart: Any = None,
     container_action: str | None = None,
     job_changes: dict[str, Any] | None = None,
@@ -163,7 +160,7 @@ def _run_turn(
     finish = Mock()
     result = shared_live_attempt._run_shared_live_attempt(
         runtime=get_runtime("claude-code"),
-        job=replace(_JOB, setup_script=setup_script, **(job_changes or {})),
+        job=replace(_JOB, **(job_changes or {})),
         control=control,
         heart=heart or SimpleNamespace(cancel_requested=False, lease_lost=False, ttl=120.0),
         backend=backend,
@@ -354,54 +351,6 @@ def test_the_prefetch_clone_is_stopped_at_the_turns_import_limit(monkeypatch, re
 
     archived.assert_not_called()
     manager.import_archive.assert_not_called()
-
-
-def test_a_stop_during_setup_stops_it_and_cancels_before_the_baseline(monkeypatch):
-    """A setup script can run for many minutes; a Stop must not wait for it to end."""
-    heart = SimpleNamespace(cancel_requested=False, lease_lost=False)
-    stopped: list[bool | None] = []
-
-    def setup(*, stop=None, **_kwargs: Any) -> SetupResult:
-        heart.cancel_requested = True  # the Stop arrives while the script runs
-        stopped.append(stop() if stop is not None else None)
-        return SetupResult(ran=True, exit_code=130, detail="setup was stopped")
-
-    monkeypatch.setattr(shared_live_attempt, "run_setup", setup)
-
-    turn = _run_turn(monkeypatch, Source(), setup_script="npm ci", heart=heart)
-
-    assert stopped == [True], "the setup was not told to stop"
-    assert turn.result == 0
-    assert turn.finish.call_args.args[:2] == ("cancelled", "cancelled by owner")
-    turn.supervisor.capture_initial_archive.assert_not_called()
-    turn.control.admit_chat_turn.assert_not_called()
-    assert turn.control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
-
-
-@pytest.mark.parametrize(
-    ("said", "recorded"),
-    [
-        ("npm ERR! 401", "setup failed (1): npm ERR! 401"),
-        (
-            "Cannot connect to the Docker daemon\nmake: *** [db] Error 1",
-            "setup failed (1): Cannot connect to the Docker daemon\nmake: *** [db] Error 1",
-        ),
-        ("npm ci\nError response from daemon: container 4f1c is not running", None),
-        ("OCI runtime exec failed: exec failed: unable to start container process", None),
-    ],
-)
-def test_a_setup_failure_quotes_the_script_and_never_docker(monkeypatch, caplog, said, recorded):
-    monkeypatch.setattr(
-        shared_live_attempt,
-        "run_setup",
-        lambda **_kwargs: SetupResult(ran=True, exit_code=1, detail=said),
-    )
-
-    turn = _run_turn(monkeypatch, Source(), setup_script="npm ci")
-
-    assert turn.finish.call_args.args[:2] == ("failed", recorded or SANDBOX_NOT_PREPARED)
-    assert (repr(said) in caplog.text) is (recorded is None)
-    turn.control.admit_chat_turn.assert_not_called()
 
 
 def test_discarding_stops_a_clone_that_is_still_running(monkeypatch):

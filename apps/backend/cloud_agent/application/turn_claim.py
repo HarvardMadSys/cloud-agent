@@ -164,7 +164,6 @@ async def hand_over_claim(
         base_sha=claim["base_sha"],
         task_prompt=task_prompt,
         context_injections=context_injections,
-        setup_script=claim.get("setup_script"),
         environment=(environment_payload(environment) if environment is not None else None),
         environment_snapshot=environment_snapshot,
         ssh_access=ssh_access,

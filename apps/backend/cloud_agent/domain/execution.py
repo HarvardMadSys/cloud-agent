@@ -40,7 +40,6 @@ class JobRow(TypedDict):
     task_prompt: str
     title: str | None
     title_source: str | None
-    setup_script: str | None
     environment_binding_id: str | None
     runtime: str
     model: str

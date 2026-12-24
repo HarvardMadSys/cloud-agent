@@ -146,7 +146,7 @@ def scripts():
         script.done.set()
 
 
-def _run(script, phase, output, *, on_output=None, timeout_s=60, stop=None, cancel=None):
+def _run(script, phase, output, *, on_output=None, timeout_s=60, cancel=None):
     """Run ``script`` as ``phase``; return its result and when it returned after its receipt."""
     finished: Future = Future()
 
@@ -154,12 +154,10 @@ def _run(script, phase, output, *, on_output=None, timeout_s=60, stop=None, canc
         try:
             result = run_setup(
                 script="./script",
-                workdir="/workspace",
                 backend=_ScriptBackend(script),
                 timeout_s=timeout_s,
                 secrets={"TOKEN": _SECRET},
                 on_output=on_output or output.append,
-                stop=stop,
                 cancel=cancel,
                 phase=phase,
             )
@@ -356,13 +354,13 @@ def test_a_slow_report_does_not_cut_a_starts_counted_bytes_short(scripts, monkey
     assert "".join(output) == "working\nerror: first\nerror: second\n"
 
 
-@pytest.mark.parametrize("by", ["deadline", "stop"])
-def test_the_deadline_or_a_stop_ends_the_hand_over(scripts, by):
-    # The counted bytes take longer to arrive than the deadline or the stop.
+@pytest.mark.parametrize("by", ["deadline", "cancel"])
+def test_the_deadline_or_a_cancel_ends_the_hand_over(scripts, by):
+    # The counted bytes take longer to arrive than the deadline or the cancel.
     script = scripts(code=0, last="listening\n", service="chatty", in_flight=1.5, runs_for=0.3)
     output = []
     stopped = threading.Event()
-    if by == "stop":
+    if by == "cancel":
         script_read = script.read
 
         def stop_soon():
@@ -378,7 +376,7 @@ def test_the_deadline_or_a_stop_ends_the_hand_over(scripts, by):
         "start",
         output,
         timeout_s=0.5 if by == "deadline" else 60,
-        stop=stopped.is_set,
+        cancel=stopped,
     )
 
     # The script succeeded before either came: its result stands, and the
@@ -466,13 +464,13 @@ def test_an_idle_stream_is_looked_at_every_check_interval():
         def stderr_text(self):
             return ""
 
-    stopped = time.monotonic() + 0.6
+    cancel = threading.Event()
+    threading.Timer(0.6, cancel.set).start()
 
     result = run_setup(
         script="./script",
-        workdir="/workspace",
         backend=_ScriptBackend(_Idle()),
-        stop=lambda: time.monotonic() >= stopped,
+        cancel=cancel,
         phase="setup",
     )
 
@@ -773,7 +771,6 @@ def test_a_start_with_the_real_helper_hands_over_at_its_last_line(local, tmp_pat
 
     result = run_setup(
         script=script,
-        workdir="/workspace",
         backend=local,
         timeout_s=30,
         on_output=output.append,
@@ -805,7 +802,6 @@ def test_a_failing_scripts_error_survives_a_chatty_leftover_with_the_real_helper
 
     result = run_setup(
         script=script,
-        workdir="/workspace",
         backend=local,
         timeout_s=30,
         on_output=output.append,
@@ -925,19 +921,15 @@ def test_a_guest_wait_that_failed_or_read_no_receipt_raises_as_a_read_would(gues
         _eventually(lambda: process.poll() is not None, seconds=2)
 
 
-@pytest.mark.parametrize("by", ["stop", "cancel"])
-def test_stop_and_cancel_end_a_script_while_its_guest_wait_is_in_flight(guest, by):
+def test_a_cancel_ends_a_script_while_its_guest_wait_is_in_flight(guest):
     guest.helper.say("installing\n")
     cancel = threading.Event()
-    asked = threading.Event()
-    threading.Timer(0.3, (asked if by == "stop" else cancel).set).start()
+    threading.Timer(0.3, cancel.set).start()
     started = time.monotonic()
 
     result = run_setup(
         script="npm ci",
-        workdir="/workspace",
         backend=guest,
-        stop=asked.is_set,
         cancel=cancel,
         phase="setup",
     )
@@ -955,9 +947,7 @@ def test_a_helper_that_ended_without_a_receipt_reports_its_own_failure(guest):
     guest.helper.say("partial output\n")
     threading.Timer(0.3, guest.helper.end, args=(139,)).start()
 
-    result = run_setup(
-        script="./install", workdir="/workspace", backend=guest, timeout_s=60, phase="setup"
-    )
+    result = run_setup(script="./install", backend=guest, timeout_s=60, phase="setup")
 
     assert result.exit_code == 139
     assert "partial output" in result.detail
@@ -970,9 +960,7 @@ def test_a_helper_that_exited_cleanly_without_a_receipt_never_reports_success(gu
     threading.Timer(0.3, guest.helper.end, args=(0,)).start()
 
     with pytest.raises(SandboxError, match="receipt is missing"):
-        run_setup(
-            script="./install", workdir="/workspace", backend=guest, timeout_s=60, phase="setup"
-        )
+        run_setup(script="./install", backend=guest, timeout_s=60, phase="setup")
 
 
 def _wait_script(status, limit):
@@ -1035,7 +1023,6 @@ def test_a_phase_nothing_can_watch_is_reaped(local, monkeypatch, thread, missed)
     with pytest.raises(RuntimeError) as raised:
         run_setup(
             script="sleep 60 & echo started",
-            workdir="/workspace",
             backend=local,
             timeout_s=30,
             phase="start",

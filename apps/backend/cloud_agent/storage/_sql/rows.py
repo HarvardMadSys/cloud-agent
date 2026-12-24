@@ -80,7 +80,6 @@ def job_row_to_dict(row: Any) -> JobRow:
         "task_prompt": row["task_prompt"],
         "title": row.get("title") or row.get("session_title"),
         "title_source": row.get("title_source"),
-        "setup_script": row["setup_script"],
         "environment_binding_id": row.get("environment_binding_id"),
         "runtime": row["runtime"],
         "model": row["model"],
