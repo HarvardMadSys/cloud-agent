@@ -27,6 +27,7 @@ from tests.servers.test_model_connections_api import (  # noqa: F401 - shared py
 
 from cloud_agent.api import _progress_answer as progress, model_connections as api
 from cloud_agent.application import (
+    detached_work,
     model_connection_check as check,
     model_connection_save as save,
 )
@@ -216,12 +217,12 @@ async def test_a_client_that_leaves_does_not_stop_the_save(provider):  # noqa: F
     assert "waiting" in await anext(frames)
     await frames.aclose()
     assert store.model_connections.rows == {}
-    under_way = list(progress._under_way)
+    under_way = list(detached_work.under_way)
     go_on.set()
     await asyncio.gather(*under_way)
 
     assert [row["name"] for row in store.model_connections.rows.values()] == ["My provider"]
-    assert not progress._under_way
+    assert not detached_work.under_way
 
 
 async def test_a_quiet_save_keeps_its_stream_alive(provider, monkeypatch):  # noqa: F811
@@ -315,7 +316,7 @@ async def test_a_failure_is_logged_once_as_a_plain_requests_is(
     response = await _streamed(store)
     frames = response.body_iterator
     await anext(frames)
-    under_way = list(progress._under_way)
+    under_way = list(detached_work.under_way)
     if stays:
         go_on.set()
         async for _ in frames:

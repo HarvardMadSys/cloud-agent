@@ -24,6 +24,7 @@ from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.operation_call import SandboxManagerCall
 from cloud_agent_host.retained_workspace import RetainedWorkspaceError
 from cloud_agent_host.session_lifecycle import (
+    CHECKPOINT_VALID_HEADER,
     CONFLICT_HEADER,
     CONTAINER_ACTION_HEADER,
     LISTED_MODELS_HEADER,
@@ -131,7 +132,9 @@ def _translated(exc: Exception, safe_detail: str | None) -> HTTPException:
     brief = str(exc)[:300] if safe_detail is None else safe_detail
     if isinstance(exc, SandboxRestoreFailed):
         # The chat is intact in its checkpoint; the caller hands the turn back.
-        return HTTPException(status_code=424, detail=brief)
+        valid = exc.checkpoint_valid
+        read = None if valid is None else {CHECKPOINT_VALID_HEADER: str(int(valid))}
+        return HTTPException(status_code=424, detail=brief, headers=read)
     if isinstance(exc, RetainedChatLost):
         return HTTPException(status_code=410, detail=detail)
     if isinstance(exc, (SessionBusy, SessionLeaseLost)):

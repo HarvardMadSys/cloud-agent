@@ -79,4 +79,13 @@ describe('admin queue outage notice', () => {
     expect(notice?.text).toContain(text);
     expect(notice?.href).toBe('/admin/hosts');
   });
+
+  it('says that restores keep failing and links Sandboxes', () => {
+    const notice = queueNoticeText({
+      alarm: 'sandbox_restore_failing',
+      queue: { queued: 0, unavailable: 0, restore_failing: 1, running: 2 },
+    });
+    expect(notice?.text).toContain('failing to restore 1 sandbox that a message waits for');
+    expect(notice?.href).toBe('/admin/sandboxes');
+  });
 });

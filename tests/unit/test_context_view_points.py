@@ -8,9 +8,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from tests.support.context_cuts import profile_at_every_cut
+
 from cloud_agent.context import context_view
 from cloud_agent.context.context_dna import MAX_DNA_REQUESTS
-from cloud_agent.context.context_profile import CONTEXT_PROFILE_VERSION, ContextProfileAccumulator
+from cloud_agent.context.context_profile import CONTEXT_PROFILE_VERSION
 from cloud_agent.context.context_view import ContextPoint, assemble_thread_context, request_points
 
 if TYPE_CHECKING:
@@ -104,9 +106,8 @@ class _Attempt:
         self.event("lifecycle", {"phase": "result", "context_windows": {"m": 200_000}})
 
     def stored(self, *, version: int = CONTEXT_PROFILE_VERSION) -> dict[str, Any]:
-        accumulator = ContextProfileAccumulator(attempt_id=self.attempt_id, job_id=self.job_id)
-        accumulator.extend(self.rows)
-        profile = {**accumulator.finish(), "v": version}
+        profile = profile_at_every_cut(self.rows, attempt_id=self.attempt_id, job_id=self.job_id)
+        profile = {**profile, "v": version}
         # As the jsonb column hands it back.
         stored = json.loads(json.dumps(profile, default=str))
         return {"attempt_id": self.attempt_id, "job_id": self.job_id, "profile": stored}

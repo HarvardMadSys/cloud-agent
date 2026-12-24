@@ -363,7 +363,12 @@ class ClaudeCodeRuntime(AgentRuntime):
 
         For a ``message_id``, a UUID, the CLI writes ``command_lifecycle`` records that say
         when it queued the message and when it started on it.
+
+        The control plane refuses a message that would drop the session. One that gets here
+        all the same goes behind a space, with which the CLI reads it as text.
         """
+        if CLAUDE_CODE.resets_session(text):
+            text = f" {text}"
         return json.dumps(
             {
                 "type": "user",

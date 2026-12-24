@@ -415,14 +415,21 @@ def test_a_soft_step_that_times_out_in_its_own_exec_leaves_no_process(tmp_path, 
     assert manager.calls[1][1]["timeout_s"] > 0.5, "the host would give up before the guest"
 
 
-def _losing_reports(manager: _LocalExec, kept: int, returncode: int) -> SimpleNamespace:
-    """``manager``, whose runner exits with ``returncode`` and loses all but ``kept`` reports."""
+def _losing_reports(
+    manager: _LocalExec, kept: int, returncode: int, *, stderr: bytes | None = None
+) -> SimpleNamespace:
+    """``manager``, whose runner exits with ``returncode`` and loses all but ``kept`` reports.
+
+    ``stderr`` stands for what the runner wrote there, when that is lost too.
+    """
 
     def capture(spec, argv, **kwargs):
         result = manager.exec_capture(spec, argv, **kwargs)
         if argv[-1] == RUNNER and result.returncode:
             assert result.returncode == returncode
             result.stdout = b"".join(result.stdout.splitlines(keepends=True)[:kept])
+            if stderr is not None:
+                result.stderr = stderr
         return result
 
     return SimpleNamespace(exec_capture=capture, backend=manager.backend)
@@ -460,6 +467,62 @@ def test_an_untrusted_home_whose_report_was_lost_is_still_secured(tmp_path, kept
             preparation.run()
     assert secures == [True]
     assert log.read_text().split() == ["first", "soft", *(["after"] if repaired else [])]
+
+
+@pytest.mark.parametrize("kept", [0, 1, 2, 3])
+def test_the_error_names_the_step_that_failed_when_several_reports_were_lost(
+    tmp_path, caplog, kept
+):
+    after = tmp_path / "after"
+    preparation = _preparation(_losing_reports(_LocalExec(), kept, returncode=1))
+    _queue(
+        preparation,
+        _step("true", failure="cleanup"),
+        _step("true", failure="stale"),
+        _step("exit 1", soft="hooks"),
+        _step("echo not closed >&2; exit 1", failure="home"),
+        _step(f"touch {after}"),
+    )
+
+    with pytest.raises(SandboxError, match=r"^home: not closed\n$"):
+        preparation.run()
+
+    assert not after.exists()
+    assert [record.event for record in caplog.records] == ["member_preparation_reports_lost"]
+    assert f"{kept} of 4 reports" in caplog.text
+
+
+def test_a_timeout_whose_report_was_lost_is_still_called_one():
+    preparation = _preparation(_losing_reports(_LocalExec(), 0, returncode=1))
+    _queue(preparation, _step("true"), _step("sleep 30", timeout_s=0.2))
+
+    with pytest.raises(SandboxError, match=r"/bin/sh timed out after 0\.2 seconds"):
+        preparation.run()
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        b"",
+        b"home: not closed",
+        b'{"step": 9, "status": 1, "stderr": ""}',
+        b'{"step": 1, "status": 1, "stderr": ""}',
+        b'{"step": true, "status": 1, "stderr": ""}',
+        b'{"step": 2, "status": 0, "stderr": ""}',
+    ],
+)
+def test_a_failure_that_nothing_names_goes_to_the_first_step_that_can_stop_the_queue(stderr):
+    preparation = _preparation(_losing_reports(_LocalExec(), 1, returncode=1, stderr=stderr))
+    _queue(
+        preparation,
+        _step("true"),
+        _step("true", soft="hooks"),
+        _step("true", failure="first"),
+        _step("exit 1", failure="second"),
+    )
+
+    with pytest.raises(SandboxError, match=r"^first: "):
+        preparation.run()
 
 
 @pytest.mark.parametrize("kept", [0, 1])

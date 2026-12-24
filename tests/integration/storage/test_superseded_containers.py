@@ -53,7 +53,7 @@ from cloud_agent_host.archive.sandbox_deletion_backup import (
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
-from cloud_agent_shared.sandbox_restore import MAX_RESTORE_ATTEMPTS, RESTORE_RETRY_DELAYS_S
+from cloud_agent_shared.sandbox_restore import INVALID_REPORTS_OF_ONE_HOST, RESTORE_RETRY_DELAYS_S
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -107,14 +107,16 @@ async def _deletion(pool, state: str) -> None:
         )
 
 
-async def _fail_restore(store: Storage, follow_up: dict) -> None:
+async def _fail_restore(
+    store: Storage, follow_up: dict, *, reason: str = "sandbox_checkpoint_invalid"
+) -> None:
     claim = await _claim(store, "runner-c", _RESTORE_HOST)
     assert claim is not None and claim["id"] == follow_up["id"]
     assert await store.attempt_commands.release_claim(
         job_id=follow_up["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        reason="sandbox_restore_failed",
+        reason=reason,
     )
 
 
@@ -261,7 +263,7 @@ async def test_a_failed_restore_leaves_its_container_behind_until_the_group_is_l
     # The failed restore's container was made here; another host's is not it.
     assert await _superseded(job_pool, "runner-a", failed) == []
 
-    for attempt in range(2, MAX_RESTORE_ATTEMPTS + 1):
+    for attempt in range(2, INVALID_REPORTS_OF_ONE_HOST + 1):
         await _age_restore_failure(job_pool, RESTORE_RETRY_DELAYS_S[attempt - 2])
         await _fail_restore(job_store, follow_up)
     assert (await _state(job_pool))["state"] == "lost"
@@ -338,7 +340,7 @@ async def test_a_newer_generation_without_a_container_keeps_the_old_one(
 
 
 async def _fail_restores_until_lost(pool, store: Storage, follow_up: dict) -> None:
-    for attempt in range(1, MAX_RESTORE_ATTEMPTS + 1):
+    for attempt in range(1, INVALID_REPORTS_OF_ONE_HOST + 1):
         if attempt > 1:
             await _age_restore_failure(pool, RESTORE_RETRY_DELAYS_S[attempt - 2])
         await _fail_restore(store, follow_up)
@@ -420,11 +422,11 @@ async def test_a_group_becoming_lost_waits_for_an_authorization_under_way(
     """Both take the group's row: the one that commits first decides."""
     job, follow_up = await _handed_over(job_pool, job_store)
     await _host(job_store, "runner-c", _RESTORE_HOST)
-    for attempt in range(1, MAX_RESTORE_ATTEMPTS):
+    for attempt in range(1, INVALID_REPORTS_OF_ONE_HOST):
         if attempt > 1:
             await _age_restore_failure(job_pool, RESTORE_RETRY_DELAYS_S[attempt - 2])
         await _fail_restore(job_store, follow_up)
-    await _age_restore_failure(job_pool, RESTORE_RETRY_DELAYS_S[MAX_RESTORE_ATTEMPTS - 2])
+    await _age_restore_failure(job_pool, RESTORE_RETRY_DELAYS_S[INVALID_REPORTS_OF_ONE_HOST - 2])
     old = _held(job)
 
     async with job_pool.acquire() as conn, conn.transaction():

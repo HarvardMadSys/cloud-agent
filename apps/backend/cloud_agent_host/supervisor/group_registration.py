@@ -12,7 +12,11 @@ import logging
 import time
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.archive.sandbox_checkpoints import CheckpointArchiveInvalid, CheckpointRestore
+from cloud_agent_host.archive.sandbox_checkpoints import (
+    CheckpointArchiveInvalid,
+    CheckpointNotLoaded,
+    CheckpointRestore,
+)
 from cloud_agent_host.archive.sandbox_deletion_fence import prove_admin_deletion_target_absent
 from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxInspection,
@@ -196,10 +200,12 @@ class GroupRegistration:
         """
         if not self._archive.restores_checkpoints:
             raise SandboxRestoreFailed("this sandbox manager cannot restore checkpoints")
+        valid: bool | None = None
         try:
             self._manager.remove_superseded(spec, keep_checkpoint=restore.checkpoint_id)
             self._archive.forget(spec.sandbox_id, before=spec.generation)
             image = self._archive.restore_checkpoint(spec.sandbox_id, restore)
+            valid = True
             with self._manager.network.prepared_beside(spec, observer=observer):
                 return self._manager.create(
                     spec,
@@ -221,11 +227,16 @@ class GroupRegistration:
                     "error_type": type(exc).__name__,
                 },
             )
+            if isinstance(exc, (CheckpointArchiveInvalid, CheckpointNotLoaded)):
+                valid = isinstance(exc, CheckpointNotLoaded)
             with contextlib.suppress(Exception):
                 self._manager.remove_superseded(spec)
             with contextlib.suppress(Exception):
                 self._manager.remove_checkpoint_image(spec, restore.checkpoint_id)
-            raise SandboxRestoreFailed(f"sandbox checkpoint could not be restored: {exc}") from exc
+            raise SandboxRestoreFailed(
+                f"sandbox checkpoint could not be restored: {exc}",
+                checkpoint_valid=valid,
+            ) from exc
 
     def _create_from_snapshot(
         self,

@@ -218,6 +218,128 @@ def test_an_answer_that_names_no_usage_has_none(api, body, content_type) -> None
     assert not reader.complete
 
 
+_OVERLOADED = {"type": "overloaded_error", "message": "Overloaded"}
+_BUSY = {"error": _OVERLOADED}
+_FAILED = {"type": "response.failed", "response": {**_BUSY, "output": [], "usage": None}}
+_ERROR = {"type": "error", **_BUSY}
+
+
+def _delta(**fields: object) -> dict:
+    return {"choices": [{"index": 0, "delta": fields, "finish_reason": None}]}
+
+
+def _added(**item: object) -> dict:
+    item = {"id": "item_1", "status": "in_progress", **item}
+    return {"type": "response.output_item.added", "output_index": 0, "item": item}
+
+
+@pytest.mark.parametrize(
+    ("api", "events"),
+    [
+        (CHAT, [_BUSY]),
+        (CHAT, [_delta(role="assistant", content=""), _BUSY, "[DONE]"]),
+        (CHAT, [{**_delta(role="assistant", content="", tool_calls=[]), **_BUSY}]),
+        (CHAT, [{"choices": [{"index": 0, "delta": {}, **_BUSY}], **_BUSY}]),
+        (MESSAGES, [_ERROR]),
+        (MESSAGES, [{"type": "message_start", "message": {"content": []}}, _ERROR]),
+        (
+            MESSAGES,
+            [
+                {"type": "content_block_start", "content_block": {"type": "text", "text": ""}},
+                _ERROR,
+            ],
+        ),
+        (RESPONSES, [{"type": "response.created", "response": {"output": []}}, _FAILED]),
+        (RESPONSES, [_added(type="reasoning", summary=[]), _FAILED]),
+        (RESPONSES, [{"type": "keepalive", "sequence_number": 3}, _ERROR]),
+        (RESPONSES, [_BUSY]),
+    ],
+)
+def test_a_stream_of_the_providers_error_alone_was_not_served(api, events) -> None:
+    assert _read(api, _sse(*events), content_type=_EVENTS).refused
+
+
+@pytest.mark.parametrize(
+    ("api", "events"),
+    [
+        # Cut off, or finished, without an error.
+        (CHAT, []),
+        (CHAT, [{**_delta(content=""), "error": None}, "[DONE]"]),
+        # With usage named.
+        (MESSAGES, [{"type": "message_start", "message": {"usage": {"input_tokens": 9}}}, _ERROR]),
+        # After output, in whatever form.
+        (CHAT, [_delta(content="Hi"), _BUSY]),
+        (CHAT, [_delta(content=[{"type": "text", "text": "Hi"}]), _BUSY]),
+        (CHAT, [_delta(function_call={"name": "f", "arguments": ""}), _BUSY]),
+        (CHAT, [_delta(reasoning_details=[{"type": "reasoning.encrypted", "data": "a"}]), _BUSY]),
+        (CHAT, [_delta(audio={"id": "audio_1", "data": "UklG"}), _BUSY]),
+        (CHAT, [_delta(something_new="Hi"), _BUSY]),
+        (CHAT, ["{not json", _BUSY]),
+        (
+            MESSAGES,
+            [
+                {
+                    "type": "content_block_start",
+                    "content_block": {"type": "redacted_thinking", "data": "a"},
+                },
+                _ERROR,
+            ],
+        ),
+        (
+            MESSAGES,
+            [
+                {
+                    "type": "content_block_delta",
+                    "delta": {"type": "signature_delta", "signature": "a"},
+                },
+                _ERROR,
+            ],
+        ),
+        (RESPONSES, [_added(type="function_call", name="f", arguments=""), _FAILED]),
+        (
+            RESPONSES,
+            [{"type": "response.output_item.done", "item": {"type": "message"}}, _FAILED],
+        ),
+        (
+            RESPONSES,
+            [
+                {
+                    "type": "response.image_generation_call.partial_image",
+                    "partial_image_b64": "iVBO",
+                },
+                _ERROR,
+            ],
+        ),
+        (
+            RESPONSES,
+            [{**_FAILED, "response": {**_BUSY, "output": [{"type": "message"}]}}],
+        ),
+    ],
+)
+def test_a_stream_that_may_have_served_something_is_recorded(api, events) -> None:
+    assert not _read(api, _sse(*events), content_type=_EVENTS).refused
+
+
+@pytest.mark.parametrize(
+    ("answer", "refused"),
+    [
+        (_BUSY, True),
+        ({**_BUSY, "choices": [{"message": {"role": "assistant", "content": ""}}]}, True),
+        ({**_BUSY, "choices": [{"message": {"role": "assistant", "content": "Hi"}}]}, False),
+        ({**_BUSY, "output": [{"type": "message"}]}, False),
+        ({"id": "answer"}, False),
+    ],
+)
+def test_a_plain_answer_is_refused_by_the_same_rule(answer, refused) -> None:
+    reader = _read(CHAT, json.dumps(answer).encode(), content_type=_JSON)
+    assert reader.refused is refused
+
+
+def test_a_line_too_long_to_read_may_have_held_output(monkeypatch) -> None:
+    monkeypatch.setattr("cloud_agent.domain.model_usage.MAX_READ_BYTES", 200)
+    assert not _read(CHAT, _sse(_delta(content="x" * 300), _BUSY), content_type=_EVENTS).refused
+
+
 def test_an_encoded_answer_is_not_read() -> None:
     body = json.dumps({"usage": {"prompt_tokens": 40, "completion_tokens": 5}}).encode()
     for encoding in ("gzip", "br", "zstd"):

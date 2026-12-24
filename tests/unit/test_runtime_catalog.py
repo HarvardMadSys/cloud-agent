@@ -7,6 +7,8 @@ import subprocess
 import sys
 from typing import get_type_hints
 
+import pytest
+
 from cloud_agent_host import runtimes
 from cloud_agent_shared import runtime_catalog
 
@@ -89,3 +91,34 @@ def test_catalog_import_does_not_load_host_implementation() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["/clear", "/new", "/reset", "/clear now", "/new\tone", "/reset\nand go on", "/clear\ufeffx"],
+)
+def test_claude_resets_its_session_on_these_messages(message: str) -> None:
+    """As the pinned CLI reads them: the command alone, or before any white space."""
+    assert runtime_catalog.CLAUDE_CODE.resets_session(message)
+    assert not runtime_catalog.CODEX.resets_session(message)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "/clearance",
+        "/new-feature",
+        "/reset/password is broken",
+        "/clear.",
+        "/new,x",
+        "/CLEAR",
+        " /clear",
+        "please /clear",
+        "say\n/clear",
+        "/compact",
+        "//clear",
+        "/ clear",
+    ],
+)
+def test_claude_takes_these_messages_as_text(message: str) -> None:
+    assert not runtime_catalog.CLAUDE_CODE.resets_session(message)
