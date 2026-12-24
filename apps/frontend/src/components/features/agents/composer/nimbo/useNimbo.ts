@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
@@ -39,12 +40,11 @@ interface Press {
   within: { left: number; right: number; top: number; bottom: number };
 }
 
-const ANYWHERE = { left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity };
-
-function roomAround(element: HTMLElement): Press['within'] {
-  const pane = scrollerOf(element)?.getBoundingClientRect();
-  if (!pane) return ANYWHERE;
-  const seat = element.getBoundingClientRect();
+/** The room around its `seat` in the pane that scrolls it, or else in the window. */
+function roomAround(element: HTMLElement, seat: DOMRect): Press['within'] {
+  const pane =
+    scrollerOf(element)?.getBoundingClientRect() ??
+    new DOMRect(0, 0, window.innerWidth, window.innerHeight);
   return {
     left: pane.left - seat.left,
     right: pane.right - seat.right,
@@ -101,9 +101,15 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
   /** What moves in a trick. The button stays, so the next poke does not miss it. */
   const figure = useRef<HTMLSpanElement>(null);
   const [mood, setMood] = useState<NimboMood>('calm');
+  const moodNow = useRef(mood);
+  useLayoutEffect(() => {
+    moodNow.current = mood;
+  }, [mood]);
   const moodTimer = useRef<number>();
   const pokes = useRef({ count: 0, last: 0, rainsUntil: 0 });
   const press = useRef<Press | null>(null);
+  /** Its way back to its seat. */
+  const drift = useRef<Animation | null>(null);
   /** Set as it is let go, whose click is not a poke. */
   const dropped = useRef(false);
   const stroke = useRef({ x: 0, way: 0, turns: 0, last: 0 });
@@ -123,9 +129,14 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
   useEffect(() => {
     cheers.current = cheering;
     if (!cheering) return undefined;
-    feel('cheering');
-    if (figure.current) playTrick(figure.current, 0);
-    return () => feel('calm');
+    // In the reader's hand it cheers once it is let go.
+    if (!press.current?.held) {
+      feel('cheering');
+      if (figure.current) playTrick(figure.current, 0);
+    }
+    return () => {
+      if (!press.current?.held) feel('calm');
+    };
   }, [cheering, feel]);
 
   // Where it looks is written to the element: a moving pointer must not draw the page again.
@@ -136,15 +147,20 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
     const look = (x: number, y: number) => {
       button.current?.style.setProperty('--ui-nimbo-look', at(x * LOOK, y * LOOK));
     };
+    let stirred = Date.now();
     const doze = () => {
-      setMood((now) => (now === 'calm' ? 'asleep' : now));
-      // Once more, for a mood that has not passed yet.
-      sleep = window.setTimeout(doze, SLEEPS_AFTER_MS);
+      const left = stirred + SLEEPS_AFTER_MS - Date.now();
+      if (left <= 0 && moodNow.current === 'calm') setMood('asleep');
+      // Once more, after the last stir or for a mood that has not passed yet.
+      else sleep = window.setTimeout(doze, left > 0 ? left : SLEEPS_AFTER_MS);
     };
+    // A moving pointer calls this at every step, so awake it only notes the time.
     const stir = () => {
-      window.clearTimeout(sleep);
+      stirred = Date.now();
+      if (moodNow.current !== 'asleep') return;
+      moodNow.current = 'calm';
+      setMood('calm');
       sleep = window.setTimeout(doze, SLEEPS_AFTER_MS);
-      setMood((now) => (now === 'asleep' ? 'calm' : now));
     };
     const pointed = (event: PointerEvent) => {
       stir();
@@ -166,7 +182,7 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
       readsUntil = Date.now() + READS_MS;
       look(-0.6, 0.9);
     };
-    stir();
+    sleep = window.setTimeout(doze, SLEEPS_AFTER_MS);
     window.addEventListener('pointermove', pointed, { passive: true });
     window.addEventListener('input', typed);
     window.addEventListener('click', stir);
@@ -202,14 +218,26 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
     // A second finger does not take it from the first.
     if (event.button !== 0 || press.current) return;
     dropped.current = false;
+    const element = event.currentTarget;
+    // Caught on its way back, it stays where it was caught. The movement goes first: it would
+    // hide the drag.
+    const caught = element.getBoundingClientRect();
+    drift.current?.cancel();
+    drift.current = null;
+    const seat = element.getBoundingClientRect();
+    const [x, y] = [caught.left - seat.left, caught.top - seat.top];
     press.current = {
       id: event.pointerId,
-      x: event.clientX,
-      y: event.clientY,
-      held: false,
-      within: roomAround(event.currentTarget),
+      x: event.clientX - x,
+      y: event.clientY - y,
+      held: Math.hypot(x, y) >= 1,
+      within: roomAround(element, seat),
     };
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    if (press.current.held) {
+      element.style.transform = at(x, y);
+      feel('held');
+    }
+    element.setPointerCapture?.(event.pointerId);
   }
 
   function noteStroke(x: number) {
@@ -257,7 +285,7 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
     if (cheers.current) feel('cheering');
     else feel('happy', MOOD_MS);
     if (motionAllowed(element)) {
-      element.animate([{ transform: from }, { transform: 'none' }], {
+      drift.current = element.animate([{ transform: from }, { transform: 'none' }], {
         duration: UI_DURATION_GENTLE_MS,
         easing: UI_SPRING_SNAPPY,
       });
@@ -283,6 +311,7 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
       onPointerMove,
       onPointerUp: letGo,
       onPointerCancel: letGo,
+      onLostPointerCapture: letGo,
     },
   };
 }

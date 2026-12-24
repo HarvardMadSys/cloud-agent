@@ -24,10 +24,15 @@ const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 beforeEach(() => {
   vi.useFakeTimers();
   localStorage.clear();
+  // Its seat, with room on every side.
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(300, 300, 74, 64),
+  );
 });
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe('Nimbo', () => {
@@ -106,7 +111,11 @@ describe('Nimbo', () => {
 
   it('answers the next tap after a drag that ended in no click', () => {
     render(page());
-    for (const end of [fireEvent.pointerUp, fireEvent.pointerCancel]) {
+    for (const end of [
+      fireEvent.pointerUp,
+      fireEvent.pointerCancel,
+      fireEvent.lostPointerCapture,
+    ]) {
       fireEvent.pointerDown(nimbo(), touch(1, 0, 0));
       fireEvent.pointerMove(nimbo(), touch(1, 40, -30));
       end(nimbo(), touch(1, 40, -30));
@@ -130,6 +139,41 @@ describe('Nimbo', () => {
     fireEvent.pointerUp(nimbo(), touch(1, 40, -30));
     expect(nimbo().style.transform).toBe('');
     expect(nimbo()).toHaveAttribute('data-mood', 'happy');
+  });
+
+  it('stays inside the window', () => {
+    render(page());
+    fireEvent.pointerDown(nimbo(), touch(1, 0, 0));
+    fireEvent.pointerMove(nimbo(), touch(1, -5_000, 5_000));
+    expect(nimbo().style.transform).toBe(`translate(-300px, ${window.innerHeight - 364}px)`);
+  });
+
+  it('is still held when a cheer starts or ends, and cheers once it is let go', () => {
+    const { rerender } = render(page());
+    fireEvent.pointerDown(nimbo(), touch(1, 0, 0));
+    fireEvent.pointerMove(nimbo(), touch(1, 40, -30));
+    rerender(page(true));
+    expect(nimbo()).toHaveAttribute('data-mood', 'held');
+    rerender(page(false));
+    expect(nimbo()).toHaveAttribute('data-mood', 'held');
+    rerender(page(true));
+    fireEvent.pointerUp(nimbo(), touch(1, 40, -30));
+    expect(nimbo()).toHaveAttribute('data-mood', 'cheering');
+  });
+
+  it('sets no timer for a moving pointer, and sleeps 45 seconds after the last move', () => {
+    render(page());
+    const timers = vi.spyOn(window, 'setTimeout');
+    for (let move = 0; move < 50; move += 1) {
+      fireEvent.pointerMove(window, { clientX: move, clientY: 5 });
+    }
+    expect(timers).not.toHaveBeenCalled();
+    pass(SLEEPS_AFTER_MS - 1_000);
+    fireEvent.pointerMove(window, { clientX: 9, clientY: 9 });
+    pass(SLEEPS_AFTER_MS - 1_000);
+    expect(nimbo()).toHaveAttribute('data-mood', 'calm');
+    pass(1_100);
+    expect(nimbo()).toHaveAttribute('data-mood', 'asleep');
   });
 
   function strokeIt() {

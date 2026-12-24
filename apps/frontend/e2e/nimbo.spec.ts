@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { state } from './fixture';
-import { settled } from './motion';
+import { playbackRate, settled } from './motion';
 import { expect, test } from './network-change';
 
 test.afterEach(async ({ request }) => {
@@ -48,6 +48,25 @@ test('Nimbo can be picked up, and drifts back to its seat', async ({ page }) => 
   const back = (await nimbo.boundingBox())!;
   expect(back.x).toBeCloseTo(box.x, 0);
   expect(back.y).toBeCloseTo(box.y, 0);
+});
+
+test('Nimbo can be caught on its way back, and stays in the hand', async ({ page }) => {
+  const { nimbo, box, x, y } = await arrive(page);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 160, y - 60, { steps: 5 });
+  await playbackRate(page, 0.01);
+  await page.mouse.up();
+  await page.mouse.down();
+  await expect(nimbo).toHaveAttribute('data-mood', 'held');
+  const caught = (await nimbo.boundingBox())!;
+  expect(caught.x).toBeLessThan(box.x - 100);
+  await page.mouse.move(x - 200, y - 60, { steps: 4 });
+  expect((await nimbo.boundingBox())!.x).toBeCloseTo(caught.x - 40, 0);
+  await page.mouse.up();
+  await playbackRate(page, 1);
+  await settled(nimbo);
+  expect((await nimbo.boundingBox())!.x).toBeCloseTo(box.x, 0);
 });
 
 test('Nimbo is glad of a stroke, and held inside the pane', async ({ page }) => {
