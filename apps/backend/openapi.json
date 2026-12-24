@@ -49971,7 +49971,7 @@
     },
     "/v1/agent/mcp/connections/{connection_id}/authorize": {
       "post": {
-        "description": "Start a browser authorization for an OAuth connection.",
+        "description": "Start a browser authorization for an OAuth connection.\n\n429 while the account is starting two others, or the service as many as it starts at a time.",
         "operationId": "authorize_connection_v1_agent_mcp_connections__connection_id__authorize_post",
         "parameters": [
           {

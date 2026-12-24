@@ -65,6 +65,9 @@ PROTOCOL_VERSION_HEADER = "mcp-protocol-version"
 SESSION_ID_HEADER = "mcp-session-id"
 
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+#: For one answer in a sign-in or a token renewal. Those have a few kilobytes; this much lists about
+#: 5,000 scopes written as addresses.
+MAX_EXCHANGE_BYTES = 256 * 1024
 #: The longest that ending one session may take.
 SESSION_CLOSE_TIMEOUT_S = 2.0
 
@@ -105,25 +108,31 @@ def reading_at_most(limit: int) -> Iterator[None]:
         _READS.reset(token)
 
 
-async def read_bounded(response: httpx.Response, *, is_answer: bool = False) -> bytes:
-    """Read a streamed reply under :data:`MAX_RESPONSE_BYTES`, then release it.
+async def read_bounded(
+    response: httpx.Response, limit: int | None = None, *, is_answer: bool = False
+) -> bytes:
+    """Read a streamed reply under ``limit`` or :data:`MAX_RESPONSE_BYTES`, then release it.
 
     ``is_answer`` says that the server took a request and this answers it. Past the limit that is
     a :class:`MessageTooLarge`, so a caller can tell that the request ran.
     """
     try:
-        return b"".join([chunk async for chunk in _bounded_chunks(response, is_answer=is_answer)])
+        chunks = _bounded_chunks(response, limit, is_answer=is_answer)
+        return b"".join([chunk async for chunk in chunks])
     finally:
         await response.aclose()
 
 
-async def _bounded_chunks(response: httpx.Response, *, is_answer: bool) -> AsyncIterator[bytes]:
+async def _bounded_chunks(
+    response: httpx.Response, limit: int | None = None, *, is_answer: bool
+) -> AsyncIterator[bytes]:
+    limit = limit or MAX_RESPONSE_BYTES
     total = 0
     reads = _READS.get()
     try:
         async for chunk in iter_response_bytes(response):
             total += len(chunk)
-            if total > MAX_RESPONSE_BYTES:
+            if total > limit:
                 reason = "this server sent more data than the platform will read for one request"
                 if is_answer:
                     raise MessageTooLarge(reason)
@@ -649,7 +658,7 @@ async def exchange(
     read_refusal: bool = True,
     client: httpx.AsyncClient | None = None,
 ) -> Reply:
-    """Send one request to an endpoint already checked and read its answer under the cap.
+    """Send one request to a checked endpoint and read its answer under :data:`MAX_EXCHANGE_BYTES`.
 
     ``endpoint`` must have passed the egress check: the pinned client dials only the
     addresses that check pinned, and follows no redirect. With ``read_refusal`` false a
@@ -677,7 +686,7 @@ async def exchange(
             if not read_refusal and response.status_code >= 400:
                 await response.aclose()
                 return Reply(response.status_code, b"")
-            return Reply(response.status_code, await read_bounded(response))
+            return Reply(response.status_code, await read_bounded(response, MAX_EXCHANGE_BYTES))
     except TimeoutError as exc:
         raise httpx.ReadTimeout("the exchange passed its deadline", request=request) from exc
     finally:
@@ -841,7 +850,7 @@ async def _handshake(transport: StreamableHttpTransport) -> Handshake:
 async def fetch_metadata(
     url: str, *, policy: EgressPolicy, client: httpx.AsyncClient | None = None
 ) -> Mapping[str, Any]:
-    """Fetch one OAuth metadata document under the policy, limits and pinning MCP traffic gets."""
+    """Fetch one OAuth metadata document under the policy and pinning MCP traffic gets."""
     endpoint = await guard_target(url, policy)
     try:
         reply = await exchange(

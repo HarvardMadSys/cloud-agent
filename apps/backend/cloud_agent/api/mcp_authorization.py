@@ -10,6 +10,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._stream_slots import MCP_SIGN_IN_SLOTS
 from cloud_agent.api.deps import get_current_user, get_storage, require_local_admission
 from cloud_agent.api.errors import as_http_exception
 from cloud_agent.api.mcp_connections_shared import (
@@ -64,8 +65,12 @@ async def authorize_connection(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _McpConnectionsStorage | None = Depends(get_storage),
 ) -> AuthorizeResponse:
-    """Start a browser authorization for an OAuth connection."""
+    """Start a browser authorization for an OAuth connection.
+
+    429 while the account is starting two others, or the service as many as it starts at a time.
+    """
     job_store = _require_store(store)
+    slot = MCP_SIGN_IN_SLOTS.acquire(str(user["user_id"]))
     try:
         outcome = await oauth_authorization.start_authorization(
             job_store.mcp,
@@ -81,6 +86,8 @@ async def authorize_connection(
         raise as_http_exception(exc) from exc
     except oauth_authorization.SignInUnavailable as exc:
         raise HTTPException(status_code=503, detail={"error": {"message": str(exc)}}) from exc
+    finally:
+        slot.release()
     if isinstance(outcome, oauth_authorization.ClientIdNeeded):
         return AuthorizeResponse(
             needs_client_id=True, message=outcome.message, redirect_uri=outcome.redirect_uri
