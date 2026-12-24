@@ -34,6 +34,7 @@ from cloud_agent.storage._sql.file_activity import (
     FILE_ACTIVITY_EVENT_SQL,
     RecordedRows,
 )
+from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -133,7 +134,9 @@ class PostgresFileActivityQueries(FileActivityQueries):
             async with self._pool.acquire() as conn, conn.transaction():
                 left_ms = max(1, int((deadline - time.monotonic()) * 1000))
                 timeout_ms = min(STATEMENT_TIMEOUT_MS, left_ms)
-                await conn.execute(f"SET LOCAL statement_timeout = {timeout_ms}")
+                await conn.execute(
+                    f"SET LOCAL statement_timeout = {timeout_ms}; {CUSTOM_PLANS_SQL}"
+                )
                 return await self._recorded_rows(
                     conn,
                     thread_id=thread_id,
