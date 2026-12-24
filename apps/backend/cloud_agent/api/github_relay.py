@@ -73,6 +73,7 @@ from cloud_agent.source_control.github_user_token import (
 )
 from cloud_agent.source_control.source_control import SourceControlError
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_github_token
+from cloud_agent_shared.json_values import count_values
 from cloud_agent_shared.shared_protocol import is_residency_github_credential
 
 if TYPE_CHECKING:
@@ -123,6 +124,9 @@ _UPSTREAM_LIMITS = httpx.Limits(
     max_connections=MAX_IN_FLIGHT, max_keepalive_connections=20, keepalive_expiry=5.0
 )
 _MAX_JSON_BODY = 1 << 20
+#: Counted before it is decoded, which costs time for each value. The largest, a request for 100
+#: Git LFS objects, holds about 300.
+_MAX_JSON_VALUES = 25_000
 #: How long such a body may take to arrive: carries the largest at 17 KB/s.
 _JSON_BODY_DEADLINE_S = 60.0
 #: The most of an answer about Git LFS objects held: ``git lfs`` asks for 100 at a time, at about
@@ -501,7 +505,10 @@ async def _bounded_json(request: Request) -> tuple[Any, bytes]:
     except TimeoutError:
         raise _BodyLate from None
     try:
-        document = json.loads(bytes(body) or b"{}", object_pairs_hook=_named_once)
+        text = body.decode("utf-8-sig")
+        if count_values(text) > _MAX_JSON_VALUES:
+            raise PushRefused(f"the request body holds more than {_MAX_JSON_VALUES:,} JSON values")
+        document = json.loads(text or "{}", object_pairs_hook=_named_once)
         return document, json.dumps(document, allow_nan=False).encode()
     except (ValueError, RecursionError) as exc:
         raise PushRefused("the request body is not JSON") from exc

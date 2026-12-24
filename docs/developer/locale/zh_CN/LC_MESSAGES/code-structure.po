@@ -1386,15 +1386,15 @@ msgstr "异常事件、资源读数和操作性能剖析"
 
 #: ../developer/code-structure.md
 msgid ""
-"`event_payloads`, `secret_redaction`, `storable_text`, `storable_fields`, `text_tokens`, "
-"`native_memories`, `workspace_browser`"
+"`event_payloads`, `secret_redaction`, `storable_text`, `storable_fields`,"
+" `json_values`, `text_tokens`, `native_memories`, `workspace_browser`"
 msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"Bounded event previews, masking, storable text, token estimates, a CLI's "
-"own notes, and safe workspace paths"
-msgstr "有界的事件预览、脱敏、可存储的文本、token 估算、CLI 自己的笔记，以及安全的工作区路径"
+"Bounded event previews, masking, storable text, counting a JSON text's "
+"values, token estimates, a CLI's own notes, and safe workspace paths"
+msgstr "有界的事件预览、脱敏、可存储的文本、统计 JSON 文本中的值、token 估算、CLI 自己的笔记，以及安全的工作区路径"
 
 #: ../developer/code-structure.md
 msgid "`git/`"
