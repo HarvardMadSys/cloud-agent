@@ -603,11 +603,13 @@ def _execute(
     lost: str | None = None,
     settings: dict[str, float] | None = None,
     created: list[ChatSandboxSpec] | None = None,
+    limits: list[int] | None = None,
     **run_fields: Any,
 ) -> tuple[list[str], dict[str, Any]]:
     """Run one environment run against stand-ins; return its steps and final report.
 
-    The first report that carries a truthy ``lost`` gets a 503. ``created`` takes the container.
+    The first report that carries a truthy ``lost`` gets a 503. ``created`` takes the container,
+    and ``limits`` the size its repository may have.
     """
     from cloud_agent_host import environment_tests
 
@@ -635,8 +637,9 @@ def _execute(
             events.append("remove")
 
     class _Source:
-        def __init__(self, request, **kwargs):
-            pass
+        def __init__(self, request, *, max_bytes, **kwargs):
+            if limits is not None:
+                limits.append(max_bytes)
 
         def import_into(self, manager, spec):
             return "c" * 40
@@ -753,6 +756,22 @@ def test_a_run_gets_a_container_of_the_size_set_for_sandboxes(monkeypatch, tmp_p
         snapshot={"snapshot_id": SNAPSHOT, "owner": OWNER},
     )
     assert created == [_SIZED]
+
+
+@pytest.mark.parametrize("purpose", ["test", "prebuild"])
+def test_a_run_imports_as_large_a_repository_as_a_chat_may(monkeypatch, tmp_path, purpose):
+    """The administrator's limit, not the server's own."""
+    monkeypatch.setenv("AGENT_SOURCE_IMPORT_MAX_MIB", "1024")
+    limits: list[int] = []
+    _execute(
+        monkeypatch,
+        tmp_path,
+        settings={"source_import_max_mib": 4096},
+        limits=limits,
+        purpose=purpose,
+        snapshot={"snapshot_id": SNAPSHOT, "owner": OWNER},
+    )
+    assert limits == [4096 * 1024 * 1024]
 
 
 def test_a_run_left_behind_is_removed_after_the_size_changed(monkeypatch):

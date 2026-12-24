@@ -1164,6 +1164,25 @@ msgstr ""
 "环境测试或预构建的容器现在采用所在服务器为新沙箱设置的 CPU、内存和磁盘（[沙箱设置](operations.md#sandbox-"
 "settings)）。早期版本给它的是默认大小。如果服务器上的沙箱设置得比默认值小，需要更多资源的安装脚本现在会在测试或预构建中失败，就像在运行该脚本的对话中那样。从安装快照开始的对话不运行该脚本，在需要新快照之前仍可正常工作。请调高设置，或者减少脚本需要的资源。使用默认设置时没有变化。"
 
+#: ../developer/upgrade-notes.md:647
+msgid "Environment tests and prebuilds follow the repository size limit"
+msgstr "环境测试和预构建遵循仓库大小上限"
+
+#: ../developer/upgrade-notes.md:649
+msgid ""
+"An environment test or a prebuild now imports a repository up to the "
+"**Repository size limit** set in Admin ([Sandbox settings](operations.md"
+"#sandbox-settings)), as a chat's first turn does. Earlier releases used "
+"the server's own `AGENT_SOURCE_IMPORT_MAX_MIB`. Where Admin's limit is "
+"the higher one, a test or a prebuild that failed for its repository's "
+"size now works. Where it is the lower one, a larger repository now fails "
+"there as it does in a chat."
+msgstr ""
+"环境测试或预构建现在导入的仓库以 Admin 中设置的 **Repository size limit** "
+"为上限（[沙箱设置](operations.md#sandbox-settings)），与对话的第一个轮次一样。早期版本使用服务器自己的 "
+"`AGENT_SOURCE_IMPORT_MAX_MIB`。如果 Admin "
+"的上限更高，之前因仓库太大而失败的测试或预构建现在可以成功。如果它更低，更大的仓库现在在这里也会失败，就像在对话中那样。"
+
 #: ../developer/upgrade-notes.md:637
 msgid "Requests that span the upgrade"
 msgstr "跨越升级的请求"

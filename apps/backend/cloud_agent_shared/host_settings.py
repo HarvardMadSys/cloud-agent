@@ -131,8 +131,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         env="AGENT_SOURCE_IMPORT_MAX_MIB",
         label="Repository size limit",
         description=(
-            "Largest repository a session's first turn may import, files and Git objects "
-            "together. A larger one fails before the agent starts."
+            "Largest repository a session, environment test or prebuild may import, files and "
+            "Git objects together. A larger one fails at the start."
         ),
         guide="configuration.md#sandbox-manager-runtime-and-reporting",
         unit="MiB",

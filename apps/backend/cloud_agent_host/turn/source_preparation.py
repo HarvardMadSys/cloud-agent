@@ -24,7 +24,6 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
 )
 from cloud_agent_host.container.sandbox import SandboxBackend, SandboxSpec
-from cloud_agent_host.service.local_settings import source_import_max_bytes
 from cloud_agent_host.turn.source_prefetch import SourcePrefetch
 from cloud_agent_shared.environment_snapshots import (
     MAX_LOCKFILES,
@@ -684,19 +683,13 @@ def materialize(
 
 
 class GitSourcePrefetch(SourcePrefetch):
-    """A new chat's source, made with this module's Git steps.
+    """A new workspace's source of at most ``max_bytes``, made with this module's Git steps."""
 
-    ``max_bytes`` is the import limit this turn runs with; ``None`` reads this
-    host's own, for a turn started without the runner's settings.
-    """
-
-    def __init__(
-        self, request: SourceRequest, *, uid: int, gid: int, max_bytes: int | None = None
-    ) -> None:
+    def __init__(self, request: SourceRequest, *, uid: int, gid: int, max_bytes: int) -> None:
         self._request = request
         self._uid = uid
         self._gid = gid
-        self._max_bytes = source_import_max_bytes() if max_bytes is None else max_bytes
+        self._max_bytes = max_bytes
         super().__init__()
 
     def _check_out(self, workdir: str, stop: threading.Event) -> str:

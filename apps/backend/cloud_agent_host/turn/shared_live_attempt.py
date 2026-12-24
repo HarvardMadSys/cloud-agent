@@ -48,7 +48,7 @@ from cloud_agent_host.service.attempt_lease import (
     _retry_control_receipt,
     _retry_lifecycle_receipt,
 )
-from cloud_agent_host.service.local_settings import host_setting
+from cloud_agent_host.service.local_settings import host_setting, source_import_max_bytes
 from cloud_agent_host.service.measurement_sender import enqueue_delivery
 from cloud_agent_host.session_lifecycle import CONFLICT_DISK_FULL
 from cloud_agent_host.setup import run_setup
@@ -429,12 +429,11 @@ class _SharedLiveAttempt:
         if not self.has_context:
             # Cannot touch the sandbox: its initial archive marker still has to
             # be probed, and may make this source unnecessary.
-            import_mib = self.settings.get("source_import_max_mib")
             self.source = GitSourcePrefetch(
                 SourceRequest.for_job(job),
                 uid=self.manager.backend.uid,
                 gid=self.manager.backend.gid,
-                max_bytes=None if import_mib is None else int(import_mib) * 1024 * 1024,
+                max_bytes=source_import_max_bytes(self.settings),
             )
         self.snapshot, self.snapshot_outcome = _choose_environment_snapshot(
             job,

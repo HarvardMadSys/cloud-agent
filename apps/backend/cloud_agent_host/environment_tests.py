@@ -32,7 +32,7 @@ from cloud_agent_host.sandbox_manager_client import (
     sandbox_manager_from_env,
 )
 from cloud_agent_host.service.host_capabilities import claim_attestation
-from cloud_agent_host.service.local_settings import container_limits
+from cloud_agent_host.service.local_settings import container_limits, source_import_max_bytes
 from cloud_agent_host.turn.source_preparation import (
     SANDBOX_GIT_ENV,
     GitSourcePrefetch,
@@ -377,7 +377,12 @@ def execute_test(
             thread_id=spec.thread_id,
             clone_token=run.get("clone_token"),
         )
-        source = GitSourcePrefetch(request, uid=backend.uid, gid=backend.gid, max_bytes=None)
+        source = GitSourcePrefetch(
+            request,
+            uid=backend.uid,
+            gid=backend.gid,
+            max_bytes=source_import_max_bytes(settings),
+        )
         source_sha = source.import_into(manager, spec)
         manager.prepare_shared_workspace(spec)
         retained = RetainedChatBackend(manager, spec)

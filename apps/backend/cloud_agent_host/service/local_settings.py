@@ -118,9 +118,9 @@ def _whole_number_within_bounds(setting: HostSetting, value: float) -> int:
     return checked
 
 
-def source_import_max_bytes() -> int:
-    """This host's cap on one first-turn checkout: working tree plus the fetched Git objects."""
-    return int(host_setting("source_import_max_mib", None)) * _MIB
+def source_import_max_bytes(settings: Mapping[str, float]) -> int:
+    """The cap on a new workspace's checkout: working tree plus the fetched Git objects."""
+    return int(host_setting("source_import_max_mib", settings)) * _MIB
 
 
 def low_storage_error(settings: Mapping[str, float] | None) -> str | None:
