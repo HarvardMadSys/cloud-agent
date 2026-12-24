@@ -593,6 +593,62 @@ setups were all prepared by earlier builds has no table until a setup is
 prepared there again. After upgrading, prepare one, then check that
 `sudo nft list table ip cloud_agent_tunnels` shows the table.
 
+### Tunnel accounts end a lost host's session
+
+The sshd policy of every tunnel account on the control-plane machine now has
+these two lines:
+
+```text
+    ClientAliveInterval 15
+    ClientAliveCountMax 3
+```
+
+Without them, sshd keeps the session of a host that lost its network, and with
+it the host's reverse port, until TCP gives up. That can take more than two
+hours, and until then every new tunnel from the host is refused and the host is
+offline.
+
+Preparing a server setup writes the policy of that setup's accounts only. For
+each account of an earlier setup, and each one authorized by hand:
+
+1. Add the two lines to its `Match User` block, above any `Match all`. Automatic
+   setup keeps one file per account,
+   `/etc/ssh/sshd_config.d/00-cloud-agent-tunnels-<account>.conf`; the block of
+   an account made by hand is where you put it.
+2. Run `sudo sshd -t`. Go on only if it prints nothing.
+3. Check that
+   `sudo sshd -T -C user=<account>,host=localhost,addr=127.0.0.1 | grep clientalive`
+   shows `15` and `3`. Other values come from a `Match` block that sshd reads
+   earlier. A higher number may stay. `0` turns the check off: remove it or
+   raise it. Server setup refuses a `0` and names these two settings.
+4. Reload sshd with `sudo systemctl reload ssh` (`sshd` on some systems). Open
+   sessions stay open and keep the old policy.
+5. Reconnect the tunnels of each host. Deploying a host does this only when its
+   tunnel image or configuration changed, so restart them yourself, one host at a
+   time and only while no turn runs on it. A tunnel can come back with another
+   address, and a sandbox that is already running can then lose its models, its
+   MCP servers and `git` until its next turn.
+
+   Drain the host with
+   [`host_fence`](deployment-reliability.md#reaching-the-fence-without-a-credential),
+   as in step 1 of
+   [Applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible),
+   and wait until `host_fence snapshot` shows it `draining` with `slots_used` at
+   0. Then, on the host, where `<project>` is the `COMPOSE_PROJECT` in its `.env`:
+
+   ```bash
+   docker restart <project>-control-plane-tunnel-1 <project>-mcp-tunnel-1 <project>-model-tunnel-1
+   ```
+
+   Add `<project>-github-tunnel-1` on a host that has the GitHub relay's tunnel.
+   The host is out of reach for a few seconds, and files and terminals answer 503
+   in the meantime.
+6. On the control-plane machine, `ps -u <account> -o lstart,args` lists an
+   account's session with its start time, which must be later than the reload.
+   The accounts are the user names in the host's `AGENT_*_TUNNEL_SSH_DESTINATION`
+   values. Then end the drain with `host_fence undrain` and check in
+   **Admin → Servers** that the host is online.
+
 ### Archive reads name an exact object version
 
 The control plane now signs a checkpoint restore or an environment snapshot

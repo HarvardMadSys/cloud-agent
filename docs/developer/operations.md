@@ -3245,7 +3245,10 @@ also gets its `Match User` block from
 [`deploy/host/sshd-tunnels.conf.example`](../../deploy/host/sshd-tunnels.conf.example).
 The relay blocks (MCP, model and GitHub) set `AllowTcpForwarding local`,
 `AllowStreamLocalForwarding no` and `PermitListen none`; the control block
-allows its one `PermitListen` with `GatewayPorts clientspecified`.
+allows its one `PermitListen` with `GatewayPorts clientspecified`. Every block
+sets `ClientAliveInterval 15` and `ClientAliveCountMax 3`: sshd then ends the
+session of a host it has lost within about a minute, and the host's next tunnel
+can take the reverse port again.
 Install the blocks before any other `Match` block that could apply to these
 accounts, run `sshd -t`, and confirm each account with
 `sshd -T -C user=<account>,host=localhost,addr=127.0.0.1` before reloading sshd.
