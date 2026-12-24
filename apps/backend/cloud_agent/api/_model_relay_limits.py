@@ -150,15 +150,21 @@ class _Residency:
 class RelaySlot:
     """One admitted request's place in the counts, given back exactly once."""
 
-    __slots__ = ("_held", "_key", "_limits", "_released", "_residency")
+    __slots__ = ("_has_turn", "_held", "_key", "_limits", "_released", "_residency")
 
     def __init__(self, limits: RelayLimits, key: Hashable, residency: _Residency) -> None:
         """Record a request ``limits`` has already counted for ``key``."""
         self._limits = limits
         self._key = key
         self._residency = residency
+        self._has_turn = False
         self._held = 0
         self._released = False
+
+    async def take_turn(self) -> None:
+        """Wait until no other request of the residency has the turn, then keep it to the end."""
+        await self._residency.reading.acquire()
+        self._has_turn = True
 
     def hold(self, size: int) -> None:
         """Count ``size`` bytes of this request's body as arrived, or refuse it."""
@@ -194,6 +200,8 @@ class RelaySlot:
             return
         self.sent()
         self._released = True
+        if self._has_turn:
+            self._residency.reading.release()
         self._limits._leave(self._key, self._residency)
 
     def __del__(self) -> None:

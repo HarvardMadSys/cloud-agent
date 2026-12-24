@@ -7,6 +7,8 @@ import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
 from tests.servers.test_mcp_relay_host import (
     _HOST_URL,
     FakeStore,
@@ -21,11 +23,10 @@ from tests.servers.test_mcp_relay_host import (
 
 from cloud_agent.api import mcp_relay
 from cloud_agent.api._model_relay_limits import RelayLimits
+from cloud_agent.api.deps import get_storage
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
-
-    from httpx import AsyncClient
 
 pytestmark = pytest.mark.asyncio
 
@@ -53,6 +54,28 @@ class _HeldTool:
             return await answer(session, **kwargs)
 
         stub.call_tool = call_tool  # type: ignore[method-assign]
+
+
+class _SlowReader:
+    """The relay behind a connection that takes no more of an answer until the caller reads on."""
+
+    def __init__(self, store: FakeStore) -> None:  # noqa: F811
+        self.answered = asyncio.Semaphore(0)
+        self.read = asyncio.Event()
+        self._app = FastAPI()
+        self._app.include_router(mcp_relay.router)
+        self._app.dependency_overrides[get_storage] = lambda: store
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        async def taken(message: Any) -> None:
+            if message["type"] == "http.response.body":
+                if message["body"]:
+                    self.answered.release()
+                else:
+                    await self.read.wait()
+            await send(message)
+
+        await self._app(scope, receive, taken)
 
 
 @pytest.mark.parametrize("accept", [{}, _SSE], ids=["json", "event-stream"])
@@ -115,6 +138,51 @@ async def test_the_bodies_held_are_bounded_until_their_requests_are_answered(
         tool.end.set()
         assert (await first).status_code == 200
     assert (limits.in_flight, limits.held) == (0, 0)
+
+
+async def test_a_chat_is_given_one_list_at_a_time_until_it_has_read_it(
+    store: FakeStore,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    limits, relay = _limits(monkeypatch), _SlowReader(store)
+    async with (
+        asyncio.timeout(10),
+        AsyncClient(transport=ASGITransport(app=relay), base_url="http://test") as api,
+    ):
+        first = asyncio.ensure_future(api.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth()))
+        await relay.answered.acquire()
+        assert limits.in_flight == 1
+
+        second = asyncio.ensure_future(
+            api.post(_HOST_URL, json=_rpc("resources/list"), headers=_auth())
+        )
+        while limits.in_flight < 2:
+            await asyncio.sleep(0)
+        for _ in range(100):
+            await asyncio.sleep(0)
+        assert relay.answered.locked()
+
+        relay.read.set()
+        for listed in await asyncio.gather(first, second):
+            assert listed.status_code == 200 and "result" in listed.json()
+    assert (limits.in_flight, limits.held) == (0, 0)
+
+
+async def test_a_batch_runs_nothing_more_once_its_answers_are_large(
+    client: AsyncClient,  # noqa: F811
+    host: StubHost,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(mcp_relay, "MAX_BATCH_ANSWER_BYTES", 20)
+    batch = [
+        {**_CALL, "id": 1},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {**_CALL, "id": 2},
+    ]
+    first, second = (await client.post(_HOST_URL, json=batch, headers=_auth())).json()
+    assert first["id"] == 1 and "upstream says hi" in json.dumps(first["result"])
+    assert second["id"] == 2 and "in another request" in second["error"]["message"]
+    assert len(host.called) == 1
 
 
 async def test_a_body_that_does_not_arrive_in_time_is_answered_408(

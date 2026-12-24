@@ -275,8 +275,9 @@ design change, not a configuration.
   sandbox can make it hold at once is bounded: once a request's credential is
   accepted and before its body is read, requests in flight, per residency and in
   all, the body bytes held and the time a body takes to arrive are capped,
-  answered 429 with `Retry-After` (408 for a late body). How long a tool runs is
-  not capped by these.
+  answered 429 with `Retry-After` (408 for a late body). A request is in flight
+  until the sandbox has read its answer, and a residency gets one list at a time.
+  How long a tool runs is not capped by these.
 - Platform-held long-lived account and service credentials never enter the
   sandbox.
 - Each member gets its own scoped inference and MCP credentials, which a
