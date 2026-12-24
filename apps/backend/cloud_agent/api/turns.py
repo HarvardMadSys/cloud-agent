@@ -671,31 +671,39 @@ def _mid_turn_input_unsupported() -> HTTPException:
     )
 
 
-async def _hand_over_once_claimed(
+async def _hand_over_in_order(
     job_store: _TurnsStorage,
     *,
     thread_id: str,
     job_id: str,
-    message: dict[str, Any],
+    message: dict[str, Any] | None,
     owners: Any,
     app_credentials: Any | None,
     signal: JobEventSignal | None = None,
 ) -> None:
-    """Eagerly wait for a host; the durable worker remains the crash backstop."""
+    """Deliver ``message`` once a host has the turn, and then those sent into it later.
+
+    Without one, only the later ones. The durable worker remains the crash backstop.
+    """
+    outcomes: list[send_now_delivery.HandoffOutcome] = []
     try:
-        outcome = await send_now_delivery.wait_for_handoff(
-            job_store,
-            job_id=job_id,
-            message=message,
-            signal=signal,
-        )
-        if outcome.requeued:
-            await _settle(
-                job_store,
-                thread_id=thread_id,
-                owners=owners,
-                app_credentials=app_credentials,
-            )
+        try:
+            if message is not None:
+                outcomes.append(
+                    await send_now_delivery.wait_for_handoff(
+                        job_store, job_id=job_id, message=message, signal=signal
+                    )
+                )
+            if message is None or outcomes[0].claimed:
+                await send_now_delivery.deliver_waiting(job_store, job_id=job_id, outcomes=outcomes)
+        finally:
+            if any(outcome.requeued for outcome in outcomes):
+                await _settle(
+                    job_store,
+                    thread_id=thread_id,
+                    owners=owners,
+                    app_credentials=app_credentials,
+                )
     except Exception:
         logger.warning(
             "agent_send_now_hand_over_failed",
@@ -748,7 +756,7 @@ async def send_pending_message_now(
     message = began["message"]
     if began["attempt_id"] is None:
         send_now_delivery.start_send_now_handover(
-            _hand_over_once_claimed(
+            _hand_over_in_order(
                 job_store,
                 thread_id=thread_id,
                 job_id=str(began["job_id"]),
@@ -780,6 +788,18 @@ async def send_pending_message_now(
             exc_info=True,
         )
         handoff = send_now_delivery.HandoffOutcome()
+    if handoff.claimed:
+        # One sent while this one was on its way had to wait for it.
+        send_now_delivery.start_send_now_handover(
+            _hand_over_in_order(
+                job_store,
+                thread_id=thread_id,
+                job_id=str(began["job_id"]),
+                message=None,
+                owners=owners,
+                app_credentials=app_credentials,
+            )
+        )
     if handoff.reason is None:
         return await _queue_result(
             job_store,

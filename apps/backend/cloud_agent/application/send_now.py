@@ -39,6 +39,8 @@ logger = get_logger(__name__)
 HAND_OVER_LEASE_S = 60.0
 #: How long a queued turn gets to acquire a host before the message returns to its queue.
 HAND_OVER_WAIT_S = 600.0
+#: How long a message stays with a queued turn that one host after another gives back.
+HAND_OVER_LONGEST_WAIT_S = 3600.0
 HAND_OVER_POLL_S = 0.5
 HAND_OVER_IDLE_S = 5.0
 _RECOVERY_BATCH = 50
@@ -48,6 +50,7 @@ HAND_OVER_RECOVERY_DEADLINE_S = 35.0
 
 TARGET_ENDED = "target_ended"
 CLAIM_TIMEOUT = "claim_timeout"
+GIVEN_BACK = "given_back"
 
 
 class SendNowStorage(Protocol):
@@ -76,6 +79,7 @@ _FAILURES = {
         "Send now was not delivered because the target turn did not acquire "
         "a host within ten minutes."
     ),
+    GIVEN_BACK: "Send now was not delivered because no host kept the target turn for an hour.",
     INPUT_TURN_ENDED: (
         "Send now was not delivered because the target turn ended before taking the message."
     ),
@@ -176,6 +180,27 @@ async def deliver_handoff(
     )
 
 
+async def deliver_waiting(
+    store: SendNowStorage, *, job_id: str, outcomes: list[HandoffOutcome]
+) -> None:
+    """Deliver what waits to go into a turn one after another, in the order it was sent.
+
+    A lost answer raises, and ends it: a later message may not overtake that one. ``outcomes``
+    keeps what was done until then.
+    """
+    while waiting := await store.pending_messages.recoverable_send_now_handoffs(
+        lease_seconds=HAND_OVER_LEASE_S, limit=1, job_id=job_id
+    ):
+        outcome = await deliver_handoff(
+            store,
+            message_id=str(waiting[0]["message_id"]),
+            revision=int(waiting[0]["revision"]),
+        )
+        outcomes.append(outcome)
+        if not outcome.claimed:
+            return
+
+
 async def wait_for_handoff(
     store: SendNowStorage,
     *,
@@ -259,35 +284,29 @@ def start_send_now_handover(handover: Coroutine[Any, Any, None]) -> None:
 
 async def recover_handoffs(store: SendNowStorage) -> dict[str, int]:
     """Replay abandoned handoffs and return stale unclaimed work to its queue."""
-    recovered = accepted = requeued = 0
+    outcomes: list[HandoffOutcome] = []
     candidates = await store.pending_messages.recoverable_send_now_handoffs(
         lease_seconds=HAND_OVER_LEASE_S,
         limit=_RECOVERY_BATCH,
     )
     concurrency = asyncio.Semaphore(HAND_OVER_RECOVERY_CONCURRENCY)
 
-    async def recover_one(candidate: dict[str, Any]) -> HandoffOutcome | None:
+    async def recover_turn(job_id: str) -> None:
         try:
             async with concurrency:
-                return await deliver_handoff(
-                    store,
-                    message_id=str(candidate["message_id"]),
-                    revision=int(candidate["revision"]),
-                )
+                await deliver_waiting(store, job_id=job_id, outcomes=outcomes)
         except Exception:
             logger.warning(
                 "agent_send_now_recovery_failed",
-                extra={
-                    "event": "agent_send_now_recovery_failed",
-                    "message_id": candidate["message_id"],
-                },
+                extra={"event": "agent_send_now_recovery_failed", "job_id": job_id},
                 exc_info=True,
             )
-            return None
 
-    tasks = {asyncio.create_task(recover_one(candidate)): candidate for candidate in candidates}
-    done: set[asyncio.Task[HandoffOutcome | None]] = set()
-    pending: set[asyncio.Task[HandoffOutcome | None]] = set()
+    tasks = [
+        asyncio.create_task(recover_turn(str(candidate["job_id"]))) for candidate in candidates
+    ]
+    done: set[asyncio.Task[None]] = set()
+    pending: set[asyncio.Task[None]] = set()
     if tasks:
         try:
             done, pending = await asyncio.wait(
@@ -313,16 +332,13 @@ async def recover_handoffs(store: SendNowStorage) -> dict[str, int]:
                 "deadline_seconds": HAND_OVER_RECOVERY_DEADLINE_S,
             },
         )
-    for task in done:
-        outcome = task.result()
-        if outcome is None:
-            continue
-        recovered += int(outcome.claimed)
-        accepted += int(outcome.accepted)
-        requeued += int(outcome.requeued)
+    recovered = sum(outcome.claimed for outcome in outcomes)
+    accepted = sum(outcome.accepted for outcome in outcomes)
+    requeued = sum(outcome.requeued for outcome in outcomes)
 
     expired = await store.pending_messages.expired_send_now_handoffs(
         wait_seconds=HAND_OVER_WAIT_S,
+        longest_wait_seconds=HAND_OVER_LONGEST_WAIT_S,
         lease_seconds=HAND_OVER_LEASE_S,
         limit=_RECOVERY_BATCH,
     )

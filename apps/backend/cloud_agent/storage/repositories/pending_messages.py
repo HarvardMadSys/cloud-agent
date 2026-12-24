@@ -52,6 +52,7 @@ from cloud_agent.storage._sql.pending_messages import (
     list_pending_messages,
     pending_message_row,
     read_pending_message,
+    remove_pending_message,
 )
 from cloud_agent.storage._sql.queued_turns import queued_turn_limit_reached
 from cloud_agent.storage._sql.rows import load_json
@@ -407,6 +408,26 @@ def _unleased_sql(seconds: str) -> str:
         OR p.updated_at < clock_timestamp() - make_interval(secs => {seconds}::double precision))"""
 
 
+#: Of a message ``p``: no message sent into the same turn before it still waits to be delivered.
+_FIRST_FOR_TURN_SQL = f"""NOT EXISTS (
+    SELECT 1 FROM agent_pending_messages e
+    WHERE e.thread_id = p.thread_id AND e.send_now_job_id = p.send_now_job_id
+      AND e.state = '{PENDING_SENDING}' AND NOT e.send_now_handed_off
+      AND (e.send_now_requested_at, e.position) < (p.send_now_requested_at, p.position)
+)"""
+
+
+def _without_host_sql(seconds: str) -> str:
+    """Of a message ``p`` and its turn ``j``: no host had the turn in the last ``seconds``."""
+    return f"""(p.send_now_requested_at < clock_timestamp()
+            - make_interval(secs => {seconds}::double precision)
+        AND NOT EXISTS (
+            SELECT 1 FROM agent_attempts ended WHERE ended.job_id = j.id
+            AND ended.finished_at >= clock_timestamp()
+                - make_interval(secs => {seconds}::double precision)
+        ))"""
+
+
 async def _lock_sent_message(
     conn: Any, *, message_id: str, attempt_id: int | None
 ) -> tuple[Any, bool]:
@@ -700,7 +721,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                 message_id=message_id,
                 revision=revision,
             )
-            await conn.execute("DELETE FROM agent_pending_messages WHERE id = $1", message_id)
+            await remove_pending_message(conn, thread_id=thread_id, message_id=message_id)
         return {"deleted": message_id}
 
     @override
@@ -798,7 +819,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                         clock_timestamp(), send_now_requested_at + INTERVAL '1 microsecond'
                     )
                 WHERE id = $1 AND revision = $2 AND {_HANDOFF_WAITING_SQL}
-                  AND {_unleased_sql("$3")}
+                  AND {_unleased_sql("$3")} AND {_FIRST_FOR_TURN_SQL}
                 RETURNING send_now_job_id
                 """,
                 message_id,
@@ -815,24 +836,33 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
 
     @override
     async def recoverable_send_now_handoffs(
-        self, *, lease_seconds: float, limit: int = 50
+        self, *, lease_seconds: float, limit: int = 50, job_id: str | None = None
     ) -> list[dict[str, Any]]:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""
-                SELECT p.id, p.revision
+                SELECT p.id, p.revision, p.send_now_job_id
                 FROM agent_pending_messages p
                 JOIN agent_jobs j ON j.id = p.send_now_job_id
                 JOIN agent_attempts a ON a.id = j.current_attempt_id
                 WHERE {_HANDOFF_WAITING_SQL} AND NOT ({_TARGET_ENDED_SQL})
                   AND j.state = 'running' AND {_unleased_sql("$1")}
-                ORDER BY p.send_now_requested_at, p.id
+                  AND {_FIRST_FOR_TURN_SQL} AND ($3::text IS NULL OR j.id = $3)
+                ORDER BY p.send_now_requested_at, p.position
                 LIMIT $2
                 """,
                 lease_seconds,
                 limit,
+                job_id,
             )
-        return [{"message_id": str(row["id"]), "revision": int(row["revision"])} for row in rows]
+        return [
+            {
+                "message_id": str(row["id"]),
+                "revision": int(row["revision"]),
+                "job_id": str(row["send_now_job_id"]),
+            }
+            for row in rows
+        ]
 
     @override
     async def mark_send_now_handoff_accepted(
@@ -856,14 +886,20 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
 
     @override
     async def expired_send_now_handoffs(
-        self, *, wait_seconds: float, lease_seconds: float, limit: int = 50
+        self,
+        *,
+        wait_seconds: float,
+        longest_wait_seconds: float,
+        lease_seconds: float,
+        limit: int = 50,
     ) -> list[dict[str, Any]]:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""
                 SELECT p.id, p.revision,
                        CASE WHEN {_TARGET_ENDED_SQL} THEN 'target_ended'
-                            ELSE 'claim_timeout' END AS reason
+                            WHEN {_without_host_sql("$1")} THEN 'claim_timeout'
+                            ELSE 'given_back' END AS reason
                 FROM agent_pending_messages p
                 LEFT JOIN agent_jobs j ON j.id = p.send_now_job_id
                 LEFT JOIN agent_attempts a ON a.id = j.current_attempt_id
@@ -872,8 +908,9 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                       {_TARGET_ENDED_SQL}
                       OR (
                           j.state <> 'running'
-                          AND p.send_now_requested_at < clock_timestamp()
-                              - make_interval(secs => $1::double precision)
+                          AND ({_without_host_sql("$1")}
+                               OR p.send_now_requested_at < clock_timestamp()
+                                  - make_interval(secs => $4::double precision))
                       )
                   )
                 ORDER BY p.send_now_requested_at, p.id
@@ -882,6 +919,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                 wait_seconds,
                 lease_seconds,
                 limit,
+                longest_wait_seconds,
             )
         return [
             {

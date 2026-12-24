@@ -844,6 +844,14 @@ def test_a_turn_that_has_not_started_here_gets_its_message_when_it_starts():
     assert supervisor._take_held_inputs("athr_9", "attempt:4") == []
 
 
+def test_a_message_held_for_an_attempt_that_ended_is_held_for_the_next_one_too():
+    supervisor = _supervisor({}, [0.0])
+    for owner in ("attempt:1", "attempt:2", "attempt:1"):
+        supervisor.inject_input("athr_1", owner=owner, message_id="apmsg_1", text="a")
+
+    assert supervisor._take_held_inputs("athr_1", "attempt:2") == [PendingInput("apmsg_1", "a")]
+
+
 def test_messages_held_for_a_codex_turn_start_it_without_waiting_for_their_answers(
     tmp_path, monkeypatch
 ):
