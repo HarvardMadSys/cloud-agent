@@ -40,7 +40,6 @@ export const trajectoryEn = english({
   'trajectory.actor.user': 'user',
   'trajectory.actor.assistant': 'assistant',
   'trajectory.actor.tool': 'tool',
-  'trajectory.actor.context': 'context',
   'trajectory.actor.system': 'system',
   'trajectory.actor.runtime': 'runtime',
   'trajectory.actor.workspace': 'workspace',
@@ -196,7 +195,6 @@ export const trajectoryEn = english({
   'stepDetails.hookNote':
     'Measured by sandbox hooks around the call, which do not give its exact start and finish.',
   'stepDetails.ambiguousNote': 'The records for this call disagree, so it has no measured time.',
-  'stepDetails.previewOnly': 'Only a one-line preview of the arguments was stored.',
   'stepDetails.noPayload': 'Payload was not recorded.',
   'stepDetails.exitCode': 'Exit code',
   'stepDetails.duplicateResult':

@@ -155,7 +155,7 @@ const RESPONSE_NOTES: Record<NonNullable<Activity['response']>, LiveNote> = {
 const SELF_ANNOUNCING_RUNTIMES: ReadonlySet<string> = new Set(['claude-code']);
 
 /** The milestones after which the sandbox is ready and the agent starts. */
-const BEGINNING_PHASES = ['workspace_ready', 'turn_started', 'init', 'system', 'api_retry'];
+const BEGINNING_PHASES = ['workspace_ready', 'turn_started', 'init', 'api_retry'];
 
 /** How a summary of the conversation ends. */
 const SUMMARIZED_PHASES = ['compact_boundary', 'compaction_aborted'];
@@ -169,12 +169,8 @@ function readCall(
 ) {
   const key =
     typeof payload.id === 'string' && payload.id ? `id:${payload.id}` : `event:${event.id}`;
-  // Some runtimes record the finished call with its result inline.
-  const finished =
-    typeof payload.exit_code === 'number' ||
-    ['completed', 'failed', 'cancelled'].includes(String(payload.native_tool_status)) ||
-    ['completed', 'failed', 'error', 'success', 'succeeded'].includes(String(payload.status));
-  if (finished) pendingTools.delete(key);
+  // A Codex plan update, or a collaboration call whose start is not in the log, is already over.
+  if (payload.native_tool_status !== undefined) pendingTools.delete(key);
   // A call recorded again keeps the start it was first recorded with.
   else if (!pendingTools.has(key)) pendingTools.set(key, { call: callRow(event) });
 }
@@ -245,7 +241,7 @@ function readStart(phase: string, payload: Record<string, unknown>, activity: Ac
     activity.response = activity.processLive ? 'first' : 'starting';
   } else if (phase === 'turn_started') {
     if (activity.response !== 'starting' || !activity.announcesItself) awaitResponse(activity);
-  } else if (phase === 'init' || phase === 'system' || phase === 'api_retry') {
+  } else if (phase === 'init' || phase === 'api_retry') {
     awaitResponse(activity);
   } else if (phase === 'compaction_start') {
     activity.response = 'summarizing';
@@ -286,11 +282,6 @@ function readBoundary(
     if (notification?.method === 'turn/started') {
       activity.begun = true;
       awaitResponse(activity);
-    }
-    if (notification?.method === 'turn/completed') {
-      pendingTools.clear();
-      activity.response = undefined;
-      activity.settled = true;
     }
   } else if (event.event_type === 'attempt_superseded' || event.event_type === 'error') {
     pendingTools.clear();

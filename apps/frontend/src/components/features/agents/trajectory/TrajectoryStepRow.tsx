@@ -165,7 +165,6 @@ const ACTOR_INK: Record<TrajectoryStep['actor'], string> = {
   user: 'text-sky-700 dark:text-sky-400',
   assistant: 'text-violet-700 dark:text-violet-400',
   tool: 'text-orange-700 dark:text-amber-400',
-  context: 'text-emerald-700 dark:text-emerald-400',
   system: 'text-muted',
   runtime: 'text-muted',
   workspace: 'text-muted',

@@ -87,8 +87,8 @@ describe('toTrajectoryRow', () => {
   it('marks a failed call from either the result flag or a non-zero exit', () => {
     const rows = toRows([
       event({ id: 1, event_type: 'tool_result', payload: { is_error: true } }),
-      event({ id: 2, event_type: 'tool_use', payload: { id: 'x', exit_code: 2 } }),
-      event({ id: 3, event_type: 'tool_use', payload: { id: 'y', exit_code: 0 } }),
+      event({ id: 2, event_type: 'tool_result', payload: { exit_code: 2 } }),
+      event({ id: 3, event_type: 'tool_result', payload: { exit_code: 0 } }),
     ]);
 
     expect(rows.map((row) => row.isError)).toEqual([true, true, false]);

@@ -62,10 +62,8 @@ describe('trajectory conversation semantics', () => {
     ).toEqual(events);
   });
 
-  it('puts recorded Context and System on Other, under their own badges, and keeps accounting and runtime configuration in logs', () => {
+  it('keeps accounting and runtime configuration in logs', () => {
     const events = [
-      event(1, 'system', { text: 'You are a coding assistant' }),
-      event(2, 'context', { text: 'Repository instructions', source: { kind: 'repository' } }),
       event(3, 'lifecycle', { phase: 'init', harness: { tools: ['Read'] } }),
       event(4, 'usage', { input_tokens: 100, output_tokens: 20 }),
       event(5, 'message', { text: 'Done', usage_id: 'm', usage: { output_tokens: 20 } }),
@@ -74,9 +72,9 @@ describe('trajectory conversation semantics', () => {
     ];
     const steps = buildTrajectorySteps(events);
     const visible = steps.filter((step) => !step.diagnostic);
-    expect(visible.map((step) => step.actor)).toEqual(['system', 'context', 'assistant']);
-    expect(visible.map((step) => step.lane)).toEqual(['other', 'other', 'model']);
-    expect(visible[2].usage?.outputTokens).toBe(20);
+    expect(visible.map((step) => step.actor)).toEqual(['assistant']);
+    expect(visible.map((step) => step.lane)).toEqual(['model']);
+    expect(visible[0].usage?.outputTokens).toBe(20);
     const logs = steps.filter((step) => step.diagnostic);
     expect(logs.every((step) => step.actor === 'runtime' && step.stepNo === 0)).toBe(true);
     expect(logs.flatMap((step) => step.sourceEvents.map((source) => source.id))).toEqual([

@@ -50,7 +50,7 @@ const codexTurn: AgentThreadEventApi[] = [
   record(22, 'tool_use', { id: 'd1', name: 'Bash', input: { command: 'ls' } }),
   record(23, 'tool_result', { tool_use_id: 'd1', content: 'README.md' }),
   record(24, 'message', { text: 'Under a repeated call', parent_tool_use_id: 'd1' }),
-  record(25, 'tool_use', { id: 'd2', tool: 'grep', input: { pattern: 'x' } }),
+  record(25, 'tool_use', { id: 'd2', name: 'grep', input: { pattern: 'x' } }),
   record(26, 'tool_result', { tool_use_id: 'd2', content: 'one' }),
   record(27, 'tool_result', { tool_use_id: 'd2', content: 'two', truncation_notice: 'cut' }),
   record(
@@ -67,10 +67,10 @@ const codexTurn: AgentThreadEventApi[] = [
   record(
     30,
     'tool_use',
-    { id: 'g1', name: 'Grep', detail: 'pattern foo', truncated: true },
+    { id: 'g1', name: 'Grep', input: 'pattern foo', truncated: true },
     { created_at: null },
   ),
-  record(31, 'tool_use', { text: 'a call with no id or name', is_error: true }),
+  record(31, 'tool_use', { input: 'a call with no id or name', is_error: true }),
   record(32, 'tool_use', { id: 'n1', name: 'Write', input: 'x', native_tool_status: 'failed' }),
   record(33, 'message', { text: 'Under no recorded call', parent_tool_use_id: 'missing' }),
   record(34, 'thinking', { text: 'Plan A', native_item_id: 'r2' }),
@@ -405,7 +405,7 @@ const CODEX_TURN = [
   {
     key: 'tool:b:1:g1',
     order:
-      'key kind jobId turnNo attemptId stepNo anchorEventId sourceEvents lane actor label detail at isError status truncated timing callId toolName payloadPreview',
+      'key kind jobId turnNo attemptId stepNo anchorEventId sourceEvents lane actor label detail at isError status truncated timing callId toolName payloadValue',
     where: { kind: 'tool', jobId: 'b', turnNo: 1, attemptId: 1, stepNo: 15, anchorEventId: 30 },
     shown: { lane: 'tools', actor: 'tool', label: 'Grep', at: null },
     state: { status: 'not_recorded', isError: false, truncated: true },
@@ -414,12 +414,12 @@ const CODEX_TURN = [
     sourceEvents: [30],
     callId: 'g1',
     toolName: 'Grep',
-    payloadPreview: 'pattern foo',
+    payloadValue: 'pattern foo',
   },
   {
     key: 'tool:b:1:event:31',
     order:
-      'key kind jobId turnNo attemptId stepNo anchorEventId sourceEvents lane actor label labelKey detail at isError status truncated timing callId',
+      'key kind jobId turnNo attemptId stepNo anchorEventId sourceEvents lane actor label labelKey detail at isError status truncated timing callId payloadValue',
     where: { kind: 'tool', jobId: 'b', turnNo: 1, attemptId: 1, stepNo: 16, anchorEventId: 31 },
     shown: {
       lane: 'tools',
@@ -438,6 +438,7 @@ const CODEX_TURN = [
     },
     sourceEvents: [31],
     callId: '',
+    payloadValue: 'a call with no id or name',
   },
   {
     key: 'tool:b:1:n1',

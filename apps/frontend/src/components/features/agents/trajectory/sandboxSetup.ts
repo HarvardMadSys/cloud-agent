@@ -23,7 +23,6 @@ const STAGE_LABEL = {
   environment_prepared: 'trajectory.setup.environment',
   workspace_ready: 'trajectory.setup.ready',
   init: 'trajectory.setup.agentReady',
-  system: 'trajectory.setup.agentReady',
 } as const satisfies Record<string, TranslationKey>;
 
 export type StagePhase = keyof typeof STAGE_LABEL;

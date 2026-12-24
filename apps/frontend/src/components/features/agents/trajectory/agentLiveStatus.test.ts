@@ -152,18 +152,6 @@ describe('live agent status', () => {
     expect(liveNote(job, events)).toBe('Running tool call');
   });
 
-  it('recognizes a tool whose completion was recorded inline', () => {
-    expect(liveNote(job, [event(1, 'tool_use', { id: 'a', output: '', exit_code: 0 })])).toBe(
-      'Waiting for LLM response',
-    );
-    expect(
-      liveNote(job, [
-        event(1, 'tool_use', { id: 'a' }),
-        event(2, 'tool_use', { id: 'a', status: 'failed' }),
-      ]),
-    ).toBe('Waiting for LLM response');
-  });
-
   it('keeps a committed native plan update from appearing as a pending tool', () => {
     const plan = event(2, 'raw', {
       protocol: 'codex-app-server',
@@ -261,7 +249,7 @@ describe('live agent status', () => {
       event(2, 'raw', notification('item/agentMessage/delta', { itemId: 'r', delta: 'Hello' })),
     );
     expect(liveNote(job, events)).toBe('Receiving LLM response');
-    events.push(event(3, 'raw', notification('turn/completed')));
+    events.push(event(3, 'lifecycle', { phase: 'result', status: 'completed' }));
     expect(liveNote(job, events)).toBeUndefined();
   });
 

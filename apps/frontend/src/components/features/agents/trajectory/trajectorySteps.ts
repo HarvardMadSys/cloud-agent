@@ -140,8 +140,6 @@ export interface TrajectoryStep {
   delegatedKeys?: string[];
   /** Tool steps: the argument value, only when an argument key was recorded. */
   payloadValue?: unknown;
-  /** Tool steps: a recorded one-line argument preview, when that is all there is. */
-  payloadPreview?: string;
   result?: ToolResultView;
   outputPreview?: string;
   /**
