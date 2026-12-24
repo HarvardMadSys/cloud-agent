@@ -179,7 +179,7 @@ class _TerminalManager:
         ``sign_in`` runs a member's own agent CLI login instead of a shell. The Docker calls
         run under this workspace's own lock; ``_lock`` covers only admission and listing.
         """
-        self.reap()
+        self.reap(workspace_id)
         terminal_id = "term_" + (run_id or secrets.token_urlsafe(18))
         now = time.monotonic()
         evicted: list[_TerminalSession] = []
@@ -495,7 +495,7 @@ class _TerminalManager:
     def output(self, workspace_id: str, terminal_id: str) -> dict[str, Any]:
         """Read a live summary or the action's durable terminal result."""
         # Closing an expired action's terminal is what records the result this read returns.
-        self.reap()
+        self.reap(workspace_id)
         try:
             session = self.get(workspace_id, terminal_id)
         except HTTPException as exc:
@@ -559,13 +559,17 @@ class _TerminalManager:
                     self._sessions.pop(workspace_id, None)
         return descriptor
 
-    def reap(self) -> None:
-        """Close sessions that exceeded either configured lifetime."""
+    def reap(self, only: str | None = None) -> None:
+        """Close sessions that exceeded either configured lifetime.
+
+        A close waits for programs in its sandbox, so a request reaps ``only`` its own workspace.
+        """
         now = time.monotonic()
         with self._lock:
             expired = [
                 (workspace_id, terminal_id, session)
                 for workspace_id, group in self._sessions.items()
+                if only is None or workspace_id == only
                 for terminal_id, session in group.items()
                 if session.expired(
                     now=now,
@@ -578,6 +582,8 @@ class _TerminalManager:
                 session.close(mark_activity=False)
             except (SandboxError, OSError):
                 logger.exception("workspace_terminal_reap_cleanup_failed")
+                # The sandbox can then go idle, and stopping it ends what this close could not.
+                session.release_activity()
                 continue
             with self._lock:
                 group = self._sessions.get(workspace_id)

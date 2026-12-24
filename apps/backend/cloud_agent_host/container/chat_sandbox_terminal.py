@@ -306,7 +306,15 @@ class _RetainedTerminalProcess(TerminalProcess):
             if self._operation_uid is not None:
                 from cloud_agent_host.environment_process import kill_identity
 
-                kill_identity(RetainedChatBackend(self._manager, self._spec), self._operation_uid)
+                try:
+                    kill_identity(
+                        RetainedChatBackend(self._manager, self._spec), self._operation_uid
+                    )
+                except SandboxError:
+                    # It runs in the container, and one that has stopped has nothing left to end.
+                    current = self._manager.inspect(self._spec.container_name)
+                    if current is not None and current.running:
+                        raise
                 self._close_input()
                 if self._process.poll() is None:
                     self._process.kill()
