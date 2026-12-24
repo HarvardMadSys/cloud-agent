@@ -194,11 +194,11 @@ afterEach(() => {
 // The page says local times, with the zone named; these tests view it from New York.
 inTimeZone('America/New_York');
 
-/** The note that the sandbox is deleted, and when, read as the one sentence it is. */
+/** The note that the sandbox is deleted, and when. */
 function deletedNote(_: string, element: Element | null): boolean {
   return (
     element?.getAttribute('role') === 'status' &&
-    /^Sandbox deleted Oct 10, 2026, 6:02:00\sAM EDT\./.test(element.textContent ?? '')
+    /^Sandbox deleted\b.* Deleted Oct 10, 2026, 6:02:00\sAM EDT\.$/.test(element.textContent ?? '')
   );
 }
 
@@ -538,6 +538,35 @@ describe('admin sandbox trajectory', () => {
     expect(screen.getByRole('button', { name: 'Deleting archived sandbox…' })).toBeDisabled();
     expect(deleteAdminSandbox).not.toHaveBeenCalled();
   });
+
+  it.each([
+    { deletion_state: 'pending' },
+    { deletion_state: 'pending', deletion_discard: true },
+    { deletion_state: 'archived' },
+  ] as const)(
+    'says that the retries of a deletion stopped, not that it goes on (%o)',
+    async (deletion) => {
+      vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
+        trajectory({
+          sandbox: sandbox({
+            ...deletion,
+            deletion_requested_at: '2026-10-10T10:01:00Z',
+            deletion_retry_exhausted_at: '2026-10-10T16:01:00Z',
+            deletion_error: 'S3 did not answer.',
+          }),
+        }),
+      );
+      render(<AdminSandboxTrajectoryPage />);
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Automatic deletion retries stopped. Resume deletion to continue the same request.',
+      );
+      expect(
+        screen.queryByText(/Archiving to S3|Deleting|Waiting for the host/),
+      ).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Resume deletion' })).toBeEnabled();
+    },
+  );
 
   it('asks for the phrase before deleting without an archive, and sends nothing until then', async () => {
     render(<AdminSandboxTrajectoryPage />);
@@ -924,7 +953,7 @@ describe('admin sandbox trajectory', () => {
       false,
       true,
     );
-    expect(await screen.findByText(/It had no S3 archive/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Sandbox deleted without an S3 archive/)).toBeInTheDocument();
     expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(2);
   });
 

@@ -16,7 +16,7 @@ import {
   discardSummary,
   sandboxActionButton,
 } from '../actionLabels';
-import { givesUpArchive } from '../sandboxActions';
+import { givesUpArchive, isDeletionPending } from '../sandboxActions';
 
 /** What the archive-and-delete button says for the sandbox's deletion state. */
 function deleteLabel(
@@ -89,7 +89,7 @@ export function DeleteSandboxSection({
           onClick={() => setTyping(true)}
           className={DANGER_BUTTON}
         >
-          {sandbox.deletion_state === 'pending' && sandbox.deletion_discard
+          {isDeletionPending(sandbox) && sandbox.deletion_discard
             ? 'Deleting without archive…'
             : 'Delete without archive'}
         </button>

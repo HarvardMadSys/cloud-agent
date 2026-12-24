@@ -6,7 +6,7 @@ import { number, Time } from '../shared';
 
 /**
  * Where a deletion stands: in progress, finished, out of automatic retries,
- * failed, or waiting to retry after an error.
+ * failed, or waiting to retry after an error; and the receipt of its S3 archive.
  */
 export function SandboxDeletionNotes({
   sandbox,
@@ -58,12 +58,14 @@ export function SandboxDeletionNotes({
         </Notice>
       )}
       {retryError && <Notice error>Deletion is waiting to retry: {retryError}</Notice>}
+      <DeletionArchiveReceipt sandbox={sandbox} />
     </>
   );
 }
 
-/** The S3 archive a deletion uploaded: its key, and its checksum and size when known. */
-export function DeletionArchiveReceipt({ sandbox }: { sandbox: AdminSandbox }) {
+/** The S3 archive a deletion uploaded, if any: its key, and its checksum and size when known. */
+function DeletionArchiveReceipt({ sandbox }: { sandbox: AdminSandbox }) {
+  if (!sandbox.deletion_archive_key) return null;
   return (
     <div className="break-all text-xs leading-5 text-secondary">
       <p>

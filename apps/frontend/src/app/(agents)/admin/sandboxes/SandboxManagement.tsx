@@ -14,11 +14,7 @@ import { accessDenied, ADMIN_CONFIRM, BUTTON } from '../shared';
 
 import { sandboxQuestion } from './actionLabels';
 import { SandboxControls } from './SandboxControls';
-import {
-  DeletionArchiveReceipt,
-  DeletionAttempts,
-  SandboxDeletionNotes,
-} from './SandboxDeletionNotes';
+import { DeletionAttempts, SandboxDeletionNotes } from './SandboxDeletionNotes';
 import { SandboxMembers } from './SandboxMembers';
 import { SandboxStateNotes } from './SandboxStateNotes';
 import {
@@ -179,7 +175,6 @@ export function SandboxManagement({
           <>
             <SandboxStateNotes sandbox={sandbox} observedAt={detail.observed_at} />
             <SandboxDeletionNotes sandbox={sandbox} deletionComplete={deletionComplete} />
-            {sandbox.deletion_archive_key && <DeletionArchiveReceipt sandbox={sandbox} />}
             {detail.deletion_attempts.length > 0 && (
               <DeletionAttempts attempts={detail.deletion_attempts} />
             )}
