@@ -33,9 +33,9 @@ RESTORE_RETRY_DELAYS_S: Final = (30.0, 300.0, 1800.0)
 #: that fails at once is free again before any other, and would take every try.
 RESTORE_OTHER_HOSTS_FIRST_S: Final = 300.0
 
-#: The restore from which on a checkpoint found invalid marks its group lost. A failure that may
-#: lie with the host never does.
-MAX_RESTORE_ATTEMPTS: Final = len(RESTORE_RETRY_DELAYS_S) + 1
+#: How often one host has to find a checkpoint invalid before its group is lost, while no other
+#: host is online to try it. Two hosts' reports are enough. No other failure loses a group.
+INVALID_REPORTS_OF_ONE_HOST: Final = len(RESTORE_RETRY_DELAYS_S) + 1
 
 #: The failed restores after which a waiting turn is reported to the operator: an outage long
 #: enough for the longest wait to begin.

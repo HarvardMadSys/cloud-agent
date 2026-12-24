@@ -21,7 +21,7 @@ from cloud_agent.deployment.operational_health import queue_alarm
 from cloud_agent.schemas.admin_sandboxes import AdminSandbox
 from cloud_agent.storage._sql.admin_sandbox_inventory import inventory_rows
 from cloud_agent_shared.sandbox_restore import (
-    MAX_RESTORE_ATTEMPTS,
+    INVALID_REPORTS_OF_ONE_HOST,
     RESTORE_ALERT_FAILURES,
     RESTORE_OTHER_HOSTS_FIRST_S,
     RESTORE_RETRY_DELAYS_S,
@@ -139,7 +139,7 @@ async def test_the_only_host_keeps_trying_and_the_chat_is_never_lost(
             "UPDATE agent_runner_hosts SET last_heartbeat_at = NOW() - INTERVAL '10 minutes' "
             "WHERE host = 'runner-silent'"
         )
-    failures = MAX_RESTORE_ATTEMPTS + 3
+    failures = INVALID_REPORTS_OF_ONE_HOST + 3
     for failed in range(1, failures + 1):
         assert await _try_and_fail(job_store, message, "runner-only")
         await age_restore_failure(job_pool, _wait(failed) - 5)
@@ -156,16 +156,66 @@ async def test_the_only_host_keeps_trying_and_the_chat_is_never_lost(
 
 
 async def test_only_an_invalid_checkpoint_loses_the_chat(job_pool, job_store: Storage):
+    """Alone, a host has to find it invalid several times. Its other failures count for nothing."""
     message = await _moving(job_pool, job_store, "runner-only")
-    for failed in range(1, MAX_RESTORE_ATTEMPTS + 1):
-        # The first tries say so too, and are not believed yet.
-        assert await _try_and_fail(
-            job_store, message, "runner-only", checkpoint_invalid=failed != MAX_RESTORE_ATTEMPTS
-        )
+    reports = [True, False, True, False, False, True, True]
+    assert reports.count(True) == INVALID_REPORTS_OF_ONE_HOST
+    for failed, invalid in enumerate(reports, start=1):
         assert (await state(job_pool))["state"] == "cold"
+        assert await _try_and_fail(job_store, message, "runner-only", checkpoint_invalid=invalid)
         await age_restore_failure(job_pool, _wait(failed))
-    assert await _try_and_fail(job_store, message, "runner-only", checkpoint_invalid=True)
     assert (await state(job_pool))["state"] == "lost"
+
+
+@pytest.mark.parametrize("reported_by", ["abandon", "release"])
+async def test_one_hosts_word_does_not_lose_a_chat_another_host_can_still_try(
+    job_pool, job_store: Storage, reported_by: str
+):
+    message = await _moving(job_pool, job_store, "runner-bad", "runner-other")
+
+    async def reports_invalid(host: str) -> bool:
+        if reported_by == "abandon":
+            return await _try_and_fail(job_store, message, host, checkpoint_invalid=True)
+        taken = await _take(job_store, message, host)
+        if taken is None:
+            return False
+        return await job_store.attempt_commands.release_claim(
+            job_id=message["id"],
+            attempt_id=taken[0]["attempt_id"],
+            lease_generation=taken[0]["lease_generation"],
+            reason="sandbox_checkpoint_invalid",
+        )
+
+    for failed in range(1, INVALID_REPORTS_OF_ONE_HOST + 3):
+        assert await reports_invalid("runner-bad")
+        assert (await state(job_pool))["state"] == "cold"
+        await age_restore_failure(job_pool, _wait(failed) + RESTORE_OTHER_HOSTS_FIRST_S)
+    # The other one fails for a reason of its own first, and only then agrees.
+    assert await _try_and_fail(job_store, message, "runner-other")
+    assert (await state(job_pool))["state"] == "cold"
+    await age_restore_failure(job_pool, _wait(9) + RESTORE_OTHER_HOSTS_FIRST_S)
+    assert await reports_invalid("runner-other")
+    assert (await state(job_pool))["state"] == "lost"
+    if reported_by == "release":
+        # After an abandon the runner itself still reports how the turn ended.
+        turn = await job_store.conversation_queries.get_job(message["id"])
+        assert turn is not None and turn["state"] == "failed"
+
+
+async def test_a_restore_that_works_forgets_the_reports_against_the_checkpoint(
+    job_pool, job_store: Storage
+):
+    message = await _moving(job_pool, job_store, "runner-bad", "runner-good")
+    assert await _try_and_fail(job_store, message, "runner-bad", checkpoint_invalid=True)
+    await age_restore_failure(job_pool, _wait(1))
+    reported = "SELECT checkpoint_invalid_hosts FROM agent_sandboxes WHERE id = 'asbx_restore'"
+    assert await job_pool.fetchval(reported) == ["runner-bad"]
+    taken = await _take(job_store, message, "runner-good")
+    assert taken is not None
+    assert await job_store.sandbox.mark_thread_sandbox_running(
+        **sandbox_fence(message, *taken), container_id="container-good", context_status="restored"
+    )
+    assert await job_pool.fetchval(reported) == []
 
 
 async def test_a_chat_whose_restores_keep_failing_is_shown_and_reported(

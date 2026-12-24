@@ -109,7 +109,7 @@ it('keeps the reason of a turn that a server took and handed back, and not for a
   expect(getQueueStatus).toHaveBeenLastCalledWith('ajob_2', expect.any(AbortSignal));
 });
 
-it('says that the sandbox could not be restored, and that its files are kept', async () => {
+it('says that the sandbox could not be restored, and that it is tried again', async () => {
   vi.mocked(getQueueStatus).mockResolvedValue({
     stalled: null,
     at_running_turn_cap: true,
@@ -119,7 +119,7 @@ it('says that the sandbox could not be restored, and that its files are kept', a
   renderNotice(true);
   const notice = await screen.findByRole('status');
   expect(notice).toHaveAttribute('data-stall', 'restore_failed');
-  expect(notice).toHaveTextContent('Its files are saved, and it is tried again.');
+  expect(notice).toHaveTextContent('from its saved copy. It is tried again.');
 });
 
 it('says in Chinese that the server has no room', async () => {

@@ -22,7 +22,7 @@ from tests.support.sandbox_restores import (
     state as _group_state,
 )
 
-from cloud_agent_shared.sandbox_restore import MAX_RESTORE_ATTEMPTS
+from cloud_agent_shared.sandbox_restore import INVALID_REPORTS_OF_ONE_HOST
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -100,7 +100,7 @@ async def _late_restore(pool: Any, store: Storage) -> tuple[dict, dict]:
     async with pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_sandboxes SET restore_attempts = $1 WHERE restore_attempt_id = $2",
-            MAX_RESTORE_ATTEMPTS,
+            INVALID_REPORTS_OF_ONE_HOST,
             claim["attempt_id"],
         )
     return follow_up, claim

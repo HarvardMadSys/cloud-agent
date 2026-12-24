@@ -25,4 +25,5 @@ export const SANDBOX_DEFAULTS = {
   host_status: null,
   last_incident: null,
   last_incident_at: null,
+  restore_failures: 0,
 } satisfies Partial<AdminSandbox>;

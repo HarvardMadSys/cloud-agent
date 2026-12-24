@@ -75,7 +75,7 @@ export const composerEn = {
   'jobPage.queueStall.diskFull':
     'It starts once the server has room to save this chat’s files from its last run.',
   'jobPage.queueStall.restoreFailed':
-    'A server could not restore this chat’s sandbox. Its files are saved, and it is tried again.',
+    'A server could not restore this chat’s sandbox from its saved copy. It is tried again.',
   'jobPage.terminal': 'Terminal',
   'jobPage.files': 'Files',
   'jobPage.loading': 'Loading task…',

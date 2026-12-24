@@ -55,7 +55,7 @@ export function queueNoticeText(
     const failing = queue.restore_failing ?? 0;
     const sandboxes = failing === 1 ? '1 sandbox' : `${failing} sandboxes`;
     return {
-      text: `Servers keep failing to restore ${sandboxes} that a message waits for. Each stays in its checkpoint and is tried again at least every 35 minutes.`,
+      text: `Servers keep failing to restore ${sandboxes} that a message waits for. Each stays in its checkpoint and is tried again when a server can take it.`,
       href: '/admin/sandboxes',
       action: 'Open Sandboxes',
     };

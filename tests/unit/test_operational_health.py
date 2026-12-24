@@ -59,9 +59,19 @@ def test_queue_alarm(snapshot, expected):
     assert health.queue_alarm(snapshot) == expected
 
 
-async def test_monitor_deduplicates_recovers_and_survives_delivery_failure(monkeypatch):
+@pytest.mark.parametrize(
+    ("counts", "alarm", "ended"),
+    [
+        ({"queued": 1, "unavailable": 1}, "queued_without_host", "queue_recovered"),
+        # Its end may be a cancelled message, so it does not say that anything recovered.
+        ({"restore_failing": 1}, "sandbox_restore_failing", "sandbox_restore_not_waited_for"),
+    ],
+)
+async def test_monitor_deduplicates_recovers_and_survives_delivery_failure(
+    monkeypatch, counts, alarm, ended
+):
     monkeypatch.setenv(health.ENV_SANDBOX_MANAGER_TOKEN, "configured")
-    failed = {"queued": 1, "unavailable": 1, "running": 0}
+    failed = {"queued": 0, "unavailable": 0, "running": 0} | counts
     healthy = {"queued": 0, "unavailable": 0, "running": 0}
     samples = [failed, failed, failed, failed, healthy, healthy]
     store = SimpleNamespace(queue_health=AsyncMock(side_effect=samples))
@@ -79,9 +89,9 @@ async def test_monitor_deduplicates_recovers_and_survives_delivery_failure(monke
     with pytest.raises(asyncio.CancelledError):
         await health.monitor_queue(store)
     assert [call.args[0] for call in send.await_args_list] == [
-        "queued_without_host",
-        "queued_without_host",
-        "queue_recovered",
+        alarm,
+        alarm,
+        ended,
     ]
 
 

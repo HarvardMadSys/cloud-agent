@@ -16,12 +16,13 @@ from cloud_agent.storage._sql.hosts import UNDELETED_GROUP_SQL
 from cloud_agent.storage._sql.mcp_residency import mint_residency_sql
 from cloud_agent.storage._sql.sandbox import (
     FENCE_START_SQL,
+    checkpoint_given_up,
+    checkpoint_invalid_hosts,
     group_has_live_peer,
     group_is_quiet,
     member_turn_running,
     quiet_idle_deadline,
 )
-from cloud_agent_shared.sandbox_restore import MAX_RESTORE_ATTEMPTS
 
 #: A beat extends nothing for a local owner whose access has ended; the host
 #: then closes the member, whether or not the termination pass reached it.
@@ -253,7 +254,7 @@ MARK_THREAD_SANDBOX_RUNNING_GROUP_AND_MEMBERS_SQL = f"""
                     UPDATE agent_sandboxes g
                     SET state = {GroupState.RUNNING.sql}, container_id = $6, archived_at = NULL,
                         restore_checkpoint_id = NULL, restore_attempts = 0,
-                        restore_attempt_id = NULL,
+                        checkpoint_invalid_hosts = '{{}}', restore_attempt_id = NULL,
                         last_activity_at = NOW(), updated_at = NOW()
                     FROM agent_thread_sandbox_memberships m
                     JOIN agent_attempts a ON a.id = m.active_attempt_id
@@ -419,13 +420,17 @@ ABANDON_THREAD_SANDBOX_MEMBERS_SQL = f"""
                 RETURNING m.sandbox_id
                 """
 
+_INVALID_HOSTS_AFTER_ABANDON = checkpoint_invalid_hosts(
+    "g", reported=f"$6::boolean AND g.state = {GroupState.RESTORING.sql}"
+)
+
 ABANDON_THREAD_SANDBOX_GROUP_SQL = f"""
                 UPDATE agent_sandboxes g
                 SET state = CASE
                         -- A failed restore leaves the group in its checkpoint,
                         -- for another claim, unless that is invalid ($6).
                         WHEN g.state = {GroupState.RESTORING.sql}
-                         AND ($3 OR ($6::boolean AND g.restore_attempts >= {MAX_RESTORE_ATTEMPTS}))
+                         AND ($3 OR ($6::boolean AND {checkpoint_given_up("g")}))
                         THEN {GroupState.LOST.sql}
                         WHEN g.state = {GroupState.RESTORING.sql} THEN {GroupState.COLD.sql}
                         WHEN $3 AND g.container_id IS NULL THEN {GroupState.LOST.sql}
@@ -446,6 +451,7 @@ ABANDON_THREAD_SANDBOX_GROUP_SQL = f"""
                     restore_attempt_id = CASE
                         WHEN g.state = {GroupState.RESTORING.sql} THEN NULL ELSE g.restore_attempt_id
                     END,
+                    checkpoint_invalid_hosts = {_INVALID_HOSTS_AFTER_ABANDON},
                     last_error = CASE
                         WHEN $3 OR g.state = {GroupState.RESTORING.sql} THEN $4 ELSE g.last_error
                     END,

@@ -565,6 +565,15 @@ deletion may not have finished.
 
 Once every directory of the first two kinds is removed, retry the release.
 
+### Sandboxes keep which hosts found their checkpoint invalid
+
+`0175_checkpoint_invalid_hosts` adds a column to `agent_sandboxes` that lists
+the hosts whose restore found the sandbox's checkpoint invalid. It starts empty.
+The control plane being replaced serves on the revision, but still marks a
+sandbox lost after its fourth failed restore, whatever the cause. The revision
+waits at most five seconds for its lock and fails without a change when it
+cannot get it; apply it again. The downgrade drops the column.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier

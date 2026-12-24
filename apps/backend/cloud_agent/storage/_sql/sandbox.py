@@ -15,7 +15,7 @@ from cloud_agent.storage._sql.hosts import (
     refuse_start_on_revoked_host,
 )
 from cloud_agent_shared.sandbox_restore import (
-    MAX_RESTORE_ATTEMPTS,
+    INVALID_REPORTS_OF_ONE_HOST,
     RESTORE_OTHER_HOSTS_FIRST_S,
     RESTORE_RETRY_DELAYS_S,
 )
@@ -387,12 +387,48 @@ def restore_host_due(*, host: str, last_host: str, attempts: str, failed_at: str
     restore this group is not asked: one that cannot costs only that wait.
     """
     waited = restore_claim_due(attempts, failed_at, extra_wait_s=RESTORE_OTHER_HOSTS_FIRST_S)
-    return f"""({last_host} IS DISTINCT FROM {host} OR {waited} OR NOT EXISTS (
+    return f"({last_host} IS DISTINCT FROM {host} OR {waited} OR NOT {_another_host_online(host)})"
+
+
+def _another_host_online(host: str) -> str:
+    """SQL: whether an enrolled host other than ``host`` reports heartbeats."""
+    return f"""EXISTS (
                     SELECT 1 FROM agent_runner_hosts other
                     WHERE other.host <> {host} AND other.status = '{HOST_ONLINE}'
                       AND other.credential_hash IS NOT NULL
                       AND other.last_heartbeat_at >= NOW() - INTERVAL '90 seconds'
+                )"""
+
+
+def checkpoint_given_up(group: str) -> str:
+    """SQL: whether ``group``, whose host just reported its checkpoint invalid, is lost.
+
+    Read before that report is added to ``checkpoint_invalid_hosts``. The fault may be the
+    host's own, such as a bad disk, so another host has to have found the same. Where no other is
+    online, the host has to have found it ``INVALID_REPORTS_OF_ONE_HOST`` times.
+    """
+    return f"""(EXISTS (
+                    SELECT 1 FROM unnest({group}.checkpoint_invalid_hosts) reported(host)
+                    WHERE reported.host <> {group}.host
+                ) OR (
+                    cardinality({group}.checkpoint_invalid_hosts) + 1
+                        >= {INVALID_REPORTS_OF_ONE_HOST}
+                    AND NOT {_another_host_online(f"{group}.host")}
                 ))"""
+
+
+def checkpoint_invalid_hosts(group: str, *, reported: str) -> str:
+    """SQL: ``group``'s hosts that found its checkpoint invalid, with this one if ``reported``.
+
+    No longer than what :func:`checkpoint_given_up` needs.
+    """
+    return f"""CASE
+                    WHEN {reported}
+                     AND cardinality({group}.checkpoint_invalid_hosts)
+                         < {INVALID_REPORTS_OF_ONE_HOST}
+                    THEN array_append({group}.checkpoint_invalid_hosts, {group}.host)
+                    ELSE {group}.checkpoint_invalid_hosts
+                END"""
 
 
 def restore_failures(group: str) -> str:
@@ -434,8 +470,8 @@ async def release_failed_restore(
     Nothing was admitted and the checkpoint is untouched, so the group goes
     back to ``cold`` for another claim; a container the attempt may have left is
     fenced by the generation the next claim advances. A checkpoint found invalid
-    after ``MAX_RESTORE_ATTEMPTS`` restores makes it ``lost``. Callers go through
-    :func:`release_restore`.
+    often enough (:func:`checkpoint_given_up`) makes it ``lost``. Callers go
+    through :func:`release_restore`.
     """
     # Memberships before their group, the order every writer keeps.
     await conn.execute(
@@ -452,12 +488,12 @@ async def release_failed_restore(
     )
     return await conn.fetchval(
         f"""
-        UPDATE agent_sandboxes
+        UPDATE agent_sandboxes g
         SET state = CASE
-                WHEN $3::boolean AND restore_attempts >= {MAX_RESTORE_ATTEMPTS}
-                THEN {GroupState.LOST.sql}
+                WHEN $3::boolean AND {checkpoint_given_up("g")} THEN {GroupState.LOST.sql}
                 ELSE {GroupState.COLD.sql}
             END,
+            checkpoint_invalid_hosts = {checkpoint_invalid_hosts("g", reported="$3::boolean")},
             container_id = NULL, restore_attempt_id = NULL,
             last_error = $2, last_activity_at = NOW(), updated_at = NOW()
         WHERE restore_attempt_id = $1 AND state = {GroupState.RESTORING.sql}

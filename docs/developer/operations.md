@@ -2590,14 +2590,17 @@ heartbeats, the host that just failed waits 5 minutes longer, so the others get
 the group first.
 
 Restores go on until one works. Only a checkpoint that is itself invalid ends
-them: when a host has downloaded the recorded version and finds its size, digest
-or content wrong, and at least three restores failed before that one, the group
-is marked lost and its queued turns fail. A failure of the host, such as a base
-image it cannot pull or a full disk, never marks a group lost.
+them. A host reports it invalid when S3 answers that the recorded object or
+version no longer exists (`NoSuchKey`, `NoSuchVersion`), or when the size, digest
+or content of what it downloaded is wrong. A host with a bad disk can find that
+too, so the group is marked lost, and its queued turns fail, only when two
+different hosts have reported it, or when one host has reported it four times
+and no other host is online. Any other failure, such as a base image the host
+cannot pull, a full disk, or a missing bucket, never marks a group lost.
 
 After the first failure the chat's owner reads under the waiting message that a
-server could not restore the sandbox, that its files are saved and that it is
-tried again. The sandbox's page in the admin console shows the number of failed
+server could not restore the sandbox from its saved copy and that it is tried
+again. The sandbox's page in the admin console shows the number of failed
 restores and the host that tried last, whose log names the cause. After three
 failures with a turn waiting, the queue monitor reports
 [`sandbox_restore_failing`](deployment-reliability.md#detection-after-deployment)

@@ -355,7 +355,7 @@ async def take_silent_host_group(conn: Any, *, sandbox_id: str, claimant: str) -
         f"""
         UPDATE agent_sandboxes g
         SET state = {GroupState.COLD.sql}, restore_attempts = 0, restore_attempt_id = NULL,
-            idle_deadline = NULL, updated_at = NOW()
+            checkpoint_invalid_hosts = '{{}}', idle_deadline = NULL, updated_at = NOW()
         WHERE g.id = $1 AND g.host IS DISTINCT FROM $2 AND {SILENT_HOST_GROUP_SQL}
         RETURNING TRUE
         """,
@@ -389,7 +389,7 @@ async def release_covered_sandboxes(
         f"""
         UPDATE agent_sandboxes g
         SET state = {GroupState.COLD.sql}, restore_attempts = 0, restore_attempt_id = NULL,
-            idle_deadline = NULL, updated_at = NOW()
+            checkpoint_invalid_hosts = '{{}}', idle_deadline = NULL, updated_at = NOW()
         WHERE g.host = ANY($1::text[])
           AND ($2::text[] IS NULL OR g.id = ANY($2::text[]))
           AND {COVERED_GROUP_SQL}

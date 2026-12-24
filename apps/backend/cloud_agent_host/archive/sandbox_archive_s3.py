@@ -259,15 +259,23 @@ class SandboxArchiveS3Uploader:
             or parsed.sandbox_sha256 != _identity_hash("sandbox id", sandbox_id)
         ):
             raise SandboxArchiveDownloadError("sandbox checkpoint key does not name this sandbox")
-        self._download_exact(
-            key=key,
-            version_id=version_id,
-            size=size,
-            sha256=sha256,
-            output=output,
-            deadline=deadline,
-            what="sandbox checkpoint",
-        )
+        try:
+            self._download_exact(
+                key=key,
+                version_id=version_id,
+                size=size,
+                sha256=sha256,
+                output=output,
+                deadline=deadline,
+                what="sandbox checkpoint",
+            )
+        except Exception as exc:
+            # Any other refusal, a missing bucket's among them, may be about this host's access.
+            if _refusal(exc)[0] in {"NoSuchKey", "NoSuchVersion"}:
+                raise SandboxArchiveDownloadError(
+                    "sandbox checkpoint object is no longer stored"
+                ) from exc
+            raise
 
     def _download_exact(
         self,

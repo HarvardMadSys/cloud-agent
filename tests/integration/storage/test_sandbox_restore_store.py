@@ -53,7 +53,7 @@ from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.sandbox_restore import (
-    MAX_RESTORE_ATTEMPTS,
+    INVALID_REPORTS_OF_ONE_HOST,
     RESTORE_RETRY_DELAYS_S,
 )
 
@@ -289,7 +289,7 @@ async def test_a_group_its_restores_lost_fails_every_chats_queued_turns(
     assert waiting is not None and waiting.get("error") is None
     await _host(job_store, "runner-c", _RESTORE_HOST)
 
-    for attempt in range(1, MAX_RESTORE_ATTEMPTS + 1):
+    for attempt in range(1, INVALID_REPORTS_OF_ONE_HOST + 1):
         claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
         assert claim is not None and claim["id"] == follow_up["id"]
         assert await job_store.attempt_commands.release_claim(
@@ -298,7 +298,7 @@ async def test_a_group_its_restores_lost_fails_every_chats_queued_turns(
             lease_generation=claim["lease_generation"],
             reason="sandbox_checkpoint_invalid",
         )
-        if attempt < MAX_RESTORE_ATTEMPTS:
+        if attempt < INVALID_REPORTS_OF_ONE_HOST:
             await _age_restore_failure(job_pool, RESTORE_RETRY_DELAYS_S[attempt - 1])
     assert (await _state(job_pool))["state"] == "lost"
     assert await _claim(job_store, "runner-c", _RESTORE_HOST) is None
@@ -340,7 +340,7 @@ async def test_a_goal_round_its_last_restore_failed_under_pauses_its_goal(
     assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
     await _host(job_store, "runner-c", _RESTORE_HOST)
 
-    for attempt in range(1, MAX_RESTORE_ATTEMPTS + 1):
+    for attempt in range(1, INVALID_REPORTS_OF_ONE_HOST + 1):
         claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
         assert claim is not None and claim["id"] == round_job["id"]
         assert await job_store.attempt_commands.release_claim(
@@ -349,7 +349,7 @@ async def test_a_goal_round_its_last_restore_failed_under_pauses_its_goal(
             lease_generation=claim["lease_generation"],
             reason="sandbox_checkpoint_invalid",
         )
-        if attempt < MAX_RESTORE_ATTEMPTS:
+        if attempt < INVALID_REPORTS_OF_ONE_HOST:
             assert (await job_store.goals.get_goal(thread_id=job["thread_id"]))["state"] == "active"
             await _age_restore_failure(job_pool, RESTORE_RETRY_DELAYS_S[attempt - 1])
 

@@ -393,6 +393,21 @@ msgstr ""
 msgid "A reported problem cleared."
 msgstr "之前报告的问题已经消失。"
 
+#: ../developer/deployment-reliability.md
+msgid "`sandbox_restore_not_waited_for`"
+msgstr "`sandbox_restore_not_waited_for`"
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"`sandbox_restore_failing` ended: no turn waits for such a sandbox any "
+"more. A restore worked, its checkpoint was found invalid, or the waiting "
+"messages were cancelled. In the last case the sandbox is still `cold`, "
+"and its page still shows the failed restores."
+msgstr ""
+"`sandbox_restore_failing` "
+"已结束：不再有轮次等待这样的沙箱。可能是恢复成功了，可能是检查点被确认无效，也可能是等待中的消息被取消了。最后一种情况下，沙箱仍为 "
+"`cold`，它的页面仍显示恢复失败的次数。"
+
 #: ../developer/deployment-reliability.md:164
 msgid ""
 "Follow-ups waiting behind an earlier turn are excluded, and occupied "
