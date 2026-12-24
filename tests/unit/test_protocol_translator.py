@@ -284,6 +284,24 @@ def test_a_broken_stream_is_a_failure_not_a_success(service, upstream, data):
         assert "event: error" in text and "message_stop" not in text
 
 
+def test_codex_hears_of_everything_a_quiet_provider_sends(service, upstream):
+    """Codex counts the time since the last event: a comment, or a chunk that says nothing, is one."""
+    binding, port = service
+    quiet = b": working\n\n" + _sse(_chunk(""), done=False) + b": working\n\n"
+    upstream.respond = lambda handler, body: upstream.stream(
+        handler, quiet + _sse(_chunk("hi"), _chunk(None, "stop"))
+    )
+    _status, text = _call(port, _path(binding), token=_TOKEN, body=_body(binding))
+    events = [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: {")]
+    kinds = [event["type"] for event in events]
+    if binding.client == "responses":
+        first_text = kinds.index("response.output_text.delta")
+        assert kinds[:first_text].count("keepalive") == 2
+        assert [event["sequence_number"] for event in events] == list(range(len(events)))
+    else:
+        assert "keepalive" not in kinds
+
+
 def _wait_for_client_close(handler, seen: list[float]) -> None:
     connection = handler.connection
     deadline = time.monotonic() + 20
