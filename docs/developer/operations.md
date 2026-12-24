@@ -917,7 +917,7 @@ never as zero.
 
 | Agent | What it reports | Input total |
 |---|---|---|
-| Claude Code | Anthropic counters per response: uncached input, cache reads, cache writes, output | The three input counters added |
+| Claude Code | Anthropic counters per response, and at the end of a turn for everything it spent, subagents and compactions included: uncached input, cache reads, cache writes, output | The three input counters added |
 | pi | The same counters per assistant message | The three input counters added |
 | Codex (0.145.0, 0.174.0) | `thread/tokenUsage/updated` per model call: `inputTokens` (cached included), `cachedInputTokens`, `cacheWriteInputTokens`, `outputTokens`, `reasoningOutputTokens` | `inputTokens` |
 | OpenCode, Kilo | No verified counter shape; any counter they emit is shown as reported | Unknown |
@@ -931,6 +931,17 @@ turn, or comes from a subagent spawned during it. Calls from a subagent after it
 turn ended, or spawned in an earlier turn or process, notifications replayed on
 resume, and malformed reports count nowhere, so a provider can bill more than the
 totals show. The pages say so where the numbers appear.
+
+Claude Code reports everything it spent as a total of the whole session, so a turn
+counts as the growth of that total. The first turn of a process that resumes a
+session, after an idle time, a model switch or a move to another host, has no
+total to start from and counts only the main conversation's calls. So does every
+turn of a Claude Code version that reports no such total. Claude Code 2.1.220
+leaves the call of `/compact` out of the total, so that call is not counted;
+2.1.337 includes it.
+
+pi reports no usage for the model call that writes a compaction's summary, so that
+call is not counted.
 
 ### The admin Usage page
 

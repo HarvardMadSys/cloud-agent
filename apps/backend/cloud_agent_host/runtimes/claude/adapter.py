@@ -635,7 +635,7 @@ class ClaudeCodeRuntime(AgentRuntime):
 
     def _from_result(self, event: dict[str, Any]) -> NormalizedEvent:
         """Map the terminal result line."""
-        # The total for this platform attempt, which supersedes provisional block usage.
+        # Supersedes the usage each call's own records reported since the last result.
         usage_fields = {"usage": event.get("usage") or None, "usage_scope": "attempt"}
         # An outcome that cannot be read may have been an error.
         problem = unreadable(event, "is_error", *OPTIONAL_FLAG) or unreadable(
