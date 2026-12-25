@@ -9,6 +9,14 @@ test('an address under a page that matches nothing says so, with a way back', as
   expect(response?.status()).toBe(404);
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
   const nimbo = page.getByRole('button', { name: 'Play with Nimbo' });
+  // Over the title, and after the way back for Tab.
+  const title = (await page.getByRole('heading', { name: 'Page not found' }).boundingBox())!;
+  const drawing = (await nimbo.boundingBox())!;
+  expect(drawing.y + drawing.height).toBeLessThanOrEqual(title.y);
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Go to tasks' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(nimbo).toBeFocused();
   await nimbo.click();
   await expect(nimbo).toHaveAttribute('data-mood', 'happy');
   await expect(nimbo).toHaveAttribute('data-mood', 'stormy');

@@ -21,7 +21,7 @@ export function ScreenMessage({
   /** The page's area inside the app, or the whole window where there is no app around it. */
   fill?: 'area' | 'window';
   lang?: string;
-  /** A drawing over the title. */
+  /** A drawing over the title. It is read, and reached with Tab, after the actions. */
   figure?: ReactNode;
   title: ReactNode;
   /** Announce the text at once. */
@@ -37,7 +37,6 @@ export function ScreenMessage({
         fill === 'window' ? 'min-h-screen' : 'h-full flex-1'
       }`}
     >
-      {figure}
       <h1 className="text-xl font-semibold text-foreground">{title}</h1>
       <p role={alert ? 'alert' : undefined} className="max-w-md text-sm text-secondary">
         {children}
@@ -45,6 +44,7 @@ export function ScreenMessage({
       {actions ? (
         <div className="flex flex-wrap items-center justify-center gap-3">{actions}</div>
       ) : null}
+      {figure ? <div className="order-first">{figure}</div> : null}
     </Tag>
   );
 }
