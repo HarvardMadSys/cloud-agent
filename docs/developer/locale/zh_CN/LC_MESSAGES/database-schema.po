@@ -1994,6 +1994,24 @@ msgid "`0156_subscription_models.py`"
 msgstr ""
 
 #: ../developer/database-schema.md
+msgid "`agent_subscription_snapshots`"
+msgstr ""
+
+#: ../developer/database-schema.md
+msgid ""
+"Non-secret account identity (`account_label`, `plan_tier`) parsed locally "
+"from kept sign-in files and passive CLI rate-limit quota windows "
+"(`windows_json`) reported during normal subscription turns, one row per "
+"owner and agent. Cleared on Forget, account reclaim, or account erasure."
+msgstr ""
+"从保留的登录文件本地解析的非敏感账号身份（`account_label`、`plan_tier`），以及正常订阅轮次期间由官方 CLI "
+"被动上报的速率限制额度窗口（`windows_json`），按每位所有者和每个 agent 保存一行。在忘记登录、账号回收或账号擦除时清除。"
+
+#: ../developer/database-schema.md
+msgid "`0180_subscription_snapshots.py`"
+msgstr ""
+
+#: ../developer/database-schema.md
 msgid "`agent_operator_model_connections`"
 msgstr ""
 

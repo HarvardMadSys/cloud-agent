@@ -367,6 +367,21 @@ def test_control_plane_pre_task_sign_in_lifecycle(monkeypatch: pytest.MonkeyPatc
         async def forget_login(self, *, user_id: str, runtime: str) -> bool:
             return False
 
+        async def upsert_snapshot(self, **_kwargs: Any) -> None:
+            return None
+
+        async def record_job_snapshot(self, **_kwargs: Any) -> bool:
+            return True
+
+        async def record_job_rate_limit(self, **_kwargs: Any) -> bool:
+            return True
+
+        async def list_snapshots(self, *, user_id: str) -> list[dict[str, Any]]:
+            return []
+
+        async def delete_snapshot(self, *, user_id: str, runtime: str) -> bool:
+            return False
+
     class _FakeHostPool:
         async def runner_pool(
             self,

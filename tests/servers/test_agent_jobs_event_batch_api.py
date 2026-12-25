@@ -180,6 +180,45 @@ async def test_worker_batch_keeps_the_models_a_subscription_cli_listed(
     assert store.recorded_listed_models == [(job_id, "codex", ("gpt-6.2-sol", "gpt-6-luna"))]
 
 
+async def test_worker_batch_records_passive_rate_limit_snapshots(
+    client: AsyncClient, store: FakeStorage
+):
+    """Only lifecycle rate_limit events carrying a dict info payload are forwarded."""
+    job_id, auth = await _worker_auth(client)
+    info = {
+        "rateLimits": {
+            "primary": {"usedPercent": 35, "windowDurationMins": 300, "resetsAt": 1776105600}
+        }
+    }
+
+    response = await client.post(
+        f"/v1/agent/worker/jobs/{job_id}/events:batch",
+        json={
+            "events": [
+                {
+                    "event_type": "lifecycle",
+                    "payload": {"phase": "rate_limit", "info": info},
+                    "event_seq": 1,
+                },
+                {
+                    "event_type": "lifecycle",
+                    "payload": {"phase": "rate_limit", "info": "not-a-dict"},
+                    "event_seq": 2,
+                },
+                {
+                    "event_type": "message",
+                    "payload": {"phase": "rate_limit", "info": info},
+                    "event_seq": 3,
+                },
+            ]
+        },
+        headers=auth,
+    )
+
+    assert response.status_code == 201
+    assert store.recorded_rate_limits == [(job_id, info)]
+
+
 async def test_worker_batch_names_the_conversation_after_its_agents_name_for_it(
     client: AsyncClient, store: FakeStorage
 ):

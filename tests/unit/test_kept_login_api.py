@@ -75,6 +75,10 @@ class _Logins:
         self.kept: list[dict[str, Any]] = []
         self.forgotten: list[tuple[str, str]] = []
         self.owner_kept: list[dict[str, Any]] = []
+        self.snapshots: list[dict[str, Any]] = []
+        self.upserted_snapshots: list[dict[str, Any]] = []
+        self.job_snapshots: list[dict[str, Any]] = []
+        self.deleted_snapshots: list[tuple[str, str]] = []
 
     async def kept_login(self, *, user_id: str, runtime: str) -> dict[str, Any] | None:
         return self.row
@@ -93,6 +97,23 @@ class _Logins:
     async def keep_owner_login(self, **values: Any) -> str:
         self.owner_kept.append(values)
         return self.outcome
+
+    async def upsert_snapshot(self, **values: Any) -> None:
+        self.upserted_snapshots.append(values)
+
+    async def record_job_snapshot(self, **values: Any) -> bool:
+        self.job_snapshots.append(values)
+        return True
+
+    async def record_job_rate_limit(self, **values: Any) -> bool:
+        return True
+
+    async def list_snapshots(self, *, user_id: str) -> list[dict[str, Any]]:
+        return list(self.snapshots)
+
+    async def delete_snapshot(self, *, user_id: str, runtime: str) -> bool:
+        self.deleted_snapshots.append((user_id, runtime))
+        return True
 
 
 class _Store:
@@ -359,7 +380,8 @@ def test_an_owner_lists_and_forgets_kept_sign_ins_but_never_reads_one(deployment
                     "agent": "Codex",
                     "account": "ChatGPT",
                 }
-            ]
+            ],
+            "snapshots": [],
         }
         assert listed.headers["cache-control"] == "no-store"
         assert client.delete("/v1/agent/subscription-logins/codex").status_code == 204
@@ -369,3 +391,4 @@ def test_an_owner_lists_and_forgets_kept_sign_ins_but_never_reads_one(deployment
         # No route answers the file itself.
         assert client.get("/v1/agent/subscription-logins/codex").status_code == 405
     assert logins.forgotten == [("owner", "codex"), ("owner", "grok")]
+    assert logins.deleted_snapshots == [("owner", "codex")]

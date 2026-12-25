@@ -4592,6 +4592,22 @@ returns a copy. A new encryption key leaves the stored copies unreadable, so an
 owner's new chats ask for a sign-in until a chat that still holds its copy
 gives it again at the end of a turn.
 
+**Account identity and remaining quota snapshots.** Cloud Agent never calls a
+vendor API from the control plane with an owner's OAuth credentials. Account
+metadata (`account_label` and `plan_tier`) is extracted locally from kept login
+files with zero network requests (for example, standard OIDC `id_token` payload
+claims in Codex's `auth.json` or non-secret top-level account fields in Grok
+Build's and Muse Code's login files), and remaining quota windows and reset
+timestamps are captured passively from lifecycle events emitted by unmodified
+official CLIs during normal turns (Claude Code's `rate_limit_info` events and
+Codex `app-server`'s `account/rateLimits/updated` notifications). Only these
+non-secret snapshots are stored in `agent_subscription_snapshots` (never any
+Claude Code or Antigravity token), returned alongside `kept` by
+`GET /v1/agent/subscription-logins`, displayed under **Settings → Models → Your
+subscriptions** and as a cooldown hint in New task while a window is actively
+rate-limited, and deleted whenever the owner forgets the kept sign-in
+(`DELETE /v1/agent/subscription-logins/{runtime}`).
+
 An owner also accepts that anything that runs as the member of
 any one of their chats on the agent can change the sign-in that all their other
 chats start with. Two chats that refresh the same copy may sign one of them out

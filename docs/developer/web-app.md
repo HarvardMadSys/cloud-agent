@@ -2260,7 +2260,16 @@ the signed-in account, in this tab's memory, until a connection changes in any
 tab ([`lastModelAnswers.ts`](../../apps/frontend/src/components/features/settings/lastModelAnswers.ts)).
 The sign-ins kept for the owner's tasks are drawn once the connections above
 them have their length, or after three seconds, so an answer does not push them
-down.
+down. Each row under **Your subscriptions** also renders any passive snapshot
+returned alongside `kept` by `GET /v1/agent/subscription-logins`: the plan tier
+in the row title (for example, *Codex · ChatGPT Pro*), the account label as a
+pill beside it, and remaining quota progress bars with reset countdowns and
+snapshot freshness underneath (or a quiet note that quota appears after the
+first task while a signed-in agent has no quota windows yet). New task's Model
+menu and subscription hint line stay concise while quota is healthy and add a
+quiet notice only when a snapshot has an actively limited window with a future
+reset (*Limit reached · Resets in …*) or low remaining quota (20% or less, or
+`warning`). Passive snapshots never disable **Run**.
 
 Another device may have changed a connection since, and the server does not
 refuse an edit made to an old version, so a change pressed on the last

@@ -18,7 +18,14 @@ import type { PreTaskSignInTarget } from '../workspace/PreTaskSignInDialog';
 
 type Modes = Pick<
   ComposerModes,
-  'mode' | 'runtime' | 'plan' | 'planSignIn' | 'hintId' | 'switchMode' | 'canLeavePlan'
+  | 'mode'
+  | 'runtime'
+  | 'plan'
+  | 'planSignIn'
+  | 'planQuotaNotice'
+  | 'hintId'
+  | 'switchMode'
+  | 'canLeavePlan'
 >;
 
 /** Whether a model connection has to be set up first, which a notice over the task box says. */
@@ -137,6 +144,18 @@ export function PlanHint({
       )}
       {names && hint.about ? (
         <About name={t('subscription.signIn', names)}>{t(hint.about, names)}</About>
+      ) : null}
+      {modes.planQuotaNotice ? (
+        <span
+          className={`inline-flex items-center gap-1 font-medium ${
+            modes.planQuotaNotice.tone === 'error' ? 'text-status-error' : 'text-status-warning'
+          }`}
+        >
+          <span aria-hidden="true" className="text-muted">
+            ·
+          </span>
+          <span>{modes.planQuotaNotice.tag}</span>
+        </span>
       ) : null}
     </div>
   );

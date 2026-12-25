@@ -196,4 +196,99 @@ describe('a plan’s sign-in in the new-task Model menu', () => {
         'If Grok Build is not signed in yet, you sign in before it starts, in the task’s Terminal tab.',
     });
   });
+
+  it('shows a quiet cooldown tag and note when a snapshot has a future rejected window', () => {
+    const nowMs = Date.parse('2026-12-25T12:00:00Z');
+    const rejectedSnapshot = new Map([
+      [
+        'claude-code',
+        {
+          runtime: 'claude-code',
+          account_label: null,
+          plan_tier: 'Max',
+          updated_at: '2026-12-25T11:59:00Z',
+          windows: [
+            {
+              id: '5h',
+              label: '5h',
+              used_percent: 100,
+              resets_at: '2026-12-25T12:48:00Z',
+              status: 'rejected' as const,
+            },
+          ],
+        },
+      ],
+    ]);
+    const picker = modelPicker(
+      plans(),
+      listedChoices(plans(), 'claude-code'),
+      NO_MODEL,
+      () => {},
+      t,
+      {
+        grouped: true,
+        keptSignIns: new Set(),
+        subscriptionSnapshots: rejectedSnapshot,
+        nowMs,
+      },
+    );
+    expect(picker.groupTags).toEqual({
+      'Your Claude plan': 'Limit reached · Resets in 48m',
+    });
+    expect(picker.groupNotes?.['Your Claude plan']).toContain('Limit reached (Resets in 48m).');
+
+    const warningSnapshot = new Map([
+      [
+        'claude-code',
+        {
+          runtime: 'claude-code',
+          account_label: null,
+          plan_tier: 'Max',
+          updated_at: '2026-12-25T11:59:00Z',
+          windows: [
+            {
+              id: '5h',
+              label: '5h',
+              used_percent: 85,
+              resets_at: '2026-12-25T14:00:00Z',
+              status: 'allowed' as const,
+            },
+          ],
+        },
+      ],
+    ]);
+    const warningPicker = modelPicker(
+      plans(),
+      listedChoices(plans(), 'claude-code'),
+      NO_MODEL,
+      () => {},
+      t,
+      {
+        grouped: true,
+        keptSignIns: new Set(),
+        subscriptionSnapshots: warningSnapshot,
+        nowMs,
+      },
+    );
+    expect(warningPicker.groupTags).toEqual({
+      'Your Claude plan': '15% left',
+    });
+
+    const expired = modelPicker(
+      plans(),
+      listedChoices(plans(), 'claude-code'),
+      NO_MODEL,
+      () => {},
+      t,
+      {
+        grouped: true,
+        keptSignIns: new Set(),
+        subscriptionSnapshots: rejectedSnapshot,
+        nowMs: Date.parse('2026-12-25T13:00:00Z'),
+      },
+    );
+    expect(expired.groupTags).toEqual({
+      'Your Claude plan': 'Per-task sign-in',
+    });
+  });
 });

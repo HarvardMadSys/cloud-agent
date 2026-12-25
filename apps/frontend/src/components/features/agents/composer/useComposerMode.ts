@@ -1,9 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { connectionAgentName } from '@/components/features/settings/modelConnectionDisplay';
-import { useT } from '@/components/providers';
+import { useLocale } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { PLAN_SIGN_IN_SHORT, planSignIn, useKeptSignIns } from './planSignIn';
+import {
+  formatComposerQuotaNotice,
+  PLAN_SIGN_IN_SHORT,
+  planSignIn,
+  useSubscriptionPlanState,
+} from './planSignIn';
 import {
   agentMode,
   composerAgents,
@@ -77,7 +82,7 @@ interface DraftedMode {
  * mode gives back the agent it showed.
  */
 export function useComposerMode(config: AgentConfigApi | null, drafted: DraftedMode | null) {
-  const t = useT();
+  const { locale, t } = useLocale();
   const [chosen, setChosen] = useState<ComposerMode | null>(() => {
     if (drafted?.mode) return drafted.mode;
     return drafted?.chosenModel ? sourceMode(drafted.chosenModelConnectionId) : null;
@@ -96,7 +101,7 @@ export function useComposerMode(config: AgentConfigApi | null, drafted: DraftedM
     if (runtime) shown.current[mode] = runtime;
   }, [mode, runtime]);
   const hintId = useId();
-  const kept = useKeptSignIns(config);
+  const { kept, snapshots } = useSubscriptionPlanState(config);
 
   function switchMode(next: ComposerMode) {
     const offered = modeRuntimes(config, next);
@@ -129,6 +134,8 @@ export function useComposerMode(config: AgentConfigApi | null, drafted: DraftedM
     /** The owner's plan the agent runs on in `subscription`, which the badge names. */
     plan: mode === 'subscription' ? runtimeSubscription(config, runtime) : undefined,
     planSignIn: mode === 'subscription' ? planSignIn(config, runtime, kept) : undefined,
+    planQuotaNotice:
+      mode === 'subscription' ? formatComposerQuotaNotice(snapshots.get(runtime), t, locale) : null,
     /** The id of the subscription mode's text, which describes the task box too. */
     hintId,
     describedBy: (base: string) => (mode === 'subscription' ? `${base} ${hintId}` : base),

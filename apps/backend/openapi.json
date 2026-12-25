@@ -20876,13 +20876,20 @@
         "type": "object"
       },
       "KeptSignInList": {
-        "description": "The owner's kept sign-ins, in runtime order.",
+        "description": "The owner's kept sign-ins and passive quota snapshots, in runtime order.",
         "properties": {
           "kept": {
             "items": {
               "$ref": "#/components/schemas/KeptSignIn"
             },
             "title": "Kept",
+            "type": "array"
+          },
+          "snapshots": {
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionSnapshotResponse"
+            },
+            "title": "Snapshots",
             "type": "array"
           }
         },
@@ -29925,6 +29932,118 @@
           "models"
         ],
         "title": "SubscriptionModelSource",
+        "type": "object"
+      },
+      "SubscriptionQuotaWindow": {
+        "additionalProperties": false,
+        "description": "One passive rate-limit window reported by a vendor CLI.",
+        "properties": {
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "resets_at": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resets At"
+          },
+          "status": {
+            "enum": [
+              "allowed",
+              "warning",
+              "rejected"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "used_percent": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used Percent"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "used_percent",
+          "resets_at",
+          "status"
+        ],
+        "title": "SubscriptionQuotaWindow",
+        "type": "object"
+      },
+      "SubscriptionSnapshotResponse": {
+        "description": "Non-secret account identity and passive CLI quota snapshot for one agent.",
+        "properties": {
+          "account_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Label"
+          },
+          "plan_tier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Tier"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionQuotaWindow"
+            },
+            "title": "Windows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "runtime",
+          "account_label",
+          "plan_tier",
+          "windows",
+          "updated_at"
+        ],
+        "title": "SubscriptionSnapshotResponse",
         "type": "object"
       },
       "SuggestInput": {
@@ -53785,7 +53904,7 @@
     },
     "/v1/agent/subscription-logins": {
       "get": {
-        "description": "The agents whose sign-in this deployment keeps for the owner.",
+        "description": "The agents whose sign-in this deployment keeps for the owner, with passive snapshots.",
         "operationId": "list_kept_sign_ins_v1_agent_subscription_logins_get",
         "parameters": [
           {

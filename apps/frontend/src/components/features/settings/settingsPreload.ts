@@ -11,13 +11,13 @@ import {
   authOptions,
   environments,
   integrations,
-  keptSignIns,
   manages,
   memoryProjects,
   memoryScope,
   ownAccount,
   ownTeams,
   sshServers,
+  subscriptionState,
   teamDetails,
 } from './settingsReads';
 
@@ -35,7 +35,7 @@ const PRELOADS: Preload[] = [
   (account) => agentConfig.preload(account),
   (account) => modelConnections.preload(account),
   (account) => keptModels.preload(account),
-  (account) => keptSignIns.preload(account),
+  (account) => subscriptionState.preload(account),
   (account) => memoryScope.preload(account, null),
   async (account) => {
     const [first] = (await memoryProjects.preload(account)) ?? [];

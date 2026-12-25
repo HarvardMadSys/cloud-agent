@@ -32,4 +32,8 @@ async def forget_every_login(conn: Any, user_id: str) -> list[str]:
         user_id,
         REMEMBERED_COPIES,
     )
+    await conn.execute(
+        "DELETE FROM agent_subscription_snapshots WHERE user_id = $1",
+        user_id,
+    )
     return sorted(row["runtime"] for row in rows)
