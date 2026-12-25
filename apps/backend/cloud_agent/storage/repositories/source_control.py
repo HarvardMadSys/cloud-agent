@@ -397,6 +397,29 @@ class PostgresSourceControlRepository(SourceControlRepository):
         return dict(row) if row else None
 
     @override
+    async def mark_oauth_state_saved(self, *, state_hash: str, user_id: str, provider: str) -> None:
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_oauth_states SET saved_at = clock_timestamp() "
+                "WHERE state_hash = $1 AND user_id = $2 AND provider = $3",
+                state_hash,
+                user_id,
+                provider,
+            )
+
+    @override
+    async def oauth_state_saved(self, *, state_hash: str, user_id: str, provider: str) -> bool:
+        async with self._pool.acquire() as conn:
+            saved = await conn.fetchval(
+                "SELECT saved_at IS NOT NULL FROM agent_oauth_states "
+                "WHERE state_hash = $1 AND user_id = $2 AND provider = $3",
+                state_hash,
+                user_id,
+                provider,
+            )
+        return bool(saved)
+
+    @override
     async def upsert_gitlab_connection(
         self,
         *,

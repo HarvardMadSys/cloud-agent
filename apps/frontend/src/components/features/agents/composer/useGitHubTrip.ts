@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { failure, say, type Translator } from '@/lib/i18n/translate';
+import { leaving as gone } from '@/lib/useAction';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { githubAccessUrl, leaveFor } from '../githubAccess';
 import { onGitHubAccessRequest, rememberReturn } from '../githubReturn';
@@ -59,9 +60,8 @@ export function useGitHubTrip({
         // The trip changes what the account's last answer says.
         forgetComposerConfig();
         leaveFor(url);
-        return;
-      }
-      router.push('/settings/integrations');
+        await gone();
+      } else router.push('/settings/integrations');
     } catch (cause: unknown) {
       setError(say(t, failure(cause, 'composer.loadConfigFailed')));
     }

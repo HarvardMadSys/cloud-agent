@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from typing import TYPE_CHECKING, Any, Protocol
 from weakref import WeakValueDictionary
@@ -24,6 +25,8 @@ from cloud_agent.api.errors import typed_error
 from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.integrations import (
+    ConnectOutcomeRequest,
+    ConnectOutcomeResponse,
     CreateGitHubRepositoryRequest,
     CreateGitHubRepositoryResponse,
     GitHubConnectionResponse,
@@ -54,10 +57,12 @@ from cloud_agent.source_control.source_control import (
     GitLabOAuthClient,
     OAuthStateError,
     SourceControlError,
+    connection_saved,
     consume_oauth_state,
     github_authorization_url,
     github_connect_configured,
     issue_oauth_state,
+    note_connection_saved,
 )
 from cloud_agent.source_control.source_control_runtime import (  # noqa: TC001 — FastAPI resolves them.
     GitHubAppState,
@@ -92,6 +97,9 @@ _TURN_WAIT_S = 30.0
 #: How long the answer to a disconnect waits for one provider's repositories. A token that is due
 #: may wait far longer to be renewed, and its renewal goes on without this answer.
 _LISTING_WAIT_S = 10.0
+#: The same for the answer to a connect: the connection is saved, and its owner is waiting to be
+#: told so. The next page lists the repositories itself.
+_CONNECT_LISTING_WAIT_S = 2.0
 #: Each owner's connection changes in this process, by provider: they are made in the order they
 #: came, so a disconnect that waited never undoes a connect begun after it.
 _CHANGES: WeakValueDictionary[tuple[str, str], asyncio.Lock] = WeakValueDictionary()
@@ -286,28 +294,43 @@ async def _connect_github_for_user(
         ),
         busy=_connect_busy(),
     )
-    install_url = None
-    # Offered whenever the App is not on the user's own account: a member of an organization
-    # that has it would otherwise never learn their own repositories need it.
-    own_account_installed = any(
-        installation.get("account_id") == profile["id"] for installation in installations
+    # After the account lock released its connection, so a one-connection pool cannot deadlock.
+    await note_connection_saved(
+        store.source_control, state=body.state, user_id=user_id, provider="github"
     )
-    if not own_account_installed:
-        github_install_url = (setting_env("AGENT_GITHUB_APP_INSTALL_URL") or "").strip()
-        if github_install_url:
-            # After the account lock released its connection, so a one-connection pool cannot
-            # deadlock.
-            install_state = await issue_oauth_state(
-                store.source_control, user_id=user_id, provider="github"
+    install_url = await _own_install_url(
+        store,
+        user_id=user_id,
+        installed=any(
+            installation.get("account_id") == profile["id"] for installation in installations
+        ),
+    )
+    repos: list[str] = []
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(_CONNECT_LISTING_WAIT_S):
+            repos = await repos_for_user(
+                user_id, store=store.source_control, app_credentials=app_credentials
             )
-            install_url = github_authorization_url(github_install_url, state=install_state)
     return GitHubConnectionResponse(
         connections=await store.source_control.list_repo_grants(user_id=user_id),
-        repos=await repos_for_user(
-            user_id, store=store.source_control, app_credentials=app_credentials
-        ),
+        repos=repos,
         install_url=install_url,
     )
+
+
+async def _own_install_url(
+    store: _SourceControlStorage, *, user_id: str, installed: bool
+) -> str | None:
+    """GitHub's install page, unless the App is ``installed`` on the user's own account.
+
+    A member of an organization that has it would otherwise never learn their own repositories
+    need it.
+    """
+    page = (setting_env("AGENT_GITHUB_APP_INSTALL_URL") or "").strip()
+    if installed or not page:
+        return None
+    state = await issue_oauth_state(store.source_control, user_id=user_id, provider="github")
+    return github_authorization_url(page, state=state)
 
 
 async def _complete_github_connection(
@@ -603,6 +626,9 @@ async def connect_gitlab_integration(
         if not isinstance(exc, (OAuthStateError, SourceControlError)):
             logger.warning("agent_gitlab_connect_failed", exc_info=True)
         raise _oauth_error(exc) from exc
+    await note_connection_saved(
+        job_store.source_control, state=body.state, user_id=user["user_id"], provider="gitlab"
+    )
     logger.info("agent_gitlab_connected", extra={"event": "agent_gitlab_connected"})
     return SourceControlProviderResponse(
         provider="gitlab",
@@ -616,6 +642,41 @@ async def connect_gitlab_integration(
             )
         ],
         repositories=[SourceControlRepository(**project) for project in projects],
+    )
+
+
+@router.post("/integrations/connect/outcome", response_model=ConnectOutcomeResponse)
+async def read_connect_outcome(
+    body: ConnectOutcomeRequest,
+    user: dict[str, Any] = Depends(require_agent_owner),
+    store: _SourceControlStorage | None = Depends(get_storage),
+) -> ConnectOutcomeResponse:
+    """Say whether one authorization was saved, for a page its connect answer did not reach.
+
+    A POST, so that the state stays out of the address and of access logs. It asks no provider.
+    """
+    job_store = require_store(store)
+    user_id = user["user_id"]
+    source_control = job_store.source_control
+    if not await connection_saved(
+        source_control, state=body.state, user_id=user_id, provider=body.provider
+    ):
+        return ConnectOutcomeResponse(saved=False)
+    if body.provider == "gitlab":
+        return ConnectOutcomeResponse(saved=True)
+    connections = await source_control.list_repo_grants(user_id=user_id)
+    account = await source_control.get_github_account(user_id=user_id)
+    login = str(account["login"]).casefold() if account else ""
+    return ConnectOutcomeResponse(
+        saved=True,
+        connections=connections,
+        install_url=await _own_install_url(
+            job_store,
+            user_id=user_id,
+            installed=any(
+                str(entry.get("account_login") or "").casefold() == login for entry in connections
+            ),
+        ),
     )
 
 

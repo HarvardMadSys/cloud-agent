@@ -160,6 +160,30 @@ async def consume_oauth_state(
     return cipher.decrypt(encrypted_verifier)
 
 
+async def note_connection_saved(
+    store: SourceControlRepository, *, state: str, user_id: str, provider: str
+) -> None:
+    """Note on its state that a connection is stored.
+
+    The connection stands without the note, so a failure to write it is only logged.
+    """
+    try:
+        await store.mark_oauth_state_saved(
+            state_hash=_state_hash(state), user_id=user_id, provider=provider
+        )
+    except Exception:
+        logger.warning("agent_oauth_state_note_failed", exc_info=True)
+
+
+async def connection_saved(
+    store: SourceControlRepository, *, state: str, user_id: str, provider: str
+) -> bool:
+    """Whether the authorization ``state`` belongs to ended in a stored connection."""
+    return await store.oauth_state_saved(
+        state_hash=_state_hash(state), user_id=user_id, provider=provider
+    )
+
+
 def github_connect_configured(app_credentials: GitHubAppCredentials | None) -> bool:
     """Whether a user can connect their own GitHub on this deployment."""
     return (
