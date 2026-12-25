@@ -194,6 +194,14 @@ class SourceControlRepository(GitHubAccountSession, GitLabAccountSession, Protoc
         """Consume one live state exactly once for its owning user/provider."""
         ...
 
+    async def mark_oauth_state_saved(self, *, state_hash: str, user_id: str, provider: str) -> None:
+        """Note that the connection this state authorized is stored."""
+        ...
+
+    async def oauth_state_saved(self, *, state_hash: str, user_id: str, provider: str) -> bool:
+        """Whether the connection this user's state authorized is stored."""
+        ...
+
     async def count_recent_oauth_states(self, *, user_id: str, provider: str, seconds: int) -> int:
         """How many states the user was issued for ``provider`` in the last ``seconds``.
 

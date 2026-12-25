@@ -2395,6 +2395,17 @@ export interface ApiSchemas {
   ComputeSignInKey: {
     ssh_connection_id: string;
   };
+  /** The state of an authorization whose connect answer did not arrive. */
+  ConnectOutcomeRequest: {
+    provider: 'github' | 'gitlab';
+    state: string;
+  };
+  /** What became of one authorization, whatever connections the user had before it. */
+  ConnectOutcomeResponse: {
+    connections?: Record<string, unknown>[];
+    install_url?: string | null;
+    saved: boolean;
+  };
   /** One thing an account connected that holds a credential; never the credential. */
   ConnectedCredential: {
     added_at?: string | null;

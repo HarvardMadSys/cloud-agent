@@ -14106,6 +14106,64 @@
         "title": "ComputeSignInKey",
         "type": "object"
       },
+      "ConnectOutcomeRequest": {
+        "description": "The state of an authorization whose connect answer did not arrive.",
+        "properties": {
+          "provider": {
+            "enum": [
+              "github",
+              "gitlab"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "state": {
+            "maxLength": 512,
+            "minLength": 16,
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "state"
+        ],
+        "title": "ConnectOutcomeRequest",
+        "type": "object"
+      },
+      "ConnectOutcomeResponse": {
+        "description": "What became of one authorization, whatever connections the user had before it.",
+        "properties": {
+          "connections": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Connections",
+            "type": "array"
+          },
+          "install_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Install Url"
+          },
+          "saved": {
+            "title": "Saved",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "saved"
+        ],
+        "title": "ConnectOutcomeResponse",
+        "type": "object"
+      },
       "ConnectedCredential": {
         "additionalProperties": false,
         "description": "One thing an account connected that holds a credential; never the credential.",
@@ -45753,6 +45811,63 @@
           }
         },
         "summary": "List Source Control Integrations"
+      }
+    },
+    "/v1/agent/integrations/connect/outcome": {
+      "post": {
+        "description": "Say whether one authorization was saved, for a page its connect answer did not reach.\n\nA POST, so that the state stays out of the address and of access logs. It asks no provider.",
+        "operationId": "read_connect_outcome_v1_agent_integrations_connect_outcome_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectOutcomeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectOutcomeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Connect Outcome"
       }
     },
     "/v1/agent/integrations/github": {

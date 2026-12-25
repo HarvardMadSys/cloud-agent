@@ -2,6 +2,7 @@ import {
   connectGitHub,
   connectGitLab,
   getAgentIntegrations,
+  getConnectOutcome,
   type AgentIntegrationProvider,
   type GitHubConnectionApi,
 } from '@/lib/api/agents';
@@ -15,7 +16,7 @@ export interface ConnectCallback {
   provider: AgentIntegrationProvider;
   code: string | null;
   state: string | null;
-  /** `install` or `request` after GitHub's install page, which adds it. */
+  /** `install`, `update` or `request` after GitHub's install page, which adds it. */
   setup: string | null;
   /** The installation just made. Only compared with what the service lists. */
   installation: string | null;
@@ -37,8 +38,9 @@ export const GIVE_UP_MS = 60_000;
 /** The same after an answer that was lost: the service may still be finishing. */
 export const LOST_ANSWER_MS = 10_000;
 const CHECK_EVERY_MS = 2_000;
+const CHECK_LIMIT_MS = 10_000;
 /** The list also names the repositories, which takes long for an owner of many. */
-const CHECK_LIMIT_MS = 25_000;
+const LIST_LIMIT_MS = 25_000;
 
 const LOST_CODES = new Set([
   'NETWORK_ERROR',
@@ -60,17 +62,34 @@ function mayStillSave(cause: unknown, sentBefore: boolean): number | null {
   return LOST_CODES.has(cause.code) ? LOST_ANSWER_MS : null;
 }
 
-/** Whether the service lists the connection this trip was for. */
-async function isSaved({ provider, setup, installation }: ConnectCallback): Promise<boolean> {
+/** Whether the service lists the installation GitHub named. */
+async function isListed({ provider, installation }: ConnectCallback): Promise<boolean> {
   try {
-    const { providers } = await getAgentIntegrations(AbortSignal.timeout(CHECK_LIMIT_MS));
+    const { providers } = await getAgentIntegrations(AbortSignal.timeout(LIST_LIMIT_MS));
     const found = providers.find((entry) => entry.provider === provider);
-    if (!found?.connected) return false;
-    // The owner was connected before they went to install the App.
-    if (setup !== 'install' || !installation) return true;
-    return found.accounts.some((account) => account.id === installation);
+    return Boolean(
+      found?.connected && found.accounts.some((account) => account.id === installation),
+    );
   } catch {
     return false;
+  }
+}
+
+/**
+ * How this trip ended if the service has saved it, else null. It is asked about this trip's own
+ * state: that the owner is connected may be the work of an earlier one.
+ */
+async function savedOutcome(
+  callback: ConnectCallback,
+  state: string,
+): Promise<ConnectOutcome | null> {
+  const { provider } = callback;
+  try {
+    const found = await getConnectOutcome(provider, state, AbortSignal.timeout(CHECK_LIMIT_MS));
+    if (!found.saved) return null;
+    return provider === 'github' ? outcomeOf(found, callback) : { kind: 'connected' };
+  } catch {
+    return null;
   }
 }
 
@@ -79,7 +98,7 @@ function outcomeOf(
   { setup, installation }: ConnectCallback,
 ): ConnectOutcome {
   if (setup === 'request') return { kind: 'requested' };
-  if (setup === 'install') {
+  if (setup) {
     // Not asked to install again: for an owner who chose an organization, the App would never be
     // on their own account, and the page would send them round for good.
     const listed = installation
@@ -125,10 +144,10 @@ async function answerOrSaved(
       lost = answer;
       until = Math.min(until, Date.now() + wait);
     }
-    const saved = isSaved(callback);
+    const saved = savedOutcome(callback, state);
     const seen = lost ? await saved : await Promise.race([saved, asked]);
-    if (seen === true) return { kind: callback.setup === 'request' ? 'requested' : 'connected' };
-    if (seen !== false) {
+    if (seen && 'kind' in seen) return seen;
+    if (seen) {
       answer = seen;
       continue;
     }
@@ -146,7 +165,7 @@ async function finish(callback: ConnectCallback): Promise<ConnectOutcome> {
   if (!code || !state) {
     // GitHub's install page may come back with neither.
     if (setup === 'request') return { kind: 'requested' };
-    if (setup && (await isSaved(callback))) return { kind: 'connected' };
+    if (setup && (await isListed(callback))) return { kind: 'connected' };
     const key = code ? 'integrations.return.noState' : 'integrations.return.noCode';
     return { kind: 'failed', message: { key, vars: { name } } };
   }

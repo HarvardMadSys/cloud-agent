@@ -694,6 +694,14 @@ DELETE FROM agent_model_connection_scan_keys;
 
 Database backups made before the upgrade still hold the copies.
 
+### The page after GitHub or GitLab knows whether it was saved
+
+`0180_oauth_state_saved` adds a nullable column to `agent_oauth_states` for when
+the connection of an authorization was stored. The control plane being replaced
+serves on the revision. The revision waits at most five seconds for its lock and
+fails without a change when it cannot get it; apply it again. The downgrade drops
+the column.
+
 ### Host settings that never applied are gone
 
 `AGENT_SANDBOX_RUNTIME`, `AGENT_SANDBOX_UID`, `AGENT_SANDBOX_GID`,

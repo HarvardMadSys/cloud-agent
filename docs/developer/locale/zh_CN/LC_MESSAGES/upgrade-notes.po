@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-24 06:33+0000\n"
+"POT-Creation-Date: 2026-12-25 17:36+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #: ../developer/upgrade-notes.md:1
 msgid "Upgrade notes"
@@ -1145,36 +1145,6 @@ msgid ""
 "still claims a turn for a new sandbox and hands it back."
 msgstr "主机和控制平面可以按任意顺序更新。旧版本的主机不会报告这一状态，因此在更新之前，它仍会领取需要新沙箱的轮次，然后再交还。"
 
-#: ../developer/upgrade-notes.md
-msgid "Copies of owners' model keys are deleted"
-msgstr "所有者的模型密钥副本会被删除"
-
-#: ../developer/upgrade-notes.md
-msgid ""
-"A model key that a sandbox used was also kept as an encrypted copy in "
-"`agent_model_connection_scan_keys`, even after its owner replaced the key"
-" or deleted the connection. Nothing read the copies. They are no longer "
-"made, and `0179_delete_model_key_copies` deletes the ones that exist. "
-"This is permanent: the downgrade changes nothing."
-msgstr ""
-"以前，沙箱用过的模型密钥还会以加密副本的形式保存在 `agent_model_connection_scan_keys` "
-"中，即使所有者已更换密钥或删除连接也会保留。没有任何代码读取这些副本。现在不再生成副本，`0179_delete_model_key_copies`"
-" 会删除已有的副本。删除是永久的：降级不做任何更改。"
-
-#: ../developer/upgrade-notes.md
-msgid ""
-"The revision locks only the rows it deletes, which no request needs. It "
-"waits at most five seconds for each lock and fails without a change when "
-"it cannot get one; apply it again. The control plane being replaced "
-"serves on it until its replacement does, but still makes copies in that "
-"time. Once it is stopped, run the revision's statement again to delete "
-"those too; it can be run any number of times:"
-msgstr "该修订只锁定它删除的行，而没有任何请求需要这些行。它等待每个锁最多五秒，拿不到时会失败且不做任何改动，重新执行即可。即将被替换的控制平面在被替换之前可以在它上面继续服务，但这段时间里仍会生成副本。旧的控制平面停止后，请再执行一次该修订的语句，把这些副本也删除；它可以执行任意多次："
-
-#: ../developer/upgrade-notes.md
-msgid "Database backups made before the upgrade still hold the copies."
-msgstr "升级之前的数据库备份中仍有这些副本。"
-
 #: ../developer/upgrade-notes.md:637
 msgid "Servers keep which scripts and actions ran"
 msgstr "服务器保留脚本和操作的运行记录"
@@ -1219,11 +1189,11 @@ msgstr ""
 "actions`，再释放该服务器。否则释放会停在 "
 "`orphan_state_present`。此时不会丢失任何数据，但在删除该目录并重试释放之前，服务器会继续占用租约。"
 
-#: ../developer/upgrade-notes.md:637
+#: ../developer/upgrade-notes.md:656
 msgid "Environment tests and prebuilds get the size set for sandboxes"
 msgstr "环境测试和预构建采用为沙箱设置的大小"
 
-#: ../developer/upgrade-notes.md:639
+#: ../developer/upgrade-notes.md:658
 msgid ""
 "The container of an environment test or a prebuild now gets the CPU, "
 "memory and disk set for new sandboxes on its server ([Sandbox "
@@ -1238,11 +1208,11 @@ msgstr ""
 "环境测试或预构建的容器现在采用所在服务器为新沙箱设置的 CPU、内存和磁盘（[沙箱设置](operations.md#sandbox-"
 "settings)）。早期版本给它的是默认大小。如果服务器上的沙箱设置得比默认值小，需要更多资源的安装脚本现在会在测试或预构建中失败，就像在运行该脚本的对话中那样。从安装快照开始的对话不运行该脚本，在需要新快照之前仍可正常工作。请调高设置，或者减少脚本需要的资源。使用默认设置时没有变化。"
 
-#: ../developer/upgrade-notes.md:647
+#: ../developer/upgrade-notes.md:667
 msgid "Environment tests and prebuilds follow the repository size limit"
 msgstr "环境测试和预构建遵循仓库大小上限"
 
-#: ../developer/upgrade-notes.md:649
+#: ../developer/upgrade-notes.md:669
 msgid ""
 "An environment test or a prebuild now imports a repository up to the "
 "**Repository size limit** set in Admin ([Sandbox settings](operations.md"
@@ -1257,11 +1227,56 @@ msgstr ""
 "`AGENT_SOURCE_IMPORT_MAX_MIB`。如果 Admin "
 "的上限更高，之前因仓库太大而失败的测试或预构建现在可以成功。如果它更低，更大的仓库现在在这里也会失败，就像在对话中那样。"
 
-#: ../developer/upgrade-notes.md:637
+#: ../developer/upgrade-notes.md:676
+msgid "Copies of owners' model keys are deleted"
+msgstr "所有者的模型密钥副本会被删除"
+
+#: ../developer/upgrade-notes.md:678
+msgid ""
+"A model key that a sandbox used was also kept as an encrypted copy in "
+"`agent_model_connection_scan_keys`, even after its owner replaced the key"
+" or deleted the connection. Nothing read the copies. They are no longer "
+"made, and `0179_delete_model_key_copies` deletes the ones that exist. "
+"This is permanent: the downgrade changes nothing."
+msgstr ""
+"以前，沙箱用过的模型密钥还会以加密副本的形式保存在 `agent_model_connection_scan_keys` "
+"中，即使所有者已更换密钥或删除连接也会保留。没有任何代码读取这些副本。现在不再生成副本，`0179_delete_model_key_copies`"
+" 会删除已有的副本。删除是永久的：降级不做任何更改。"
+
+#: ../developer/upgrade-notes.md:684
+msgid ""
+"The revision locks only the rows it deletes, which no request needs. It "
+"waits at most five seconds for each lock and fails without a change when "
+"it cannot get one; apply it again. The control plane being replaced "
+"serves on it until its replacement does, but still makes copies in that "
+"time. Once it is stopped, run the revision's statement again to delete "
+"those too; it can be run any number of times:"
+msgstr "该修订只锁定它删除的行，而没有任何请求需要这些行。它等待每个锁最多五秒，拿不到时会失败且不做任何改动，重新执行即可。即将被替换的控制平面在被替换之前可以在它上面继续服务，但这段时间里仍会生成副本。旧的控制平面停止后，请再执行一次该修订的语句，把这些副本也删除；它可以执行任意多次："
+
+#: ../developer/upgrade-notes.md:695
+msgid "Database backups made before the upgrade still hold the copies."
+msgstr "升级之前的数据库备份中仍有这些副本。"
+
+#: ../developer/upgrade-notes.md:697
+msgid "The page after GitHub or GitLab knows whether it was saved"
+msgstr "从 GitHub 或 GitLab 返回的页面知道连接是否已保存"
+
+#: ../developer/upgrade-notes.md:699
+msgid ""
+"`0180_oauth_state_saved` adds a nullable column to `agent_oauth_states` "
+"for when the connection of an authorization was stored. The control plane"
+" being replaced serves on the revision. The revision waits at most five "
+"seconds for its lock and fails without a change when it cannot get it; "
+"apply it again. The downgrade drops the column."
+msgstr ""
+"`0180_oauth_state_saved` 为 `agent_oauth_states` "
+"增加一个可为空的列，记录某次授权的连接是何时保存的。被替换的控制平面可以在这个版本上继续服务。迁移最多等待锁五秒，拿不到锁就失败，不做任何改动；重新应用即可。降级会删除这一列。"
+
+#: ../developer/upgrade-notes.md:705
 msgid "Host settings that never applied are gone"
 msgstr "从未生效的主机设置已移除"
 
-#: ../developer/upgrade-notes.md:639
+#: ../developer/upgrade-notes.md:707
 msgid ""
 "`AGENT_SANDBOX_RUNTIME`, `AGENT_SANDBOX_UID`, `AGENT_SANDBOX_GID`, "
 "`AGENT_SANDBOX_HOME`, `AGENT_SANDBOX_DOCKER`, `AGENT_SANDBOX_EXTRA_ARGS` "
@@ -1275,11 +1290,11 @@ msgstr ""
 "文件从未把它们传给容器，所以它们没有任何作用。请从主机的 `.env` 中删除这些行。沙箱的运行时和以前一样，只由 "
 "`AGENT_SANDBOX_BACKEND` 决定。"
 
-#: ../developer/upgrade-notes.md:645
+#: ../developer/upgrade-notes.md:713
 msgid "`AGENT_WEB_VARIANT` is gone"
 msgstr "`AGENT_WEB_VARIANT` 已移除"
 
-#: ../developer/upgrade-notes.md:647
+#: ../developer/upgrade-notes.md:715
 msgid ""
 "A release has one web image, and the release scripts now find it by its "
 "role. Delete `AGENT_WEB_VARIANT` from the control plane's `.env`. A "
@@ -1290,18 +1305,18 @@ msgstr ""
 "`AGENT_WEB_VARIANT`。下游部署器仍可以向 `deploy/release/release_env.py` 传递 "
 "`--variant`；这个选项没有任何作用。"
 
-#: ../developer/upgrade-notes.md:637
+#: ../developer/upgrade-notes.md:720
 msgid "Requests that span the upgrade"
 msgstr "跨越升级的请求"
 
-#: ../developer/upgrade-notes.md:639
+#: ../developer/upgrade-notes.md:722
 msgid ""
 "The control plane no longer reads the forms of these requests that "
 "earlier releases sent or issued, so each is refused once around the "
 "upgrade. None of them changes stored data."
 msgstr "早期版本发出或签发的以下几种请求形式，控制平面不再读取，所以升级前后，每种请求都会被拒绝一次。它们都不会改动已存储的数据。"
 
-#: ../developer/upgrade-notes.md:643
+#: ../developer/upgrade-notes.md:726
 msgid ""
 "**Sign-in.** A browser tab that loaded the web app before the upgrade "
 "names the account in a field the control plane no longer reads, so its "
@@ -1310,7 +1325,7 @@ msgstr ""
 "**登录**。在升级之前加载了 Web 应用的浏览器标签页，会把账号填在控制平面不再读取的字段里，所以在重新加载页面之前，它的登录请求会以 422"
 " 被拒绝。"
 
-#: ../developer/upgrade-notes.md:646
+#: ../developer/upgrade-notes.md:729
 msgid ""
 "**Retries.** A new conversation or message retried with the same "
 "`Idempotency-Key` across the upgrade is refused with 409, the answer to a"
@@ -1320,14 +1335,14 @@ msgstr ""
 "**重试**。在升级前后用同一个 `Idempotency-Key` 重试的新对话或消息会以 409 "
 "被拒绝，这是同一个键被用于不同内容时的响应。第一次发送已被接受，仍然有效。"
 
-#: ../developer/upgrade-notes.md:649
+#: ../developer/upgrade-notes.md:732
 msgid ""
 "**Next pages.** A next-page cursor of the conversation list or of a "
 "conversation search issued before the upgrade is refused. Loading the "
 "list again starts from its first page."
 msgstr "**下一页**。升级之前签发的对话列表或对话搜索的下一页游标会被拒绝。重新加载列表会从第一页开始。"
 
-#: ../developer/upgrade-notes.md:652
+#: ../developer/upgrade-notes.md:735
 msgid ""
 "**Profiling samples.** While operation profiling collects, each record a "
 "host of the previous release delivers is refused with 422, and the host "
@@ -1337,11 +1352,11 @@ msgstr ""
 "**性能剖析样本**。操作性能剖析在采集时，上一版本的主机送来的每条记录都会以 422 "
 "被拒绝，主机随即丢弃这个样本。要让样本保持完整，请在上线期间停止采集。"
 
-#: ../developer/upgrade-notes.md:656
+#: ../developer/upgrade-notes.md:739
 msgid "The tunnel firewall on the control-plane machine"
 msgstr "控制平面机器上的隧道防火墙"
 
-#: ../developer/upgrade-notes.md:658
+#: ../developer/upgrade-notes.md:741
 msgid ""
 "Server setup installs the `ip cloud_agent_tunnels` firewall table on the "
 "control-plane machine before it authorizes any tunnel key ([Automatic "
@@ -1355,17 +1370,17 @@ msgstr ""
 "setup)）。如果一台机器上的设置全都是早期构建准备的，那么在这台机器上重新准备设置之前，它都没有这张表。升级之后，请准备一次设置，再确认 "
 "`sudo nft list table ip cloud_agent_tunnels` 能显示这张表。"
 
-#: ../developer/upgrade-notes.md:665
+#: ../developer/upgrade-notes.md:748
 msgid "Tunnel accounts end a lost host's session"
 msgstr "隧道账号会结束已失联主机的会话"
 
-#: ../developer/upgrade-notes.md:667
+#: ../developer/upgrade-notes.md:750
 msgid ""
 "The sshd policy of every tunnel account on the control-plane machine now "
 "has these two lines:"
 msgstr "控制平面机器上，每个隧道账号的 sshd 策略现在都有这两行："
 
-#: ../developer/upgrade-notes.md:675
+#: ../developer/upgrade-notes.md:758
 msgid ""
 "Without them, sshd keeps the session of a host that lost its network, and"
 " with it the host's reverse port, until TCP gives up. That can take more "
@@ -1375,13 +1390,13 @@ msgstr ""
 "没有这两行时，主机断网后，sshd 会一直保留它的会话和反向端口，直到 TCP "
 "放弃为止，这可能要两个多小时。在那之前，这台主机新建的隧道都会被拒绝，主机一直离线。"
 
-#: ../developer/upgrade-notes.md:680
+#: ../developer/upgrade-notes.md:763
 msgid ""
 "Preparing a server setup writes the policy of that setup's accounts only."
 " For each account of an earlier setup, and each one authorized by hand:"
 msgstr "准备一次服务器设置，只会写入该设置自己的账号的策略。对于更早的设置留下的每个账号，以及每个手动授权的账号："
 
-#: ../developer/upgrade-notes.md:683
+#: ../developer/upgrade-notes.md:766
 msgid ""
 "Add the two lines to its `Match User` block, above any `Match all`. "
 "Automatic setup keeps one file per account, `/etc/ssh/sshd_config.d/00"
@@ -1392,11 +1407,11 @@ msgstr ""
 "之前。自动设置为每个账号保留一个文件：`/etc/ssh/sshd_config.d/00-cloud-agent-"
 "tunnels-<account>.conf`；手动创建的账号，块在你当初放的位置。"
 
-#: ../developer/upgrade-notes.md:687
+#: ../developer/upgrade-notes.md:770
 msgid "Run `sudo sshd -t`. Go on only if it prints nothing."
 msgstr "运行 `sudo sshd -t`。没有任何输出时才继续。"
 
-#: ../developer/upgrade-notes.md:688
+#: ../developer/upgrade-notes.md:771
 msgid ""
 "Check that `sudo sshd -T -C user=<account>,host=localhost,addr=127.0.0.1 "
 "| grep clientalive` shows `15` and `3`. Other values come from a `Match` "
@@ -1408,7 +1423,7 @@ msgstr ""
 "clientalive` 显示 `15` 和 `3`。如果是别的值，说明 sshd 先读到的某个 `Match` "
 "块设置了它。更大的数值可以保留。`0` 会关闭这项检查：删掉它，或改成大于 0 的值。服务器设置遇到 `0` 会拒绝，并指出这两个设置。"
 
-#: ../developer/upgrade-notes.md:693
+#: ../developer/upgrade-notes.md:776
 msgid ""
 "Reload sshd with `sudo systemctl reload ssh` (`sshd` on some systems). "
 "Open sessions stay open and keep the old policy."
@@ -1416,7 +1431,7 @@ msgstr ""
 "用 `sudo systemctl reload ssh` 重新加载 sshd（有些系统上是 "
 "`sshd`）。已打开的会话不会断开，并继续使用旧策略。"
 
-#: ../developer/upgrade-notes.md:695
+#: ../developer/upgrade-notes.md:778
 msgid ""
 "Reconnect the tunnels of each host. Deploying a host does this only when "
 "its tunnel image or configuration changed, so restart them yourself, one "
@@ -1427,7 +1442,7 @@ msgstr ""
 "让每台主机的隧道重新连接。部署主机时，只有隧道镜像或配置有变化才会重连，所以要自己重启它们，一次一台主机，并且只在该主机上没有轮次运行时进行。隧道恢复后地址可能改变，已在运行的沙箱可能因此无法访问模型、MCP"
 " 服务器和 `git`，直到下一轮开始。"
 
-#: ../developer/upgrade-notes.md:701
+#: ../developer/upgrade-notes.md:784
 msgid ""
 "Drain the host with [`host_fence`](deployment-reliability.md#reaching-"
 "the-fence-without-a-credential), as in step 1 of [Applying migrations "
@@ -1442,7 +1457,7 @@ msgstr ""
 "snapshot` 显示该主机为 `draining` 且 `slots_used` 为 0。然后在主机上运行下面的命令，其中 "
 "`<project>` 是主机 `.env` 里的 `COMPOSE_PROJECT`："
 
-#: ../developer/upgrade-notes.md:712
+#: ../developer/upgrade-notes.md:795
 msgid ""
 "Add `<project>-github-tunnel-1` on a host that has the GitHub relay's "
 "tunnel. The host is out of reach for a few seconds, and files and "
@@ -1451,7 +1466,7 @@ msgstr ""
 "如果主机有 GitHub 中继的隧道，再加上 `<project>-github-"
 "tunnel-1`。主机会有几秒无法访问，这段时间里文件和终端返回 503。"
 
-#: ../developer/upgrade-notes.md:715
+#: ../developer/upgrade-notes.md:798
 msgid ""
 "On the control-plane machine, `ps -u <account> -o lstart,args` lists an "
 "account's session with its start time, which must be later than the "
@@ -1464,11 +1479,11 @@ msgstr ""
 " 的时间。账号就是主机的 `AGENT_*_TUNNEL_SSH_DESTINATION` 里的用户名。然后用 `host_fence "
 "undrain` 取消排空，并在 **Admin → Servers** 里确认主机在线。"
 
-#: ../developer/upgrade-notes.md:721
+#: ../developer/upgrade-notes.md:804
 msgid "The edge starts nginx with more connections"
 msgstr "edge 的 nginx 连接数上限提高"
 
-#: ../developer/upgrade-notes.md:723
+#: ../developer/upgrade-notes.md:806
 msgid ""
 "The `edge` service now has a `command` that starts nginx with 8,192 "
 "connections per worker in place of 1,024, and `ulimits` of 65,536 open "
@@ -1477,19 +1492,19 @@ msgstr ""
 "`edge` 服务现在用 `command` 启动 nginx，每个 worker 的连接数上限从 1,024 提高到 8,192，并用 "
 "`ulimits` 把可打开的文件数设为 65,536。每个打开的页面都占用一条事件流，需要两个连接。"
 
-#: ../developer/upgrade-notes.md:727
+#: ../developer/upgrade-notes.md:810
 msgid ""
 "With the shipped edge there is nothing to do. The deployment replaces its"
 " container once."
 msgstr "使用自带的 edge 时无需操作。部署时会替换一次它的容器。"
 
-#: ../developer/upgrade-notes.md:729
+#: ../developer/upgrade-notes.md:812
 msgid ""
 "A file named by `AGENT_EDGE_CONFIG_FILE` keeps working as it is, relative"
 " `include` lines among them, and gets the new limit."
 msgstr "`AGENT_EDGE_CONFIG_FILE` 指定的文件照常可用，其中的相对路径 `include` 也一样，并使用新的上限。"
 
-#: ../developer/upgrade-notes.md:731
+#: ../developer/upgrade-notes.md:814
 msgid ""
 "A Compose override that sets `command` for `edge` keeps its own start, "
 "and with it the old limit. Set `worker_connections` there."
@@ -1497,7 +1512,7 @@ msgstr ""
 "如果 Compose 覆盖文件为 `edge` 设置了 `command`，仍会按它自己的方式启动，上限也不变。请在那里设置 "
 "`worker_connections`。"
 
-#: ../developer/upgrade-notes.md:733
+#: ../developer/upgrade-notes.md:816
 msgid ""
 "An override that sets only `entrypoint` must now set `command` too: "
 "Compose appends the new `command` to it, and nginx then does not start. "
@@ -1507,7 +1522,7 @@ msgstr ""
 "只设置了 `entrypoint` 的覆盖文件现在必须同时设置 `command`：Compose 会把新的 `command` "
 "附加在它后面，nginx 因此无法启动。以 `exec \"$@\"` 结尾的 entrypoint 无需更改，并会使用新的上限。"
 
-#: ../developer/upgrade-notes.md:736
+#: ../developer/upgrade-notes.md:819
 msgid ""
 "Where `/etc/nginx` cannot be written, as with `read_only: true` or "
 "another `user`, nginx starts with the image's 1,024 connections and the "
@@ -1516,17 +1531,17 @@ msgstr ""
 "如果 `/etc/nginx` 不可写，例如设置了 `read_only: true` 或其他 `user`，nginx 会以镜像自带的 "
 "1,024 个连接启动，并在日志中说明。"
 
-#: ../developer/upgrade-notes.md:738
+#: ../developer/upgrade-notes.md:821
 msgid ""
 "A proxy of your own in the edge's place needs the same room: two "
 "connections and two open files for each open page."
 msgstr "如果用自己的代理代替 edge，它也需要同样的余量：每个打开的页面两个连接、两个打开的文件。"
 
-#: ../developer/upgrade-notes.md:741
+#: ../developer/upgrade-notes.md:824
 msgid "Archive reads name an exact object version"
 msgstr "读取归档时指明确切的对象版本"
 
-#: ../developer/upgrade-notes.md:743
+#: ../developer/upgrade-notes.md:826
 msgid ""
 "The control plane now signs a checkpoint restore or an environment "
 "snapshot read only at the object version its receipt recorded, and a "
@@ -1538,18 +1553,18 @@ msgid ""
 "reported unavailable. To find any, before upgrading:"
 msgstr "控制平面现在只按收据记录的对象版本为检查点恢复或环境快照读取签名，并且只在检查点所属沙箱自己的键下为它签名。主机写入的每个对象都会报告版本，因为只有在存储桶开启版本控制时写入才会被签名，所以现有记录都带有版本。没有记录版本的检查点或快照记录将无法再被读取：检查点的恢复会被拒绝，直到该组被标记为丢失；快照会被报告为不可用。升级前可以这样查找这类记录："
 
-#: ../developer/upgrade-notes.md:758
+#: ../developer/upgrade-notes.md:841
 msgid ""
 "Archive storage requires bucket versioning: as before this release, the "
 "control plane signs no archive write to a bucket without it, and a host "
 "now also refuses a checkpoint upload that returns no version."
 msgstr "归档存储要求存储桶开启版本控制：与此前版本一样，控制平面不会为未开启版本控制的存储桶签名任何归档写入；现在主机也会拒绝没有返回版本的检查点上传。"
 
-#: ../developer/upgrade-notes.md:762
+#: ../developer/upgrade-notes.md:845
 msgid "Two routes take a larger body at the edge"
 msgstr "edge 的两个路由接受更大的请求正文"
 
-#: ../developer/upgrade-notes.md:764
+#: ../developer/upgrade-notes.md:847
 msgid ""
 "The edge accepted at most 1 MiB for a file saved through the API and for "
 "a server setup entered by hand, which refused large files and every "
@@ -1559,15 +1574,15 @@ msgstr ""
 "此前，通过 API 保存文件和手动填写服务器设置时，edge 最多接受 1 "
 "MiB，因此会拒绝较大的文件和所有发布包。这两个位置现在有各自的上限，附件和头像的位置保留原有的上限："
 
-#: ../developer/upgrade-notes.md:769
+#: ../developer/upgrade-notes.md:852
 msgid "`/api/v1/agent/jobs/<job>/files`: 13 MiB."
 msgstr "`/api/v1/agent/jobs/<job>/files`：13 MiB。"
 
-#: ../developer/upgrade-notes.md:770
+#: ../developer/upgrade-notes.md:853
 msgid "`/api/admin/agent/compute-deployment-profiles`: 16 MiB."
 msgstr "`/api/admin/agent/compute-deployment-profiles`：16 MiB。"
 
-#: ../developer/upgrade-notes.md:772
+#: ../developer/upgrade-notes.md:855
 msgid ""
 "The sign-in is checked before the body is read: `auth_request` asks `POST"
 " /v1/session/file-save-access` or `POST /admin/agent/compute-deployment-"
@@ -1581,11 +1596,11 @@ msgstr ""
 "`204`、`401`、`403` 或 `409`。附件和头像也用第一个地址检查。如果新的 edge "
 "先于控制平面替换，在控制平面替换之前，这四个路径会返回 `503`。"
 
-#: ../developer/upgrade-notes.md:779
+#: ../developer/upgrade-notes.md:862
 msgid "With the shipped edge there is nothing to do."
 msgstr "使用自带的 edge 时无需操作。"
 
-#: ../developer/upgrade-notes.md:780
+#: ../developer/upgrade-notes.md:863
 msgid ""
 "A file named by `AGENT_EDGE_CONFIG_FILE` and a proxy of your own keep "
 "their limits, and refuse what they refused before. To accept the larger "
@@ -1602,30 +1617,30 @@ msgstr ""
 "行。没有该检查时，不要提高上限。对外部发往检查所用的两个地址的请求，返回 "
 "`404`。附件和头像的位置也请一并复制，这样会在读取它们的正文之前先检查登录状态。"
 
-#: ../developer/upgrade-notes.md:787
+#: ../developer/upgrade-notes.md:870
 msgid ""
 "The API takes at most 16 MiB for a server setup, so a release bundle of "
 "up to about 11 MiB."
 msgstr "API 对一份服务器设置最多接受 16 MiB，因此发布包最大约为 11 MiB。"
 
-#: ../developer/upgrade-notes.md:790
+#: ../developer/upgrade-notes.md:873
 msgid "Records stored by earlier builds"
 msgstr "早期构建存储的记录"
 
-#: ../developer/upgrade-notes.md:792
+#: ../developer/upgrade-notes.md:875
 msgid ""
 "The web app reads only the forms of records that current builds store. "
 "Older records still open, with less detail:"
 msgstr "Web 应用只读取当前构建所存储的记录形式。较早的记录仍然可以打开，只是细节少一些："
 
-#: ../developer/upgrade-notes.md:795
+#: ../developer/upgrade-notes.md:878
 msgid ""
 "**Trajectories.** A Codex event stored without the mark that names its "
 "protocol shows as a raw step, and a Claude progress counter that a run "
 "kept as a diagnostic shows as a step of its own."
 msgstr "**轨迹**。存储时没有标明协议的 Codex 事件显示为原始步骤；运行中作为诊断信息保留下来的 Claude 进度计数器会单独显示为一个步骤。"
 
-#: ../developer/upgrade-notes.md:798
+#: ../developer/upgrade-notes.md:881
 msgid ""
 "**Audit log.** A sandbox archive settings change recorded without the "
 "settings before and after it reads *Changed sandbox archive settings*. A "
@@ -1636,7 +1651,7 @@ msgstr ""
 "settings*。如果服务器是由更早的构建移除的，与它有关的服务器请求就丢失了结果，显示为 *Outcome no longer "
 "recorded*。"
 
-#: ../developer/upgrade-notes.md:802
+#: ../developer/upgrade-notes.md:885
 msgid ""
 "**pi chats.** A Fork of an older pi chat is refused if one of its plugins"
 " has a command that runs the plugin's own code. If a server goes back to "
@@ -1646,32 +1661,32 @@ msgstr ""
 "**pi 对话**。如果较早的 pi 对话有某个插件带有运行插件自身代码的命令，对它的 Fork "
 "会被拒绝。如果服务器退回上一个版本后又再次升级，那么期间在上一个版本上运行过的、带插件的 pi 对话，其 Fork 可能停在错误的轮次。"
 
-#: ../developer/upgrade-notes.md:807
+#: ../developer/upgrade-notes.md:890
 msgid "When a change needs a note here"
 msgstr "哪些改动要在这里说明"
 
-#: ../developer/upgrade-notes.md:809
+#: ../developer/upgrade-notes.md:892
 msgid "Describe it here in the same pull request:"
 msgstr "在同一个拉取请求中把它写在这里："
 
-#: ../developer/upgrade-notes.md:811
+#: ../developer/upgrade-notes.md:894
 msgid ""
 "a migration: which existing rows it changes, how long it can lock, "
 "whether the control plane being replaced can serve on it until its "
 "replacement, and whether its downgrade refuses;"
 msgstr "迁移：它改动哪些现有行、可能锁多久、即将被替换的控制平面在被替换之前能否在它上面继续服务，以及降级是否会拒绝；"
 
-#: ../developer/upgrade-notes.md:814
+#: ../developer/upgrade-notes.md:897
 msgid "a `.env` line an upgraded deployment can then delete;"
 msgstr "升级后的部署随之可以删除的 `.env` 行；"
 
-#: ../developer/upgrade-notes.md:815
+#: ../developer/upgrade-notes.md:898
 msgid ""
 "a new pinned Postgres or nginx image, which the next deploy restarts that"
 " service on."
 msgstr "新固定的 Postgres 或 nginx 镜像：下一次部署会重启对应的服务。"
 
-#: ../developer/upgrade-notes.md:818
+#: ../developer/upgrade-notes.md:901
 msgid "A note stays until every deployment has upgraded past it."
 msgstr "一条说明会一直保留，直到每个部署都升级到了它之后的版本。"
 

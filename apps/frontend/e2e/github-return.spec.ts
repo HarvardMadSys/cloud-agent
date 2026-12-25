@@ -30,6 +30,14 @@ async function integrations(page: Page, github: { connected: boolean; accounts?:
   );
 }
 
+/** What the service says became of this trip's own authorization. */
+const outcome = (page: Page, saved: boolean) =>
+  page.route('**/api/v1/agent/integrations/connect/outcome', (route) =>
+    route.fulfill({
+      json: { saved, connections: saved ? [{ installation_id: 77 }] : [], install_url: null },
+    }),
+  );
+
 const connect = (page: Page, answer: (route: Route) => unknown) =>
   page.route('**/api/v1/agent/integrations/github/connect', async (route) => {
     await answer(route);
@@ -74,6 +82,7 @@ test('goes back and says so', async ({ page }) => {
 
 test('goes back when the connection was saved but no answer comes', async ({ page }) => {
   await integrations(page, { connected: true, accounts: ['77'] });
+  await outcome(page, true);
   await connect(page, () => new Promise(() => {}));
   await page.goto(CALLBACK);
   await atNewTask(page);
@@ -81,6 +90,7 @@ test('goes back when the connection was saved but no answer comes', async ({ pag
 
 test('goes back when the connection was saved but its answer was lost', async ({ page }) => {
   await integrations(page, { connected: true, accounts: ['77'] });
+  await outcome(page, true);
   await connect(page, (route) => route.abort('connectionreset'));
   await page.goto(CALLBACK);
   await atNewTask(page);
@@ -97,8 +107,9 @@ test('does not ask to install again after installing on an organization', async 
   await atNewTask(page);
 });
 
-test('says when the connection was not made, and starts it again', async ({ page }) => {
-  await integrations(page, { connected: false });
+test('says when a reconnect was not made, and starts it again', async ({ page }) => {
+  await integrations(page, { connected: true, accounts: ['77'] });
+  await outcome(page, false);
   await connect(page, (route) => route.abort('connectionreset'));
   await page.goto(CALLBACK);
   await expect(page.getByRole('heading', { name: 'Could not connect GitHub' })).toBeVisible({

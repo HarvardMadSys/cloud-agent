@@ -62,6 +62,20 @@ export async function connectGitLab(
   ).catch(worded(CONNECT_REFUSALS));
 }
 
+export type ConnectOutcomeApi = Sent<ApiSchemas['ConnectOutcomeResponse']>;
+
+/** What became of the authorization `state` belongs to, when connecting did not answer. */
+export async function getConnectOutcome(
+  provider: AgentIntegrationProvider,
+  state: string,
+  signal?: AbortSignal,
+): Promise<ConnectOutcomeApi> {
+  return requestJson<ConnectOutcomeApi>('/v1/agent/integrations/connect/outcome', {
+    ...jsonRequest('POST', { provider, state }),
+    signal,
+  });
+}
+
 /**
  * Forgets the token, the account and every installation, and withdraws the App's authorization at
  * GitHub.

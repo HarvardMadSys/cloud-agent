@@ -199,6 +199,16 @@ def _store_with_grants(store: FakeStorage) -> FakeStorage:
         store.consumed_oauth_states.add(state_hash)
         return {"code_verifier_ciphertext": None}
 
+    store.saved_oauth_states = set()
+
+    async def mark_oauth_state_saved(*, state_hash, user_id, provider):
+        store.saved_oauth_states.add((state_hash, user_id, provider))
+
+    async def oauth_state_saved(*, state_hash, user_id, provider):
+        return (state_hash, user_id, provider) in store.saved_oauth_states
+
+    store.mark_oauth_state_saved = mark_oauth_state_saved
+    store.oauth_state_saved = oauth_state_saved
     store.issued_oauth_states = []
 
     async def create_oauth_state(**kwargs):
@@ -531,6 +541,69 @@ async def test_connecting_answers_without_waiting_for_a_slow_repository_listing(
     assert connected.status_code == 200
     assert [row["installation_id"] for row in connected.json()["connections"]] == [77]
     assert connected.json()["repos"] == []
+
+
+async def test_the_outcome_of_a_connect_is_its_own_and_not_an_earlier_ones(
+    store: FakeStorage, monkeypatch
+):
+    """A reconnect that failed must not pass for saved because the user is connected."""
+    monkeypatch.setenv(
+        "AGENT_GITHUB_APP_INSTALL_URL", "https://github.com/apps/example/installations/new"
+    )
+    app_creds = _FakeGitHubApp(
+        installations=[{"installation_id": 77, "account_login": "acme", "account_id": 1001}],
+        repos_by_installation={77: ["acme/service"]},
+    )
+    app = _connectable_app(_store_with_grants(store), app_creds)
+    first, second = "first-state-value-123456", "second-state-value-12345"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+
+        async def connect(state: str) -> int:
+            path = "/v1/agent/integrations/github/connect"
+            return (await client.post(path, json={"code": "abc123", "state": state})).status_code
+
+        async def outcome(state: str, provider: str = "github") -> dict[str, Any]:
+            answer = await client.post(
+                "/v1/agent/integrations/connect/outcome",
+                json={"provider": provider, "state": state},
+            )
+            assert answer.status_code == 200
+            return answer.json()
+
+        nothing = {"saved": False, "connections": [], "install_url": None}
+        assert await outcome(first) == nothing
+        assert await connect(first) == 200
+        saved = await outcome(first)
+        app_creds.exchange_fails = True
+        assert await connect(second) == 400
+        assert await outcome(second) == nothing
+        assert await outcome(first, "gitlab") == nothing
+
+    assert saved["saved"] is True
+    assert [row["installation_id"] for row in saved["connections"]] == [77]
+    # Only an organization has the App, so the install page is offered as the connect does.
+    assert saved["install_url"].startswith("https://github.com/apps/example/installations/new")
+
+
+async def test_a_connect_stands_when_its_outcome_cannot_be_noted(store: FakeStorage):
+    app_creds = _FakeGitHubApp(
+        installations=[{"installation_id": 77, "account_login": "acme", "account_id": 1001}],
+        repos_by_installation={77: ["acme/service"]},
+    )
+    grants = _store_with_grants(store)
+
+    async def refuse(**_kwargs):
+        raise RuntimeError("the database went away")
+
+    grants.mark_oauth_state_saved = refuse
+    app = _connectable_app(grants, app_creds)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        connected = await client.post(
+            "/v1/agent/integrations/github/connect",
+            json={"code": "abc123", "state": "test-state-value-123456"},
+        )
+
+    assert connected.status_code == 200
 
 
 async def test_a_user_is_offered_only_the_repositories_they_can_push_to(
