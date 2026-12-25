@@ -47,7 +47,7 @@ describe('AgentsConnectedPage', () => {
   });
 
   const CALLBACK = 'provider=github&code=github-code&state=signed-state';
-  const INSTALL_URL = 'https://github.com/apps/freeinference/installations/new?state=own';
+  const INSTALL_URL = 'https://github.com/apps/example/installations/new?state=own';
   const noteReturn = (path = '/') =>
     sessionStorage.setItem(
       'agents.github.return',
