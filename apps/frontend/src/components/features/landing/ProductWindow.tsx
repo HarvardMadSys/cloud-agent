@@ -36,7 +36,13 @@ import {
   TaskMark,
   TodosIcon,
 } from './ProductWindowIcons';
-import { NewTaskScreen, PromptText, RewriteRow, Suggestion } from './ProductWindowParts';
+import {
+  NewTaskScreen,
+  NimboOnDemoBox,
+  PromptText,
+  RewriteRow,
+  Suggestion,
+} from './ProductWindowParts';
 import { Thread } from './ProductWindowThread';
 import { Workspace } from './ProductWindowWorkspace';
 import styles from './ProductDemo.module.css';
@@ -231,6 +237,7 @@ function Composer({ frame, instant }: WindowProps) {
   return (
     <div className={styles.dock} data-task={frame.sent}>
       <ToolCalls frame={frame} />
+      <NimboOnDemoBox frame={frame} />
       <div className={styles.composer} data-focus={frame.focus} data-rewrite={frame.rewrite}>
         <p className={styles.composerText} data-demo="composer">
           {frame.focus ? (
@@ -435,7 +442,7 @@ export function ProductWindow({ example, frame, instant }: WindowProps) {
       <div className={styles.app} data-demo="window">
         <div className={styles.grid}>
           <Sidebar {...props} />
-          <div className={styles.main}>
+          <div className={styles.main} data-task={frame.sent}>
             <TaskHeader {...props} />
             <div className={styles.cols}>
               <section aria-hidden="true" className={styles.conversation}>

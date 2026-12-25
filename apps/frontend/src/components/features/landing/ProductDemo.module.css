@@ -81,10 +81,30 @@
 }
 
 .main {
+  position: relative;
+  isolation: isolate;
   display: flex;
   min-width: 0;
   min-height: 0;
   flex-direction: column;
+}
+
+/* The new-task page's light (`ui-page-glow`), at rest. A task's page has none. */
+.main::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background:
+    radial-gradient(58% 78% at 16% -12%, rgb(var(--ui-glow)), transparent 72%) no-repeat 0 0 / 100%
+      560px,
+    radial-gradient(46% 64% at 88% -22%, rgb(var(--ui-glow-far)), transparent 72%) no-repeat 0 0 /
+      100% 560px;
+  content: '';
+  transition: opacity 0.3s ease;
+}
+
+.main[data-task='true']::before {
+  opacity: 0;
 }
 
 /* The task's two bars, over the chat and the workspace: its name and state,
@@ -633,6 +653,31 @@
   width: 13px;
   height: 13px;
   color: rgb(var(--ui-accent));
+}
+
+/* The mascot, on the edge of the box as in the app. It hops as the task is sent, and is gone with
+   the page. */
+.dock .nimbo {
+  right: 24px;
+  bottom: calc(100% - 10px);
+  width: 65px;
+  height: 56px;
+  pointer-events: none;
+  transition:
+    opacity 0.3s ease 0.15s,
+    transform 0.35s var(--ease-out);
+}
+
+.dock .nimbo[data-mood='cheering'] {
+  transform: translateY(-8px);
+}
+
+.dock .nimbo[data-reads='true'] {
+  --ui-nimbo-look: translate(-1.8px, 2.7px);
+}
+
+.dock .nimbo[data-out='true'] {
+  opacity: 0;
 }
 
 /* The suggestions, as chips, and the line that says where they come from. */
@@ -1974,6 +2019,13 @@ button.tab:hover {
 }
 
 @media (max-width: 640px) {
+  .dock .nimbo {
+    right: 10px;
+    bottom: calc(100% - 8px);
+    width: 46px;
+    height: 40px;
+  }
+
   .grid {
     height: 512px;
     grid-template-columns: minmax(0, 1fr);
