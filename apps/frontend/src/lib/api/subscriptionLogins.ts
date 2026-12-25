@@ -7,6 +7,15 @@ import { notifyKeptSignInsChanged } from '@/components/features/agents/composer/
 /** Never the sign-in itself, which no route answers. */
 export type KeptSignIn = ApiSchemas['KeptSignIn'];
 
+export type SubscriptionQuotaWindow = ApiSchemas['SubscriptionQuotaWindow'];
+export type SubscriptionQuotaStatus = SubscriptionQuotaWindow['status'];
+export type SubscriptionSnapshot = ApiSchemas['SubscriptionSnapshotResponse'];
+
+export interface SubscriptionState {
+  kept: KeptSignIn[];
+  snapshots: SubscriptionSnapshot[];
+}
+
 export interface PreTaskSignInSession {
   id: string;
   runtime: string;
@@ -18,8 +27,16 @@ export interface PreTaskSignInSession {
 
 const PATH = '/v1/agent/subscription-logins';
 
+export async function getSubscriptionState(signal?: AbortSignal): Promise<SubscriptionState> {
+  const response = await requestJson<ApiSchemas['KeptSignInList']>(PATH, { signal });
+  return {
+    kept: response.kept ?? [],
+    snapshots: response.snapshots ?? [],
+  };
+}
+
 export async function listKeptSignIns(signal?: AbortSignal): Promise<KeptSignIn[]> {
-  return (await requestJson<ApiSchemas['KeptSignInList']>(PATH, { signal })).kept;
+  return (await getSubscriptionState(signal)).kept;
 }
 
 /** Each chat that still holds it drops it when its agent next starts. */

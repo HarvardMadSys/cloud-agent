@@ -63,6 +63,31 @@ class AllCapabilities:
         )
         return True
 
+    async def record_job_rate_limit(
+        self, *, job_id: str, attempt_id: int, lease_generation: int, info: Any
+    ) -> bool:
+        """Kept in order for a test to read; the job's fence is the real store's (DB tier)."""
+        self.__dict__.setdefault("recorded_rate_limits", []).append((job_id, info))
+        return True
+
+    async def list_snapshots(self, *, user_id: str) -> list[dict[str, Any]]:
+        """Legacy fixtures' owners have no stored subscription snapshots."""
+        return list(getattr(self, "owner_snapshots", {}).get(user_id, []))
+
+    async def upsert_snapshot(self, **kwargs: Any) -> None:
+        """Kept in order for a test to read."""
+        self.__dict__.setdefault("upserted_snapshots", []).append(kwargs)
+
+    async def record_job_snapshot(self, **kwargs: Any) -> bool:
+        """Kept in order for a test to read."""
+        self.__dict__.setdefault("recorded_job_snapshots", []).append(kwargs)
+        return True
+
+    async def delete_snapshot(self, *, user_id: str, runtime: str) -> bool:
+        """Kept in order for a test to read."""
+        self.__dict__.setdefault("deleted_snapshots", []).append((user_id, runtime))
+        return True
+
     async def adopt_agent_title(
         self, *, job_id: str, attempt_id: int, lease_generation: int, title: str
     ) -> bool:

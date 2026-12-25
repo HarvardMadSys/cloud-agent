@@ -4,13 +4,19 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { forgetKeptSignIn, listKeptSignIns, type KeptSignIn } from '@/lib/api/subscriptionLogins';
+import {
+  forgetKeptSignIn,
+  getSubscriptionState,
+  listKeptSignIns,
+  type KeptSignIn,
+  type SubscriptionSnapshot,
+} from '@/lib/api/subscriptionLogins';
 import { notifyKeptSignInsChanged } from '../agents/composer/subscriptionSignInEvents';
 
 import { expectReady } from '@/test/heldRequest';
 import { deferred } from '@/test/deferred';
 import { KeptSignInsCard } from './KeptSignInsCard';
-import { keptSignIns } from './settingsReads';
+import { keptSignIns, subscriptionState } from './settingsReads';
 
 vi.mock('@/components/providers/AuthProvider', async (original) => ({
   ...(await original<object>()),
@@ -19,6 +25,7 @@ vi.mock('@/components/providers/AuthProvider', async (original) => ({
 
 vi.mock('@/lib/api/subscriptionLogins', () => ({
   listKeptSignIns: vi.fn(),
+  getSubscriptionState: vi.fn(),
   forgetKeptSignIn: vi.fn(),
 }));
 
@@ -34,7 +41,15 @@ const grok: KeptSignIn = {
 };
 
 beforeEach(() => {
+  subscriptionState.empty();
+  keptSignIns.empty();
   vi.mocked(listKeptSignIns).mockReset();
+  vi.mocked(getSubscriptionState)
+    .mockReset()
+    .mockImplementation(async (signal) => ({
+      kept: await listKeptSignIns(signal),
+      snapshots: [],
+    }));
   vi.mocked(forgetKeptSignIn).mockReset().mockResolvedValue();
 });
 afterEach(() => cleanup());
@@ -159,5 +174,122 @@ describe('the sign-ins kept for an owner’s chats, in Settings', () => {
     expect(screen.getByRole('region', { name: 'Your subscriptions' })).toHaveTextContent(
       'No sign-ins are kept for your tasks now.',
     );
+  });
+
+  it('shows plan tier, account label, and quota bars from passive snapshots, and drops snapshot on forget', async () => {
+    const futureReset = new Date(Date.now() + 2 * 60 * 60_000 + 14 * 60_000).toISOString();
+    const snapshots: SubscriptionSnapshot[] = [
+      {
+        runtime: 'codex',
+        account_label: 'alice@example.com',
+        plan_tier: 'Pro',
+        updated_at: new Date(Date.now() - 3 * 60_000).toISOString(),
+        windows: [
+          {
+            id: '5h',
+            label: '5h',
+            used_percent: 28,
+            resets_at: futureReset,
+            status: 'allowed',
+          },
+        ],
+      },
+      {
+        runtime: 'claude-code',
+        account_label: null,
+        plan_tier: 'Max',
+        updated_at: new Date(Date.now() - 60_000).toISOString(),
+        windows: [
+          {
+            id: '5h',
+            label: '5h',
+            used_percent: 88,
+            resets_at: futureReset,
+            status: 'warning',
+          },
+        ],
+      },
+    ];
+    vi.mocked(getSubscriptionState).mockResolvedValue({ kept: [codex], snapshots });
+
+    render(
+      <KeptSignInsCard
+        config={
+          {
+            kept_sign_in_runtimes: ['codex'],
+            subscription_sources: [
+              {
+                id: 'sub_codex',
+                name: 'ChatGPT',
+                agent: 'Codex',
+                models: ['gpt-6'],
+                model_runtimes: { 'gpt-6': ['codex'] },
+                model_efforts: {},
+              },
+              {
+                id: 'sub_claude-code',
+                name: 'Claude',
+                agent: 'Claude Code',
+                models: ['opus'],
+                model_runtimes: { opus: ['claude-code'] },
+                model_efforts: {},
+              },
+            ],
+          } as never
+        }
+      />,
+    );
+
+    const card = await screen.findByRole('region', { name: 'Your subscriptions' });
+    expect(within(card).getByText('Codex · ChatGPT Pro')).toBeVisible();
+    expect(within(card).getByText('alice@example.com')).toBeVisible();
+    expect(within(card).getByText('72% left')).toBeVisible();
+    expect(within(card).getByText('Claude Code · Claude Max')).toBeVisible();
+    expect(within(card).getByText('12% left')).toBeVisible();
+
+    fireEvent.click(
+      within(card).getByRole('button', { name: 'Forget your ChatGPT sign-in for Codex' }),
+    );
+    await waitFor(() => expect(within(card).queryByText('alice@example.com')).toBeNull());
+    expect(within(card).getByText('Codex · your ChatGPT plan')).toBeVisible();
+    expect(within(card).getByText('12% left')).toBeVisible();
+  });
+
+  it('shows a first-task quota hint when signed in without quota windows yet', async () => {
+    vi.mocked(getSubscriptionState).mockResolvedValue({
+      kept: [codex],
+      snapshots: [
+        {
+          runtime: 'codex',
+          account_label: 'alice@example.com',
+          plan_tier: 'Pro',
+          updated_at: new Date().toISOString(),
+          windows: [],
+        },
+      ],
+    });
+    render(
+      <KeptSignInsCard
+        config={
+          {
+            kept_sign_in_runtimes: ['codex'],
+            subscription_sources: [
+              {
+                id: 'sub_codex',
+                name: 'ChatGPT',
+                agent: 'Codex',
+                models: ['gpt-6'],
+                model_runtimes: { 'gpt-6': ['codex'] },
+                model_efforts: {},
+              },
+            ],
+          } as never
+        }
+      />,
+    );
+
+    const card = await screen.findByRole('region', { name: 'Your subscriptions' });
+    expect(within(card).getByText('Codex · ChatGPT Pro')).toBeVisible();
+    expect(within(card).getByText(/Quota appears after your first task\./)).toBeVisible();
   });
 });

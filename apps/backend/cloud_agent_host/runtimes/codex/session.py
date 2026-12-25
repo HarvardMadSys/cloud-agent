@@ -290,6 +290,28 @@ def _turn_completed_event(note: _Notification) -> HarnessEvent:
     )
 
 
+def _rate_limit_event(note: _Notification) -> HarnessEvent | None:
+    """Passive rate-limit snapshot reported by Codex app-server."""
+    if note.owner or not note.params:
+        return None
+    return HarnessEvent(
+        LIFECYCLE,
+        {"phase": "rate_limit", "info": note.params},
+        raw_line=note.line,
+    )
+
+
+_STATELESS_HANDLERS: dict[str, Callable[[_Notification], HarnessEvent | None]] = {
+    "error": _turn_error_event,
+    "hook/started": _hook_event,
+    "hook/completed": _hook_event,
+    "turn/diff/updated": _diff_event,
+    "turn/diffUpdated": _diff_event,
+    "account/rateLimits/updated": _rate_limit_event,
+    "turn/completed": _turn_completed_event,
+}
+
+
 class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
     """Codex app-server, one persisted thread per live process."""
 
@@ -566,6 +588,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             "thread/tokenUsage/updated",
             "turn/diff/updated",
             "turn/diffUpdated",
+            "account/rateLimits/updated",
         }
     )
     _ITEM_REPORTS = frozenset({"item/started", "item/updated", "item/completed"})
@@ -628,6 +651,9 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         self, note: _Notification, turn: JsonResidentTurn[CodexRuntime]
     ) -> HarnessEvent | None:
         """The event ``note`` stands for, or ``None`` to store it as it came."""
+        stateless = _STATELESS_HANDLERS.get(note.method)
+        if stateless is not None:
+            return stateless(note)
         match note.method:
             case "thread/tokenUsage/updated":
                 if self._usage.restated(note.params):
@@ -635,8 +661,6 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                     return HarnessEvent(LINE, raw_line=note.line)
                 usage = self._usage.counted(note.params, turn.protocol_turn_id, note.owner)
                 return HarnessEvent(USAGE, usage, raw_line=note.line) if usage else None
-            case "error":
-                return _turn_error_event(note)
             case "item/tool/requestUserInput":
                 self._receive_question(note, turn)
                 return None
@@ -645,16 +669,10 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                 return None
             case "item/agentMessage/delta":
                 return _reply_delta_event(note, turn)
-            case "hook/started" | "hook/completed":
-                return _hook_event(note)
             case "item/started" | "item/updated":
                 return _steered_message_event(note, turn) or _tool_use_event(note, turn)
             case "item/completed":
                 return _steered_message_event(note, turn) or _completed_item_event(note, turn)
-            case "turn/diff/updated" | "turn/diffUpdated":
-                return _diff_event(note)
-            case "turn/completed":
-                return _turn_completed_event(note)
             case _:
                 return None
 

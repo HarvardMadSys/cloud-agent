@@ -3566,9 +3566,10 @@ export interface ApiSchemas {
     agent: string;
     runtime: string;
   };
-  /** The owner's kept sign-ins, in runtime order. */
+  /** The owner's kept sign-ins and passive quota snapshots, in runtime order. */
   KeptSignInList: {
     kept: ApiSchemas['KeptSignIn'][];
+    snapshots?: ApiSchemas['SubscriptionSnapshotResponse'][];
   };
   /** The latest observed request, and what is known about it. */
   LatestContext: {
@@ -5235,6 +5236,22 @@ export interface ApiSchemas {
     model_runtimes?: Record<string, string[]>;
     models: string[];
     name: string;
+  };
+  /** One passive rate-limit window reported by a vendor CLI. */
+  SubscriptionQuotaWindow: {
+    id: string;
+    label: string;
+    resets_at: string | null;
+    status: 'allowed' | 'warning' | 'rejected';
+    used_percent: number | null;
+  };
+  /** Non-secret account identity and passive CLI quota snapshot for one agent. */
+  SubscriptionSnapshotResponse: {
+    account_label: string | null;
+    plan_tier: string | null;
+    runtime: string;
+    updated_at: string;
+    windows: ApiSchemas['SubscriptionQuotaWindow'][];
   };
   /** Read lockfile facts without executing repository code. */
   SuggestInput: {

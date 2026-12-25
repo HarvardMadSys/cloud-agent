@@ -30,11 +30,15 @@ from cloud_agent.application.kept_logins import (
     keep_new_sign_in,
     keeps_sign_in,
     owner_kept_logins,
+    owner_subscription_snapshots,
     sign_in_host_candidates,
 )
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
 from cloud_agent_shared.kept_logins import DIGEST_PATTERN, KEPT_LOGIN_MAX_CHARS, keepable_vendor
+from cloud_agent_shared.subscription_snapshots import (  # noqa: TC001 — Pydantic resolves it at runtime.
+    SubscriptionQuotaWindow,
+)
 
 if TYPE_CHECKING:
     from cloud_agent.ports.host_pool import HostPoolRepository
@@ -82,10 +86,21 @@ class KeptSignIn(BaseModel):
     account: str
 
 
+class SubscriptionSnapshotResponse(BaseModel):
+    """Non-secret account identity and passive CLI quota snapshot for one agent."""
+
+    runtime: str
+    account_label: str | None
+    plan_tier: str | None
+    windows: list[SubscriptionQuotaWindow]
+    updated_at: str
+
+
 class KeptSignInList(BaseModel):
-    """The owner's kept sign-ins, in runtime order."""
+    """The owner's kept sign-ins and passive quota snapshots, in runtime order."""
 
     kept: list[KeptSignIn]
+    snapshots: list[SubscriptionSnapshotResponse] = Field(default_factory=list)
 
 
 class PreTaskSignInCreateRequest(BaseModel):
@@ -164,9 +179,14 @@ async def list_kept_sign_ins(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _Storage | None = Depends(get_storage),
 ) -> KeptSignInList:
-    """The agents whose sign-in this deployment keeps for the owner."""
-    kept = await owner_kept_logins(require_store(store), user_id=user["user_id"])
-    return KeptSignInList(kept=[KeptSignIn(**item) for item in kept])
+    """The agents whose sign-in this deployment keeps for the owner, with passive snapshots."""
+    storage = require_store(store)
+    kept = await owner_kept_logins(storage, user_id=user["user_id"])
+    snapshots = await owner_subscription_snapshots(storage, user_id=user["user_id"])
+    return KeptSignInList(
+        kept=[KeptSignIn(**item) for item in kept],
+        snapshots=[SubscriptionSnapshotResponse(**item) for item in snapshots],
+    )
 
 
 @router.delete("/{runtime}", status_code=204)
@@ -178,11 +198,13 @@ async def forget_kept_sign_in(
     """Forget the owner's kept sign-in to ``runtime``; chats holding it drop it at their next start."""
     if keepable_vendor(runtime) is None:
         raise HTTPException(status_code=404, detail="No sign-in of this agent is kept.")
-    forgotten = await require_store(store).subscription_logins.forget_login(
+    storage = require_store(store)
+    forgotten = await storage.subscription_logins.forget_login(
         user_id=user["user_id"], runtime=runtime
     )
     if not forgotten:
         raise HTTPException(status_code=404, detail="No sign-in of this agent is kept.")
+    await storage.subscription_logins.delete_snapshot(user_id=user["user_id"], runtime=runtime)
     return Response(status_code=204)
 
 

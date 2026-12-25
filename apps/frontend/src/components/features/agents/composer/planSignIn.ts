@@ -1,9 +1,18 @@
 import { useEffect, useState } from 'react';
 import type { AgentConfigApi } from '@/lib/api/agents/config';
-import { listKeptSignIns } from '@/lib/api/subscriptionLogins';
+import * as subscriptionLogins from '@/lib/api/subscriptionLogins';
+import type { SubscriptionSnapshot, SubscriptionState } from '@/lib/api/subscriptionLogins';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { keepsSignIn, subscriptionSources } from './providedModels';
 import { subscribeKeptSignInsChanged } from './subscriptionSignInEvents';
+
+export {
+  activeCooldownWindow,
+  activeWarningWindow,
+  formatComposerQuotaNotice,
+  formatCooldownLabel,
+  type ComposerQuotaNotice,
+} from '@/lib/subscriptionQuotaFormat';
 
 /**
  * Whether an owner is signed in to an agent's vendor before a task on their own plan starts.
@@ -42,6 +51,13 @@ export const PLAN_SIGN_IN_SHORT: Readonly<Record<PlanSignIn, TranslationKey | nu
   unknown: null,
 };
 
+export interface SubscriptionPlanState {
+  kept: ReadonlySet<string> | null;
+  snapshots: ReadonlyMap<string, SubscriptionSnapshot>;
+}
+
+const EMPTY_SNAPSHOTS: ReadonlyMap<string, SubscriptionSnapshot> = new Map();
+
 /** The agents whose kept sign-in this config's plans would start with. */
 function keptRuntimes(config: AgentConfigApi | null): string[] {
   const offered = subscriptionSources(config).flatMap((source) =>
@@ -50,17 +66,63 @@ function keptRuntimes(config: AgentConfigApi | null): string[] {
   return [...new Set(offered)].filter((runtime) => keepsSignIn(config, runtime));
 }
 
-// One read per config read: the composer's mode and model hooks both ask with the same config.
-const reads = new WeakMap<AgentConfigApi, Promise<ReadonlySet<string>>>();
+function readSubscriptionState(): Promise<SubscriptionState> {
+  if (Object.prototype.hasOwnProperty.call(subscriptionLogins, 'getSubscriptionState')) {
+    return subscriptionLogins.getSubscriptionState();
+  }
+  return subscriptionLogins.listKeptSignIns().then((kept) => ({ kept, snapshots: [] }));
+}
 
-function keptRead(config: AgentConfigApi, force = false): Promise<ReadonlySet<string>> {
+// One read per config read: the composer's mode and model hooks both ask with the same config.
+const reads = new WeakMap<AgentConfigApi, Promise<SubscriptionPlanState>>();
+
+function stateRead(config: AgentConfigApi, force = false): Promise<SubscriptionPlanState> {
   if (force) reads.delete(config);
   let read = reads.get(config);
   if (!read) {
-    read = listKeptSignIns().then((kept) => new Set(kept.map((entry) => entry.runtime)));
+    read = readSubscriptionState().then((state) => ({
+      kept: new Set(state.kept.map((entry) => entry.runtime)),
+      snapshots: new Map(state.snapshots.map((snapshot) => [snapshot.runtime, snapshot])),
+    }));
     reads.set(config, read);
   }
   return read;
+}
+
+/**
+ * Kept sign-ins and passive quota snapshots for the config's offered subscription plans, read once
+ * per config and refreshed whenever sign-in state changes.
+ */
+export function useSubscriptionPlanState(config: AgentConfigApi | null): SubscriptionPlanState {
+  const [state, setState] = useState<SubscriptionPlanState>({
+    kept: null,
+    snapshots: EMPTY_SNAPSHOTS,
+  });
+  const [revision, setRevision] = useState(0);
+  const asks = config !== null && subscriptionSources(config).length > 0;
+
+  useEffect(() => {
+    if (!asks) return;
+    return subscribeKeptSignInsChanged(() => setRevision((count) => count + 1));
+  }, [asks]);
+
+  useEffect(() => {
+    if (!config || !asks) return;
+    let live = true;
+    stateRead(config, revision > 0).then(
+      (next) => {
+        if (live) setState(next);
+      },
+      () => {
+        if (live) setState({ kept: null, snapshots: EMPTY_SNAPSHOTS });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [config, asks, revision]);
+
+  return asks ? state : { kept: null, snapshots: EMPTY_SNAPSHOTS };
 }
 
 /**
@@ -80,9 +142,9 @@ export function useKeptSignIns(config: AgentConfigApi | null): ReadonlySet<strin
   useEffect(() => {
     if (!config || !asks) return;
     let live = true;
-    keptRead(config, revision > 0).then(
-      (runtimes) => {
-        if (live) setKept(runtimes);
+    stateRead(config, revision > 0).then(
+      (next) => {
+        if (live) setKept(next.kept);
       },
       () => {
         if (live) setKept(null);

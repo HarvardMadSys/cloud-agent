@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 #: How a copy of a chat's login fared: stored, or one the row held before
 #: (``kept`` either way: the chat marks its login with it); refused because
@@ -80,4 +83,67 @@ class SubscriptionLoginRepository(Protocol):
 
     async def forget_login(self, *, user_id: str, runtime: str) -> bool:
         """Forget the owner's kept sign-in, leaving its tombstone; ``False`` when none was kept."""
+        ...
+
+    async def upsert_snapshot(
+        self,
+        *,
+        user_id: str,
+        runtime: str,
+        account_label: str | None = None,
+        plan_tier: str | None = None,
+        windows: Sequence[dict[str, Any]] | None = None,
+        merge_windows: bool = False,
+    ) -> None:
+        """Create or update the owner's non-secret account and quota snapshot for ``runtime``.
+
+        ``None`` fields leave the stored value untouched. When ``account_label`` changes to a
+        different account and ``windows`` is ``None``, stale quota windows from the previous
+        account are cleared. When ``merge_windows`` is true, incoming windows update matching
+        ``id`` entries and preserve other windows; otherwise ``windows`` replaces the stored list.
+        """
+        ...
+
+    async def record_job_snapshot(
+        self,
+        *,
+        job_id: str,
+        attempt_id: int,
+        lease_generation: int,
+        runtime: str | None = None,
+        account_label: str | None = None,
+        plan_tier: str | None = None,
+        windows: Sequence[dict[str, Any]] | None = None,
+        merge_windows: bool = False,
+    ) -> bool:
+        """Upsert a snapshot for the owner of a leased subscription turn; whether it was heard.
+
+        Heard only from the attempt holding the job's live lease on an enrolled host whose job
+        runs on its agent's subscription (and matches ``runtime`` when specified).
+        """
+        ...
+
+    async def record_job_rate_limit(
+        self,
+        *,
+        job_id: str,
+        attempt_id: int,
+        lease_generation: int,
+        info: Any,
+    ) -> bool:
+        """Parse and record a passive CLI ``rate_limit`` payload for a leased subscription turn.
+
+        Resolves the job owner and runtime under the attempt's live lease fence, parses ``info``
+        according to that runtime's CLI schema, and upserts the non-secret snapshot. Returns
+        ``False`` when the lease is lost, the job is not on a subscription, or ``info`` carries
+        no usable quota or plan data.
+        """
+        ...
+
+    async def list_snapshots(self, *, user_id: str) -> list[dict[str, Any]]:
+        """Every subscription snapshot stored for ``user_id``, in ``runtime`` order."""
+        ...
+
+    async def delete_snapshot(self, *, user_id: str, runtime: str) -> bool:
+        """Delete the owner's stored snapshot for ``runtime``; ``False`` when none existed."""
         ...

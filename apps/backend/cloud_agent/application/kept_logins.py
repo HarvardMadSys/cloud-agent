@@ -7,7 +7,10 @@ handed out, and a turn runs on its chat's own sign-in.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
+
+from pydantic import ValidationError
 
 from cloud_agent.application.subscriptions import subscription_offer
 from cloud_agent.crypto.credential_cipher import (
@@ -24,6 +27,10 @@ from cloud_agent_shared.kept_logins import (
     is_login_document,
     keepable_vendor,
     login_digest,
+)
+from cloud_agent_shared.subscription_snapshots import (
+    SubscriptionQuotaWindow,
+    extract_login_account_metadata,
 )
 from cloud_agent_shared.subscriptions import SUBSCRIPTION_VENDORS
 
@@ -86,8 +93,8 @@ async def claim_kept_login(store: _Storage, *, user_id: str, runtime: str) -> Ke
         return KeptLogin(runtime=runtime, state="none")
 
 
-def _keepable(runtime: str, content: str) -> str | None:
-    """``content`` encrypted to be kept; ``None`` while ``runtime``'s sign-ins are not.
+def _keepable(runtime: str, content: str) -> tuple[bytes, str] | None:
+    """``(raw_bytes, ciphertext)`` to be kept; ``None`` while ``runtime``'s sign-ins are not.
 
     Raises :class:`ValueError` for a copy that is not one small, whole login file.
     """
@@ -97,7 +104,7 @@ def _keepable(runtime: str, content: str) -> str | None:
     if not keeps_sign_in(runtime):
         return None
     try:
-        return kept_login_cipher().encrypt(content)
+        return data, kept_login_cipher().encrypt(content)
     except CredentialCipherError:
         return None
 
@@ -116,18 +123,31 @@ async def keep_chat_login(
 
     Raises :class:`ValueError` for a copy that is not one small, whole login file.
     """
-    ciphertext = _keepable(runtime, content)
-    if ciphertext is None:
+    prepared = _keepable(runtime, content)
+    if prepared is None:
         return None
-    return await store.subscription_logins.keep_login(
+    raw, ciphertext = prepared
+    outcome = await store.subscription_logins.keep_login(
         job_id=job_id,
         attempt_id=attempt_id,
         lease_generation=lease_generation,
         runtime=runtime,
         ciphertext=ciphertext,
-        digest=login_digest(decode_login(content)),
+        digest=login_digest(raw),
         base_digest=base_digest,
     )
+    if outcome == "kept":
+        meta = extract_login_account_metadata(runtime, raw)
+        if meta.account_label is not None or meta.plan_tier is not None:
+            await store.subscription_logins.record_job_snapshot(
+                job_id=job_id,
+                attempt_id=attempt_id,
+                lease_generation=lease_generation,
+                runtime=runtime,
+                account_label=meta.account_label,
+                plan_tier=meta.plan_tier,
+            )
+    return outcome
 
 
 async def keep_new_sign_in(
@@ -142,16 +162,29 @@ async def keep_new_sign_in(
 
     With no base: the latest sign-in wins. Raises like :func:`keep_chat_login`.
     """
-    ciphertext = _keepable(runtime, content)
-    if ciphertext is None:
+    prepared = _keepable(runtime, content)
+    if prepared is None:
         return None
-    return await store.subscription_logins.keep_owner_login(
+    raw, ciphertext = prepared
+    outcome = await store.subscription_logins.keep_owner_login(
         user_id=user_id,
         job_id=job_id,
         runtime=runtime,
         ciphertext=ciphertext,
-        digest=login_digest(decode_login(content)),
+        digest=login_digest(raw),
     )
+    if outcome == "kept":
+        meta = extract_login_account_metadata(runtime, raw)
+        if meta.account_label is not None or meta.plan_tier is not None:
+            await store.subscription_logins.upsert_snapshot(
+                user_id=user_id,
+                runtime=runtime,
+                account_label=meta.account_label,
+                plan_tier=meta.plan_tier,
+            )
+        else:
+            await store.subscription_logins.delete_snapshot(user_id=user_id, runtime=runtime)
+    return outcome
 
 
 class _NewSignInSource(Protocol):
@@ -216,6 +249,52 @@ async def owner_kept_logins(store: _Storage, *, user_id: str) -> list[dict[str, 
                 }
             )
     return kept
+
+
+def _iso_timestamp(value: Any) -> str:
+    if isinstance(value, datetime):
+        dt = value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+        return dt.astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _validated_windows(raw: Any) -> list[SubscriptionQuotaWindow]:
+    if not isinstance(raw, list):
+        return []
+    validated: list[SubscriptionQuotaWindow] = []
+    for item in raw:
+        if isinstance(item, SubscriptionQuotaWindow):
+            validated.append(item)
+            continue
+        if not isinstance(item, dict):
+            continue
+        try:
+            validated.append(SubscriptionQuotaWindow.model_validate(item))
+        except ValidationError:
+            continue
+    return validated
+
+
+async def owner_subscription_snapshots(store: _Storage, *, user_id: str) -> list[dict[str, Any]]:
+    """The owner's non-secret subscription snapshots, for agents this deployment still offers."""
+    rows = await store.subscription_logins.list_snapshots(user_id=user_id)
+    snapshots: list[dict[str, Any]] = []
+    for row in rows:
+        runtime = str(row.get("runtime") or "")
+        if runtime not in SUBSCRIPTION_VENDORS or subscription_offer(runtime) is None:
+            continue
+        snapshots.append(
+            {
+                "runtime": runtime,
+                "account_label": row.get("account_label"),
+                "plan_tier": row.get("plan_tier"),
+                "windows": _validated_windows(row.get("windows")),
+                "updated_at": _iso_timestamp(row.get("updated_at")),
+            }
+        )
+    return snapshots
 
 
 def sign_in_host_candidates(

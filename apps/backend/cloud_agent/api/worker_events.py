@@ -17,12 +17,14 @@ from cloud_agent.schemas.events import (
 from cloud_agent.task_titles import agent_title
 from cloud_agent_shared.event_payloads import SESSION_TITLE
 from cloud_agent_shared.subscription_models import MODELS_LISTED, listed_models
+from cloud_agent_shared.subscription_snapshots import RATE_LIMIT_PHASE
 from cloud_agent_shared.subscriptions import SUBSCRIPTION_VENDORS
 
 if TYPE_CHECKING:
     from cloud_agent.ports import (
         AttemptCommands,
         ConversationCommands,
+        SubscriptionLoginRepository,
         SubscriptionModelRepository,
     )
     from cloud_agent.ports.environments import EnvironmentWorkspaceRepository
@@ -35,6 +37,7 @@ class _EventStorage(Protocol):
 
     attempt_commands: AttemptCommands
     conversation_commands: ConversationCommands
+    subscription_logins: SubscriptionLoginRepository
     subscription_models: SubscriptionModelRepository
 
     @property
@@ -89,6 +92,7 @@ async def worker_append_events(
         await _record_environment_preparation(job_store, job_id, claims, event)
         await _record_listed_models(job_store, job_id, claims, event)
         await _record_session_title(job_store, job_id, claims, event)
+        await _record_rate_limit_snapshot(job_store, job_id, claims, event)
     return WorkerEventBatchResponse(cancel_requested=appended.cancel_requested)
 
 
@@ -138,3 +142,19 @@ async def _record_session_title(
             **claims,
             title=title,
         )
+
+
+async def _record_rate_limit_snapshot(
+    job_store: _EventStorage, job_id: str, claims: dict[str, Any], event: WorkerEventRequest
+) -> None:
+    payload = event.payload
+    if event.event_type != "lifecycle" or not payload or payload.get("phase") != RATE_LIMIT_PHASE:
+        return
+    info = payload.get("info")
+    if not isinstance(info, dict):
+        return
+    await job_store.subscription_logins.record_job_rate_limit(
+        job_id=job_id,
+        **claims,
+        info=info,
+    )

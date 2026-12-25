@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { useT } from '@/components/providers';
+import { useLocale } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import {
   listedChoices,
@@ -11,7 +11,7 @@ import {
   storedChoice,
   type ModelChoice,
 } from './modelSource';
-import { useKeptSignIns } from './planSignIn';
+import { useSubscriptionPlanState } from './planSignIn';
 import { sourceMode, type ComposerMode } from './providedModels';
 import type { PreTaskSignInTarget } from '../workspace/PreTaskSignInDialog';
 
@@ -36,7 +36,7 @@ export function useComposerModel(
   switchMode: (mode: ComposerMode) => void,
   onPlanSignIn?: (target: PreTaskSignInTarget) => void,
 ) {
-  const t = useT();
+  const { locale, t } = useLocale();
   const [config, setConfig] = useState<AgentConfigApi | null>(null);
   // One pick per mode, each kept while the owner is in the other.
   const [picks, setPicks] = useState<Partial<Record<ComposerMode, ModelChoice>>>(() => {
@@ -86,10 +86,12 @@ export function useComposerModel(
     }
   }
   const missingModel = !choice.model && (offered.length > 0 || unavailable !== null);
-  const keptSignIns = useKeptSignIns(config);
+  const { kept: keptSignIns, snapshots: subscriptionSnapshots } = useSubscriptionPlanState(config);
   const picker = modelPicker(config, offered, unavailable ?? choice, choose, t, {
     grouped: true,
     keptSignIns,
+    subscriptionSnapshots,
+    locale,
     onPlanSignIn,
   });
   // Said beside the composer while a pick that cannot run holds Run.
