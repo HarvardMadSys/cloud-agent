@@ -634,6 +634,31 @@ async def test_oauth_state_is_scoped_to_its_user_and_provider(
     )
 
 
+async def test_a_saved_connection_is_noted_on_its_own_state(
+    store: PostgresSourceControlRepository,
+) -> None:
+    for state_hash in ("hash-saved", "hash-other"):
+        await store.create_oauth_state(
+            state_hash=state_hash,
+            user_id=_OWNER,
+            provider="github",
+            code_verifier_ciphertext=None,
+            expires_at=datetime.now(UTC) + timedelta(minutes=10),
+        )
+    # Neither another user nor the other provider can note it.
+    await store.mark_oauth_state_saved(state_hash="hash-saved", user_id=_OTHER, provider="github")
+    await store.mark_oauth_state_saved(state_hash="hash-saved", user_id=_OWNER, provider="gitlab")
+    saved = store.oauth_state_saved
+    assert not await saved(state_hash="hash-saved", user_id=_OWNER, provider="github")
+
+    await store.mark_oauth_state_saved(state_hash="hash-saved", user_id=_OWNER, provider="github")
+
+    assert await saved(state_hash="hash-saved", user_id=_OWNER, provider="github")
+    assert not await saved(state_hash="hash-saved", user_id=_OTHER, provider="github")
+    assert not await saved(state_hash="hash-other", user_id=_OWNER, provider="github")
+    assert not await saved(state_hash="hash-unknown", user_id=_OWNER, provider="github")
+
+
 async def test_oauth_state_rechecks_wall_clock_after_waiting_for_its_row_lock(pool, store) -> None:
     """A callback transaction started before expiry cannot consume after expiry."""
     await store.create_oauth_state(

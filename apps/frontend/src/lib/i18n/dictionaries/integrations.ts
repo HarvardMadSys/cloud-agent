@@ -48,6 +48,14 @@ export const integrationsEn = english({
     'Install it on your account or an organization, and choose the repositories the agent may work on.',
   'integrations.return.install': 'Install GitHub App',
   'integrations.return.notNow': 'Not now',
+  'integrations.return.continue': 'Continue',
+  'integrations.return.tryAgain': 'Try again',
+  'integrations.return.requestedTitle': 'Waiting for approval',
+  'integrations.return.requestedBody':
+    'An owner of the organization has to approve the GitHub App. Once they have, connect GitHub again.',
+  'integrations.return.unlistedTitle': 'GitHub has not listed the installation yet',
+  'integrations.return.unlistedBody': 'This can take a moment.',
+  'integrations.return.checkAgain': 'Check again',
   // The OAuth error codes of RFC 6749 §4.1.2.1 and the two GitHub adds.
   'integrations.authError.accessDenied': 'Access was cancelled or denied ({code}).',
   'integrations.authError.invalidRequest':

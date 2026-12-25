@@ -27,6 +27,7 @@ import {
 } from '@/lib/i18n/translate';
 import { usePoll } from '@/lib/usePoll';
 import { forgetComposerConfig } from './composer/keptComposerConfig';
+import { repositoriesUrl } from './githubAccess';
 import { forgetAgentConfig } from './lastAgentConfig';
 import { SOURCE_CONTROL_RECHECK_MS } from './sourceControlRecovery';
 import { RetryNotice } from '@/components/ui/RetryNotice';
@@ -183,6 +184,7 @@ function ProviderActions({
       ? [{ id: GITHUB_ACCOUNT, label: copy.name }]
       : integration.accounts;
   const manageLabel = t('integrations.manageProvider', { name: copy.name });
+  const configureUrl = integration.manage_url ? repositoriesUrl(integration) : null;
   return (
     <>
       {integration.load_status === 'unavailable' ? (
@@ -191,8 +193,8 @@ function ProviderActions({
         <StatusText tone="success">{t('integrations.connected')}</StatusText>
       )}
       {/* Out of the menu: it is the one way to add repositories. */}
-      {integration.manage_url ? (
-        <a href={integration.manage_url} className={ACTION}>
+      {configureUrl ? (
+        <a href={configureUrl} className={ACTION}>
           {t('integrations.configureRepositories')}
         </a>
       ) : null}

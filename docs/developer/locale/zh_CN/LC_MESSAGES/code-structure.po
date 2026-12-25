@@ -672,6 +672,14 @@ msgid "Draft rewriting"
 msgstr "草稿改写"
 
 #: ../developer/code-structure.md
+msgid "`weather`"
+msgstr "`weather`"
+
+#: ../developer/code-structure.md
+msgid "The weather the mascot shows"
+msgstr "吉祥物显示的天气"
+
+#: ../developer/code-structure.md
 msgid "`archive_settings`, `archive_requests`, `audit`, `config`"
 msgstr ""
 

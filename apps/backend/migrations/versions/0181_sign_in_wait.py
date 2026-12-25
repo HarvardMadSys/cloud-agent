@@ -10,16 +10,16 @@ EXCLUSIVE`` lock, for which the revision waits at most ``lock_timeout`` (five se
 otherwise fails with nothing changed. The control plane this release replaces neither writes nor
 reads the column. The downgrade drops it.
 
-Revision ID: 0180_sign_in_wait
-Revises: 0179_delete_model_key_copies
+Revision ID: 0181_sign_in_wait
+Revises: 0180_oauth_state_saved
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0180_sign_in_wait"
-down_revision = "0179_delete_model_key_copies"
+revision = "0181_sign_in_wait"
+down_revision = "0180_oauth_state_saved"
 branch_labels = None
 depends_on = None
 

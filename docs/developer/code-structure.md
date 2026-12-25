@@ -155,6 +155,7 @@ Import each model from the module that owns it, such as
 | `admin_sandboxes`, `admin_sandbox_inventory` | Admin sandbox inventory and controls, and the inventory's synchronization |
 | `compute`, `operator_models` | Servers and provider accounts, and the models a deployment provides |
 | `prompt_rewrite` | Draft rewriting |
+| `weather` | The weather the mascot shows |
 | `archive_settings`, `archive_requests`, `audit`, `config` | Archive settings, the archive requests the control plane signs for hosts, admin audit, and advertised configuration |
 | `runtime_upgrades` | Agent CLI updates started from the admin Settings page |
 | `integrations`, `mcp`, `session` | Source control, MCP selection, identity, and user preferences |

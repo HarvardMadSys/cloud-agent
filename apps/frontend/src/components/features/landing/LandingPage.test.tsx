@@ -40,6 +40,7 @@ const message = () => demo().querySelector('[data-demo="message"]');
 const composer = () => demo().querySelector('[data-demo="composer"]');
 const suggestion = () => demo().querySelector('[data-demo="suggestion"]');
 const rewrite = () => demo().querySelector('[data-demo="rewrite"]');
+const nimbo = () => demo().querySelector('[data-demo="nimbo"]');
 const ask = () => demo().querySelector('[data-demo="ask"]');
 const pullRequest = () => demo().querySelector<HTMLElement>('[data-demo="pr"]');
 /** The app's own mark of reasoning, where its pages turn. */
@@ -213,6 +214,28 @@ describe('the signed-out home page', () => {
     expect(message()?.querySelector('b')).toHaveTextContent('Objective:');
     expect(message()).not.toHaveTextContent(second.draft ?? '');
     expect(rewrite()).toHaveAttribute('data-state', 'idle');
+  });
+
+  it('has Nimbo read the prompt, like the better one, cheer as it is sent and go with the page', async () => {
+    render(<LandingPage />);
+    await advance(2000);
+    fireEvent.click(screen.getByRole('button', { name: 'Agentability' }));
+    const typed = beatTime(1, (patch) => patch.typed !== undefined);
+    const done = beatTime(1, (patch) => patch.rewrite === 'done');
+
+    await advance(CHOSEN_STARTS);
+    expect(nimbo()).toHaveAttribute('data-mood', 'calm');
+    expect(nimbo()).toHaveAttribute('data-reads', 'false');
+    await advance(typed + 20);
+    expect(nimbo()).toHaveAttribute('data-mood', 'calm');
+    expect(nimbo()).toHaveAttribute('data-reads', 'true');
+    await advance(done - typed);
+    expect(nimbo()).toHaveAttribute('data-mood', 'happy');
+    await advance(stageDuration(EXAMPLES[1], 0) - done);
+    expect(nimbo()).toHaveAttribute('data-mood', 'cheering');
+    expect(nimbo()).toHaveAttribute('data-out', 'false');
+    await advance(300);
+    expect(nimbo()).toHaveAttribute('data-out', 'true');
   });
 
   it('offers only sign-in when sign-up is closed', async () => {

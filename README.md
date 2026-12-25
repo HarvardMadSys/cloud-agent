@@ -19,6 +19,11 @@ own hosts, in a sandbox that survives between turns. Ask, and the agent opens
 a pull request as you.
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/new-task-dark.png">
+  <img src=".github/readme/new-task-light.png" alt="The New task page: a prompt in the task box, with its project, branch and agent, suggestions under it, and Nimbo, a small cloud in a crimson scarf, on the edge of the box">
+</picture>
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/readme/chat-workspace-dark.png">
   <img src=".github/readme/chat-workspace-light.png" alt="A chat in Cloud Agent: the prompt, the agent's tool calls and summary on the left, and the workspace pane on the right showing the Git diff of its change">
 </picture>

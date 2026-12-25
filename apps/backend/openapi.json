@@ -4966,6 +4966,12 @@
             },
             "title": "Subscription Sources",
             "type": "array"
+          },
+          "weather_enabled": {
+            "default": false,
+            "description": "Whether `POST /v1/agent/weather` may have weather for the mascot to show.",
+            "title": "Weather Enabled",
+            "type": "boolean"
           }
         },
         "required": [
@@ -14110,6 +14116,64 @@
           "ssh_connection_id"
         ],
         "title": "ComputeSignInKey",
+        "type": "object"
+      },
+      "ConnectOutcomeRequest": {
+        "description": "The state of an authorization whose connect answer did not arrive.",
+        "properties": {
+          "provider": {
+            "enum": [
+              "github",
+              "gitlab"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "state": {
+            "maxLength": 512,
+            "minLength": 16,
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "state"
+        ],
+        "title": "ConnectOutcomeRequest",
+        "type": "object"
+      },
+      "ConnectOutcomeResponse": {
+        "description": "What became of one authorization, whatever connections the user had before it.",
+        "properties": {
+          "connections": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Connections",
+            "type": "array"
+          },
+          "install_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Install Url"
+          },
+          "saved": {
+            "title": "Saved",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "saved"
+        ],
+        "title": "ConnectOutcomeResponse",
         "type": "object"
       },
       "ConnectedCredential": {
@@ -32089,6 +32153,98 @@
         "title": "WeakCredentialsSecurityCheck",
         "type": "object"
       },
+      "Weather": {
+        "description": "The current weather at one rounded place.",
+        "properties": {
+          "heavy": {
+            "description": "Whether the rain, snow or thunderstorm is a heavy one.",
+            "title": "Heavy",
+            "type": "boolean"
+          },
+          "is_day": {
+            "title": "Is Day",
+            "type": "boolean"
+          },
+          "sky": {
+            "enum": [
+              "clear",
+              "partly_cloudy",
+              "cloudy",
+              "fog",
+              "drizzle",
+              "rain",
+              "snow",
+              "thunder"
+            ],
+            "title": "Sky",
+            "type": "string"
+          },
+          "temperature_c": {
+            "title": "Temperature C",
+            "type": "number"
+          },
+          "wind_kmh": {
+            "title": "Wind Kmh",
+            "type": "number"
+          }
+        },
+        "required": [
+          "sky",
+          "heavy",
+          "is_day",
+          "temperature_c",
+          "wind_kmh"
+        ],
+        "title": "Weather",
+        "type": "object"
+      },
+      "WeatherRequest": {
+        "additionalProperties": false,
+        "description": "Where the reader is; the server rounds it before it uses it.",
+        "properties": {
+          "latitude": {
+            "description": "Degrees north. Rounded to 0.1.",
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Latitude",
+            "type": "number"
+          },
+          "longitude": {
+            "description": "Degrees east. Rounded to 0.1.",
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Longitude",
+            "type": "number"
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
+        ],
+        "title": "WeatherRequest",
+        "type": "object"
+      },
+      "WeatherResponse": {
+        "description": "The weather, or null when there is none to show.",
+        "properties": {
+          "weather": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Weather"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while the deployment has weather turned off, when the weather service gave no usable answer, and when a limit on asking it was reached."
+          }
+        },
+        "required": [
+          "weather"
+        ],
+        "title": "WeatherResponse",
+        "type": "object"
+      },
       "WorkInsights": {
         "description": "What the owner's recent requests show, for the home page and avatar.",
         "properties": {
@@ -45766,6 +45922,63 @@
         "summary": "List Source Control Integrations"
       }
     },
+    "/v1/agent/integrations/connect/outcome": {
+      "post": {
+        "description": "Say whether one authorization was saved, for a page its connect answer did not reach.\n\nA POST, so that the state stays out of the address and of access logs. It asks no provider.",
+        "operationId": "read_connect_outcome_v1_agent_integrations_connect_outcome_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectOutcomeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectOutcomeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Connect Outcome"
+      }
+    },
     "/v1/agent/integrations/github": {
       "delete": {
         "description": "Forget this user's GitHub connection: the account, its token, every grant.\n\nGitHub is also asked to withdraw the authorization, best effort.",
@@ -56337,6 +56550,66 @@
         "summary": "Read Owner Tokens",
         "tags": [
           "usage"
+        ]
+      }
+    },
+    "/v1/agent/weather": {
+      "post": {
+        "description": "The current weather near a place, or null; an outage is not an error.",
+        "operationId": "read_weather_v1_agent_weather_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WeatherRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeatherResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Weather",
+        "tags": [
+          "weather"
         ]
       }
     },
