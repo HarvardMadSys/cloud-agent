@@ -16,6 +16,7 @@ import {
 } from '../agents/workspace/PreTaskSignInDialog';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
 import { keptSignIns } from './settingsReads';
+import '@/lib/i18n/dictionaries/keptSignIns';
 
 const NONE = 'none';
 const forgetOf = (runtime: string) => `forget:${runtime}`;

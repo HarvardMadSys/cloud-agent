@@ -45,7 +45,8 @@ import { selectableRepos } from './repositoryChoice';
 import { runReadiness } from './runReadiness';
 import { useRoomUnderBox } from './roomUnderBox';
 import { ComposerModeNotices, PlanHint } from './SubscriptionMode';
-import { PreTaskSignInDialog, type PreTaskSignInTarget } from '../workspace/PreTaskSignInDialog';
+import { DeferredPreTaskSignIn } from '../workspace/DeferredPreTaskSignIn';
+import type { PreTaskSignInTarget } from '../workspace/PreTaskSignInDialog';
 import { taskBoxClass, TaskControlsOutline } from './taskBox';
 import { useFocusOnArrival } from './useFocusOnArrival';
 import { useGitHubTrip } from './useGitHubTrip';
@@ -522,7 +523,11 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       ) : null}
       <GettingStartedChecklist />
       {contextCommand.dialog}
-      <PreTaskSignInDialog target={signInTarget} onClose={() => setSignInTarget(null)} />
+      <DeferredPreTaskSignIn
+        offered={Boolean(composerModel.picker.groupActions)}
+        target={signInTarget}
+        onClose={() => setSignInTarget(null)}
+      />
       <NewTaskDialogs
         pluginsOpen={pluginsOpen}
         setPluginsOpen={setPluginsOpen}

@@ -9,9 +9,10 @@ import {
   sendPreTaskSignInInput,
   startPreTaskSignIn,
   streamPreTaskSignIn,
-} from '@/lib/api/subscriptionLogins';
+} from '@/lib/api/preTaskSignIn';
 import { notifyKeptSignInsChanged } from '../composer/subscriptionSignInEvents';
 import { failure, say } from '@/lib/i18n/translate';
+import '@/lib/i18n/dictionaries/guidedSignIn';
 import { GuidedSignInCard, type GuidedSignInStatus } from './GuidedSignInCard';
 
 export interface PreTaskSignInTarget {

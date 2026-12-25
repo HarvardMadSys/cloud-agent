@@ -8,11 +8,11 @@ import {
   completePreTaskSignIn,
   startPreTaskSignIn,
   streamPreTaskSignIn,
-} from '@/lib/api/subscriptionLogins';
+} from '@/lib/api/preTaskSignIn';
 import { notifyKeptSignInsChanged } from '../composer/subscriptionSignInEvents';
 import { PreTaskSignInDialog } from './PreTaskSignInDialog';
 
-vi.mock('@/lib/api/subscriptionLogins', () => ({
+vi.mock('@/lib/api/preTaskSignIn', () => ({
   startPreTaskSignIn: vi.fn(),
   streamPreTaskSignIn: vi.fn(),
   sendPreTaskSignInInput: vi.fn(),

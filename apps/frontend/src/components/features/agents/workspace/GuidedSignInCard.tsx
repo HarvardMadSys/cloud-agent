@@ -8,6 +8,8 @@ import { useCopy } from '@/components/ui/CopyFeedback';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { FormField } from '@/components/ui/FormField';
 import { Spinner } from '@/components/ui/Spinner';
+import { useAction } from '@/lib/useAction';
+import '@/lib/i18n/dictionaries/guidedSignIn';
 import { parseCliSignInOutput, signInFlowKind } from './parseCliSignInOutput';
 
 export type GuidedSignInStatus = 'starting' | 'waiting' | 'completing' | 'done' | 'failed';
@@ -120,19 +122,16 @@ function PasteCodePanel({
 }) {
   const t = useT();
   const [pastedCode, setPastedCode] = useState('');
-  const [submittingCode, setSubmittingCode] = useState(false);
+  const { busy, error, run } = useAction();
 
-  async function submitPastedCode(event: React.FormEvent) {
+  function submitPastedCode(event: React.FormEvent) {
     event.preventDefault();
     const trimmed = pastedCode.trim();
-    if (!trimmed || !onSubmitCode || submittingCode) return;
-    setSubmittingCode(true);
-    try {
+    if (!trimmed || !onSubmitCode || busy) return;
+    void run(async () => {
       await onSubmitCode(trimmed);
       setPastedCode('');
-    } finally {
-      setSubmittingCode(false);
-    }
+    });
   }
 
   return (
@@ -154,8 +153,12 @@ function PasteCodePanel({
       ) : null}
 
       {onSubmitCode ? (
-        <form onSubmit={(event) => void submitPastedCode(event)}>
-          <FormField label={t('subscription.guidedStepPaste', { account })}>
+        <form onSubmit={submitPastedCode}>
+          <FormField
+            label={t('subscription.guidedStepPaste', { account })}
+            error={error}
+            announceError
+          >
             {(control) => (
               <div className="flex gap-2">
                 <input
@@ -171,12 +174,11 @@ function PasteCodePanel({
                 />
                 <button
                   type="submit"
-                  disabled={!pastedCode.trim() || submittingCode}
-                  className="ui-button ui-button-secondary h-9 shrink-0 px-3 text-xs"
+                  disabled={!pastedCode.trim()}
+                  aria-disabled={busy}
+                  className="ui-button ui-button-secondary ui-button-held h-9 shrink-0 px-3 text-xs"
                 >
-                  {submittingCode
-                    ? t('subscription.guidedSubmitting')
-                    : t('subscription.guidedSubmit')}
+                  {t(busy ? 'subscription.guidedSubmitting' : 'subscription.guidedSubmit')}
                 </button>
               </div>
             )}

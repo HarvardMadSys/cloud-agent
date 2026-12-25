@@ -2,6 +2,7 @@
 
 import { useT } from '@/components/providers';
 import { About } from '@/components/ui/About';
+import '@/lib/i18n/dictionaries/guidedSignIn';
 import { GuidedSignInCard } from './GuidedSignInCard';
 
 export interface SubscriptionSignInTarget {

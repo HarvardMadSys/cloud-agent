@@ -16,6 +16,8 @@ import { trajectoryEn } from './trajectory';
 import { teamsEn } from './teams';
 import { usageEn } from './usage';
 import { integrationsEn } from './integrations';
+import { guidedSignInEn } from './guidedSignIn';
+import { keptSignInsEn } from './keptSignIns';
 import { sshServersEn } from './sshServers';
 import { settingsEn } from './settings';
 import { modelConnectionsEn } from './modelConnections';
@@ -54,6 +56,8 @@ export const en = {
   ...teamsEn,
   ...usageEn,
   ...integrationsEn,
+  ...guidedSignInEn,
+  ...keptSignInsEn,
   ...sshServersEn,
   ...settingsEn,
   ...modelConnectionsEn,
