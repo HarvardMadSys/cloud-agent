@@ -33,7 +33,7 @@ export function NimboOnBox({
   const modelNotice = useModelNotice(config, modes);
   const hidden = locked || noRepositories || Boolean(modelNotice);
   const available = !hidden && account !== undefined && config?.weather_enabled === true;
-  const { choice, weather, reading } = useLocalWeather(account, available);
+  const { choice, weather, reading, lookAgain } = useLocalWeather(account, available);
   const nimbo = useRef<HTMLButtonElement>(null);
   const [talks, setTalks] = useState(false);
   if (hidden) return null;
@@ -47,7 +47,10 @@ export function NimboOnBox({
         cheering={cheering}
         weather={weather ?? undefined}
         talks={speaks ? talks : undefined}
-        onPlay={(how) => setTalks(how === 'poke' && speaks)}
+        onPlay={(how) => {
+          setTalks(how === 'poke' && speaks);
+          if (how === 'poke') lookAgain();
+        }}
       />
       {talks ? (
         <WeatherBubble

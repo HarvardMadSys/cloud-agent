@@ -3,11 +3,12 @@ import '@testing-library/jest-dom/vitest';
 import { createRef } from 'react';
 import { onlineManager } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { agentConfig } from '@/test/connectionConfig';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { NimboOnBox } from './NimboOnBox';
+import { ASK_MS, FIND_MS } from './locate';
 import { PLACE_FRESH_MS, weatherStorageKey } from './weatherPlace';
 
 vi.mock('../SubscriptionMode', () => ({ useModelNotice: () => false }));
@@ -17,7 +18,9 @@ vi.mock('@/lib/api/weather', () => ({ readWeather }));
 const KEY = weatherStorageKey('reader');
 const RAIN = { sky: 'rain', heavy: true, is_day: true, temperature_c: 11.6, wind_kmh: 9 };
 const locate = vi.fn();
+const clearWatch = vi.fn();
 let permission: PermissionState;
+let asked: { state: PermissionState; onchange?: () => void };
 
 function answers(latitude: number, longitude: number) {
   locate.mockImplementation((found: PositionCallback) =>
@@ -33,11 +36,11 @@ beforeEach(() => {
   vi.stubGlobal('isSecureContext', true);
   Object.defineProperty(navigator, 'geolocation', {
     configurable: true,
-    value: { getCurrentPosition: locate },
+    value: { watchPosition: locate, clearWatch },
   });
   Object.defineProperty(navigator, 'permissions', {
     configurable: true,
-    value: { query: async () => ({ state: permission }) },
+    value: { query: async () => (asked = { state: permission }) },
   });
 });
 afterEach(() => {
@@ -110,7 +113,100 @@ it('says so when the browser refuses, and may be asked again', async () => {
   expect(await screen.findByText(/did not share your location/)).toBeVisible();
   expect(localStorage.getItem(KEY)).toBeNull();
   answers(1, 2);
-  fireEvent.click(screen.getByRole('button', { name: 'Show it' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(nimbo()).toHaveAttribute('data-sky', 'rain'));
+});
+
+describe('while the browser looks for the place', () => {
+  const failsWith = (code: number) => (_found: PositionCallback, failed: PositionErrorCallback) =>
+    failed({ code } as GeolocationPositionError);
+  const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+  async function sayYes() {
+    show();
+    fireEvent.click(nimbo());
+    const yes = await screen.findByRole('button', { name: 'Show it' });
+    vi.useFakeTimers();
+    fireEvent.click(yes);
+    await pass(0);
+  }
+  afterEach(() => vi.useRealTimers());
+
+  it('says that it looks, gives up in time, and may be asked again', async () => {
+    permission = 'granted';
+    locate.mockImplementation(() => 7);
+    await sayYes();
+    expect(screen.getByText(/Finding where you are/)).toBeVisible();
+    await pass(FIND_MS - 1);
+    expect(screen.getByText(/Finding where you are/)).toBeVisible();
+    await pass(1);
+    expect(screen.getByText(/could not find where you are/)).toBeVisible();
+    expect(screen.queryByText(/did not share/)).not.toBeInTheDocument();
+    expect(clearWatch).toHaveBeenCalledWith(7);
+
+    answers(1, 2);
+    vi.useRealTimers();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(nimbo()).toHaveAttribute('data-sky', 'rain'));
+  });
+
+  it('goes on after a failure that passes', async () => {
+    let found: PositionCallback = () => undefined;
+    locate.mockImplementation((ok: PositionCallback, failed: PositionErrorCallback) => {
+      found = ok;
+      failsWith(2)(ok, failed);
+    });
+    await sayYes();
+    expect(screen.getByText(/Finding where you are/)).toBeVisible();
+    await act(async () => found({ coords: { latitude: 1, longitude: 2 } } as GeolocationPosition));
+    await pass(100);
+    vi.useRealTimers();
+    await waitFor(() => expect(nimbo()).toHaveAttribute('data-sky', 'rain'));
+  });
+
+  it('looks once the reader has allowed it', async () => {
+    locate.mockImplementation(() => 7);
+    await sayYes();
+    expect(screen.getByText(/Waiting for your browser/)).toBeVisible();
+    await pass(FIND_MS * 2);
+    expect(screen.getByText(/Waiting for your browser/)).toBeVisible();
+    asked.state = 'granted';
+    await act(async () => asked.onchange?.());
+    expect(screen.getByText(/Finding where you are/)).toBeVisible();
+    await pass(FIND_MS);
+    expect(screen.getByText(/could not find where you are/)).toBeVisible();
+  });
+
+  it('gives the reader time to answer, but not forever', async () => {
+    locate.mockImplementation(() => 7);
+    await sayYes();
+    await pass(ASK_MS - 1);
+    expect(screen.getByText(/Waiting for your browser/)).toBeVisible();
+    await pass(1);
+    expect(screen.getByText(/did not share your location/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await pass(0);
+    expect(screen.getByRole('button', { name: 'Try again' })).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('stops looking when the reader says no after all', async () => {
+    locate.mockImplementation(() => 7);
+    await sayYes();
+    clearWatch.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'No thanks' }));
+    expect(clearWatch).toHaveBeenCalledWith(7);
+    expect(localStorage.getItem(KEY)).toBe('off');
+  });
+});
+
+it('looks again when poked without weather', async () => {
+  keep(0);
+  readWeather.mockResolvedValue(null);
+  show();
+  await waitFor(() => expect(readWeather).toHaveBeenCalledTimes(1));
+  await settle();
+  readWeather.mockResolvedValue(RAIN);
+  fireEvent.click(nimbo());
   await waitFor(() => expect(nimbo()).toHaveAttribute('data-sky', 'rain'));
 });
 

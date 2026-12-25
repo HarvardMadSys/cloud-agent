@@ -376,9 +376,11 @@ a poke of Nimbo opens or in **My settings → Nimbo**. Only that asks the browse
 place, which is rounded to 0.1 degrees before this browser keeps it
 (`weatherPlace.ts`) and is forgotten when the reader turns the weather off. A
 place older than an hour is asked for again only where the browser has the
-reader's lasting permission. The weather is read every 15 minutes while the page
-is shown, and Nimbo is itself again as soon as there is no current answer. The
-bubble and the setting carry the link that Open-Meteo asks for.
+reader's lasting permission. A browser may never answer, even with the
+permission, so the search ends after 15 seconds, says so and can be tried again.
+The weather is read every 15 minutes while the page is shown, and Nimbo is itself
+again as soon as there is no current answer. The bubble and the setting carry the
+link that Open-Meteo asks for.
 
 The soft light behind the heading, which the signed-out page has too, follows the
 mouse (`lib/pageGlow.ts`). The near light trails the pointer and reaches further

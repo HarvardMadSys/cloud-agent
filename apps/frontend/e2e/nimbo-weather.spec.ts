@@ -74,6 +74,25 @@ test('Nimbo says so when the browser keeps its place to itself', async ({ page }
   expect(places).toEqual([]);
 });
 
+test('Nimbo does not wait forever for a browser that never finds the place', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['geolocation']);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.geolocation, 'watchPosition', { value: () => 1 });
+  });
+  await page.clock.install();
+  await weather(page);
+  const nimbo = await arrive(page);
+  await nimbo.click();
+  await page.getByRole('button', { name: 'Show it' }).click();
+  await expect(page.getByText(/Finding where you are/)).toBeVisible();
+  await page.clock.fastForward(15_000);
+  await expect(page.getByText(/could not find where you are/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeEnabled();
+});
+
 test('the note in what Nimbo says can be read and left without losing the question', async ({
   page,
 }) => {
