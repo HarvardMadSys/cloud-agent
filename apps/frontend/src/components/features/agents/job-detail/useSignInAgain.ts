@@ -17,7 +17,12 @@ interface Resend {
   threadId: string;
   jobId: string;
   prompt: string;
+  /** When the login succeeded, if the page still showed the turn waiting for it. */
+  signedInAt?: number;
 }
+
+/** How long after a login a turn's end can be from before it: the page hears of an end late. */
+const LATE_END_MS = 30_000;
 
 /** The key of one failed message's send-again: asked again, it finds what the first made. */
 export function signInResendRequestId(threadId: string, jobId: string): string {
@@ -76,19 +81,33 @@ export function useSignInAgain({
 
   const signedIn = useCallback(() => {
     const { job: shown } = latest.current;
-    // The turn takes the sign-in itself, and may find its agent still signed out.
-    if (isActiveJobState(shown.state)) return;
+    // The turn takes the sign-in itself, unless it had ended by then or finds its agent still
+    // signed out.
+    if (isActiveJobState(shown.state)) {
+      if (resend.current && shown.signInWait) resend.current.signedInAt = Date.now();
+      return;
+    }
     const pending = resend.current;
     resend.current = null;
     if (pending?.jobId === shown.id && endedSignedOut(shown)) void sendAgain(pending, latest);
   }, []);
 
+  // The login ended just as the turn stopped waiting, which the page heard of only now.
+  const { signInWait } = job;
+  const active = isActiveJobState(job.state);
+  const signedOut = endedSignedOut(job);
+  useEffect(() => {
+    const at = resend.current?.signedInAt;
+    if (!resend.current || at === undefined || (active && signInWait)) return;
+    // The turn went on with that login, or this is the one end it answers for.
+    resend.current.signedInAt = undefined;
+    if (signedOut && Date.now() - at < LATE_END_MS) signedIn();
+  }, [active, signInWait, signedOut, signedIn]);
+
   const target = chatSignIn(config, job.modelConnectionId, job.runtime);
   const waiting = runWaitsForSignIn(job) && !job.cancelRequested;
   const offered =
-    Boolean(target) &&
-    (waiting || (endedSignedOut(job) && !hasLostContext(job))) &&
-    !job.archivedAt;
+    Boolean(target) && (waiting || (signedOut && !hasLostContext(job))) && !job.archivedAt;
   const kind = offered ? resendOf(job, queue) : 'manual';
   const onSignIn = () => {
     resend.current =

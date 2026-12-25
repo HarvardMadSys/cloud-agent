@@ -26,6 +26,8 @@ A task on a plan with no sign-in failed its first turn, then signed in, then sen
 - **Stop.** The manager remembers a Stop that arrives while no CLI runs and says so in its next answer. The runner confirms it with a heartbeat and ends the turn as stopped.
 - **A manager that restarts** answers nothing for a while, and the runner asks again. One that has lost the chat's session refuses the question, and the turn goes back to the queue: its next attempt finds the login or waits afresh.
 - **Kept sign-ins.** The page hands the new sign-in over at the moment the turn goes on. The start after a wait carries no kept sign-in, since the one in the claim is older than the login just made and could replace it. The start and the page's copy of the login take turns on one lock per member, since a start ends every process of the member, the copy's included.
+- **Mixed releases.** The claim says `waits_for_sign_in` when the control plane shows the wait. Without it, from a control plane of an earlier release, the host fails the turn at once, as before: nobody would be told to sign in.
+- **A login that ends as the wait does.** The host may have stopped waiting while the page still shows the wait. When the turn then ends signed out within 30 seconds of the login, the page sends the message again, once, as after a sign-in from the failed turn's card. It does not when the turn had gone on.
 - **Messages sent into the waiting turn** are held for up to 45 minutes, not 15, so none is dropped before the CLI starts.
 
 ## What the owner sees
@@ -39,3 +41,4 @@ A task on a plan with no sign-in failed its first turn, then signed in, then sen
 - The turn waits for a sign-in made in its own chat's terminal. One made in another chat, or kept by one, does not wake it.
 - The login made during the wait is not masked in that turn's output, as a kept sign-in the claim carries is. The next turn's claim carries it.
 - The turn's wall time includes the wait.
+- A drain of the host, and the stop of its runner in a deployment, wait for a turn that only waits for a sign-in, for up to 15 minutes. Its owner can stop it.

@@ -13,11 +13,13 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from tests.support.archive_policy import hooked_supervisor
+from tests.support.claims import CLAIM_DEFAULTS
 from tests.support.sandbox_manager_stand_ins import RecordingTerminalProcess
 from tests.support.supervisor_stand_ins import StandInManager, StandInTransportFactory
 from tests.unit.test_agent_runner import _JOB, _run_shared_boundary_case
 
 from cloud_agent_host import kept_logins
+from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.kept_logins import sync_kept_login, take_new_sign_in
@@ -57,6 +59,7 @@ _ON_A_PLAN = {
         protocol="responses",
         subscription=True,
     ),
+    "waits_for_sign_in": True,
 }
 
 
@@ -125,7 +128,7 @@ class _Host:
             {"generation": generation, "credential": ""} for generation in range(11, 20)
         ]
 
-    def run(self, monkeypatch) -> tuple[int, Any, Any]:
+    def run(self, monkeypatch, **job: Any) -> tuple[int, Any, Any]:
         result, control, _supervisor, finish = _run_shared_boundary_case(
             monkeypatch,
             0,
@@ -133,7 +136,7 @@ class _Host:
             "codex",
             configure=self.configure,
             heart=self.heart,
-            job_changes=_ON_A_PLAN,
+            job_changes=_ON_A_PLAN | job,
         )
         return result, control, finish
 
@@ -215,6 +218,34 @@ def test_a_wait_that_runs_out_fails_as_a_missing_sign_in_did(monkeypatch) -> Non
     assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
     assert len(host.starts) == 1
     assert [phase["phase"] for phase in host.phases()] == ["subscription_sign_in_waiting"]
+
+
+def test_a_control_plane_that_does_not_show_the_wait_has_the_turn_fail_at_once(monkeypatch) -> None:
+    """Its owner would see a running turn for 15 minutes, and no sign-in."""
+    host = _Host(monkeypatch)
+    result, _control, finish = host.run(monkeypatch, waits_for_sign_in=False)
+    assert result == 2
+    assert host.now == 0
+    assert host.polls == []
+    assert host.phases() == []
+    finish.assert_called_once_with("failed", _REFUSAL)
+
+
+@pytest.mark.parametrize(("said", "waits"), [({}, False), ({"waits_for_sign_in": True}, True)])
+def test_a_claim_of_an_earlier_release_does_not_ask_for_the_wait(said, waits) -> None:
+    claim = {
+        **CLAIM_DEFAULTS,
+        "job_id": "ajob_1",
+        "thread_id": "athr_1",
+        "attempt_id": 1,
+        "attempt_no": 1,
+        "repo": "owner/name",
+        "task_prompt": "hi",
+        "runtime": "codex",
+        "model": "m",
+        "worker_token": "w",
+    }
+    assert ClaimedJob.from_response({**claim, **said}).waits_for_sign_in is waits
 
 
 def test_a_sign_in_the_cli_does_not_accept_is_waited_for_again_in_the_same_time(

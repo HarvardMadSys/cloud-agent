@@ -79,7 +79,10 @@ runners, relays and sandbox manager must still pass their live checks before
 `mark-ready`; a later failure uses the recorded-generation recovery path.
 
 The stop signal drains the host service: it stops claiming and waits for each
-turn child to finish its turn, without forwarding the signal to the children.
+turn child to finish its turn, without forwarding the signal to the children. A
+turn that only [waits for its owner to sign
+in](operations.md#bring-your-own-subscription) holds the drain too, for up to 15
+minutes.
 
 ### Host runtime qualification
 

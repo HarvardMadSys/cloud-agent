@@ -6972,8 +6972,11 @@ msgstr "在使旧的就绪标记失效之前，准备新的沙箱和 runner 制�
 msgid ""
 "stops the old runner gracefully, with no time limit: it stops claiming "
 "and waits for every admitted turn to finish, while the sandbox manager "
-"and tunnels stay up;"
-msgstr "不限时地平滑停止旧 runner：它停止认领，等所有已接收的轮次结束，期间 Sandbox Manager 和隧道保持运行；"
+"and tunnels stay up. A turn that only [waits for its owner to sign in"
+"](#bring-your-own-subscription) counts too, for up to 15 minutes;"
+msgstr ""
+"不限时地平滑停止旧 runner：它停止认领，等所有已接收的轮次结束，期间 Sandbox Manager 和隧道保持运行。只是在[等待所有者登录"
+"](#bring-your-own-subscription)的一轮也算在内，最多等 15 分钟；"
 
 #: ../developer/operations.md:3071
 msgid ""

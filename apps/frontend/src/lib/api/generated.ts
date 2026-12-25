@@ -5716,6 +5716,7 @@ export interface ApiSchemas {
     thread_sandbox?: ApiSchemas['WorkerThreadSandbox'] | null;
     turn_attachment_count?: number;
     turn_no?: number;
+    waits_for_sign_in?: boolean;
     worker_token: string;
   };
   /** How the native session continued: in its live process, or resumed in a new one. */

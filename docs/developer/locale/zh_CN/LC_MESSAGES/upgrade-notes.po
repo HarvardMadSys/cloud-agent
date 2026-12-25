@@ -1285,9 +1285,10 @@ msgstr ""
 
 #: ../developer/upgrade-notes.md:710
 msgid ""
-"Hosts and the control plane can be updated in either order. A turn on a "
-"host of the earlier release fails without the sign-in, as before."
-msgstr "主机和控制平面可以按任意顺序更新。在旧版本的主机上，未登录的轮次仍像以前一样失败。"
+"Hosts and the control plane can be updated in either order. Until both "
+"run this release, such a turn fails at once without the sign-in, as "
+"before."
+msgstr "主机和控制平面可以按任意顺序更新。两者都更新到这个版本之前，这样的一轮仍像以前一样，未登录就立即失败。"
 
 #: ../developer/upgrade-notes.md:637
 msgid "Host settings that never applied are gone"

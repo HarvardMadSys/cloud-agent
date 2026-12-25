@@ -308,6 +308,51 @@ describe('the sign-in a running turn waits for', () => {
     await waitFor(() => expect(queue.apply).toHaveBeenCalledWith(NEXT_TURN));
   });
 
+  describe('and ends as its login does', () => {
+    /** The login succeeded while the page still showed the wait. */
+    function signedInLate() {
+      const page = render(running());
+      page.rerender({ job: waiting(), queue: page.queue });
+      act(() => page.result.current.signedIn());
+      expect(submitThreadMessage).not.toHaveBeenCalled();
+      return page;
+    }
+
+    it('sends the message again, once, when the page then hears that the turn had ended', async () => {
+      const { result, rerender, queue } = signedInLate();
+      rerender({ job: failedTurn(), queue });
+      await waitFor(() => expect(queue.apply).toHaveBeenCalledWith(NEXT_TURN));
+      rerender({ job: failedTurn({ revision: 9 }), queue });
+      act(() => result.current.signedIn());
+      expect(submitThreadMessage).toHaveBeenCalledOnce();
+    });
+
+    it('sends nothing for a turn that went on with the login and ended later', () => {
+      const { rerender, queue } = signedInLate();
+      rerender({ job: running(), queue });
+      rerender({ job: waiting(), queue });
+      rerender({ job: failedTurn(), queue });
+      expect(submitThreadMessage).not.toHaveBeenCalled();
+    });
+
+    it('leaves the message to the card when the end comes long after the login', () => {
+      const now = vi.spyOn(Date, 'now');
+      const { result, rerender, queue } = signedInLate();
+      now.mockReturnValue(Date.now() + 60_000);
+      rerender({ job: failedTurn(), queue });
+      now.mockRestore();
+      expect(submitThreadMessage).not.toHaveBeenCalled();
+      expect(result.current.outcome?.resend).toBe('auto');
+    });
+
+    it('sends nothing for a turn its owner stopped', () => {
+      const { rerender, queue } = signedInLate();
+      const stopped = { state: 'cancelled', conversation_state: 'idle', detail: null } as const;
+      rerender({ job: failedTurn(stopped), queue });
+      expect(submitThreadMessage).not.toHaveBeenCalled();
+    });
+  });
+
   it.each([
     ['stopped', { state: 'cancelled', conversation_state: 'idle' }],
     ['failed another way', { state: 'failed', conversation_state: 'failed', detail: 'boom' }],

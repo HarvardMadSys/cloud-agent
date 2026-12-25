@@ -42,11 +42,12 @@ def open_resident_signed_in(attempt: _SharedLiveAttempt, launch: ResidentLaunch)
 
     A wait that outlasts :data:`SIGN_IN_WAIT_S` raises the first refusal, which fails the turn. A
     sign-in after which the CLI still holds no login is waited for again, within the same time.
+    The refusal is raised at once when the control plane does not show its owner the wait.
     """
     try:
         return attempt._open_resident(launch)
     except SandboxManagerError as exc:
-        if exc.sign_ins is None:
+        if exc.sign_ins is None or not attempt.job.waits_for_sign_in:
             raise
         first, finished = exc, exc.sign_ins
     ends_at = time.monotonic() + SIGN_IN_WAIT_S

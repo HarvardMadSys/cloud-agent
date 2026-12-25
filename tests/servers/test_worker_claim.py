@@ -246,6 +246,13 @@ async def test_claim_delivers_the_threads_plugins(claim, monkeypatch):
     assert response.json()["plugins"] == plugins
 
 
+async def test_a_claim_says_that_the_owner_is_shown_a_wait_for_their_sign_in(claim):
+    """A host fails the turn at once without it (``turn/sign_in_wait.py``)."""
+    response = await claim(_ClaimStore())
+    assert response.status_code == 200, response.text
+    assert response.json()["waits_for_sign_in"] is True
+
+
 async def test_an_owner_whose_agent_access_was_withdrawn_is_not_run(claim):
     """Queued work does not outlive its owner's access."""
     store, owners = _ClaimStore(), _Owners(permissions=())

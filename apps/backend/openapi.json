@@ -32656,6 +32656,11 @@
             "title": "Turn No",
             "type": "integer"
           },
+          "waits_for_sign_in": {
+            "default": false,
+            "title": "Waits For Sign In",
+            "type": "boolean"
+          },
           "worker_token": {
             "title": "Worker Token",
             "type": "string"

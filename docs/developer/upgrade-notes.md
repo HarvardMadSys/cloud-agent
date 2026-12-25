@@ -707,8 +707,8 @@ plane being replaced serves on the revision. The revision waits at most five
 seconds for its lock and fails without a change when it cannot get it; apply it
 again. The downgrade drops the column.
 
-Hosts and the control plane can be updated in either order. A turn on a host of the
-earlier release fails without the sign-in, as before.
+Hosts and the control plane can be updated in either order. Until both run this
+release, such a turn fails at once without the sign-in, as before.
 
 ### Host settings that never applied are gone
 

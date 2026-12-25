@@ -3126,7 +3126,8 @@ On a host, activation:
    invalidating the ready marker;
 2. stops the old runner gracefully, with no time limit: it stops claiming and
    waits for every admitted turn to finish, while the sandbox manager and
-   tunnels stay up;
+   tunnels stay up. A turn that only [waits for its owner to sign
+   in](#bring-your-own-subscription) counts too, for up to 15 minutes;
 3. replaces the sandbox manager and runner, runs the isolation, tunnel, runtime
    and Docker-root checks, records `.deployed-sha`, and only then publishes the
    `shared-sandbox-deployment:<sha>` capability.
