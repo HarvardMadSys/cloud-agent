@@ -131,6 +131,7 @@ _HOST_SECTIONS = ("Host agent (", "Sandbox isolation (")
 #: Host rows that say something other than a host's `.env` sets the value.
 _NOT_SET_ON_A_HOST = {
     "AGENT_HOST_CREDENTIAL": "the runner keeps it in AGENT_HOST_CREDENTIAL_FILE",
+    "AGENT_OPERATION_PROFILING_DEPLOYMENT": "the control plane's own",
     "AGENT_REPO_CLONE_BASE_URL": "the complete local stack",
     "AGENT_SANDBOX_ALLOW_UNISOLATED": "tests, for the process backend",
     "AGENT_WORKER_ID": "the complete local stack",
@@ -227,7 +228,7 @@ def test_documented_host_variables_reach_a_host() -> None:
     } & owned
     assert {"AGENT_ENROLL_TOKEN", "AGENT_SANDBOX_IMAGE"} <= documented, "table drift?"
 
-    passed = _compose_environment_keys()
+    passed: set[str] = set()
     for path in (HOST_COMPOSE, *HOST_COMPOSE.parent.glob("*.sh")):
         lines = [line for line in path.read_text().splitlines() if line.strip()[:1] != "#"]
         passed |= set(re.findall(r"\b[A-Z][A-Z0-9_]+\b", "\n".join(lines)))
