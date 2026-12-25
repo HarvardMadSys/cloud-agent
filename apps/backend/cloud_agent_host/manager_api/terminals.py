@@ -130,6 +130,9 @@ class TerminalRoutes:
                     action_id=body.action_id,
                     run_id=body.run_id,
                     sign_in=body.sign_in,
+                    on_sign_in_end=(
+                        owner.on_sign_in_end(body.sign_in.thread_id) if body.sign_in else None
+                    ),
                 )
             return call.answer(body_out)
         except Exception as exc:

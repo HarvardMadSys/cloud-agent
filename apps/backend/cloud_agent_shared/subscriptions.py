@@ -23,6 +23,9 @@ SUBSCRIPTION_SOURCE_ID = re.compile(r"sub_[a-z][a-z0-9-]{0,31}")
 SUBSCRIPTION_REVISION = 1
 #: Why a turn could not start: its member is not signed in. The web app then offers sign-in.
 SIGN_IN_REQUIRED = "subscription_sign_in_required"
+#: The ``lifecycle`` phases of a turn that waits for its owner to sign in, and that goes on.
+SIGN_IN_WAITING = "subscription_sign_in_waiting"
+SIGNED_IN = "subscription_signed_in"
 
 
 @dataclass(frozen=True)

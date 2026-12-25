@@ -1,0 +1,605 @@
+"""A turn whose agent its owner has not signed in to waits, then goes on by itself."""
+
+from __future__ import annotations
+
+import subprocess
+import threading
+from contextlib import nullcontext
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from tests.support.archive_policy import hooked_supervisor
+from tests.support.sandbox_manager_stand_ins import RecordingTerminalProcess
+from tests.support.supervisor_stand_ins import StandInManager, StandInTransportFactory
+from tests.unit.test_agent_runner import _JOB, _run_shared_boundary_case
+
+from cloud_agent_host import kept_logins
+from cloud_agent_host.container.retained_backend import RetainedChatBackend
+from cloud_agent_host.container.sandbox import ProcessBackend
+from cloud_agent_host.kept_logins import sync_kept_login, take_new_sign_in
+from cloud_agent_host.manager_api.context import supervisor_error
+from cloud_agent_host.sandbox_manager import create_app
+from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
+from cloud_agent_host.service import attempt_lease
+from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
+from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired, required_vendor
+from cloud_agent_host.supervisor import member_sign_ins
+from cloud_agent_host.turn import shared_live_attempt, sign_in_wait
+from cloud_agent_shared.kept_logins import (
+    KEPT_LOGIN_MARKER,
+    KEPT_LOGIN_NEW,
+    KeptLogin,
+    encode_login,
+    kept_login_action,
+    login_digest,
+)
+from cloud_agent_shared.model_connections import ModelConnectionAccess
+
+_THREAD = _JOB.thread_id
+_REFUSAL = str(SubscriptionSignInRequired(required_vendor("codex"), kept=True))
+_KEPT = KeptLogin(
+    runtime="codex",
+    state="kept",
+    content=encode_login(b'{"tokens":"the older one"}'),
+    digest=login_digest(b'{"tokens":"the older one"}'),
+)
+_ON_A_PLAN = {
+    "model": "gpt-6.2-sol",
+    "kept_login": _KEPT,
+    "model_connection": ModelConnectionAccess(
+        connection_id="sub_codex",
+        revision=1,
+        base_url="https://chatgpt.com",
+        protocol="responses",
+        subscription=True,
+    ),
+}
+
+
+def _refused(finished: int) -> SandboxManagerError:
+    return SandboxManagerError(503, _REFUSAL, owner_readable=True, sign_ins=finished)
+
+
+class _Host:
+    """The sandbox manager a waiting turn asks: refuses starts, and answers its polls."""
+
+    def __init__(self, monkeypatch, *, refusals: int = 1) -> None:
+        self.now = 0.0
+        self.sign_ins = 0
+        self.stopped = False
+        #: Starts refused whatever the sign-ins say.
+        self.refusals = refusals
+        self.refuse = _refused
+        self.starts: list[tuple[float, Any]] = []
+        self.polls: list[float] = []
+        #: What happens at which time, in order.
+        self.plan: list[tuple[float, Any]] = []
+        self.answers: list[Exception] = []
+        self.heart = SimpleNamespace(cancel_requested=False, lease_lost=False, ttl=90)
+        clock = SimpleNamespace(monotonic=lambda: self.now, sleep=self.sleep)
+        for module in (shared_live_attempt, sign_in_wait, attempt_lease):
+            monkeypatch.setattr(module, "time", clock)
+        monkeypatch.setattr(shared_live_attempt, "require_residency_connection", lambda *_: None)
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+        while self.plan and self.plan[0][0] <= self.now:
+            self.plan.pop(0)[1]()
+
+    def signs_in(self) -> None:
+        self.sign_ins += 1
+
+    def poll(self, _thread_id: str, *, token: str) -> dict[str, Any]:
+        assert token == "lease"
+        self.polls.append(self.now)
+        if self.answers:
+            raise self.answers.pop(0)
+        return {"sign_ins": self.sign_ins, "stopped": self.stopped}
+
+    def configure(self, control: Any, supervisor: Any, _finish: Any) -> None:
+        self.control = control
+        answer, lease = (
+            supervisor.ensure_shared_resident.side_effect,
+            supervisor.acquire_shared.side_effect,
+        )
+
+        def ensure(*args: Any, launch: Any, **kwargs: Any) -> dict[str, Any]:
+            self.starts.append((self.now, launch))
+            if self.refusals:
+                self.refusals -= 1
+                raise self.refuse(self.sign_ins)
+            return answer(*args, launch=launch, **kwargs)
+
+        supervisor.acquire_shared.side_effect = lambda *a, **k: {
+            **lease(*a, **k),
+            "resident_state": "stopped",
+        }
+        supervisor.ensure_shared_resident.side_effect = ensure
+        supervisor.sign_in_wait.side_effect = self.poll
+        control.heartbeat.side_effect = lambda _ttl: {"cancel_requested": self.stopped}
+        control.establish_shared_residency.side_effect = [
+            {"generation": generation, "credential": ""} for generation in range(11, 20)
+        ]
+
+    def run(self, monkeypatch) -> tuple[int, Any, Any]:
+        result, control, _supervisor, finish = _run_shared_boundary_case(
+            monkeypatch,
+            0,
+            None,
+            "codex",
+            configure=self.configure,
+            heart=self.heart,
+            job_changes=_ON_A_PLAN,
+        )
+        return result, control, finish
+
+    def phases(self) -> list[dict[str, Any]]:
+        events = [call.args[0] for call in self.control.append_event.call_args_list]
+        return [
+            dict(event.payload)
+            for event in events
+            if event.event_type == "lifecycle"
+            and str(event.payload["phase"]).startswith("subscription_")
+        ]
+
+
+def test_the_turn_goes_on_by_itself_once_its_owner_signed_in(monkeypatch) -> None:
+    host = _Host(monkeypatch)
+    host.plan = [(240.0, host.signs_in)]
+
+    result, control, finish = host.run(monkeypatch)
+
+    assert result == 0
+    assert finish.call_args.args[0] == "succeeded"
+    # One start before the wait and one after it: the CLI is never started to find out.
+    assert [round(at) for at, _launch in host.starts] == [0, 240]
+    assert 200 < len(host.polls) < 250
+    waiting, signed_in = host.phases()
+    assert waiting.pop("phase") == "subscription_sign_in_waiting"
+    expires_at = datetime.fromisoformat(waiting.pop("expires_at"))
+    assert expires_at.utcoffset() == timedelta(0)
+    assert waiting == {"runtime": "codex"}
+    assert signed_in == {"phase": "subscription_signed_in", "runtime": "codex"}
+    # The same attempt and the same prompt: nothing is given back or admitted twice.
+    control.admit_chat_turn.assert_called_once()
+    assert control.admit_chat_turn.call_args.kwargs["residency_generation"] == 12
+    control.release_turn.assert_not_called()
+
+
+def test_a_turn_already_signed_in_does_not_wait(monkeypatch) -> None:
+    """A sign-in of an earlier turn, still in this sandbox."""
+    host = _Host(monkeypatch, refusals=0)
+    host.sign_ins = 1
+    result, _control, _finish = host.run(monkeypatch)
+    assert result == 0
+    assert host.polls == []
+    assert host.phases() == []
+
+
+def test_a_sign_in_that_ends_while_the_cli_is_refused_is_not_missed(monkeypatch) -> None:
+    host = _Host(monkeypatch)
+    configure = host.configure
+
+    def refuse_as_the_login_ends(control: Any, supervisor: Any, finish: Any) -> None:
+        configure(control, supervisor, finish)
+        ensure = supervisor.ensure_shared_resident.side_effect
+
+        def ends_meanwhile(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            try:
+                return ensure(*args, **kwargs)
+            except SandboxManagerError:
+                # After the refusal read the count, before the runner has its answer.
+                host.signs_in()
+                raise
+
+        supervisor.ensure_shared_resident.side_effect = ends_meanwhile
+
+    host.configure = refuse_as_the_login_ends  # type: ignore[method-assign]
+    result, _control, finish = host.run(monkeypatch)
+    assert result == 0
+    assert finish.call_args.args[0] == "succeeded"
+    assert host.polls == [0.0]
+
+
+def test_a_wait_that_runs_out_fails_as_a_missing_sign_in_did(monkeypatch) -> None:
+    host = _Host(monkeypatch)
+    result, control, finish = host.run(monkeypatch)
+    assert result == 2
+    assert host.now == pytest.approx(sign_in_wait.SIGN_IN_WAIT_S) == 900
+    finish.assert_called_once_with("failed", _REFUSAL)
+    assert _REFUSAL.endswith("(subscription_sign_in_required)")
+    assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
+    assert len(host.starts) == 1
+    assert [phase["phase"] for phase in host.phases()] == ["subscription_sign_in_waiting"]
+
+
+def test_a_sign_in_the_cli_does_not_accept_is_waited_for_again_in_the_same_time(
+    monkeypatch,
+) -> None:
+    host = _Host(monkeypatch, refusals=99)
+    host.plan = [(300.0, host.signs_in), (600.0, host.signs_in)]
+    result, _control, finish = host.run(monkeypatch)
+    assert result == 2
+    finish.assert_called_once_with("failed", _REFUSAL)
+    # One start for each sign-in: a refusal alone starts nothing.
+    assert [round(at) for at, _launch in host.starts] == [0, 300, 600]
+    assert host.now == pytest.approx(900)
+    waits = [phase for phase in host.phases() if phase["phase"].endswith("_waiting")]
+    assert len(waits) == 3
+    assert len({phase["expires_at"] for phase in waits}) == 1
+
+
+@pytest.mark.parametrize("told_by", ["heartbeat", "sandbox manager"])
+def test_a_stop_ends_the_wait_at_once(monkeypatch, told_by) -> None:
+    host = _Host(monkeypatch)
+
+    def stop() -> None:
+        if told_by == "heartbeat":
+            host.heart.cancel_requested = True
+        else:
+            host.stopped = True
+
+    host.plan = [(60.05, stop)]
+    result, control, finish = host.run(monkeypatch)
+    assert result == 0
+    # The runner's own heartbeat may be 30 s away.
+    assert host.now < 60.05 + 1.2
+    assert finish.call_args.args[:2] == ("cancelled", "cancelled by owner")
+    control.admit_chat_turn.assert_not_called()
+    assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
+    assert len(host.starts) == 1
+
+
+def test_a_lost_lease_ends_the_wait_at_once(monkeypatch) -> None:
+    host = _Host(monkeypatch)
+    host.plan = [(60.0, lambda: setattr(host.heart, "lease_lost", True))]
+    result, _control, finish = host.run(monkeypatch)
+    assert result == 3
+    assert host.now < 60.3
+    finish.assert_not_called()
+
+
+def test_a_sandbox_manager_that_does_not_answer_is_asked_again(monkeypatch) -> None:
+    host = _Host(monkeypatch)
+    host.answers = [SandboxManagerError(503, "sandbox manager is unavailable")] * 5
+    host.plan = [(20.0, host.signs_in)]
+    result, _control, finish = host.run(monkeypatch)
+    assert result == 0
+    assert finish.call_args.args[0] == "succeeded"
+
+
+def test_a_restarted_sandbox_manager_sends_the_turn_back_to_the_queue(monkeypatch) -> None:
+    """It knows neither the lease nor the count, so the next attempt starts over."""
+    host = _Host(monkeypatch)
+    host.answers = [
+        SandboxManagerError(503, "sandbox manager is unavailable"),
+        SandboxManagerError(409, "shared member activation lease is stale", conflict="lease_lost"),
+    ]
+    result, control, finish = host.run(monkeypatch)
+    assert result == 0
+    control.release_turn.assert_called_once_with("sandbox_busy")
+    finish.assert_not_called()
+
+
+def test_a_refusal_for_any_other_reason_is_not_waited_for(monkeypatch) -> None:
+    host = _Host(monkeypatch)
+    host.refuse = lambda _finished: SandboxManagerError(503, "codex would not start")
+    result, _control, finish = host.run(monkeypatch)
+    assert result == 2
+    assert finish.call_args.args[0] == "failed"
+    assert host.polls == []
+    assert host.phases() == []
+
+
+# ── the kept sign-in the claim brought ─────────────────────────────────────
+
+
+@pytest.mark.parametrize("state", ["kept", "none", "forgotten", "off"])
+@pytest.mark.parametrize("taken", [False, True], ids=["before", "after"])
+def test_the_new_sign_in_survives_the_kept_one_of_the_claim(
+    monkeypatch, tmp_path, state, taken
+) -> None:
+    """The page gives the sign-in away as the turn goes on: before the start reads it, or after."""
+    monkeypatch.setitem(
+        _ON_A_PLAN,
+        "kept_login",
+        _KEPT if state == "kept" else KeptLogin(runtime="codex", state=state),
+    )
+    host = _Host(monkeypatch)
+    host.plan = [(5.0, host.signs_in)]
+    host.run(monkeypatch)
+    first, second = (launch.kept_login for _at, launch in host.starts)
+    assert first is _ON_A_PLAN["kept_login"]
+
+    new = b'{"tokens":"just made"}'
+    login = tmp_path / "logins"
+    login.mkdir()
+    (login / "auth.json").write_bytes(new)
+    marker = login_digest(new) if taken else KEPT_LOGIN_NEW
+    (login / KEPT_LOGIN_MARKER).write_text(marker)
+    monkeypatch.setattr(kept_logins, "member_login_dir", lambda *_: str(login))
+    if second is not None:
+        # What the start would do with the claim's copy: replace or remove the one just made.
+        sync_kept_login(
+            _LocalSandbox(),  # type: ignore[arg-type]
+            SimpleNamespace(),  # type: ignore[arg-type]
+            second,
+            slot_id=0,
+            thread_id=_THREAD,
+            user_uid=1,
+            user_gid=1,
+        )
+    assert (login / "auth.json").read_bytes() == new
+    assert (login / KEPT_LOGIN_MARKER).read_text() == marker
+
+
+def test_the_claims_own_kept_sign_in_would_not_have_spared_it() -> None:
+    """Why the second start carries none: the marker the page leaves is no kept file's any more."""
+    new = login_digest(b'{"tokens":"just made"}')
+    assert kept_login_action(_KEPT, new, new) == "restore"
+    assert kept_login_action(KeptLogin(runtime="codex", state="off"), new, new) == "forget"
+
+
+class _LocalSandbox:
+    """Runs a member's step here."""
+
+    backend = SimpleNamespace(gid=10001)
+
+    def exec_capture(self, _spec: Any, argv: list[str], **options: Any) -> Any:
+        return subprocess.run(
+            argv,
+            input=options.get("input_bytes"),
+            capture_output=True,
+            check=False,
+            timeout=options["timeout_s"],
+        )
+
+
+def test_the_clis_start_waits_for_a_sign_in_being_copied_out(monkeypatch, tmp_path) -> None:
+    """A start ends every process of the member, the copy's own steps included."""
+    member = SimpleNamespace(
+        resident_slot_id=2, login_lock=threading.Lock(), sign_ins=1, thread_id=_THREAD
+    )
+    state = SimpleNamespace(
+        lock=nullcontext(), member=lambda _thread: (SimpleNamespace(spec=None), member)
+    )
+    copying, go_on = threading.Event(), threading.Event()
+    order: list[str] = []
+
+    def read(*_args: Any, **_who: Any) -> None:
+        copying.set()
+        assert go_on.wait(5)
+        order.append("copied")
+
+    monkeypatch.setattr(kept_logins, "read_kept_login", read)
+
+    def take() -> None:
+        take_new_sign_in(state, _LocalSandbox(), _THREAD, runtime_id="codex", slot_id=2)  # type: ignore[arg-type]
+
+    def start() -> None:
+        with member_sign_ins.starting_cli(state, member):  # type: ignore[arg-type]
+            order.append("started")
+
+    threads = [threading.Thread(target=take), threading.Thread(target=start)]
+    threads[0].start()
+    assert copying.wait(5)
+    threads[1].start()
+    threads[1].join(0.2)
+    assert order == []
+    go_on.set()
+    for thread in threads:
+        thread.join(5)
+    assert order == ["copied", "started"]
+
+
+def test_a_copy_does_not_wait_for_a_start_for_ever(monkeypatch) -> None:
+    member = SimpleNamespace(resident_slot_id=2, login_lock=threading.Lock(), sign_ins=0)
+    state = SimpleNamespace(
+        lock=nullcontext(), member=lambda _thread: (SimpleNamespace(spec=None), member)
+    )
+    monkeypatch.setattr(kept_logins, "TAKE_WAIT_S", 0.01)
+    with (
+        member_sign_ins.starting_cli(state, member),  # type: ignore[arg-type]
+        pytest.raises(SessionBusy),
+    ):
+        take_new_sign_in(state, _LocalSandbox(), _THREAD, runtime_id="codex", slot_id=2)  # type: ignore[arg-type]
+
+
+# ── through a real sandbox manager ─────────────────────────────────────────
+
+
+class _SignedInOnly(StandInTransportFactory):
+    """Opens a CLI only once a login is there, as the status command says."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.signed_in = False
+
+    def open(self, spec: Any, launch: Any, *, deadline: Any = None) -> Any:
+        if not self.signed_in:
+            self.opened.append(launch)
+            raise SubscriptionSignInRequired(required_vendor("codex"), kept=True)
+        return super().open(spec, launch, deadline=deadline)
+
+
+class _Login(RecordingTerminalProcess):
+    """The CLI's login command: it writes the login, or fails."""
+
+    def __init__(self, cli: _SignedInOnly, code: int) -> None:
+        super().__init__()
+        self.cli, self.code = cli, code
+
+    def wait(self) -> int:
+        if self.code == 0:
+            self.cli.signed_in = True
+        return self.code
+
+
+@pytest.fixture
+def manager(monkeypatch):
+    cli = _SignedInOnly()
+    supervisor = hooked_supervisor(StandInManager(), transport_factory=cli)
+    app = create_app(
+        backend=ProcessBackend(acknowledged_unsafe=True),
+        token="secret",
+        shared_session_supervisor=supervisor,
+    )
+    client = SandboxManagerClient("http://testserver", "secret")
+    client._client.close()
+    client._client = TestClient(app, headers=client._client.headers)
+    ended = threading.Event()
+    record = member_sign_ins.on_sign_in_end
+
+    def then_tell(state: Any, thread_id: str) -> Any:
+        inner = record(state, thread_id)
+
+        def done(result: dict[str, Any]) -> None:
+            inner(result)
+            ended.set()
+
+        return done
+
+    monkeypatch.setattr(
+        supervisor, "on_sign_in_end", lambda thread: then_tell(supervisor.state, thread)
+    )
+    monkeypatch.setattr(RetainedChatBackend, "base_env", lambda _self: {})
+
+    def sign_in(code: int = 0) -> str:
+        """The owner runs the login in the chat's Terminal, until it ends; the terminal's id."""
+        monkeypatch.setattr(
+            RetainedChatBackend, "spawn_terminal", lambda *_a, **_k: _Login(cli, code)
+        )
+        ended.clear()
+        answer = client._client.post(
+            f"http://testserver/workspaces/{_THREAD}/terminals",
+            json={"sign_in": {"runtime_id": "codex", "slot_id": 0, "thread_id": _THREAD}},
+        )
+        assert answer.status_code == 200, answer.text
+        assert ended.wait(5)
+        return answer.json()["id"]
+
+    yield SimpleNamespace(client=client, supervisor=supervisor, cli=cli, sign_in=sign_in)
+    client.close()
+
+
+def _through(host: _Host, manager: Any) -> None:
+    """Give the harness's turn the real sandbox manager in place of its stand-in."""
+    configure = host.configure
+
+    def real(control: Any, supervisor: Any, finish: Any) -> None:
+        configure(control, supervisor, finish)
+        for name in ("acquire_shared", "abandon_shared", "sign_in_wait"):
+            getattr(supervisor, name).side_effect = getattr(manager.client, name)
+
+        def ensure(thread_id: str, **kwargs: Any) -> dict[str, Any]:
+            host.starts.append((host.now, kwargs["launch"]))
+            answer = manager.client.ensure_shared_resident(thread_id, **kwargs)
+            return {**answer, "context_status": "restored"}
+
+        supervisor.ensure_shared_resident.side_effect = ensure
+
+    host.configure = real  # type: ignore[method-assign]
+
+
+def test_a_real_sandbox_manager_lets_the_turn_go_on_after_the_terminals_login(
+    monkeypatch, manager
+) -> None:
+    host = _Host(monkeypatch)
+    _through(host, manager)
+    # A login that fails first does not count.
+    host.plan = [(10.0, lambda: manager.sign_in(1)), (30.0, manager.sign_in)]
+    result, _control, finish = host.run(monkeypatch)
+    assert result == 0
+    assert finish.call_args.args[0] == "succeeded"
+    assert [round(at) for at, _launch in host.starts] == [0, 30]
+    member = manager.supervisor.state.members[_THREAD].members[_THREAD]
+    assert member.sign_ins == 1
+
+
+def test_a_real_sandbox_manager_passes_the_owners_stop_to_the_wait(monkeypatch, manager) -> None:
+    host = _Host(monkeypatch)
+    _through(host, manager)
+
+    def stop() -> None:
+        host.stopped = True  # what the control plane's heartbeat then says
+        assert manager.supervisor.stop_turn(_THREAD, owner=f"attempt:{_JOB.attempt_id}") is False
+
+    host.plan = [(45.0, stop)]
+    result, _control, finish = host.run(monkeypatch)
+    assert result == 0
+    assert host.now < 47
+    assert finish.call_args.args[0] == "cancelled"
+
+
+def test_the_waiting_turn_keeps_its_sandbox_from_an_idle_stop(monkeypatch, manager) -> None:
+    host = _Host(monkeypatch)
+    _through(host, manager)
+    group: list[Any] = []
+
+    def look() -> None:
+        found = manager.supervisor.state.members[_THREAD]
+        group.append((found.idle_deadline, found.lifecycle.is_quiescent()))
+
+    host.plan = [(5.0, look), (10.0, manager.sign_in)]
+    host.run(monkeypatch)
+    assert group == [(None, False)]
+
+
+def test_a_real_refusal_carries_the_count_from_before_its_start(monkeypatch, manager) -> None:
+    host = _Host(monkeypatch)
+    _through(host, manager)
+    refuse = manager.cli.open
+
+    def login_ends_meanwhile(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return refuse(*args, **kwargs)
+        except SubscriptionSignInRequired:
+            manager.sign_in()
+            raise
+
+    monkeypatch.setattr(manager.cli, "open", login_ends_meanwhile)
+    result, _control, _finish = host.run(monkeypatch)
+    assert result == 0
+    assert [at for at, _launch in host.starts] == [0, 0]
+
+
+def test_a_terminal_counts_once_however_often_it_reports_its_end() -> None:
+    state = SimpleNamespace(
+        lock=nullcontext(),
+        members={
+            _THREAD: SimpleNamespace(members={_THREAD: (member := SimpleNamespace(sign_ins=0))})
+        },
+    )
+    ended = member_sign_ins.on_sign_in_end(state, _THREAD)  # type: ignore[arg-type]
+    ended({"exit_code": 0})
+    ended({"exit_code": 0})
+    assert member.sign_ins == 1
+    for code in (1, None):
+        member_sign_ins.on_sign_in_end(state, _THREAD)({"exit_code": code})  # type: ignore[arg-type]
+    assert member.sign_ins == 1
+    # A chat that has left the sandbox.
+    member_sign_ins.on_sign_in_end(state, "athr_gone")({"exit_code": 0})  # type: ignore[arg-type]
+
+
+def test_an_unknown_chat_or_an_old_lease_is_a_lost_lease(manager) -> None:
+    with pytest.raises(SessionLeaseLost):
+        manager.supervisor.sign_in_wait("athr_gone", "lease")
+    with pytest.raises(SandboxManagerError) as refused:
+        manager.client.sign_in_wait("athr_gone", token="lease")
+    assert (refused.value.status_code, refused.value.conflict) == (409, "lease_lost")
+
+
+def test_the_refusal_says_the_count_and_is_told_apart_from_any_other() -> None:
+    from cloud_agent_host.sandbox_manager_client import _sign_ins
+
+    refusal = SubscriptionSignInRequired(required_vendor("codex"))
+    refusal.sign_ins = 3
+    answer = supervisor_error(refusal)
+    assert answer.status_code == 503
+    sent = httpx.Response(503, headers=answer.headers)
+    assert _sign_ins(sent) == 3
+    assert _sign_ins(httpx.Response(503)) is None

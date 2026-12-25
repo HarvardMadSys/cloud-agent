@@ -62,11 +62,18 @@ COALESCE(
      ORDER BY latest.turn_no DESC LIMIT 1)
 )"""
 
+#: Whether turn ``j`` runs and waits for its owner to sign in to its agent.
+WAITING_FOR_SIGN_IN_SQL = """
+(j.state = 'running' AND EXISTS (
+    SELECT 1 FROM agent_attempts waiting
+    WHERE waiting.id = j.current_attempt_id AND waiting.waiting_for_sign_in))"""
+
 QUALIFIED_JOB_COLUMNS = (
     ", ".join(f"j.{column.strip()}" for column in JOB_OWN_COLUMNS.split(","))
     + ", "
     + THREAD_CONFIG_COLUMNS
     + f", {CONVERSATION_STATE_SQL} AS conversation_state"
+    + f", {WAITING_FOR_SIGN_IN_SQL} AS waiting_for_sign_in"
 )
 
 MCP_BINDING_COLUMNS = "COALESCE(b.mcp_bindings, '[]'::jsonb) AS mcp_bindings"

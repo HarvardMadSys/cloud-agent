@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.storage._sql.events import insert_events, mirror_landed_event
 from cloud_agent.storage._sql.fences import lock_live_attempt
 from cloud_agent.storage._sql.incidents import ADVANCE_INCIDENT_CURSOR_SQL
+from cloud_agent_shared.subscriptions import SIGN_IN_WAITING, SIGNED_IN
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -37,7 +38,7 @@ async def append_attempt_events(
     stored = await insert_events(conn, job_id=job_id, attempt_id=attempt_id, events=events)
     event_ids = [event_id for event_id, _ in stored]
     for (event_type, payload, _), (event_id, landed) in zip(events, stored, strict=True):
-        await _set_phase(conn, attempt_id, event_type, payload)
+        await _set_phase(conn, attempt_id, job_id, event_type, payload)
         if landed:
             await mirror_landed_event(
                 conn,
@@ -50,7 +51,7 @@ async def append_attempt_events(
 
 
 async def _set_phase(
-    conn: Any, attempt_id: int, event_type: str, payload: dict[str, Any] | None
+    conn: Any, attempt_id: int, job_id: str, event_type: str, payload: dict[str, Any] | None
 ) -> None:
     """What a lifecycle event's phase sets on its attempt, replayed or not."""
     phase = (payload or {}).get("phase") if event_type == "lifecycle" else None
@@ -68,3 +69,27 @@ async def _set_phase(
         # workspace, uploads and runtime may still fail: only now is what
         # the prompt told of the sandbox's incidents told.
         await conn.execute(ADVANCE_INCIDENT_CURSOR_SQL, attempt_id)
+    elif phase in (SIGN_IN_WAITING, SIGNED_IN):
+        await _set_sign_in_wait(conn, attempt_id, job_id, waiting=phase == SIGN_IN_WAITING)
+
+
+async def _set_sign_in_wait(conn: Any, attempt_id: int, job_id: str, *, waiting: bool) -> None:
+    """Record whether the attempt waits for its owner's sign-in, and tell their open tabs.
+
+    A tab takes a pushed turn only with a new revision, so the turn's row is touched. Its
+    conversation is locked first, the order a Stop takes them in.
+    """
+    changed = await conn.fetchval(
+        "UPDATE agent_attempts SET waiting_for_sign_in = $2 "
+        "WHERE id = $1 AND waiting_for_sign_in <> $2 RETURNING TRUE",
+        attempt_id,
+        waiting,
+    )
+    if not changed:
+        return
+    await conn.execute(
+        "SELECT t.id FROM agent_threads t JOIN agent_jobs j ON j.thread_id = t.id "
+        "WHERE j.id = $1 FOR NO KEY UPDATE OF t",
+        job_id,
+    )
+    await conn.execute("UPDATE agent_jobs SET updated_at = NOW() WHERE id = $1", job_id)

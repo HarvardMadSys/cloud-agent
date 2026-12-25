@@ -15,6 +15,7 @@ from cloud_agent.storage._sql.jobs import (
     JOB_SELECT,
     QUALIFIED_JOB_SUMMARY_COLUMNS,
     SESSION_FORKING_SQL,
+    WAITING_FOR_SIGN_IN_SQL,
     read_job,
 )
 from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
@@ -243,7 +244,8 @@ class PostgresConversationQueries(ConversationQueries):
                 jobs = await conn.fetch(
                     f"""
                     SELECT j.id, j.thread_id, j.revision, j.state, j.published_pr_url,
-                           {CONVERSATION_STATE_SQL} AS conversation_state
+                           {CONVERSATION_STATE_SQL} AS conversation_state,
+                           {WAITING_FOR_SIGN_IN_SQL} AS waiting_for_sign_in
                     FROM agent_jobs j
                     WHERE j.user_id = $1 AND j.id = ANY($2::text[])
                     """,

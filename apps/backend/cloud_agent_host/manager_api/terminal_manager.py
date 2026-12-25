@@ -196,11 +196,13 @@ class _TerminalManager:
         action_id: str | None = None,
         run_id: str | None = None,
         sign_in: TerminalSignIn | None = None,
+        on_sign_in_end: Callable[[dict[str, Any]], None] | None = None,
     ) -> dict[str, Any]:
         """Create one PTY while atomically enforcing the per-workspace cap.
 
-        ``sign_in`` runs a member's own agent CLI login instead of a shell. The Docker calls
-        run under this workspace's own lock; ``_lock`` covers only admission and listing.
+        ``sign_in`` runs a member's own agent CLI login instead of a shell, and
+        ``on_sign_in_end`` is given its result. The Docker calls run under this workspace's
+        own lock; ``_lock`` covers only admission and listing.
         """
         self.reap(workspace_id)
         terminal_id = "term_" + (run_id or secrets.token_urlsafe(18))
@@ -290,7 +292,7 @@ class _TerminalManager:
                                 )
                             )
                             if action
-                            else None,
+                            else on_sign_in_end,
                         )
                         session.operation_uid = (
                             int(spec.env["AGENT_ACTION_UID"]) if action else None

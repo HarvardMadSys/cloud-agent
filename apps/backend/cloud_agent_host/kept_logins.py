@@ -19,6 +19,7 @@ import httpx
 
 from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.session_lifecycle import SessionBusy
 from cloud_agent_host.subscription_sign_in import member_login_dir
 from cloud_agent_shared.kept_logins import (
     KEPT_LOGIN_MARKER,
@@ -39,6 +40,8 @@ if TYPE_CHECKING:
     from cloud_agent_host.supervisor.shared_session_state import SharedSessionState
 
 KEPT_STEP_TIMEOUT_S = 20.0
+#: How long the copy of a new sign-in waits for the CLI's start.
+TAKE_WAIT_S = 15.0
 _DIGEST = re.compile(rb"[0-9a-f]{64}")
 
 # The SHA-256 of the login file, or "-", then the marker, or "-". Only the digest leaves the
@@ -311,13 +314,34 @@ def take_new_sign_in(
     and never lands over a Forget made meanwhile. ``None`` when the chat holds no new sign-in.
     ``give_back`` is the SHA-256 of a copy the control plane certainly did not store.
     """
-    from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE
-
     with state.lock:
         group, member = state.member(thread_id)
         if member.resident_slot_id != slot_id:
             raise SandboxError("the chat's agent is no longer where its sign-in was made")
         spec = group.spec
+    # The CLI's start ends the member's other processes, these steps included. After a start that
+    # takes longer than this, the turn's end gives the sign-in instead.
+    if not member.login_lock.acquire(timeout=TAKE_WAIT_S):
+        raise SessionBusy("the chat's agent is starting; its sign-in is kept when the turn ends")
+    try:
+        return _take_or_give_back(
+            manager, spec, thread_id, runtime_id=runtime_id, slot_id=slot_id, give_back=give_back
+        )
+    finally:
+        member.login_lock.release()
+
+
+def _take_or_give_back(
+    manager: ChatSandboxManager,
+    spec: ChatSandboxSpec,
+    thread_id: str,
+    *,
+    runtime_id: str,
+    slot_id: int,
+    give_back: str | None,
+) -> KeptLoginCopy | None:
+    from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE
+
     uid, gid = MEMBER_UID_BASE + slot_id, manager.backend.gid
     login_dir = member_login_dir(slot_id, thread_id)
     if give_back is not None:

@@ -50,6 +50,7 @@ from cloud_agent_host.session_lifecycle import (
     resident_start_deadline,
 )
 from cloud_agent_host.supervisor.group_lifecycle import Operation
+from cloud_agent_host.supervisor.member_sign_ins import remember_stop, starting_cli
 from cloud_agent_host.supervisor.shared_session_state import (
     Fence,
     SharedMemberManifest,
@@ -110,8 +111,8 @@ class SharedTurnBoundaryError(SandboxError):
         self.telemetry = telemetry
 
 
-#: How long a message is kept for a turn that has not started here: long past any preparation.
-HELD_INPUT_TTL_S = 15 * 60.0
+#: How long a message is kept for a turn that has not started here: past any wait for a sign-in.
+HELD_INPUT_TTL_S = 45 * 60.0
 #: How long a turn whose process a residency loss closed is left to its stream before the sweep
 #: closes it: a stream whose runner stopped reading never reaches its end.
 LOST_TURN_GRACE_S = 60.0
@@ -518,15 +519,16 @@ class MemberSessions:
         if not member.turn_lock.acquire(timeout=max(0.0, deadline - time.monotonic())):
             raise SessionBusy(f"chat {thread_id!r} is still busy with its last turn or start")
         try:
-            resident_action = self.ensure_transport(
-                group,
-                member,
-                launch,
-                observer=recorder,
-                lease_token=token,
-                borrow_only=borrow_only,
-                deadline=deadline,
-            )
+            with starting_cli(self._state, member):
+                resident_action = self.ensure_transport(
+                    group,
+                    member,
+                    launch,
+                    observer=recorder,
+                    lease_token=token,
+                    borrow_only=borrow_only,
+                    deadline=deadline,
+                )
         finally:
             member.turn_lock.release()
         with self._state.lock:
@@ -870,6 +872,7 @@ class MemberSessions:
         with self._state.lock:
             turn = self._question_turn(thread_id, owner)
         if turn is None:
+            remember_stop(self._state, thread_id, owner)
             return False
         turn.interrupt()
         return True

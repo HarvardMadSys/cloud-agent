@@ -186,6 +186,7 @@ def _job_response(
         ),
         state=job["state"],
         conversation_state=job["conversation_state"],
+        waiting_for_sign_in=bool(job.get("waiting_for_sign_in")),
         cancel_requested=job["cancel_requested"],
         current_attempt_id=job["current_attempt_id"],
         published_pr_url=job["published_pr_url"],
