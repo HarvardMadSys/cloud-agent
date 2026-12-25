@@ -342,4 +342,16 @@ export const taskPageEn = english({
   'gitPanel.pinnedBase': 'the pinned base',
   'gitPanel.noPullRequest': 'No pull request yet. Ask the agent to open one.',
   'gitPanel.noCommits': 'Commit history is available for live workspaces.',
+  'subscription.startTitle': 'Sign in to {account} to start {agent}',
+  'subscription.startRuns':
+    'Finish signing in in the Terminal tab: your message runs as soon as you are signed in.',
+  'subscription.failedTitle': '{agent} is not signed in to {account} in this task',
+  'subscription.failedResends': 'Sign in, and your message is sent again once you are signed in.',
+  'subscription.failedSendAgain': 'Sign in, then send your message again.',
+  'subscription.failedSendAgainFiles':
+    'Sign in, then send your message again, attaching its files again.',
+  'subscription.resendChanged':
+    'You are signed in. Your message was not sent again: the task has moved on since it failed.',
+  'subscription.resendFailed':
+    'You are signed in, but your message could not be sent again. Send it again.',
 });

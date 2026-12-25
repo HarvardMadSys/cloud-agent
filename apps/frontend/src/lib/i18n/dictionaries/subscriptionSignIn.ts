@@ -27,16 +27,4 @@ export const subscriptionSignInEn = {
   'subscription.choiceUnknown': '{model} · your own subscription',
   'subscription.signIn': 'Sign in to {account}',
   'conversation.state.signIn': 'Waiting for sign-in',
-  'subscription.startTitle': 'Sign in to {account} to start {agent}',
-  'subscription.startRuns':
-    'Finish signing in in the Terminal tab: your message runs as soon as you are signed in.',
-  'subscription.failedTitle': '{agent} is not signed in to {account} in this task',
-  'subscription.failedResends': 'Sign in, and your message is sent again once you are signed in.',
-  'subscription.failedSendAgain': 'Sign in, then send your message again.',
-  'subscription.failedSendAgainFiles':
-    'Sign in, then send your message again, attaching its files again.',
-  'subscription.resendChanged':
-    'You are signed in. Your message was not sent again: the task has moved on since it failed.',
-  'subscription.resendFailed':
-    'You are signed in, but your message could not be sent again. Send it again.',
 } as const;

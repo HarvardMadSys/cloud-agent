@@ -26,12 +26,4 @@ export const subscriptionSignInZhCN: Record<keyof typeof subscriptionSignInEn, s
   'subscription.choiceUnknown': '{model} · 你自己的订阅',
   'subscription.signIn': '登录 {account}',
   'conversation.state.signIn': '等待登录',
-  'subscription.startTitle': '登录 {account} 以启动 {agent}',
-  'subscription.startRuns': '请在“终端”标签页中完成登录：你一登录，消息就会运行。',
-  'subscription.failedTitle': '{agent} 尚未在此任务中登录 {account}',
-  'subscription.failedResends': '登录后，你的消息会自动重新发送。',
-  'subscription.failedSendAgain': '请登录，然后重新发送你的消息。',
-  'subscription.failedSendAgainFiles': '请登录，然后重新发送你的消息，并重新附上它的文件。',
-  'subscription.resendChanged': '你已登录。任务在这条消息失败后已有新进展，因此它没有重新发送。',
-  'subscription.resendFailed': '你已登录，但你的消息无法重新发送。请重新发送。',
 };
