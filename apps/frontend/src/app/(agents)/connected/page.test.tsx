@@ -83,6 +83,21 @@ describe('AgentsConnectedPage', () => {
     expect(toast.success).toHaveBeenCalledExactlyOnceWith('GitHub connected.');
   });
 
+  it('takes a slow answer that comes while it asks what was saved', async () => {
+    vi.useFakeTimers();
+    noteReturn();
+    navigation.search = CALLBACK;
+    let answer!: (value: unknown) => void;
+    mockedConnectGitHub.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    vi.mocked(getAgentIntegrations).mockReturnValue(new Promise(() => {}));
+
+    render(<AgentsConnectedPage />);
+    await wait(SLOW_ANSWER_MS);
+    await act(async () => answer({ connections: [{}], repos: [], install_url: null }));
+
+    expect(navigation.replace).toHaveBeenCalledExactlyOnceWith('/');
+  });
+
   it('gives up on a connection nothing confirms, and can start it again', async () => {
     vi.useFakeTimers();
     noteReturn();

@@ -37,7 +37,8 @@ export const GIVE_UP_MS = 60_000;
 /** The same after an answer that was lost: the service may still be finishing. */
 export const LOST_ANSWER_MS = 10_000;
 const CHECK_EVERY_MS = 2_000;
-const CHECK_LIMIT_MS = 8_000;
+/** The list also names the repositories, which takes long for an owner of many. */
+const CHECK_LIMIT_MS = 25_000;
 
 const LOST_CODES = new Set([
   'NETWORK_ERROR',
@@ -124,8 +125,13 @@ async function answerOrSaved(
       lost = answer;
       until = Math.min(until, Date.now() + wait);
     }
-    if (await isSaved(callback))
-      return { kind: callback.setup === 'request' ? 'requested' : 'connected' };
+    const saved = isSaved(callback);
+    const seen = lost ? await saved : await Promise.race([saved, asked]);
+    if (seen === true) return { kind: callback.setup === 'request' ? 'requested' : 'connected' };
+    if (seen !== false) {
+      answer = seen;
+      continue;
+    }
     if (Date.now() >= until) break;
     answer = lost
       ? await pause(CHECK_EVERY_MS)
