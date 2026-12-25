@@ -77,7 +77,7 @@ def test_the_previous_release_is_a_manifest_this_deployer_maps() -> None:
     """A rollback may run the previous release with this release's recipe."""
     document = json.loads(PREVIOUS_RELEASE.read_text())
     re_.validate_manifest(document)
-    control = re_.environment_for(document, "control-plane", "root", ambient={})
+    control = re_.environment_for(document, "control-plane", ambient={})
     host = re_.environment_for(document, "host", ambient={})
     assert control["AGENT_DEPLOYMENT_SHA"] == host["AGENT_DEPLOYMENT_SHA"]
     assert control["AGENT_DEPLOYMENT_SHA"] == document["source_commit"]
@@ -172,16 +172,15 @@ def test_the_fragment_reaches_a_child_process_and_a_host_conflict_is_refused(
 
 
 def test_the_control_stack_takes_images_and_the_commit_from_the_release() -> None:
-    environment = re_.environment_for(manifest(), "control-plane", "root", ambient={})
+    environment = re_.environment_for(manifest(), "control-plane", ambient={})
     assert environment["AGENT_CONTROL_IMAGE"] == image("control")
     assert environment["AGENT_WEB_IMAGE"] == image("web", "root")
     assert environment["AGENT_DEPLOYMENT_SHA"] == COMMIT
-    assert environment["AGENT_WEB_VARIANT"] == "root"
     assert "AGENT_WEB_BASE_PATH" not in environment
 
     # An agreeing host is fine: a re-run sources the file it wrote last time.
     ambient = {k: v.strip('"') for k, v in environment.items()}
-    assert re_.environment_for(manifest(), "control-plane", "root", ambient=ambient) == environment
+    assert re_.environment_for(manifest(), "control-plane", ambient=ambient) == environment
 
 
 def test_the_host_fragment_is_shell_and_carries_nothing_but_the_release_s_images() -> None:
@@ -208,13 +207,12 @@ def test_the_host_fragment_is_shell_and_carries_nothing_but_the_release_s_images
     [
         ("AGENT_CONTROL_IMAGE", "ghcr.io/harvardmadsys/cloud-agent@sha256:" + "a" * 64),
         ("AGENT_DEPLOYMENT_SHA", "0" * 40),
-        ("AGENT_WEB_VARIANT", "agents"),
     ],
 )
 def test_a_host_that_disagrees_with_the_release_is_refused(key: str, value: str) -> None:
     """The refusal names the variable and what the release wanted."""
     with pytest.raises(re_.ReleaseEnvError) as raised:
-        re_.environment_for(manifest(), "control-plane", "root", ambient={key: value})
+        re_.environment_for(manifest(), "control-plane", ambient={key: value})
     assert key in str(raised.value)
 
 
@@ -228,7 +226,6 @@ def test_the_resolved_value_answers_the_check_not_the_ambient_one(
         re_.environment_for(
             manifest(),
             "control-plane",
-            "root",
             ambient={"AGENT_DEPLOYMENT_SHA": COMMIT},
         )["AGENT_DEPLOYMENT_SHA"]
         == COMMIT
@@ -239,71 +236,68 @@ def test_the_resolved_value_answers_the_check_not_the_ambient_one(
         re_.environment_for(
             manifest(),
             "control-plane",
-            "root",
             ambient={"AGENT_DEPLOYMENT_SHA": "b" * 40},
         )
 
 
 @pytest.mark.parametrize(
-    ("mutate", "stack", "variant"),
+    ("mutate", "stack"),
     [
         pytest.param(
             lambda m: m["artifacts"].remove(
                 next(a for a in m["artifacts"] if a["role"] == "sandbox")
             ),
             "host",
-            None,
             id="a role the stack runs is missing",
         ),
         pytest.param(
             lambda m: m["artifacts"][0].update(image="ghcr.io/harvardmadsys/cloud-agent:latest"),
             "control-plane",
-            "root",
             id="a tag instead of a digest",
         ),
         pytest.param(
             lambda m: m.update(source_commit="cba9a47"),
             "control-plane",
-            "root",
             id="a short commit",
         ),
         pytest.param(
             lambda m: m.update(source_commit=COMMIT + "\n"),
             "control-plane",
-            "root",
             id="a commit with a trailing newline",
         ),
         pytest.param(
             lambda m: m["artifacts"][0].update(image=image("control") + "\n"),
             "control-plane",
-            "root",
             id="an image with a trailing newline",
         ),
         pytest.param(
             lambda m: m["artifacts"].append(dict(m["artifacts"][0])),
             "control-plane",
-            "root",
             id="a role twice",
         ),
     ],
 )
-def test_a_manifest_that_cannot_configure_a_deployment_is_refused(
-    mutate, stack: str, variant: str | None
-) -> None:
+def test_a_manifest_that_cannot_configure_a_deployment_is_refused(mutate, stack: str) -> None:
     document = manifest()
     mutate(document)
     with pytest.raises(re_.ReleaseEnvError):
-        re_.environment_for(document, stack, variant, ambient={})
+        re_.environment_for(document, stack, ambient={})
 
 
-def test_a_variant_and_a_base_path_must_agree() -> None:
-    """Both halves valid, the pair wrong — and the deployment probes the wrong mount."""
-    document = manifest()
-    root = next(a for a in document["artifacts"] if a.get("variant") == "root")
-    root["base_path"] = "/agents"
-    with pytest.raises(re_.ReleaseEnvError) as raised:
-        re_.environment_for(document, "control-plane", "root", ambient={})
-    assert "base path" in str(raised.value)
+def test_the_web_image_needs_no_variant_and_a_deployer_may_still_pass_one(
+    tmp_path: Path,
+) -> None:
+    """A downstream deployer calls the script of the release it deploys, with `--variant root`."""
+    manifest_path = tmp_path / "release.json"
+    manifest_path.write_text(json.dumps(full_manifest()))
+    fragments = []
+    for option in ([], ["--variant", "root"]):
+        output = tmp_path / f"{len(option)}.env"
+        call = ["--manifest", str(manifest_path), "--stack", "control-plane", *option]
+        assert re_.main([*call, "--output", str(output)]) == 0
+        fragments.append(output.read_text())
+    assert f"export AGENT_WEB_IMAGE={image('web', 'root')}\n" in fragments[0]
+    assert fragments[0] == fragments[1]
 
 
 def test_the_cli_writes_a_file_and_refuses_a_bad_manifest(tmp_path: Path) -> None:
@@ -317,8 +311,6 @@ def test_the_cli_writes_a_file_and_refuses_a_bad_manifest(tmp_path: Path) -> Non
                 str(manifest_path),
                 "--stack",
                 "control-plane",
-                "--variant",
-                "root",
                 "--output",
                 str(output),
             ]
@@ -338,8 +330,6 @@ def test_the_cli_writes_a_file_and_refuses_a_bad_manifest(tmp_path: Path) -> Non
                 str(manifest_path),
                 "--stack",
                 "control-plane",
-                "--variant",
-                "root",
                 "--output",
                 str(missing),
             ]

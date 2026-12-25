@@ -12,7 +12,7 @@ migrated a real database and both listeners answered `/healthz`. The services
 are then started from the same generated Compose file for the comparison.
 
     python deploy/release/acceptance.py \\
-        --manifest release.json --recipe recipe.tar.gz --variant root \\
+        --manifest release.json --recipe recipe.tar.gz \\
         --workdir /tmp/acceptance --project acceptance-1234
 """
 
@@ -32,10 +32,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if __package__:
-    from . import accept_artifacts as aa, artifact_catalog, smoke
+    from . import accept_artifacts as aa, smoke
 else:  # direct execution from the release directory
     import accept_artifacts as aa
-    import artifact_catalog
     import smoke
 
 if TYPE_CHECKING:  # pragma: no cover - annotations only, and they are strings
@@ -49,9 +48,6 @@ HEALTH_TIMEOUT_S = 180
 
 #: The throwaway database's password; see `synthetic_environment`.
 ACCEPTANCE_PASSWORD = "acceptance-only-not-a-secret"
-
-#: Each variant's mount path and browser API path.
-VARIANTS: dict[str, tuple[str, str]] = artifact_catalog.site_variants()
 
 #: What the deploy script prints on its way to the fence, in order.
 STAGES: tuple[tuple[str, str], ...] = (
@@ -139,16 +135,12 @@ GENERATED_KEYS = ("AGENT_LOCAL_SESSION_SECRET", "AGENT_SETTINGS_ENCRYPTION_KEY")
 KEYS_DIR = "/run/cloud-agent/keys"
 
 
-def synthetic_environment(compose: Path, variant: str, project: str) -> dict[str, str]:
+def synthetic_environment(compose: Path, project: str) -> dict[str, str]:
     """A deployment's `.env`: real where the stack reads it, placeholder elsewhere.
 
     The secrets have the right shape and authenticate nothing, and the addresses
     are `.invalid`, so an artifact that needs the internet to start fails here.
     """
-    if variant not in VARIANTS:
-        raise AcceptanceFailure(
-            f"unknown variant {variant!r}; the release builds {sorted(VARIANTS)}"
-        )
     # Fixed, so a failure can be reproduced: the database is reachable only from
     # this stack's network and is removed with it.
     password = ACCEPTANCE_PASSWORD
@@ -165,7 +157,6 @@ def synthetic_environment(compose: Path, variant: str, project: str) -> dict[str
             # Bare `postgresql://`: Alembic rewrites it for its synchronous
             # engine.
             "AGENT_DATABASE_URL": f"postgresql://cloudagent:{password}@postgres:5432/cloudagent",
-            "AGENT_WEB_VARIANT": variant,
             # The stack's network is named, not project-scoped, so two stacks on
             # one machine would share a bridge with two containers aliased
             # `postgres`, and Docker's DNS would alternate between them.
@@ -417,15 +408,13 @@ def teardown(project: str) -> None:
             docker("network", "rm", network, check=False)
 
 
-def accept(
-    manifest_path: Path, recipe: Path, variant: str, workdir: Path, project: str
-) -> list[str]:
+def accept(manifest_path: Path, recipe: Path, workdir: Path, project: str) -> list[str]:
     """Deploy the release and answer whether what came up is what it named."""
     attempt = 0
     while True:
         attempt += 1
         try:
-            return _accept_once(manifest_path, recipe, variant, workdir, project)
+            return _accept_once(manifest_path, recipe, workdir, project)
         except HostPortConflict as error:
             if attempt >= _PORT_CONFLICT_ATTEMPTS:
                 raise HostPortConflict(
@@ -446,9 +435,7 @@ def accept(
                 ) from error
 
 
-def _accept_once(
-    manifest_path: Path, recipe: Path, variant: str, workdir: Path, project: str
-) -> list[str]:
+def _accept_once(manifest_path: Path, recipe: Path, workdir: Path, project: str) -> list[str]:
     """Run one acceptance attempt, including a newly selected set of host ports."""
     manifest = json.loads(manifest_path.read_text())
     recipe_root = extract_recipe(recipe, workdir / "recipe")
@@ -457,7 +444,7 @@ def _accept_once(
     root = workdir / "deployment"
     root.mkdir(parents=True, exist_ok=True)
     environment = synthetic_environment(
-        recipe_root / "deploy/control-plane/docker-compose.yml", variant, project
+        recipe_root / "deploy/control-plane/docker-compose.yml", project
     )
     write_env(root, environment)
 
@@ -500,13 +487,13 @@ def _accept_once(
         f"{', '.join(services)} run from {file.name} with no build and no implicit pull"
     )
 
-    expected = aa.expected_services(manifest, variant)
+    expected = aa.expected_services(manifest)
     evidence += aa.check_running(expected, observed_services(project, list(expected)))
     return evidence
 
 
 def refuses_a_host_chosen_image(
-    manifest_path: Path, recipe: Path, variant: str, workdir: Path, project: str
+    manifest_path: Path, recipe: Path, workdir: Path, project: str
 ) -> list[str]:
     """A deployment that names its own image is refused before anything is pulled.
 
@@ -519,7 +506,7 @@ def refuses_a_host_chosen_image(
     root.mkdir(parents=True, exist_ok=True)
     recipe_root = workdir / "recipe/recipe"
     environment = synthetic_environment(
-        recipe_root / "deploy/control-plane/docker-compose.yml", variant, f"{project}-refusal"
+        recipe_root / "deploy/control-plane/docker-compose.yml", f"{project}-refusal"
     )
     environment["AGENT_CONTROL_IMAGE"] = other
     write_env(root, environment)
@@ -539,7 +526,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--recipe", type=Path, required=True)
-    parser.add_argument("--variant", default="root", choices=sorted(VARIANTS))
     parser.add_argument("--workdir", type=Path, required=True)
     parser.add_argument("--project", required=True, help="Compose project, unique to this run.")
     parser.add_argument("--keep", action="store_true", help="Leave the stack up for inspection.")
@@ -549,22 +535,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments.recipe = arguments.recipe.resolve()
     arguments.workdir = arguments.workdir.resolve()
 
-    print(f"acceptance: deploying the control-plane stack, {arguments.variant} variant")
+    print("acceptance: deploying the control-plane stack")
     try:
-        evidence = accept(
-            arguments.manifest,
-            arguments.recipe,
-            arguments.variant,
-            arguments.workdir,
-            arguments.project,
-        )
-        evidence += refuses_a_host_chosen_image(
-            arguments.manifest,
-            arguments.recipe,
-            arguments.variant,
-            arguments.workdir,
-            arguments.project,
-        )
+        target = (arguments.manifest, arguments.recipe, arguments.workdir, arguments.project)
+        evidence = accept(*target)
+        evidence += refuses_a_host_chosen_image(*target)
     except (AcceptanceFailure, aa.AcceptanceError, subprocess.TimeoutExpired) as error:
         print(f"::error title=Release does not deploy::{error}", file=sys.stderr)
         return 1

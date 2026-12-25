@@ -1275,6 +1275,21 @@ msgstr ""
 "文件从未把它们传给容器，所以它们没有任何作用。请从主机的 `.env` 中删除这些行。沙箱的运行时和以前一样，只由 "
 "`AGENT_SANDBOX_BACKEND` 决定。"
 
+#: ../developer/upgrade-notes.md:645
+msgid "`AGENT_WEB_VARIANT` is gone"
+msgstr "`AGENT_WEB_VARIANT` 已移除"
+
+#: ../developer/upgrade-notes.md:647
+msgid ""
+"A release has one web image, and the release scripts now find it by its "
+"role. Delete `AGENT_WEB_VARIANT` from the control plane's `.env`. A "
+"downstream deployer may still pass `--variant` to "
+"`deploy/release/release_env.py`; the option has no effect."
+msgstr ""
+"一个发布只有一个 Web 镜像，发布脚本现在按角色找到它。请从控制平面的 `.env` 中删除 "
+"`AGENT_WEB_VARIANT`。下游部署器仍可以向 `deploy/release/release_env.py` 传递 "
+"`--variant`；这个选项没有任何作用。"
+
 #: ../developer/upgrade-notes.md:637
 msgid "Requests that span the upgrade"
 msgstr "跨越升级的请求"

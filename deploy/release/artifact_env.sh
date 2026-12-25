@@ -14,10 +14,10 @@ artifact_env_value() {
 }
 
 prepare_artifact_deployment() {
-  local stack="$1" requested_sha="${SHA:-}" variant="" line key temporary source_compose
+  local stack="$1" requested_sha="${SHA:-}" line key temporary source_compose
   local python="${AGENT_DEPLOY_PYTHON:-python3}"
   local compose_command=(docker compose --project-directory "$PWD")
-  local arguments=() render_arguments=()
+  local arguments=()
 
   [[ -n "${AGENT_RELEASE_MANIFEST:-}" ]] \
     || die "artifact mode requires AGENT_RELEASE_MANIFEST"
@@ -37,22 +37,12 @@ prepare_artifact_deployment() {
     )" || die "Compose could not resolve the deployment environment"
   fi
 
-  if [[ "$stack" == "control-plane" ]]; then
-    # Only the root web image is built; sub-path mounting was removed.
-    variant="$(artifact_env_value AGENT_WEB_VARIANT)"
-    variant="${variant:-root}"
-    [[ "$variant" == root ]] \
-      || die "AGENT_WEB_VARIANT=${variant}: only the root web image is built (sub-path mounting was removed)"
-    arguments+=(--variant "$variant")
-    render_arguments+=(--variant "$variant")
-  fi
-
   # Only release-owned values go on argv: the resolved environment also holds
   # credentials, which must never reach process arguments or logs.
   while IFS= read -r line; do
     key="${line%%=*}"
     case "$key" in
-      AGENT_DEPLOYMENT_SHA|AGENT_CONTROL_IMAGE|AGENT_WEB_IMAGE|AGENT_WEB_VARIANT|AGENT_RUNNER_IMAGE|AGENT_TUNNEL_IMAGE|AGENT_SANDBOX_IMAGE)
+      AGENT_DEPLOYMENT_SHA|AGENT_CONTROL_IMAGE|AGENT_WEB_IMAGE|AGENT_RUNNER_IMAGE|AGENT_TUNNEL_IMAGE|AGENT_SANDBOX_IMAGE)
         arguments+=(--ambient "$line") ;;
     esac
   done <<< "$_ARTIFACT_COMPOSE_ENVIRONMENT"
@@ -79,7 +69,7 @@ prepare_artifact_deployment() {
   mkdir -p "$PWD/deploy/$stack"
   case "$stack" in
     control-plane)
-      COMPOSE_FILE="$PWD/deploy/control-plane/.release-${SHA}-${variant}.yml"
+      COMPOSE_FILE="$PWD/deploy/control-plane/.release-${SHA}.yml"
       source_compose="$ARTIFACT_RECIPE_ROOT/deploy/control-plane/docker-compose.yml"
       AGENT_EDGE_CONFIG_FILE="$ARTIFACT_RECIPE_ROOT/deploy/control-plane/edge.nginx.conf"
       export AGENT_EDGE_CONFIG_FILE
@@ -100,7 +90,7 @@ prepare_artifact_deployment() {
   esac
   if ! "$python" "$ARTIFACT_RECIPE_ROOT/deploy/release/artifact_compose.py" \
     --manifest "$temporary/release.json" --compose "$source_compose" \
-    --stack "$stack" ${render_arguments[@]+"${render_arguments[@]}"} --output "$COMPOSE_FILE"; then
+    --stack "$stack" --output "$COMPOSE_FILE"; then
     rm -rf "$temporary"
     return 1
   fi

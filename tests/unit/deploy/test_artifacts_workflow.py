@@ -51,16 +51,14 @@ def step(name_fragment: str, job: str = "artifacts") -> dict[str, Any]:
 
 
 def expected_smoke_args() -> set[str]:
-    expected = {f"--role {role}" for role in smoke.ROLES if role != "web"}
-    expected |= {f"--role web --variant {variant}" for variant in smoke.ROLES["web"].variants}
-    return expected
+    return {f"--role {role}" for role in smoke.ROLES}
 
 
 def test_every_artifact_a_release_carries_is_built_and_started_once() -> None:
     covered = [cell["smoke_args"] for cell in cells()]
     assert sorted(covered) == sorted(expected_smoke_args()), (
         "the matrix and the start checks disagree; every artifact in the release contract is "
-        "built and started exactly once, and web once per variant"
+        "built and started exactly once"
     )
     assert len(covered) == len(set(covered)), "a cell is duplicated"
 

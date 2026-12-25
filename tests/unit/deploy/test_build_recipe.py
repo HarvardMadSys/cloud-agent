@@ -117,8 +117,6 @@ def test_the_extracted_recipe_renders_a_release_compose_without_a_checkout(
                 str(root / "deploy/control-plane/docker-compose.yml"),
                 "--stack",
                 "control-plane",
-                "--variant",
-                "root",
                 "--output",
                 str(output),
             ],
@@ -135,15 +133,13 @@ def test_the_extracted_recipe_renders_a_release_compose_without_a_checkout(
 
 
 @pytest.mark.parametrize(
-    ("stack", "compose", "variant"),
+    ("stack", "compose"),
     [
-        ("control-plane", "deploy/control-plane/docker-compose.yml", "root"),
-        ("host", "deploy/host/docker-compose.sandbox.yml", None),
+        ("control-plane", "deploy/control-plane/docker-compose.yml"),
+        ("host", "deploy/host/docker-compose.sandbox.yml"),
     ],
 )
-def test_a_packaged_stack_deploys_every_image_by_digest(
-    stack: str, compose: str, variant: str | None
-) -> None:
+def test_a_packaged_stack_deploys_every_image_by_digest(stack: str, compose: str) -> None:
     """The file a release deploys leaves no image to whatever a tag means that day.
 
     The release's own images come from the manifest; every other image is the
@@ -153,9 +149,9 @@ def test_a_packaged_stack_deploys_every_image_by_digest(
         member = archive.extractfile(f"recipe/{compose}")
         assert member is not None
         template = yaml.safe_load(member)
-    images = ac.images_from_manifest(manifest(), variant)
+    images = ac.images_from_manifest(manifest())
 
-    deployed = ac.render(template, stack, images, variant)["services"]
+    deployed = ac.render(template, stack, images)["services"]
     for name, service in deployed.items():
         image = service["image"]
         assert image in images.values() or ac.is_pinned(image), f"{name} deploys {image!r}"

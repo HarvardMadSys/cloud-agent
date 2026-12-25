@@ -55,8 +55,7 @@ class Artifact:
 
     @property
     def smoke_args(self) -> str:
-        suffix = f" --variant {self.variant}" if self.variant is not None else ""
-        return f"--role {self.role}{suffix}"
+        return f"--role {self.role}"
 
     @property
     def build_arguments(self) -> tuple[tuple[str, str], ...]:
@@ -212,17 +211,12 @@ def load_catalog(path: Path = CATALOG_PATH) -> tuple[Artifact, ...]:
 
     for field, values in (
         ("name", [entry.name for entry in entries]),
+        ("role", [entry.role for entry in entries]),
         ("smoke_key", [entry.smoke_key for entry in entries]),
     ):
         duplicates = sorted({value for value in values if values.count(value) > 1})
         if duplicates:
             raise CatalogError(f"duplicate artifact {field}: {duplicates}")
-    identities = [(entry.role, entry.variant) for entry in entries]
-    if len(identities) != len(set(identities)):
-        raise CatalogError("artifact role/variant identities must be unique")
-    web_paths = [entry.base_path for entry in entries if entry.role == "web"]
-    if len(web_paths) != len(set(web_paths)):
-        raise CatalogError("web base paths must be unique")
     return tuple(entries)
 
 
@@ -247,25 +241,8 @@ def expected_platforms() -> dict[str, tuple[str, ...]]:
     return {role: tuple(platforms) for role, platforms in result.items()}
 
 
-def web_variants() -> dict[str, str]:
-    return {
-        entry.base_path or "": entry.variant or "" for entry in artifacts() if entry.role == "web"
-    }
-
-
-def site_variants() -> dict[str, tuple[str, str]]:
-    return {
-        entry.variant or "": (entry.base_path or "", entry.api_url or "")
-        for entry in artifacts()
-        if entry.role == "web"
-    }
-
-
-def artifact_for(role: str, variant: str | None = None) -> Artifact:
-    matches = [entry for entry in artifacts() if entry.role == role and entry.variant == variant]
+def artifact_for(role: str) -> Artifact:
+    matches = [entry for entry in artifacts() if entry.role == role]
     if len(matches) != 1:
-        raise CatalogError(
-            f"expected one catalog artifact for role {role!r}, variant {variant!r}; "
-            f"found {len(matches)}"
-        )
+        raise CatalogError(f"expected one catalog artifact for role {role!r}; found {len(matches)}")
     return matches[0]

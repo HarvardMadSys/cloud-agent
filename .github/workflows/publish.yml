@@ -235,7 +235,7 @@ jobs:
             build_args: ""
           - name: web-root
             arch: arm64
-            smoke_args: --role web --variant root
+            smoke_args: --role web
             dockerfile: deploy/control-plane/Dockerfile.web
             runner: '["ubuntu-24.04-arm"]'
             build_args: |
@@ -660,7 +660,6 @@ jobs:
           uv run python deploy/release/acceptance.py \
             --manifest release/release.json \
             --recipe release/recipe.tar.gz \
-            --variant root \
             --workdir "${WORKDIR}" \
             --project "${PROJECT}"
 
