@@ -53,6 +53,10 @@ const SETTING_GROUPS: SettingGroup[] = [
     keys: ['site.status_url', 'site.docs_url', 'site.contact_url'],
   },
   {
+    title: 'Mascot',
+    keys: ['weather_enabled'],
+  },
+  {
     title: 'Sign-up and approval',
     keys: [
       'accounts.signup_enabled',

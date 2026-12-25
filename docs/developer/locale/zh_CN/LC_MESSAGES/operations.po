@@ -213,6 +213,14 @@ msgid "[Recorded events and audit](#reading-a-tasks-recorded-events)"
 msgstr "[任务的事件记录与审计](#reading-a-tasks-recorded-events)"
 
 #: ../developer/operations.md
+msgid "See or turn off what the mascot's weather sends"
+msgstr "查看或关闭吉祥物天气所发送的内容"
+
+#: ../developer/operations.md
+msgid "[Local weather](#local-weather)"
+msgstr "[本地天气](#local-weather)"
+
+#: ../developer/operations.md
 msgid "Measure startup, terminal and file latency"
 msgstr "测量启动、终端和文件操作的延迟"
 
@@ -2778,6 +2786,80 @@ msgstr ""
 "账号拥有的团队少于 20 个时才能创建团队。一个团队最多有 50 名活跃成员（包括所有者），同时最多有 20 "
 "个未被认领的邀请（`domain/teams.py`）。成员之间只共享团队的[环境](#team-"
 "environments)，别无其他：加入团队不会获得任何仓库访问权限，也不会获得任何模型连接。"
+
+#: ../developer/operations.md:1232
+msgid "Local weather"
+msgstr "本地天气"
+
+#: ../developer/operations.md:1234
+msgid ""
+"Nimbo, the web app's mascot, can show the weather where a user is. A user"
+" turns this on in the web app, which sends no place before that. The "
+"weather comes from [Open-Meteo](https://open-meteo.com/), without a key."
+msgstr "Web 应用的吉祥物 Nimbo 可以显示用户所在地的天气。用户在 Web 应用中开启它；在此之前，Web 应用不会发送任何位置。天气来自 [Open-Meteo](https://open-meteo.com/)，不需要密钥。"
+
+#: ../developer/operations.md:1238
+msgid ""
+"**What is sent.** The browser sends the user's place to the control plane"
+" in the body of `POST /v1/agent/weather` (`latitude`, `longitude`). The "
+"control plane rounds both to 0.1 degree, about 11 km, and asks Open-Meteo"
+" for the weather there. Open-Meteo sees the rounded place and the control"
+" plane's address, and nothing about the user: no address, account or "
+"cookie. Its terms say that its web server logs can hold coordinates and "
+"are deleted after 90 days."
+msgstr "**发送什么。** 浏览器在 `POST /v1/agent/weather` 的请求体中（`latitude`、`longitude`）把用户的位置发给控制平面。控制平面把两者都舍入到 0.1 度（约 11 公里），再向 Open-Meteo 查询那里的天气。Open-Meteo 只看到舍入后的位置和控制平面的地址，看不到用户的任何信息：没有用户的地址、账号或 Cookie。它的条款说明，其 Web 服务器日志可能包含坐标，并在 90 天后删除。"
+
+#: ../developer/operations.md:1245
+msgid ""
+"**What is kept.** The control plane keeps each account's last rounded "
+"place and its weather in memory, so for that time the account is linked "
+"with the place. It removes them 15 minutes after the answer, or one "
+"minute after a failed call. A request for another place replaces them. At"
+" most 2,048 accounts' answers are kept. An answer is never used for "
+"another account, which could otherwise find out that someone had asked "
+"about a place. The control plane also counts the calls each account "
+"caused, without their places. A place is never written to the database, a"
+" log or a metric."
+msgstr "**保留什么。** 控制平面在内存中保留每个账号最近一次的舍入后位置及其天气，因此在这段时间内，该账号与该位置是关联在一起的。得到结果 15 分钟后，或调用失败一分钟后，控制平面会把它们删除；请求另一个位置会替换它们。最多保留 2,048 个账号的结果。一个账号的结果从不用于另一个账号，否则后者可能得知有人查询过某个位置。控制平面还统计每个账号引起的调用次数，但不记录位置。位置从不写入数据库、日志或指标。"
+
+#: ../developer/operations.md:1254
+msgid ""
+"**Limits.** Open-Meteo's free service allows 600 calls a minute, 5,000 an"
+" hour and 10,000 a day from one address. A control-plane process makes at"
+" most 60 a minute and 5,000 a day, and at most 20 an hour for one "
+"account. An answer from memory does not count. A call has 4 seconds, "
+"follows no redirect and reads at most 16 KiB."
+msgstr "**限制。** Open-Meteo 的免费服务允许每个地址每分钟 600 次、每小时 5,000 次、每天 10,000 次调用。一个控制平面进程每分钟最多调用 60 次，每天最多 5,000 次，每个账号每小时最多 20 次。来自内存的结果不计入。每次调用限时 4 秒，不跟随重定向，最多读取 16 KiB。"
+
+#: ../developer/operations.md:1260
+#, python-brace-format
+msgid ""
+"At a limit, during an outage, or for an answer the control plane cannot "
+"read, the API answers 200 with `{\"weather\": null}`. A failed call is "
+"logged as `agent_weather_unread` with a category, never the place."
+msgstr "达到限制、服务中断，或控制平面无法读取结果时，API 返回 200 和 `{\"weather\": null}`。失败的调用记为 `agent_weather_unread`，附带类别，从不附带位置。"
+
+#: ../developer/operations.md:1264
+msgid ""
+"**Terms.** The free service is for non-commercial use only, and its data "
+"is licensed under CC BY 4.0, which requires attribution. Read [Open-"
+"Meteo's terms](https://open-meteo.com/en/terms) before you offer it. A "
+"commercial deployment must turn it off."
+msgstr "**条款。** 免费服务仅限非商业用途，其数据采用 CC BY 4.0 许可，要求署名。提供此功能之前，请阅读 [Open-Meteo 的条款](https://open-meteo.com/en/terms)。商业部署必须关闭它。"
+
+#: ../developer/operations.md:1269
+msgid ""
+"**Turning it off.** It is on by default. Turn off **Local weather for the"
+" mascot** under **Admin → Settings → General → Mascot**. The control "
+"plane then calls Open-Meteo for nobody, and `weather_enabled` in `GET "
+"/v1/agent/config` is false, so the web app does not offer it."
+msgstr "**关闭。** 它默认开启。在 **Admin → Settings → General → Mascot** 下关闭 **Local weather for the mascot**。此后控制平面不再为任何人调用 Open-Meteo，`GET /v1/agent/config` 中的 `weather_enabled` 为 false，Web 应用因此不再提供该功能。"
+
+#: ../developer/operations.md:1274
+msgid ""
+"Source: "
+"[`weather.py`](../../apps/backend/cloud_agent/application/weather.py)."
+msgstr "来源：[`weather.py`](../../apps/backend/cloud_agent/application/weather.py)。"
 
 #: ../developer/operations.md:1219
 msgid "MCP servers"

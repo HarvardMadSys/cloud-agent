@@ -242,6 +242,17 @@ SETTINGS: tuple[Setting, ...] = (
         ),
     ),
     Setting(
+        "weather_enabled",
+        "Local weather for the mascot",
+        "Appearance",
+        True,
+        description=(
+            "Shown to users who turn it on. Their rounded place is sent to Open-Meteo, whose "
+            "free service is for non-commercial use."
+        ),
+        guide="operations.md#local-weather",
+    ),
+    Setting(
         "compute.cloudlab_api_url",
         "CloudLab API URL",
         "Compute",

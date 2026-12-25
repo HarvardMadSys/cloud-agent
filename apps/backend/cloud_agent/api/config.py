@@ -23,6 +23,7 @@ from cloud_agent.application.operator_models import (
     without_own_models,
 )
 from cloud_agent.application.subscriptions import subscription_sources
+from cloud_agent.application.weather import weather_enabled
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.profile.model_preference import resolve_connection_default
 from cloud_agent.schemas.config import (
@@ -196,6 +197,7 @@ async def get_agent_config(
         provided_sources=sources,
         subscription_sources=subscribed,
         mcp_runtimes=runtimes_supporting_mcp(),
+        weather_enabled=weather_enabled(),
         github_connected=github_connected,
         # Never the App's own install URL: it carries no state bound to this user.
         github_install_url="/settings/integrations" if github.credentials is not None else None,

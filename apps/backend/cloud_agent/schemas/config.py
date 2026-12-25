@@ -160,6 +160,10 @@ class AgentConfigResponse(BaseModel):
         default_factory=list,
         description="Runtimes that can be given MCP servers; others refuse a job that names any.",
     )
+    weather_enabled: bool = Field(
+        default=False,
+        description="Whether `POST /v1/agent/weather` may have weather for the mascot to show.",
+    )
     # The composer is gated on these.
     #: Whether this user connected GitHub or, with no connectable App, was given a repository
     #: by the allowlist. ``repos`` may still be empty.
