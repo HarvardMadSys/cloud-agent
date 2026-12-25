@@ -7,6 +7,7 @@
 // likeness and hidden from assistive technology; the page says the same.
 
 import { Fragment } from 'react';
+import { NimboArt, type NimboMood } from '@/components/features/agents/composer/nimbo/NimboArt';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { DemoFrame } from './demoScript';
 import { PlusIcon } from './ProductWindowIcons';
@@ -72,6 +73,27 @@ export function NewTaskScreen({ frame }: { frame: DemoFrame }) {
       <strong>{t('landing.demo.emptyTitle')}</strong>
       <span>{t('landing.demo.emptyLede')}</span>
     </div>
+  );
+}
+
+/** It cheers for a task being sent, and is glad of a prompt made better. */
+function nimboMood(frame: DemoFrame): NimboMood {
+  if (frame.sendPressed || frame.sent) return 'cheering';
+  return frame.rewrite === 'done' ? 'happy' : 'calm';
+}
+
+/** The app's mascot on the edge of the new-task page's box, reading what is written there. */
+export function NimboOnDemoBox({ frame }: { frame: DemoFrame }) {
+  return (
+    <span
+      className={`ui-nimbo ${styles.nimbo}`}
+      data-demo="nimbo"
+      data-mood={nimboMood(frame)}
+      data-reads={frame.focus || frame.picker}
+      data-out={frame.sent}
+    >
+      <NimboArt mood={nimboMood(frame)} />
+    </span>
   );
 }
 

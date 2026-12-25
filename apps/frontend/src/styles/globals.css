@@ -849,7 +849,8 @@
   /*
    * A soft light at the top of a page that opens on a heading: New task and the signed-out page. It
    * ends within 480px, and pages of text, code and status colours go without it. Its two lights
-   * follow the mouse (`lib/pageGlow.ts`).
+   * follow the mouse (`lib/pageGlow.ts`). The signed-out demo draws them too (`.main::before` in
+   * landing/ProductDemo.module.css).
    */
   .ui-page-glow {
     /* Their resting places once more, for a browser without `@property`. */
