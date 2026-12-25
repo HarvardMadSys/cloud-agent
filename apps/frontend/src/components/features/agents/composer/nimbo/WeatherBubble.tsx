@@ -8,7 +8,8 @@ import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import '@/lib/i18n/dictionaries/nimbo';
 import type { NimboWeather } from './NimboWeather';
-import { useWeatherSwitch } from './useLocalWeather';
+import { useWeatherSwitch } from './useWeatherSwitch';
+import { ASKING, PROBLEM } from './weatherWords';
 import { WeatherSource } from './WeatherSource';
 
 const HEAVY: Partial<Record<NimboWeather['sky'], TranslationKey>> = {
@@ -59,7 +60,7 @@ export default function WeatherBubble({
 }) {
   const t = useT();
   const bubble = useRef<HTMLDivElement>(null);
-  const { on, asking, refused, turnOn, turnOff } = useWeatherSwitch(account);
+  const { on, asking, problem, turnOn, turnOff } = useWeatherSwitch(account);
   /** Where Escape leaves the reader: where they were. */
   const before = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -99,7 +100,7 @@ export default function WeatherBubble({
           <>
             <p className="text-sm font-medium">{t('nimbo.weather.invite')}</p>
             <p>
-              {refused ? t('nimbo.weather.refused') : t('nimbo.weather.uses')}{' '}
+              {t(asking ? ASKING[asking] : problem ? PROBLEM[problem] : 'nimbo.weather.uses')}{' '}
               <About name={t('nimbo.weather.setting')}>
                 <p>{t('nimbo.weather.about')}</p>
                 <WeatherSource />
@@ -113,13 +114,14 @@ export default function WeatherBubble({
           <button
             type="button"
             className="ui-button ui-button-primary ui-button-compact ui-button-held"
-            aria-disabled={asking}
+            aria-disabled={asking !== null}
+            aria-busy={asking !== null}
             onClick={() => {
               answered.current = true;
               void turnOn();
             }}
           >
-            {t(asking ? 'nimbo.weather.asking' : 'nimbo.weather.show')}
+            {t(problem ? 'nimbo.weather.again' : 'nimbo.weather.show')}
           </button>
           <button
             type="button"

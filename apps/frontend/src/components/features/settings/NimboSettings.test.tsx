@@ -25,7 +25,7 @@ beforeEach(() => {
   vi.stubGlobal('isSecureContext', true);
   Object.defineProperty(navigator, 'geolocation', {
     configurable: true,
-    value: { getCurrentPosition: locate },
+    value: { watchPosition: locate, clearWatch: vi.fn() },
   });
 });
 afterEach(() => {

@@ -5,7 +5,11 @@ export const nimboEn = english({
   'nimbo.weather.uses': 'Uses your location to about 11 km.',
   'nimbo.weather.show': 'Show it',
   'nimbo.weather.decline': 'No thanks',
-  'nimbo.weather.asking': 'Asking your browser…',
+  'nimbo.weather.asking': 'Waiting for your browser to share your location…',
+  'nimbo.weather.finding': 'Finding where you are…',
+  'nimbo.weather.again': 'Try again',
+  'nimbo.weather.notFound':
+    'Your browser could not find where you are. Check that location is on in your device’s settings.',
   'nimbo.weather.refused':
     'Your browser did not share your location. You can allow it in the browser’s site settings.',
   'nimbo.weather.unsupported': 'This browser cannot share your location.',

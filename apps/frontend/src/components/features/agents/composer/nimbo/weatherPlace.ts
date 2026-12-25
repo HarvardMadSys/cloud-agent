@@ -33,24 +33,6 @@ export const { storageKey: weatherStorageKey, useSetting: useWeatherChoice } =
 /** Whether this browser can say where it is. */
 export const canLocate = () => window.isSecureContext && 'geolocation' in navigator;
 
-const rounded = (degrees: number) => Math.round(degrees * 10) / 10;
-
-/** Asks the browser, which asks the reader unless they have answered it before. */
-export function locate(): Promise<Place> {
-  return new Promise((resolve, reject) => {
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) =>
-        resolve({
-          latitude: rounded(coords.latitude),
-          longitude: rounded(coords.longitude),
-          at: Date.now(),
-        }),
-      reject,
-      { enableHighAccuracy: false, maximumAge: 60 * 60_000, timeout: 20_000 },
-    );
-  });
-}
-
 /** A place this old is asked for again, for a reader who travels. */
 export const PLACE_FRESH_MS = 60 * 60_000;
 
@@ -59,7 +41,9 @@ export async function placeNow(place: Place): Promise<Place> {
   if (Date.now() - place.at < PLACE_FRESH_MS || !canLocate()) return place;
   try {
     const { state } = await navigator.permissions.query({ name: 'geolocation' });
-    return state === 'granted' ? await locate() : place;
+    if (state !== 'granted') return place;
+    const { locate } = await import('./locate');
+    return await locate();
   } catch {
     return place;
   }
