@@ -98,6 +98,8 @@ test.describe('on a wide window', () => {
     });
     const browser = card(page, 'Context browser');
     await browser.getByRole('button', { name: /smaller parts/ }).click();
+    // What stood under the list slides across its new rows, and would take the end of a press.
+    await settled(page.locator('body'));
     await browser.getByRole('button', { name: /^User messages/ }).click();
     const items = browser.getByRole('listitem').getByRole('listitem');
     await items.first().getByRole('button', { name: 'Show content' }).click();
