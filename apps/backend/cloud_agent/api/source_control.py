@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from typing import TYPE_CHECKING, Any, Protocol
 from weakref import WeakValueDictionary
@@ -92,6 +93,9 @@ _TURN_WAIT_S = 30.0
 #: How long the answer to a disconnect waits for one provider's repositories. A token that is due
 #: may wait far longer to be renewed, and its renewal goes on without this answer.
 _LISTING_WAIT_S = 10.0
+#: The same for the answer to a connect: the connection is saved, and its owner is waiting to be
+#: told so. The next page lists the repositories itself.
+_CONNECT_LISTING_WAIT_S = 2.0
 #: Each owner's connection changes in this process, by provider: they are made in the order they
 #: came, so a disconnect that waited never undoes a connect begun after it.
 _CHANGES: WeakValueDictionary[tuple[str, str], asyncio.Lock] = WeakValueDictionary()
@@ -301,11 +305,15 @@ async def _connect_github_for_user(
                 store.source_control, user_id=user_id, provider="github"
             )
             install_url = github_authorization_url(github_install_url, state=install_state)
+    repos: list[str] = []
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(_CONNECT_LISTING_WAIT_S):
+            repos = await repos_for_user(
+                user_id, store=store.source_control, app_credentials=app_credentials
+            )
     return GitHubConnectionResponse(
         connections=await store.source_control.list_repo_grants(user_id=user_id),
-        repos=await repos_for_user(
-            user_id, store=store.source_control, app_credentials=app_credentials
-        ),
+        repos=repos,
         install_url=install_url,
     )
 

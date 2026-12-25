@@ -89,18 +89,35 @@ export function peekComposerDraft(userId?: string): ComposerDraft | null {
 }
 
 const USED_KEY = 'agents.oauth.usedStates';
+const SENT_KEY = 'agents.oauth.sentStates';
+
+const holds = (key: string, state: string) => (read<string[]>(key) ?? []).includes(state);
+
+function add(key: string, state: string): void {
+  const states = (read<string[]>(key) ?? []).filter((entry) => entry !== state);
+  write(key, [...states, state].slice(-10));
+}
 
 /**
  * A callback this tab has already completed. Its code and state work once, so opening the same
  * page again would show an error for a connection that succeeded.
  */
 export function callbackAlreadyUsed(state: string): boolean {
-  return (read<string[]>(USED_KEY) ?? []).includes(state);
+  return holds(USED_KEY, state);
 }
 
 export function markCallbackUsed(state: string): void {
-  const used = (read<string[]>(USED_KEY) ?? []).filter((entry) => entry !== state);
-  write(USED_KEY, [...used, state].slice(-10));
+  add(USED_KEY, state);
+}
+
+/**
+ * Notes that this tab is sending a callback. Returns whether it had sent it before, as when the
+ * page was reloaded while the service was still connecting.
+ */
+export function noteCallbackSent(state: string): boolean {
+  const before = holds(SENT_KEY, state);
+  add(SENT_KEY, state);
+  return before;
 }
 
 export function forgetComposerDraft(userId?: string): void {

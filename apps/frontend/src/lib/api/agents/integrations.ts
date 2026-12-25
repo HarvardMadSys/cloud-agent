@@ -27,8 +27,8 @@ export type AgentIntegrationProviderApi = Sent<ApiSchemas['SourceControlProvider
 
 export type AgentIntegrationsApi = Sent<ApiSchemas['SourceControlIntegrationsResponse']>;
 
-export async function getAgentIntegrations(): Promise<AgentIntegrationsApi> {
-  return requestJson('/v1/agent/integrations');
+export async function getAgentIntegrations(signal?: AbortSignal): Promise<AgentIntegrationsApi> {
+  return requestJson('/v1/agent/integrations', { signal });
 }
 
 export type GitHubConnectionApi = Sent<ApiSchemas['GitHubConnectionResponse']>;

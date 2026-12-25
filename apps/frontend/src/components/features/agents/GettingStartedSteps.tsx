@@ -18,6 +18,7 @@ import {
 
 import { useT } from '@/components/providers';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
+import { leaving as gone } from '@/lib/useAction';
 import { ModelConnectionsLink } from '@/components/features/settings/ModelConnectionsLink';
 import { CheckIcon } from '@/components/ui/icons';
 
@@ -87,9 +88,8 @@ export function StepAction({
       const url = await githubAccessUrl(kind);
       if (url) {
         leaveFor(url);
-        return;
-      }
-      router.push('/settings/integrations');
+        await gone();
+      } else router.push('/settings/integrations');
     } catch {
       // The Integrations page is where a failed lookup is reported and retried.
       router.push('/settings/integrations');

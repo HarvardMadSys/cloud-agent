@@ -501,6 +501,38 @@ async def test_connecting_offers_the_install_page_until_the_app_is_on_the_users_
     assert with_own.json()["repos"] == ["acme/service", "octocat/dotfiles"]
 
 
+async def test_connecting_answers_without_waiting_for_a_slow_repository_listing(
+    store: FakeStorage, monkeypatch
+):
+    """The connection is saved by then, and its owner is waiting to be told."""
+    from cloud_agent.api import source_control
+
+    monkeypatch.delenv("AGENT_REPO_ALLOWLIST", raising=False)
+    monkeypatch.setattr(source_control, "_CONNECT_LISTING_WAIT_S", 0.05)
+    app_creds = _FakeGitHubApp(
+        installations=[{"installation_id": 77, "account_login": "acme", "account_id": 1001}],
+        repos_by_installation={77: ["acme/service"]},
+    )
+
+    async def never(user_token: str, installation_id: int):
+        await asyncio.Event().wait()
+
+    app_creds.writable_repositories_for_user = never
+    app = _connectable_app(_store_with_grants(store), app_creds)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        connected = await asyncio.wait_for(
+            client.post(
+                "/v1/agent/integrations/github/connect",
+                json={"code": "abc123", "state": "test-state-value-123456"},
+            ),
+            timeout=5,
+        )
+
+    assert connected.status_code == 200
+    assert [row["installation_id"] for row in connected.json()["connections"]] == [77]
+    assert connected.json()["repos"] == []
+
+
 async def test_a_user_is_offered_only_the_repositories_they_can_push_to(
     store: FakeStorage, monkeypatch
 ):
