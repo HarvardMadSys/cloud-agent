@@ -89,7 +89,8 @@
   flex-direction: column;
 }
 
-/* The new-task page's light (`ui-page-glow`), at rest. A task's page has none. */
+/* The new-task page's light, at rest: a copy of `ui-page-glow` in globals.css, at 0.875 of its
+   height. A task's page has none. */
 .main::before {
   position: absolute;
   z-index: -1;
@@ -572,6 +573,7 @@
 
 .portrait {
   position: relative;
+  flex: none;
   width: 44px;
   height: 44px;
   margin-bottom: 12px;
@@ -678,6 +680,10 @@
 
 .dock .nimbo[data-out='true'] {
   opacity: 0;
+}
+
+.dock .nimbo[data-out='true'] * {
+  animation-play-state: paused;
 }
 
 /* The suggestions, as chips, and the line that says where they come from. */
@@ -2012,13 +2018,13 @@ button.tab:hover {
 }
 
 /* Beside the sidebar the first bar has no room for the repository. */
-@media (max-width: 760px) {
-  .headRepo {
-    display: none;
+/* Narrower, the line over the box reaches the mascot, so it is smaller and the line clears it. The
+   window is tall enough for the portrait over the longest prompt, here and on a phone. */
+@media (max-width: 860px) {
+  .grid {
+    height: 536px;
   }
-}
 
-@media (max-width: 640px) {
   .dock .nimbo {
     right: 10px;
     bottom: calc(100% - 8px);
@@ -2026,8 +2032,20 @@ button.tab:hover {
     height: 40px;
   }
 
+  .empty {
+    padding-bottom: 34px;
+  }
+}
+
+@media (max-width: 760px) {
+  .headRepo {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
   .grid {
-    height: 512px;
+    height: 556px;
     grid-template-columns: minmax(0, 1fr);
   }
 
