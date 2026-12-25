@@ -18,6 +18,7 @@ import { StatusText } from '@/components/ui/StatusText';
 import { disconnectAgentIntegration, disconnectGitHubAccount } from '@/lib/api/agents';
 import type { AgentIntegrationProvider, AgentIntegrationProviderApi } from '@/lib/api/agents';
 import type { Locale } from '@/lib/i18n/locales';
+import { cachedListFormat } from '@/lib/intlCache';
 import {
   failure,
   say,
@@ -92,9 +93,10 @@ function connectedDescription(
   t: Translator,
   locale: Locale,
 ): string {
-  const accounts = new Intl.ListFormat(locale, { type: 'conjunction', style: 'narrow' }).format(
-    provider.accounts.map((account) => account.label).filter(Boolean),
-  );
+  const accounts = cachedListFormat(locale, 'conjunctionNarrow', {
+    type: 'conjunction',
+    style: 'narrow',
+  }).format(provider.accounts.map((account) => account.label).filter(Boolean));
   const repositoryCount = provider.repositories.length;
 
   // The connection is intact but unusable right now, so do not say "Connected" with no

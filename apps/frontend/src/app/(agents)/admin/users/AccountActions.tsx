@@ -9,7 +9,7 @@ import { useId, useState } from 'react';
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
-import { useT } from '@/components/providers/LocaleProvider';
+import { useAdminDictionary, useT } from '@/components/providers/LocaleProvider';
 import { updateAccount, type AccountAction, type AccountEntry } from '@/lib/api/accounts';
 import { eraseAccount, type ErasureResult } from '@/lib/api/accountAdmin';
 import type { TranslationKey } from '@/lib/i18n/translate';
@@ -112,6 +112,7 @@ function RetainedKeys({ label, keys }: { label: string; keys: string[] }) {
 /** What an erasure removed and what it left for the operator, object keys included. */
 export function ErasureSummary({ result }: { result: ErasureResult }) {
   const t = useT();
+  useAdminDictionary();
   const rows = Object.values(result.deleted).reduce((sum, count) => sum + count, 0);
   const teams = result.deleted_teams ?? [];
   const environments = result.handed_environments ?? [];
@@ -164,6 +165,7 @@ export function ActionEditor({
   onErased?: (result: ErasureResult) => void;
 }) {
   const t = useT();
+  useAdminDictionary();
   const actions = actionsFor(account);
   // No action comes ready, not even an approval: the administrator may have
   // opened the row only to read it, and every admin action menu starts on

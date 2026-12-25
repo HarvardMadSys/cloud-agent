@@ -10,26 +10,6 @@
       }
     },
     {
-      "files": ["src/components/features/agents/JobDetail.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 3781 }] }
-    },
-    {
-      "files": ["src/components/features/agents/composer/TaskComposer.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 2076 }] }
-    },
-    {
-      "files": ["src/app/(agents)/admin/settings/page.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1380 }] }
-    },
-    {
-      "files": ["src/app/(agents)/admin/hosts/ComputeResources.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1646 }] }
-    },
-    {
-      "files": ["src/app/(agents)/admin/hosts/page.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1471 }] }
-    },
-    {
       "files": ["src/components/features/agents/adapt/adapt.test.ts"],
       "rules": { "max-lines": ["error", { "max": 1254 }] }
     },

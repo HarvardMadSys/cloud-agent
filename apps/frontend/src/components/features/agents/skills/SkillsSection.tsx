@@ -26,6 +26,78 @@ import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { CodeBox } from '@/components/ui/CodeBox';
 
+function SkillDetailsFooter({
+  skill,
+  removing,
+  busy,
+  onStartRemove,
+  onCancelRemove,
+  onConfirmRemove,
+  onEdit,
+  onClose,
+}: {
+  skill: SkillApi;
+  removing: boolean;
+  busy: boolean;
+  onStartRemove: () => void;
+  onCancelRemove: () => void;
+  onConfirmRemove: () => void;
+  onEdit: (skill: SkillApi) => void;
+  onClose: () => void;
+}) {
+  if (removing) {
+    return (
+      <>
+        <p className="w-full pb-2 text-sm leading-6 text-secondary">
+          Remove this skill from your library? Existing conversations keep their saved version.
+        </p>
+        <button type="button" disabled={busy} onClick={onCancelRemove} className={SKILL_BUTTON}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          aria-disabled={busy}
+          aria-busy={busy}
+          onClick={onConfirmRemove}
+          className="ui-button ui-button-danger ui-button-held"
+        >
+          {busy ? 'Removing…' : 'Confirm removal'}
+        </button>
+      </>
+    );
+  }
+  return (
+    <>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={onStartRemove}
+        className="ui-button ui-button-ghost mr-auto text-status-error"
+      >
+        Remove skill
+      </button>
+      {skill.source !== 'github' ? (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onEdit(skill)}
+          className={SKILL_BUTTON}
+        >
+          Edit skill
+        </button>
+      ) : null}
+      <button
+        type="button"
+        disabled={busy}
+        onClick={onClose}
+        className="ui-button ui-button-primary"
+      >
+        Done
+      </button>
+    </>
+  );
+}
+
 function SkillDetails({
   summary,
   action,
@@ -90,60 +162,16 @@ function SkillDetails({
       onClose={onClose}
       footer={
         skill && !loading ? (
-          removing ? (
-            <>
-              <p className="w-full pb-2 text-sm leading-6 text-secondary">
-                Remove this skill from your library? Existing conversations keep their saved
-                version.
-              </p>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setRemoving(false)}
-                className={SKILL_BUTTON}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                aria-disabled={busy}
-                aria-busy={busy}
-                onClick={() => void run(() => remove(skill))}
-                className="ui-button ui-button-danger ui-button-held"
-              >
-                {busy ? 'Removing…' : 'Confirm removal'}
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setRemoving(true)}
-                className="ui-button ui-button-ghost mr-auto text-status-error"
-              >
-                Remove skill
-              </button>
-              {skill.source !== 'github' ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onEdit(skill)}
-                  className={SKILL_BUTTON}
-                >
-                  Edit skill
-                </button>
-              ) : null}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={onClose}
-                className="ui-button ui-button-primary"
-              >
-                Done
-              </button>
-            </>
-          )
+          <SkillDetailsFooter
+            skill={skill}
+            removing={removing}
+            busy={busy}
+            onStartRemove={() => setRemoving(true)}
+            onCancelRemove={() => setRemoving(false)}
+            onConfirmRemove={() => void run(() => remove(skill))}
+            onEdit={onEdit}
+            onClose={onClose}
+          />
         ) : undefined
       }
     >

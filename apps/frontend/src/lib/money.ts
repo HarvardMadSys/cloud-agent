@@ -5,6 +5,7 @@
 const MICROUSD_PER_USD = 1_000_000;
 const DECIMALS = 6;
 const MICROUSD_PER_CENT = 10_000;
+const USD_DOLLARS = new Intl.NumberFormat('en-US');
 
 function divide(amount: number, unit: number): [whole: number, rest: number] {
   const rest = amount % unit;
@@ -24,14 +25,14 @@ function exactDigits(amount: number): string {
   const decimals = String(rest)
     .padStart(DECIMALS, '0')
     .replace(/0{1,4}$/, '');
-  return `${dollars.toLocaleString('en-US')}.${decimals}`;
+  return `${USD_DOLLARS.format(dollars)}.${decimals}`;
 }
 
 /** To the nearest cent: `3.20`. */
 function centDigits(amount: number): string {
   const [cents] = divide(amount + MICROUSD_PER_CENT / 2, MICROUSD_PER_CENT);
   const [dollars, rest] = divide(cents, 100);
-  return `${dollars.toLocaleString('en-US')}.${String(rest).padStart(2, '0')}`;
+  return `${USD_DOLLARS.format(dollars)}.${String(rest).padStart(2, '0')}`;
 }
 
 /**
@@ -56,7 +57,7 @@ const COST_PLACES_PER_USD = 10_000;
 function costDigits(amount: number): string {
   const [places] = divide(amount + MICROUSD_PER_COST_PLACE / 2, MICROUSD_PER_COST_PLACE);
   const [dollars, rest] = divide(places, COST_PLACES_PER_USD);
-  return `${dollars.toLocaleString('en-US')}.${String(rest).padStart(4, '0')}`;
+  return `${USD_DOLLARS.format(dollars)}.${String(rest).padStart(4, '0')}`;
 }
 
 /**

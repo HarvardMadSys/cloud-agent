@@ -47,21 +47,21 @@ export function valueLabel(key: string, value: AdminSettingValue): string {
   return named?.label ?? displayValue(value);
 }
 
-export function parseValue(definition: AdminSettingDefinition, draft: string): ParsedValue {
-  if (definition.kind === 'boolean') return { value: draft === 'true' };
-  if (definition.kind === 'string') {
-    if (definition.choices?.length && !definition.choices.includes(draft)) {
-      return { error: 'Choose one of the available values.' };
-    }
-    if (
-      draft &&
-      definition.minimum_bytes &&
-      new TextEncoder().encode(draft).length < definition.minimum_bytes
-    ) {
-      return { error: `Enter a value of at least ${definition.minimum_bytes} bytes.` };
-    }
-    return { value: draft };
+function parseStringValue(definition: AdminSettingDefinition, draft: string): ParsedValue {
+  if (definition.choices?.length && !definition.choices.includes(draft)) {
+    return { error: 'Choose one of the available values.' };
   }
+  if (
+    draft &&
+    definition.minimum_bytes &&
+    new TextEncoder().encode(draft).length < definition.minimum_bytes
+  ) {
+    return { error: `Enter a value of at least ${definition.minimum_bytes} bytes.` };
+  }
+  return { value: draft };
+}
+
+function parseNumericValue(definition: AdminSettingDefinition, draft: string): ParsedValue {
   const value = Number(draft);
   if (draft.trim() === '' || !Number.isFinite(value)) return { error: 'Enter a number.' };
   if (definition.kind === 'integer' && !Number.isInteger(value)) {
@@ -74,4 +74,10 @@ export function parseValue(definition: AdminSettingDefinition, draft: string): P
     return { error: `Enter a value no greater than ${definition.maximum}.` };
   }
   return { value };
+}
+
+export function parseValue(definition: AdminSettingDefinition, draft: string): ParsedValue {
+  if (definition.kind === 'boolean') return { value: draft === 'true' };
+  if (definition.kind === 'string') return parseStringValue(definition, draft);
+  return parseNumericValue(definition, draft);
 }

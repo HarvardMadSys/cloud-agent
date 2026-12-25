@@ -1,6 +1,7 @@
 'use client';
 
 import { useLocale } from '@/components/providers';
+import { cachedListFormat } from '@/lib/intlCache';
 import { fileNames, type SavedEdits } from './savedEdits';
 
 /** Files named; the rest are counted. */
@@ -15,7 +16,7 @@ export function SavedEditsNote({ edits: { count, paths } }: { edits: SavedEdits 
   if (count === 0) return null;
   const names = fileNames(paths);
   const more = names.length - NAMED;
-  const files = new Intl.ListFormat(locale, { type: 'conjunction' }).format([
+  const files = cachedListFormat(locale, 'conjunction', { type: 'conjunction' }).format([
     ...names.slice(0, NAMED),
     ...(more > 0
       ? [t(more === 1 ? 'outcome.moreFiles.one' : 'outcome.moreFiles.other', { count: more })]

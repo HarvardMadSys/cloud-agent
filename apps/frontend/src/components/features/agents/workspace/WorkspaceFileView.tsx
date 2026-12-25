@@ -13,12 +13,23 @@ import { LargeFileDownload } from './LargeFileDownload';
 import { isDownloadable, isPdf, readPdf } from './pdfFile';
 import { CodeView, MAX_PREVIEW_LINES, PreviewLimit } from './WorkspaceCode';
 import { basename, FittedImage, LargeFilePreview } from './WorkspaceImage';
-import { WorkspaceMarkdown } from './WorkspaceMarkdown';
-import { WorkspaceNotebook } from './WorkspaceNotebook';
 import { WorkspacePdf } from './WorkspacePdf';
-import { WorkspaceTable } from './WorkspaceTable';
+import { lazyPanel } from '../job-detail/lazyPanel';
 import { CHANGE_INK } from '@/components/features/agents/changeInks';
 import { formatFileSize } from '@/lib/metricFormat';
+
+const WorkspaceMarkdown = lazyPanel(
+  () => import('./WorkspaceMarkdown').then((module) => module.WorkspaceMarkdown),
+  'common.loading',
+);
+const WorkspaceNotebook = lazyPanel(
+  () => import('./WorkspaceNotebook').then((module) => module.WorkspaceNotebook),
+  'common.loading',
+);
+const WorkspaceTable = lazyPanel(
+  () => import('./WorkspaceTable').then((module) => module.WorkspaceTable),
+  'common.loading',
+);
 
 export function statusClass(status?: AgentJobFileStatus | null): string {
   if (status === 'added') return CHANGE_INK.added;

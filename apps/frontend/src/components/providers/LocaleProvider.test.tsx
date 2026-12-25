@@ -28,9 +28,11 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  vi.doUnmock('@/lib/i18n/dictionaries/zh-CN');
+  vi.doUnmock('@/lib/i18n/dictionaries/zh-CN-core');
+  vi.doUnmock('@/lib/i18n/dictionaries/zh-CN-admin');
   api.saveAccountLocale.mockReset();
   window.localStorage.clear();
+  window.history.replaceState(null, '', '/');
   document.cookie = `${LOCALE_COOKIE}=; Path=/; Max-Age=0`;
   document.documentElement.lang = '';
   auth.user = null;
@@ -154,6 +156,67 @@ describe('LocaleProvider', () => {
     await chunk.deliver();
     expectShown('en', 'en', 'My settings', 'en');
     expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('en');
+  });
+
+  it('does not fetch the admin Chinese chunk until an admin route requests it', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    let adminRequests = 0;
+    vi.doMock('@/lib/i18n/dictionaries/zh-CN-admin', async (importOriginal) => {
+      adminRequests += 1;
+      return importOriginal();
+    });
+    await import('@/lib/i18n/dictionaries/accountAdmin');
+    const { LocaleProvider, useAdminDictionary, useLocale } = await import('./LocaleProvider');
+    function UserProbe() {
+      const { t } = useLocale();
+      return <p data-testid="admin-key">{t('adminAccounts.tools')}</p>;
+    }
+    function AdminProbe() {
+      useAdminDictionary();
+      return <UserProbe />;
+    }
+    const view = render(
+      <LocaleProvider>
+        <UserProbe />
+      </LocaleProvider>,
+    );
+    await chunk.deliver();
+    expect(adminRequests).toBe(0);
+    expect(screen.getByTestId('admin-key')).toHaveTextContent('Account tools');
+
+    view.rerender(
+      <LocaleProvider>
+        <AdminProbe />
+      </LocaleProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('admin-key')).toHaveTextContent('账号工具'));
+    expect(adminRequests).toBe(1);
+  });
+
+  it('holds settling on admin routes until both core and admin Chinese chunks arrive', async () => {
+    window.history.replaceState(null, '', '/admin/users');
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    let deliverAdmin!: () => void;
+    const adminArrival = new Promise<void>((resolve) => {
+      deliverAdmin = resolve;
+    });
+    vi.doMock('@/lib/i18n/dictionaries/zh-CN-admin', async (importOriginal) => {
+      await adminArrival;
+      return importOriginal();
+    });
+    await import('@/lib/i18n/dictionaries/accountAdmin');
+    await mount();
+
+    await chunk.deliver();
+    expectShown('en', 'zh-CN', 'My settings', 'en');
+    expectSettling(true);
+
+    await act(async () => {
+      deliverAdmin();
+      await (await import('@/lib/i18n/translate')).loadAdminDictionary('zh-CN');
+    });
+    expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
+    expectSettling(false);
   });
 });
 
