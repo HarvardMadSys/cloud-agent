@@ -235,6 +235,7 @@ def create_app() -> FastAPI:
         usage,
         user_profile,
         waitlist,
+        weather,
         work_insights,
     )
 
@@ -266,6 +267,7 @@ def create_app() -> FastAPI:
         skills,
         environments,
         work_insights,
+        weather,
         queue_status,
         agent_memory,
         user_profile,

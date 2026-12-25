@@ -39,6 +39,7 @@ export function agentConfig(overrides: Partial<AgentConfigApi> = {}): AgentConfi
     model_connections_enabled: true,
     model_sign_in: null,
     kept_models: false,
+    weather_enabled: false,
     model_connection_required: false,
     disabled_model_connections: 0,
     runtime_reasoning_efforts: {},
