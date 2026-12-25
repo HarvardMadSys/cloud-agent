@@ -1,28 +1,23 @@
 'use client';
 
-import type { RefObject } from 'react';
 import { useT } from '@/components/providers';
 import { NimboArt } from './NimboArt';
-import { useNimbo } from './useNimbo';
+import { useNimbo, type NimboRole } from './useNimbo';
 
-/** Nimbo on the edge of the task box, to play with. It is out of the flow and moves nothing. */
-export function Nimbo({
-  taskBox,
-  cheering,
-}: {
-  taskBox: RefObject<HTMLTextAreaElement>;
-  /** A task is being started. */
-  cheering: boolean;
-}) {
+/**
+ * Nimbo, to play with: on the edge of the task box, where it is out of the flow and moves nothing,
+ * or `standing` in a page that has little else to show.
+ */
+export function Nimbo({ standing = false, ...role }: NimboRole & { standing?: boolean }) {
   const t = useT();
-  const { button, figure, mood, handlers } = useNimbo(taskBox, cheering);
+  const { button, figure, mood, handlers } = useNimbo(role);
   return (
     <button
       ref={button}
       type="button"
       aria-label={t('composer.nimbo')}
       data-mood={mood}
-      className="ui-nimbo"
+      className={standing ? 'ui-nimbo ui-nimbo-standing' : 'ui-nimbo'}
       {...handlers}
     >
       <span ref={figure} className="block h-full w-full origin-bottom">

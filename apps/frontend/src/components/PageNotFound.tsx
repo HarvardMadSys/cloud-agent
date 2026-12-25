@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useDocumentTitle } from '@/components/DocumentTitle';
+import { Nimbo } from '@/components/features/agents/composer/nimbo/Nimbo';
 import { useT } from '@/components/providers/LocaleProvider';
 import { ScreenMessage } from '@/components/ui/ScreenMessage';
 
@@ -12,6 +13,7 @@ export function PageNotFound({ as }: { as?: 'main' }) {
   return (
     <ScreenMessage
       as={as}
+      figure={<Nimbo standing rest="stormy" />}
       title={t('notFound.title')}
       actions={
         <Link href="/" className="ui-button ui-button-secondary">

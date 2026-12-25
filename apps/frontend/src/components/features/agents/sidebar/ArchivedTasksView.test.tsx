@@ -682,6 +682,7 @@ describe('archived session management', () => {
     await screen.findByRole('button', { name: 'Unarchive Session one' });
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nothing like it' } });
     const clear = await screen.findByRole('button', { name: 'Clear filters' });
+    expect(screen.queryByRole('button', { name: 'Play with Nimbo' })).not.toBeInTheDocument();
     let answer = () => {};
     mocks.list.mockImplementation(
       (options: AgentSessionListOptions) =>
@@ -704,6 +705,10 @@ describe('archived session management', () => {
     expect(await screen.findByText('No archived tasks yet')).toBeVisible();
     const page = screen.getByRole('region', { name: 'Archived tasks' });
     expect(page).not.toHaveTextContent(/session/i);
+    expect(within(page).getByRole('button', { name: 'Play with Nimbo' })).toHaveAttribute(
+      'data-mood',
+      'asleep',
+    );
     expect(screen.queryByRole('button', { name: /Permanently delete/ })).not.toBeInTheDocument();
     sessions = [session('one')];
     act(() => announceAgentSessionsChanged({ threadIds: ['thread-one'], archived: true }));

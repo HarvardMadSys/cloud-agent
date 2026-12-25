@@ -1002,6 +1002,14 @@
     }
   }
 
+  .ui-nimbo-standing {
+    position: relative;
+    right: auto;
+    bottom: auto;
+    width: 104px;
+    height: 90px;
+  }
+
   .ui-nimbo svg * {
     transform-box: fill-box;
   }
