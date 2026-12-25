@@ -44,6 +44,14 @@ describe('the open conversation’s sidebar icon', () => {
     expect(icon()).toHaveAccessibleName('Running');
   });
 
+  it('follows the page’s turn as it waits for a sign-in and goes on', () => {
+    render(<ConversationStatusIcon job={listed} />);
+    show({ ...listed, signInWait: true });
+    expect(icon()).toHaveAccessibleName('Waiting for sign-in');
+    show(listed);
+    expect(icon()).toHaveAccessibleName('Running');
+  });
+
   it('takes its own list’s reading of the same turn once the list has the turn ended', () => {
     // The page's stream stalled with the turn running; the list read its end.
     show(listed);

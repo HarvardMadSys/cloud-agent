@@ -260,6 +260,8 @@ export interface OutcomeSignIn {
    * them to send again, with its files when it had any.
    */
   resend: 'auto' | 'manual' | 'files';
+  /** The turn is still running and goes on by itself once the owner is signed in. */
+  waiting?: boolean;
   onSignIn: () => void;
 }
 
@@ -270,13 +272,14 @@ const RESEND_NOTES = {
 } as const;
 
 /**
- * A turn whose agent was not signed in to its owner's own subscription. The button opens the
+ * A turn whose agent is not signed in to its owner's own subscription: one that waits for it, or
+ * one that ended for want of it. The button opens the
  * task's Terminal tab with the agent's own login running.
  */
 function SignInRequiredCard({ job, signIn }: { job: AgentJob; signIn: OutcomeSignIn }) {
   const t = useT();
   // On a task's first turn signing in is its first step, not something that went wrong.
-  const starting = job.turnNo === 1;
+  const starting = signIn.waiting || job.turnNo === 1;
   return (
     <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -289,7 +292,7 @@ function SignInRequiredCard({ job, signIn }: { job: AgentJob; signIn: OutcomeSig
           </p>
           <p className="mt-0.5 text-xs text-secondary">
             {t(
-              starting && signIn.resend === 'auto'
+              signIn.waiting || (starting && signIn.resend === 'auto')
                 ? 'subscription.startRuns'
                 : RESEND_NOTES[signIn.resend],
             )}
@@ -454,7 +457,7 @@ export function OutcomeCard({
   onOpenDiff: () => void;
   onReview?: () => void;
   onWatchPr?: () => void;
-  /** The sign-in a turn that failed for want of it offers, when this chat can. */
+  /** The sign-in a turn that waits for it or failed for want of it offers, when this chat can. */
   signIn?: OutcomeSignIn;
   firstRun?: boolean;
   onOpenRun?: () => void;
@@ -484,6 +487,8 @@ export function OutcomeCard({
           left={left}
           onOpenDiff={onOpenDiff}
         />
+      ) : signIn?.waiting ? (
+        <SignInRequiredCard job={job} signIn={signIn} />
       ) : null}
       <TurnActionRow
         jobId={job.id}

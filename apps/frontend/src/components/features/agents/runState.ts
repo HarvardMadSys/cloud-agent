@@ -9,6 +9,7 @@ import type { AgentJob } from './types';
 export type RunState =
   | 'queued'
   | 'settingUp'
+  | 'signInWait'
   | 'starting'
   | 'awaitingFirst'
   | 'thinking'
@@ -20,9 +21,14 @@ export type RunState =
   | 'signIn'
   | 'failed';
 
-type SignInJob = Pick<AgentJob, 'state' | 'conversationState' | 'failureCause'>;
+type SignInJob = Pick<AgentJob, 'state' | 'conversationState' | 'failureCause' | 'signInWait'>;
 
 export type RunStateJob = Pick<AgentJob, 'cancelRequested' | 'liveNote' | 'liveStage'> & SignInJob;
+
+/** Whether a turn is running and waits for its owner to sign in to its agent's own plan. */
+export function runWaitsForSignIn(job: Pick<AgentJob, 'state' | 'signInWait'>): boolean {
+  return job.state === 'running' && job.signInWait === true;
+}
 
 /**
  * Whether a turn ended because its agent was not signed in to its owner's own plan and is still
@@ -63,7 +69,7 @@ export function runState(
   if (job.state === 'failed') return waitsForSignIn(job, latest) ? 'signIn' : 'failed';
   if (stopping || job.cancelRequested) return 'stopping';
   if (job.state === 'queued') return 'queued';
-  return runningState(job);
+  return runWaitsForSignIn(job) ? 'signInWait' : runningState(job);
 }
 
 const ENDED: ReadonlySet<RunState> = new Set(['done', 'stopped', 'signIn', 'failed']);
@@ -75,6 +81,8 @@ export function isLiveRunState(state: RunState): boolean {
 export const RUN_STATE_LABELS: Record<RunState, TranslationKey> = {
   queued: 'runState.queued',
   settingUp: 'runState.settingUp',
+  // The sidebar's words, so the two say it alike.
+  signInWait: 'conversation.state.signIn',
   starting: 'runState.starting',
   awaitingFirst: 'runState.awaitingFirst',
   thinking: 'runState.thinking',
@@ -83,7 +91,6 @@ export const RUN_STATE_LABELS: Record<RunState, TranslationKey> = {
   stopping: 'runState.stopping',
   done: 'runState.done',
   stopped: 'runState.stopped',
-  // The sidebar's words, so the two say it alike.
   signIn: 'conversation.state.signIn',
   failed: 'runState.failed',
 };

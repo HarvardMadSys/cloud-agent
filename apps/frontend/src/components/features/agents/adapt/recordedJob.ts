@@ -70,6 +70,7 @@ export function recordedJob(job: AgentJobApi): AgentJob {
     state: toDisplayState(job),
     cancelRequested: job.cancel_requested,
     conversationState: job.conversation_state,
+    ...(job.waiting_for_sign_in ? { signInWait: true } : {}),
     stateNote: job.detail ? ownerFailureMessage(job.detail) : undefined,
     ...(failureCause ? { failureCause } : {}),
     ...(job.thread_preview ? { threadPreview: true } : {}),

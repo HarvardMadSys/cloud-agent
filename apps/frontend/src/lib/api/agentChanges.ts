@@ -17,6 +17,7 @@ export interface AgentJobChangeApi {
   revision?: number;
   state?: AgentJobApi['state'];
   conversation_state?: AgentJobApi['conversation_state'];
+  waiting_for_sign_in?: boolean;
   published_pr_url?: string | null;
 }
 

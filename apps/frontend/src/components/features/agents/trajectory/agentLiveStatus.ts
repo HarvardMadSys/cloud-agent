@@ -239,6 +239,11 @@ function readStart(phase: string, payload: Record<string, unknown>, activity: Ac
   } else if (phase === 'workspace_ready' && !activity.responded) {
     // A process still running from an earlier turn only takes the prompt.
     activity.response = activity.processLive ? 'first' : 'starting';
+  } else if (phase === 'subscription_sign_in_waiting') {
+    // The run's state says this wait, and the agent's start is timed from the sign-in.
+    activity.response = undefined;
+  } else if (phase === 'subscription_signed_in') {
+    activity.response = 'starting';
   } else if (phase === 'turn_started') {
     if (activity.response !== 'starting' || !activity.announcesItself) awaitResponse(activity);
   } else if (phase === 'init' || phase === 'api_retry') {

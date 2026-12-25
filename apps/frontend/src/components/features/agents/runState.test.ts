@@ -69,6 +69,15 @@ describe('where a run stands', () => {
     expect(runState(signIn, { latest: false })).toBe('failed');
   });
 
+  it('waits for the owner’s sign-in while the running turn does, until it is stopped or ends', () => {
+    const waiting = { ...running, signInWait: true, liveStage: 'agent' } as const;
+    expect(latestState(waiting)).toBe('signInWait');
+    expect(isLiveRunState('signInWait')).toBe(true);
+    expect(latestState(waiting, true)).toBe('stopping');
+    expect(latestState({ ...waiting, state: 'failed' })).toBe('failed');
+    expect(latestState({ ...waiting, state: 'cancelled' })).toBe('stopped');
+  });
+
   it('is stopping from the Stop request until the run has ended', () => {
     expect(latestState({ ...running, liveNote: 'Running tool call' }, true)).toBe('stopping');
     expect(latestState({ ...running, liveStage: 'settled', cancelRequested: true })).toBe(

@@ -8,6 +8,7 @@ import { APIError, failureText } from '@/lib/utils/errors';
 import { chatSignIn } from '../composer/providedModels';
 import type { PendingQueue } from '../composer/usePendingMessages';
 import { hasLostContext, isActiveJobState } from '../conversationJob';
+import { runWaitsForSignIn } from '../runState';
 import type { AgentJob } from '../types';
 import type { OutcomeSignIn } from './RunOutcome';
 import type { JobDetailPanels } from './useJobDetailPanels';
@@ -36,10 +37,16 @@ function resendOf(job: AgentJob, queue: PendingQueue): OutcomeSignIn['resend'] {
   return latest && !job.goalTurn && job.prompt?.trim() ? 'auto' : 'manual';
 }
 
+/** Whether the turn ended because its agent was not signed in. */
+function endedSignedOut(job: AgentJob): boolean {
+  return job.state === 'failed' && job.failureCause === 'subscription_sign_in_required';
+}
+
 /**
- * The one-click sign-in on a turn that failed because its agent was not signed in to its owner's
- * own subscription. It opens the Terminal tab with the agent's own login running; once that
- * succeeds, the failed message goes again as the next turn, if nothing has come after it.
+ * The one-click sign-in on a turn whose agent is not signed in to its owner's own subscription. It
+ * opens the Terminal tab with the agent's own login running. A turn that waits for the sign-in then
+ * goes on by itself; the message of one that ended without it goes again as the next turn, if
+ * nothing has come after it.
  */
 export function useSignInAgain({
   job,
@@ -56,10 +63,10 @@ export function useSignInAgain({
 }): { outcome: OutcomeSignIn | undefined; signedIn: () => void } {
   const t = useT();
   // Armed by the card's button. It outlives a login that fails, so a later sign-in that succeeds
-  // still sends the message.
+  // still sends the message, and a turn that stops waiting before its owner has signed in.
   const resend = useRef<Resend | null>(null);
-  const latest = useRef({ queue, onError, t });
-  latest.current = { queue, onError, t };
+  const latest = useRef({ job, queue, onError, t });
+  latest.current = { job, queue, onError, t };
   // A message that is no longer the latest turn is not sent.
   useEffect(() => {
     if (resend.current && queue.latestJobId && queue.latestJobId !== resend.current.jobId) {
@@ -68,30 +75,33 @@ export function useSignInAgain({
   }, [queue.latestJobId]);
 
   const signedIn = useCallback(() => {
+    const { job: shown } = latest.current;
+    // The turn takes the sign-in itself, and may find its agent still signed out.
+    if (isActiveJobState(shown.state)) return;
     const pending = resend.current;
     resend.current = null;
-    if (pending) void sendAgain(pending, latest);
+    if (pending?.jobId === shown.id && endedSignedOut(shown)) void sendAgain(pending, latest);
   }, []);
 
   const target = chatSignIn(config, job.modelConnectionId, job.runtime);
+  const waiting = runWaitsForSignIn(job) && !job.cancelRequested;
   const offered =
     Boolean(target) &&
-    job.state === 'failed' &&
-    job.failureCause === 'subscription_sign_in_required' &&
-    !job.archivedAt &&
-    !hasLostContext(job);
+    (waiting || (endedSignedOut(job) && !hasLostContext(job))) &&
+    !job.archivedAt;
   const kind = offered ? resendOf(job, queue) : 'manual';
   const onSignIn = () => {
     resend.current =
       kind === 'auto' ? { threadId: job.threadId, jobId: job.id, prompt: job.prompt ?? '' } : null;
     panels.requestSignIn();
   };
-  useSignInFirst(job, offered && kind === 'auto', onSignIn);
+  useSignInFirst(job, offered && (waiting || kind === 'auto'), onSignIn);
   if (!target || !offered) return { outcome: undefined, signedIn };
   const outcome: OutcomeSignIn = {
     agent: target.agent,
     account: target.account,
     resend: kind,
+    ...(waiting ? { waiting } : {}),
     onSignIn,
   };
   return { outcome, signedIn };
@@ -99,14 +109,14 @@ export function useSignInAgain({
 
 /**
  * Opens the sign-in at once for a turn this page watched start. Once per turn, and never for one
- * that had already ended when the page opened it.
+ * that already waited for it or had ended when the page opened it: a sign-in may be open there.
  */
 function useSignInFirst(job: AgentJob, ready: boolean, start: () => void): void {
   const watched = useRef(new Set<string>());
   const started = useRef(new Set<string>());
   const latestStart = useRef(start);
   latestStart.current = start;
-  if (isActiveJobState(job.state)) watched.current.add(job.id);
+  if (isActiveJobState(job.state) && !job.signInWait) watched.current.add(job.id);
   useEffect(() => {
     if (!ready || !watched.current.has(job.id) || started.current.has(job.id)) return;
     started.current.add(job.id);

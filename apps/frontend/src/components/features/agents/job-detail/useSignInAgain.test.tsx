@@ -253,3 +253,75 @@ describe('the sign-in a turn that failed for want of it offers', () => {
     await waitFor(() => expect(onError).toHaveBeenCalledWith('subscription.resendFailed'));
   });
 });
+
+describe('the sign-in a running turn waits for', () => {
+  const running = () =>
+    failedTurn({ state: 'running', conversation_state: 'running', detail: null });
+  const waiting = (fields: Partial<AgentJobApi> = {}) =>
+    failedTurn({
+      state: 'running',
+      conversation_state: 'running',
+      detail: null,
+      waiting_for_sign_in: true,
+      ...fields,
+    });
+
+  it('opens by itself once, and the turn goes on without its message being sent again', () => {
+    const { result, rerender, requestSignIn, queue } = render(running());
+    expect(result.current.outcome).toBeUndefined();
+    rerender({ job: waiting(), queue });
+    expect(requestSignIn).toHaveBeenCalledOnce();
+    expect(result.current.outcome).toMatchObject({ waiting: true, account: 'ChatGPT' });
+
+    act(() => result.current.signedIn());
+    rerender({ job: running(), queue });
+    expect(result.current.outcome).toBeUndefined();
+    // The login succeeded and the agent is still signed out: the turn waits again.
+    rerender({ job: waiting(), queue });
+    expect(requestSignIn).toHaveBeenCalledOnce();
+    expect(result.current.outcome).toMatchObject({ waiting: true });
+    expect(submitThreadMessage).not.toHaveBeenCalled();
+  });
+
+  it('opens it for a message with files or behind others, which the turn still holds', () => {
+    const queue = pendingQueue({ messages: [{ id: 'pm_1' } as PendingMessageApi] });
+    const { rerender, requestSignIn } = render(running(), { queue });
+    const attachments = [{ id: 1, path: 'data.csv', size_bytes: 12, content_type: 'text/csv' }];
+    rerender({ job: waiting({ attachments }), queue });
+    expect(requestSignIn).toHaveBeenCalledOnce();
+  });
+
+  it('is left to its button on a page opened during the wait, where a login may be running', () => {
+    const { result, requestSignIn } = render(waiting());
+    expect(requestSignIn).not.toHaveBeenCalled();
+    act(() => result.current.outcome?.onSignIn());
+    expect(requestSignIn).toHaveBeenCalledOnce();
+  });
+
+  it('sends the message again when the login ends after the turn stopped waiting', async () => {
+    const { result, rerender, requestSignIn, queue } = render(running());
+    rerender({ job: waiting(), queue });
+    rerender({ job: failedTurn(), queue });
+    // The login the wait opened is still the one to finish.
+    expect(requestSignIn).toHaveBeenCalledOnce();
+    act(() => result.current.signedIn());
+    await waitFor(() => expect(queue.apply).toHaveBeenCalledWith(NEXT_TURN));
+  });
+
+  it.each([
+    ['stopped', { state: 'cancelled', conversation_state: 'idle' }],
+    ['failed another way', { state: 'failed', conversation_state: 'failed', detail: 'boom' }],
+  ] as const)('sends nothing for a turn that was %s', (_case, end) => {
+    const { result, rerender, queue } = render(running());
+    rerender({ job: waiting(), queue });
+    rerender({ job: failedTurn({ detail: null, ...end }), queue });
+    act(() => result.current.signedIn());
+    expect(submitThreadMessage).not.toHaveBeenCalled();
+  });
+
+  it('is offered no more once the turn is being stopped, or on an archived chat', () => {
+    expect(render(waiting({ cancel_requested: true })).result.current.outcome).toBeUndefined();
+    const archived = waiting({ archived_at: '2026-12-09T00:00:00Z' });
+    expect(render(archived).result.current.outcome).toBeUndefined();
+  });
+});
