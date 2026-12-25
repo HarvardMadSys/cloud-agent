@@ -350,6 +350,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       >
         {/* Before the prompt, where the caret starts: Tab goes on to the task's own controls. */}
         <NimboOnBox
+          account={userId}
           locked={locked}
           noRepositories={noRepositories}
           config={config}

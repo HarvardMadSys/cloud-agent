@@ -1011,6 +1011,32 @@
     height: 90px;
   }
 
+  /* What Nimbo says, beside it and over the heading. */
+  .ui-nimbo-bubble {
+    @apply ui-enter absolute z-20 rounded-xl border border-border bg-surface-raised px-3 py-2.5 text-left text-xs leading-5 text-secondary shadow-lg outline-none;
+    right: 76px;
+    bottom: calc(100% + 4px);
+    width: max-content;
+    max-width: min(17rem, calc(100% - 88px));
+  }
+
+  .ui-nimbo-bubble::after {
+    @apply absolute border-b border-r border-border bg-surface-raised;
+    right: -5px;
+    bottom: 16px;
+    width: 9px;
+    height: 9px;
+    content: '';
+    transform: rotate(-45deg);
+  }
+
+  @media (min-width: 640px) {
+    .ui-nimbo-bubble {
+      right: 114px;
+      bottom: calc(100% + 8px);
+    }
+  }
+
   .ui-nimbo svg * {
     transform-box: fill-box;
   }
@@ -1053,20 +1079,20 @@
     animation: ui-nimbo-blink 5.2s linear infinite;
   }
 
-  .ui-nimbo-feet rect {
+  .ui-nimbo-foot {
     transform-origin: 50% 0;
     animation: ui-nimbo-kick 2.8s ease-in-out infinite alternate;
   }
 
-  .ui-nimbo-feet rect:last-child {
+  .ui-nimbo-feet > g:last-child .ui-nimbo-foot {
     animation-delay: -1.4s;
   }
 
-  .ui-nimbo[data-mood='held'] .ui-nimbo-feet rect {
+  .ui-nimbo[data-mood='held'] .ui-nimbo-foot {
     animation: ui-nimbo-kick 0.28s ease-in-out infinite alternate;
   }
 
-  .ui-nimbo[data-mood='asleep'] .ui-nimbo-feet rect {
+  .ui-nimbo[data-mood='asleep'] .ui-nimbo-foot {
     animation: none;
   }
 
@@ -1079,8 +1105,125 @@
     animation: ui-nimbo-rain 0.7s linear infinite;
   }
 
-  .ui-nimbo-rain path:nth-child(even) {
+  .ui-nimbo-rain[data-pace='slow'] path {
+    animation: ui-nimbo-rain 1.3s linear infinite;
+  }
+
+  .ui-nimbo-rain[data-pace='fast'] path {
+    animation: ui-nimbo-rain 0.45s linear infinite;
+  }
+
+  .ui-nimbo-rain[class] path:nth-child(even) {
     animation-delay: -0.35s;
+  }
+
+  /* The weather outside (`NimboWeather.tsx`). */
+  .ui-nimbo[data-sky='cloudy'] .ui-nimbo-puff,
+  .ui-nimbo[data-sky='drizzle'] .ui-nimbo-puff {
+    fill: #d3dcec;
+  }
+
+  .ui-nimbo[data-sky='rain'] .ui-nimbo-puff {
+    fill: #c0cce1;
+  }
+
+  .ui-nimbo[data-sky='thunder'] .ui-nimbo-puff {
+    fill: #aab6cd;
+  }
+
+  .ui-nimbo-body[data-windy] {
+    rotate: 4deg;
+  }
+
+  .ui-nimbo-body[data-windy] .ui-nimbo-scarf {
+    animation: ui-nimbo-kick 0.36s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo-rays {
+    transform-origin: center;
+    animation: ui-nimbo-turn 24s linear infinite;
+  }
+
+  .ui-nimbo-stars path {
+    transform-origin: center;
+    animation: ui-nimbo-spark 1.8s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo-stars path:nth-child(2) {
+    animation-delay: -0.7s;
+  }
+
+  .ui-nimbo-stars path:nth-child(3) {
+    animation-delay: -1.3s;
+  }
+
+  .ui-nimbo-friend {
+    fill: #eef2fa;
+    animation: ui-nimbo-drift 5s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo-wind path {
+    animation: ui-nimbo-gust 1.8s ease-in-out infinite;
+  }
+
+  .ui-nimbo-wind path:nth-child(2) {
+    animation-delay: -0.6s;
+  }
+
+  .ui-nimbo-wind path:nth-child(3) {
+    animation-delay: -1.2s;
+  }
+
+  .ui-nimbo-wind .ui-nimbo-leaf {
+    transform-origin: center;
+    animation: ui-nimbo-leaf 3.6s linear infinite;
+  }
+
+  .ui-nimbo-snow circle {
+    animation: ui-nimbo-snow 3.4s linear infinite;
+  }
+
+  .ui-nimbo-snow circle:nth-child(2n) {
+    animation: ui-nimbo-snow 4.3s linear -1.6s infinite;
+  }
+
+  .ui-nimbo-snow circle:nth-child(3n) {
+    animation-delay: -2.7s;
+  }
+
+  .ui-nimbo-snowcap {
+    transition:
+      transform var(--ui-duration-gentle) var(--ui-ease),
+      opacity var(--ui-duration-gentle) var(--ui-ease);
+  }
+
+  /* A poke shakes it off. */
+  .ui-nimbo[data-mood='happy'] .ui-nimbo-snowcap {
+    opacity: 0;
+    transform: translateY(46px);
+  }
+
+  .ui-nimbo-fog path {
+    stroke: rgb(203 213 231 / 0.88);
+    animation: ui-nimbo-drift 4.6s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo-fog path:nth-child(2) {
+    animation-direction: alternate-reverse;
+  }
+
+  /* Two short flashes in each round, well under three in a second. */
+  .ui-nimbo-bolt {
+    animation: ui-nimbo-bolt 4.2s linear infinite;
+  }
+
+  .ui-nimbo-body[data-freezing] .ui-nimbo-cheeks {
+    opacity: 1;
+  }
+
+  /* It shivers now and then. */
+  .ui-nimbo-body[data-freezing] .ui-nimbo-puff {
+    animation: ui-nimbo-shiver 4s linear infinite;
   }
 
   .ui-nimbo-rainbow {
@@ -1138,6 +1281,106 @@
     to {
       opacity: 0;
       transform: translateY(16px);
+    }
+  }
+
+  @keyframes ui-nimbo-turn {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+
+  @keyframes ui-nimbo-shiver {
+    0%,
+    78%,
+    100% {
+      transform: none;
+    }
+    81%,
+    87%,
+    93% {
+      transform: translateX(-1.4px);
+    }
+    84%,
+    90%,
+    96% {
+      transform: translateX(1.4px);
+    }
+  }
+
+  @keyframes ui-nimbo-drift {
+    from {
+      transform: translateX(-5px);
+    }
+    to {
+      transform: translateX(6px);
+    }
+  }
+
+  @keyframes ui-nimbo-gust {
+    from {
+      opacity: 0;
+      transform: translateX(-12px);
+    }
+    40%,
+    60% {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+      transform: translateX(14px);
+    }
+  }
+
+  @keyframes ui-nimbo-leaf {
+    from {
+      opacity: 0;
+      transform: translate(-20px, 0) rotate(0);
+    }
+    15%,
+    80% {
+      opacity: 1;
+    }
+    50% {
+      transform: translate(50px, -16px) rotate(200deg);
+    }
+    to {
+      opacity: 0;
+      transform: translate(125px, 6px) rotate(420deg);
+    }
+  }
+
+  @keyframes ui-nimbo-snow {
+    from {
+      opacity: 0;
+      transform: translate(0, -14px);
+    }
+    15%,
+    75% {
+      opacity: 1;
+    }
+    50% {
+      transform: translate(5px, 8px);
+    }
+    to {
+      opacity: 0;
+      transform: translate(-2px, 32px);
+    }
+  }
+
+  @keyframes ui-nimbo-bolt {
+    0%,
+    6%,
+    12%,
+    40% {
+      opacity: 1;
+    }
+    9% {
+      opacity: 0.25;
+    }
+    55%,
+    97% {
+      opacity: 0;
     }
   }
 

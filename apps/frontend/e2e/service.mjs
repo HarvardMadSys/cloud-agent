@@ -305,6 +305,7 @@ export function createFixture() {
         kept_sign_in_runtimes: [],
         model_sign_in: null,
         kept_models: false,
+        weather_enabled: false,
         github_connected: true,
         github_install_url: null,
         github_load_status: 'ready',

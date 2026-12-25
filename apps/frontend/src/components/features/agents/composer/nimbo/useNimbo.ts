@@ -101,10 +101,12 @@ export interface NimboRole {
   cheering?: boolean;
   /** How it feels when nothing happens. Calm, it falls asleep when left alone. */
   rest?: 'calm' | 'stormy' | 'asleep';
+  /** Told of each poke it answers, and of being picked up. */
+  onPlay?: (how: 'poke' | 'held') => void;
 }
 
 /** What Nimbo does: it looks about, sleeps, and answers a poke, a stroke and being picked up. */
-export function useNimbo({ taskBox, cheering = false, rest = 'calm' }: NimboRole) {
+export function useNimbo({ taskBox, cheering = false, rest = 'calm', onPlay }: NimboRole) {
   const button = useRef<HTMLButtonElement>(null);
   /** What moves in a trick. The button stays, so the next poke does not miss it. */
   const figure = useRef<HTMLSpanElement>(null);
@@ -213,6 +215,7 @@ export function useNimbo({ taskBox, cheering = false, rest = 'calm' }: NimboRole
 
   const poke = () => {
     if (!minds()) return;
+    onPlay?.('poke');
     const now = Date.now();
     const count = now - pokes.current.last < POKE_GAP_MS ? pokes.current.count + 1 : 1;
     pokes.current = { count, last: now, rainsUntil: 0 };
@@ -277,6 +280,7 @@ export function useNimbo({ taskBox, cheering = false, rest = 'calm' }: NimboRole
     if (!now.held && Math.hypot(x, y) < PICKED_UP_PX) return;
     if (!now.held) {
       now.held = true;
+      onPlay?.('held');
       pokes.current.rainsUntil = 0;
       feel('held');
     }

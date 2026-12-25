@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { NimboSettings } from './NimboSettings';
 import { NotificationSettings } from './NotificationSettings';
 import { ProfileSettings } from './ProfileSettings';
 import { SettingsPage } from './SettingsPage';
@@ -14,6 +15,7 @@ export function MySettingsView() {
       <ProfileSettings />
       <NotificationSettings />
       <TaskListSettings />
+      <NimboSettings />
     </SettingsPage>
   );
 }
