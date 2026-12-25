@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import json
 import logging
 from contextlib import asynccontextmanager
@@ -19,7 +20,7 @@ from cloud_agent.providers.weather import WeatherUnavailable, current_weather
 from cloud_agent.schemas.weather import Weather
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Callable
 
 PLACE = (12.3, -45.6)
 SUNNY = Weather(sky="clear", heavy=False, is_day=True, temperature_c=20, wind_kmh=5)
@@ -61,6 +62,13 @@ CODES = {
 def _answer(**changes: Any) -> dict[str, Any]:
     current = {"temperature_2m": 5.3, "weather_code": 3, "is_day": 1, "wind_speed_10m": 18.0}
     return {"latitude": 12.31, "longitude": -45.58, "current": {**current, **changes}}
+
+
+def _encoded(encoding: str, body: bytes) -> httpx.Response:
+    """An answer whose body is still to be read, as from the network."""
+    return httpx.Response(
+        200, headers={"Content-Encoding": encoding}, stream=httpx.ByteStream(body)
+    )
 
 
 async def _ask(answer: httpx.Response | Exception) -> tuple[Weather, httpx.Request]:
@@ -107,6 +115,12 @@ async def test_each_code_has_its_sky(code: int, shown: tuple[str, bool]) -> None
     assert (weather.sky, weather.heavy) == shown
 
 
+async def test_an_answer_that_names_no_compression_is_read() -> None:
+    weather, request = await _ask(_encoded("identity", json.dumps(_answer()).encode()))
+    assert weather.sky == "cloudy"
+    assert request.headers["accept-encoding"] == "identity"
+
+
 @pytest.mark.parametrize(
     ("answer", "category"),
     [
@@ -126,6 +140,9 @@ async def test_each_code_has_its_sky(code: int, shown: tuple[str, bool]) -> None
         (httpx.Response(200, text="<html>"), "invalid_answer"),
         (httpx.Response(200, text="[" * 16_000), "invalid_answer"),
         (httpx.Response(200, content=b" " * (provider.MAX_RESPONSE_BYTES + 1)), "answer_too_large"),
+        (_encoded("gzip", gzip.compress(json.dumps(_answer()).encode())), "compressed_answer"),
+        (_encoded("identity, gzip", gzip.compress(b" " * 5_000_000)), "compressed_answer"),
+        (_encoded("br", b"x"), "compressed_answer"),
         (httpx.Response(302, headers={"Location": "https://elsewhere.example/"}), "http_302"),
         (httpx.Response(429, json={"error": True}), "http_429"),
         (httpx.Response(503), "http_503"),
@@ -196,6 +213,18 @@ async def test_no_log_line_names_the_place(
         assert "latitude" not in line
 
 
+class _Timer:
+    """One pending expiry on the test's clock."""
+
+    def __init__(self, due: float, callback: Callable[[], None]) -> None:
+        self.due = due
+        self.callback = callback
+        self.cancelled = False
+
+    def cancel(self) -> None:
+        self.cancelled = True
+
+
 class _Service:
     """A weather service that counts its calls, on a clock the test moves."""
 
@@ -205,7 +234,8 @@ class _Service:
         self.failure: Exception | None = None
         self.gate = asyncio.Event()
         self.gate.set()
-        self.reader = WeatherReader(self._read, clock=lambda: self.now)
+        self.timers: list[_Timer] = []
+        self.reader = WeatherReader(self._read, clock=lambda: self.now, later=self._later)
 
     async def _read(self, place: tuple[float, float]) -> Weather:
         self.asked.append(place)
@@ -214,17 +244,46 @@ class _Service:
             raise self.failure
         return SUNNY
 
+    def _later(self, seconds: float, callback: Callable[[], None]) -> Any:
+        self.timers.append(_Timer(self.now + seconds, callback))
+        return self.timers[-1]
 
-async def test_an_answer_is_shared_and_kept_for_fifteen_minutes() -> None:
+    @property
+    def pending(self) -> list[_Timer]:
+        return [timer for timer in self.timers if not timer.cancelled]
+
+    async def advance(self, seconds: float) -> None:
+        """Move the clock, and run what came due."""
+        await asyncio.sleep(0)
+        self.now += seconds
+        due = [timer for timer in self.pending if timer.due <= self.now]
+        self.timers = [timer for timer in self.pending if timer not in due]
+        for timer in due:
+            timer.callback()
+
+
+async def test_an_account_keeps_its_answer_for_fifteen_minutes() -> None:
     service_ = _Service()
     assert await service_.reader.weather(PLACE, user_id="a") == SUNNY
-    service_.now += service.ANSWER_SECONDS - 1
-    assert await service_.reader.weather(PLACE, user_id="b") == SUNNY
+    await service_.advance(service.ANSWER_SECONDS - 1)
+    assert await service_.reader.weather(PLACE, user_id="a") == SUNNY
     assert service_.asked == [PLACE]
 
-    service_.now += 1
-    assert await service_.reader.weather(PLACE, user_id="b") == SUNNY
+    await service_.advance(1)
+    # Gone though nobody asked again.
+    assert service_.reader._answers == {}
+    assert await service_.reader.weather(PLACE, user_id="a") == SUNNY
     assert service_.asked == [PLACE, PLACE]
+
+
+async def test_the_loop_itself_removes_an_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The same with the running loop's own timer, and no request after the first."""
+    monkeypatch.setattr(service, "ANSWER_SECONDS", 0.01)
+    reader = WeatherReader(_Service()._read)
+    assert await reader.weather(PLACE, user_id="a") == SUNNY
+    async with asyncio.timeout(10):
+        while reader._answers:
+            await asyncio.sleep(0.005)
 
 
 @pytest.mark.parametrize("failure", [WeatherUnavailable("timeout"), RuntimeError("unforeseen")])
@@ -233,21 +292,46 @@ async def test_a_failure_is_no_weather_and_is_kept_for_a_minute(failure: Excepti
     service_.failure = failure
     assert await service_.reader.weather(PLACE, user_id="a") is None
     service_.failure = None
-    service_.now += service.FAILURE_SECONDS - 1
+    await service_.advance(service.FAILURE_SECONDS - 1)
     assert await service_.reader.weather(PLACE, user_id="a") is None
     assert len(service_.asked) == 1
 
-    service_.now += 1
+    await service_.advance(1)
     assert await service_.reader.weather(PLACE, user_id="a") == SUNNY
 
 
-async def test_readers_who_ask_at_once_share_one_call_that_outlives_the_first() -> None:
+async def test_an_account_learns_nothing_about_a_place_another_asked_for() -> None:
+    """With calls left it makes its own; with none left it gets none, whoever asked before."""
+    service_ = _Service()
+    assert await service_.reader.weather(PLACE, user_id="a") == SUNNY
+    assert await service_.reader.weather(PLACE, user_id="b") == SUNNY
+    assert service_.asked == [PLACE, PLACE]
+
+    for north in range(service.CALLS_PER_ACCOUNT_HOUR - 1):
+        await service_.reader.weather((float(north), 0.0), user_id="b")
+    asked = len(service_.asked)
+    unasked = (80.0, 0.0)
+    assert [await service_.reader.weather(p, user_id="b") for p in (PLACE, unasked)] == [None, None]
+    assert len(service_.asked) == asked
+
+
+async def test_an_account_learns_nothing_from_a_call_another_has_running() -> None:
+    service_ = _Service()
+    service_.gate.clear()
+    both = [asyncio.create_task(service_.reader.weather(PLACE, user_id=name)) for name in "ab"]
+    await asyncio.sleep(0.01)
+    assert service_.asked == [PLACE, PLACE]
+    service_.gate.set()
+    assert await asyncio.gather(*both) == [SUNNY, SUNNY]
+
+
+async def test_one_accounts_requests_at_once_share_a_call_that_outlives_the_first() -> None:
     service_ = _Service()
     service_.gate.clear()
     first, *others = [
-        asyncio.create_task(service_.reader.weather(PLACE, user_id=name)) for name in "abc"
+        asyncio.create_task(service_.reader.weather(PLACE, user_id="a")) for _ in range(3)
     ]
-    await asyncio.sleep(0)
+    await asyncio.sleep(0.01)
     first.cancel()
     await asyncio.sleep(0)
     service_.gate.set()
@@ -257,16 +341,68 @@ async def test_readers_who_ask_at_once_share_one_call_that_outlives_the_first() 
     assert service_.asked == [PLACE]
 
 
+async def test_another_place_replaces_an_answer_and_its_timer() -> None:
+    service_ = _Service()
+    other = (1.0, 2.0)
+    for place in (PLACE, other, PLACE):
+        assert await service_.reader.weather(place, user_id="a") == SUNNY
+        await service_.advance(1)
+        assert [answer.place for answer in service_.reader._answers.values()] == [place]
+        # A timer left behind would remove the newer answer early.
+        assert len(service_.pending) == 1
+    assert service_.asked == [PLACE, other, PLACE]
+
+
+async def test_another_place_replaces_a_call_that_still_runs() -> None:
+    """The first request still gets its answer, which is kept no longer than that."""
+    service_ = _Service()
+    service_.gate.clear()
+    other = (1.0, 2.0)
+    first = asyncio.create_task(service_.reader.weather(PLACE, user_id="a"))
+    await asyncio.sleep(0.01)
+    second = asyncio.create_task(service_.reader.weather(other, user_id="a"))
+    await asyncio.sleep(0.01)
+    service_.gate.set()
+
+    assert await asyncio.gather(first, second) == [SUNNY, SUNNY]
+    await asyncio.sleep(0)
+    assert service_.asked == [PLACE, other]
+    assert [answer.place for answer in service_.reader._answers.values()] == [other]
+    assert len(service_.pending) == 1
+
+
+async def test_an_answer_dropped_for_room_while_its_call_runs_logs_nothing(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(service, "MAX_ANSWERS", 1)
+    caplog.set_level(logging.DEBUG)
+    service_ = _Service()
+    service_.gate.clear()
+    first = asyncio.create_task(service_.reader.weather(PLACE, user_id="a"))
+    await asyncio.sleep(0.01)
+    second = asyncio.create_task(service_.reader.weather((1.0, 2.0), user_id="b"))
+    await asyncio.sleep(0.01)
+    assert list(service_.reader._answers) == ["b"]
+    service_.gate.set()
+
+    assert await asyncio.gather(first, second) == [SUNNY, SUNNY]
+    await asyncio.sleep(0)
+    assert list(service_.reader._answers) == ["b"]
+    assert len(service_.pending) == 1
+    assert not [r for r in caplog.records if r.name != "asyncio"]
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
 async def test_one_account_can_cause_only_so_many_calls_an_hour() -> None:
     service_ = _Service()
     places = [(float(north), 0.0) for north in range(service.CALLS_PER_ACCOUNT_HOUR + 1)]
     shown = [await service_.reader.weather(place, user_id="a") for place in places]
     assert shown == [SUNNY] * service.CALLS_PER_ACCOUNT_HOUR + [None]
 
-    # What is in memory costs nothing, and another account still gets what the first was refused.
-    assert await service_.reader.weather(places[0], user_id="a") == SUNNY
+    # The account's last answer costs nothing, and another account has calls of its own.
+    assert await service_.reader.weather(places[-2], user_id="a") == SUNNY
     assert await service_.reader.weather(places[-1], user_id="b") == SUNNY
-    service_.now += 3600
+    await service_.advance(3600)
     assert await service_.reader.weather((80.0, 0.0), user_id="a") == SUNNY
 
 
@@ -280,26 +416,18 @@ async def test_the_process_makes_only_so_many_calls(
     service_ = _Service()
 
     async def ask(count: int) -> list[Weather | None]:
+        place = (0.0, service_.now % 100)
         return [
-            await service_.reader.weather((float(n), service_.now % 100), user_id=f"owner-{n}")
-            for n in range(count)
+            await service_.reader.weather(place, user_id=f"owner-{number}")
+            for number in range(count)
         ]
 
     assert await ask(4) == [SUNNY] * 3 + [None]
-    service_.now += seconds - 1
+    await service_.advance(seconds - 1)
     assert await ask(1) == [None]
-    service_.now += 1
+    await service_.advance(1)
     assert await ask(4) == [SUNNY] * 3 + [None]
     assert len(service_.asked) == 6
-
-
-async def test_only_so_many_places_are_kept(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(service, "MAX_PLACES", 2)
-    service_ = _Service()
-    places = [(1.0, 0.0), (2.0, 0.0), (3.0, 0.0)]
-    for place in [*places, places[2], places[1], places[0]]:
-        assert await service_.reader.weather(place, user_id="a") == SUNNY
-    assert service_.asked == [*places, places[0]]
 
 
 def test_the_limits_stay_well_under_the_free_service() -> None:

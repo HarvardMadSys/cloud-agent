@@ -20,7 +20,7 @@ _READER = WeatherReader()
 
 
 def get_weather_reader() -> WeatherReader:
-    """Dependency: this process's one reader, so that readers share its answers and limits."""
+    """Dependency: this process's one reader, whose limits hold for all accounts together."""
     return _READER
 
 

@@ -1231,8 +1231,8 @@ access and no model connection.
 
 ## Local weather
 
-Nimbo, the web app's mascot, can show the weather where a user is. Only a user
-who turns this on sees it. The weather comes from
+Nimbo, the web app's mascot, can show the weather where a user is. A user turns
+this on in the web app, which sends no place before that. The weather comes from
 [Open-Meteo](https://open-meteo.com/), without a key.
 
 **What is sent.** The browser sends the user's place to the control plane in the
@@ -1242,11 +1242,14 @@ there. Open-Meteo sees the rounded place and the control plane's address, and
 nothing about the user: no address, account or cookie. Its terms say that its web
 server logs can hold coordinates and are deleted after 90 days.
 
-**What is kept.** The control plane keeps each place's answer in memory for 15
-minutes, or one minute if the call failed, for at most 2,048 places, and every
-user near that place gets the same answer. It also counts the calls each account
-caused, without their places. A place is never written to the database, a log or
-a metric.
+**What is kept.** The control plane keeps each account's last rounded place and
+its weather in memory, so for that time the account is linked with the place. It
+removes them 15 minutes after the answer, or one minute after a failed call. A
+request for another place replaces them. At most 2,048 accounts' answers are
+kept. An answer is never used for another account, which could otherwise find
+out that someone had asked about a place. The control plane also counts the
+calls each account caused, without their places. A place is never written to the
+database, a log or a metric.
 
 **Limits.** Open-Meteo's free service allows 600 calls a minute, 5,000 an hour
 and 10,000 a day from one address. A control-plane process makes at most 60 a

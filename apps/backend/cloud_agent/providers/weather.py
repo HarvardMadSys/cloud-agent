@@ -88,13 +88,15 @@ async def _read(client: httpx.AsyncClient, place: Place) -> bytes:
             "longitude": f"{longitude:.1f}",
             "current": "temperature_2m,weather_code,is_day,wind_speed_10m",
         },
-        # Uncompressed, so that the size limit also bounds what is held in memory.
         headers={"Accept": "application/json", "Accept-Encoding": "identity"},
         timeout=REQUEST_TIMEOUT_S,
         follow_redirects=False,
     ) as response:
         if response.status_code != 200:
             raise WeatherUnavailable(f"http_{response.status_code}")
+        # Reading a compressed body expands it before its size can be checked.
+        if response.headers.get("Content-Encoding", "identity").strip().lower() != "identity":
+            raise WeatherUnavailable("compressed_answer")
         body = bytearray()
         async for chunk in response.aiter_bytes():
             body.extend(chunk)
