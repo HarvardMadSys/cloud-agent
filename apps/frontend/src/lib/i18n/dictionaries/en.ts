@@ -20,6 +20,7 @@ import { sshServersEn } from './sshServers';
 import { settingsEn } from './settings';
 import { modelConnectionsEn } from './modelConnections';
 import { modelSetupEn } from './modelSetup';
+import { nimboEn } from './nimbo';
 import { environmentEditorEn } from './environmentEditor';
 import { environmentActionsEn } from './environmentActions';
 import { taskPageEn } from './taskPage';
@@ -58,6 +59,7 @@ export const en = {
   ...settingsEn,
   ...modelConnectionsEn,
   ...modelSetupEn,
+  ...nimboEn,
   ...environmentEditorEn,
   ...environmentActionsEn,
   ...taskPageEn,

@@ -1,0 +1,31 @@
+import type { nimboEn } from './nimbo';
+
+export const nimboZhCN: Record<keyof typeof nimboEn, string> = {
+  'nimbo.weather.invite': '要我显示你当地的天气吗？',
+  'nimbo.weather.uses': '会使用你的大致位置（约 11 公里）。',
+  'nimbo.weather.show': '显示',
+  'nimbo.weather.decline': '不用了',
+  'nimbo.weather.asking': '正在询问浏览器…',
+  'nimbo.weather.refused': '浏览器没有提供你的位置。你可以在浏览器的网站设置中允许。',
+  'nimbo.weather.unsupported': '此浏览器无法提供你的位置。',
+  'nimbo.weather.reading': '正在看看外面…',
+  'nimbo.weather.none': '我现在看不到天气。',
+  'nimbo.weather.now': '{sky}，{celsius} °C / {fahrenheit} °F',
+  'nimbo.weather.source': '天气数据来自 Open-Meteo.com',
+  'nimbo.weather.title': 'Nimbo',
+  'nimbo.weather.setting': '本地天气',
+  'nimbo.weather.about':
+    '“新建任务”页面上的小云朵 Nimbo 会显示你那里的天气。浏览器会把你的位置取整到约 11 公里，并保存到你关闭此功能为止。我们的服务器向 Open-Meteo 查询那里的天气，不会透露你是谁。Open-Meteo 的日志可能会保留该位置 90 天。',
+  'nimbo.sky.clear': '晴',
+  'nimbo.sky.partly_cloudy': '少云',
+  'nimbo.sky.cloudy': '阴',
+  'nimbo.sky.fog': '雾',
+  'nimbo.sky.drizzle': '毛毛雨',
+  'nimbo.sky.rain': '雨',
+  'nimbo.sky.snow': '雪',
+  'nimbo.sky.thunder': '雷雨',
+  'nimbo.sky.heavyDrizzle': '较强毛毛雨',
+  'nimbo.sky.heavyRain': '大雨',
+  'nimbo.sky.heavySnow': '大雪',
+  'nimbo.sky.heavyThunder': '强雷雨',
+};

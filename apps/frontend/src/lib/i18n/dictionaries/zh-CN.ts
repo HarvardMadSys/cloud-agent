@@ -30,6 +30,7 @@ import { composerZhCN } from './composer.zh-CN';
 import { attachmentsZhCN } from './attachments.zh-CN';
 import { modelConnectionsZhCN } from './modelConnections.zh-CN';
 import { modelSetupZhCN } from './modelSetup.zh-CN';
+import { nimboZhCN } from './nimbo.zh-CN';
 import { modelSignInZhCN } from './modelSignIn.zh-CN';
 import { modelSourcesZhCN } from './modelSources.zh-CN';
 import { providedModelsZhCN } from './providedModels.zh-CN';
@@ -108,6 +109,7 @@ export const zhCN: Record<TranslationKey, string> = {
   ...attachmentsZhCN,
   ...modelConnectionsZhCN,
   ...modelSetupZhCN,
+  ...nimboZhCN,
   ...modelSignInZhCN,
   ...modelSourcesZhCN,
   ...providedModelsZhCN,
