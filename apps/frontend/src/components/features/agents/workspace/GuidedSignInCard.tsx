@@ -2,8 +2,11 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useT } from '@/components/providers';
+import { CodeBox } from '@/components/ui/CodeBox';
 import { CopyButton } from '@/components/ui/CopyButton';
+import { useCopy } from '@/components/ui/CopyFeedback';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { FormField } from '@/components/ui/FormField';
 import { Spinner } from '@/components/ui/Spinner';
 import { parseCliSignInOutput, signInFlowKind } from './parseCliSignInOutput';
 
@@ -36,17 +39,11 @@ function DeviceCodePanel({
   code: string | null;
 }) {
   const t = useT();
-  const [copyNote, setCopyNote] = useState(false);
+  const { state: copyState, copy } = useCopy();
 
   async function copyAndOpen() {
-    if (code && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(code);
-        setCopyNote(true);
-        setTimeout(() => setCopyNote(false), 2500);
-      } catch {
-        // Clipboard access can be denied; still open the verification link.
-      }
+    if (code) {
+      await copy(code);
     }
     if (url) {
       window.open(url, '_blank', 'noopener,noreferrer');
@@ -58,7 +55,7 @@ function DeviceCodePanel({
       {code ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-3.5 py-2.5">
           <div className="min-w-0">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-muted">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted">
               {t('subscription.guidedCodeLabel')}
             </p>
             <p
@@ -88,7 +85,7 @@ function DeviceCodePanel({
               ? t('subscription.guidedCopyAndOpen', { account })
               : t('subscription.guidedOpen', { account })}
           </button>
-          {copyNote ? (
+          {copyState === 'copied' ? (
             <span role="status" className="text-xs text-secondary">
               {t('subscription.guidedCodeCopied')}
             </span>
@@ -157,32 +154,33 @@ function PasteCodePanel({
       ) : null}
 
       {onSubmitCode ? (
-        <form onSubmit={(event) => void submitPastedCode(event)} className="space-y-1.5">
-          <label
-            htmlFor={`guided-code-${runtime}`}
-            className="block text-xs font-medium text-secondary"
-          >
-            {t('subscription.guidedStepPaste', { account })}
-          </label>
-          <div className="flex gap-2">
-            <input
-              id={`guided-code-${runtime}`}
-              type="text"
-              value={pastedCode}
-              onChange={(event) => setPastedCode(event.target.value)}
-              placeholder={t('subscription.guidedPastePlaceholder')}
-              autoComplete="off"
-              spellCheck={false}
-              className="ui-input h-9 min-w-0 flex-1 font-mono text-xs"
-            />
-            <button
-              type="submit"
-              disabled={!pastedCode.trim() || submittingCode}
-              className="ui-button ui-button-secondary h-9 shrink-0 px-3 text-xs"
-            >
-              {submittingCode ? t('subscription.guidedSubmitting') : t('subscription.guidedSubmit')}
-            </button>
-          </div>
+        <form onSubmit={(event) => void submitPastedCode(event)}>
+          <FormField label={t('subscription.guidedStepPaste', { account })}>
+            {(control) => (
+              <div className="flex gap-2">
+                <input
+                  {...control}
+                  id={`guided-code-${runtime}`}
+                  type="text"
+                  value={pastedCode}
+                  onChange={(event) => setPastedCode(event.target.value)}
+                  placeholder={t('subscription.guidedPastePlaceholder')}
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="ui-input h-9 min-w-0 flex-1 font-mono text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={!pastedCode.trim() || submittingCode}
+                  className="ui-button ui-button-secondary h-9 shrink-0 px-3 text-xs"
+                >
+                  {submittingCode
+                    ? t('subscription.guidedSubmitting')
+                    : t('subscription.guidedSubmit')}
+                </button>
+              </div>
+            )}
+          </FormField>
         </form>
       ) : null}
     </div>
@@ -211,9 +209,13 @@ function RawTerminalDrawer({
         {t(open ? 'subscription.guidedHideTerminal' : 'subscription.guidedShowTerminal')}
       </button>
       {open ? (
-        <pre className="mt-2 max-h-44 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-border bg-surface-muted/60 p-3 font-mono text-[11px] leading-4 text-secondary">
+        <CodeBox
+          label={t('subscription.guidedShowTerminal')}
+          height="sm"
+          className="mt-2 break-all"
+        >
           {cleanText}
-        </pre>
+        </CodeBox>
       ) : null}
     </div>
   );
@@ -259,7 +261,7 @@ export function GuidedSignInCard({
       >
         <span
           aria-hidden="true"
-          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-xs font-semibold text-emerald-800 dark:text-emerald-300"
         >
           ✓
         </span>
