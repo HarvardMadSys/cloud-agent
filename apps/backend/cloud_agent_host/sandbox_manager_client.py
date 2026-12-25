@@ -33,6 +33,7 @@ from cloud_agent_host.session_lifecycle import (
     LISTED_MODELS_HEADER,
     LOADING_ACQUIRE_TIMEOUT_S,
     OWNER_READABLE_HEADER,
+    SIGN_IN_REQUIRED_HEADER,
     resident_start_timeout_s,
 )
 from cloud_agent_shared.environment import environment_payload
@@ -99,6 +100,8 @@ class SandboxManagerError(RuntimeError):
     owner_readable: bool = False
     #: Whether the stored checkpoint is what its record says, once a failed restore had read it.
     checkpoint_valid: bool | None = None
+    #: On a resident start its owner has to sign in for: the sign-ins finished before it.
+    sign_ins: int | None = None
 
     def __str__(self) -> str:
         return self.message
@@ -167,6 +170,12 @@ def _listed_models(response: httpx.Response) -> tuple[str, ...]:
 def _owner_readable(response: httpx.Response) -> bool:
     """Whether an error answer's detail is written for the chat's owner."""
     return response.headers.get(OWNER_READABLE_HEADER) == "1"
+
+
+def _sign_ins(response: httpx.Response) -> int | None:
+    """The sign-ins finished before a resident start that needs one; ``None`` for any other."""
+    value = response.headers.get(SIGN_IN_REQUIRED_HEADER, "")
+    return int(value) if value.isdecimal() else None
 
 
 def _body(model: BaseModel) -> dict[str, Any]:
@@ -321,6 +330,7 @@ class SandboxManagerClient:
                 checkpoint_valid={"1": True, "0": False}.get(
                     response.headers.get(CHECKPOINT_VALID_HEADER, "")
                 ),
+                sign_ins=_sign_ins(response),
             )
         try:
             body = response.json()
@@ -679,6 +689,15 @@ class SandboxManagerClient:
                     token=token, job_id=job_id, context_status=context_status
                 )
             ),
+            timeout=10.0,
+        )
+
+    def sign_in_wait(self, thread_id: str, *, token: str) -> dict[str, Any]:
+        """``sign_ins`` the member's terminals finished, and whether its owner ``stopped`` it."""
+        return self._shared_request(
+            thread_id,
+            "sign-in-wait",
+            _body(SharedLeaseRequest.model_construct(token=token)),
             timeout=10.0,
         )
 

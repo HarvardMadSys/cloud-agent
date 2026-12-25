@@ -1090,6 +1090,8 @@ export interface ApiSchemas {
     turn_no: number;
     turn_source?: 'human' | 'goal';
     updated_at?: string | null;
+    /** The turn is running and waits for its owner to sign in to its agent. */
+    waiting_for_sign_in?: boolean;
     workspace_epoch?: number | null;
     /** The newest pull request the conversation's agent opened through the GitHub relay. */
     workspace_pr_url?: string | null;
@@ -5748,6 +5750,7 @@ export interface ApiSchemas {
     thread_sandbox?: ApiSchemas['WorkerThreadSandbox'] | null;
     turn_attachment_count?: number;
     turn_no?: number;
+    waits_for_sign_in?: boolean;
     worker_token: string;
   };
   /** How the native session continued: in its live process, or resumed in a new one. */

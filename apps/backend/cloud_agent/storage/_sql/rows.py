@@ -88,6 +88,7 @@ def job_row_to_dict(row: Any) -> JobRow:
         "reasoning_effort": row["reasoning_effort"],
         "state": row["state"],
         "conversation_state": row.get("conversation_state"),
+        "waiting_for_sign_in": row.get("waiting_for_sign_in") or False,
         "cancel_requested": row["cancel_requested"],
         "terminal_resume_pending": row["terminal_resume_pending"],
         "current_attempt_id": row["current_attempt_id"],

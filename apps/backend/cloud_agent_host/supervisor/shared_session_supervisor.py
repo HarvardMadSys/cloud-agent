@@ -12,6 +12,7 @@ import contextlib
 import logging
 import threading
 import time
+from functools import partial
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.archive.archive_failure_diagnostics import _safe_error_type
@@ -37,6 +38,7 @@ from cloud_agent_host.supervisor.group_reconciliation import GroupReconciler
 from cloud_agent_host.supervisor.group_registration import GroupRegistration
 from cloud_agent_host.supervisor.initial_archive_capture import InitialArchiveCapture
 from cloud_agent_host.supervisor.member_sessions import MemberSessions
+from cloud_agent_host.supervisor.member_sign_ins import on_sign_in_end, sign_in_wait
 from cloud_agent_host.supervisor.member_window_sampler import WindowSampler
 from cloud_agent_host.supervisor.native_session_fork import ForkService, NativeForker
 from cloud_agent_host.supervisor.shared_session_state import (
@@ -111,6 +113,8 @@ class SharedChatSessionSupervisor:
         self._initial_archive = InitialArchiveCapture(self._state, lifecycle=self._lifecycle)
         self._windows = WindowSampler(self._state)
         self._references = WorkspaceReferences(self._state, lifecycle=self._lifecycle)
+        self.sign_in_wait = partial(sign_in_wait, self._state)
+        self.on_sign_in_end = partial(on_sign_in_end, self._state)
         self._bind_public_calls()
 
     def _bind_public_calls(self) -> None:

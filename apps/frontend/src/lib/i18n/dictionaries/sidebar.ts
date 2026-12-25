@@ -43,6 +43,7 @@ export const sidebarEn = {
   'sidebar.showForks': 'Show forks',
   'sidebar.hideForks': 'Hide forks',
   'sidebar.forkWaiting': 'A fork is waiting for your answer',
+  'sidebar.forkSignIn': 'A fork is waiting for sign-in',
   'sidebar.forkRunning': 'A fork is running',
   'sidebar.forkQueued': 'A fork is queued',
   'sidebar.forkUnread': 'A fork has an unread result',

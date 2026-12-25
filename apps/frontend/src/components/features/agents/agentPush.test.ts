@@ -237,6 +237,19 @@ describe('overlayPushed', () => {
     });
   });
 
+  it.each([true, false])('says whether the turn waits for a sign-in: %s', (waits) => {
+    receiveJobChange({
+      id: 'ajob_1',
+      thread_id: 'athr_1',
+      revision: 4,
+      state: 'running',
+      conversation_state: 'running',
+      waiting_for_sign_in: waits,
+      published_pr_url: null,
+    });
+    expect(overlayPushed({ ...JOB, waiting_for_sign_in: !waits }).waiting_for_sign_in).toBe(waits);
+  });
+
   it('lays a pushed pull request link over a turn read as ended', () => {
     receiveJobChange({
       id: 'ajob_1',

@@ -325,6 +325,8 @@ export interface AgentJob {
   cancelRequested?: boolean;
   /** Activity across all turns, also when viewing an earlier job. */
   conversationState: ConversationState;
+  /** The running turn waits for its owner to sign in to its agent. */
+  signInWait?: true;
   /** Short badge text next to the title, such as a failure reason. */
   stateNote?: string;
   /**

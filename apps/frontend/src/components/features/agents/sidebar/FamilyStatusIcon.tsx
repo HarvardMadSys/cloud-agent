@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ComponentProps } from 'react';
 import { isActiveConversationState } from '../conversationJob';
+import { runWaitsForSignIn } from '../runState';
 import { ConversationStatusIcon } from './ConversationStatusIcon';
 import type { TreeRow } from './sidebarTree';
 import type { SidebarConversation } from './useConversationList';
@@ -18,8 +19,8 @@ export function hiddenUnread(
 
 /**
  * A row's status mark. While the row hides forks that are at work, it shows theirs: one that waits
- * for an answer before one that runs, and one that runs before one that is queued, which gives way
- * to the row's own run.
+ * for an answer before one that waits for a sign-in, then one that runs, which gives way to the
+ * row's own wait for a sign-in, and last one that is queued, which gives way to the row's own run.
  */
 export function FamilyStatusIcon({ tree, ...own }: OwnStatus & { tree: TreeRow | undefined }) {
   const active = (tree?.hidden ?? []).filter((fork) =>
@@ -56,6 +57,8 @@ function forksStatus(
   own: OwnStatus,
 ): ComponentProps<typeof ConversationStatusIcon>['forks'] {
   if (active.some((fork) => waiting.has(fork.key))) return 'review';
+  if (active.some((fork) => runWaitsForSignIn(fork.job))) return 'signIn';
+  if (runWaitsForSignIn(own.job)) return undefined;
   if (active.some((fork) => fork.job.conversationState === 'running')) return 'running';
   return isActiveConversationState(own.job.conversationState) ? undefined : 'queued';
 }

@@ -6671,6 +6671,12 @@
             ],
             "title": "Updated At"
           },
+          "waiting_for_sign_in": {
+            "default": false,
+            "description": "The turn is running and waits for its owner to sign in to its agent.",
+            "title": "Waiting For Sign In",
+            "type": "boolean"
+          },
           "workspace_epoch": {
             "anyOf": [
               {
@@ -32805,6 +32811,11 @@
             "default": 1,
             "title": "Turn No",
             "type": "integer"
+          },
+          "waits_for_sign_in": {
+            "default": false,
+            "title": "Waits For Sign In",
+            "type": "boolean"
           },
           "worker_token": {
             "title": "Worker Token",

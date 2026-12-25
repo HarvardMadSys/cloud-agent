@@ -102,6 +102,8 @@ class SubscriptionSignInRequired(DriverError):
             f"there, and send your message again. {lasts} ({SIGN_IN_REQUIRED})"
         )
         self.vendor = vendor
+        #: How many sign-ins the member's terminals had finished before this start.
+        self.sign_ins = 0
 
 
 def required_vendor(runtime_id: str) -> SubscriptionVendor:

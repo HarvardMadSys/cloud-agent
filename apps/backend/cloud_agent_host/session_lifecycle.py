@@ -75,6 +75,9 @@ CONTAINER_ACTIONS = frozenset({"create", "start", "reuse", CONTAINER_ACTION_NONE
 #: On a failed resident start: the models its CLI listed on its owner's sign-in
 #: (``DriverError.listed_models``), joined by commas.
 LISTED_MODELS_HEADER = "X-Sandbox-Listed-Models"
+#: On a resident start refused because its owner has not signed in: how many sign-ins the member's
+#: terminals had finished before that start (``SubscriptionSignInRequired.sign_ins``).
+SIGN_IN_REQUIRED_HEADER = "X-Sandbox-Sign-In-Required"
 #: On a sandbox manager's error: ``1`` when its whole detail is written for the chat's owner. Any
 #: other detail may quote Docker, the host or the agent's CLI, and stays on this host.
 OWNER_READABLE_HEADER = "X-Sandbox-Owner-Readable"

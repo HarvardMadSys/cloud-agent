@@ -25,6 +25,7 @@ export const TONE_FILL: Record<StateTone, string> = {
 export const RUN_STATE_TONES: Record<RunState, StateTone> = {
   queued: 'quiet',
   settingUp: 'live',
+  signInWait: 'warning',
   starting: 'live',
   awaitingFirst: 'live',
   thinking: 'live',

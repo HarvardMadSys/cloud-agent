@@ -222,6 +222,54 @@ const SIGN_IN_DETAIL =
   'Sign in to ChatGPT, finish signing in there, and send your message again. ' +
   '(subscription_sign_in_required)';
 
+const ON_PLAN = { runtime: 'codex', model: 'gpt-5.5', model_connection_id: 'sub_codex' };
+
+async function offerPlan(page: Page) {
+  await page.route('**/api/v1/agent/config', async (route) => {
+    const config = await (await route.fetch()).json();
+    const plan = {
+      id: 'sub_codex',
+      name: 'ChatGPT',
+      agent: 'Codex',
+      models: ['gpt-5.5'],
+      model_runtimes: { 'gpt-5.5': ['codex'] },
+      model_efforts: {},
+    };
+    await route.fulfill({ json: { ...config, subscription_sources: [plan] } });
+  });
+}
+
+test('a running turn waits for its owner’s sign-in in the pill, the sidebar and a card, then goes on', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1084, height: 685 });
+  await offerPlan(page);
+  await run(
+    request,
+    [
+      event(1, 'lifecycle', { phase: 'started' }, 20),
+      event(2, 'lifecycle', { phase: 'workspace_ready' }, 15),
+      event(3, 'lifecycle', { phase: 'subscription_sign_in_waiting', runtime: 'codex' }, 10),
+    ],
+    20,
+    { ...ON_PLAN, waiting_for_sign_in: true },
+  );
+  await page.goto('/source');
+  const title = page.getByText('Sign in to ChatGPT to start Codex', { exact: true });
+  await expect(title).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in to ChatGPT' })).toBeVisible();
+  await expect(pill(page)).toHaveText(/^Waiting for sign-in \d+s$/);
+  await expect(sidebarIcon(page)).toHaveAccessibleName(/^Waiting for sign-in/);
+  await expect(page.getByText(/^Starting/)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Stop/ })).toBeVisible();
+
+  await emit(request, [event(4, 'lifecycle', { phase: 'subscription_signed_in' })]);
+  await expect(title).toHaveCount(0);
+  await expect(pill(page)).toHaveText(/^Starting agent \d+s$/);
+  await expect(sidebarIcon(page)).toHaveAccessibleName(/^Running/);
+});
+
 // With a time of hours the English state is the widest the pill gets, and the pill grows for it.
 for (const { width, seconds, clock } of [
   { width: 1084, seconds: 5, clock: '5s' },
@@ -233,18 +281,7 @@ for (const { width, seconds, clock } of [
     request,
   }) => {
     await page.setViewportSize({ width, height: 685 });
-    await page.route('**/api/v1/agent/config', async (route) => {
-      const config = await (await route.fetch()).json();
-      const plan = {
-        id: 'sub_codex',
-        name: 'ChatGPT',
-        agent: 'Codex',
-        models: ['gpt-5.5'],
-        model_runtimes: { 'gpt-5.5': ['codex'] },
-        model_efforts: {},
-      };
-      await route.fulfill({ json: { ...config, subscription_sources: [plan] } });
-    });
+    await offerPlan(page);
     const source = {
       state: 'failed',
       conversation_state: 'failed',

@@ -138,6 +138,50 @@ describe('the sign-in on a turn that failed for want of it', () => {
   });
 });
 
+describe('the sign-in a running turn waits for', () => {
+  const at = '2026-12-25T10:00:00Z';
+  const RUNNING: AgentJob = {
+    ...FAILED,
+    state: 'running',
+    conversationState: 'running',
+    stateNote: undefined,
+    failureCause: undefined,
+    currentAttemptId: 1,
+    currentAttemptNo: 1,
+    events: [{ kind: 'lifecycle', text: 'workspace_ready', at, attemptNo: 1 }],
+  };
+  const WAITING: AgentJob = { ...RUNNING, signInWait: true };
+  const pill = () => screen.getByRole('group', { name: 'Run status' });
+  const button = () => screen.queryByRole('button', { name: 'Sign in to ChatGPT' });
+
+  it('opens the Terminal with the login running, and leaves the message to the turn', async () => {
+    const { rerender } = render(<JobDetail userId="alice" job={RUNNING} />);
+    await waitFor(() => expect(getAgentConfig).toHaveBeenCalled());
+    rerender(<JobDetail userId="alice" job={WAITING} />);
+    expect(await screen.findByText('Sign in to ChatGPT to start Codex')).toBeInTheDocument();
+    await waitFor(() => expect(pill()).toHaveTextContent(/^Waiting for sign-in/));
+    await waitFor(() =>
+      expect(openAgentTerminal).toHaveBeenCalledWith('ajob_sign', expect.anything(), {
+        signIn: true,
+      }),
+    );
+    rerender(<JobDetail userId="alice" job={RUNNING} />);
+    await waitFor(() =>
+      expect(screen.queryByText('Sign in to ChatGPT to start Codex')).not.toBeInTheDocument(),
+    );
+    expect(openAgentTerminal).toHaveBeenCalledOnce();
+    expect(submitThreadMessage).not.toHaveBeenCalled();
+  });
+
+  it('shows the card after a reload, and its button opens the login', async () => {
+    render(<JobDetail userId="alice" job={WAITING} />);
+    await waitFor(() => expect(button()).toBeInTheDocument());
+    expect(openAgentTerminal).not.toHaveBeenCalled();
+    fireEvent.click(button()!);
+    await waitFor(() => expect(openAgentTerminal).toHaveBeenCalledOnce());
+  });
+});
+
 // Only the conversation's latest turn waits for a sign-in.
 describe('the header’s status pill after a turn failed for want of a sign-in', () => {
   const row = (id: string, turnNo: number, detail: string) =>

@@ -1701,3 +1701,32 @@ msgstr "一条说明会一直保留，直到每个部署都升级到了它之后
 #~ " 上的 `s3:AbortMultipartUpload`。按[运维](operations.md#sandbox-"
 #~ "archives)所述设置的存储桶已经授予这项权限。"
 
+msgid "A turn on an owner's own subscription waits for the sign-in"
+msgstr "使用所有者自己订阅的轮次会等待登录"
+
+msgid ""
+"A turn whose agent is not signed in to its owner's subscription no longer"
+" fails at once: it waits up to 15 minutes for the owner to sign in in the"
+" chat's Terminal, then goes on by itself ([Bring your own "
+"subscription](operations.md#bring-your-own-subscription)). It keeps its "
+"place on the host while it waits."
+msgstr ""
+"如果 agent 尚未登录所有者的订阅，这一轮不再立即失败：它最多等待 15 "
+"分钟，让所有者在对话的终端里登录，然后自动继续（[自带订阅](operations.md#bring-your-own-"
+"subscription)）。等待期间，它一直占用主机上的位置。"
+
+msgid ""
+"`0181_sign_in_wait` adds a column to `agent_attempts` that says so. The "
+"control plane being replaced serves on the revision. The revision waits "
+"at most five seconds for its lock and fails without a change when it "
+"cannot get it; apply it again. The downgrade drops the column."
+msgstr ""
+"`0181_sign_in_wait` 为 `agent_attempts` "
+"增加一列，记录这一轮正在等待登录。被替换的控制平面可以在这个版本上继续服务。迁移最多等待锁五秒，拿不到锁就失败，不做任何改动；重新应用即可。降级会删除这一列。"
+
+msgid ""
+"Hosts and the control plane can be updated in either order. Until both "
+"run this release, such a turn fails at once without the sign-in, as "
+"before."
+msgstr "主机和控制平面可以按任意顺序更新。两者都更新到这个版本之前，这样的一轮仍像以前一样，未登录就立即失败。"
+

@@ -33,6 +33,25 @@ afterEach(() => {
   cleanup();
 });
 
+describe('the card of a turn that waits for a sign-in', () => {
+  const waiting = (turn_no: number) =>
+    toDisplayJob({ ...RUNNING_JOB, runtime: 'codex', turn_no, waiting_for_sign_in: true }, {});
+
+  it.each([1, 2])('offers it on turn %i, and says the message runs once signed in', (turnNo) => {
+    const offer: OutcomeSignIn = { ...signIn('manual'), waiting: true };
+    render(<OutcomeCard job={waiting(turnNo)} onOpenDiff={vi.fn()} signIn={offer} />);
+    expect(screen.getByText('Sign in to ChatGPT to start Codex')).toBeInTheDocument();
+    expect(screen.getByText(/your message runs as soon as you are signed in/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT' }));
+    expect(offer.onSignIn).toHaveBeenCalledOnce();
+  });
+
+  it('is gone once the turn goes on', () => {
+    render(<OutcomeCard job={toDisplayJob(RUNNING_JOB, {})} onOpenDiff={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: /Sign in/ })).not.toBeInTheDocument();
+  });
+});
+
 describe('the card of a turn that failed for want of a sign-in', () => {
   it('starts a chat with the sign-in, and says the message runs once signed in', () => {
     const offer = signIn('auto');

@@ -66,6 +66,24 @@ describe('applyAgentLifecycleEvent', () => {
     expect(ready.current_attempt_id).toBe(11);
   });
 
+  it('waits for the sign-in from the attempt’s word that it does to its word that it goes on', () => {
+    const waiting = applyAgentLifecycleEvent(JOB, lifecycle(11, 'subscription_sign_in_waiting'));
+    expect(waiting).toMatchObject({
+      state: 'running',
+      current_attempt_id: 11,
+      waiting_for_sign_in: true,
+    });
+    // A message sent into the turn, or another record, does not end the wait.
+    expect(applyAgentLifecycleEvent(waiting, lifecycle(11, 'sandbox_incident'))).toBe(waiting);
+
+    const signedIn = applyAgentLifecycleEvent(waiting, lifecycle(11, 'subscription_signed_in'));
+    expect(signedIn.waiting_for_sign_in).toBe(false);
+    const requeued = applyAgentLifecycleEvent(waiting, superseded(11));
+    expect(requeued.waiting_for_sign_in).toBe(false);
+    const replaced = applyAgentLifecycleEvent(waiting, lifecycle(12, 'started'));
+    expect(replaced.waiting_for_sign_in).toBe(false);
+  });
+
   it('invalidates cached readiness as soon as an attempt is superseded', () => {
     const ready = applyAgentLifecycleEvent(JOB, lifecycle(10, 'workspace_ready'));
     const requeued = applyAgentLifecycleEvent(ready, superseded(10));

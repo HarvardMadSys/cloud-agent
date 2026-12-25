@@ -72,6 +72,8 @@ class ClaimedJob:
     context_injections: tuple[dict[str, Any], ...] = ()
     #: Whether settlement gives the control plane the notes the chat's CLI keeps.
     native_memory_import: bool = False
+    #: Whether the control plane shows the owner a turn that waits for their sign-in.
+    waits_for_sign_in: bool = False
 
     @classmethod
     def from_response(cls, body: dict[str, Any]) -> ClaimedJob:
@@ -117,6 +119,8 @@ class ClaimedJob:
             turn_attachment_count=body["turn_attachment_count"],
             context_injections=tuple(body["context_injections"]),
             native_memory_import=body["native_memory_import"],
+            # Absent from a control plane of an earlier release.
+            waits_for_sign_in=body.get("waits_for_sign_in") is True,
         )
 
     @property
