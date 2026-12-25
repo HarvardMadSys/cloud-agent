@@ -365,7 +365,8 @@ rainbow, a stroke makes it glad, and it can be picked up and drifts back when le
 go. It cheers while a task starts and sleeps after 45 seconds alone. Its button
 comes before the prompt, so Tab goes from the prompt to the task's controls. With
 reduced motion only its face changes. The avatar over the heading stays the
-account's own picture.
+account's own picture. Nimbo also stands in the rain on the page for an address
+with nothing behind it, and sleeps in an empty archive.
 
 The soft light behind the heading, which the signed-out page has too, follows the
 mouse (`lib/pageGlow.ts`). The near light trails the pointer and reaches further

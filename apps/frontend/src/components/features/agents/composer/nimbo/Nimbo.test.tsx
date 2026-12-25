@@ -213,4 +213,32 @@ describe('Nimbo', () => {
     expect(box.current).toHaveFocus();
     expect(box.current).toHaveValue('Fix the build');
   });
+
+  describe('on a page with little else', () => {
+    const alone = (rest: 'stormy' | 'asleep') => (
+      <LocaleProvider>
+        <Nimbo standing rest={rest} />
+      </LocaleProvider>
+    );
+
+    it.each(['stormy', 'asleep'] as const)('is %s, glad of a poke, and %s again', (rest) => {
+      render(alone(rest));
+      expect(nimbo()).toHaveAttribute('data-mood', rest);
+      fireEvent.pointerMove(window, { clientX: 9, clientY: 9 });
+      pass(SLEEPS_AFTER_MS * 2);
+      expect(nimbo()).toHaveAttribute('data-mood', rest);
+      fireEvent.click(nimbo());
+      expect(nimbo()).toHaveAttribute('data-mood', 'happy');
+      pass(3_000);
+      expect(nimbo()).toHaveAttribute('data-mood', rest);
+    });
+
+    it('has the rain give way to a rainbow after fast pokes', () => {
+      render(alone('stormy'));
+      for (let poke = 0; poke < POKES_TO_RAIN; poke += 1) fireEvent.click(nimbo());
+      expect(nimbo()).toHaveAttribute('data-mood', 'rainbow');
+      pass(5_000);
+      expect(nimbo()).toHaveAttribute('data-mood', 'stormy');
+    });
+  });
 });

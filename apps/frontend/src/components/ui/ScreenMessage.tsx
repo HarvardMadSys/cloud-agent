@@ -11,6 +11,7 @@ export function ScreenMessage({
   as: Tag = 'div',
   fill = 'area',
   lang,
+  figure,
   title,
   alert = false,
   actions,
@@ -20,6 +21,8 @@ export function ScreenMessage({
   /** The page's area inside the app, or the whole window where there is no app around it. */
   fill?: 'area' | 'window';
   lang?: string;
+  /** A drawing over the title. It is read, and reached with Tab, after the actions. */
+  figure?: ReactNode;
   title: ReactNode;
   /** Announce the text at once. */
   alert?: boolean;
@@ -41,6 +44,7 @@ export function ScreenMessage({
       {actions ? (
         <div className="flex flex-wrap items-center justify-center gap-3">{actions}</div>
       ) : null}
+      {figure ? <div className="order-first">{figure}</div> : null}
     </Tag>
   );
 }
