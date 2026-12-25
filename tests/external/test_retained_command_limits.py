@@ -30,7 +30,12 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
 )
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
-from cloud_agent_host.container.sandbox import ContainerBackend, SandboxProcess, SandboxSpec
+from cloud_agent_host.container.sandbox import (
+    SANDBOX_HOME,
+    ContainerBackend,
+    SandboxProcess,
+    SandboxSpec,
+)
 from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.manager_api.workspace_commands import _run_sandbox
 
@@ -172,8 +177,8 @@ def retained_command_container(tmp_path: Path):
             "/bin/sh",
             IMAGE,
             "-c",
-            f"mkdir -p {CHAT_WORKDIR} {outer.home}; "
-            f"chown {outer.uid}:{outer.gid} {CHAT_WORKDIR} {outer.home}; exec sleep 120",
+            f"mkdir -p {CHAT_WORKDIR} {SANDBOX_HOME}; "
+            f"chown {outer.uid}:{outer.gid} {CHAT_WORKDIR} {SANDBOX_HOME}; exec sleep 120",
         ]
     )
     try:
