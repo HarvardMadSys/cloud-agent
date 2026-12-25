@@ -39,101 +39,6 @@ KATA_HELPER_CAPABILITIES = (
     "KILL",
     "SYS_PTRACE",
 )
-# ``AGENT_SANDBOX_EXTRA_ARGS`` follow the platform's own flags, so a later spelling would win. These
-# would undo the chat's identity, restart behaviour, state in the writable layer, unprivileged user,
-# security profile, guarded network or limits.
-_REFUSED_EXTRA_ARGS = frozenset(
-    {
-        "--rm",
-        "--name",
-        "--label",
-        "--label-file",
-        "--restart",
-        "--entrypoint",
-        "--init",
-        "--env",
-        "--env-file",
-        "--mount",
-        "--volume",
-        "--volumes-from",
-        "--tmpfs",
-        "--storage-opt",
-        "--read-only",
-        "--user",
-        "--group-add",
-        "--privileged",
-        "--cap-add",
-        "--security-opt",
-        "--runtime",
-        "--userns",
-        "--cgroupns",
-        "--cgroup-parent",
-        "--sysctl",
-        "--device",
-        "--device-cgroup-rule",
-        "--gpus",
-        "--pid",
-        "--ipc",
-        "--uts",
-        "--network",
-        "--network-alias",
-        "--link",
-        "--ip",
-        "--ip6",
-        "--mac-address",
-        "--dns",
-        "--add-host",
-        "--publish",
-        "--publish-all",
-        "--memory",
-        "--memory-swap",
-        "--memory-reservation",
-        "--kernel-memory",
-        "--oom-kill-disable",
-        "--cpus",
-        "--cpu-period",
-        "--cpu-quota",
-        "--cpu-shares",
-        "--cpu-rt-period",
-        "--cpu-rt-runtime",
-        "--pids-limit",
-    }
-)
-# Docker's short flags as long options, and its hidden aliases. A short flag that takes a value ends
-# a combined group such as ``-itu0``: the rest of the token is that value.
-_EXTRA_ARG_SHORT_FLAGS = {
-    "a": "--attach",
-    "c": "--cpu-shares",
-    "e": "--env",
-    "h": "--hostname",
-    "i": "--interactive",
-    "l": "--label",
-    "m": "--memory",
-    "p": "--publish",
-    "P": "--publish-all",
-    "t": "--tty",
-    "u": "--user",
-    "v": "--volume",
-    "w": "--workdir",
-}
-_EXTRA_ARG_SHORT_SWITCHES = frozenset("iPt")
-_EXTRA_ARG_ALIASES = {"--net": "--network", "--net-alias": "--network-alias"}
-
-
-def _extra_arg_options(token: str) -> list[str]:
-    """Name the options one extra-argument token sets, as Docker reads it; none for a bare value."""
-    if token.startswith("--"):
-        option = token.split("=", 1)[0]
-        return [_EXTRA_ARG_ALIASES.get(option, option)]
-    if not token.startswith("-") or token == "-":
-        return []
-    options: list[str] = []
-    for letter in token[1:]:
-        options.append(_EXTRA_ARG_SHORT_FLAGS.get(letter, f"-{letter}"))
-        if letter not in _EXTRA_ARG_SHORT_SWITCHES:
-            break
-    return options
-
 
 # PID 1 holds no chat credential or state. ``--init`` forwards signals and reaps; one
 # never-respawned child avoids a same-UID process event every hour.
@@ -187,7 +92,6 @@ class ContainerCreationMixin:
         ``environment_snapshot`` (owner hash, snapshot id) creates a new group from an installation
         snapshot.
         """
-        self._validate_extra_args()
         _require_create_image(
             spec, image, checkpoint_id=checkpoint_id, environment_snapshot=environment_snapshot
         )
@@ -275,7 +179,6 @@ class ContainerCreationMixin:
             ]
         if self.backend.runtime:
             argv += ["--runtime", self.backend.runtime]
-        argv += self.backend.extra_args
         argv += [
             "--entrypoint",
             "/bin/sh",
@@ -284,15 +187,3 @@ class ContainerCreationMixin:
             _INIT_COMMAND,
         ]
         return argv
-
-    def _validate_extra_args(self) -> None:
-        """Reject options that would defeat ownership, secret or isolation rules.
-
-        The refusal names only the option, never its value, which may be a secret.
-        """
-        for token in self.backend.extra_args:
-            for option in _extra_arg_options(token):
-                if option in _REFUSED_EXTRA_ARGS:
-                    raise SandboxError(
-                        f"AGENT_SANDBOX_EXTRA_ARGS option {option!r} is unsafe for retained chats"
-                    )

@@ -1258,6 +1258,24 @@ msgstr ""
 "的上限更高，之前因仓库太大而失败的测试或预构建现在可以成功。如果它更低，更大的仓库现在在这里也会失败，就像在对话中那样。"
 
 #: ../developer/upgrade-notes.md:637
+msgid "Host settings that never applied are gone"
+msgstr "从未生效的主机设置已移除"
+
+#: ../developer/upgrade-notes.md:639
+msgid ""
+"`AGENT_SANDBOX_RUNTIME`, `AGENT_SANDBOX_UID`, `AGENT_SANDBOX_GID`, "
+"`AGENT_SANDBOX_HOME`, `AGENT_SANDBOX_DOCKER`, `AGENT_SANDBOX_EXTRA_ARGS` "
+"and `AGENT_RUNNER_VERSION` were documented for a host, but its Compose "
+"file never passed them on, so they had no effect. Delete these lines from"
+" a host's `.env`. `AGENT_SANDBOX_BACKEND` alone chooses the sandboxes' "
+"runtime, as before."
+msgstr ""
+"`AGENT_SANDBOX_RUNTIME`、`AGENT_SANDBOX_UID`、`AGENT_SANDBOX_GID`、`AGENT_SANDBOX_HOME`、`AGENT_SANDBOX_DOCKER`、`AGENT_SANDBOX_EXTRA_ARGS`"
+" 和 `AGENT_RUNNER_VERSION` 曾作为主机设置写在文档里，但主机的 Compose "
+"文件从未把它们传给容器，所以它们没有任何作用。请从主机的 `.env` 中删除这些行。沙箱的运行时和以前一样，只由 "
+"`AGENT_SANDBOX_BACKEND` 决定。"
+
+#: ../developer/upgrade-notes.md:637
 msgid "Requests that span the upgrade"
 msgstr "跨越升级的请求"
 

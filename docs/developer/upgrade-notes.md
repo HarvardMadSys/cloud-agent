@@ -694,6 +694,14 @@ DELETE FROM agent_model_connection_scan_keys;
 
 Database backups made before the upgrade still hold the copies.
 
+### Host settings that never applied are gone
+
+`AGENT_SANDBOX_RUNTIME`, `AGENT_SANDBOX_UID`, `AGENT_SANDBOX_GID`,
+`AGENT_SANDBOX_HOME`, `AGENT_SANDBOX_DOCKER`, `AGENT_SANDBOX_EXTRA_ARGS` and
+`AGENT_RUNNER_VERSION` were documented for a host, but its Compose file never
+passed them on, so they had no effect. Delete these lines from a host's `.env`.
+`AGENT_SANDBOX_BACKEND` alone chooses the sandboxes' runtime, as before.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier

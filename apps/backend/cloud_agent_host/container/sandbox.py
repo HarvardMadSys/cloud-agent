@@ -12,7 +12,6 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import shlex
 import subprocess
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -434,14 +433,12 @@ class ContainerBackend(SandboxBackend):
         image: str,
         runtime: str | None = None,
         docker_binary: str = "docker",
-        extra_args: list[str] | None = None,
         sandbox_network: SandboxNetwork | None = None,
         sandbox_namespace: str = "default",
         network_helper_image: str | None = None,
         keep_network_helper: bool = False,
         uid: int = SANDBOX_UID,
         gid: int = SANDBOX_GID,
-        home: str = SANDBOX_HOME,
         engine: DockerEngine | None = None,
     ) -> None:
         self.image = image
@@ -449,7 +446,6 @@ class ContainerBackend(SandboxBackend):
         self.docker_binary = docker_binary
         # Answers plain inspects from the daemon's socket, where the CLI reaches that same socket.
         self.engine = engine
-        self.extra_args = extra_args or []
         # None only for a backend that builds no group network: the candidate check, and tests.
         self.sandbox_network = sandbox_network
         # The image the host-rule helper runs from; None, which every deployment uses, means this
@@ -470,7 +466,6 @@ class ContainerBackend(SandboxBackend):
         self.sandbox_namespace = sandbox_namespace
         self.uid = uid
         self.gid = gid
-        self.home = home
         # The image is pinned for this backend's lifetime, so one inspect answers every heartbeat.
         self._version_stamp: dict[str, Any] | None = None
         # Versions downloaded since the image was built, which change while the process runs.
@@ -658,7 +653,7 @@ class ContainerBackend(SandboxBackend):
         ``HOME`` must exist in the image and be writable by the sandbox user: every agent CLI writes
         state there.
         """
-        return {"HOME": self.home, "PATH": SANDBOX_PATH, "LANG": "C.UTF-8"}
+        return {"HOME": SANDBOX_HOME, "PATH": SANDBOX_PATH, "LANG": "C.UTF-8"}
 
     def preflight(self, *, check_network: bool = True) -> None:
         """Verify the container runtime is usable before accepting jobs.
@@ -718,7 +713,6 @@ class ContainerBackend(SandboxBackend):
             "none",
             "--runtime",
             self.runtime,
-            *self.extra_args,
             "--entrypoint",
             "/bin/sh",
             self.image,
@@ -867,9 +861,6 @@ def build_backend_from_env(
             acknowledged_unsafe=source.get("AGENT_SANDBOX_ALLOW_UNISOLATED", "") not in ("", "0")
         )
     if choice in ("container", "docker", "kata"):
-        runtime = source.get("AGENT_SANDBOX_RUNTIME") or (
-            KATA_RUNTIME if choice == "kata" else None
-        )
         image = (source.get("AGENT_SANDBOX_IMAGE") or "").strip()
         if not image:
             raise ValueError(
@@ -879,20 +870,14 @@ def build_backend_from_env(
                 "runs inside."
             )
         namespace = source.get("AGENT_SANDBOX_NAMESPACE") or "default"
-        docker_binary = source.get("AGENT_SANDBOX_DOCKER") or "docker"
         return ContainerBackend(
             image=image,
-            runtime=runtime,
-            docker_binary=docker_binary,
-            engine=engine_from_env(source, docker_binary),
-            extra_args=shlex.split(source.get("AGENT_SANDBOX_EXTRA_ARGS") or ""),
+            runtime=KATA_RUNTIME if choice == "kata" else None,
+            engine=engine_from_env(source),
             # No fallback: a missing namespace, pool, resolver or relay network refuses here.
             sandbox_network=network_from_env(source) if with_network else None,
             sandbox_namespace=namespace,
             keep_network_helper=keep_network_helper,
-            uid=int(source.get("AGENT_SANDBOX_UID") or SANDBOX_UID),
-            gid=int(source.get("AGENT_SANDBOX_GID") or SANDBOX_GID),
-            home=source.get("AGENT_SANDBOX_HOME") or SANDBOX_HOME,
         )
     raise SandboxError(
         f"unknown AGENT_SANDBOX_BACKEND {choice!r}; expected process, container or kata"

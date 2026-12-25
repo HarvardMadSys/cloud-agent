@@ -178,15 +178,13 @@ def run_docker(
         raise SandboxError(f"Docker lifecycle command failed: {exc}") from exc
 
 
-def engine_from_env(env: Mapping[str, str], docker_binary: str) -> DockerEngine | None:
-    """The Engine API ``docker_binary`` reaches under ``env``, when that is certain.
+def engine_from_env(env: Mapping[str, str]) -> DockerEngine | None:
+    """The Engine API the Docker CLI reaches under ``env``, when that is certain.
 
     The CLI's own order: ``DOCKER_HOST``, then ``DOCKER_CONTEXT``, then the configuration's
-    ``currentContext``, then the default socket. ``None`` keeps every read on the CLI: another
-    executable, a daemon not on a unix socket, or a named context, which only the CLI can resolve.
+    ``currentContext``, then the default socket. ``None`` keeps every read on the CLI: a daemon not
+    on a unix socket, or a named context, which only the CLI can resolve.
     """
-    if docker_binary != "docker":
-        return None
     host = env.get("DOCKER_HOST") or ""
     if host:
         scheme, _, path = host.partition("://")

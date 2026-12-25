@@ -347,11 +347,6 @@ def _sandbox_manager_url_from_env() -> str | None:
     return (os.environ.get("AGENT_SANDBOX_MANAGER_URL") or "").strip() or None
 
 
-def _runner_version() -> str:
-    """This runner's version, an operator-facing label. Empty if unknown."""
-    return (os.environ.get("AGENT_RUNNER_VERSION") or "").strip()
-
-
 def _start_host_capacity_collector(backend: SandboxBackend) -> HostCapacityCollector | None:
     """Start sampling this host's load, or return ``None`` when disabled."""
     if not capacity_enabled():
@@ -616,7 +611,6 @@ def _host_heartbeat(
             "new_sandbox_error": status.new_sandbox_error,
             "sandbox_manager_url": _sandbox_manager_url_from_env(),
             "capabilities": _environment_host_capabilities(backend, status.stamp),
-            "runner_version": _runner_version(),
             "sandbox_runtime": stamp.get("sandbox_runtime"),
             "sandbox_image_digest": stamp.get("sandbox_image_digest"),
             "runtime_versions": stamp.get("runtime_versions"),
@@ -1003,7 +997,6 @@ def run_forever(
         sandbox_manager_url=_sandbox_manager_url_from_env(),
         slots_total=host_default,
         capabilities=_environment_host_capabilities(backend, stamp),
-        runner_version=_runner_version(),
     )
 
     status = _HostStatus(stamp=stamp, limit=host_default)
