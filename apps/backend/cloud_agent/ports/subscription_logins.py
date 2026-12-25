@@ -59,16 +59,17 @@ class SubscriptionLoginRepository(Protocol):
         self,
         *,
         user_id: str,
-        job_id: str,
+        job_id: str | None = None,
         runtime: str,
         ciphertext: str,
         digest: str,
     ) -> KeepOutcome:
-        """Store a sign-in the owner just made in a chat's Terminal, as a new one.
+        """Store a sign-in the owner just made, as a new one.
 
-        Heard only for a job of ``user_id``'s (``lease_lost`` otherwise) that
-        runs on ``runtime``'s subscription, and decided as :meth:`keep_login`
-        decides a copy with no base: the latest sign-in wins, and a copy the
+        When ``job_id`` is named, heard only for a job of ``user_id``'s (``lease_lost`` otherwise)
+        that runs on ``runtime``'s subscription. When ``job_id`` is ``None`` (a pre-task sign-in
+        made before any chat exists), stored directly for ``user_id`` and ``runtime``. Decided as
+        :meth:`keep_login` decides a copy with no base: the latest sign-in wins, and a copy the
         row held before changes nothing.
         """
         ...

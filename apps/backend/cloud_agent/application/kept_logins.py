@@ -134,11 +134,11 @@ async def keep_new_sign_in(
     store: _Storage,
     *,
     user_id: str,
-    job_id: str,
+    job_id: str | None = None,
     runtime: str,
     content: str,
 ) -> KeepOutcome | None:
-    """Store the sign-in the owner just made in a chat's Terminal; ``None`` when nothing is kept.
+    """Store a sign-in the owner just made; ``None`` when nothing is kept.
 
     With no base: the latest sign-in wins. Raises like :func:`keep_chat_login`.
     """
@@ -216,3 +216,55 @@ async def owner_kept_logins(store: _Storage, *, user_id: str) -> list[dict[str, 
                 }
             )
     return kept
+
+
+def sign_in_host_candidates(
+    hosts: list[dict[str, Any]],
+    *,
+    runtime: str,
+    selected_version: str | None = None,
+) -> list[tuple[dict[str, Any], str | None]]:
+    """Rank active online hosts with a sandbox manager that can run ``runtime``'s sign-in."""
+    online = [
+        host
+        for host in hosts
+        if host.get("status") == "online"
+        and host.get("is_active", True) is not False
+        and (host.get("sandbox_manager_url") or "").strip()
+    ]
+    if not online:
+        return []
+
+    def available_versions(host: dict[str, Any]) -> list[str]:
+        menu = host.get("runtime_versions_available")
+        if not isinstance(menu, dict):
+            return []
+        versions = menu.get(runtime)
+        return [str(v) for v in versions] if isinstance(versions, list) else []
+
+    def rank(host: dict[str, Any]) -> tuple[int, int]:
+        versions = available_versions(host)
+        has_selected = int(bool(selected_version and selected_version in versions))
+        has_any = int(bool(versions))
+        return (has_selected, has_any)
+
+    ranked: list[tuple[dict[str, Any], str | None]] = []
+    for candidate in sorted(online, key=rank, reverse=True):
+        versions = available_versions(candidate)
+        if selected_version and selected_version in versions:
+            chosen_version: str | None = selected_version
+        else:
+            chosen_version = versions[0] if versions else selected_version
+        ranked.append((candidate, chosen_version))
+    return ranked
+
+
+def choose_sign_in_host(
+    hosts: list[dict[str, Any]],
+    *,
+    runtime: str,
+    selected_version: str | None = None,
+) -> tuple[dict[str, Any], str | None] | None:
+    """Pick the top active online host with a sandbox manager for ``runtime``'s sign-in."""
+    candidates = sign_in_host_candidates(hosts, runtime=runtime, selected_version=selected_version)
+    return candidates[0] if candidates else None

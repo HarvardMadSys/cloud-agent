@@ -4426,39 +4426,46 @@ pays for as a subscription, and never share one owner's login with another.
 plan models in a section of their own, under **Your Claude plan**, **Your
 ChatGPT plan**, **Your Grok plan**, **Your Meta plan** or **Your Google
 plan**, which says whether the owner is signed in before the task starts:
-*Signed in* where the deployment keeps the sign-in to that agent from an
-earlier task, and otherwise *Sign in to use*, with the note that the owner
-signs in before the agent starts, in the task's **Terminal** tab (and, for an
-agent whose sign-in is kept, that later tasks then start signed in). The
-sign-in cannot run any earlier: it is the agent's own login, run as the task's
-agent in the sandbox the task's first turn creates. Choosing one of them is
-what runs the agent on the plan. The Agent menu lists every agent, and marks
-each one only a plan runs (Grok Build, Muse Code and Antigravity) with *Runs
-only on your own … plan* and the same short state: choosing it runs on that
-plan. While the agent runs on a plan, a badge beside the run settings chip
-names the plan, and a line under the controls says where the owner signs in, or
-that they are signed in; the (i) beside it says whether later tasks start signed
-in. The badge's close button, **Use *name* instead**, goes back
-to the model connection, the agent and the model the composer showed before;
-choosing a connection's model in the Model menu does the same. *name* is the
-one name the owner's enabled connections and the provided ones all go by or,
-for an owner with no connection at all, the provider the deployment offers a
+*Signed in* where the deployment keeps the sign-in to that agent, an
+interactive *Sign in* action where the deployment keeps sign-ins for that
+agent (Codex, Grok Build or Muse Code) and the owner has not signed in yet, and
+*Per-task sign-in* for Claude Code and Antigravity (whose credentials stay only
+in each task's sandbox memory). For kept-login agents, clicking **Sign in** in
+the Model menu, the composer hint line, or **Settings → Models → Your
+subscriptions** starts a disposable sandbox container on an online host under
+the same network guard (`POST /v1/agent/subscription-logins/{runtime}/sign-in`)
+running the unmodified official CLI, guides the owner through the vendor device
+code, encrypts and stores the resulting login file, and immediately destroys
+the disposable container. For per-task agents (and whenever an owner sends
+without pre-signing in), the sign-in runs inside the task's own sandbox once
+its first turn creates it, with guided copy/paste controls above the Terminal
+tab. Choosing a plan model is what runs the agent on the plan. The Agent menu
+lists every agent, and marks each one only a plan runs (Grok Build, Muse Code
+and Antigravity) with *Runs only on your own … plan* and the same short state:
+choosing it runs on that plan. While the agent runs on a plan, a badge beside
+the run settings chip names the plan, and a line under the controls says how
+the owner signs in, or that they are signed in; the (i) beside it says whether
+later tasks start signed in. The badge's close button, **Use *name* instead**,
+goes back to the model connection, the agent and the model the composer showed
+before; choosing a connection's model in the Model menu does the same. *name*
+is the one name the owner's enabled connections and the provided ones all go by
+or, for an owner with no connection at all, the provider the deployment offers a
 key at; where several names or none cover it, the composer says **a model
-connection** instead. On a connection, the composer still asks an owner with
-no model connection to set one up. New task opens in the mode the owner's
-default model runs in, or the one its kept draft was in, with the badge
-showing, and a follow-up offers only models of the kind its chat runs on,
-which names them *model · your Claude plan* and so on. Plan models run at Auto
-reasoning only, the agent choosing its own level, and the composer's
-**Reasoning** control says so instead of offering levels, except for
-Antigravity's Gemini models: for those it offers the thinking levels Google
-documents, `low`, `medium` and `high` on each, and `xhigh` (Google's Extra) on
-Neon and Hydrogen. Antigravity's session takes the level
-apart from the model, as its own thinking level, and a level the signed-in
-session does not offer for the model fails the turn rather than run at another.
-A turn on one runs only its own agent, and nothing verifies the models: one the
-owner's plan does not include fails in the turn with the vendor's answer.
-Prompt rewriting is not offered on a subscription.
+connection** instead. On a connection, the composer still asks an owner with no
+model connection to set one up. New task opens in the mode the owner's default
+model runs in, or the one its kept draft was in, with the badge showing, and a
+follow-up offers only models of the kind its chat runs on, which names them
+*model · your Claude plan* and so on. Plan models run at Auto reasoning only,
+the agent choosing its own level, and the composer's **Reasoning** control says
+so instead of offering levels, except for Antigravity's Gemini models: for
+those it offers the thinking levels Google documents, `low`, `medium` and
+`high` on each, and `xhigh` (Google's Extra) on Neon and Hydrogen.
+Antigravity's session takes the level apart from the model, as its own thinking
+level, and a level the signed-in session does not offer for the model fails the
+turn rather than run at another. A turn on one runs only its own agent, and
+nothing verifies the models: one the owner's plan does not include fails in the
+turn with the vendor's answer. Prompt rewriting is not offered on a
+subscription.
 
 1. The chat's first turn gives its agent a place in the sandbox. Before the
    CLI starts, the host runs the CLI's own status command (`claude auth

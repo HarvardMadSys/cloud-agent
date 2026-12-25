@@ -116,7 +116,7 @@ describe('the first visit', () => {
 
     expect(screen.getByRole('status')).toHaveTextContent('Loading');
     expect(screen.queryByText(/No personal connections yet/)).not.toBeInTheDocument();
-    const kept = { name: 'Sign-ins kept for your tasks' };
+    const kept = { name: 'Your subscriptions' };
     expect(screen.queryByRole('region', kept)).not.toBeInTheDocument();
 
     await reads.connections.answer(connectionList([]));

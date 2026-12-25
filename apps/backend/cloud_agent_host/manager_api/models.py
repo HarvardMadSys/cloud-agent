@@ -69,6 +69,16 @@ class TerminalSignIn(BaseModel):
     keep: bool = False
 
 
+class EphemeralSignInCreateRequest(BaseModel):
+    """Start one disposable pre-task sign-in container for a kept-login agent."""
+
+    model_config = ConfigDict(extra="forbid")
+    runtime_id: str = Field(..., min_length=1, max_length=64)
+    runtime_version: str | None = Field(None, max_length=128)
+    rows: int = Field(24, ge=2, le=200)
+    cols: int = Field(80, ge=20, le=500)
+
+
 class TerminalCreateRequest(BaseModel):
     """Dimensions and fixed environment for one interactive terminal."""
 

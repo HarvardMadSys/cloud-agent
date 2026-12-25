@@ -29,6 +29,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_SANDBOX_LABEL,
     CHAT_SHARED_LABEL,
     ENVIRONMENT_TEST_LABEL,
+    EPHEMERAL_SIGN_IN_LABEL,
     ChatSandboxSpec,
 )
 from cloud_agent_host.container.sandbox import SandboxError
@@ -63,6 +64,7 @@ _LISTED_LABELS = {
     "sandbox_id": CHAT_SANDBOX_ID_LABEL,
     "generation": CHAT_GENERATION_LABEL,
     "environment_test": ENVIRONMENT_TEST_LABEL,
+    "subscription_sign_in": EPHEMERAL_SIGN_IN_LABEL,
 }
 _LISTING_FORMAT = (
     '{"id":{{json .ID}},"name":{{json .Names}}'
@@ -174,10 +176,12 @@ class SandboxLister:
         return SandboxListing(readable=tuple(readable), unreadable=unreadable)
 
     def _owned(self, item: ChatSandboxInspection) -> bool:
-        """Whether this is a retained container of this deployment, not an environment test's."""
-        return item.labels.get(
-            CHAT_NAMESPACE_LABEL
-        ) == self._exact.backend.sandbox_namespace and not item.labels.get(ENVIRONMENT_TEST_LABEL)
+        """Whether this is a retained container of this deployment, not a disposable run's."""
+        return (
+            item.labels.get(CHAT_NAMESPACE_LABEL) == self._exact.backend.sandbox_namespace
+            and not item.labels.get(ENVIRONMENT_TEST_LABEL)
+            and not item.labels.get(EPHEMERAL_SIGN_IN_LABEL)
+        )
 
     def _report(self, unreadable: tuple[UnreadableSandbox, ...]) -> None:
         """Name each unreadable container in the log, once a minute while it stays so."""
@@ -235,6 +239,7 @@ class SandboxLister:
             if row["namespace"] == self._exact.backend.sandbox_namespace
             and not row["probe"]
             and not row["environment_test"]
+            and not row["subscription_sign_in"]
         ]
 
     def _inspect(

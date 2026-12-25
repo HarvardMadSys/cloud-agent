@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.archive.sandbox_deletion_backup import SandboxDeletionBackupService
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
+    from cloud_agent_host.ephemeral_sign_in import EphemeralSignInManager
     from cloud_agent_host.manager_api.calls import _CommandSlots, _EndpointLifecycleCalls
     from cloud_agent_host.manager_api.models import SharedSandboxIdentityRequest
     from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
@@ -315,6 +316,7 @@ class ManagerContext:
     archive_controller: SandboxArchiveController | None
     retained_manager: ChatSandboxManager | None
     terminals: _TerminalManager
+    ephemeral_sign_ins: EphemeralSignInManager
     endpoint_calls: _EndpointLifecycleCalls
     command_pool: ThreadPoolExecutor
     command_slots: _CommandSlots

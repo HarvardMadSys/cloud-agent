@@ -36,6 +36,7 @@ from cloud_agent_host.archive.sandbox_initial_uploads import INITIAL_UPLOAD_DIRN
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 from cloud_agent_host.container.sandbox import ContainerBackend, build_backend_from_env
 from cloud_agent_host.environment_preparation import EnvironmentPreparation
+from cloud_agent_host.ephemeral_sign_in import EphemeralSignInManager
 from cloud_agent_host.logging_utils import configure_process_logging, get_logger
 from cloud_agent_host.manager_api.archives import ArchiveRoutes
 from cloud_agent_host.manager_api.calls import _CommandSlots, _EndpointLifecycleCalls
@@ -50,6 +51,7 @@ from cloud_agent_host.manager_api.routing import bind
 from cloud_agent_host.manager_api.settings import SettingsRoutes
 from cloud_agent_host.manager_api.shared_sessions import SharedSessionRoutes
 from cloud_agent_host.manager_api.snapshots import SnapshotRoutes
+from cloud_agent_host.manager_api.subscription_sign_ins import SubscriptionSignInRoutes
 from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
 from cloud_agent_host.manager_api.terminals import TerminalRoutes
 from cloud_agent_host.manager_api.turns import TurnRoutes
@@ -76,6 +78,7 @@ if TYPE_CHECKING:
     from contextlib import AbstractAsyncContextManager
 
     from cloud_agent_host.container.sandbox import SandboxBackend
+    from cloud_agent_host.ephemeral_sign_in import EphemeralSignInRunner
     from cloud_agent_host.sandbox_incidents import SandboxIncidents
 
 logger = get_logger(__name__)
@@ -226,6 +229,7 @@ def _lifespan(
                 # until the runner delivers the database's archive policy.
                 context.supervisor_start()
             context.terminals.start()
+            context.ephemeral_sign_ins.start()
             terminals_started = True
             resource_collector = SandboxResourceCollector(
                 on_reading=context.incidents.observe_reading
@@ -288,6 +292,7 @@ async def _shut_down(
         cleanup("resource_collector", resource_collector.close)
     cleanup("incidents", context.incidents.close)
     if terminals_started:
+        cleanup("ephemeral_sign_ins", context.ephemeral_sign_ins.close)
         cleanup("terminals", context.terminals.close)
     if context.supervisor_start.ready:
         supervisor = context.supervisor
@@ -318,6 +323,7 @@ def create_app(
     token: str | None = None,
     shared_session_supervisor: SharedChatSessionSupervisor | None = None,
     sandbox_archive_controller: SandboxArchiveController | None = None,
+    ephemeral_sign_in_runner: EphemeralSignInRunner | None = None,
 ) -> FastAPI:
     """Create the internal sandbox manager app with injectable dependencies for tests."""
     sandbox = backend or build_backend_from_env(keep_network_helper=True)
@@ -349,12 +355,17 @@ def create_app(
         hard_ttl_s=hard_ttl_s,
         max_sessions=max_sessions,
     )
+    ephemeral_sign_ins = EphemeralSignInManager(
+        retained_manager=retained_manager,
+        runner=ephemeral_sign_in_runner,
+    )
     context = ManagerContext(
         supervisor=shared_supervisor,
         supervisor_start=SupervisorStart(shared_supervisor),
         archive_controller=archive_controller,
         retained_manager=retained_manager,
         terminals=terminals,
+        ephemeral_sign_ins=ephemeral_sign_ins,
         endpoint_calls=_EndpointLifecycleCalls(),
         command_pool=ThreadPoolExecutor(
             max_workers=MAX_WORKSPACE_COMMANDS, thread_name_prefix="workspace-command"
@@ -417,6 +428,7 @@ def create_app(
         TurnRoutes(context),
         WorkspaceRoutes(context),
         TerminalRoutes(context),
+        SubscriptionSignInRoutes(context),
     ):
         bind(app.router, routes)
     return app

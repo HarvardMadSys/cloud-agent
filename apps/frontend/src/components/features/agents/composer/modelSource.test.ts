@@ -379,7 +379,7 @@ describe('agents on the owner’s own subscriptions', () => {
     // Claude Code's sign-in is never kept: every task asks for one before it starts.
     expect(picker.groupNotes).toEqual({
       'Your Claude plan':
-        'Sign in to use: you sign in before Claude Code starts, in the task’s Terminal tab. Each task signs in on its own.',
+        'Per-task sign-in: to follow vendor terms, credentials stay in each task’s sandbox memory only. Sign in after you send.',
     });
     expect(picker.optionLabels).toEqual({
       [sonnet]: 'sonnet · Gamma',

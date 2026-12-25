@@ -148,26 +148,27 @@ class PostgresSubscriptionLoginRepository(SubscriptionLoginRepository):
         self,
         *,
         user_id: str,
-        job_id: str,
+        job_id: str | None = None,
         runtime: str,
         ciphertext: str,
         digest: str,
     ) -> KeepOutcome:
         async with self._pool.acquire() as conn, conn.transaction():
-            job = await conn.fetchrow(
-                """
-                SELECT j.model_connection_id
-                FROM agent_jobs j
-                JOIN agent_threads t ON t.id = j.thread_id
-                WHERE j.id = $1 AND t.user_id = $2
-                """,
-                job_id,
-                user_id,
-            )
-            if job is None:
-                return "lease_lost"
-            if job["model_connection_id"] != subscription_source_id(runtime):
-                return "not_subscription"
+            if job_id is not None:
+                job = await conn.fetchrow(
+                    """
+                    SELECT j.model_connection_id
+                    FROM agent_jobs j
+                    JOIN agent_threads t ON t.id = j.thread_id
+                    WHERE j.id = $1 AND t.user_id = $2
+                    """,
+                    job_id,
+                    user_id,
+                )
+                if job is None:
+                    return "lease_lost"
+                if job["model_connection_id"] != subscription_source_id(runtime):
+                    return "not_subscription"
             return await _keep_copy(
                 conn,
                 user_id=user_id,

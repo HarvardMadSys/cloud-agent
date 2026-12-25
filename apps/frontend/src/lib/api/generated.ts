@@ -4200,6 +4200,28 @@ export interface ApiSchemas {
     key: 'inject' | 'skill';
     tokens: number;
   };
+  /** Whether the finished pre-task sign-in was stored encrypted for the owner's chats. */
+  PreTaskSignInCompleteResponse: {
+    kept: boolean;
+  };
+  /** Dimensions for one disposable pre-task CLI sign-in terminal. */
+  PreTaskSignInCreateRequest: {
+    cols?: number;
+    rows?: number;
+  };
+  /** One bounded base64-encoded input chunk for a running pre-task sign-in PTY. */
+  PreTaskSignInInputRequest: {
+    data: string;
+  };
+  /** Public descriptor for one disposable pre-task CLI sign-in session. */
+  PreTaskSignInSessionResponse: {
+    cols: number;
+    id: string;
+    last_seq: number;
+    rows: number;
+    runtime: string;
+    state: string;
+  };
   /** One tool schema a request sent, by its name. */
   PrefixTool: {
     chars: number;

@@ -38,6 +38,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_STATE_DIR,
     CHAT_WORKDIR,
     ENVIRONMENT_TEST_LABEL,
+    EPHEMERAL_SIGN_IN_LABEL,
     MEMBER_TMPFS_ROOT,
     MEMBER_UID_BASE,
     OWNED_LABELS,
@@ -455,6 +456,32 @@ class ChatSandboxManager(
         if result.returncode:
             raise SandboxError("Environment test cleanup failed")
         self.exact.proven.forget(spec)
+
+    def remove_ephemeral_sign_in(self, spec: ChatSandboxSpec, *, container_id: str) -> None:
+        """Remove one disposable pre-task subscription sign-in container and its bridge."""
+        inspection = self.exact.require_exact(spec, container_id)
+        if inspection.labels.get(EPHEMERAL_SIGN_IN_LABEL) != spec.labels.get(
+            EPHEMERAL_SIGN_IN_LABEL
+        ) or not spec.labels.get(EPHEMERAL_SIGN_IN_LABEL):
+            raise SandboxError("Container is not an ephemeral subscription sign-in")
+        network_ids = dict(inspection.network_ids)
+        networks = list(inspection.networks)
+        if inspection.running:
+            self.stop(spec, expected_container_id=container_id)
+        result = self.exact.run([self.backend.docker_binary, "rm", container_id], timeout=120)
+        if result.returncode:
+            raise SandboxError("Ephemeral sign-in container cleanup failed")
+        self.exact.proven.forget(spec)
+        for network_name in networks:
+            if network_name in {CHAT_NULL_NETWORK, CHAT_BOOTSTRAP_NETWORK}:
+                continue
+            with contextlib.suppress(SandboxError):
+                self._network_lifecycle._release_owned_network(
+                    network_name,
+                    spec,
+                    only_if_sandbox_unattached=True,
+                    expected_network_id=network_ids.get(network_name),
+                )
 
     def remove_stopped_archived(self, spec: ChatSandboxSpec, *, container_id: str) -> None:
         """Remove only a verified archive's exact stopped container, without force."""

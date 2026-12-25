@@ -7,7 +7,7 @@ import { SwapFade } from '@/components/ui/SwapFade';
 import { SearchField } from '@/components/ui/SearchField';
 import { stepTarget } from '@/components/ui/listKeys';
 import { isComposingText } from '@/lib/keyboardShortcuts';
-import { PickerOptions } from './PickerOptions';
+import { PickerOptions, type PickerGroupAction } from './PickerOptions';
 
 /** A list longer than this has a search field above it. */
 const SEARCH_FROM = 7;
@@ -140,8 +140,10 @@ export interface PickerListProps {
   optionTags?: Record<string, string>;
   /** The group each option belongs to, by its label. Options of one group must be consecutive. */
   optionGroups?: Record<string, string>;
-  /** A short state beside a group's label, such as "Sign in to use", by that label. */
+  /** A short state beside a group's label, such as "Signed in" or "Per-task sign-in". */
   groupTags?: Record<string, string>;
+  /** An interactive action button beside a group's label, such as "Sign in". */
+  groupActions?: Record<string, PickerGroupAction>;
   /** What a group's label and rows say on hover and to assistive technology. Not drawn. */
   groupNotes?: Record<string, string>;
   onChoose: (option: string) => void;
@@ -176,6 +178,7 @@ export function PickerList({
   optionTags = {},
   optionGroups = {},
   groupTags = {},
+  groupActions,
   groupNotes = {},
   onChoose,
   close,
@@ -286,6 +289,7 @@ export function PickerList({
             optionTags={optionTags}
             optionGroups={optionGroups}
             groupTags={groupTags}
+            groupActions={groupActions}
             groupNotes={groupNotes}
             onHover={setActive}
             onChoose={onChoose}

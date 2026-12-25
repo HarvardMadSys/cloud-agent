@@ -2,6 +2,7 @@
 
 import { useT } from '@/components/providers';
 import { About } from '@/components/ui/About';
+import { GuidedSignInCard } from './GuidedSignInCard';
 
 export interface SubscriptionSignInTarget {
   account: string;
@@ -32,16 +33,41 @@ export function SubscriptionSignIn({
   signIn,
   canCreate,
   busy,
+  active = false,
+  rawOutput = '',
+  onSubmitCode,
   onSignIn,
 }: {
   signIn: SubscriptionSignInTarget | undefined;
   canCreate: boolean;
   busy: boolean;
+  /** A sign-in terminal is currently running: show structured copy/paste guidance above the PTY. */
+  active?: boolean;
+  rawOutput?: string;
+  onSubmitCode?: (code: string) => Promise<void> | void;
   onSignIn: () => void;
 }) {
   const t = useT();
   if (!signIn) return null;
   const label = t('subscription.signIn', { account: signIn.account });
+
+  if (active && rawOutput.trim().length > 0) {
+    return (
+      <div className="mb-2 shrink-0 rounded-xl border border-border bg-surface px-3.5 py-3">
+        <GuidedSignInCard
+          runtime={signIn.runtime}
+          agent={signIn.agent}
+          account={signIn.account}
+          kept={signIn.kept}
+          status="waiting"
+          rawOutput={rawOutput}
+          onSubmitCode={onSubmitCode}
+          showRawToggle={false}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="mb-2 shrink-0 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 px-3 py-2 text-xs leading-5 text-gray-600 dark:text-gray-300">
       <p>
