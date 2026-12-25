@@ -260,7 +260,7 @@ async def stream_pre_task_sign_in(
     runtime: str,
     session_id: str,
     request: Request,
-    after: int = Query(0, ge=0),
+    after: int = Query(0, ge=0, le=2**63 - 1),
     user: dict[str, Any] = Depends(require_agent_owner),
 ) -> StreamingResponse:
     """Stream the disposable CLI sign-in output as server-sent events."""
