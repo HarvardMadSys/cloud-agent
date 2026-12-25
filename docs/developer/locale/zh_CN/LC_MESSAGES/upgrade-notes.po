@@ -1257,6 +1257,38 @@ msgstr ""
 "`AGENT_SOURCE_IMPORT_MAX_MIB`。如果 Admin "
 "的上限更高，之前因仓库太大而失败的测试或预构建现在可以成功。如果它更低，更大的仓库现在在这里也会失败，就像在对话中那样。"
 
+#: ../developer/upgrade-notes.md:697
+msgid "A turn on an owner's own subscription waits for the sign-in"
+msgstr "使用所有者自己订阅的轮次会等待登录"
+
+#: ../developer/upgrade-notes.md:699
+msgid ""
+"A turn whose agent is not signed in to its owner's subscription no longer"
+" fails at once: it waits up to 15 minutes for the owner to sign in in the"
+" chat's Terminal, then goes on by itself ([Bring your own "
+"subscription](operations.md#bring-your-own-subscription)). It keeps its "
+"place on the host while it waits."
+msgstr ""
+"如果 agent 尚未登录所有者的订阅，这一轮不再立即失败：它最多等待 15 "
+"分钟，让所有者在对话的终端里登录，然后自动继续（[自带订阅](operations.md#bring-your-own-"
+"subscription)）。等待期间，它一直占用主机上的位置。"
+
+#: ../developer/upgrade-notes.md:705
+msgid ""
+"`0180_sign_in_wait` adds a column to `agent_attempts` that says so. The "
+"control plane being replaced serves on the revision. The revision waits "
+"at most five seconds for its lock and fails without a change when it "
+"cannot get it; apply it again. The downgrade drops the column."
+msgstr ""
+"`0180_sign_in_wait` 为 `agent_attempts` "
+"增加一列，记录这一轮正在等待登录。被替换的控制平面可以在这个版本上继续服务。迁移最多等待锁五秒，拿不到锁就失败，不做任何改动；重新应用即可。降级会删除这一列。"
+
+#: ../developer/upgrade-notes.md:710
+msgid ""
+"Hosts and the control plane can be updated in either order. A turn on a "
+"host of the earlier release fails without the sign-in, as before."
+msgstr "主机和控制平面可以按任意顺序更新。在旧版本的主机上，未登录的轮次仍像以前一样失败。"
+
 #: ../developer/upgrade-notes.md:637
 msgid "Host settings that never applied are gone"
 msgstr "从未生效的主机设置已移除"

@@ -4463,35 +4463,40 @@ Prompt rewriting is not offered on a subscription.
 1. The chat's first turn gives its agent a place in the sandbox. Before the
    CLI starts, the host runs the CLI's own status command (`claude auth
    status`, `codex login status`) as the chat's member and reads only its exit
-   status. Without a login the turn fails, with a message that says how to
-   sign in (`subscription_sign_in_required`). Grok Build, Muse Code and
-   Antigravity have no status command: each one's own session refuses to open
-   without a login (`Authentication required`, or Muse Code's `log in to Muse
-   before opening a session`), and the turn fails the same way. Grok Build's
-   turn fails so before its CLI starts when its login file is missing or
-   empty: the host checks only that the file is there, never what it holds.
+   status. Without a login the turn waits for one, for up to 15 minutes. Grok
+   Build, Muse Code and Antigravity have no status command: each one's own
+   session refuses to open without a login (`Authentication required`, or Muse
+   Code's `log in to Muse before opening a session`), and the turn waits the
+   same way. Grok Build's turn waits before its CLI starts when its login file
+   is missing or empty: the host checks only that the file is there, never what
+   it holds.
 2. In the chat's **Terminal** tab, the owner chooses **Sign in to Claude**,
    **Sign in to ChatGPT**, **Sign in to Grok**, **Sign in to Meta** or **Sign
-   in to Google**. The failed turn offers the same button, which opens that tab
-   with the sign-in started. Signing in comes before the agent's session: the
-   new-task composer says so on a subscription, unless the owner's sign-in to
-   that agent is kept, and the page opens the sign-in by itself when a turn it
-   watched ends this way and its message goes again by itself. On a chat's
-   first turn the card reads **Sign in to ChatGPT to start Codex** rather than
-   a failure, and the task list shows **Waiting for sign-in**. A terminal opens
+   in to Google**. The waiting turn shows a card, **Sign in to ChatGPT to start
+   Codex**, whose button opens that tab with the sign-in started, and the
+   header and the task list show **Waiting for sign-in**. The page opens the
+   sign-in by itself, once, when it watched the turn come to wait; a page opened
+   during the wait leaves it to the button. The new-task composer says that
+   signing in comes first, unless the owner's sign-in to that agent is kept. A
+   terminal opens
    that runs the CLI's own login command (`claude auth login --claudeai`,
    `codex login --device-auth`, `grok login --device-auth`, `muse login`, `agy
    acp --login`) as the chat's member, with the member's own home: no shell, no
    environment and no credential of the platform's. Claude Code prints a link
    and asks for the code claude.ai shows, and Antigravity for the code Google
    shows; Codex, Grok Build and Muse Code print a link and a one-time code.
-3. The owner sends their message again. After a sign-in started from the failed
-   turn, the page sends it once the login exits successfully: as the chat's
-   next turn, with the model, effort and skills the failed one had, and only
-   while the failed turn is still the chat's latest with nothing waiting behind
-   it. It leaves a goal round to its goal, and a message that carried files to
-   its owner, since each upload goes with one message only. The turn starts the
-   CLI with no key, Base URL, relay, meter or translator, and without any
+3. Once the login exits successfully, the turn goes on by itself, with its
+   message, files and goal. If the agent is still signed out, the turn waits
+   again. **Stop** ends the wait at once. Fifteen minutes after the turn began
+   to wait, it fails, with a message that says how to sign in
+   (`subscription_sign_in_required`), and the failed turn offers the same
+   button. After a sign-in started from there, the page sends the message again
+   as the chat's next turn, with the model, effort and skills the failed one
+   had, and only while the failed turn is still the chat's latest with nothing
+   waiting behind it. It leaves a goal round to its goal, and a message that
+   carried files to its owner, since each upload goes with one message only.
+   While a turn waits it keeps its place on the host and its sandbox, and its
+   agent's time limit has not begun. The turn starts the CLI with no key, Base URL, relay, meter or translator, and without any
    variable that would outrank the login (an API key, a token, a cloud
    provider). The CLI reaches its vendor with the login it holds. Grok Build
    also starts with its own lock, `GROK_DISABLE_API_KEY_AUTH=1`, which refuses
