@@ -366,6 +366,53 @@ describe('a delegated agent’s recorded reply', () => {
     ).toMatchObject({ state: 'received', truncated: true });
   });
 
+  describe('in the frame Claude Code puts round a report', () => {
+    const FRAME =
+      '[Subagent hand-back] The text below is the final report of a subagent. The report follows:';
+    const NOTE =
+      "agentId: a9e6486d0a42da838 (use SendMessage with to: 'a9e6486d0a42da838' to continue)\n" +
+      '<usage>subagent_tokens: 23758\ntool_uses: 3\nduration_ms: 15868</usage>';
+    const read = (...texts: string[]) =>
+      recordedDelegationReply({
+        tool: 'Agent',
+        input: {},
+        resultState: 'received',
+        output: JSON.stringify(texts.map((text) => ({ type: 'text', text }))),
+        structuredOutput: { status: 'completed' },
+      });
+
+    it('shows the report without the frame, with its own indentation', () => {
+      expect(
+        read(
+          '  <tools-used-before-summary>Bash</tools-used-before-summary>\n  \n' +
+            `${FRAME}\n  Found **two**:\n  \n  - one\n    - nested\n${NOTE}`,
+        ),
+      ).toEqual({
+        state: 'received',
+        status: 'completed',
+        text: 'Found **two**:\n\n- one\n  - nested',
+      });
+    });
+
+    it('reads the note after the report from a block of its own', () => {
+      expect(read(`${FRAME}\n  Done.`, NOTE)).toMatchObject({ text: 'Done.' });
+    });
+
+    it('keeps a line of the report that looks like the frame or its note', () => {
+      expect(read(`${FRAME}\n  ${FRAME}\n  agentId: mine\n${NOTE}`)).toMatchObject({
+        text: `${FRAME}\nagentId: mine`,
+      });
+    });
+
+    it('says nothing was returned when the report is empty', () => {
+      expect(read(`${FRAME}\n${NOTE}`)).toEqual({ state: 'received', status: 'completed' });
+    });
+
+    it('leaves a reply that has no frame as it is', () => {
+      expect(read('  Indented\nand not')).toMatchObject({ text: '  Indented\nand not' });
+    });
+  });
+
   it('reads no agent’s answer from an MCP tool that shares a delegation name', () => {
     for (const call of [
       { tool: 'review__task', mcpServer: 'session' },
