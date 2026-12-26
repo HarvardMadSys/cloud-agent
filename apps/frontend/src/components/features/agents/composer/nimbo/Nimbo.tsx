@@ -30,12 +30,13 @@ function NimboImpl(
   ref: ForwardedRef<HTMLButtonElement>,
 ) {
   const t = useT();
-  const { button, figure, mood, handlers } = useNimbo(role);
+  const { button, figure, faces, mood, handlers } = useNimbo(role);
   useImperativeHandle(ref, () => button.current!, [button]);
   // The rain and the rainbow of its own making take the sky over.
   const weather = mood === 'stormy' || mood === 'rainbow' ? undefined : outside;
   // In play it has the face of its play, and keeps on what it wears.
-  const extras = mood === role.feels ? art : art && { behind: art.behind, front: art.front };
+  const extras =
+    mood === role.feels ? art : { ...faces.current[mood], behind: art?.behind, front: art?.front };
   return (
     <button
       ref={button}

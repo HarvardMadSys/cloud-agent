@@ -378,6 +378,18 @@ The weather is read every 15 minutes while the page is shown, and Nimbo is itsel
 again as soon as there is no current answer. The bubble and the setting carry the
 link that Open-Meteo asks for.
 
+What Nimbo does under the pointer is in `nimbo/play.ts`, which is no part of the
+page's first load: it comes with Nimbo's reactions, or else at the first touch.
+Let go while the pointer moves faster than 0.9 px/ms, Nimbo flies on for at most 1.6 seconds, bounces off
+the edges of its pane at most four times and then drifts back.
+Shaken, with six turns of the hand in 1.5 seconds, it is dizzy for 2.6 seconds
+and answers no poke. The second of two pokes within 280 ms is a spin, and a
+press held still for 550 ms tickles it for up to three seconds. It says a line
+about a tickle, a flight and a dizzy spell (`sources/playLines.ts`). With the
+highest reasoning level the model offers it reads a book
+(`sources/deepThought.ts`), and it blinks twice when the theme changes
+(`sources/themeChange.ts`). With reduced motion it does not fly.
+
 The soft light behind the heading, which the signed-out page has too, follows the
 mouse (`lib/pageGlow.ts`). The near light trails the pointer and reaches further
 down as the pointer does. The far one keeps to the other side, and the two pass

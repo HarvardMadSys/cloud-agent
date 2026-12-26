@@ -3,18 +3,23 @@
 import type { RefObject } from 'react';
 import type { NimboReaction } from '../reactions';
 import { useBackAfterAway } from './backAfterAway';
+import { useDeepThought, type NimboReasoning } from './deepThought';
 import { useFileCatch } from './fileCatch';
 import { useOfflineShown } from './offline';
 import { useJuggling, useTasksEnded } from './ownTasks';
+import { usePlayLines } from './playLines';
 import { usePromptText } from './promptText';
 import { useLoadShown } from './serviceLoad';
 import { useStartFailed, useStarting } from './startFailed';
+import { useThemeChange } from './themeChange';
 
 /** What a source may look at, on the page Nimbo sits on. */
 export interface NimboRoom {
   account?: string;
   /** The box the reader writes the task in. */
   taskBox: RefObject<HTMLTextAreaElement>;
+  /** The reasoning level chosen for the task. */
+  reasoning?: NimboReasoning;
 }
 
 /**
@@ -32,5 +37,8 @@ export function useNimboSources(room: NimboRoom): (NimboReaction | null)[] {
     useStartFailed(starting),
     useTasksEnded(room.account, starting),
     useJuggling(),
+    usePlayLines(),
+    useDeepThought(room.reasoning),
+    useThemeChange(),
   ];
 }
