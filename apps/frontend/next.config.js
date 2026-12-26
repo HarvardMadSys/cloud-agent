@@ -71,6 +71,31 @@ const AGENT_API_RULE = {
   sideEffects: false,
 };
 
+/**
+ * Two of VS Code's libraries name modules of Node.js that a browser never asks them for: one to
+ * read its WebAssembly from a disk, one to draw a terminal font's ligatures, which are off.
+ */
+function leaveOutNodeParts(config, webpack) {
+  config.resolve.alias['@xterm/addon-ligatures'] = false;
+  config.plugins.push(
+    new webpack.IgnorePlugin({
+      resourceRegExp: /^node:fs\/promises$/,
+      contextRegExp: /[\\/]@vscode[\\/]diff[\\/]/,
+    }),
+  );
+}
+
+/**
+ * What VS Code would load for extensions that run code and for their web views, neither of which
+ * `startEditor.ts` starts. Its pages would otherwise be served from the app's own origin with no
+ * Content-Security-Policy, so none of these files is written to the build.
+ */
+const VSCODE_LEFT_OUT_RULE = {
+  test: /[\\/]@codingame[\\/].*([\\/]resources[\\/].*\.(js|map)|\.html|[\\/]service-worker\.js)$/,
+  type: 'asset/resource',
+  generator: { emit: false },
+};
+
 const nextConfig = {
   reactStrictMode: true,
   output: 'standalone',
@@ -85,10 +110,12 @@ const nextConfig = {
   experimental: { staleTimes: { dynamic: 300 } },
   eslint: { ignoreDuringBuilds: skipBuildChecks },
   typescript: { ignoreBuildErrors: skipBuildChecks },
-  webpack(config, { dev, isServer }) {
+  webpack(config, { dev, isServer, webpack }) {
+    leaveOutNodeParts(config, webpack);
     if (!dev && !isServer) sendShellOnce(config);
     config.module.rules.push(AGENT_API_RULE);
     config.module.rules.push(PDF_DATA_RULE);
+    config.module.rules.push(VSCODE_LEFT_OUT_RULE);
     // Only the server writes the links.
     if (isServer) config.module.rules.push(PRELOAD_NONCE_RULE);
     return config;

@@ -253,6 +253,17 @@ SETTINGS: tuple[Setting, ...] = (
         guide="operations.md#local-weather",
     ),
     Setting(
+        "vscode_enabled",
+        "VS Code in the browser",
+        "Appearance",
+        False,
+        description=(
+            "Lets owners open a chat's workspace in VS Code, with its files, an editor that saves "
+            "to them and its terminals."
+        ),
+        guide="operations.md#vs-code-in-the-browser",
+    ),
+    Setting(
         "compute.cloudlab_api_url",
         "CloudLab API URL",
         "Compute",

@@ -2493,6 +2493,10 @@ workspace** saves the workspace as one `.tar.gz` without `.git` and metadata
 files, and refuses a workspace over the server's limit
 ([Temporary workspaces](operations.md#temporary-workspaces)).
 
+Where an administrator turned it on, **Open in VS Code** opens the workspace in
+an editor, in a tab of its own
+([VS Code in the browser](operations.md#vs-code-in-the-browser)).
+
 A Markdown file reads as a document, rendered the way GitHub renders it, and
 **Source** shows its text. A link to a heading moves within the document, a
 relative link opens that file in the pane, and any other link opens in a new

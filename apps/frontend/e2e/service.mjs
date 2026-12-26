@@ -307,6 +307,7 @@ export function createFixture() {
         kept_sign_in_runtimes: [],
         model_sign_in: null,
         kept_models: false,
+        vscode_enabled: false,
         weather_enabled: false,
         github_connected: true,
         github_install_url: null,
@@ -588,7 +589,10 @@ export function createFixture() {
       state.terminalStreams += 1;
       stream(req, res, `event: session\ndata: ${JSON.stringify(terminal)}\n\n`);
     } else if (/\/terminals\/[^/]+\/(input|resize)$/.test(api)) json(res, {});
-    else if (/\/terminals\/[^/]+\/stream$/.test(api)) {
+    else if (/\/terminals\/[^/]+$/.test(api) && req.method === 'DELETE') {
+      state.terminals = state.terminals.filter(({ id }) => id !== api.split('/').at(-1));
+      json(res, {});
+    } else if (/\/terminals\/[^/]+\/stream$/.test(api)) {
       state.terminalStreams += 1;
       stream(req, res);
     } else if (/^\/v1\/agent\/jobs\/[^/]+\/stream$/.test(api))

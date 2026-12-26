@@ -22,6 +22,8 @@ interface ContentSecurityPolicyOptions {
   apiBase?: string;
   /** `next dev` evaluates code from strings; never true in a built image. */
   development?: boolean;
+  /** Compile WebAssembly, which is still not code from strings. */
+  webAssembly?: boolean;
   /** Origins besides this one that the document's forms may post to. */
   formTargets?: string[];
 }
@@ -35,6 +37,11 @@ export const GITHUB_APP_SETUP_PATH = '/admin/settings/github-app';
 export function formActionFor(pathname: string): string[] {
   const path = pathname.replace(/\/+$/, '');
   return path === GITHUB_APP_SETUP_PATH ? ['https://github.com'] : [];
+}
+
+/** VS Code's syntax highlighter is WebAssembly. Its page, too, is reached by a full page load. */
+export function runsWebAssembly(pathname: string): boolean {
+  return pathname.startsWith('/vscode/');
 }
 
 /** Null for a same-origin prefix. */
@@ -52,6 +59,7 @@ export function contentSecurityPolicy({
   bootScriptHash,
   apiBase = agentApiBase,
   development = false,
+  webAssembly = false,
   formTargets = [],
 }: ContentSecurityPolicyOptions): string {
   const apiOrigin = crossOriginApi(apiBase);
@@ -66,6 +74,7 @@ export function contentSecurityPolicy({
         `'nonce-${nonce}'`,
         `'${bootScriptHash}'`,
         "'strict-dynamic'",
+        ...(webAssembly ? ["'wasm-unsafe-eval'"] : []),
         ...(development ? ["'unsafe-eval'"] : []),
       ],
     ],

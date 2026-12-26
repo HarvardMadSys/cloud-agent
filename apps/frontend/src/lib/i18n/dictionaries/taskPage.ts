@@ -1,6 +1,14 @@
 import { english } from '../english';
 
 export const taskPageEn = english({
+  'vscode.open': 'Open in VS Code',
+  'vscode.starting': 'Starting VS Code…',
+  'vscode.offTitle': 'VS Code is turned off',
+  'vscode.off': 'An administrator can turn it on in Admin, under Settings.',
+  'vscode.failedTitle': 'VS Code could not start',
+  'vscode.failed': 'Reload the page to try again.',
+  'vscode.unsupported': 'Use the terminal to add folders and to move, rename or delete files.',
+  'vscode.textOnly': 'Only UTF-8 text can be saved here.',
   'workspaceFiles.download': 'Download file',
   'workspaceFiles.pathLabel': 'Repository-relative file or folder path',
   'workspaceFiles.pathPlaceholder': 'Open file or folder by path…',
