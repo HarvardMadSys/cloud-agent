@@ -308,21 +308,37 @@ it('keeps a yes when the reader goes on to write before the browser answers', as
   await waitFor(() => expect(nimbo()).toHaveAttribute('data-sky', 'rain'));
 });
 
-it.each(['off', JSON.stringify({ latitude: 5, longitude: 6, at: Date.now() })])(
-  'keeps %j said while a newer place was found, and sends neither place',
-  async (said) => {
+describe('while a newer place is found', () => {
+  /** Shows Nimbo for a place an hour old, and returns what lets the browser answer. */
+  async function finding() {
     permission = 'granted';
     keep(PLACE_FRESH_MS * 2);
     const answer = holdPlace();
     show();
     await waitFor(() => expect(locate).toHaveBeenCalled());
-    localStorage.setItem(KEY, said);
+    return answer;
+  }
+
+  it('stays off once turned off, and sends no place', async () => {
+    const answer = await finding();
+    localStorage.setItem(KEY, 'off');
     await act(async () => answer());
     await settle();
-    expect(localStorage.getItem(KEY)).toBe(said);
+    expect(localStorage.getItem(KEY)).toBe('off');
     expect(readWeather).not.toHaveBeenCalled();
-  },
-);
+  });
+
+  it('shows the weather of a place another tab found first, and sends no other', async () => {
+    const answer = await finding();
+    const theirs = { latitude: 5, longitude: 6, at: Date.now() };
+    localStorage.setItem(KEY, JSON.stringify(theirs));
+    await act(async () => answer());
+    await waitFor(() => expect(nimbo()).toHaveAttribute('data-sky', 'rain'));
+    expect(localStorage.getItem(KEY)).toBe(JSON.stringify(theirs));
+    expect(readWeather).toHaveBeenCalledTimes(1);
+    expect(readWeather.mock.calls[0][0]).toEqual(theirs);
+  });
+});
 
 it('stays in what Nimbo says when the question gives way to the weather', async () => {
   show();
