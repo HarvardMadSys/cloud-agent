@@ -72,6 +72,11 @@ export interface NimboReaction {
    */
   onPress?: () => void;
   /**
+   * Called as its line is said, for a source that keeps what was said beyond this visit. A line
+   * that waited and was dropped has not been said.
+   */
+  onSaid?: () => void;
+  /**
    * Higher wins when several hold. Use the exported bands:
    * PLAY < AMBIENT < PROMPT < GREETING < SERVICE.
    */
@@ -227,6 +232,7 @@ export function useNimboReactions(
     }
     said.ids.add(waits.id);
     said.happenings.add(waits);
+    waits.onSaid?.();
     shown.current = waits;
     setLine(waits);
     hold(false);

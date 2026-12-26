@@ -18,10 +18,10 @@ function scripts(page: string): string[] {
   return [...new Set(files)].filter((file) => file.endsWith('.js'));
 }
 
-/** In kilobytes, as they are sent. */
+/** In bytes, as they are sent. */
 export function firstLoad(page: string): number {
   const sent = scripts(page).map((file) => gzipSync(readFileSync(join(BUILD, file))).length);
-  return Math.round(sent.reduce((total, bytes) => total + bytes, 0) / 1000);
+  return sent.reduce((total, bytes) => total + bytes, 0);
 }
 
 /**

@@ -52,6 +52,8 @@ const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 
 beforeEach(() => {
   vi.useFakeTimers();
+  // A day and an hour that are nothing special to it (`sources/lateNight.ts`, `newYear.ts`).
+  vi.setSystemTime(new Date(2026, 5, 15, 12));
   forgetNimboLines();
   onLook.mockClear();
   given.sources = undefined;

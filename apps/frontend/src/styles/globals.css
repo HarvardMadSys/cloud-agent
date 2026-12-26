@@ -1544,6 +1544,11 @@
     }
   }
 
+  /* Late at night it blinks slowly under its nightcap (`sources/lateNight.ts`). */
+  .ui-nimbo-body:has(.ui-nimbo-nightcap) .ui-nimbo-eyes ellipse {
+    animation: ui-nimbo-blink 9.6s linear infinite;
+  }
+
   @keyframes ui-nimbo-bob {
     from {
       transform: translateY(1.5px) rotate(-5deg);
