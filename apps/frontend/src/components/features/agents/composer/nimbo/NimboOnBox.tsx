@@ -1,14 +1,16 @@
 'use client';
 
 import { useRef, useState, type RefObject } from 'react';
-import dynamic from 'next/dynamic';
 import { useModelNotice } from '../SubscriptionMode';
-import { Nimbo } from './Nimbo';
+import { aside } from './aside';
+import { Nimbo, type NimboLook } from './Nimbo';
 import { useLocalWeather } from './useLocalWeather';
 
 type ModelNotice = Parameters<typeof useModelNotice>;
 
-const WeatherBubble = dynamic(() => import('./WeatherBubble'), { ssr: false });
+const WeatherBubble = aside(() => import('./WeatherBubble').then((part) => part.default));
+// Its reactions are asked for once the page is drawn, and are no part of its first load.
+const NimboMind = aside(() => import('./NimboMind').then((part) => part.default));
 
 /** Nimbo's seat on the task box, left empty while a notice stands right over the box. */
 export function NimboOnBox({
@@ -35,6 +37,8 @@ export function NimboOnBox({
   const { weather, lookAgain } = useLocalWeather(account, available);
   const nimbo = useRef<HTMLButtonElement>(null);
   const [talks, setTalks] = useState(false);
+  const [look, setLook] = useState<NimboLook>({});
+  const [played, setPlayed] = useState(0);
   // Once the weather has gone, it does not speak up by itself when the weather is back.
   if (talks && !weather) setTalks(false);
   if (hidden) return null;
@@ -46,10 +50,19 @@ export function NimboOnBox({
         cheering={cheering}
         weather={weather ?? undefined}
         talks={weather ? talks : undefined}
+        {...look}
         onPlay={(how) => {
+          setPlayed((count) => count + 1);
           setTalks(how === 'poke' && weather !== null);
           if (how === 'poke') lookAgain();
         }}
+      />
+      <NimboMind
+        account={account}
+        taskBox={taskBox}
+        quiet={talks && weather !== null}
+        played={played}
+        onLook={setLook}
       />
       {talks && weather ? (
         <WeatherBubble

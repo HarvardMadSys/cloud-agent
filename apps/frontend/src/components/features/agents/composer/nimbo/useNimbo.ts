@@ -10,7 +10,7 @@ import {
   type RefObject,
 } from 'react';
 import { scrollerOf } from '@/lib/geometry';
-import { motionAllowed, UI_DURATION_GENTLE_MS, UI_EASE, UI_SPRING_SNAPPY } from '@/lib/motion';
+import { motionAllowed, UI_DURATION_GENTLE_MS, UI_SPRING_SNAPPY } from '@/lib/motion';
 import type { NimboMood } from './NimboArt';
 
 /** Left alone for this long, it falls asleep. */
@@ -57,41 +57,16 @@ const clamp = (value: number, least: number, most: number) =>
 
 const at = (x: number, y: number) => `translate(${x}px, ${y}px)`;
 
-/** Each poke in a row is answered by the next of these. */
+/**
+ * Each poke in a row is answered by the next of its tricks, which are no part of the first load:
+ * they come with its reactions, soon after the page, or else with the first poke. If they cannot
+ * come, its face answers alone.
+ */
 function playTrick(element: HTMLElement, index: number) {
-  if (!motionAllowed(element)) return;
-  const timing = { duration: UI_DURATION_GENTLE_MS, easing: UI_EASE };
-  if (index % 3 === 0) {
-    element.animate(
-      [
-        { transform: 'scale(1.12, 0.84)' },
-        { transform: 'translateY(-26px) scale(0.94, 1.08)', offset: 0.45 },
-        { transform: 'scale(1.08, 0.9)', offset: 0.8 },
-        { transform: 'none' },
-      ],
-      timing,
-    );
-  } else if (index % 3 === 1) {
-    element.animate(
-      [
-        { transform: 'translateY(0) rotateY(0)' },
-        { transform: 'translateY(-18px) rotateY(180deg)' },
-        { transform: 'translateY(0) rotateY(360deg)' },
-      ],
-      timing,
-    );
-  } else {
-    element.animate(
-      [
-        { transform: 'rotate(0)' },
-        { transform: 'rotate(-13deg)' },
-        { transform: 'rotate(11deg)' },
-        { transform: 'rotate(-6deg)' },
-        { transform: 'rotate(0)' },
-      ],
-      timing,
-    );
-  }
+  void import('./tricks').then(
+    (tricks) => tricks.playTrick(element, index),
+    () => undefined,
+  );
 }
 
 export interface NimboRole {
@@ -101,12 +76,29 @@ export interface NimboRole {
   cheering?: boolean;
   /** How it feels when nothing happens. Calm, it falls asleep when left alone. */
   rest?: 'calm' | 'stormy' | 'asleep';
+  /**
+   * How it takes what happens around it (`reactions.ts`). It shows while nothing else does: the
+   * reader's play, a cheer and sleep all come before it. A new one wakes it.
+   */
+  feels?: NimboMood;
+  /** When what it feels began: a new reaction wakes it, also with the mood of the last. */
+  since?: number;
+  /** What it feels keeps it from falling asleep. */
+  wakeful?: boolean;
   /** Told of each poke it answers, and of being picked up. */
   onPlay?: (how: 'poke' | 'held') => void;
 }
 
 /** What Nimbo does: it looks about, sleeps, and answers a poke, a stroke and being picked up. */
-export function useNimbo({ taskBox, cheering = false, rest = 'calm', onPlay }: NimboRole) {
+export function useNimbo({
+  taskBox,
+  cheering = false,
+  rest = 'calm',
+  feels,
+  since,
+  wakeful = false,
+  onPlay,
+}: NimboRole) {
   const button = useRef<HTMLButtonElement>(null);
   /** What moves in a trick. The button stays, so the next poke does not miss it. */
   const figure = useRef<HTMLSpanElement>(null);
@@ -123,6 +115,13 @@ export function useNimbo({ taskBox, cheering = false, rest = 'calm', onPlay }: N
   /** Set as it is let go, whose click is not a poke. */
   const dropped = useRef(false);
   const stroke = useRef({ x: 0, way: 0, turns: 0, last: 0 });
+  const staysUp = useRef(wakeful);
+  staysUp.current = wakeful;
+  /** Wakes it, and counts the time to its sleep from now. */
+  const stirs = useRef(() => {});
+  useEffect(() => {
+    if (feels) stirs.current();
+  }, [feels, since]);
 
   const feel = useCallback(
     (next: NimboMood, ms?: number, after: () => void = () => {}) => {
@@ -163,7 +162,7 @@ export function useNimbo({ taskBox, cheering = false, rest = 'calm', onPlay }: N
     let stirred = Date.now();
     const doze = () => {
       const left = stirred + SLEEPS_AFTER_MS - Date.now();
-      if (left <= 0 && moodNow.current === 'calm') setMood('asleep');
+      if (left <= 0 && moodNow.current === 'calm' && !staysUp.current) setMood('asleep');
       // Once more, after the last stir or for a mood that has not passed yet.
       else sleep = window.setTimeout(doze, left > 0 ? left : SLEEPS_AFTER_MS);
     };
@@ -195,6 +194,7 @@ export function useNimbo({ taskBox, cheering = false, rest = 'calm', onPlay }: N
       readsUntil = Date.now() + READS_MS;
       look(-0.6, 0.9);
     };
+    stirs.current = stir;
     if (rest === 'calm') sleep = window.setTimeout(doze, SLEEPS_AFTER_MS);
     window.addEventListener('pointermove', pointed, { passive: true });
     window.addEventListener('input', typed);
@@ -319,7 +319,7 @@ export function useNimbo({ taskBox, cheering = false, rest = 'calm', onPlay }: N
   return {
     button,
     figure,
-    mood,
+    mood: mood === rest && feels ? feels : mood,
     handlers: {
       onClick,
       // The caret stays in the prompt, and a phone's keyboard stays open.
