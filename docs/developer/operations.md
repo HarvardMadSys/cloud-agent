@@ -4493,7 +4493,9 @@ key at; where several names or none cover it, the composer says **a model
 connection** instead. On a connection, the composer still asks an owner with
 no model connection to set one up. New task opens in the mode the owner's
 default model runs in, or the one its kept draft was in, with the badge
-showing, and a follow-up offers only models of the kind its chat runs on,
+showing, on the first agent that runs that model unless the draft keeps
+another that does or a model of its own, and a follow-up offers only models
+of the kind its chat runs on,
 which names them *model · your Claude plan* and so on. Plan models run at Auto
 reasoning only, the agent choosing its own level, and the composer's
 **Reasoning** control says so instead of offering levels, except for

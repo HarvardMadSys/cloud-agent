@@ -5,7 +5,6 @@ import {
   listedChoices,
   modelPicker,
   NO_MODEL,
-  resolvedChoice,
   rewriteSource,
   sameChoice,
   storedChoice,
@@ -13,6 +12,7 @@ import {
 } from './modelSource';
 import { useKeptSignIns } from './planSignIn';
 import { sourceMode, type ComposerMode } from './providedModels';
+import type { useStartModel } from './useStartModel';
 
 /** The pick a draft kept, with its source; see `NewTaskDraft`. */
 interface DraftedPick {
@@ -22,17 +22,19 @@ interface DraftedPick {
 
 /**
  * The model a new task starts on: what the owner picked, which a draft keeps, else what the server
- * resolved for them, which is read again on every visit and never saved as a pick. There is
- * deliberately no "first model in the list" fallback: with nothing resolved the control stays empty
- * and Run waits. A model on a source that cannot run here stays on screen marked so and holds Run;
- * giving way to the resolved model would bill another account. A value of the other mode's kind is
- * not shown, and comes back with its mode; choosing a model of the other kind switches the mode.
+ * resolved for them (`useStartModel`), which is read again on every visit and never saved as a
+ * pick. There is deliberately no "first model in the list" fallback: with nothing resolved the
+ * control stays empty and Run waits. A model on a source that cannot run here stays on screen
+ * marked so and holds Run; giving way to the resolved model would bill another account. A value of
+ * the other mode's kind is not shown, and comes back with its mode; choosing a model of the other
+ * kind switches the mode, and choosing any keeps the agent it was chosen for.
  */
 export function useComposerModel(
   drafted: DraftedPick | null,
   runtime: string,
   mode: ComposerMode,
   switchMode: (mode: ComposerMode) => void,
+  { start, adoptStart }: ReturnType<typeof useStartModel>,
 ) {
   const t = useT();
   const [config, setConfig] = useState<AgentConfigApi | null>(null);
@@ -51,27 +53,21 @@ export function useComposerModel(
   );
   const choose = (pick: ModelChoice) => {
     keep(pick);
-    const next = sourceMode(pick.connectionId);
-    if (next !== mode) switchMode(next);
+    switchMode(sourceMode(pick.connectionId));
   };
-  const [{ resolved }, setResolved] = useState({ resolved: NO_MODEL, provisional: false });
-  const adoptModels = useCallback((loaded: AgentConfigApi, provisional = false) => {
-    setConfig(loaded);
-    // A source already displayed on this visit must not change silently when its connection
-    // disappears and the server resolves another default. One from a `provisional` config, the last
-    // visit's, gives way to what the server resolves now; Run waits for that.
-    setResolved((current) =>
-      current.resolved.connectionId && !current.provisional
-        ? current
-        : { resolved: resolvedChoice(loaded), provisional },
-    );
-  }, []);
+  const adoptModels = useCallback(
+    (loaded: AgentConfigApi, provisional = false) => {
+      setConfig(loaded);
+      adoptStart(loaded, provisional);
+    },
+    [adoptStart],
+  );
   const listed = useMemo(() => listedChoices(config, runtime, mode), [config, runtime, mode]);
   // The menu lists the other mode's sources too, which the owner can switch to.
   const offered = useMemo(() => listedChoices(config, runtime), [config, runtime]);
   let choice = NO_MODEL;
   let unavailable: ModelChoice | null = null;
-  for (const candidate of [chosen, resolved]) {
+  for (const candidate of [chosen, start.choice]) {
     if (!candidate.model || sourceMode(candidate.connectionId) !== mode) continue;
     if (listed.some((option) => sameChoice(option, candidate))) {
       choice = candidate;

@@ -13,6 +13,7 @@ import {
   sourceMode,
   type ComposerMode,
 } from './providedModels';
+import type { StartModel } from './useStartModel';
 
 /** Who makes each agent, for its line in the Agent menu. */
 const AGENT_ABOUT: Readonly<Record<string, TranslationKey>> = {
@@ -71,24 +72,51 @@ interface DraftedMode {
 }
 
 /**
- * The new-task composer's mode (`ComposerMode`) and the agent it shows. The mode is the one the
- * owner last chose, by a model or by an agent that runs only in it, else a kept draft's, else their
- * default model's. The agent is the owner's pick, else the first one of the mode. Going back to a
- * mode gives back the agent it showed.
+ * The agent shown: `picked` while it stands, else the first of the mode that is among `runners`,
+ * which run the model New task starts on, else the first of the mode. An agent the owner is not
+ * known to have picked (`owned`) stands only where it runs that model, or where none does.
  */
-export function useComposerMode(config: AgentConfigApi | null, drafted: DraftedMode | null) {
+function shownAgent(
+  config: AgentConfigApi,
+  mode: ComposerMode,
+  picked: string,
+  owned: boolean,
+  runners: string[],
+): string {
+  const agents = composerAgents(config);
+  if (agents.includes(picked) && (owned || !runners.length || runners.includes(picked))) {
+    return picked;
+  }
+  const offered = modeRuntimes(config, mode);
+  return offered.find((agent) => runners.includes(agent)) ?? offered[0] ?? agents[0] ?? '';
+}
+
+/**
+ * The new-task composer's mode (`ComposerMode`) and the agent it shows. The mode is the one the
+ * owner last chose, by a model or by an agent that runs only in it, else a kept draft's, else
+ * their default model's. The agent is the owner's pick, else the first of the mode that runs the
+ * model New task starts on (`useStartModel`), else the first of the mode. A draft keeps the agent
+ * it showed, picked or not, so one that cannot run that model gives way too, unless the draft has
+ * a model of its own. Going back to a mode gives back the agent it showed.
+ */
+export function useComposerMode(
+  config: AgentConfigApi | null,
+  drafted: DraftedMode | null,
+  start: StartModel,
+) {
   const t = useT();
   const [chosen, setChosen] = useState<ComposerMode | null>(() => {
     if (drafted?.mode) return drafted.mode;
     return drafted?.chosenModel ? sourceMode(drafted.chosenModelConnectionId) : null;
   });
-  const preferred = composerMode(config, chosen);
+  const started = start.choice.connectionId ? sourceMode(start.choice.connectionId) : null;
+  const preferred = composerMode(config, chosen ?? started);
   const agents = composerAgents(config);
   const [picked, setRuntime] = useState(drafted?.runtime ?? '');
-  const runtime =
-    !config || agents.includes(picked)
-      ? picked
-      : (modeRuntimes(config, preferred)[0] ?? agents[0] ?? '');
+  // Whether `picked` is known to be the owner's choice, not one a draft only noted.
+  const [owned, setOwned] = useState(Boolean(drafted?.chosenModel));
+  const runners = preferred === started ? start.runtimes : [];
+  const runtime = config ? shownAgent(config, preferred, picked, owned, runners) : picked;
   const mode = agentMode(config, preferred, runtime);
   // The agent each mode last showed, for the way back to it.
   const shown = useRef<Partial<Record<ComposerMode, string>>>({});
@@ -98,18 +126,24 @@ export function useComposerMode(config: AgentConfigApi | null, drafted: DraftedM
   const hintId = useId();
   const kept = useKeptSignIns(config);
 
+  /** The owner's choice of an agent, by itself or by a model or mode chosen beside it. */
+  function pick(agent: string) {
+    setRuntime(agent);
+    if (agent) setOwned(true);
+  }
+
+  /** The owner's choice of a mode, or of a model in it. The agent on screen stays where it can. */
   function switchMode(next: ComposerMode) {
     const offered = modeRuntimes(config, next);
-    if (runtime && !offered.includes(runtime)) {
-      const kept = shown.current[next];
-      setRuntime(kept && offered.includes(kept) ? kept : (offered[0] ?? runtime));
-    }
+    const before = shown.current[next];
+    if (!runtime || offered.includes(runtime)) pick(runtime);
+    else pick(before && offered.includes(before) ? before : (offered[0] ?? runtime));
     setChosen(next);
   }
 
   /** The Agent menu's choice. One that runs only in the other mode moves the composer there. */
   function chooseAgent(next: string) {
-    setRuntime(next);
+    pick(next);
     const moved = agentMode(config, mode, next);
     if (moved !== preferred) setChosen(moved);
   }
