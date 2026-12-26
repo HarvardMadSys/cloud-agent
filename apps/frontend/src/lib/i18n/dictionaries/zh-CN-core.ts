@@ -59,6 +59,8 @@ import { firstRunZhCN } from './firstRun.zh-CN';
 import { mcpSessionZhCN } from './mcpSession.zh-CN';
 import { messageQueueZhCN } from './messageQueue.zh-CN';
 import { teamsZhCN } from './teams.zh-CN';
+import { guidedSignInZhCN } from './guidedSignIn.zh-CN';
+import { keptSignInsZhCN } from './keptSignIns.zh-CN';
 import { sshServersZhCN } from './sshServers.zh-CN';
 import { settingsNavigationZhCN } from './settingsNavigation.zh-CN';
 import { connectionStatusZhCN } from './connectionStatus.zh-CN';
@@ -132,6 +134,8 @@ export const zhCNCore = {
   ...mcpSessionZhCN,
   ...messageQueueZhCN,
   ...teamsZhCN,
+  ...guidedSignInZhCN,
+  ...keptSignInsZhCN,
   ...sshServersZhCN,
   ...settingsNavigationZhCN,
   ...connectionStatusZhCN,

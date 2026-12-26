@@ -70,7 +70,7 @@ it('moves focus to the next row’s Forget, else the one before, else the line s
   expect(forgetOf(codex)).toHaveFocus();
 
   await forgotten(codex);
-  const card = screen.getByRole('region', { name: 'Sign-ins kept for your tasks' });
+  const card = screen.getByRole('region', { name: 'Your subscriptions' });
   expect(card).toHaveTextContent('No sign-ins are kept for your tasks now.');
   expect(screen.getByRole('status')).toHaveFocus();
 });

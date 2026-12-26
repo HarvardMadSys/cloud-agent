@@ -3,8 +3,10 @@ import type { Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
 import { formatUsd } from '@/lib/money';
 import type { ModelChoice } from './modelSource';
+import type { PickerGroupAction } from './PickerOptions';
 import { PLAN_SIGN_IN_NOTE, PLAN_SIGN_IN_SHORT, planSignIn } from './planSignIn';
 import { findSource, isProvidedId, isSubscriptionId } from './providedModels';
+import type { PreTaskSignInTarget } from '../workspace/PreTaskSignInDialog';
 
 // Nothing here describes a model on its own authority: a provided model with no note and nothing
 // listed, and a model on the owner's own connection, is shown by its id alone.
@@ -15,7 +17,9 @@ type MenuRecords = Record<
 >;
 
 /** The `Picker` props for a model menu's sections; one with nothing to say is left out. */
-export type ModelMenuSections = Partial<MenuRecords>;
+export type ModelMenuSections = Partial<MenuRecords> & {
+  groupActions?: Record<string, PickerGroupAction>;
+};
 
 /**
  * The heading a choice's model is listed under, which names its source; none for a source the
@@ -71,20 +75,37 @@ export function providedFacts(
  * What a plan's label says in the new-task menu: the sign-in's state in short, and in whole on
  * hover.
  */
+function planSignInAction(
+  source: { agent: string; name: string },
+  runtime: string,
+  t: Translator,
+  onPlanSignIn?: (target: PreTaskSignInTarget) => void,
+): PickerGroupAction | undefined {
+  if (!onPlanSignIn) return undefined;
+  return {
+    label: t('subscription.signInAction'),
+    ariaLabel: t('subscription.signIn', { account: source.name }),
+    onClick: () => onPlanSignIn({ runtime, agent: source.agent, account: source.name }),
+  };
+}
+
 function planNote(
   config: AgentConfigApi | null,
   choice: ModelChoice,
   t: Translator,
   kept: ReadonlySet<string> | null,
-): { tag: string; note: string } | undefined {
+  onPlanSignIn?: (target: PreTaskSignInTarget) => void,
+): { tag: string; note: string; action?: PickerGroupAction } | undefined {
   const source = config?.subscription_sources.find((entry) => entry.id === choice.connectionId);
   const runtime = source?.model_runtimes[choice.model]?.[0];
   if (!source || !runtime) return undefined;
   const state = planSignIn(config, runtime, kept);
   const short = PLAN_SIGN_IN_SHORT[state];
+  const action = state === 'once' ? planSignInAction(source, runtime, t, onPlanSignIn) : undefined;
   return {
     tag: short ? t(short) : '',
     note: t(PLAN_SIGN_IN_NOTE[state], { agent: source.agent }),
+    action,
   };
 }
 
@@ -102,7 +123,10 @@ export function modelMenuSections(
     signIn,
   }: {
     unavailable?: string;
-    signIn?: { kept: ReadonlySet<string> | null };
+    signIn?: {
+      kept: ReadonlySet<string> | null;
+      onPlanSignIn?: (target: PreTaskSignInTarget) => void;
+    };
   },
 ): ModelMenuSections {
   const sections: MenuRecords = {
@@ -113,6 +137,7 @@ export function modelMenuSections(
     optionTags: {},
     optionFacts: {},
   };
+  const groupActions: Record<string, PickerGroupAction> = {};
   for (const [key, choice] of byKey) {
     if (key === unavailable) continue;
     const group = sourceHeading(config, choice, t);
@@ -126,11 +151,14 @@ export function modelMenuSections(
       sections.optionFacts[key] = facts;
       sections.groupNotes[group] = t('modelSource.includedNote');
     }
-    const plan = signIn && planNote(config, choice, t, signIn.kept);
-    if (plan?.tag) sections.groupTags[group] = plan.tag;
+    const plan = signIn && planNote(config, choice, t, signIn.kept, signIn.onPlanSignIn);
+    if (plan?.action) groupActions[group] = plan.action;
+    else if (plan?.tag) sections.groupTags[group] = plan.tag;
     if (plan) sections.groupNotes[group] = plan.note;
   }
-  return Object.fromEntries(
+  const result: ModelMenuSections = Object.fromEntries(
     Object.entries(sections).filter(([, entries]) => Object.keys(entries).length > 0),
   );
+  if (Object.keys(groupActions).length > 0) result.groupActions = groupActions;
+  return result;
 }

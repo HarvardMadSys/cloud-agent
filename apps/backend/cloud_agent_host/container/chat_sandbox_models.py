@@ -40,6 +40,8 @@ CHAT_ENVIRONMENT_SNAPSHOT_LABEL = SNAPSHOT_LABEL
 #: Marks an environment run's disposable container, which is never adopted as a chat. A snapshot's
 #: image inherits it, so a group created from a snapshot sets it empty.
 ENVIRONMENT_TEST_LABEL = "hybridinference.environment-test"
+#: Marks a disposable pre-task subscription sign-in container, which is never adopted as a chat.
+EPHEMERAL_SIGN_IN_LABEL = "org.cloudagent.subscription-sign-in"
 CHAT_MEMORY_LIMIT_LABEL = "org.freeinference.chat-memory-limit"
 CHAT_CPU_LIMIT_LABEL = "org.freeinference.chat-cpu-limit"
 CHAT_DISK_LIMIT_LABEL = "org.freeinference.chat-disk-limit-mib"
@@ -291,6 +293,12 @@ class ChatSandboxSpec:
         if labels.get(CHAT_SHARED_LABEL) != "true":
             raise ValueError("not a shared-live sandbox")
         environment_run = labels.get(ENVIRONMENT_TEST_LABEL) or None
+        ephemeral_sign_in = labels.get(EPHEMERAL_SIGN_IN_LABEL) or None
+        extra_labels: dict[str, str] = {}
+        if environment_run:
+            extra_labels[ENVIRONMENT_TEST_LABEL] = environment_run
+        if ephemeral_sign_in:
+            extra_labels[EPHEMERAL_SIGN_IN_LABEL] = ephemeral_sign_in
         return cls(
             thread_id=labels[CHAT_THREAD_LABEL],
             sandbox_id=labels[CHAT_SANDBOX_ID_LABEL],
@@ -303,7 +311,7 @@ class ChatSandboxSpec:
             disk_limit_mib=int(labels.get(CHAT_DISK_LIMIT_LABEL, "0")),
             stop_timeout_s=int(labels[CHAT_STOP_TIMEOUT_LABEL]),
             resident_slot_capacity=int(labels[CHAT_RESIDENT_CAPACITY_LABEL]),
-            labels=({ENVIRONMENT_TEST_LABEL: environment_run} if environment_run else {}),
+            labels=extra_labels,
         )
 
     def reservation_fields(self) -> dict[str, Any]:

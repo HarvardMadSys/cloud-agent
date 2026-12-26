@@ -2196,16 +2196,20 @@ settings chip then names the plan with the way back
 ([Bring your own subscription](operations.md#bring-your-own-subscription)).
 Beside the plan's label, a short state says whether the owner is signed in
 before the task starts: **Signed in** where the deployment keeps the sign-in to
-that agent from an earlier task (`GET /v1/agent/subscription-logins`, read once
-per config), and otherwise **Sign in to use**. The note that the owner signs in
-before the agent starts, in the task's **Terminal** tab, shows on hover over
-the label and the plan's models, and screen readers read it with them. An
-agent only a plan runs gives the same short state on hover over its segment,
-and the line under the controls says it again while the agent runs on a plan. The sign-in itself cannot run
-before the task does: it is the agent's own login, run as the task's agent in
-the task's sandbox, which the task's first turn creates. A follow-up keeps its
-parent's model and connection together, and marks the selection unavailable
-rather than switch to another source with the same model name.
+that agent (`GET /v1/agent/subscription-logins`, read once per config), an
+interactive **Sign in** action where the deployment keeps sign-ins for that
+agent (Codex, Grok Build or Muse Code) and the owner has not signed in yet, and
+**Per-task sign-in** for agents whose vendor terms forbid keeping credentials
+across tasks (Claude Code and Antigravity). Clicking **Sign in** (from the Model
+menu, the composer hint line, or **Settings → Models → Your subscriptions**)
+opens a guided sign-in dialog backed by a disposable host sandbox running the
+unmodified CLI (`POST /v1/agent/subscription-logins/{runtime}/sign-in`),
+extracting the vendor verification link and one-time code while keeping raw
+terminal output available in a collapsible drawer. For per-task agents, the
+sign-in still runs inside the task's own sandbox once the first turn creates it,
+with guided copy/paste controls layered above the Terminal tab. A follow-up
+keeps its parent's model and connection together, and marks the selection
+unavailable rather than switch to another source with the same model name.
 
 Under a provided model, one line gives the context size and the input and output
 prices its provider lists (*200K context · $0.30 in / $1.20 out per 1M

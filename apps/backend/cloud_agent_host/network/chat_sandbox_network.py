@@ -30,6 +30,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_NETWORK_SERVICES_LABEL,
     CHAT_SANDBOX_ID_LABEL,
     ENVIRONMENT_TEST_LABEL,
+    EPHEMERAL_SIGN_IN_LABEL,
     ChatSandboxInspection,
     ChatSandboxSpec,
     ChatSandboxStatus,
@@ -1166,7 +1167,7 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         for raw in self._inspect_containers(sorted(map(str, containers))).values():
             labels = (raw.get("Config") or {}).get("Labels") or {}
             if (
-                labels.get(ENVIRONMENT_TEST_LABEL)
+                (labels.get(ENVIRONMENT_TEST_LABEL) or labels.get(EPHEMERAL_SIGN_IN_LABEL))
                 and labels.get(CHAT_NAMESPACE_LABEL) == self.backend.sandbox_namespace
                 and (
                     str(labels.get(CHAT_SANDBOX_ID_LABEL) or ""),

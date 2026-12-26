@@ -413,6 +413,33 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         None,
         ("base_sha", "metadata", "changes_limit"),
     ),
+    # Added after this list was frozen: signing in to a subscription before a task.
+    (
+        "POST",
+        "/subscription-sign-ins",
+        "create_sign_in",
+        _ANY,
+        "EphemeralSignInCreateRequest",
+        (),
+    ),
+    (
+        "GET",
+        "/subscription-sign-ins/{session_id}/stream",
+        "stream_sign_in",
+        "None",
+        None,
+        ("after",),
+    ),
+    (
+        "POST",
+        "/subscription-sign-ins/{session_id}/input",
+        "sign_in_input",
+        _ANY,
+        "TerminalInputRequest",
+        (),
+    ),
+    ("POST", "/subscription-sign-ins/{session_id}/harvest", "harvest_sign_in", _ANY, None, ()),
+    ("DELETE", "/subscription-sign-ins/{session_id}", "delete_sign_in", _ANY, None, ()),
 )
 
 

@@ -33,9 +33,10 @@ from cloud_agent.ports.attempt_commands import AttemptCommands
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import stored_archive_policy
 from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL
 from cloud_agent.storage._sql.compute_admission import host_compute_admission, lock_compute_topology
-from cloud_agent.storage._sql.environment_runs import env_run_blocks_host, env_runs_holding_slots
+from cloud_agent.storage._sql.environment_runs import env_run_blocks_host
 from cloud_agent.storage._sql.events import insert_events
 from cloud_agent.storage._sql.goals import goal_after_terminal
+from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.hosts import (
     DELETED_GROUP_STATES_SQL,
     SILENT_HOST_GROUP_SQL,
@@ -632,8 +633,8 @@ async def _take_host_slot(
             await handover.rollback()
             return False
     # After the group, as finishing or reaping a member takes them. In a statement of its own:
-    # claiming an environment run locks this row without writing it, and a count that began
-    # while waiting for the row would miss that run.
+    # claiming an environment run or holding a sign-in's slot locks this row without writing it,
+    # and a count that began while waiting for the row would miss it.
     host_row = await conn.fetchrow(
         "SELECT slots_total, slots_desired FROM agent_runner_hosts WHERE host = $1 FOR UPDATE",
         host,
@@ -647,8 +648,8 @@ async def _take_host_slot(
         SET slots_used = slots_used + 1
         WHERE host = $1
           AND status = '{HOST_ONLINE}'
-          AND (slots_total IS NULL OR slots_used + {env_runs_holding_slots("$1")} < slots_total)
-          AND (slots_desired IS NULL OR slots_used + {env_runs_holding_slots("$1")} < slots_desired)
+          AND (slots_total IS NULL OR slots_used + {slots_beside_turns("$1")} < slots_total)
+          AND (slots_desired IS NULL OR slots_used + {slots_beside_turns("$1")} < slots_desired)
           AND NOT EXISTS (SELECT 1 FROM agent_environment_runs er
               WHERE er.host=$1 AND {env_run_blocks_host("er")})
           AND credential_hash = $2

@@ -54,7 +54,7 @@ const LEAVE = 'Use My provider instead';
 const HINT = 'After you send, sign in to';
 /** A plan's state under its heading: Claude Code's sign-in is never kept. */
 const EACH =
-  'Sign in to use: you sign in before Claude Code starts, in the task’s Terminal tab. Each task signs in on its own.';
+  'Per-task sign-in: to follow vendor terms, credentials stay in each task’s sandbox memory only. Sign in after you send.';
 const OWN = 'Your connection · My provider';
 
 /** A connection that runs Claude Code and Codex; Claude Code and Grok Build on their plans. */
@@ -172,7 +172,7 @@ describe('TaskComposer own-subscription mode', () => {
     expect(options('Agent')).toEqual([
       'Claude Code Anthropic’s coding agent',
       'Codex OpenAI’s coding agent',
-      'Grok Build xAI’s coding agent · Runs only on your own Grok plan · Sign in to use',
+      'Grok Build xAI’s coding agent · Runs only on your own Grok plan · Per-task sign-in',
     ]);
     expect(modelSections()).toEqual([
       [OWN, 'sonnet-5'],
@@ -188,7 +188,7 @@ describe('TaskComposer own-subscription mode', () => {
     fireEvent.click(composerControl('Model'));
     const plan = screen.getByRole('group', { name: 'Your Claude plan' });
     expect(plan).toHaveAccessibleDescription(EACH);
-    expect(within(plan).getByText('Sign in to use')).toBeVisible();
+    expect(within(plan).getByText('Per-task sign-in')).toBeVisible();
     expect(within(plan).getByText(EACH)).not.toBeVisible();
     expect(within(plan).getByRole('option', { name: 'opus' })).toHaveAttribute('title', EACH);
     fireEvent.click(screen.getByRole('option', { name: 'opus' }));
@@ -204,7 +204,7 @@ describe('TaskComposer own-subscription mode', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'About Sign in to Claude' }));
     expect(screen.getByRole('dialog', { name: 'About Sign in to Claude' })).toHaveTextContent(
-      'Each Claude Code task signs in on its own.',
+      'Each Claude Code task signs in on its own; credentials never leave the task’s sandbox.',
     );
     await waitFor(() => expect(savedDraft()).toMatchObject({ mode: 'subscription' }));
 
@@ -442,21 +442,21 @@ describe('TaskComposer own-subscription mode', () => {
     await waitFor(() => expect(listKeptSignIns).toHaveBeenCalledTimes(1));
     await waitFor(() =>
       expect(options('Agent')).toContain(
-        'Grok Build xAI’s coding agent · Runs only on your own Grok plan · Sign in to use',
+        'Grok Build xAI’s coding agent · Runs only on your own Grok plan · Sign in',
       ),
     );
     choose('Agent', 'Grok Build');
     fireEvent.click(composerControl('Model'));
     const once =
-      'Sign in to use: you sign in before Grok Build starts, in the task’s Terminal tab. Your later tasks then start signed in.';
-    expect(screen.getByRole('group', { name: 'Your Grok plan' })).toHaveAccessibleDescription(once);
+      'Sign in once here or in a task’s Terminal tab. Your later tasks then start signed in.';
+    const grokGroup = screen.getByRole('group', { name: 'Your Grok plan' });
+    expect(grokGroup).toHaveAccessibleDescription(once);
+    expect(within(grokGroup).getByRole('button', { name: 'Sign in to Grok' })).toBeVisible();
     close();
-    expect(screen.getByRole('textbox')).toHaveAccessibleDescription(
-      new RegExp('After you send, sign in to Grok'),
-    );
+    expect(screen.getByRole('textbox')).toHaveAccessibleDescription(new RegExp('Sign in to Grok'));
     fireEvent.click(screen.getByRole('button', { name: 'About Sign in to Grok' }));
     expect(screen.getByRole('dialog', { name: 'About Sign in to Grok' })).toHaveTextContent(
-      'Your later tasks on Grok Build then start signed in.',
+      'Sign in once and your later tasks on Grok Build start signed in.',
     );
     unmount();
 
@@ -472,7 +472,7 @@ describe('TaskComposer own-subscription mode', () => {
       ),
     );
     choose('Agent', 'Grok Build');
-    const kept = 'Signed in: your tasks start with the sign-in kept from an earlier task.';
+    const kept = 'Signed in: your tasks start with the sign-in kept from an earlier sign-in.';
     fireEvent.click(composerControl('Model'));
     expect(screen.getByRole('group', { name: 'Your Grok plan' })).toHaveAccessibleDescription(kept);
     close();

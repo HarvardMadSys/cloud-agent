@@ -29,6 +29,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_SANDBOX_LABEL,
     CHAT_SHARED_LABEL,
     ENVIRONMENT_TEST_LABEL,
+    EPHEMERAL_SIGN_IN_LABEL,
     ChatSandboxSpec,
 )
 from cloud_agent_host.container.sandbox import SandboxError
@@ -63,6 +64,7 @@ _LISTED_LABELS = {
     "sandbox_id": CHAT_SANDBOX_ID_LABEL,
     "generation": CHAT_GENERATION_LABEL,
     "environment_test": ENVIRONMENT_TEST_LABEL,
+    "subscription_sign_in": EPHEMERAL_SIGN_IN_LABEL,
 }
 _LISTING_FORMAT = (
     '{"id":{{json .ID}},"name":{{json .Names}}'
@@ -174,10 +176,12 @@ class SandboxLister:
         return SandboxListing(readable=tuple(readable), unreadable=unreadable)
 
     def _owned(self, item: ChatSandboxInspection) -> bool:
-        """Whether this is a retained container of this deployment, not an environment test's."""
-        return item.labels.get(
-            CHAT_NAMESPACE_LABEL
-        ) == self._exact.backend.sandbox_namespace and not item.labels.get(ENVIRONMENT_TEST_LABEL)
+        """Whether this is a retained container of this deployment, not a disposable run's."""
+        return (
+            item.labels.get(CHAT_NAMESPACE_LABEL) == self._exact.backend.sandbox_namespace
+            and not item.labels.get(ENVIRONMENT_TEST_LABEL)
+            and not item.labels.get(EPHEMERAL_SIGN_IN_LABEL)
+        )
 
     def _report(self, unreadable: tuple[UnreadableSandbox, ...]) -> None:
         """Name each unreadable container in the log, once a minute while it stays so."""
@@ -207,9 +211,25 @@ class SandboxLister:
     def _rows(self) -> list[dict[str, str]]:
         """What ``ls`` reports of each retained container of this deployment.
 
-        Probes and environment tests are left out: they belong to the process running them and are
-        never adopted.
+        Probes, environment tests and sign-ins are left out: they belong to the process running
+        them and are never adopted.
         """
+        return [
+            row
+            for row in self._owned_rows(f"{CHAT_SANDBOX_LABEL}=true")
+            if not row["probe"] and not row["environment_test"] and not row["subscription_sign_in"]
+        ]
+
+    def ephemeral_sign_ins(self) -> dict[str, str]:
+        """The session id of each sign-in container of this deployment, by its container id."""
+        return {
+            row["id"]: row["subscription_sign_in"]
+            for row in self._owned_rows(EPHEMERAL_SIGN_IN_LABEL)
+            if row["subscription_sign_in"]
+        }
+
+    def _owned_rows(self, label: str) -> list[dict[str, str]]:
+        """What ``ls`` reports of each of this deployment's containers that has ``label``."""
         result = self._exact.run(
             [
                 self._exact.backend.docker_binary,
@@ -220,7 +240,7 @@ class SandboxLister:
                 "--format",
                 _LISTING_FORMAT,
                 "--filter",
-                f"label={CHAT_SANDBOX_LABEL}=true",
+                f"label={label}",
             ],
             timeout=30,
         )
@@ -229,13 +249,7 @@ class SandboxLister:
         rows = [_listed_row(line) for line in result.stdout.splitlines()]
         # Ownership is read from ls before inspecting: a wedged foreign Kata shim can block even
         # docker inspect.
-        return [
-            row
-            for row in rows
-            if row["namespace"] == self._exact.backend.sandbox_namespace
-            and not row["probe"]
-            and not row["environment_test"]
-        ]
+        return [row for row in rows if row["namespace"] == self._exact.backend.sandbox_namespace]
 
     def _inspect(
         self, rows: dict[str, dict[str, str]]

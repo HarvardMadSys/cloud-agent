@@ -12,6 +12,7 @@ import {
 } from './modelSource';
 import { useKeptSignIns } from './planSignIn';
 import { sourceMode, type ComposerMode } from './providedModels';
+import type { PreTaskSignInTarget } from '../workspace/PreTaskSignInDialog';
 import type { useStartModel } from './useStartModel';
 
 /** The pick a draft kept, with its source; see `NewTaskDraft`. */
@@ -35,6 +36,7 @@ export function useComposerModel(
   mode: ComposerMode,
   switchMode: (mode: ComposerMode) => void,
   { start, adoptStart }: ReturnType<typeof useStartModel>,
+  onPlanSignIn?: (target: PreTaskSignInTarget) => void,
 ) {
   const t = useT();
   const [config, setConfig] = useState<AgentConfigApi | null>(null);
@@ -84,6 +86,7 @@ export function useComposerModel(
   const picker = modelPicker(config, offered, unavailable ?? choice, choose, t, {
     grouped: true,
     keptSignIns,
+    onPlanSignIn,
   });
   // Said beside the composer while a pick that cannot run holds Run.
   let unavailableHint = '';

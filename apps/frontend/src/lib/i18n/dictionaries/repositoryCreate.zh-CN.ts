@@ -1,7 +1,6 @@
 import type { repositoryCreateEn } from './repositoryCreate';
 
 export const repositoryCreateZhCN: Record<keyof typeof repositoryCreateEn, string> = {
-  'repositoryCreate.title': '创建仓库',
   'repositoryCreate.name': '仓库名称',
   'repositoryCreate.repositoryDescription': '描述（可选）',
   'repositoryCreate.visibility': '可见性',

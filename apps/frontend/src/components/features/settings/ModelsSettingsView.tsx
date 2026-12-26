@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { useT } from '@/components/providers';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { BelowRead } from '@/components/ui/BelowRead';
+import { useAgentConfig } from '../agents/useAgentConfig';
 import { KeptSignInsCard } from './KeptSignInsCard';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 import { ProvidedModelsCard, useProvidedSources } from './ProvidedModelsCard';
@@ -17,6 +18,7 @@ import '@/lib/i18n/dictionaries/settings';
  */
 export function ModelsSettingsView() {
   const t = useT();
+  const { data: agentConfig } = useAgentConfig();
   const provided = useProvidedSources();
   const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null);
   const [settled, setSettled] = useState(false);
@@ -37,7 +39,7 @@ export function ModelsSettingsView() {
         onSettled={onSettled}
       />
       <BelowRead ready={settled}>
-        <KeptSignInsCard />
+        <KeptSignInsCard config={agentConfig ?? null} />
       </BelowRead>
     </SettingsPage>
   );

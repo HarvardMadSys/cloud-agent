@@ -11,6 +11,7 @@ from cloud_agent.storage._sql.compute_admission import (
     host_compute_admission,
     lock_compute_topology,
 )
+from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 
 if TYPE_CHECKING:
@@ -68,13 +69,8 @@ async def claim_environment_run(
             host,
         ):
             return None
-        tests = int(
-            await conn.fetchval(
-                f"SELECT COUNT(*) FROM agent_environment_runs WHERE host=$1 AND {environment_runs.env_run_holds_slot()}",
-                host,
-            )
-        )
-        used = int(host_row["slots_used"]) + tests
+        beside_turns = await conn.fetchval(f"SELECT {slots_beside_turns('$1')}", host)
+        used = int(host_row["slots_used"]) + int(beside_turns)
         if any(
             host_row.get(k) is not None and used >= int(host_row[k])
             for k in ("slots_total", "slots_desired")

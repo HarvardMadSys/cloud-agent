@@ -59,18 +59,30 @@ class SubscriptionLoginRepository(Protocol):
         self,
         *,
         user_id: str,
-        job_id: str,
+        job_id: str | None = None,
         runtime: str,
         ciphertext: str,
         digest: str,
     ) -> KeepOutcome:
-        """Store a sign-in the owner just made in a chat's Terminal, as a new one.
+        """Store a sign-in the owner just made, as a new one.
 
-        Heard only for a job of ``user_id``'s (``lease_lost`` otherwise) that
-        runs on ``runtime``'s subscription, and decided as :meth:`keep_login`
-        decides a copy with no base: the latest sign-in wins, and a copy the
+        When ``job_id`` is named, heard only for a job of ``user_id``'s (``lease_lost`` otherwise)
+        that runs on ``runtime``'s subscription. When ``job_id`` is ``None`` (a pre-task sign-in
+        made before any chat exists), stored directly for ``user_id`` and ``runtime``. Decided as
+        :meth:`keep_login` decides a copy with no base: the latest sign-in wins, and a copy the
         row held before changes nothing.
         """
+        ...
+
+    async def hold_sign_in_slot(self, *, slot_id: str, host: str, max_s: float) -> bool:
+        """Count a sign-in made before a task as one slot of ``host``, for at most ``max_s``.
+
+        ``False``, with nothing held, when the host takes no new sandbox now or has no slot free.
+        """
+        ...
+
+    async def release_sign_in_slot(self, *, slot_id: str) -> None:
+        """Give the slot back once its sandbox is gone, and let the host claim work for it."""
         ...
 
     async def list_kept_logins(self, *, user_id: str) -> list[dict[str, Any]]:

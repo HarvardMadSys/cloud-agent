@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import type { AgentConfigApi, AgentPluginInputApi } from '@/lib/api/agents';
 import { isFirstVisit, useFirstRun } from '../firstRun';
 import { GettingStartedChecklist } from './GettingStartedChecklist';
@@ -45,6 +45,8 @@ import { selectableRepos } from './repositoryChoice';
 import { runReadiness } from './runReadiness';
 import { useRoomUnderBox } from './roomUnderBox';
 import { ComposerModeNotices, PlanHint } from './SubscriptionMode';
+import { DeferredPreTaskSignIn } from '../workspace/DeferredPreTaskSignIn';
+import type { PreTaskSignInTarget } from '../workspace/PreTaskSignInDialog';
 import { taskBoxClass, TaskControlsOutline } from './taskBox';
 import { useFocusOnArrival } from './useFocusOnArrival';
 import { useGitHubTrip } from './useGitHubTrip';
@@ -135,11 +137,23 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const startModel = useStartModel();
   const modes = useComposerMode(config, draft, startModel.start);
   const { mode, runtime, setRuntime } = modes;
-  const composerModel = useComposerModel(draft, runtime, mode, modes.switchMode, startModel);
+  const [signInTarget, setSignInTarget] = useState<PreTaskSignInTarget | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const openPlanSignIn = useCallback((target: PreTaskSignInTarget) => {
+    setSettingsOpen(false);
+    setSignInTarget(target);
+  }, []);
+  const composerModel = useComposerModel(
+    draft,
+    runtime,
+    mode,
+    modes.switchMode,
+    startModel,
+    openPlanSignIn,
+  );
   const { draftFields, requestFields, missingModel } = composerModel;
   const { model, connectionId } = composerModel.choice;
   const [effort, setEffort] = useState(draft?.effort ?? '');
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [rewriting, setRewriting] = useState(false);
   const options = useComposerOptions(rewriting);
   const [submitting, setSubmitting] = useState(false);
@@ -491,7 +505,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                     onRun={() => void run()}
                   />
                 </div>
-                <PlanHint modes={modes} />
+                <PlanHint modes={modes} onSignIn={openPlanSignIn} />
               </div>
             </>
           )}
@@ -519,6 +533,11 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       ) : null}
       <GettingStartedChecklist />
       {contextCommand.dialog}
+      <DeferredPreTaskSignIn
+        offered={Boolean(composerModel.picker.groupActions)}
+        target={signInTarget}
+        onClose={() => setSignInTarget(null)}
+      />
       <NewTaskDialogs
         pluginsOpen={pluginsOpen}
         setPluginsOpen={setPluginsOpen}

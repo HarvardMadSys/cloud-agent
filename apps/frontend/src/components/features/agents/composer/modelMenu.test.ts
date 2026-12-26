@@ -177,17 +177,18 @@ describe('a plan’s sign-in in the new-task Model menu', () => {
   it('says a never-kept sign-in comes before the agent starts, in each task', () => {
     expect(menu(plans(), 'claude-code', new Set()).groupNotes).toEqual({
       'Your Claude plan':
-        'Sign in to use: you sign in before Claude Code starts, in the task’s Terminal tab. Each task signs in on its own.',
+        'Per-task sign-in: to follow vendor terms, credentials stay in each task’s sandbox memory only. Sign in after you send.',
     });
   });
 
   it('says whether a kept sign-in is there, and what comes next when it is not', () => {
     expect(menu(plans(), 'grok', new Set(['grok'])).groupNotes).toEqual({
-      'Your Grok plan': 'Signed in: your tasks start with the sign-in kept from an earlier task.',
+      'Your Grok plan':
+        'Signed in: your tasks start with the sign-in kept from an earlier sign-in.',
     });
     expect(menu(plans(), 'grok', new Set(['codex'])).groupNotes).toEqual({
       'Your Grok plan':
-        'Sign in to use: you sign in before Grok Build starts, in the task’s Terminal tab. Your later tasks then start signed in.',
+        'Sign in once here or in a task’s Terminal tab. Your later tasks then start signed in.',
     });
     // Not read yet, or not readable: nothing is claimed either way.
     expect(menu(plans(), 'grok', null).groupNotes).toEqual({

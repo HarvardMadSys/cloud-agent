@@ -17,6 +17,7 @@ import {
 import { useAction } from '@/lib/useAction';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { ErrorText } from '@/components/ui/ErrorText';
+import '@/lib/i18n/dictionaries/repositoryCreate';
 
 const BUTTON = 'ui-button ui-button-secondary';
 const PRIMARY = 'ui-button ui-button-primary';

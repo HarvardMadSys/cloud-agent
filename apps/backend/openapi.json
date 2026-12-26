@@ -24330,6 +24330,98 @@
         "title": "PlatformContext",
         "type": "object"
       },
+      "PreTaskSignInCompleteResponse": {
+        "description": "Whether the finished pre-task sign-in was stored encrypted for the owner's chats.",
+        "properties": {
+          "kept": {
+            "title": "Kept",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kept"
+        ],
+        "title": "PreTaskSignInCompleteResponse",
+        "type": "object"
+      },
+      "PreTaskSignInCreateRequest": {
+        "additionalProperties": false,
+        "description": "Dimensions for one disposable pre-task CLI sign-in terminal.",
+        "properties": {
+          "cols": {
+            "default": 80,
+            "maximum": 500.0,
+            "minimum": 20.0,
+            "title": "Cols",
+            "type": "integer"
+          },
+          "rows": {
+            "default": 24,
+            "maximum": 200.0,
+            "minimum": 2.0,
+            "title": "Rows",
+            "type": "integer"
+          }
+        },
+        "title": "PreTaskSignInCreateRequest",
+        "type": "object"
+      },
+      "PreTaskSignInInputRequest": {
+        "additionalProperties": false,
+        "description": "One bounded base64-encoded input chunk for a running pre-task sign-in PTY.",
+        "properties": {
+          "data": {
+            "maxLength": 88000,
+            "minLength": 1,
+            "title": "Data",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "PreTaskSignInInputRequest",
+        "type": "object"
+      },
+      "PreTaskSignInSessionResponse": {
+        "description": "Public descriptor for one disposable pre-task CLI sign-in session.",
+        "properties": {
+          "cols": {
+            "title": "Cols",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_seq": {
+            "title": "Last Seq",
+            "type": "integer"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "runtime",
+          "state",
+          "rows",
+          "cols",
+          "last_seq"
+        ],
+        "title": "PreTaskSignInSessionResponse",
+        "type": "object"
+      },
       "PrefixTool": {
         "additionalProperties": false,
         "description": "One tool schema a request sent, by its name.",
@@ -54012,6 +54104,353 @@
           }
         },
         "summary": "Forget Kept Sign In",
+        "tags": [
+          "subscription-logins"
+        ]
+      }
+    },
+    "/v1/agent/subscription-logins/{runtime}/sign-in": {
+      "post": {
+        "description": "Start a disposable CLI sign-in container so the owner can connect before sending a task.",
+        "operationId": "start_pre_task_sign_in_v1_agent_subscription_logins__runtime__sign_in_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime",
+            "required": true,
+            "schema": {
+              "title": "Runtime",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreTaskSignInCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreTaskSignInSessionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Pre Task Sign In",
+        "tags": [
+          "subscription-logins"
+        ]
+      }
+    },
+    "/v1/agent/subscription-logins/{runtime}/sign-in/{session_id}": {
+      "delete": {
+        "description": "Cancel and destroy a disposable pre-task sign-in session.",
+        "operationId": "cancel_pre_task_sign_in_v1_agent_subscription_logins__runtime__sign_in__session_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime",
+            "required": true,
+            "schema": {
+              "title": "Runtime",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Pre Task Sign In",
+        "tags": [
+          "subscription-logins"
+        ]
+      }
+    },
+    "/v1/agent/subscription-logins/{runtime}/sign-in/{session_id}/complete": {
+      "post": {
+        "description": "Harvest the finished disposable sign-in file and store it encrypted for future chats.",
+        "operationId": "complete_pre_task_sign_in_v1_agent_subscription_logins__runtime__sign_in__session_id__complete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime",
+            "required": true,
+            "schema": {
+              "title": "Runtime",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreTaskSignInCompleteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Complete Pre Task Sign In",
+        "tags": [
+          "subscription-logins"
+        ]
+      }
+    },
+    "/v1/agent/subscription-logins/{runtime}/sign-in/{session_id}/input": {
+      "post": {
+        "description": "Send one base64-encoded input chunk to a running pre-task sign-in PTY.",
+        "operationId": "send_pre_task_sign_in_input_v1_agent_subscription_logins__runtime__sign_in__session_id__input_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime",
+            "required": true,
+            "schema": {
+              "title": "Runtime",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreTaskSignInInputRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Pre Task Sign In Input",
+        "tags": [
+          "subscription-logins"
+        ]
+      }
+    },
+    "/v1/agent/subscription-logins/{runtime}/sign-in/{session_id}/stream": {
+      "get": {
+        "description": "Stream the disposable CLI sign-in output as server-sent events.",
+        "operationId": "stream_pre_task_sign_in_v1_agent_subscription_logins__runtime__sign_in__session_id__stream_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime",
+            "required": true,
+            "schema": {
+              "title": "Runtime",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "After",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stream Pre Task Sign In",
         "tags": [
           "subscription-logins"
         ]

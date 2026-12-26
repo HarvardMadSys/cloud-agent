@@ -93,7 +93,7 @@ describe('the models a deployment provides, in Settings', () => {
     ]);
     render(<ModelsSettingsView />);
 
-    const kept = await screen.findByRole('region', { name: 'Sign-ins kept for your tasks' });
+    const kept = await screen.findByRole('region', { name: 'Your subscriptions' });
     expect(within(kept).getByText('Codex · your ChatGPT plan')).toBeInTheDocument();
     expect(
       (await provided()).compareDocumentPosition(kept) & Node.DOCUMENT_POSITION_FOLLOWING,

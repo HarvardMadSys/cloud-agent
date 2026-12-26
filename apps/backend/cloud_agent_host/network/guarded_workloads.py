@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_PROBE_LABEL,
     ENVIRONMENT_TEST_LABEL,
+    EPHEMERAL_SIGN_IN_LABEL,
     ChatSandboxInspection,
     ChatSandboxSpec,
 )
@@ -119,7 +120,10 @@ def running_guarded_workloads(
             GuardedWorkload(
                 spec=spec,
                 inspection=inspection,
-                environment_run=bool(inspection.labels.get(ENVIRONMENT_TEST_LABEL)),
+                environment_run=bool(
+                    inspection.labels.get(ENVIRONMENT_TEST_LABEL)
+                    or inspection.labels.get(EPHEMERAL_SIGN_IN_LABEL)
+                ),
             )
         )
     return GuardedInventory(
