@@ -8,6 +8,7 @@ import queue
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -359,6 +360,7 @@ def test_control_plane_pre_task_sign_in_lifecycle(monkeypatch: pytest.MonkeyPatc
 
     stored: list[dict[str, Any]] = []
     held: dict[str, str] = {}
+    holds: list[str] = []
     full = {"host-0"}
 
     class _FakeSubRepo:
@@ -378,6 +380,7 @@ def test_control_plane_pre_task_sign_in_lifecycle(monkeypatch: pytest.MonkeyPatc
             if host in full:
                 return False
             held[slot_id] = host
+            holds.append(host)
             return True
 
         async def release_sign_in_slot(self, *, slot_id: str) -> None:
@@ -404,9 +407,11 @@ def test_control_plane_pre_task_sign_in_lifecycle(monkeypatch: pytest.MonkeyPatc
             self.deleted: list[str] = []
             self.inputs: list[tuple[str, str]] = []
             self.refusal: SandboxManagerError | None = None
+            self.refusals = 100
 
         async def create_ephemeral_sign_in(self, **_kwargs: Any) -> dict[str, Any]:
-            if self.refusal is not None:
+            if self.refusal is not None and self.refusals > 0:
+                self.refusals -= 1
                 raise self.refusal
             return {"id": "sgn_test1", "state": "running", "rows": 24, "cols": 80, "last_seq": 0}
 
@@ -494,7 +499,29 @@ def test_control_plane_pre_task_sign_in_lifecycle(monkeypatch: pytest.MonkeyPatc
         fake_manager.refusal = SandboxManagerError(503, "No answer.", answered=False)
         assert client.post(sign_in, json={}).status_code == 503 and len(held) == 1
 
+        # One that was never reached started nothing, however often it is tried.
+        held.clear()
+        fake_manager.refusal.__cause__ = httpx.ConnectError("refused")
+        assert client.post(sign_in, json={}).status_code == 503 and held == {}
+
+        # Another host is tried when this one has trouble of its own, and only then.
+        full.clear()
+        for refusal, tried, status in (
+            (SandboxManagerError(429, "Too many sign-ins."), ["host-0", "host-1"], 200),
+            (fake_manager.refusal, ["host-0", "host-1"], 200),
+            (SandboxManagerError(422, "Not this agent."), ["host-0"], 503),
+            (SandboxManagerError(503, "No answer.", answered=False), ["host-0"], 503),
+        ):
+            held.clear()
+            holds.clear()
+            fake_manager.refusal, fake_manager.refusals = refusal, 1
+            assert client.post(sign_in, json={}).status_code == status
+            assert holds == tried
+            PRE_TASK_SIGN_INS.clear()
+        fake_manager.refusal = None
+
         # With every host full, nothing starts.
+        full.add("host-0")
         held.clear()
         full.add("host-1")
         refused = client.post(sign_in, json={})

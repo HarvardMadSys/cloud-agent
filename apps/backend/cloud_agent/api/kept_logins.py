@@ -8,6 +8,7 @@ from __future__ import annotations
 import secrets
 from typing import TYPE_CHECKING, Any, Protocol
 
+import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -189,23 +190,51 @@ async def forget_kept_sign_in(
     return Response(status_code=204)
 
 
-async def _take_sign_in_host(
-    storage: _Storage, *, runtime: str, slot_id: str
-) -> tuple[SandboxManagerClient, str | None]:
-    """Hold a slot for a sign-in on the best host that has one free: its manager and CLI version."""
+def _may_have_started(exc: SandboxManagerError) -> bool:
+    """Whether a start that failed this way may still leave a sandbox: sent, and not answered."""
+    never_sent = isinstance(exc.__cause__, httpx.ConnectError | httpx.ConnectTimeout)
+    return not (exc.answered or never_sent)
+
+
+def _another_host_may_start(exc: SandboxManagerError) -> bool:
+    """Whether what failed is this host's own trouble, and nothing started on it."""
+    return not _may_have_started(exc) and (exc.status_code == 429 or exc.status_code >= 500)
+
+
+async def _start_on_a_host(
+    storage: _Storage, *, runtime: str, slot_id: str, rows: int, cols: int
+) -> tuple[SandboxManagerClient, dict[str, Any]]:
+    """Start a sign-in on the best host with a slot free that can: its manager and the session."""
     hosts, pinned, selected_versions, _ = await storage.host_pool.runner_pool()
+    logins = storage.subscription_logins
     busy = False
+    failure: SandboxManagerError | None = None
     for host, version in sign_in_host_candidates(
         hosts, runtime=runtime, pinned=pinned, selected_version=selected_versions.get(runtime)
     ):
-        sandbox_manager = sandbox_manager_for_host(host)
-        if sandbox_manager is None:
+        manager = sandbox_manager_for_host(host)
+        if manager is None:
             continue
-        if await storage.subscription_logins.hold_sign_in_slot(
+        if not await logins.hold_sign_in_slot(
             slot_id=slot_id, host=host["host"], max_s=SIGN_IN_SLOT_MAX_S
         ):
-            return sandbox_manager, version
-        busy = True
+            busy = True
+            continue
+        try:
+            return manager, await manager.create_ephemeral_sign_in(
+                runtime_id=runtime, runtime_version=version, rows=rows, cols=cols
+            )
+        except SandboxManagerError as exc:
+            failure = exc
+            # One that may have started keeps its slot until it expires.
+            if not _may_have_started(exc):
+                await logins.release_sign_in_slot(slot_id=slot_id)
+            if not _another_host_may_start(exc):
+                break
+    if failure is not None:
+        raise typed_error(
+            sandbox_manager_status(failure), "subscription_sign_in_failed", failure.message
+        )
     raise typed_error(
         503,
         "workspace_unavailable",
@@ -233,23 +262,9 @@ async def start_pre_task_sign_in(
     storage = require_store(store)
     with PRE_TASK_SIGN_INS.reserve(user_id):
         slot_id = "sslot_" + secrets.token_urlsafe(18)
-        sandbox_manager, version = await _take_sign_in_host(
-            storage, runtime=runtime, slot_id=slot_id
+        sandbox_manager, created = await _start_on_a_host(
+            storage, runtime=runtime, slot_id=slot_id, rows=body.rows, cols=body.cols
         )
-        try:
-            created = await sandbox_manager.create_ephemeral_sign_in(
-                runtime_id=runtime,
-                runtime_version=version,
-                rows=body.rows,
-                cols=body.cols,
-            )
-        except SandboxManagerError as exc:
-            # Without an answer the host may still start it, so the slot is held until it expires.
-            if exc.answered:
-                await storage.subscription_logins.release_sign_in_slot(slot_id=slot_id)
-            raise typed_error(
-                sandbox_manager_status(exc), "subscription_sign_in_failed", exc.message
-            ) from None
         session_id = str(created["id"])
         PRE_TASK_SIGN_INS.put(
             session_id=session_id,
