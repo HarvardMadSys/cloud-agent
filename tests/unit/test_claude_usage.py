@@ -428,6 +428,54 @@ def test_a_turn_that_ended_before_its_first_call_keeps_the_totals(chat):
     assert second == _plus(MAIN, AGENT)
 
 
+def _costs(talk: _Chat) -> list[float | None]:
+    """The cost each result of the chat was stored with."""
+    return [
+        event["payload"]["reported_cost_usd"]
+        for event in talk.events
+        if event["payload"].get("phase") == "result"
+    ]
+
+
+def _failed(usage: Counts, session: dict[str, Counts], **fields: Any) -> dict[str, Any]:
+    return _result(usage, session, subtype="error_during_execution", is_error=True, **fields)
+
+
+def test_each_turn_of_a_process_reports_only_its_own_cost(chat):
+    """``total_cost_usd`` adds up over the process, as ``modelUsage`` does."""
+    talk = chat()
+    talk.turn(_result(MAIN, {"m": MAIN}, total_cost_usd=0.0568))
+    talk.turn(_result(LATER, {"m": _plus(MAIN, LATER)}, total_cost_usd=0.0953))
+    # A failed turn's event has no cost, but the total went on.
+    talk.turn(_failed(MAIN, {"m": _plus(MAIN, LATER, MAIN)}, total_cost_usd=0.1))
+    talk.turn(_result(MAIN, {"m": _plus(MAIN, LATER, MAIN, MAIN)}, total_cost_usd=0.1189))
+    assert _costs(talk) == [0.0568, 0.0385, 0.0189]
+
+
+def test_a_cost_with_no_known_start_is_not_reported(chat):
+    talk = chat(resumes="ses-1")
+    talk.turn(_result((0, 0, 0, 0), {}, total_cost_usd=0))  # Ended before its first call.
+    talk.turn(_result(MAIN, {"m": _plus(AGENT, MAIN)}, total_cost_usd=2.5))
+    talk.turn(_result(LATER, {"m": _plus(AGENT, MAIN, LATER)}, total_cost_usd=2.75))
+    # The totals started again.
+    talk.turn(_result(MAIN, {"m": MAIN}, total_cost_usd=0.25))
+    talk.turn(_result(LATER, {"m": _plus(MAIN, LATER)}))
+    talk.turn(_result(MAIN, {"m": _plus(MAIN, LATER, MAIN)}, total_cost_usd=0.75))
+    assert _costs(talk) == [0, None, 0.25, None, None, None]
+
+
+def test_the_late_result_of_a_stopped_report_gives_its_cost_to_no_turn(chat):
+    talk = chat()
+    late = _stopped_in_a_report(talk) | {
+        "subtype": "success",
+        "is_error": False,
+        "total_cost_usd": 0.5,
+    }
+    spent = _plus(MAIN, REPORT, CUT, LATER)
+    talk.turn(_call("msg_3", LATER), _result(LATER, {"m": spent}, total_cost_usd=0.75), late=late)
+    assert _costs(talk)[-2:] == [None, 0.25]
+
+
 def test_the_context_view_reads_nothing_from_a_results_usage(chat):
     talk = chat()
     talk.turn(
