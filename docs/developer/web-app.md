@@ -1326,7 +1326,8 @@ and [`ToolActivityDetails.tsx`](../../apps/frontend/src/components/features/agen
 A subagent's reply, under **Returned to the main agent**, comes from:
 
 - Claude Code's Agent or Task, and OpenCode's and Kilo's task: the call's own
-  result (Claude also records the agent's status);
+  result, without the text the agent's program wraps it in (Claude also records
+  the agent's status);
 - Codex: the message of the agent state its `wait` call reports;
 - pi: nothing, since it has no subagents.
 
