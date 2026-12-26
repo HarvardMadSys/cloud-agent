@@ -134,7 +134,7 @@ async def list_admin_audit_log(
     actor: str | None = Query(
         None,
         max_length=MAX_TEXT,
-        description="Only rows whose actor id or recorded name contains this text.",
+        description="Only rows whose actor id or name contains this text.",
     ),
     target: str | None = Query(
         None,

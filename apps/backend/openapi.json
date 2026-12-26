@@ -35086,7 +35086,7 @@
             }
           },
           {
-            "description": "Only rows whose actor id or recorded name contains this text.",
+            "description": "Only rows whose actor id or name contains this text.",
             "in": "query",
             "name": "actor",
             "required": false,
@@ -35100,7 +35100,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Only rows whose actor id or recorded name contains this text.",
+              "description": "Only rows whose actor id or name contains this text.",
               "title": "Actor"
             }
           },

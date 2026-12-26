@@ -49,14 +49,17 @@ LEFT JOIN agent_local_accounts actor ON actor.id = CASE
 LEFT JOIN agent_local_accounts subject ON subject.id = l.target_user_id
 """
 
-#: Where each text filter looks. A named admin token is also found by its name.
-_ACTOR_TEXT = "concat_ws(' ', l.actor_id, l.actor_label, tok.name)"
+#: Where each text filter looks. The page shows an account by the name it has now, which is
+#: not always the recorded one. A named admin token is also found by its name.
+_ACTOR_TEXT = "concat_ws(' ', l.actor_id, l.actor_label, actor.user_name, tok.name)"
 _TARGET_TEXT = (
-    "concat_ws(' ', l.target_type, l.target_id, l.target_label, l.target_user_id, l.subject_label)"
+    "concat_ws(' ', l.target_type, l.target_id, l.target_label, l.target_user_id,"
+    " l.subject_label, subject.user_name)"
 )
 _ANY_TEXT = (
-    "concat_ws(' ', l.action, l.actor_id, l.actor_label, tok.name, l.admin_ip, l.target_type,"
-    " l.target_id, l.target_label, l.target_user_id, l.subject_label, l.reason, l.details::text)"
+    "concat_ws(' ', l.action, l.actor_id, l.actor_label, actor.user_name, tok.name, l.admin_ip,"
+    " l.target_type, l.target_id, l.target_label, l.target_user_id, l.subject_label,"
+    " subject.user_name, l.reason, l.details::text)"
 )
 
 
