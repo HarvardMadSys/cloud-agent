@@ -691,16 +691,16 @@ tabs less than 5rem.
 
 The title row ends with one status pill for the shown turn's run
 (`RunStatusPill.tsx`). It reads **Queued**, **Setting up**, **Starting agent**,
-**Awaiting reply**, **Thinking**, **Running tool**, **Finishing**, **Stopping**, **Done**, **Stopped**,
+**Awaiting reply**, **Thinking**, **Running tool**, **Needs review**, **Finishing**, **Stopping**, **Done**, **Stopped**,
 **Waiting for sign-in** or **Failed**, followed by the run's time: from the
 message being sent while it is queued, from its start while it runs, and from
 its start to its end once it has ended. A turn that ended because its agent
 was not signed in to its owner's own plan reads **Waiting for sign-in** while
 it is still the conversation's latest turn, as its sidebar row does: signing
-in is the owner's next step, and the turn's card offers it. Its dot has the
-colour of the sidebar row's icon (blue while the run is under way, green when
-done, amber when stopped or waiting for a sign-in, red when failed, grey while
-queued or stopping; `stateTones.ts`) and pulses while the run is
+in is the owner's next step, and the turn's card offers it. While the agent waits for an answer to a
+question it reads **Needs review**, as the row does. Its dot has the colour of the sidebar row's icon
+(blue while the run is under way, green when done, amber when stopped or waiting for a sign-in or an
+answer, red when failed, grey while queued or stopping; `stateTones.ts`) and pulses while the run is
 live, except under reduced motion. The pill keeps one width whatever it says,
 12rem, so the title does not move as the run goes from one state to the next.
 Below 42rem it shows the time while the run is live and the state once it has
