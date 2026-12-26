@@ -30,6 +30,7 @@ export const RUN_STATE_TONES: Record<RunState, StateTone> = {
   awaitingFirst: 'live',
   thinking: 'live',
   runningTool: 'live',
+  answerWait: 'warning',
   finishing: 'live',
   stopping: 'quiet',
   done: 'success',

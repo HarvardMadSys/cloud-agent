@@ -57,6 +57,7 @@ import { ForkProviders } from './fork/ForkProviders';
 import { useForkLineage } from './fork/useForkLineage';
 import { runState } from './runState';
 import { useShowRun } from './shownRun';
+import { useSessionReview } from './sidebar/useSessionReview';
 import '@/lib/i18n/dictionaries/taskPage';
 import '@/lib/i18n/dictionaries/messageQueue';
 import '@/lib/i18n/dictionaries/chatSteps';
@@ -125,7 +126,8 @@ export function JobDetail({
   const { config } = settings;
   const runActions = useJobRunActions({ job, userId, onReload, onError: setActionError });
   const { stopping, forking, stop, forkFrom, canReview } = runActions;
-  const run = runState(job, { latest: parentTurn === undefined, stopping });
+  const asking = useSessionReview(job);
+  const run = runState(job, { latest: parentTurn === undefined, stopping, asking });
   useShowRun(job);
   const lineage = useForkLineage({ job, threadJobs, load: panels.trajectoryBuilt });
   // The first turn of the owner's first conversation explains itself as it goes.

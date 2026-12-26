@@ -14,6 +14,7 @@ export type RunState =
   | 'awaitingFirst'
   | 'thinking'
   | 'runningTool'
+  | 'answerWait'
   | 'finishing'
   | 'stopping'
   | 'done'
@@ -44,8 +45,9 @@ export function waitsForSignIn(job: SignInJob, latest: boolean): boolean {
   );
 }
 
-function runningState({ liveNote, liveStage }: RunStateJob): RunState {
+function runningState({ liveNote, liveStage }: RunStateJob, asking: boolean): RunState {
   if (liveStage === 'settled') return 'finishing';
+  if (asking) return 'answerWait';
   if (liveNote === 'Starting agent') return 'starting';
   if (liveNote === 'Waiting for first response') return 'awaitingFirst';
   if (liveNote === 'Running tool call') return 'runningTool';
@@ -58,18 +60,20 @@ interface RunStateContext {
   latest: boolean;
   /** The page's own Stop request, before the row records it. */
   stopping?: boolean;
+  /** The agent waits for the owner's answer to a question (`useSessionReview`). */
+  asking?: boolean;
 }
 
 export function runState(
   job: RunStateJob,
-  { latest, stopping = false }: RunStateContext,
+  { latest, stopping = false, asking = false }: RunStateContext,
 ): RunState {
   if (job.state === 'done' || job.state === 'needs_review') return 'done';
   if (job.state === 'cancelled') return 'stopped';
   if (job.state === 'failed') return waitsForSignIn(job, latest) ? 'signIn' : 'failed';
   if (stopping || job.cancelRequested) return 'stopping';
   if (job.state === 'queued') return 'queued';
-  return runWaitsForSignIn(job) ? 'signInWait' : runningState(job);
+  return runWaitsForSignIn(job) ? 'signInWait' : runningState(job, asking);
 }
 
 const ENDED: ReadonlySet<RunState> = new Set(['done', 'stopped', 'signIn', 'failed']);
@@ -87,6 +91,7 @@ export const RUN_STATE_LABELS: Record<RunState, TranslationKey> = {
   awaitingFirst: 'runState.awaitingFirst',
   thinking: 'runState.thinking',
   runningTool: 'runState.runningTool',
+  answerWait: 'sidebar.needsReview',
   finishing: 'runState.finishing',
   stopping: 'runState.stopping',
   done: 'runState.done',

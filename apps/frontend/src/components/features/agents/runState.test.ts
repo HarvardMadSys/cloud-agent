@@ -78,6 +78,21 @@ describe('where a run stands', () => {
     expect(latestState({ ...waiting, state: 'cancelled' })).toBe('stopped');
   });
 
+  it('waits for the owner’s answer while the run asks, until it is stopped or finishing', () => {
+    const asking = { latest: true, asking: true };
+    const tool = {
+      ...running,
+      conversationState: 'running',
+      liveStage: 'agent',
+      liveNote: 'Running tool call',
+    } as const;
+    expect(runState(tool, asking)).toBe('answerWait');
+    expect(isLiveRunState('answerWait')).toBe(true);
+    expect(runState(tool, { ...asking, stopping: true })).toBe('stopping');
+    expect(runState({ ...tool, liveStage: 'settled' }, asking)).toBe('finishing');
+    expect(runState({ ...tool, state: 'cancelled' }, asking)).toBe('stopped');
+  });
+
   it('is stopping from the Stop request until the run has ended', () => {
     expect(latestState({ ...running, liveNote: 'Running tool call' }, true)).toBe('stopping');
     expect(latestState({ ...running, liveStage: 'settled', cancelRequested: true })).toBe(
