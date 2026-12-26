@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import pathlib
 import sys
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -15,7 +16,7 @@ from guest_serializer import run_serializer
 from guest_window_counters import run_chooser
 
 from cloud_agent.schemas.resources import WorkerTurnResourcesRequest
-from cloud_agent_host.observe.guest_observer import GuestObserverCursor
+from cloud_agent_host.observe.guest_observer import GuestObservation, GuestObserverCursor
 from cloud_agent_host.observe.member_resources import (
     NS_PER_TICK,
     STATUS_AVAILABLE,
@@ -26,7 +27,9 @@ from cloud_agent_host.observe.member_resources import (
     WINDOW_PSS_COMPLETE,
     WINDOW_READING_COMPLETE,
     CheckpointSchedule,
+    MemberWindowHandle,
     MemberWindowReducer,
+    MemberWindowSampler,
     ThreadExit,
     ThreadReading,
     WindowAccumulator,
@@ -525,6 +528,68 @@ class TestTheClosedWindow:
         assert snapshot["window"]["duration_ms"] == 60_000
         assert snapshot["window"]["observed_through_ms"] < 60_000
         WorkerTurnResourcesRequest.model_validate(snapshot)
+
+
+class TestClosingAWindow:
+    """The guest reads the last census before the host can close the window and count its time."""
+
+    CLOSING = 3
+
+    def freeze(self, *censuses: int) -> dict:
+        """The final report of a turn whose journal holds ``censuses``, frozen half a second on."""
+        journal = b"".join(journal_line(seq, cpu_ns=(seq + 1) * SECOND) for seq in censuses)
+        cursor = GuestObserverCursor(
+            uid=UID, offset=0, guest_boot_id=BOOT, available=True, guest_mono_ns=OPENED
+        )
+        handle = MemberWindowHandle(
+            measurement_id=MEASUREMENT,
+            uid=UID,
+            cursor=cursor,
+            opened_host_mono=time.monotonic() - self.CLOSING - 0.5,
+            open_scan_ms=5,
+        )
+        window = MemberWindow.opened(
+            handle,
+            MemberWindowSampler(run=lambda _argv, _timeout_s: SimpleNamespace(returncode=0)),
+            checkpoint_interval_s=15.0,
+        )
+        window.census_seq = self.CLOSING - 1
+        assert window.number_closing_census() == self.CLOSING
+        observation = GuestObservation(
+            source="guest",
+            complete=True,
+            lost_events=0,
+            truncated=False,
+            window_samples=tuple(
+                parse_window_samples(
+                    journal,
+                    measurement_id=MEASUREMENT,
+                    boot_id=BOOT,
+                    opened_guest_mono_ns=OPENED,
+                )
+            ),
+            journal_payload=journal,
+        )
+        report = window.freeze(observation, 1)
+        assert report is not None
+        WorkerTurnResourcesRequest.model_validate(report)
+        return report
+
+    def test_a_window_with_its_closing_census_is_final(self) -> None:
+        report = self.freeze(0, 1, 2, self.CLOSING)
+
+        assert report["state"] == "final"
+        assert report["window"]["duration_ms"] == report["window"]["observed_through_ms"] == 3_000
+        assert (report["cpu"]["usec"], report["cpu"]["status"]) == (3_000_000, STATUS_AVAILABLE)
+        assert report["memory"]["status"] == STATUS_AVAILABLE
+
+    def test_a_window_without_its_closing_census_is_a_prefix_of_the_turn(self) -> None:
+        report = self.freeze(0, 1, 2)
+
+        assert report["state"] == "collecting"
+        assert report["window"]["observed_through_ms"] == 2_000
+        assert report["window"]["duration_ms"] >= 3_500
+        assert "window_prefix_retained" in report["cpu"]["reason_codes"]
 
 
 class TestTheRunningAccumulator:

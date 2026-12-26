@@ -684,7 +684,7 @@ class MemberSessions:
             resident_processes = (
                 None if member.transport is None else member.transport.resident_processes
             )
-            closing_census = window.census_seq + 1 if window is not None else 0
+            closing_census = window.number_closing_census() if window is not None else 0
         # The closing census must land inside the journal slice the observation freezes.
         if window is not None:
             window.sampler.sample(window.handle, closing_census)

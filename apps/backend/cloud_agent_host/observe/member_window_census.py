@@ -41,6 +41,8 @@ class MemberWindow:
     journal_offset: int
     #: The number of the last census the sampler took.
     census_seq: int = 0
+    #: The number of the census that ends the window, once the turn's work has ended.
+    closing_census: int | None = None
     #: The last ``report_seq`` handed out, apart from ``census_seq``: censuses tick while a closing
     #: one is in flight, and the store rejects a final report whose sequence is below a
     #: checkpoint's.
@@ -93,6 +95,11 @@ class MemberWindow:
         self.census_seq += 1
         return self.census_seq
 
+    def number_closing_census(self) -> int:
+        """The number of the census to take now that the turn's work has ended."""
+        self.closing_census = self.census_seq + 1
+        return self.closing_census
+
     def consume_journal(
         self,
         read: Callable[[Any, GuestObserverCursor], tuple[bytes, int]],
@@ -142,6 +149,17 @@ class MemberWindow:
         snapshot["cpu"]["capacity_cores"] = self.handle.cpu_capacity_cores
         return snapshot
 
+    def _ended_after_ms(self, observation: GuestObservation) -> int:
+        """How long the turn's window was: up to its closing census, on the guest's clock.
+
+        The host's clock has already run past that census, so it only measures a window without one.
+        """
+        for sample in reversed(observation.window_samples):
+            if sample.sample_seq == self.closing_census:
+                opened_ns = self.handle.cursor.guest_mono_ns
+                return max(0, (sample.guest_mono_ns - opened_ns) // 1_000_000)
+        return self.duration_ms()
+
     def freeze(self, observation: GuestObservation, sequence: int) -> dict[str, Any] | None:
         """Close the window and reduce it into the reported snapshot, or None if it was not measured.
 
@@ -156,7 +174,6 @@ class MemberWindow:
         self.close()
         close_scan_ms = max(0, int((time.monotonic() - close_started) * 1000))
         cursor = self.handle.cursor
-        duration_ms = self.duration_ms()
         try:
             snapshot = reduce_window(
                 uid=self.handle.uid,
@@ -166,7 +183,7 @@ class MemberWindow:
                 journal_payload=observation.journal_payload,
                 opened_guest_mono_ns=cursor.guest_mono_ns,
                 lost_events=observation.lost_events,
-                duration_ms=duration_ms,
+                duration_ms=self._ended_after_ms(observation),
                 report_seq=sequence,
                 open_scan_ms=self.handle.open_scan_ms,
                 close_scan_ms=close_scan_ms,
