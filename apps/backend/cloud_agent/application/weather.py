@@ -1,10 +1,9 @@
-"""The weather the mascot shows a reader who turned that on, asked for as rarely as possible.
+"""The weather the mascot shows, asked for as rarely as possible.
 
 Open-Meteo's free service allows 600 calls a minute, 5,000 an hour and 10,000 a day from one
-address, for non-commercial use. So calls are counted, and each account's last answer is kept for
-a while. It is held by account with its rounded place, in this process's memory alone, and is
-never given to another account: whoever got it, or got it sooner, would learn that someone had
-asked about that place.
+address, for non-commercial use. So calls are counted, and the last answer for each rounded place
+is kept for a while in this process's memory and shared by every account there. It is not linked
+to the accounts that asked.
 """
 
 from __future__ import annotations
@@ -71,9 +70,8 @@ class _Window:
 
 @dataclass
 class _Answer:
-    """One account's last call, running or done, and the timer that ends its keeping."""
+    """The last call for one place, running or done, and the timer that ends its keeping."""
 
-    place: Place
     call: asyncio.Task[Weather | None]
     expiry: asyncio.TimerHandle | None = None
 
@@ -83,7 +81,7 @@ def _call_later(seconds: float, callback: Callable[[], None]) -> asyncio.TimerHa
 
 
 class WeatherReader:
-    """Answers each account from its own last answer, or calls the service within the limits."""
+    """Answers from the last answer for a place, or calls the service within the limits."""
 
     def __init__(
         self,
@@ -96,7 +94,7 @@ class WeatherReader:
         self._read = read
         self._clock = clock
         self._later = later
-        self._answers: dict[str, _Answer] = {}
+        self._answers: dict[Place, _Answer] = {}
         self._minute = _Window(CALLS_PER_MINUTE, 60)
         self._day = _Window(CALLS_PER_DAY, 24 * 3600)
         self._account_hour = _Window(CALLS_PER_ACCOUNT_HOUR, 3600)
@@ -104,14 +102,14 @@ class WeatherReader:
     async def weather(self, place: Place, *, user_id: str) -> Weather | None:
         """The weather at ``place``; none when the service has none or a limit is reached.
 
-        An account's requests for its last place share one call. Another place replaces it.
+        A call counts against the account that caused it. The others there share its answer.
         """
-        answer = self._answers.get(user_id)
-        if answer is None or answer.place != place:
+        answer = self._answers.get(place)
+        if answer is None:
             if not self._may_call(user_id):
                 return None
-            answer = self._ask(place, user_id)
-        # One request ending must not end the call for the account's others.
+            answer = self._ask(place)
+        # One request ending must not end the call for the others.
         return await asyncio.shield(answer.call)
 
     def _may_call(self, user_id: str) -> bool:
@@ -123,26 +121,25 @@ class WeatherReader:
             window.count(key)
         return True
 
-    def _ask(self, place: Place, user_id: str) -> _Answer:
-        self._forget(user_id)
+    def _ask(self, place: Place) -> _Answer:
         if len(self._answers) >= MAX_ANSWERS:
             # The one asked for longest ago: dicts keep insertion order.
             self._forget(next(iter(self._answers)))
-        answer = _Answer(place, asyncio.create_task(self._call(place)))
-        self._answers[user_id] = answer
-        answer.call.add_done_callback(lambda _: self._keep(user_id, answer))
+        answer = _Answer(asyncio.create_task(self._call(place)))
+        self._answers[place] = answer
+        answer.call.add_done_callback(lambda _: self._keep(place, answer))
         return answer
 
-    def _keep(self, user_id: str, answer: _Answer) -> None:
-        """Start the time a finished call's answer is kept, unless it was replaced meanwhile."""
-        if self._answers.get(user_id) is not answer:
+    def _keep(self, place: Place, answer: _Answer) -> None:
+        """Start the time a finished call's answer is kept, unless it was dropped meanwhile."""
+        if self._answers.get(place) is not answer:
             return
         failed = answer.call.cancelled() or answer.call.result() is None
         seconds = FAILURE_SECONDS if failed else ANSWER_SECONDS
-        answer.expiry = self._later(seconds, lambda: self._forget(user_id))
+        answer.expiry = self._later(seconds, lambda: self._forget(place))
 
-    def _forget(self, user_id: str) -> None:
-        answer = self._answers.pop(user_id, None)
+    def _forget(self, place: Place) -> None:
+        answer = self._answers.pop(place, None)
         if answer is not None and answer.expiry is not None:
             answer.expiry.cancel()
 

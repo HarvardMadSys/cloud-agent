@@ -1,24 +1,13 @@
 import type { nimboEn } from './nimbo';
 
 export const nimboZhCN: Record<keyof typeof nimboEn, string> = {
-  'nimbo.weather.invite': '要我显示你当地的天气吗？',
-  'nimbo.weather.uses': '会使用你的大致位置（约 11 公里）。',
-  'nimbo.weather.show': '显示',
-  'nimbo.weather.decline': '不用了',
-  'nimbo.weather.asking': '正在等待浏览器提供你的位置…',
-  'nimbo.weather.finding': '正在查找你的位置…',
-  'nimbo.weather.again': '重试',
-  'nimbo.weather.notFound': '浏览器找不到你的位置。请检查设备的系统设置是否已开启定位。',
-  'nimbo.weather.refused': '浏览器没有提供你的位置。你可以在浏览器的网站设置中允许。',
-  'nimbo.weather.unsupported': '此浏览器无法提供你的位置。',
-  'nimbo.weather.reading': '正在看看外面…',
-  'nimbo.weather.none': '我现在看不到天气。',
   'nimbo.weather.now': '{sky}，{celsius} °C / {fahrenheit} °F',
   'nimbo.weather.source': '天气数据来自 Open-Meteo.com',
   'nimbo.weather.title': 'Nimbo',
   'nimbo.weather.setting': '本地天气',
   'nimbo.weather.about':
-    '“新建任务”页面上的小云朵 Nimbo 会显示你那里的天气。浏览器会把你的位置取整到约 11 公里，并保存到你关闭此功能为止。我们的服务器向 Open-Meteo 查询那里的天气，不会透露你是谁。Open-Meteo 的日志可能会保留该位置 90 天。',
+    '“新建任务”页面上的小云朵 Nimbo 会显示你附近的天气。位置根据你的网络地址估算，因此可能不准，例如使用 VPN 时。我们的服务器把位置取整到约 11 公里，再向 Open-Meteo 查询那里的天气，不会透露你是谁。Open-Meteo 的日志可能会保留该位置 90 天。',
+  'nimbo.weather.turnOff': '你可以在“我的设置”中关闭。',
   'nimbo.sky.clear': '晴',
   'nimbo.sky.partly_cloudy': '少云',
   'nimbo.sky.cloudy': '阴',

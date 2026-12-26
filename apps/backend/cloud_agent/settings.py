@@ -247,8 +247,8 @@ SETTINGS: tuple[Setting, ...] = (
         "Appearance",
         True,
         description=(
-            "Shown to users who turn it on. Their rounded place is sent to Open-Meteo, whose "
-            "free service is for non-commercial use."
+            "Sends the rounded place Cloudflare estimates for a user to Open-Meteo, whose free "
+            "service is for non-commercial use."
         ),
         guide="operations.md#local-weather",
     ),

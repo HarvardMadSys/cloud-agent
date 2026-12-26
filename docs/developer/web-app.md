@@ -368,16 +368,12 @@ reduced motion only its face changes. The avatar over the heading stays the
 account's own picture. Nimbo also stands in the rain on the page for an address
 with nothing behind it, and sleeps in an empty archive.
 
-On the box Nimbo can show the weather where the reader is (`WeatherDrawing.tsx`):
+On the box Nimbo can show the weather near the reader (`WeatherDrawing.tsx`):
 sun, moon, clouds, fog, rain, snow and thunder, with sunglasses in the heat,
 icicles in the frost and a lean into a strong wind. The rain and rainbow of its
-own making hide it. It is off until the reader turns it on, in the bubble that
-a poke of Nimbo opens or in **My settings → Nimbo**. Only that asks the browser for the
-place, which is rounded to 0.1 degrees before this browser keeps it
-(`weatherPlace.ts`) and is forgotten when the reader turns the weather off. A
-place older than an hour is asked for again only where the browser has the
-reader's lasting permission. A browser may never answer, even with the
-permission, so the search ends after 15 seconds, says so and can be tried again.
+own making hide it. It is on until the reader turns it off in **My settings →
+Nimbo**, and a poke of Nimbo tells it in words. The browser is not asked for the
+place, which is [estimated from the reader's address](operations.md#local-weather).
 The weather is read every 15 minutes while the page is shown, and Nimbo is itself
 again as soon as there is no current answer. The bubble and the setting carry the
 link that Open-Meteo asks for.

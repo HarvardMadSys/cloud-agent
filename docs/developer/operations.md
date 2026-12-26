@@ -1231,25 +1231,35 @@ access and no model connection.
 
 ## Local weather
 
-Nimbo, the web app's mascot, can show the weather where a user is. A user turns
-this on in the web app, which sends no place before that. The weather comes from
-[Open-Meteo](https://open-meteo.com/), without a key.
+Nimbo, the web app's mascot, shows the weather near a user. It is on for every
+user until they turn it off under **My settings → Nimbo**, which each browser
+keeps for itself. The weather comes
+from [Open-Meteo](https://open-meteo.com/), without a key.
 
-**What is sent.** The browser sends the user's place to the control plane in the
-body of `POST /v1/agent/weather` (`latitude`, `longitude`). The control plane
-rounds both to 0.1 degree, about 11 km, and asks Open-Meteo for the weather
-there. Open-Meteo sees the rounded place and the control plane's address, and
-nothing about the user: no address, account or cookie. Its terms say that its web
-server logs can hold coordinates and are deleted after 90 days.
+**Where the place comes from.** The browser is not asked. Cloudflare estimates
+the place from the user's address and adds it to each request as `cf-iplatitude`
+and `cf-iplongitude`. This needs the managed transform
+[**Add visitor location headers**](https://developers.cloudflare.com/rules/transform/managed-transforms/reference/#add-visitor-location-headers),
+which an administrator of the Cloudflare zone turns on under **Rules → Settings
+→ Managed Transforms**. It applies to every site in the zone. Without the two
+headers there is no weather and Nimbo looks as usual. Another proxy can set the
+same headers, and must then replace what the caller sent. A site that forwards
+its users' requests from a server of its own must pass both headers on, without
+going through Cloudflare again, or everyone gets the weather of that server. The estimate can be
+another city's, for example on a VPN or a mobile network.
 
-**What is kept.** The control plane keeps each account's last rounded place and
-its weather in memory, so for that time the account is linked with the place. It
-removes them 15 minutes after the answer, or one minute after a failed call. A
-request for another place replaces them. At most 2,048 accounts' answers are
-kept. An answer is never used for another account, which could otherwise find
-out that someone had asked about a place. The control plane also counts the
-calls each account caused, without their places. A place is never written to the
-database, a log or a metric.
+**What is sent.** `GET /v1/agent/weather` rounds the place to 0.1 degree, about
+11 km, and asks Open-Meteo for the weather there. Open-Meteo sees the rounded
+place and the control plane's address, and nothing about the user: no address,
+account or cookie. Its terms say that its web server logs can hold coordinates
+and are deleted after 90 days.
+
+**What is kept.** The control plane keeps the last answer for each rounded place
+in memory, for 15 minutes, or one minute after a failed call. Every account
+there shares it, and it does not record which accounts asked. At most 2,048
+answers are kept. The control plane also counts the calls each account caused,
+without their places. A place is never written to the database, a log or a
+metric.
 
 **Limits.** Open-Meteo's free service allows 600 calls a minute, 5,000 an hour
 and 10,000 a day from one address. A control-plane process makes at most 60 a
@@ -1269,7 +1279,7 @@ commercial deployment must turn it off.
 **Turning it off.** It is on by default. Turn off **Local weather for the
 mascot** under **Admin → Settings → General → Mascot**. The control plane then
 calls Open-Meteo for nobody, and `weather_enabled` in `GET /v1/agent/config` is
-false, so the web app does not offer it.
+false, so the web app does not show it.
 
 Source: [`weather.py`](../../apps/backend/cloud_agent/application/weather.py).
 

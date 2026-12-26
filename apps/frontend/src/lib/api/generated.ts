@@ -841,7 +841,7 @@ export interface ApiSchemas {
     skill_limits?: ApiSchemas['SkillLimits'];
     /** Agents an owner may run on their own vendor subscription. */
     subscription_sources?: ApiSchemas['SubscriptionModelSource'][];
-    /** Whether `POST /v1/agent/weather` may have weather for the mascot to show. */
+    /** Whether `GET /v1/agent/weather` may have weather for the mascot to show. */
     weather_enabled?: boolean;
   };
   /** One conversation, with its canonical title and latest run. */
@@ -5673,16 +5673,9 @@ export interface ApiSchemas {
     temperature_c: number;
     wind_kmh: number;
   };
-  /** Where the reader is; the server rounds it before it uses it. */
-  WeatherRequest: {
-    /** Degrees north. Rounded to 0.1. */
-    latitude: number;
-    /** Degrees east. Rounded to 0.1. */
-    longitude: number;
-  };
   /** The weather, or null when there is none to show. */
   WeatherResponse: {
-    /** Null while the deployment has weather turned off, when the weather service gave no usable answer, and when a limit on asking it was reached. */
+    /** Null while the deployment has weather turned off, when the proxy in front estimates no place, when the weather service gave no usable answer, and when a limit on asking it was reached. */
     weather: ApiSchemas['Weather'] | null;
   };
   /** What the owner's recent requests show, for the home page and avatar. */
