@@ -5,13 +5,15 @@ import {
   openAgentTerminal,
   resizeAgentTerminal,
   streamAgentTerminal,
+  TerminalAttachError,
   writeAgentTerminalInput,
   type StreamAgentTerminalOptions,
 } from '@/lib/api/agents';
+import { APIError } from '@/lib/utils/errors';
 
 import { WorkspaceTerminals } from './workspaceTerminal';
 
-vi.mock('@/lib/api/agents');
+vi.mock('@/lib/api/agents', { spy: true });
 // The package is VS Code's whole terminal view, style sheets included.
 vi.mock('@codingame/monaco-vscode-terminal-service-override', () => ({
   SimpleTerminalBackend: class {},
@@ -88,6 +90,15 @@ it('says why a terminal could not be opened', async () => {
   vi.mocked(openAgentTerminal).mockRejectedValue(new Error('workspace terminal limit reached'));
   const { terminal } = await opened();
   expect(await terminal.start()).toEqual({ message: 'workspace terminal limit reached' });
+});
+
+it('ends a shell that was started but could not be shown', async () => {
+  vi.mocked(openAgentTerminal).mockRejectedValue(
+    new TerminalAttachError(new APIError('SERVER_ERROR', 'attach failed'), 'term_2'),
+  );
+  const { terminal } = await opened();
+  expect(await terminal.start()).toBeDefined();
+  expect(deleteAgentTerminal).toHaveBeenCalledExactlyOnceWith('ajob_1', 'term_2');
 });
 
 it('ends the terminals that are still open with the page', async () => {

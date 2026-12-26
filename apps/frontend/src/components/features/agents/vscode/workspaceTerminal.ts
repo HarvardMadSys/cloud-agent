@@ -10,6 +10,7 @@ import {
   openAgentTerminal,
   resizeAgentTerminal,
   streamAgentTerminal,
+  TerminalAttachError,
   writeAgentTerminalInput,
 } from '@/lib/api/agents';
 import { getErrorMessage } from '@/lib/utils/errors';
@@ -58,7 +59,9 @@ class WorkspaceTerminal extends SimpleTerminalProcess {
       void this.follow(terminal.id, stream);
       return undefined;
     } catch (cause) {
-      this.closed();
+      // Its shell was started all the same.
+      if (cause instanceof TerminalAttachError) this.terminalId = cause.terminalId;
+      this.shutdown();
       return { message: getErrorMessage(cause) };
     }
   }
