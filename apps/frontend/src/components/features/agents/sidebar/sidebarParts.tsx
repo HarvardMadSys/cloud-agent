@@ -33,7 +33,11 @@ export function NewTaskLink({ current }: { current: boolean }) {
 export function ProjectsHeading({ children }: { children: ReactNode }) {
   const t = useT();
   return (
-    <div className="mt-5 flex min-h-8 flex-wrap items-center justify-between gap-x-2 pl-2">
+    <div
+      // Or the rows that slide under it (`useFlipRows`) would pass over it.
+      data-flip-key="projects"
+      className="mt-5 flex min-h-8 flex-wrap items-center justify-between gap-x-2 pl-2"
+    >
       <span className={SIDEBAR_SECTION_LABEL}>{t('sidebar.projects')}</span>
       <div className="ml-auto flex items-center">{children}</div>
     </div>
