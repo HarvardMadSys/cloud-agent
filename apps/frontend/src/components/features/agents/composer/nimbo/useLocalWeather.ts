@@ -43,14 +43,12 @@ export function useLocalWeather(
       networkMode: 'always',
       queryFn: async ({ signal }) => {
         const now = await placeNow(place!);
-        // Turned off meanwhile, here or in another tab, it stays off and nothing is sent.
-        let kept = false;
-        choose((current) => {
-          kept = current === place;
-          return kept ? now : current;
-        });
-        if (!kept) return null;
-        const weather = await readWeather(now, signal);
+        // What the reader's choice is by now, here or in another tab: turned off, it stays off and
+        // nothing is sent; a place another tab found first is kept, and only that one is sent.
+        let kept = null as WeatherChoice;
+        choose((current) => (kept = current === place ? now : current));
+        if (!kept || kept === 'off') return null;
+        const weather = await readWeather(kept, signal);
         return weather && asWorn(weather);
       },
     },
