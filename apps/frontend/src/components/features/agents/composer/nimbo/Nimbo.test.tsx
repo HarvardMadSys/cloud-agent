@@ -4,16 +4,16 @@ import { createRef } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import { Nimbo } from './Nimbo';
+import { Nimbo, type NimboLook } from './Nimbo';
 import { POKES_TO_RAIN, SLEEPS_AFTER_MS } from './useNimbo';
 
 const box = createRef<HTMLTextAreaElement>();
 
-function page(cheering = false) {
+function page(cheering = false, look: NimboLook = {}) {
   return (
     <LocaleProvider>
       <textarea ref={box} aria-label="Task" />
-      <Nimbo taskBox={box} cheering={cheering} />
+      <Nimbo taskBox={box} cheering={cheering} {...look} />
     </LocaleProvider>
   );
 }
@@ -72,6 +72,51 @@ describe('Nimbo', () => {
     expect(nimbo()).toHaveAttribute('data-mood', 'asleep');
     fireEvent.input(box.current!, { target: { value: 'Fix' } });
     expect(nimbo()).toHaveAttribute('data-mood', 'calm');
+  });
+
+  it('shows how it feels about the page, and the reader’s play before that', () => {
+    const { rerender } = render(page(false, { feels: 'confused' }));
+    expect(nimbo()).toHaveAttribute('data-mood', 'confused');
+    fireEvent.click(nimbo());
+    expect(nimbo()).toHaveAttribute('data-mood', 'happy');
+    pass(2_000);
+    expect(nimbo()).toHaveAttribute('data-mood', 'confused');
+    for (let poke = 0; poke < POKES_TO_RAIN; poke += 1) fireEvent.click(nimbo());
+    expect(nimbo()).toHaveAttribute('data-mood', 'stormy');
+    pass(2_500);
+    expect(nimbo()).toHaveAttribute('data-mood', 'rainbow');
+    pass(2_500);
+    expect(nimbo()).toHaveAttribute('data-mood', 'confused');
+    rerender(page(true, { feels: 'confused' }));
+    expect(nimbo()).toHaveAttribute('data-mood', 'cheering');
+    rerender(page(false, { feels: 'confused' }));
+    fireEvent.pointerDown(nimbo(), { pointerId: 1, button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(nimbo(), { pointerId: 1, button: 0, clientX: 40, clientY: -30 });
+    expect(nimbo()).toHaveAttribute('data-mood', 'held');
+    fireEvent.pointerUp(nimbo(), { pointerId: 1, button: 0, clientX: 40, clientY: -30 });
+    pass(2_000);
+    expect(nimbo()).toHaveAttribute('data-mood', 'confused');
+    rerender(page());
+    expect(nimbo()).toHaveAttribute('data-mood', 'calm');
+  });
+
+  it('falls asleep over what it feels, and a new feeling wakes it', () => {
+    const { rerender } = render(page(false, { feels: 'amazed' }));
+    pass(SLEEPS_AFTER_MS + 100);
+    expect(nimbo()).toHaveAttribute('data-mood', 'asleep');
+    rerender(page(false, { feels: 'confused' }));
+    expect(nimbo()).toHaveAttribute('data-mood', 'confused');
+    pass(SLEEPS_AFTER_MS + 100);
+    expect(nimbo()).toHaveAttribute('data-mood', 'asleep');
+  });
+
+  it('stays awake for as long as what it feels keeps it up', () => {
+    const { rerender } = render(page(false, { feels: 'busy', wakeful: true }));
+    pass(3 * SLEEPS_AFTER_MS);
+    expect(nimbo()).toHaveAttribute('data-mood', 'busy');
+    rerender(page());
+    pass(SLEEPS_AFTER_MS + 100);
+    expect(nimbo()).toHaveAttribute('data-mood', 'asleep');
   });
 
   it('cheers while a task is being started', () => {

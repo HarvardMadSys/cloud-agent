@@ -17,10 +17,13 @@ function NimboImpl(
     standing = false,
     weather: outside,
     talks,
+    wears,
     ...role
   }: NimboRole & {
     standing?: boolean;
     weather?: NimboWeather;
+    /** An extra drawn with it, by its name in `props/`. */
+    wears?: string;
     /** Whether what it says is open, where a poke opens that. */
     talks?: boolean;
   },
@@ -43,11 +46,14 @@ function NimboImpl(
       {...handlers}
     >
       <span ref={figure} className="block h-full w-full origin-bottom">
-        <NimboArt mood={mood} weather={weather} />
+        <NimboArt mood={mood} weather={weather} wears={wears} />
       </span>
     </button>
   );
 }
+
+/** How a reaction makes it look. */
+export type NimboLook = Pick<NimboRole, 'feels' | 'wakeful'> & { wears?: string };
 
 /** Nimbo in the server's HTML, in the same seat, before the app can run. */
 export function NimboSeated() {

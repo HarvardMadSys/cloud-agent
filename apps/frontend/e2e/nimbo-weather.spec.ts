@@ -1,4 +1,5 @@
 import { type Page } from '@playwright/test';
+import { part } from './buildParts';
 import { noUnknownCalls } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
@@ -112,3 +113,50 @@ test('what Nimbo says fits the narrowest phone, and Tab leads into it', async ({
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: /^About Local weather/ })).toBeFocused();
 });
+
+test('New task stays up, and Nimbo plays, without the parts of it that cannot be downloaded', async ({
+  page,
+}) => {
+  const parts = [part('NimboMind'), part('WeatherDrawing')];
+  const refused = new Set<string>();
+  await page.route('**/_next/static/chunks/**', (route) => {
+    const file = parts.flat().find((name) => route.request().url().endsWith(name));
+    if (!file) return route.fallback();
+    refused.add(file);
+    return route.abort('internetdisconnected');
+  });
+  await weather(page);
+  const nimbo = await arrive(page);
+  // The weather is told, and what it would wear for it does not come. Nor do its reactions,
+  // which are asked for soon after the page.
+  await expect(nimbo).toHaveAttribute('data-sky', 'rain');
+  for (const files of parts)
+    await expect.poll(() => files.some((file) => refused.has(file))).toBe(true);
+
+  await expect(page.getByRole('textbox', { name: 'What shall we build?' })).toBeVisible();
+  await expect(page.getByText('could not be displayed')).toBeHidden();
+  await nimbo.click();
+  await expect(nimbo).toHaveAttribute('data-mood', 'happy');
+  await expect(page.getByRole('group', { name: 'Nimbo' })).toBeVisible();
+});
+
+for (const width of [320, 390]) {
+  test(`the heading makes way for what Nimbo says and keeps its place, ${width} px wide`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await weather(page);
+    const nimbo = await arrive(page);
+    await expect(nimbo).toHaveAttribute('data-sky', 'rain');
+    const heading = page.getByRole('heading', { name: 'What shall we build?' });
+    await expect(heading).toHaveCSS('opacity', '1');
+    const place = await heading.boundingBox();
+    await nimbo.click();
+    await expect(page.getByRole('group', { name: 'Nimbo' })).toBeVisible();
+    // Still a heading to a screen reader, and in the same place.
+    await expect(heading).toHaveCSS('opacity', '0');
+    expect(await heading.boundingBox()).toEqual(place);
+    await page.keyboard.press('Escape');
+    await expect(heading).toHaveCSS('opacity', '1');
+  });
+}

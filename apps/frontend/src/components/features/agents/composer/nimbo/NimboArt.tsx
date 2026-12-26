@@ -1,15 +1,33 @@
-import dynamic from 'next/dynamic';
+import { aside } from './aside';
 import { bearing, type NimboWeather } from './NimboWeather';
 
 // Only for a reader who has the weather on, so it is no part of the first load.
 const drawing = () => import('./WeatherDrawing');
-const WeatherBehind = dynamic(() => drawing().then((parts) => parts.WeatherBehind));
-const Footwear = dynamic(() => drawing().then((parts) => parts.Footwear));
-const Headwear = dynamic(() => drawing().then((parts) => parts.Headwear));
-const WeatherInFront = dynamic(() => drawing().then((parts) => parts.WeatherInFront));
+const WeatherBehind = aside(() => drawing().then((parts) => parts.WeatherBehind));
+const Footwear = aside(() => drawing().then((parts) => parts.Footwear));
+const Headwear = aside(() => drawing().then((parts) => parts.Headwear));
+const WeatherInFront = aside(() => drawing().then((parts) => parts.WeatherInFront));
 
+// The faces of its reactions come with the first of them. It is calm until then, and stays calm
+// if they cannot come.
+const reactions = () => import('./ReactionFaces');
+const ReactionFace = aside(
+  () => reactions().then((parts) => parts.ReactionFace),
+  () => <Face mood="calm" />,
+);
+// What it wears comes with the registry of such things, when it first wears one.
+const Worn = aside(() => import('./props/Worn').then((part) => part.default));
+const ReactionMarks = aside(() => reactions().then((parts) => parts.ReactionMarks));
+
+/** How it feels at rest and in play. */
+type PlayMood = 'calm' | 'happy' | 'cheering' | 'held' | 'asleep' | 'stormy' | 'rainbow';
+/** How it feels about what happens around it (`reactions.ts`). */
+export type ReactionMood = 'confused' | 'amazed' | 'busy' | 'sad';
 /** How Nimbo feels: its face and its weather follow from this (`.ui-nimbo` in globals.css). */
-export type NimboMood = 'calm' | 'happy' | 'cheering' | 'held' | 'asleep' | 'stormy' | 'rainbow';
+export type NimboMood = PlayMood | ReactionMood;
+
+const REACTION_MOODS: ReadonlySet<NimboMood> = new Set(['confused', 'amazed', 'busy', 'sad']);
+const reacts = (mood: NimboMood): mood is ReactionMood => REACTION_MOODS.has(mood);
 
 /** Its outline, which is lighter in the dark theme. */
 const INK = 'currentColor';
@@ -43,7 +61,7 @@ function OpenEyes({ wide }: { wide: boolean }) {
   );
 }
 
-const MOUTHS: Record<NimboMood, string> = {
+const MOUTHS: Record<PlayMood, string> = {
   calm: 'M56 63q4 4 8 0',
   happy: 'M54 62q6 7 12 0',
   cheering: 'M53 61q7 12 14 0z',
@@ -100,7 +118,7 @@ function Sparks() {
   );
 }
 
-function Face({ mood }: { mood: NimboMood }) {
+function Face({ mood }: { mood: PlayMood }) {
   const glad = mood === 'happy' || mood === 'cheering' || mood === 'rainbow';
   const openMouth = mood === 'cheering' || mood === 'rainbow' || mood === 'held';
   return (
@@ -118,12 +136,36 @@ function Face({ mood }: { mood: NimboMood }) {
   );
 }
 
+/** What stands beside it and says how it feels. */
+function Marks({ mood }: { mood: NimboMood }) {
+  if (mood === 'asleep') return <Snore />;
+  if (mood === 'cheering' || mood === 'happy') return <Sparks />;
+  return reacts(mood) ? <ReactionMarks mood={mood} /> : null;
+}
+
+/** The curl on its head, which stands taller when it is amazed and droops when it is sad. */
+const CURL = 'M62 25q-3 -11 6 -13q8 -1 7 6q-2 5 -7 2';
+const CURLS: Partial<Record<NimboMood, string>> = {
+  amazed: 'M62 25q-2 -10 0 -16q2 -7 8 -6q6 1 5 7q-1 4 -6 2',
+  sad: 'M62 25q-1 -8 7 -8q9 0 11 7q1 4 -3 5',
+};
+
 /** Nimbo, Cloud Agent's mascot: a small cloud with a curl, a crimson scarf and dangling feet. */
-export function NimboArt({ mood = 'calm', weather }: { mood?: NimboMood; weather?: NimboWeather }) {
+export function NimboArt({
+  mood = 'calm',
+  weather,
+  wears,
+}: {
+  mood?: NimboMood;
+  weather?: NimboWeather;
+  /** An extra drawn with it, by its name in `props/`. */
+  wears?: string;
+}) {
   return (
     <svg viewBox="0 0 120 104" className="h-full w-full overflow-visible" aria-hidden="true">
       {weather ? <WeatherBehind weather={weather} /> : null}
       {mood === 'rainbow' ? <Rainbow /> : null}
+      {wears ? <Worn name={wears} slot="behind" /> : null}
       <g className="ui-nimbo-feet" fill={INK}>
         {[44, 67].map((x) => (
           <g key={x} transform={`translate(${x} 0)`}>
@@ -136,7 +178,7 @@ export function NimboArt({ mood = 'calm', weather }: { mood?: NimboMood; weather
       </g>
       <g className="ui-nimbo-body" {...(weather && bearing(weather))}>
         <path
-          d="M62 25q-3 -11 6 -13q8 -1 7 6q-2 5 -7 2"
+          d={CURLS[mood] ?? CURL}
           fill="none"
           stroke={INK}
           strokeWidth="3"
@@ -161,17 +203,17 @@ export function NimboArt({ mood = 'calm', weather }: { mood?: NimboMood; weather
           <ellipse cx="38" cy="63" rx="5" ry="3.2" />
           <ellipse cx="82" cy="63" rx="5" ry="3.2" />
         </g>
-        <Face mood={mood} />
+        {reacts(mood) ? <ReactionFace mood={mood} /> : <Face mood={mood} />}
         {weather ? <Headwear weather={weather} /> : null}
         <g fill={CRIMSON} stroke="#74101F" strokeWidth="2" strokeLinejoin="round">
           <path className="ui-nimbo-scarf" d="M84 78L101 82L98 97L90 94L83 97Z" />
           <path d="M26 72Q60 86 95 71L97 79Q60 95 24 80Z" />
         </g>
+        {wears ? <Worn name={wears} slot="front" /> : null}
       </g>
       {mood === 'stormy' ? <Downpour /> : null}
       {weather ? <WeatherInFront weather={weather} /> : null}
-      {mood === 'asleep' ? <Snore /> : null}
-      {mood === 'cheering' || mood === 'happy' ? <Sparks /> : null}
+      <Marks mood={mood} />
     </svg>
   );
 }

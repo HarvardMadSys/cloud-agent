@@ -101,12 +101,26 @@ export interface NimboRole {
   cheering?: boolean;
   /** How it feels when nothing happens. Calm, it falls asleep when left alone. */
   rest?: 'calm' | 'stormy' | 'asleep';
+  /**
+   * How it takes what happens around it (`reactions.ts`). It shows while nothing else does: the
+   * reader's play, a cheer and sleep all come before it. A new one wakes it.
+   */
+  feels?: NimboMood;
+  /** What it feels keeps it from falling asleep. */
+  wakeful?: boolean;
   /** Told of each poke it answers, and of being picked up. */
   onPlay?: (how: 'poke' | 'held') => void;
 }
 
 /** What Nimbo does: it looks about, sleeps, and answers a poke, a stroke and being picked up. */
-export function useNimbo({ taskBox, cheering = false, rest = 'calm', onPlay }: NimboRole) {
+export function useNimbo({
+  taskBox,
+  cheering = false,
+  rest = 'calm',
+  feels,
+  wakeful = false,
+  onPlay,
+}: NimboRole) {
   const button = useRef<HTMLButtonElement>(null);
   /** What moves in a trick. The button stays, so the next poke does not miss it. */
   const figure = useRef<HTMLSpanElement>(null);
@@ -123,6 +137,13 @@ export function useNimbo({ taskBox, cheering = false, rest = 'calm', onPlay }: N
   /** Set as it is let go, whose click is not a poke. */
   const dropped = useRef(false);
   const stroke = useRef({ x: 0, way: 0, turns: 0, last: 0 });
+  const staysUp = useRef(wakeful);
+  staysUp.current = wakeful;
+  /** Wakes it, and counts the time to its sleep from now. */
+  const stirs = useRef(() => {});
+  useEffect(() => {
+    if (feels) stirs.current();
+  }, [feels]);
 
   const feel = useCallback(
     (next: NimboMood, ms?: number, after: () => void = () => {}) => {
@@ -163,7 +184,7 @@ export function useNimbo({ taskBox, cheering = false, rest = 'calm', onPlay }: N
     let stirred = Date.now();
     const doze = () => {
       const left = stirred + SLEEPS_AFTER_MS - Date.now();
-      if (left <= 0 && moodNow.current === 'calm') setMood('asleep');
+      if (left <= 0 && moodNow.current === 'calm' && !staysUp.current) setMood('asleep');
       // Once more, after the last stir or for a mood that has not passed yet.
       else sleep = window.setTimeout(doze, left > 0 ? left : SLEEPS_AFTER_MS);
     };
@@ -195,6 +216,7 @@ export function useNimbo({ taskBox, cheering = false, rest = 'calm', onPlay }: N
       readsUntil = Date.now() + READS_MS;
       look(-0.6, 0.9);
     };
+    stirs.current = stir;
     if (rest === 'calm') sleep = window.setTimeout(doze, SLEEPS_AFTER_MS);
     window.addEventListener('pointermove', pointed, { passive: true });
     window.addEventListener('input', typed);
@@ -319,7 +341,7 @@ export function useNimbo({ taskBox, cheering = false, rest = 'calm', onPlay }: N
   return {
     button,
     figure,
-    mood,
+    mood: mood === rest && feels ? feels : mood,
     handlers: {
       onClick,
       // The caret stays in the prompt, and a phone's keyboard stays open.

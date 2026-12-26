@@ -1037,6 +1037,40 @@
     }
   }
 
+  /*
+   * A line it says by itself (`NimboLine.tsx`): the same bubble, closer about a few words. It is
+   * out of the flow and above the box, so it moves and covers nothing of the task.
+   */
+  .ui-nimbo-line {
+    @apply cursor-default select-none px-2.5 py-1.5 font-medium text-foreground;
+    text-wrap: balance;
+  }
+
+  .ui-nimbo-line::after {
+    bottom: 10px;
+  }
+
+  .ui-nimbo-line[data-long] {
+    @apply px-3 py-2 font-normal;
+  }
+
+  .ui-nimbo-line[data-long]::after {
+    bottom: 14px;
+  }
+
+  button.ui-nimbo-line {
+    @apply cursor-pointer;
+  }
+
+  /* Text the bubble would lie on makes way for it, and keeps its room (`useSpeaksInPlace`). */
+  .ui-yields-to-nimbo {
+    transition: opacity var(--ui-duration-fast) var(--ui-ease);
+  }
+
+  .ui-yields-to-nimbo[data-nimbo-speaks] {
+    opacity: 0;
+  }
+
   .ui-nimbo svg * {
     transform-box: fill-box;
   }
@@ -1245,6 +1279,109 @@
 
   .ui-nimbo-sparks path:nth-child(2) {
     animation-delay: -0.5s;
+  }
+
+  /* How it takes what happens around it (`reactions.ts`, drawn in `ReactionFaces.tsx`). */
+  .ui-nimbo-body {
+    transition: rotate var(--ui-duration-enter) var(--ui-ease);
+  }
+
+  .ui-nimbo[data-mood='confused'] .ui-nimbo-body {
+    rotate: -5deg;
+  }
+
+  .ui-nimbo-question {
+    transform-origin: 50% 100%;
+    animation: ui-nimbo-bob 1.8s ease-in-out infinite alternate;
+  }
+
+  /* One start, then it breathes as before. */
+  .ui-nimbo[data-mood='amazed'] .ui-nimbo-body {
+    animation:
+      ui-nimbo-pop var(--ui-duration-gentle) var(--ui-ease),
+      ui-nimbo-breathe 3.6s ease-in-out var(--ui-duration-gentle) infinite;
+  }
+
+  .ui-nimbo[data-mood='busy'] .ui-nimbo-foot {
+    animation: ui-nimbo-kick 0.4s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo[data-mood='busy'] .ui-nimbo-feet > g:last-child .ui-nimbo-foot {
+    animation-delay: -0.4s;
+  }
+
+  .ui-nimbo[data-mood='busy'] .ui-nimbo-body {
+    animation: ui-nimbo-breathe 1.2s ease-in-out infinite;
+  }
+
+  .ui-nimbo-sweat {
+    animation: ui-nimbo-sweat 3.2s ease-in-out infinite;
+  }
+
+  .ui-nimbo-ticks {
+    animation: ui-nimbo-effort 0.6s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo[data-mood='sad'] .ui-nimbo-puff {
+    fill: #d6dfee;
+  }
+
+  .ui-nimbo[data-mood='sad'] .ui-nimbo-cheeks {
+    opacity: 0.28;
+  }
+
+  .ui-nimbo[data-mood='sad'] .ui-nimbo-body {
+    animation: ui-nimbo-breathe 5.4s ease-in-out infinite;
+  }
+
+  .ui-nimbo[data-mood='sad'] .ui-nimbo-foot,
+  .ui-nimbo[data-mood='sad'] .ui-nimbo-scarf {
+    animation: none;
+  }
+
+  @keyframes ui-nimbo-bob {
+    from {
+      transform: translateY(1.5px) rotate(-5deg);
+    }
+    to {
+      transform: translateY(-3px) rotate(7deg);
+    }
+  }
+
+  @keyframes ui-nimbo-pop {
+    35% {
+      transform: scale(0.95, 1.1) translateY(-5px);
+    }
+    70% {
+      transform: scale(1.04, 0.95);
+    }
+  }
+
+  /* It runs down slowly, and the next one comes where it began. */
+  @keyframes ui-nimbo-sweat {
+    0% {
+      opacity: 0;
+      transform: scale(0.6);
+    }
+    12%,
+    70% {
+      opacity: 1;
+    }
+    12%,
+    30% {
+      transform: none;
+    }
+    90%,
+    100% {
+      opacity: 0;
+      transform: translate(3px, 12px);
+    }
+  }
+
+  @keyframes ui-nimbo-effort {
+    from {
+      opacity: 0.45;
+    }
   }
 
   @keyframes ui-nimbo-breathe {

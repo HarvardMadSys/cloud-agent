@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { talksStorageKey } from '@/components/features/agents/composer/nimbo/useNimboTalks';
 import { weatherStorageKey } from '@/components/features/agents/composer/nimbo/useLocalWeather';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { NimboSettings } from './NimboSettings';
@@ -43,8 +44,20 @@ it('has the weather on until it is turned off, and keeps that', () => {
   expect(weather()).toBeChecked();
 });
 
-it('is not there where the deployment has no weather', () => {
+it('has no weather to turn off where the deployment has none', () => {
   deployment.weather_enabled = false;
   show();
-  expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+  expect(screen.queryByRole('switch', { name: 'Local weather' })).not.toBeInTheDocument();
+});
+
+it('lets the account stop Nimbo talking, with or without weather in the deployment', () => {
+  deployment.weather_enabled = false;
+  show();
+  const talks = screen.getByRole('switch', { name: 'Nimbo talks' });
+  expect(talks).toBeChecked();
+  fireEvent.click(talks);
+  expect(talks).not.toBeChecked();
+  expect(localStorage.getItem(talksStorageKey('reader'))).toBe('0');
+  fireEvent.click(talks);
+  expect(localStorage.getItem(talksStorageKey('reader'))).toBe('1');
 });
