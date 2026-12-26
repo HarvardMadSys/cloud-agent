@@ -11,7 +11,8 @@ async function freshTranslate() {
 }
 
 afterEach(() => {
-  vi.doUnmock('./dictionaries/zh-CN');
+  vi.doUnmock('./dictionaries/zh-CN-core');
+  vi.doUnmock('./dictionaries/zh-CN-admin');
   vi.resetModules();
 });
 
@@ -54,7 +55,7 @@ describe('loadDictionary', () => {
 
   it('forgets a failed fetch, so the next request tries again', async () => {
     vi.resetModules();
-    vi.doMock('./dictionaries/zh-CN', () => {
+    vi.doMock('./dictionaries/zh-CN-core', () => {
       throw new Error('Loading chunk failed: temporary network error');
     });
     const { isDictionaryLoaded, loadDictionary, translate } = await import('./translate');
@@ -64,9 +65,46 @@ describe('loadDictionary', () => {
     expect(isDictionaryLoaded('zh-CN')).toBe(false);
     expect(translate('zh-CN', 'settings.title')).toBe('My settings');
 
-    vi.doUnmock('./dictionaries/zh-CN');
+    vi.doUnmock('./dictionaries/zh-CN-core');
     await expect(loadDictionary('zh-CN')).resolves.toMatchObject({ 'settings.title': '我的设置' });
     expect(translate('zh-CN', 'settings.title')).toBe('我的设置');
+  });
+
+  it('loads core user strings without fetching admin strings until requested', async () => {
+    vi.resetModules();
+    let adminRequests = 0;
+    vi.doMock('./dictionaries/zh-CN-admin', async (importOriginal) => {
+      adminRequests += 1;
+      return importOriginal();
+    });
+    await import('./dictionaries/accountAdmin');
+    await import('./dictionaries/providedModels');
+    const {
+      isAdminDictionaryLoaded,
+      isCoreDictionaryLoaded,
+      loadAdminDictionary,
+      loadCoreDictionary,
+      translate,
+    } = await import('./translate');
+
+    await loadCoreDictionary('zh-CN');
+    expect(isCoreDictionaryLoaded('zh-CN')).toBe(true);
+    expect(isAdminDictionaryLoaded('zh-CN')).toBe(false);
+    expect(adminRequests).toBe(0);
+    expect(translate('zh-CN', 'settings.title')).toBe('我的设置');
+    expect(translate('zh-CN', 'provided.title')).toBe('可用模型');
+    expect(translate('zh-CN', 'environment.variableCount', { count: 2 })).toBe('2 个变量');
+    // Admin strings (including admin counts and provided-model admin strings) stay out of core.
+    expect(translate('zh-CN', 'adminAccounts.tools')).toBe('Account tools');
+    expect(translate('zh-CN', 'adminAccounts.total', { count: 2 })).toBe('2 accounts');
+    expect(translate('zh-CN', 'adminModels.title')).toBe('Models this deployment provides');
+
+    await loadAdminDictionary('zh-CN');
+    expect(isAdminDictionaryLoaded('zh-CN')).toBe(true);
+    expect(adminRequests).toBe(1);
+    expect(translate('zh-CN', 'adminAccounts.tools')).toBe('账号工具');
+    expect(translate('zh-CN', 'adminAccounts.total', { count: 2 })).toBe('共 2 个账号');
+    expect(translate('zh-CN', 'adminModels.title')).toBe('本部署提供的模型');
   });
 });
 

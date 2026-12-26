@@ -267,30 +267,81 @@ export function SandboxResults({
             Refreshing {reading}
           </p>
         )}
-        {snapshot &&
-          (snapshot.sandboxes.length === 0 ? (
-            <EmptyState>
-              {stateFilter === 'running' ? 'No running sandboxes.' : 'No sandboxes.'}
-            </EmptyState>
-          ) : visibleSandboxes.length === 0 ? (
-            <EmptyState>No sandboxes match your filters.</EmptyState>
-          ) : (
-            <SandboxesTable
-              sandboxes={visibleSandboxes}
-              sort={sort}
-              onSort={sortBy}
-              autoRefresh={autoRefresh}
-              onDenied={denyAccess}
-              onChanged={stopped}
-              selectedIds={selectedIds}
-              selectionDisabled={batchBusy}
-              onSelect={selectSandbox}
-              onSelectAll={selectAllVisible}
-              servers={servers}
-            />
-          ))}
+        {snapshot && (
+          <SandboxListContent
+            snapshot={snapshot}
+            stateFilter={stateFilter}
+            visibleSandboxes={visibleSandboxes}
+            sort={sort}
+            onSort={sortBy}
+            autoRefresh={autoRefresh}
+            onDenied={denyAccess}
+            onChanged={stopped}
+            selectedIds={selectedIds}
+            selectionDisabled={batchBusy}
+            onSelect={selectSandbox}
+            onSelectAll={selectAllVisible}
+            servers={servers}
+          />
+        )}
       </Outlined>
     </div>
+  );
+}
+
+function SandboxListContent({
+  snapshot,
+  stateFilter,
+  visibleSandboxes,
+  sort,
+  onSort,
+  autoRefresh,
+  onDenied,
+  onChanged,
+  selectedIds,
+  selectionDisabled,
+  onSelect,
+  onSelectAll,
+  servers,
+}: {
+  snapshot: SandboxInventorySnapshot;
+  stateFilter: SandboxFilters['state'];
+  visibleSandboxes: SandboxObservation[];
+  sort: SandboxFilters['sort'];
+  onSort: (key: SandboxSortKey) => void;
+  autoRefresh: boolean;
+  onDenied: () => void;
+  onChanged: () => void;
+  selectedIds: Set<string>;
+  selectionDisabled: boolean;
+  onSelect: (id: string, checked: boolean) => void;
+  onSelectAll: (checked: boolean) => void;
+  servers: Map<string, ServerName>;
+}) {
+  if (snapshot.sandboxes.length === 0) {
+    return (
+      <EmptyState>
+        {stateFilter === 'running' ? 'No running sandboxes.' : 'No sandboxes.'}
+      </EmptyState>
+    );
+  }
+  if (visibleSandboxes.length === 0) {
+    return <EmptyState>No sandboxes match your filters.</EmptyState>;
+  }
+  return (
+    <SandboxesTable
+      sandboxes={visibleSandboxes}
+      sort={sort}
+      onSort={onSort}
+      autoRefresh={autoRefresh}
+      onDenied={onDenied}
+      onChanged={onChanged}
+      selectedIds={selectedIds}
+      selectionDisabled={selectionDisabled}
+      onSelect={onSelect}
+      onSelectAll={onSelectAll}
+      servers={servers}
+    />
   );
 }
 

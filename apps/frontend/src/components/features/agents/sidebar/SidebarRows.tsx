@@ -237,6 +237,20 @@ export interface RowActions {
   onSetPinned: (key: string, jobId: string, pinned: boolean) => void;
   onDelete: (row: SidebarConversation) => void;
 }
+function rowAriaLabel(
+  row: SidebarConversation,
+  tree: TreeRow | undefined,
+  flat: boolean,
+  t: ReturnType<typeof useT>,
+): string {
+  const title = rowTitle(row, tree, t);
+  if (!flat) return title;
+  const project = projectTitle(row.job.repo, t);
+  return row.archived
+    ? `${title} · ${project} · ${t('sidebar.archived')}`
+    : `${title} · ${project}`;
+}
+
 /** Which of a row's actions are off, because one of them is in flight. */
 function rowActionsOff(row: SidebarConversation, { archiving, pinning, deleting }: RowActions) {
   const busy = archiving === row.key || pinning === row.key;
@@ -305,11 +319,7 @@ export function TaskRow({
           onRead(row);
           opening.open(event);
         }}
-        aria-label={
-          flat
-            ? `${rowTitle(row, tree, t)} · ${projectTitle(job.repo, t)}${row.archived ? ` · ${t('sidebar.archived')}` : ''}`
-            : rowTitle(row, tree, t)
-        }
+        aria-label={rowAriaLabel(row, tree, flat, t)}
         aria-current={isActive ? 'page' : undefined}
         aria-describedby={needsReview ? undefined : statusId}
         data-search-result={search ? 'true' : undefined}

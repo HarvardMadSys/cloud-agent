@@ -35,7 +35,7 @@ import { quietPointerFocus } from '@/lib/pointerFocus';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { PencilIcon } from '@/components/ui/icons';
 
-import { AdminSessionOutage } from './admin/AdminSessionOutage';
+import { DeferredAdminSessionOutage } from './admin/DeferredAdminSessionOutage';
 import { OpeningShell } from './OpeningShell';
 import { usePageEntrance } from './pageEntrance';
 import { SectionStage } from './SectionStage';
@@ -450,7 +450,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
             />
           }
           signedOut={signedOutView(path)}
-          unavailable={areaOf(path) === 'admin' ? <AdminSessionOutage /> : undefined}
+          unavailable={areaOf(path) === 'admin' ? <DeferredAdminSessionOutage /> : undefined}
         >
           {/* Not in the account menu, which unmounts with the task list; the list's link handler
             would also close the phone's drawer on a link tapped in About. */}

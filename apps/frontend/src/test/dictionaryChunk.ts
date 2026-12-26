@@ -13,7 +13,7 @@ export const chunk = {
       arrive = resolve;
       lose = () => reject(new Error('Loading chunk failed: temporary network error'));
     });
-    vi.doMock('@/lib/i18n/dictionaries/zh-CN', async (importOriginal) => {
+    vi.doMock('@/lib/i18n/dictionaries/zh-CN-core', async (importOriginal) => {
       chunk.requests += 1;
       await arrival;
       return importOriginal();
@@ -24,12 +24,12 @@ export const chunk = {
   deliver: () =>
     act(async () => {
       arrive();
-      await (await import('@/lib/i18n/translate')).loadDictionary('zh-CN');
+      await (await import('@/lib/i18n/translate')).loadCoreDictionary('zh-CN');
     }),
   fail: () =>
     act(async () => {
       lose();
-      const { loadDictionary } = await import('@/lib/i18n/translate');
-      await expect(loadDictionary('zh-CN')).rejects.toThrow();
+      const { loadCoreDictionary } = await import('@/lib/i18n/translate');
+      await expect(loadCoreDictionary('zh-CN')).rejects.toThrow();
     }),
 };

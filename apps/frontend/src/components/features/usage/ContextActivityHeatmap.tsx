@@ -7,6 +7,7 @@ import { useCallback, useState, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers';
 import { About } from '@/components/ui/About';
 import type { ContextActivityDay } from '@/lib/api/ownerUsage';
+import { cachedDateTimeFormat, cachedNumberFormat } from '@/lib/intlCache';
 import { compactCount } from '@/lib/metricFormat';
 import {
   heatmapWeeks,
@@ -202,7 +203,10 @@ const WEEK_OF = [
 /** Monday, Wednesday and Friday named beside their rows (UTC days), each as tall as a cell. */
 function WeekdayLabels() {
   const { locale } = useLocale();
-  const format = new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' });
+  const format = cachedDateTimeFormat(locale, 'heatmapWeekday', {
+    weekday: 'short',
+    timeZone: 'UTC',
+  });
   return (
     <div aria-hidden="true" className="flex shrink-0 flex-col gap-1 pr-1 text-[12px] text-muted">
       <span className="h-3" />
@@ -233,9 +237,10 @@ function monthLabel(
   // A first column whose month ends at once leaves the name to the next one.
   const after = next ? (next.cells.find((cell) => cell.inRange) ?? next.cells[0]) : null;
   if (!before && after && after.day.slice(0, 7) !== first.day.slice(0, 7)) return '';
-  return new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }).format(
-    new Date(`${first.day}T00:00:00Z`),
-  );
+  return cachedDateTimeFormat(locale, 'heatmapMonth', {
+    month: 'short',
+    timeZone: 'UTC',
+  }).format(new Date(`${first.day}T00:00:00Z`));
 }
 
 function Cell({
@@ -261,13 +266,14 @@ function Cell({
       />
     );
   }
+  const count = cachedNumberFormat(locale);
   const label = t('contextInsights.heatmap.cell', {
     day: cell.day,
     tokens: compactCount(entry.prompt_tokens),
-    turns: entry.turns.toLocaleString(locale),
-    conversations: entry.conversations.toLocaleString(locale),
-    requests: entry.main_requests.toLocaleString(locale),
-    compactions: entry.compactions.toLocaleString(locale),
+    turns: count.format(entry.turns),
+    conversations: count.format(entry.conversations),
+    requests: count.format(entry.main_requests),
+    compactions: count.format(entry.compactions),
   });
   return (
     <button
@@ -288,13 +294,13 @@ function Cell({
 /** Hidden from assistive technology: the cell's label already says the same. */
 function CellTip({ tip }: { tip: Tip }) {
   const { t, locale } = useLocale();
-  const date = new Intl.DateTimeFormat(locale, {
+  const date = cachedDateTimeFormat(locale, 'heatmapTipDate', {
     month: 'long',
     day: 'numeric',
     timeZone: 'UTC',
   }).format(new Date(`${tip.day}T00:00:00Z`));
   const amount = t('contextInsights.heatmap.cellTokens', {
-    tokens: tip.tokens.toLocaleString(locale),
+    tokens: cachedNumberFormat(locale).format(tip.tokens),
   });
   return (
     <span

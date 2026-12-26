@@ -19,8 +19,11 @@ import {
   type Locale,
 } from '@/lib/i18n/locales';
 import {
+  isAdminDictionaryLoaded,
+  isCoreDictionaryLoaded,
   isDictionaryLoaded,
-  loadDictionary,
+  loadAdminDictionary,
+  loadCoreDictionary,
   translate,
   type Dictionary,
   type Translator,
@@ -40,6 +43,8 @@ interface LocaleContextValue {
   settling: boolean;
   setLocale: (locale: Locale) => void;
   t: Translator;
+  /** Registers an active admin route consumer and loads the admin dictionary chunk when needed. */
+  registerAdminConsumer: () => () => void;
 }
 
 const LocaleContext = createContext<LocaleContextValue>({
@@ -48,6 +53,7 @@ const LocaleContext = createContext<LocaleContextValue>({
   settling: false,
   setLocale: () => {},
   t: (key, vars) => translate(DEFAULT_LOCALE, key, vars),
+  registerAdminConsumer: () => () => {},
 });
 
 /**
@@ -56,9 +62,23 @@ const LocaleContext = createContext<LocaleContextValue>({
  */
 export const SETTLE_LIMIT_MS = 3_000;
 
+function isAdminPathname(pathname: string): boolean {
+  return pathname === '/admin' || pathname.startsWith('/admin/');
+}
+
+function isLocaleReady(locale: Locale, withAdmin: boolean): boolean {
+  return withAdmin ? isDictionaryLoaded(locale) : isCoreDictionaryLoaded(locale);
+}
+
 // Fetch the reader's language while React is still hydrating. Rendering it still waits for the
 // mount effect, so the first render matches the server's.
-if (typeof window !== 'undefined') void loadDictionary(browserLocale()).catch(() => undefined);
+if (typeof window !== 'undefined') {
+  const initial = browserLocale();
+  void loadCoreDictionary(initial).catch(() => undefined);
+  if (isAdminPathname(window.location.pathname)) {
+    void loadAdminDictionary(initial).catch(() => undefined);
+  }
+}
 
 export function LocaleProvider({
   children,
@@ -84,45 +104,79 @@ export function LocaleProvider({
   // mount effect corrects it once that dictionary is in: English text is never dressed in another
   // language's dates and `lang`.
   const first = initialLocale ?? DEFAULT_LOCALE;
-  // `complete`: `locale`'s own dictionary is in, not just the strings the server sent.
+  // `complete`: `locale`'s own core dictionary is in, not just the strings the server sent.
   const [shown, setShown] = useState(() => ({
     locale: first,
-    complete: isDictionaryLoaded(first),
+    complete: isCoreDictionaryLoaded(first),
+    adminLoaded: isAdminDictionaryLoaded(first),
   }));
   const locale = shown.locale;
   const [requestedLocale, setRequestedLocale] = useState<Locale>(first);
   const [settling, setSettling] = useState(initialLocale === undefined || frameOnly);
   // A slow load must not replace a language asked for after it.
   const latest = useRef<Locale>(first);
+  const adminConsumers = useRef(0);
   const limit = useRef<ReturnType<typeof setTimeout>>();
+
+  const needsAdminNow = useCallback(
+    () =>
+      adminConsumers.current > 0 ||
+      (typeof window !== 'undefined' && isAdminPathname(window.location.pathname)),
+    [],
+  );
 
   const settle = useCallback(() => {
     clearTimeout(limit.current);
     // The page opens without its dictionary: in English throughout, not in the frame's few strings.
     if (frameOnly) {
       setShown((current) =>
-        current.complete ? current : { locale: DEFAULT_LOCALE, complete: true },
+        current.complete ? current : { locale: DEFAULT_LOCALE, complete: true, adminLoaded: true },
       );
     }
     setSettling(false);
   }, [frameOnly]);
 
   const show = useCallback((next: Locale) => {
+    const adminLoaded = isAdminDictionaryLoaded(next);
     setShown((current) =>
-      current.locale === next && current.complete ? current : { locale: next, complete: true },
+      current.locale === next && current.complete && current.adminLoaded === adminLoaded
+        ? current
+        : { locale: next, complete: true, adminLoaded },
     );
   }, []);
+
+  const markAdminReady = useCallback(
+    (target: Locale) => {
+      if (latest.current !== target) return;
+      if (isCoreDictionaryLoaded(target)) {
+        show(target);
+        return;
+      }
+      setShown((current) =>
+        current.locale === target && !current.adminLoaded
+          ? { ...current, adminLoaded: true }
+          : current,
+      );
+    },
+    [show],
+  );
 
   const request = useCallback(
     (next: Locale) => {
       latest.current = next;
       setRequestedLocale(next);
-      if (isDictionaryLoaded(next)) {
+      const wantAdmin = needsAdminNow();
+      if (isLocaleReady(next, wantAdmin)) {
         show(next);
         settle();
         return;
       }
-      loadDictionary(next).then(
+      const coreLoad = loadCoreDictionary(next);
+      // Let core loading establish the requested locale even if the admin chunk fails.
+      const adminLoad = wantAdmin
+        ? loadAdminDictionary(next).catch(() => undefined)
+        : Promise.resolve();
+      Promise.all([coreLoad, adminLoad]).then(
         () => {
           if (latest.current !== next) return;
           show(next);
@@ -134,19 +188,36 @@ export function LocaleProvider({
         },
       );
     },
-    [settle, show],
+    [needsAdminNow, settle, show],
   );
+
+  const registerAdminConsumer = useCallback(() => {
+    adminConsumers.current += 1;
+    const target = latest.current;
+    if (isAdminDictionaryLoaded(target)) {
+      markAdminReady(target);
+    } else {
+      void loadAdminDictionary(target).then(
+        () => markAdminReady(target),
+        // Leave English fallback for admin strings if the admin chunk fails to load.
+        () => undefined,
+      );
+    }
+    return () => {
+      adminConsumers.current = Math.max(0, adminConsumers.current - 1);
+    };
+  }, [markAdminReady]);
 
   useEffect(() => {
     // Bring the cookie the server reads in line with storage.
     writeLocaleCookie(readStoredLocale());
     // With no choice made here, a signed-in page keeps the server's, which may be the account's.
     const next = readStoredLocale() ?? (frameOnly ? initialLocale : undefined) ?? browserLocale();
-    const pending = !isDictionaryLoaded(next);
+    const pending = !isLocaleReady(next, needsAdminNow());
     request(next);
     if (pending) limit.current = setTimeout(settle, SETTLE_LIMIT_MS);
     return () => clearTimeout(limit.current);
-  }, [frameOnly, initialLocale, request, settle]);
+  }, [frameOnly, initialLocale, needsAdminNow, request, settle]);
 
   useEffect(() => {
     document.documentElement.lang = LOCALE_HTML_LANG[locale];
@@ -175,8 +246,8 @@ export function LocaleProvider({
   useEffect(() => speakErrorsIn(t), [t]);
 
   const value = useMemo(
-    () => ({ locale, requestedLocale, settling, setLocale, t }),
-    [locale, requestedLocale, settling, setLocale, t],
+    () => ({ locale, requestedLocale, settling, setLocale, t, registerAdminConsumer }),
+    [locale, requestedLocale, settling, setLocale, t, registerAdminConsumer],
   );
 
   return <LocaleContext.Provider value={value}>{children}</LocaleContext.Provider>;
@@ -184,6 +255,14 @@ export function LocaleProvider({
 
 export function useLocale(): LocaleContextValue {
   return useContext(LocaleContext);
+}
+
+/**
+ * Loads the admin-console translation chunk for the active locale while an admin route is mounted.
+ */
+export function useAdminDictionary(): void {
+  const { registerAdminConsumer } = useContext(LocaleContext);
+  useEffect(() => registerAdminConsumer(), [registerAdminConsumer]);
 }
 
 export function useT(): Translator {

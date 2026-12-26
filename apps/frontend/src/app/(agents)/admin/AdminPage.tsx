@@ -1,6 +1,9 @@
+'use client';
+
 import type { ReactNode } from 'react';
 
 import type { AdminSectionKey } from '@/components/features/admin/adminSections';
+import { useAdminDictionary } from '@/components/providers/LocaleProvider';
 
 import { ADMIN_COLUMN } from './adminColumn';
 import { AdminNavigation } from './AdminNavigation';
@@ -22,6 +25,7 @@ export function AdminPage({
   translated?: boolean;
   children: ReactNode;
 }) {
+  useAdminDictionary();
   return (
     <div lang={translated ? undefined : 'en'} className="min-w-0 flex-1">
       <section className={`${ADMIN_COLUMN} ${PAGE_STACK}`}>

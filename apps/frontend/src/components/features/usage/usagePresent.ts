@@ -6,6 +6,7 @@ import type {
   UsageBucket,
   UsageRange,
 } from '@/lib/api/ownerUsage';
+import { cachedDateTimeFormat, cachedRelativeTimeFormat } from '@/lib/intlCache';
 import { compactCount, finiteMetric, formatFileSize } from '@/lib/metricFormat';
 
 export const CHART_METRICS = ['tokens', 'running', 'cpu', 'memory'] as const;
@@ -25,10 +26,16 @@ export const STATE_ORDER: ContainerState[] = [
 const HOUR = 3600;
 const GIB = 1024 ** 3;
 
+const DECIMAL_FORMATTERS = [
+  new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }),
+  new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }),
+  new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }),
+] as const;
+
 /** A number with as many decimals as its size needs: 0.05, 1.3, 14. */
 export function decimal(value: number): string {
   const digits = value === 0 || value >= 10 ? 0 : value >= 1 ? 1 : 2;
-  return value.toLocaleString('en-US', { maximumFractionDigits: digits });
+  return DECIMAL_FORMATTERS[digits].format(value);
 }
 
 /** Docker's binary units, named as people say them: 4 GB is 4 GiB. */
@@ -138,12 +145,12 @@ export function formatDayValue(metric: ChartMetric, value: number | null): strin
 function shortDay(date: string, locale: string, withYear = false): string {
   const time = Date.parse(`${date}T00:00:00Z`);
   if (!Number.isFinite(time)) return date;
-  return new Date(time).toLocaleDateString(locale, {
+  return cachedDateTimeFormat(locale, withYear ? 'usageShortDayYear' : 'usageShortDay', {
     month: 'short',
     day: 'numeric',
     ...(withYear ? { year: 'numeric' } : {}),
     timeZone: 'UTC',
-  });
+  }).format(time);
 }
 
 /** A bucket's name: its day, the Monday its week starts, or its month. */
@@ -156,11 +163,11 @@ export function bucketLabel(
   if (bucket !== 'month') return shortDay(date, locale, withYear);
   const time = Date.parse(`${date}T00:00:00Z`);
   if (!Number.isFinite(time)) return date;
-  return new Date(time).toLocaleDateString(locale, {
+  return cachedDateTimeFormat(locale, withYear ? 'usageShortMonthYear' : 'usageShortMonth', {
     month: 'short',
     ...(withYear ? { year: 'numeric' } : {}),
     timeZone: 'UTC',
-  });
+  }).format(time);
 }
 
 /** Whether a chart's buckets span more than one calendar year. */
@@ -203,8 +210,12 @@ export function utcMidnightLocal(atMs: number, locale: string, timeZone?: string
   if (!Number.isFinite(at.getTime())) return null;
   const midnight = Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate());
   const options: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
-  const local = new Intl.DateTimeFormat(locale, { ...options, timeZone }).format(midnight);
-  const utc = new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' }).format(midnight);
+  const local = cachedDateTimeFormat(locale, 'usageClock', { ...options, timeZone }).format(
+    midnight,
+  );
+  const utc = cachedDateTimeFormat(locale, 'usageClock', { ...options, timeZone: 'UTC' }).format(
+    midnight,
+  );
   return local === utc ? null : local;
 }
 
@@ -212,7 +223,7 @@ export function utcMidnightLocal(atMs: number, locale: string, timeZone?: string
 export function relativeTime(iso: string, nowMs: number, locale: string): string {
   const seconds = (Date.parse(iso) - nowMs) / 1000;
   if (!Number.isFinite(seconds)) return '—';
-  const format = new Intl.RelativeTimeFormat(locale, { numeric: 'always' });
+  const format = cachedRelativeTimeFormat(locale, 'always', { numeric: 'always' });
   const minutes = Math.round(seconds / 60);
   if (Math.abs(minutes) < 60) return format.format(minutes, 'minute');
   const hours = Math.round(seconds / HOUR);

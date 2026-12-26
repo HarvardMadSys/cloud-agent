@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
-import { useLocale } from '@/components/providers/LocaleProvider';
+import { useAdminDictionary, useLocale } from '@/components/providers/LocaleProvider';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { emptyAdminAnswers } from './adminKept';
 import { AdminNoticePlace } from './AdminNoticePlace';
@@ -24,6 +24,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const { state } = useAuth();
   // The console's English-only parts mark themselves `lang="en"`.
   const lang = LOCALE_HTML_LANG[useLocale().locale];
+  useAdminDictionary();
   const refused = !state.loading && !hasAgentPermission(state.user?.agent_access, 'agent.admin');
   useEffect(() => {
     if (!refused) return;

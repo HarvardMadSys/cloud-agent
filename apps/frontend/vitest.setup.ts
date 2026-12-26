@@ -2,7 +2,7 @@
  * No unit test may reach the network: a forgotten mock would send real requests, and one that
  * resolves after the environment is torn down throws where no test can catch it.
  */
-import { configure } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { clearAccountResources } from './src/components/features/profile/accountResource';
 import { resetRequestFacts } from './src/components/providers/requestFacts';
@@ -60,10 +60,14 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(blockedFetch));
 });
 
-// `announce` keeps one region on the page; each test starts from a page without it.
+// Clean up rendered DOM between tests (required for shared-context `isolate: false` pools as well
+// as files that omit an explicit `afterEach(cleanup)`), and clear `announce`'s live region.
 afterEach(() => {
   if (typeof document === 'undefined') return;
+  cleanup();
   document.querySelector('body > [role="status"].sr-only')?.remove();
+  if (document.title) document.title = '';
+  if (document.documentElement.lang) document.documentElement.lang = '';
 });
 
 // jsdom keeps one address for every test in a file, and an open step is in its fragment.

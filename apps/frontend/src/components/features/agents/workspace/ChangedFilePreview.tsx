@@ -8,7 +8,13 @@ import { getAgentJobFiles, type AgentJobFileApi, type AgentJobFilesApi } from '@
 import { filesError } from '../readFailures';
 import type { AgentDiffFile } from '../types';
 import { diffDisplay } from './diffDisplay';
-import { FileView, needsHeight, PaneMessage, type FileViewMode } from './WorkspaceFileView';
+import {
+  FileView,
+  needsHeight,
+  PaneMessage,
+  usePreviewViewerPending,
+  type FileViewMode,
+} from './WorkspaceFileView';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 
 // A changed file as the workspace holds it now, shown the way the Files tab shows it. The Changes
@@ -84,13 +90,18 @@ function PreviewMessage({
 }
 
 /**
- * The Changes panel draws each preview only as its place comes near the view, so until the read
- * answers the box keeps its space: shrunk to the loading line, it would bring the next files near
- * and start their reads too. Text is then as tall as it runs, up to the limit, and a picture
- * or a table takes its size from the box.
+ * The Changes panel draws each preview only as its place comes near the view, so until both the
+ * read and any lazy viewer chunk answer, the box keeps its space: shrunk to the loading line, it
+ * would bring the next files near and start their reads too. Text is then as tall as it runs, up
+ * to the limit, and a picture or a table takes its size from the box.
  */
-function boxHeight(loading: boolean, shown: AgentJobFileApi | null, view: FileViewMode): string {
-  if (loading) return 'h-[min(28rem,60vh)]';
+function boxHeight(
+  loading: boolean,
+  shown: AgentJobFileApi | null,
+  view: FileViewMode,
+  viewerPending: boolean,
+): string {
+  if (loading || viewerPending) return 'h-[min(28rem,60vh)]';
   if (!shown) return '';
   return needsHeight(shown, view) ? 'h-[min(28rem,60vh)]' : 'max-h-[min(28rem,60vh)]';
 }
@@ -118,9 +129,10 @@ export function ChangedFilePreview({
   const [view, setView] = useState<FileViewMode>('preview');
   const node = read && 'node' in read ? read.node : null;
   const shown = !deleted && node?.kind === 'file' && node.status !== 'deleted' ? node : null;
+  const viewerPending = usePreviewViewerPending(shown, view);
   const height = useMemo(
-    () => boxHeight(!deleted && !read, shown, view),
-    [deleted, read, shown, view],
+    () => boxHeight(!deleted && !read, shown, view, viewerPending),
+    [deleted, read, shown, view, viewerPending],
   );
   return (
     <div
