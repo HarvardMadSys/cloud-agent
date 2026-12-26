@@ -2,7 +2,7 @@
 
 import { forwardRef, useImperativeHandle, type ForwardedRef } from 'react';
 import { useT } from '@/components/providers';
-import { NimboArt } from './NimboArt';
+import { NimboArt, type NimboExtras } from './NimboArt';
 import type { NimboWeather } from './NimboWeather';
 import { useNimbo, type NimboRole } from './useNimbo';
 
@@ -17,13 +17,13 @@ function NimboImpl(
     standing = false,
     weather: outside,
     talks,
-    wears,
+    art,
     ...role
   }: NimboRole & {
     standing?: boolean;
     weather?: NimboWeather;
-    /** An extra drawn with it, by its name in `props/`. */
-    wears?: string;
+    /** What the reaction it `feels` adds to its picture, and what it wears. */
+    art?: NimboExtras;
     /** Whether what it says is open, where a poke opens that. */
     talks?: boolean;
   },
@@ -34,6 +34,8 @@ function NimboImpl(
   useImperativeHandle(ref, () => button.current!, [button]);
   // The rain and the rainbow of its own making take the sky over.
   const weather = mood === 'stormy' || mood === 'rainbow' ? undefined : outside;
+  // In play it has the face of its play, and keeps on what it wears.
+  const extras = mood === role.feels ? art : art && { behind: art.behind, front: art.front };
   return (
     <button
       ref={button}
@@ -46,14 +48,14 @@ function NimboImpl(
       {...handlers}
     >
       <span ref={figure} className="block h-full w-full origin-bottom">
-        <NimboArt mood={mood} weather={weather} wears={wears} />
+        <NimboArt mood={mood} weather={weather} extras={extras} />
       </span>
     </button>
   );
 }
 
 /** How a reaction makes it look. */
-export type NimboLook = Pick<NimboRole, 'feels' | 'since' | 'wakeful'> & { wears?: string };
+export type NimboLook = Pick<NimboRole, 'feels' | 'since' | 'wakeful'> & { art?: NimboExtras };
 
 /** Nimbo in the server's HTML, in the same seat, before the app can run. */
 export function NimboSeated() {

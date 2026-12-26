@@ -39,23 +39,15 @@ const onLook = vi.fn();
 const taskBox = createRef<HTMLTextAreaElement>();
 
 function page({ played = 0, quiet = false } = {}) {
-  const announcer = createRef<HTMLSpanElement>();
   return (
     <LocaleProvider>
-      <span ref={announcer} role="status" />
-      <NimboMind
-        account="reader"
-        taskBox={taskBox}
-        quiet={quiet}
-        played={played}
-        announcer={announcer}
-        onLook={onLook}
-      />
+      <NimboMind account="reader" taskBox={taskBox} quiet={quiet} played={played} onLook={onLook} />
     </LocaleProvider>
   );
 }
 
 const line = () => document.querySelector('.ui-nimbo-line');
+const announced = () => document.querySelector('[aria-live="polite"]');
 const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 
 beforeEach(() => {
@@ -77,10 +69,10 @@ it('says a line beside it that screen readers pass over and that takes no focus'
   expect(line()).toHaveTextContent('Partly cloudy');
   expect(line()).toHaveAttribute('aria-hidden', 'true');
   expect(line()).not.toHaveAttribute('data-long');
-  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  expect(announced()).toBeEmptyDOMElement();
   expect(document.body).toHaveFocus();
   expect(onLook).toHaveBeenLastCalledWith(
-    expect.objectContaining({ feels: 'amazed', wears: undefined, wakeful: false }),
+    expect.objectContaining({ feels: 'amazed', wakeful: false }),
   );
 });
 
@@ -88,12 +80,10 @@ it('has a line that informs read out, and keeps Nimbo awake for it', () => {
   given.sources = [FAILURE];
   render(page());
   expect(line()).toHaveAttribute('data-long');
-  expect(screen.getByRole('status')).toHaveTextContent('You can turn this off in My settings.');
-  expect(onLook).toHaveBeenLastCalledWith(
-    expect.objectContaining({ feels: 'sad', wears: undefined, wakeful: true }),
-  );
+  expect(announced()).toHaveTextContent('You can turn this off in My settings.');
+  expect(onLook).toHaveBeenLastCalledWith(expect.objectContaining({ feels: 'sad', wakeful: true }));
   pass(9_100);
-  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  expect(announced()).toBeEmptyDOMElement();
 });
 
 it('keeps the caret where it is when the line is pressed', () => {

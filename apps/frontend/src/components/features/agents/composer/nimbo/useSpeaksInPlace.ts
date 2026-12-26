@@ -22,8 +22,8 @@ const covers = (over: DOMRect, line: DOMRect) =>
 /**
  * While `bubble` is open, the text it would cover is not shown: Nimbo speaks in its place. The
  * text keeps its room and stays in the accessibility tree, and is back when the bubble closes
- * (`.ui-yields-to-nimbo` in globals.css). Text the bubble does not reach stays. Such text is
- * marked `data-yields-to-nimbo` and has that class.
+ * (globals.css). Text the bubble does not reach stays. Such text is marked
+ * `data-yields-to-nimbo`.
  */
 export function useSpeaksInPlace(bubble: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {

@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, it } from 'vitest';
 import { NimboArt, type ReactionMood } from './NimboArt';
 import { NIMBO_PROPS } from './props';
+import { reactionArt } from './reactionArt';
 import { ReactionFace, ReactionMarks } from './ReactionFaces';
 
 afterEach(cleanup);
@@ -42,19 +43,22 @@ it('looks about when it is amazed or confused or busy, and down when it is sad',
   expect(drawn('sad')).not.toContain('ui-nimbo-eyes');
 });
 
-it('is calm until the face of a reaction has come, and then wears it', async () => {
-  const { container } = render(<NimboArt mood="confused" />);
-  // The calm mouth, then the question beside the curl.
-  expect(container.querySelector('path[d="M56 63q4 4 8 0"]')).toBeInTheDocument();
-  await waitFor(() => expect(container.querySelector('.ui-nimbo-question')).toBeInTheDocument());
-  expect(container.querySelector('path[d="M56 63q4 4 8 0"]')).not.toBeInTheDocument();
+const art = (mood?: ReactionMood, wears?: string) => (
+  <NimboArt mood={mood} extras={reactionArt(mood, wears)} />
+);
+
+it('has its calm face for a reaction whose drawing it was not handed', () => {
+  const calm = 'path[d="M56 63q4 4 8 0"]';
+  const { container, rerender } = render(<NimboArt mood="confused" />);
+  expect(container.querySelector(calm)).toBeInTheDocument();
+  rerender(art('confused'));
+  expect(container.querySelector('.ui-nimbo-question')).toBeInTheDocument();
+  expect(container.querySelector(calm)).not.toBeInTheDocument();
 });
 
 it('holds its curl up when amazed and lets it droop when sad', () => {
   const curl = (mood?: ReactionMood) =>
-    render(<NimboArt mood={mood} />)
-      .container.querySelector('.ui-nimbo-body path')
-      ?.getAttribute('d');
+    render(art(mood)).container.querySelector('.ui-nimbo-body path')?.getAttribute('d');
   const curls = [curl(), curl('amazed'), curl('sad')];
   expect(new Set(curls).size).toBe(3);
   expect(curl('busy')).toBe(curls[0]);
@@ -62,10 +66,10 @@ it('holds its curl up when amazed and lets it droop when sad', () => {
 
 it('wears what the registry has under a name, and nothing under an unknown one', async () => {
   expect(Object.keys(NIMBO_PROPS)).toContain('flower');
-  const { container, rerender } = render(<NimboArt wears="flower" />);
+  const { container, rerender } = render(art(undefined, 'flower'));
   await waitFor(() => expect(container.querySelector('.ui-nimbo-flower')).toBeInTheDocument());
   // In its body, so that it moves with it.
   expect(container.querySelector('.ui-nimbo-body .ui-nimbo-flower')).toBeInTheDocument();
-  rerender(<NimboArt wears="no such thing" />);
+  rerender(art(undefined, 'no such thing'));
   expect(container.querySelector('.ui-nimbo-flower')).not.toBeInTheDocument();
 });

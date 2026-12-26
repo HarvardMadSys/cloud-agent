@@ -13,7 +13,7 @@ export interface NimboProp {
 
 // One line for each, by the name a reaction `wears`. A drawing is a file of its own here that
 // exports its parts, and comes with the first reaction that wears it. This list is no part of the
-// first load either (`Worn.tsx`).
+// first load either (`reactionArt.tsx`).
 export const NIMBO_PROPS: Record<string, NimboProp> = {
   flower: { front: aside(() => import('./flower').then((parts) => parts.Flower)) },
 };

@@ -3,11 +3,6 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { aside } from './aside';
-import { NimboArt } from './NimboArt';
-
-vi.mock('./ReactionFaces', () => {
-  throw new Error('offline');
-});
 
 afterEach(cleanup);
 
@@ -30,12 +25,4 @@ it('draws nothing in its place unless told what', async () => {
   const { container } = render(<Aside />);
   await waitFor(() => expect(load).toHaveBeenCalled());
   expect(container).toBeEmptyDOMElement();
-});
-
-it('keeps its calm face when the faces of its reactions cannot be downloaded', async () => {
-  const { container } = render(<NimboArt mood="sad" />);
-  // Long enough for the failed download to have been answered.
-  await new Promise((done) => setTimeout(done, 50));
-  expect(container.querySelector('path[d="M56 63q4 4 8 0"]')).toBeInTheDocument();
-  expect(container.querySelector('.ui-nimbo-body')).toBeInTheDocument();
 });

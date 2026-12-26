@@ -155,14 +155,14 @@ export function NewTaskHeading({
       {avatar}
       <h1
         data-yields-to-nimbo=""
-        className="ui-yields-to-nimbo mt-3 text-balance text-[1.75rem] font-semibold leading-8 tracking-[-0.026em] text-foreground sm:text-[2.125rem] sm:leading-[39px] [@media(min-height:800px)]:mt-5"
+        className="mt-3 text-balance text-[1.75rem] font-semibold leading-8 tracking-[-0.026em] text-foreground sm:text-[2.125rem] sm:leading-[39px] [@media(min-height:800px)]:mt-5"
       >
         {t('composer.heading')}
       </h1>
       {firstVisit && !temporary ? (
         <p
           data-yields-to-nimbo=""
-          className="ui-yields-to-nimbo mt-2.5 max-w-md text-balance text-[15px] leading-[22px] text-secondary"
+          className="mt-2.5 max-w-md text-balance text-[15px] leading-[22px] text-secondary"
         >
           {t('composer.subheadingFirstVisit')}
         </p>

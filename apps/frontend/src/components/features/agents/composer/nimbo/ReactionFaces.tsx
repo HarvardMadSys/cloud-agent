@@ -1,7 +1,7 @@
-import type { ReactionMood } from './NimboArt';
+import type { NimboMood, ReactionMood } from './NimboArt';
 
 // The faces Nimbo makes at what happens around it, and the marks beside them. Not part of the
-// first load: `NimboArt` asks for this file with the first reaction.
+// first load: they come with its reactions (`reactionArt.tsx`).
 
 const DARK = '#2B3450';
 const INK = 'currentColor';
@@ -102,6 +102,9 @@ function Sad() {
     </>
   );
 }
+
+/** Whether `mood` is one of those drawn here. */
+export const reacts = (mood: NimboMood): mood is ReactionMood => mood in FACES;
 
 const FACES: Record<ReactionMood, () => JSX.Element> = {
   confused: Confused,

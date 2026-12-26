@@ -1,16 +1,16 @@
 'use client';
 
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 import '@/lib/i18n/dictionaries/nimbo';
 import type { NimboLook } from './Nimbo';
 import { NimboLine } from './NimboLine';
+import { reactionArt } from './reactionArt';
 import { useNimboReactions } from './reactions';
 import { useNimboSources, type NimboRoom } from './sources';
 import { useNimboTalks } from './useNimboTalks';
-
-/** Its other faces are fetched this long after its reactions have come. */
-const FACES_AFTER_MS = 2_000;
+// Its tricks come with this file, so that they are there before the first poke (`useNimbo.ts`).
+import './tricks';
 
 /**
  * What Nimbo makes of the page around it: it tells `onLook` how that makes it look, and says its
@@ -19,7 +19,6 @@ const FACES_AFTER_MS = 2_000;
 export default function NimboMind({
   quiet,
   played,
-  announcer,
   onLook,
   ...room
 }: NimboRoom & {
@@ -27,8 +26,6 @@ export default function NimboMind({
   quiet: boolean;
   /** Counts the reader's pokes and pick-ups, each of which sends a line away. */
   played: number;
-  /** A live region of the page, for the lines that are read out. */
-  announcer: RefObject<HTMLElement | null>;
   onLook: (look: NimboLook) => void;
 }) {
   const [talks] = useNimboTalks(room.account);
@@ -39,17 +36,12 @@ export default function NimboMind({
       quiet,
     },
   );
+  // Its faces come with this file, so it can look sad about a connection that has gone.
+  const art = useMemo(() => reactionArt(feels, wears), [feels, wears]);
   useEffect(() => {
-    onLook({ feels, since, wears, wakeful });
-  }, [onLook, feels, since, wears, wakeful]);
+    onLook({ feels, since, wakeful, art });
+  }, [onLook, feels, since, wakeful, art]);
   useEffect(() => () => onLook({}), [onLook]);
-  // Its other faces are fetched while nothing else is, so that it can look sad about a
-  // connection that has gone.
-  useEffect(() => {
-    const fetch = () => void import('./ReactionFaces').catch(() => undefined);
-    const timer = window.setTimeout(fetch, FACES_AFTER_MS);
-    return () => window.clearTimeout(timer);
-  }, []);
   const answered = useRef(played);
   useEffect(() => {
     if (answered.current !== played) dismiss();
@@ -66,6 +58,13 @@ export default function NimboMind({
     window.addEventListener('keydown', pressed);
     return () => window.removeEventListener('keydown', pressed);
   }, [said, dismiss]);
-  if (!line) return null;
-  return <NimboLine line={line} announcer={announcer} onDismiss={dismiss} onHold={hold} />;
+  return (
+    <>
+      {/* Here before any line, so that one put in it is read out. Only what informs is. */}
+      <span aria-live="polite" className="sr-only">
+        {line?.reaction.informs ? line.text : null}
+      </span>
+      {line ? <NimboLine line={line} onDismiss={dismiss} onHold={hold} /> : null}
+    </>
+  );
 }

@@ -1,7 +1,6 @@
 'use client';
 
 import { useLayoutEffect, useRef, type MouseEvent, type PointerEvent, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
 import type { NimboSays } from './reactions';
 import { useSpeaksInPlace } from './useSpeaksInPlace';
 
@@ -39,19 +38,17 @@ function useHugsWords(bubble: RefObject<HTMLElement | null>, words: string) {
 const ONE_LINE = 30;
 
 /**
- * A line Nimbo says by itself, in a bubble beside it. It takes no focus and no room, and text
- * it would lie on makes way (`useSpeaksInPlace`). A press
- * sends it away, after doing what the line offers, if it offers anything. Only a line that
- * `informs` is read out, through `announcer`, which has been in the page since before the line.
+ * A line Nimbo says by itself, in a bubble beside it. It takes no focus and no room, and text it
+ * would lie on makes way (`useSpeaksInPlace`). A press sends it away, after doing what the line
+ * offers, if it offers anything. The bubble is hidden from screen readers unless it is a button:
+ * `NimboMind` reads out a line that `informs`.
  */
 export function NimboLine({
   line: { reaction, text },
-  announcer,
   onDismiss,
   onHold,
 }: {
   line: NimboSays;
-  announcer: RefObject<HTMLElement | null>;
   onDismiss: () => void;
   onHold: (held: boolean) => void;
 }) {
@@ -75,7 +72,6 @@ export function NimboLine({
   const { onPress } = reaction;
   return (
     <>
-      {reaction.informs && announcer.current ? createPortal(text, announcer.current) : null}
       {onPress ? (
         <button
           ref={button}

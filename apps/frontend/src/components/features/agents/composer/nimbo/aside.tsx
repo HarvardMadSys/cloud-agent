@@ -10,5 +10,5 @@ export function aside<P extends object>(
   load: () => Promise<ComponentType<P>>,
   without: (props: P) => ReactNode = () => null,
 ) {
-  return onDemand<P>(load, (props) => without(props));
+  return onDemand<P>(load, without);
 }

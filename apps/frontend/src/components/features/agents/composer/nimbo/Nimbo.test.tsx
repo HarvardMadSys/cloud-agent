@@ -100,6 +100,15 @@ describe('Nimbo', () => {
     expect(nimbo()).toHaveAttribute('data-mood', 'calm');
   });
 
+  it('wears the face of what it feels, and in play keeps only what it has on', () => {
+    const art = { face: <path id="face" />, front: <path id="hat" /> };
+    render(page(false, { feels: 'sad', art }));
+    expect(nimbo().querySelector('#face')).toBeInTheDocument();
+    fireEvent.click(nimbo());
+    expect(nimbo().querySelector('#face')).not.toBeInTheDocument();
+    expect(nimbo().querySelector('#hat')).toBeInTheDocument();
+  });
+
   it('falls asleep over what it feels, and a new feeling wakes it', () => {
     const { rerender } = render(page(false, { feels: 'amazed' }));
     pass(SLEEPS_AFTER_MS + 100);
