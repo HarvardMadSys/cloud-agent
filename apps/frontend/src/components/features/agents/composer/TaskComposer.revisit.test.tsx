@@ -27,6 +27,8 @@ import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig'
 import { deferred } from '@/test/deferred';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 
+import { githubAccessUrl, leaveFor } from '../githubAccess';
+import { requestGitHubAccess } from '../githubReturn';
 import { carryIntoNewTask } from './newTaskDraft';
 import { TaskComposer } from './TaskComposer';
 import { composerDraftStorageKey } from './useComposerDraft';
@@ -58,6 +60,7 @@ vi.mock('@/lib/api/mcp', () => ({
   getMcpConnectionCapabilities: vi.fn(),
 }));
 vi.mock('@/lib/api/sshServers', () => ({ listSshServers: vi.fn() }));
+vi.mock('../githubAccess', () => ({ githubAccessUrl: vi.fn(), leaveFor: vi.fn() }));
 
 const GLOBALS = globalEnvironment({ revision: 3 });
 
@@ -240,14 +243,18 @@ describe('typing a task', () => {
 describe('a New task page opened after its task was run', () => {
   const run = () => screen.getByRole('button', { name: /^Run/ });
 
-  /** Runs a task whose create and branch list answer when the test says. */
-  async function runTask() {
+  /**
+   * Runs a task whose create and branch list answer when the test says. `beforeRun` acts once the
+   * task is typed.
+   */
+  async function runTask(beforeRun?: () => Promise<void>) {
     const branches = deferred<RepoBranchesApi>();
     const created = deferred<AgentJobApi>();
     vi.mocked(listRepoBranches).mockReturnValue(branches.promise);
     vi.mocked(createAgentJob).mockReturnValue(created.promise);
     const page = render(<TaskComposer initialRepo="owner/a" />);
     fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Running task' } });
+    await beforeRun?.();
     await waitFor(() => expect(run()).toBeEnabled());
     fireEvent.click(run());
     await waitFor(() => expect(createAgentJob).toHaveBeenCalledOnce());
@@ -280,6 +287,31 @@ describe('a New task page opened after its task was run', () => {
     const { page, branchesRead, taskCreated } = await runTask();
     await taskCreated();
     await branchesRead();
+    page.unmount();
+    await expectNoDraft();
+  });
+
+  it.each([
+    [
+      'Back returned from GitHub',
+      async () => {
+        vi.mocked(githubAccessUrl).mockResolvedValue('https://github.test/login/oauth/authorize');
+        await act(async () => void requestGitHubAccess('manage'));
+        expect(leaveFor).toHaveBeenCalledOnce();
+        await act(async () => void window.dispatchEvent(new Event('pageshow')));
+      },
+    ],
+    [
+      'a trip to GitHub failed',
+      async () => {
+        vi.mocked(githubAccessUrl).mockRejectedValue(new Error('down'));
+        await act(async () => void requestGitHubAccess('manage'));
+        expect(await screen.findByText('down')).toBeInTheDocument();
+      },
+    ],
+  ])('is empty when %s before the task was run', async (_, trip) => {
+    const { page, taskCreated } = await runTask(trip);
+    await taskCreated();
     page.unmount();
     await expectNoDraft();
   });
