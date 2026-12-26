@@ -49,6 +49,12 @@ class WorkspaceTerminal extends SimpleTerminalProcess {
     try {
       const { terminal, stream } = await openAgentTerminal(this.jobId, this.initial);
       this.terminalId = terminal.id;
+      if (this.connection.signal.aborted) {
+        // It was closed while it opened.
+        stream.release();
+        this.shutdown();
+        return undefined;
+      }
       void this.follow(terminal.id, stream);
       return undefined;
     } catch (cause) {

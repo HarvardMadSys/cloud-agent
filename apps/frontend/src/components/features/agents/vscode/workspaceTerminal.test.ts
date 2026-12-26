@@ -99,3 +99,21 @@ it('ends the terminals that are still open with the page', async () => {
   terminals.closeAll();
   expect(deleteAgentTerminal).toHaveBeenCalledOnce();
 });
+
+it('ends a terminal that was closed while it opened', async () => {
+  let answer!: (opened: Awaited<ReturnType<typeof openAgentTerminal>>) => void;
+  vi.mocked(openAgentTerminal).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  const { terminal } = await opened();
+  const started = terminal.start();
+  terminal.shutdown(true);
+  expect(deleteAgentTerminal).not.toHaveBeenCalled();
+
+  const release = vi.fn();
+  answer({ terminal: { id: 'term_1' }, stream: { release } } as unknown as Awaited<
+    ReturnType<typeof openAgentTerminal>
+  >);
+  await started;
+  expect(release).toHaveBeenCalledOnce();
+  expect(streamAgentTerminal).not.toHaveBeenCalled();
+  expect(deleteAgentTerminal).toHaveBeenCalledExactlyOnceWith('ajob_1', 'term_1');
+});
