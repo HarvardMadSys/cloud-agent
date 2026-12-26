@@ -1744,6 +1744,7 @@ export interface ApiSchemas {
     require_email_verification?: boolean;
     setup_required?: boolean;
     sign_in_provider?: ApiSchemas['SignInProviderOffer'] | null;
+    signup_confirmations?: ApiSchemas['SignupConfirmation'][];
     signup_enabled: boolean;
     terms_by_locale?: Record<string, string>;
     terms_text?: string;
@@ -4199,6 +4200,7 @@ export interface ApiSchemas {
   };
   /** Sign up with a phone code. */
   PhoneSignupRequest: {
+    accepted_confirmations?: string[];
     accepted_tos?: boolean;
     code: string;
     phone: string;
@@ -4992,6 +4994,11 @@ export interface ApiSchemas {
   SignInProviderOffer: {
     name: string;
   };
+  /** A statement a new account confirms on its own. ``label`` maps a locale to its text. */
+  SignupConfirmation: {
+    id: string;
+    label: Record<string, string>;
+  };
   /** One allowed sign-up domain. */
   SignupDomainEntry: {
     created_at: string;
@@ -5010,6 +5017,7 @@ export interface ApiSchemas {
   };
   /** Email sign-up. ``use_case`` present submits the Agent application with it. */
   SignupRequest: {
+    accepted_confirmations?: string[];
     accepted_tos?: boolean;
     email: string;
     password: string;

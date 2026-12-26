@@ -3,7 +3,8 @@
 The control plane mounts `AGENT_SITE_CONTENT_DIR` read-only at
 `/etc/cloud-agent/site`. This directory is the default and configures nothing:
 without `site.yaml` the footer hides the Team and source links, and without
-`terms.<locale>.txt` the Terms of Service come from Admin settings. A
+`terms.<locale>.txt` the Terms of Service come from Admin settings, and without
+`confirmations.yaml` sign-up asks only for the Terms. A
 deployment keeps its own directory in its own repository, with real member
 names and photos, and points `AGENT_SITE_CONTENT_DIR` at a copy on the
 control-plane host. The file formats are in `ENVIRONMENT.md`, "Site content

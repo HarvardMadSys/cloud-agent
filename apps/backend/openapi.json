@@ -10438,6 +10438,13 @@
               }
             ]
           },
+          "signup_confirmations": {
+            "items": {
+              "$ref": "#/components/schemas/SignupConfirmation"
+            },
+            "title": "Signup Confirmations",
+            "type": "array"
+          },
           "signup_enabled": {
             "title": "Signup Enabled",
             "type": "boolean"
@@ -24232,6 +24239,15 @@
         "additionalProperties": false,
         "description": "Sign up with a phone code.",
         "properties": {
+          "accepted_confirmations": {
+            "items": {
+              "maxLength": 64,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Accepted Confirmations",
+            "type": "array"
+          },
           "accepted_tos": {
             "default": false,
             "title": "Accepted Tos",
@@ -28605,6 +28621,28 @@
         "title": "SignInProviderOffer",
         "type": "object"
       },
+      "SignupConfirmation": {
+        "description": "A statement a new account confirms on its own. ``label`` maps a locale to its text.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Label",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "SignupConfirmation",
+        "type": "object"
+      },
       "SignupDomainEntry": {
         "description": "One allowed sign-up domain.",
         "properties": {
@@ -28678,6 +28716,15 @@
         "additionalProperties": false,
         "description": "Email sign-up. ``use_case`` present submits the Agent application with it.",
         "properties": {
+          "accepted_confirmations": {
+            "items": {
+              "maxLength": 64,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Accepted Confirmations",
+            "type": "array"
+          },
           "accepted_tos": {
             "default": false,
             "title": "Accepted Tos",

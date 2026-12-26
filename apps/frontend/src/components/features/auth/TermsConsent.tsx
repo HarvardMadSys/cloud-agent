@@ -2,24 +2,37 @@
 // The Terms of Service a new account agrees to, read in a dialog over the sign-up form. Only the
 // Agree button consents, and an answer belongs to the Terms it was given for: when they change,
 // sign-up asks again. Text shown here can be agreed to once its end has been on screen; a link
-// elsewhere cannot be measured, and the dialog says so.
+// elsewhere cannot be measured, and the dialog says so. Statements the deployment asks to confirm
+// follow the text, each with its own box, and Agree waits for all of them.
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
-import { useT } from '@/components/providers/LocaleProvider';
+import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { ModalLayer } from '@/components/ui/DialogFrame';
 import { CheckIcon } from '@/components/ui/icons';
 import { SCROLL_AREA, SCROLL_FOCUS } from '@/components/ui/ScrollArea';
+import type { ApiSchemas } from '@/lib/api/generated';
 import { TermsBody, TermsDates, termsLang, type TextTerms } from './TermsDocument';
 import { parseTerms, type ShownTerms } from './termsContent';
+
+type Confirmation = ApiSchemas['SignupConfirmation'];
+
+const NO_CONFIRMATIONS: readonly Confirmation[] = [];
+const NONE_CONFIRMED: ReadonlySet<string> = new Set();
 
 type TermsConsentStatus = 'pending' | 'agreed' | 'declined' | 'changed';
 
 interface TermsConsentState {
   terms: ShownTerms;
+  confirmations: readonly Confirmation[];
+  /** The ids confirmed so far. */
+  confirmed: ReadonlySet<string>;
+  toggle: (id: string) => void;
+  /** Whether every statement is confirmed. */
+  complete: boolean;
   agreed: boolean;
   status: TermsConsentStatus;
   open: boolean;
-  /** Whether Agree is available: the text's end was on screen, or there is no text to read. */
+  /** Whether the text's end was on screen, or there is no text to read. */
   reached: boolean;
   opener: RefObject<HTMLButtonElement>;
   show: () => void;
@@ -30,13 +43,19 @@ interface TermsConsentState {
 }
 
 /** The dialog opens by itself once for each version of Terms there is something to read for. */
-export function useTermsConsent(terms: ShownTerms): TermsConsentState {
+export function useTermsConsent(
+  terms: ShownTerms,
+  confirmations: readonly Confirmation[] = NO_CONFIRMATIONS,
+): TermsConsentState {
   const [decision, setDecision] = useState<{ key: string; agreed: boolean } | null>(null);
   const [readKey, setReadKey] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const autoOpened = useRef<string | null>(null);
-  const { key, kind } = terms;
+  const [ticked, setTicked] = useState<{ key: string; ids: ReadonlySet<string> } | null>(null);
+  const { kind } = terms;
+  // A changed statement, like changed Terms, is a new question.
+  const key = confirmations.length ? JSON.stringify([terms.key, confirmations]) : terms.key;
   useEffect(() => {
     if (kind === 'none' || autoOpened.current === key) return;
     autoOpened.current = key;
@@ -44,6 +63,8 @@ export function useTermsConsent(terms: ShownTerms): TermsConsentState {
   }, [key, kind]);
   const agreed = decision?.key === key && decision.agreed;
   const reached = kind !== 'text' || readKey === key;
+  const confirmed = ticked?.key === key ? ticked.ids : NONE_CONFIRMED;
+  const complete = confirmations.every((item) => confirmed.has(item.id));
   let status: TermsConsentStatus = 'pending';
   if (agreed) status = 'agreed';
   else if (decision?.key === key) status = 'declined';
@@ -51,6 +72,16 @@ export function useTermsConsent(terms: ShownTerms): TermsConsentState {
   const markReached = useCallback(() => setReadKey(key), [key]);
   return {
     terms,
+    confirmations,
+    confirmed,
+    toggle: (id) => {
+      const ids = new Set(confirmed);
+      if (!ids.delete(id)) ids.add(id);
+      setTicked({ key, ids });
+      // Agreeing covered the boxes as they were: a change needs Agree again.
+      setDecision(null);
+    },
+    complete,
     agreed,
     status,
     open,
@@ -60,12 +91,13 @@ export function useTermsConsent(terms: ShownTerms): TermsConsentState {
     close: () => setOpen(false),
     markReached,
     agree: () => {
-      if (!reached) return;
+      if (!reached || !complete) return;
       setDecision({ key, agreed: true });
       setOpen(false);
     },
     disagree: () => {
       setDecision({ key, agreed: false });
+      setTicked(null);
       setOpen(false);
     },
   };
@@ -133,9 +165,40 @@ function DialogText({ terms }: { terms: TextTerms }) {
 }
 
 function hintFor(consent: TermsConsentState, t: ReturnType<typeof useT>): string {
+  if (consent.reached && !consent.complete) return t('terms.confirmHint');
   if (consent.terms.kind === 'url') return t('terms.externalNote');
   if (consent.terms.kind === 'none') return t('terms.noneConsent');
   return consent.reached ? t('terms.reachedEnd') : t('terms.scrollHint');
+}
+
+function Confirmations({ consent }: { consent: TermsConsentState }) {
+  const { locale, t } = useLocale();
+  if (!consent.confirmations.length) return null;
+  return (
+    <fieldset className="mt-7 min-w-0 border-t border-border pt-5">
+      <legend className="float-left mb-3 w-full text-[15.5px] font-semibold text-foreground sm:text-[17px]">
+        {t('terms.confirmTitle')}
+      </legend>
+      <div className="clear-both space-y-2">
+        {consent.confirmations.map(({ id, label }) => (
+          <label
+            key={id}
+            className="flex cursor-pointer items-start gap-3 rounded-lg border border-border px-3 py-2.5 text-sm leading-6 text-foreground"
+          >
+            <input
+              type="checkbox"
+              className="mt-1 h-4 w-4 shrink-0"
+              checked={consent.confirmed.has(id)}
+              onChange={() => consent.toggle(id)}
+            />
+            <span className="min-w-0 break-words">
+              {label[locale] ?? label.en ?? Object.values(label)[0]}
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
 }
 
 function TermsDialog({ consent, scroll }: { consent: TermsConsentState; scroll: { top: number } }) {
@@ -187,6 +250,7 @@ function TermsDialog({ consent, scroll }: { consent: TermsConsentState; scroll: 
           <p className="text-[15px] leading-7">{t('terms.none')}</p>
         )}
         <div ref={end} aria-hidden="true" className="h-px" />
+        <Confirmations consent={consent} />
       </div>
       <div className="flex shrink-0 flex-col gap-3 border-t border-border bg-surface-muted/50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-8 [@media(max-height:32rem)]:gap-2 [@media(max-height:32rem)]:py-2.5">
         <p
@@ -207,7 +271,7 @@ function TermsDialog({ consent, scroll }: { consent: TermsConsentState; scroll: 
           <button
             type="button"
             className="ui-button ui-button-primary"
-            disabled={!consent.reached}
+            disabled={!consent.reached || !consent.complete}
             onClick={consent.agree}
           >
             {t('terms.agreeButton')}
