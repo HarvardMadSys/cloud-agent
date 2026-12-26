@@ -5,7 +5,6 @@ import dynamic from 'next/dynamic';
 import { useModelNotice } from '../SubscriptionMode';
 import { Nimbo } from './Nimbo';
 import { useLocalWeather } from './useLocalWeather';
-import { canLocate } from './weatherPlace';
 
 type ModelNotice = Parameters<typeof useModelNotice>;
 
@@ -33,12 +32,12 @@ export function NimboOnBox({
   const modelNotice = useModelNotice(config, modes);
   const hidden = locked || noRepositories || Boolean(modelNotice);
   const available = !hidden && account !== undefined && config?.weather_enabled === true;
-  const { choice, weather, reading, lookAgain } = useLocalWeather(account, available);
+  const { weather, lookAgain } = useLocalWeather(account, available);
   const nimbo = useRef<HTMLButtonElement>(null);
   const [talks, setTalks] = useState(false);
+  // Once the weather has gone, it does not speak up by itself when the weather is back.
+  if (talks && !weather) setTalks(false);
   if (hidden) return null;
-  // Nothing to offer to a reader who said no, or whose browser cannot tell the place.
-  const speaks = available && choice !== 'off' && (choice !== null || canLocate());
   return (
     <>
       <Nimbo
@@ -46,17 +45,15 @@ export function NimboOnBox({
         taskBox={taskBox}
         cheering={cheering}
         weather={weather ?? undefined}
-        talks={speaks ? talks : undefined}
+        talks={weather ? talks : undefined}
         onPlay={(how) => {
-          setTalks(how === 'poke' && speaks);
+          setTalks(how === 'poke' && weather !== null);
           if (how === 'poke') lookAgain();
         }}
       />
-      {talks ? (
+      {talks && weather ? (
         <WeatherBubble
           weather={weather}
-          reading={reading}
-          account={account}
           nimbo={nimbo}
           taskBox={taskBox}
           onClose={() => setTalks(false)}

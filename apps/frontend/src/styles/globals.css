@@ -1013,7 +1013,7 @@
 
   /* What Nimbo says, beside it and over the heading. */
   .ui-nimbo-bubble {
-    @apply ui-enter absolute z-20 rounded-xl border border-border bg-surface-raised px-3 py-2.5 text-left text-xs leading-5 text-secondary shadow-lg outline-none;
+    @apply ui-enter absolute z-20 rounded-xl border border-border bg-surface-raised px-3 py-2.5 text-left text-xs leading-5 text-secondary shadow-lg;
     right: 76px;
     bottom: calc(100% + 4px);
     width: max-content;

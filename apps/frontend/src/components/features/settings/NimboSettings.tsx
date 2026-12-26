@@ -2,10 +2,8 @@
 
 import { useT } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
-import { useWeatherSwitch } from '@/components/features/agents/composer/nimbo/useWeatherSwitch';
-import { canLocate } from '@/components/features/agents/composer/nimbo/weatherPlace';
+import { useWeatherOn } from '@/components/features/agents/composer/nimbo/useLocalWeather';
 import { WeatherSource } from '@/components/features/agents/composer/nimbo/WeatherSource';
-import { ASKING, PROBLEM } from '@/components/features/agents/composer/nimbo/weatherWords';
 import { useAgentConfig } from '@/components/features/agents/useAgentConfig';
 import { Switch } from '@/components/ui/Switch';
 import '@/lib/i18n/dictionaries/nimbo';
@@ -15,14 +13,8 @@ import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
 export function NimboSettings() {
   const t = useT();
   const { data: config } = useAgentConfig();
-  const { on, asking, problem, turnOn, turnOff } = useWeatherSwitch(useSignedInAccount());
+  const [on, choose] = useWeatherOn(useSignedInAccount());
   if (!config?.weather_enabled) return null;
-  const supported = canLocate();
-  const said = !supported
-    ? 'nimbo.weather.unsupported'
-    : asking
-      ? ASKING[asking]
-      : problem && PROBLEM[problem];
   return (
     <SettingsSection id="settings-nimbo" title={t('nimbo.weather.title')}>
       <SettingsGroup>
@@ -35,19 +27,11 @@ export function NimboSettings() {
               <WeatherSource />
             </>
           }
-          description={<span aria-live="polite">{said ? t(said) : null}</span>}
-          descriptionId="settings-nimbo-weather-problem"
         >
           <Switch
             checked={on}
-            onChange={(next) => {
-              if (next) void turnOn();
-              else turnOff();
-            }}
-            disabled={!on && !supported}
-            busy={asking !== null}
+            onChange={(next) => choose(() => next)}
             aria-labelledby="settings-nimbo-weather"
-            aria-describedby={said ? 'settings-nimbo-weather-problem' : undefined}
           />
         </SettingsRow>
       </SettingsGroup>
