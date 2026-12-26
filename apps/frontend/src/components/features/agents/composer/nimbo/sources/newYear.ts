@@ -39,5 +39,5 @@ function turnOf(turn: number | 'eve'): Dated {
  */
 export function useNewYear({ account }: NimboRoom) {
   const turn = newYearOf(useLocalClock(TURNS));
-  return useDated(account, turn === null ? null : turnOf(turn), !document.hidden);
+  return useDated(account, turn === null ? null : turnOf(turn));
 }

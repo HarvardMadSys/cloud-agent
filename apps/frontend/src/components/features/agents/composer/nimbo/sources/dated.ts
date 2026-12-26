@@ -19,32 +19,34 @@ export interface Dated {
 
 /**
  * What Nimbo wears while `dated` holds, as one state. Its line is offered while it has not been
- * said to `account` on that date, and is remembered when it is said, not before: a reader who
- * leaves first hears it the next time. A tab out of view offers no line. The caller is drawn
- * again when the tab is shown (`useLocalClock`), which `shown` follows.
+ * said to `account` on that date and the tab is in view, and is remembered when it is said, not
+ * before: a reader who leaves first hears it the next time.
  */
-export function useDated(
-  account: string | undefined,
-  dated: Dated | null,
-  shown: boolean,
-): NimboReaction | null {
+export function useDated(account: string | undefined, dated: Dated | null): NimboReaction | null {
   const [worn, setWorn] = useState<NimboReaction | null>(null);
+  const [shown, setShown] = useState(() => !document.hidden);
+  useEffect(() => {
+    const turned = () => setShown(!document.hidden);
+    turned();
+    document.addEventListener('visibilitychange', turned);
+    return () => document.removeEventListener('visibilitychange', turned);
+  }, []);
   const made = useRef<{ key: string; quiet: NimboReaction; speaks: NimboReaction | null }>();
   const now = useRef(dated);
   now.current = dated;
-  const key = dated?.key ?? null;
+  const key = dated && `${dated.key} ${account}`;
   useEffect(() => {
     const { current } = now;
-    if (!current) {
+    if (!current || key === null) {
       setWorn(null);
       return;
     }
     const { wear, line } = current;
-    if (made.current?.key !== current.key) {
+    if (made.current?.key !== key) {
       const speaks: NimboReaction | null = line
         ? { ...wear, says: line.says(), onSaid: () => noteSeen(account, line.said) }
         : null;
-      made.current = { key: current.key, quiet: wear, speaks };
+      made.current = { key, quiet: wear, speaks };
     }
     const { quiet, speaks } = made.current;
     const seen = shown && speaks && line ? recallSeen(account) : null;

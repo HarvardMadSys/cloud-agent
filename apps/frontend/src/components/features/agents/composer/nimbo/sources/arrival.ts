@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import { hop } from '../hop';
 import { BAND, useNimboMoment, type NimboReaction } from '../reactions';
 import { noteSeen, oneOf, type NimboSeen } from '../seen';
-import { useTaskList } from '../useTaskList';
+import { useTaskList, type TaskListFacts } from '../useTaskList';
 import type { NimboRoom } from '.';
 
 const HOUR_MS = 60 * 60_000;
@@ -15,6 +15,9 @@ export const BACK_AFTER_DAYS = 3;
 export const LONG_AWAY_DAYS = 30;
 /** The numbers of tasks it cheers. */
 export const MILESTONES = [10, 50, 100, 500, 1_000];
+
+/** How long a tab that comes back into view waits for the sidebar to read the list again. */
+export const LIST_READ_AGAIN_MS = 4_000;
 
 const CHEER_MS = 2_400;
 const RAINBOW_MS = 4_000;
@@ -29,6 +32,23 @@ const LONG_LINES = ['nimbo.time.back.drifted', 'nimbo.time.back.sky'] as const;
 export const milestoneOf = (tasks: number) =>
   MILESTONES.reduce((reached, mark) => (tasks >= mark ? mark : reached), 0);
 
+/** What an arrival has found since the page opened. */
+interface Arrival {
+  /** When the visit was last looked at, so that a key pressed costs nothing. */
+  looked: number;
+  /** It has greeted the reader, and says no second greeting on top. */
+  greeted: boolean;
+  /** The tasks have been weighed, which is done once for each time the page opens. */
+  weighed: boolean;
+  /** The page has been arrived at before. */
+  open: boolean;
+  /**
+   * How long the reader had not visited, until the task list says whether a task moved in that
+   * time. After the page has opened that takes a list read since: `stale` is the one from before.
+   */
+  away: { ms: number; at: number; stale?: TaskListFacts } | null;
+}
+
 /**
  * How Nimbo greets the reader who arrives at New task, at most once for each time the page opens:
  * back after days away, at a round number of tasks, or, the first time it sees an account that
@@ -38,41 +58,59 @@ export const milestoneOf = (tasks: number) =>
  * An arrival is the page opening in view, a tab coming back into view, or the page being used
  * again. The reader was away while neither New task was visited nor a task in the list moved.
  * The time of the last visit is kept for each account in this browser, and moved at most once an
- * hour while the page is in use. What it said is remembered when it is said, so a greeting that
- * had to wait too long comes at the next arrival.
+ * hour while the page is in use. Whatever it says is remembered when it is said, the visit after
+ * days away too, so a greeting that had to wait too long comes again.
  */
 export function useArrival({ account }: NimboRoom): NimboReaction | null {
   const [moment, fire] = useNimboMoment();
   const list = useTaskList();
   const known = useRef(list);
   known.current = list;
+  const found = useRef<Arrival>({
+    looked: -Infinity,
+    greeted: false,
+    weighed: false,
+    open: false,
+    away: null,
+  }).current;
   const arrive = useRef(() => {});
 
   useEffect(() => {
-    /** When the visit was last looked at, so that a key pressed costs nothing. */
-    let looked = -Infinity;
-    /** It has greeted the reader since the page opened, and says no second greeting on top. */
-    let greeted = false;
-    /** The tasks have been weighed, which is done once for each time the page opens. */
-    let weighed = false;
-    /** How long the reader had not visited, while the task list is not known yet. */
-    let away: { ms: number; at: number } | null = null;
-
+    let settles = 0;
+    const settle = () => {
+      if (found.away) found.away.stale = undefined;
+      arrive.current();
+    };
     const remember = (change: (seen: NimboSeen) => NimboSeen) => () => noteSeen(account, change);
     // All above the glad face of `backAfterAway`, which the same return to a hidden tab brings.
     const greet = (greeting: NimboReaction) => {
-      greeted = true;
+      found.greeted = true;
       fire(greeting);
       if (greeting.mood === 'cheering') hop();
     };
 
+    /** Notes the visit, or how long the reader had not come. */
+    const visit = (seen: NimboSeen, now: number): NimboSeen => {
+      const since = seen.visit === undefined ? undefined : now - seen.visit;
+      // A clock that was set back counts as a visit, never as an absence.
+      if (since !== undefined && since >= 0 && since < HOUR_MS) return seen;
+      if (since === undefined || since < BACK_AFTER_DAYS * DAY_MS) return { ...seen, visit: now };
+      if (found.away) return seen;
+      found.away = { ms: since, at: now, stale: found.open ? known.current : undefined };
+      // The sidebar reads the list again on the way back if anything moved meanwhile. With no
+      // new answer by then, the one it has stands.
+      if (found.away.stale) settles = window.setTimeout(settle, LIST_READ_AGAIN_MS);
+      return seen;
+    };
+
     /** Greets the reader back, if no task moved in those days either. */
-    const back = () => {
+    const back = (seen: NimboSeen): NimboSeen => {
+      const { away } = found;
       const list = known.current;
-      if (!away || !list) return;
+      if (!away || !list || list === away.stale) return seen;
+      found.away = null;
       const days = Math.floor(Math.min(away.ms, away.at - list.activeAt) / DAY_MS);
-      away = null;
-      if (days < BACK_AFTER_DAYS) return;
+      if (days < BACK_AFTER_DAYS) return { ...seen, visit: away.at };
       const long = days >= LONG_AWAY_DAYS;
       greet({
         id: 'time.back',
@@ -83,27 +121,20 @@ export function useArrival({ account }: NimboRoom): NimboReaction | null {
         priority: BAND.GREETING + 20,
         repeats: true,
         // It has met the reader, then.
-        onSaid: remember((seen) => (seen.hello ? seen : { ...seen, hello: true })),
+        onSaid: remember((kept) => ({ ...kept, visit: Date.now(), hello: true })),
       });
-    };
-
-    const visit = (seen: NimboSeen, now: number): NimboSeen => {
-      const since = seen.visit === undefined ? undefined : now - seen.visit;
-      // A clock that was set back counts as a visit, never as an absence.
-      if (since !== undefined && since >= 0 && since < HOUR_MS) return seen;
-      if (since !== undefined && since >= BACK_AFTER_DAYS * DAY_MS) away = { ms: since, at: now };
-      return { ...seen, visit: now };
+      return seen;
     };
 
     const count = (seen: NimboSeen): NimboSeen => {
       const list = known.current;
-      if (!list || weighed) return seen;
-      weighed = true;
+      if (!list || found.weighed) return seen;
+      found.weighed = true;
       const reached = milestoneOf(list.count);
       // What was passed before it started to count is noted without a word.
       const cheered = seen.milestone ?? reached;
       const noted = seen.milestone === undefined ? { ...seen, milestone: reached } : seen;
-      if (greeted) return noted;
+      if (found.greeted || found.away) return noted;
       if (reached > cheered) {
         greet({
           id: `time.milestone.${reached}`,
@@ -130,14 +161,11 @@ export function useArrival({ account }: NimboRoom): NimboReaction | null {
     arrive.current = () => {
       if (document.hidden) return;
       const now = Date.now();
-      const waits = known.current !== undefined && (!weighed || away !== null);
-      if (!waits && now >= looked && now - looked < HOUR_MS) return;
-      looked = now;
-      noteSeen(account, (seen) => {
-        const visited = visit(seen, now);
-        back();
-        return count(visited);
-      });
+      const waits = known.current !== undefined && (!found.weighed || found.away !== null);
+      if (!waits && now >= found.looked && now - found.looked < HOUR_MS) return;
+      found.looked = now;
+      noteSeen(account, (seen) => count(back(visit(seen, now))));
+      found.open = true;
     };
     const used = () => arrive.current();
     used();
@@ -146,11 +174,12 @@ export function useArrival({ account }: NimboRoom): NimboReaction | null {
     window.addEventListener('keydown', used);
     return () => {
       arrive.current = () => {};
+      window.clearTimeout(settles);
       document.removeEventListener('visibilitychange', used);
       window.removeEventListener('click', used);
       window.removeEventListener('keydown', used);
     };
-  }, [fire, account]);
+  }, [fire, account, found]);
 
   useEffect(() => {
     if (list) arrive.current();

@@ -39,5 +39,5 @@ function nightOf(night: string): Dated {
 export function useLateNight({ account }: NimboRoom) {
   const now = useLocalClock(NIGHT);
   const night = isLateNight(now) ? dayOf(now) : null;
-  return useDated(account, night === null ? null : nightOf(night), !document.hidden);
+  return useDated(account, night === null ? null : nightOf(night));
 }

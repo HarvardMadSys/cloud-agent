@@ -9,7 +9,7 @@ import { nextLocalTime } from '../localClock';
 import NimboMind from '../NimboMind';
 import { BAND, forgetNimboLines, MOMENT_WAITS_MS } from '../reactions';
 import { seenStorageKey, type NimboSeen } from '../seen';
-import { useArrival } from './arrival';
+import { LIST_READ_AGAIN_MS, useArrival } from './arrival';
 import { AWAY_MS, useBackAfterAway } from './backAfterAway';
 import { useLateNight } from './lateNight';
 import { useNewYear } from './newYear';
@@ -243,10 +243,26 @@ describe('an arrival', () => {
     expect(result.current!.priority).toBeGreaterThan(BAND.GREETING);
     expect(result.current!.priority).toBeLessThan(BAND.SERVICE);
     expect(result.current!.informs).toBeUndefined();
-    expect(seen().visit).toBe(Date.now());
+    // The visit is noted when the greeting is said.
+    expect(seen().visit).toBe(Date.now() - 3 * DAY);
+    say(result.current);
+    expect(seen()).toMatchObject({ visit: Date.now(), hello: true });
     // The moment passes.
     pass(MOMENT_WAITS_MS + 100);
     expect(result.current).toBeNull();
+  });
+
+  it('greets the reader back at the next arrival if it could not at this one', () => {
+    met({ visit: Date.now() - 3 * DAY });
+    const first = arrive();
+    expect(first.result.current).toMatchObject({ says: 'nimbo.time.back.quiet' });
+    pass(MOMENT_WAITS_MS + 100);
+    expect(first.result.current).toBeNull();
+    // Nor a second time while the page stays open and in use.
+    act(() => void window.dispatchEvent(new Event('keydown')));
+    expect(first.result.current).toBeNull();
+    first.unmount();
+    expect(arrive().result.current).toMatchObject({ says: 'nimbo.time.back.quiet' });
   });
 
   it('counts full days', () => {
@@ -293,7 +309,7 @@ describe('an arrival', () => {
   it('greets once for each arrival', () => {
     met({ visit: Date.now() - 5 * DAY });
     const first = arrive();
-    expect(first.result.current).not.toBeNull();
+    say(first.result.current);
     first.unmount();
     pass(60_000);
     expect(arrive().result.current).toBeNull();
@@ -320,6 +336,32 @@ describe('an arrival', () => {
     pass(4 * DAY);
     expect(result.current).toBeNull();
     turn(false);
+    // The sidebar may have to read the list again first.
+    expect(result.current).toBeNull();
+    pass(LIST_READ_AGAIN_MS);
+    expect(result.current).toMatchObject({ mood: 'cheering', values: { n: 4 } });
+  });
+
+  it('does not greet a reader back at a tab left open, whose tasks moved meanwhile', () => {
+    met();
+    const { result } = arrive();
+    turn(true);
+    pass(4 * DAY);
+    turn(false);
+    // What the sidebar reads on the way back.
+    tasks(4, 2 * HOUR);
+    pass(LIST_READ_AGAIN_MS);
+    expect(result.current).toBeNull();
+    expect(seen().visit).toBe(Date.now() - LIST_READ_AGAIN_MS);
+  });
+
+  it('greets a reader back at a tab left open as soon as the list is read again', () => {
+    met();
+    const { result } = arrive();
+    turn(true);
+    pass(4 * DAY);
+    turn(false);
+    tasks(3, 4 * DAY);
     expect(result.current).toMatchObject({ mood: 'cheering', values: { n: 4 } });
   });
 
@@ -330,6 +372,8 @@ describe('an arrival', () => {
     turn(true);
     pass(Math.max(AWAY_MS, 3 * DAY));
     turn(false);
+    // With the list read again at once the two meet. Otherwise it greets after the glad face.
+    tasks(3, 3 * DAY);
     const [glad, greeting] = both.result.current;
     expect(glad).toMatchObject({ mood: 'happy' });
     expect(greeting!.priority).toBeGreaterThan(glad!.priority);

@@ -38,9 +38,9 @@ export const seenStorageKey = (account: string) =>
 
 /**
  * Changes what Nimbo remembers of `account`; a `change` that returns what it was given stores
- * nothing. It is read as it is changed, so that two tabs do not say the same line, and nothing is
- * drawn again for it. In a browser that keeps nothing `change` is not called: what could not be
- * remembered would be said at every visit.
+ * nothing. It is read as it is changed, so that one tab does not undo what another noted, and
+ * nothing is drawn again for it. In a browser that keeps nothing `change` is not called: what
+ * could not be remembered would be said at every visit.
  */
 export function noteSeen(account: string | undefined, change: (seen: NimboSeen) => NimboSeen) {
   if (account === undefined) return;
