@@ -24,7 +24,8 @@ def host_pool() -> SimpleNamespace:
     observation = {
         "fresh_effective_slots": 10,
         "fresh_effective_free_slots": 1,
-        "runnable_new_group_jobs": 0,
+        "placeable_new_group_jobs": 0,
+        "runnable_new_group_jobs": 4,
         "unmatched_new_group_jobs": 0,
         "autoscaling_template_hosts": ["runner-a"],
         "hosts": [{"host": "runner-a", "slots_total": 10, "slots_used": 9}],

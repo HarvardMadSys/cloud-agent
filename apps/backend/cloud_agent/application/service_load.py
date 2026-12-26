@@ -1,7 +1,8 @@
 """How loaded the pool is, as one coarse level for the people about to start a task.
 
 The level comes from the autoscaler's own look at the pool: the slots of the hosts that take
-a new sandbox now, how many of them are free, and how many new chats already wait for one.
+a new sandbox now, how many of them are free, and how many of those the new chats that
+already wait will take.
 """
 
 from __future__ import annotations
@@ -56,7 +57,8 @@ def measured_load(
     slots = int(observation.get("fresh_effective_slots") or 0)
     if slots <= 0:
         return "normal"
-    waiting = int(observation.get("runnable_new_group_jobs") or 0)
+    # Only the waiting work those slots can hold: a turn that no host here may run takes none.
+    waiting = int(observation.get("placeable_new_group_jobs") or 0)
     spare = int(observation.get("fresh_effective_free_slots") or 0) - waiting
     if spare <= 0:
         return "full"

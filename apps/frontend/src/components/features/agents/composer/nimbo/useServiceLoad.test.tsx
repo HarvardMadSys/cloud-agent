@@ -2,7 +2,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { appQueryClient } from '@/lib/query/appQueryClient';
-import { SERVICE_LOAD_EVERY_MS, useServiceLoad } from './useServiceLoad';
+import { SERVICE_LOAD_EVERY_MS, SERVICE_LOAD_READ_MS, useServiceLoad } from './useServiceLoad';
 
 const getServiceLoad = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api/serviceLoad', () => ({ getServiceLoad }));
@@ -119,6 +119,42 @@ it('sends nothing and is normal while it is not enabled', async () => {
   expect(result.current).toBe('busy');
   rerender({ on: false });
   expect(result.current).toBe('normal');
+});
+
+it('gives up a read that hangs, and is normal until one answers', async () => {
+  vi.useFakeTimers();
+  const { result } = renderHook(() => useServiceLoad());
+  await shown();
+  expect(result.current).toBe('busy');
+
+  getServiceLoad.mockImplementation(
+    (signal: AbortSignal) =>
+      new Promise((_resolve, reject) =>
+        signal.addEventListener('abort', () => reject(new Error('aborted'))),
+      ),
+  );
+  await pass(SERVICE_LOAD_EVERY_MS + SERVICE_LOAD_READ_MS - 1);
+  expect(result.current).toBe('busy');
+  await pass(1);
+  await shown();
+  expect(result.current).toBe('normal');
+
+  getServiceLoad.mockReset().mockResolvedValue('full');
+  await pass(SERVICE_LOAD_EVERY_MS);
+  await shown();
+  expect(result.current).toBe('full');
+});
+
+it('two views shown together send one read a minute', async () => {
+  vi.useFakeTimers();
+  renderHook(() => useServiceLoad());
+  await pass(SERVICE_LOAD_EVERY_MS / 4);
+  const later = renderHook(() => useServiceLoad());
+  expect(getServiceLoad).toHaveBeenCalledTimes(1);
+
+  await pass(3 * SERVICE_LOAD_EVERY_MS);
+  expect(getServiceLoad).toHaveBeenCalledTimes(4);
+  expect(later.result.current).toBe('busy');
 });
 
 it('two views that show it share one read', async () => {

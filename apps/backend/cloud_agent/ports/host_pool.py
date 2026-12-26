@@ -66,6 +66,8 @@ class HostPoolRepository(Protocol):
 
         ``fresh_effective_slots`` is what the hosts behind the free slots hold in all,
         used or free: with the free slots it says how much of the pool is taken.
+        ``placeable_new_group_jobs`` is how many of the waiting turns and tests those free
+        slots hold at once, so how many of them are as good as taken.
 
         Capacity is the effective claim ceiling (the lower of reported and
         desired slots), after liveness, placement, release and rotation holds,

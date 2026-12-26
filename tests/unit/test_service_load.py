@@ -22,7 +22,8 @@ def _pool(slots: int, free: int, waiting: int = 0) -> dict[str, Any]:
     return {
         "fresh_effective_slots": slots,
         "fresh_effective_free_slots": free,
-        "runnable_new_group_jobs": waiting,
+        "placeable_new_group_jobs": waiting,
+        "runnable_new_group_jobs": 50,
         # What the level must not depend on.
         "unmatched_new_group_jobs": 5,
         "hosts": [{"host": "runner-a"}],

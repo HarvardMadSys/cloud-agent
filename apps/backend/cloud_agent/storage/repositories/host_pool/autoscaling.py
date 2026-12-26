@@ -204,7 +204,8 @@ def _demand(
     full: dict[str, _HostCapacity],
 ) -> dict[str, int]:
     """The counts of ``autoscaling_observation`` for the ``turns`` and environment ``tests``."""
-    on_full_hosts = sum(_take_slot(test, full, list(full)) for test in tests)
+    on_full = [_take_slot(test, full, list(full)) for test in tests]
+    on_full_hosts = sum(on_full)
     turns = _one_per_sandbox(turns)
     due = [turn for turn in turns if turn["claimable"]]
     repeated = [turn for turn in turns if turn.get("failing")]
@@ -216,7 +217,11 @@ def _demand(
         or any(_job_matches_host(turn["execution_profile"], shape) for _host, shape in templates)
     ]
     matched = on_full_hosts + _placeable(matchable, ready)
+    # Whatever the templates are: these take the free slots a new chat would start on.
+    for_ready = [*due, *(test for test, taken in zip(tests, on_full, strict=True) if not taken)]
+    placeable = [(str(turn["execution_profile"]), turn.get("left_host")) for turn in for_ready]
     return {
+        "placeable_new_group_jobs": _placeable(placeable, ready),
         "runnable_new_group_jobs": len(due) - repeated_due + len(tests),
         "backoff_new_group_jobs": len(turns) - len(due) - (len(repeated) - repeated_due),
         "repeated_restores": len(repeated),
