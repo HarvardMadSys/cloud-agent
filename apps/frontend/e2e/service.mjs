@@ -155,6 +155,8 @@ export function createFixture() {
       forks: [],
       terminals: [],
       terminalStreams: 0,
+      // What `/files` answers by path, for a spec that sets it with `configure`.
+      files: null,
       delayCreate: false,
       dropCreate: false,
       delayFork: false,
@@ -243,6 +245,7 @@ export function createFixture() {
         forks: state.forks,
         messages: state.messages,
         pending: [...held.keys()],
+        terminals: state.terminals.map(({ id }) => id),
         terminalStreams: state.terminalStreams,
         readReceipts: [...state.readReceipts.values()],
         unknown: state.unknown,
@@ -573,7 +576,10 @@ export function createFixture() {
     // One that only passes through the tab may leave before or after this request.
     else if (/\/thread\/context$/.test(api)) json(res, { detail: 'No context' }, 404);
     else if (/\/attempts\/\d+\/telemetry$/.test(api)) json(res, { detail: 'No telemetry' }, 404);
-    else if (/\/terminals$/.test(api) && req.method === 'GET')
+    else if (state.files && /\/files$/.test(api) && req.method === 'GET') {
+      const file = state.files[url.searchParams.get('path') ?? ''];
+      json(res, file ?? { detail: 'Not found' }, file ? 200 : 404);
+    } else if (/\/terminals$/.test(api) && req.method === 'GET')
       json(res, { terminals: state.terminals, max_sessions: 4 });
     else if (/\/terminals\/open$/.test(api) && req.method === 'POST') {
       const terminal = {

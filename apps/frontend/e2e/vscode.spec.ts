@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { noUnknownCalls } from './fixture';
+import { configure, noUnknownCalls, state } from './fixture';
 import { expect, test } from './network-change';
 import { openFiles } from './workspaceFiles';
 
@@ -105,9 +105,13 @@ test('opens the workspace, saves to it, and asks before saving over the agent', 
   expect(refusals).toEqual([]);
 });
 
-test('opens the chat’s terminal and ends it with the page', async ({ page }, info) => {
+test('opens the chat’s terminal and ends it with the page', async ({ page, request }, info) => {
   await offer(page);
-  await serve(page, new Map([['README.md', '# Demo\n']]));
+  // By the service and not a route: a route holds what a closing page sends.
+  const entries = [{ name: 'README.md', path: 'README.md', kind: 'file', size: 7 }];
+  await configure(request, {
+    files: { '': { source: 'workspace', path: '', kind: 'directory', entries } },
+  });
   await page.goto('/vscode/source');
   await expect(page.getByRole('treeitem', { name: 'README.md' })).toBeVisible();
 
@@ -120,7 +124,9 @@ test('opens the chat’s terminal and ends it with the page', async ({ page }, i
   expect((await typed).postDataJSON()).toEqual({ data: btoa('l') });
   await page.screenshot({ path: info.outputPath('terminal.png') });
 
-  const ended = page.waitForRequest((request) => request.method() === 'DELETE');
-  await page.goto('/vscode/source');
-  expect((await ended).url()).toContain('/jobs/source/terminals/');
+  const terminals = async () => (await state(request)).terminals;
+  expect(await terminals()).toEqual(['terminal-1']);
+  await page.unrouteAll();
+  await page.goto('about:blank');
+  await expect.poll(terminals).toEqual([]);
 });
