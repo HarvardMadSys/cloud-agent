@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { cutText } from '@/lib/cutText';
 import { useAgentReads } from '../../../AgentReadProvider';
 import { onAgentRecordsChanged } from '../../../agentPush';
@@ -11,7 +12,8 @@ import {
   type KeptTask,
   type OwnTask,
 } from '../ownTasks';
-import { useGoToTask } from '../../../taskMove';
+import { taskPath } from '../../../conversation/turnAddress';
+import { useTaskMove } from '../../../taskMove';
 import { BAND, type NimboReaction } from '../reactions';
 
 /** Tasks that end within this of each other are told in one line. */
@@ -70,7 +72,16 @@ export function useTasksEnded(
   account: string | undefined,
   starting: boolean,
 ): NimboReaction | null {
-  const goToTask = useGoToTask();
+  // As `useGoToTask` goes to a task, but with the router taken from its context: `useRouter`
+  // throws where there is none, and a source must never cost the page it is drawn on.
+  const router = useContext(AppRouterContext);
+  const move = useTaskMove();
+  const goToTask = useCallback(
+    (to: Parameters<typeof move>[0]) => {
+      if (!move(to)) router?.push(taskPath(to.jobId));
+    },
+    [move, router],
+  );
   const { shownTasks } = useAgentReads();
   const [told, setTold] = useState<NimboReaction | null>(null);
   const quiet = useRef(starting);

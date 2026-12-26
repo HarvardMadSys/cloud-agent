@@ -21,9 +21,6 @@ vi.mock('./sources', async (original) => {
   };
 });
 
-// The source of finished tasks opens one through the router.
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
-
 const HELLO: NimboReaction = {
   id: 'hello',
   mood: 'amazed',

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { createRef } from 'react';
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
+import { createRef, type ContextType } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
@@ -20,8 +21,7 @@ vi.mock('../useServiceLoad', () => ({
   SERVICE_LOAD_KEY: ['service-load'],
   useServiceLoad: () => service.level,
 }));
-const router = vi.hoisted(() => ({ push: vi.fn() }));
-vi.mock('next/navigation', () => ({ useRouter: () => router }));
+const router = { push: vi.fn() };
 
 const onLook = vi.fn();
 const taskBox = createRef<HTMLTextAreaElement>();
@@ -32,7 +32,9 @@ let watch: MutationObserver | undefined;
 function page() {
   return (
     <LocaleProvider>
-      <NimboMind account="reader" taskBox={taskBox} quiet={false} played={0} onLook={onLook} />
+      <AppRouterContext.Provider value={router as unknown as ContextType<typeof AppRouterContext>}>
+        <NimboMind account="reader" taskBox={taskBox} quiet={false} played={0} onLook={onLook} />
+      </AppRouterContext.Provider>
     </LocaleProvider>
   );
 }

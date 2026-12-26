@@ -13,7 +13,7 @@ import {
 } from './ownTasks';
 
 const goToTask = vi.hoisted(() => vi.fn());
-vi.mock('../../../taskMove', () => ({ useGoToTask: () => goToTask }));
+vi.mock('../../../taskMove', () => ({ useTaskMove: () => goToTask }));
 
 const task = (threadId: string, state: OwnTask['state'], title = `Task ${threadId}`): OwnTask => ({
   threadId,
