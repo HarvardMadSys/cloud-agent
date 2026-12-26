@@ -1041,7 +1041,7 @@ describe('Markdown files', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     expect(
-      screen.getByRole('heading', { level: 1, name: 'Title of docs/guide.md' }),
+      await screen.findByRole('heading', { level: 1, name: 'Title of docs/guide.md' }),
     ).toBeInTheDocument();
   });
 
@@ -1071,13 +1071,54 @@ describe('Markdown files', () => {
     render(<WorkspaceFiles job={JOB} active requestedPath="long.md" />);
     const pane = screen.getByLabelText('Workspace files');
 
-    expect(await screen.findByText('Preview limited to the first 4,000 lines.')).toBeVisible();
-    expect(pane).toHaveTextContent('last shown line');
+    await waitFor(() => expect(pane).toHaveTextContent('last shown line'));
+    expect(screen.getByText('Preview limited to the first 4,000 lines.')).toBeVisible();
     expect(pane).not.toHaveTextContent('first hidden line');
 
     openPath('notes.txt');
     await waitFor(() => expect(pane).toHaveTextContent('# not a heading'));
     expect(screen.queryByRole('group', { name: 'Markdown view' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'not a heading' })).not.toBeInTheDocument();
+  });
+
+  it('waits for a cold Markdown viewer import before showing the preview-limit notice', async () => {
+    const lines = Array.from({ length: 4001 }, (_, line) =>
+      line === 3999 ? 'last cold line' : line === 4000 ? 'hidden cold line' : `line ${line}`,
+    );
+    let releaseMarkdown!: () => void;
+    const markdownReady = new Promise<void>((resolve) => {
+      releaseMarkdown = resolve;
+    });
+    vi.resetModules();
+    vi.doMock('./WorkspaceMarkdown', async (importOriginal) => {
+      await markdownReady;
+      return importOriginal();
+    });
+    try {
+      await import('@/lib/i18n/dictionaries/taskPage');
+      const { getAgentJobFiles: freshGetFiles } = await import('@/lib/api/agents');
+      vi.mocked(freshGetFiles).mockImplementation(async (_jobId, path = '') =>
+        path ? textFile(lines.join('\n'), { path }) : workspaceDirectory(),
+      );
+      const { WorkspaceFiles: ColdWorkspaceFiles } = await import('./WorkspaceFiles');
+      render(<ColdWorkspaceFiles job={JOB} active requestedPath="long.md" />);
+      const pane = screen.getByLabelText('Workspace files');
+
+      await waitFor(() =>
+        expect(screen.getByRole('region', { name: 'Preview of long.md' })).toHaveAttribute(
+          'aria-busy',
+          'false',
+        ),
+      );
+      expect(screen.queryByText('Preview limited to the first 4,000 lines.')).toBeNull();
+      expect(pane).not.toHaveTextContent('last cold line');
+
+      releaseMarkdown();
+      await waitFor(() => expect(pane).toHaveTextContent('last cold line'));
+      expect(screen.getByText('Preview limited to the first 4,000 lines.')).toBeVisible();
+      expect(pane).not.toHaveTextContent('hidden cold line');
+    } finally {
+      vi.doUnmock('./WorkspaceMarkdown');
+    }
   });
 });

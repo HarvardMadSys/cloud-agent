@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { useT } from '@/components/providers';
 import { CopyButton } from '@/components/ui/CopyButton';
@@ -11,7 +11,7 @@ import type { AgentJobFileApi, AgentJobFileStatus } from '@/lib/api/agents';
 import { filePreviewOf, type FilePreview } from './filePreview';
 import { LargeFileDownload } from './LargeFileDownload';
 import { isDownloadable, isPdf, readPdf } from './pdfFile';
-import { CodeView, MAX_PREVIEW_LINES, PreviewLimit } from './WorkspaceCode';
+import { CodeView, MAX_PREVIEW_LINES } from './WorkspaceCode';
 import { basename, FittedImage, LargeFilePreview } from './WorkspaceImage';
 import { WorkspacePdf } from './WorkspacePdf';
 import { lazyPanel } from '../job-detail/lazyPanel';
@@ -237,11 +237,42 @@ function MarkdownPreview({
 }) {
   const shown = useMemo(() => firstLines(content, MAX_PREVIEW_LINES), [content]);
   return (
-    <>
-      <WorkspaceMarkdown jobId={jobId} path={path} text={shown.text} onOpenFile={onOpenFile} />
-      {shown.cut ? <PreviewLimit /> : null}
-    </>
+    <WorkspaceMarkdown
+      jobId={jobId}
+      path={path}
+      text={shown.text}
+      onOpenFile={onOpenFile}
+      truncated={shown.cut}
+    />
   );
+}
+
+function lazyViewerFor(preview: FilePreview | null) {
+  if (preview?.kind === 'markdown') return WorkspaceMarkdown;
+  if (preview?.kind === 'notebook') return WorkspaceNotebook;
+  return null;
+}
+
+const subscribeNoop = () => () => {};
+const alwaysLoaded = () => true;
+
+function useViewerPending(preview: FilePreview | null): boolean {
+  const viewer = lazyViewerFor(preview);
+  const loaded = useSyncExternalStore(
+    viewer ? viewer.subscribe : subscribeNoop,
+    viewer ? viewer.isLoaded : alwaysLoaded,
+    viewer ? viewer.isLoaded : alwaysLoaded,
+  );
+  return viewer !== null && !loaded;
+}
+
+/** Whether a Markdown or notebook preview is still waiting for its lazy viewer chunk. */
+export function usePreviewViewerPending(file: AgentJobFileApi | null, view: FileViewMode): boolean {
+  const preview = useMemo(
+    () => (file && view === 'preview' ? filePreviewOf(file) : null),
+    [file, view],
+  );
+  return useViewerPending(preview);
 }
 
 /** Keeps in step with the cases `FileBody` takes first. */
@@ -263,7 +294,10 @@ function fillsPane(
 /** Whether the file is shown in a space of a given height, rather than as tall as it runs. */
 export function needsHeight(file: AgentJobFileApi, view: FileViewMode): boolean {
   if (file.binary || file.content == null || isPdf(file)) return true;
-  return view === 'preview' && fillsPane(file, null, filePreviewOf(file));
+  if (view !== 'preview') return false;
+  const preview = filePreviewOf(file);
+  const viewer = lazyViewerFor(preview);
+  return fillsPane(file, null, preview) || (viewer !== null && !viewer.isLoaded());
 }
 
 function PreviewBody({
@@ -376,8 +410,13 @@ export function FileView({
   const assets = useFileAssets(file);
   const preview = useMemo(() => filePreviewOf(file), [file]);
   const shown = view === 'preview' ? preview : null;
+  const viewerPending = useViewerPending(shown);
   return (
-    <div className={fillsPane(file, assets, shown) ? 'flex h-full flex-col' : undefined}>
+    <div
+      className={
+        fillsPane(file, assets, shown) || viewerPending ? 'flex h-full flex-col' : undefined
+      }
+    >
       <FileMeta
         jobId={jobId}
         file={file}

@@ -21,15 +21,21 @@ const FORKS_REQUIRED = /\b(?:process\.env|vi\.stubEnv|inTimeZone)\b|test\/timeZo
 const INDIRECT_MOCK_HELPERS =
   /\b(?:jobDetailPage|turnReads|dictionaryChunk|heldFrames|mediaTestSupport|nearViewTestSupport|platformTestSupport|searchParamsTestFixtures|sideChatTestSupport|fakePollTimers|setBrowserLocale|setBrowserNumberLocale|loadDictionary|loadCoreDictionary|loadAdminDictionary)\b/;
 
+// Shared isolation triggers: mocks, timers, prototype/global mutations, or Node host I/O.
+const COMMON_ISOLATION_REQUIRED =
+  /\b(?:vi\.(?:mock|doMock|unmock|doUnmock|mocked|resetModules|stubGlobal|stubEnv|spyOn|useFakeTimers)|process\.env|Object\.(?:defineProperty|defineProperties|setPrototypeOf)|Reflect\.(?:defineProperty|deleteProperty|set|setPrototypeOf)|(?:globalThis|global)\s*(?:\.|\[))|\bIntl\.\w+\s*=(?!=)|\.prototype\b|['"](?:node:)?(?:fs|child_process)(?:\/promises)?['"]/;
+
 // Pure mock- and global-free `.test.ts` files under `src/` can safely share a Node worker context
 // (`isolate: false`), avoiding repeated setup/dictionary loading across files.
-const NODE_ISOLATION_REQUIRED =
-  /\b(?:vi\.(?:mock|doMock|unmock|doUnmock|mocked|resetModules|stubGlobal|stubEnv|spyOn|useFakeTimers)|process\.env|Object\.defineProperty|window|document|localStorage|sessionStorage|history|location|navigator|fetch)\b|@vitest-environment|['"](?:node:)?(?:fs|child_process)(?:\/promises)?['"]/;
+const NODE_ISOLATION_REQUIRED = new RegExp(
+  `${COMMON_ISOLATION_REQUIRED.source}|\\b(?:window|document|localStorage|sessionStorage|history|location|navigator|fetch)\\b|@vitest-environment`,
+);
 
 // Pure mock-, timer-, and global-mutation-free `jsdom` `.test.tsx` files under `src/` can share a
 // `jsdom` worker (`isolate: false`), avoiding repeated jsdom environment creation and setup loads.
-const DOM_ISOLATION_REQUIRED =
-  /\b(?:vi\.(?:mock|doMock|unmock|doUnmock|mocked|resetModules|stubGlobal|stubEnv|spyOn|useFakeTimers)|process\.env|Object\.defineProperty|localStorage|sessionStorage|document\.cookie|history\.(?:replaceState|pushState)|location|matchMedia|ResizeObserver|IntersectionObserver|BroadcastChannel)\b|['"](?:node:)?(?:fs|child_process)(?:\/promises)?['"]/;
+const DOM_ISOLATION_REQUIRED = new RegExp(
+  `${COMMON_ISOLATION_REQUIRED.source}|\\b(?:localStorage|sessionStorage|document\\.cookie|history\\.(?:replaceState|pushState)|location|matchMedia|ResizeObserver|IntersectionObserver|BroadcastChannel)\\b|\\b(?:window|document|navigator|console|URL|Blob|File|crypto|performance)\\s*(?:\\.[A-Za-z_$][\\w$]*|\\[\\s*[^\\]]+\\s*\\])\\s*=(?!=)`,
+);
 
 function classifySrcTests(dir: string): {
   pureNode: string[];

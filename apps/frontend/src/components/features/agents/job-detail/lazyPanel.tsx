@@ -17,10 +17,12 @@ export function lazyPanel<P extends object>(
 ) {
   let loaded: ComponentType<P> | null = null;
   let pending: Promise<ComponentType<P>> | null = null;
+  const listeners = new Set<() => void>();
   const read = () => {
     pending ??= load().then(
       (panel) => {
         loaded = panel;
+        for (const listener of listeners) listener();
         return panel;
       },
       (cause: unknown) => {
@@ -58,6 +60,15 @@ export function lazyPanel<P extends object>(
   /** Loads the code ahead of use. A failure is left to the panel, which asks again. */
   LazyPanel.preload = () => {
     read().catch(() => undefined);
+  };
+  /** Whether this panel's code is already in memory. */
+  LazyPanel.isLoaded = () => loaded !== null;
+  /** Subscribes to the panel's code becoming loaded. */
+  LazyPanel.subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
   };
   return LazyPanel;
 }

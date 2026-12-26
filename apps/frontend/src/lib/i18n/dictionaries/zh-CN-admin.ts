@@ -1,5 +1,7 @@
 import { accountAdminZhCN } from './accountAdmin.zh-CN';
 import { accountImpactZhCN } from './accountImpact.zh-CN';
+import { countsAdminZhCN } from './countsAdmin.zh-CN';
+import { providedModelsAdminZhCN } from './providedModelsAdmin.zh-CN';
 
 /**
  * Chinese strings used only in the admin console (`src/app/(agents)/admin/`). Kept in their own
@@ -8,4 +10,6 @@ import { accountImpactZhCN } from './accountImpact.zh-CN';
 export const zhCNAdmin = {
   ...accountAdminZhCN,
   ...accountImpactZhCN,
+  ...countsAdminZhCN,
+  ...providedModelsAdminZhCN,
 } as const;

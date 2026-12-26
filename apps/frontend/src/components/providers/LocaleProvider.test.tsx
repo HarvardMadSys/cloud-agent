@@ -218,6 +218,96 @@ describe('LocaleProvider', () => {
     expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
     expectSettling(false);
   });
+
+  it('stops requiring the admin Chinese chunk after leaving an admin route', async () => {
+    let adminRequests = 0;
+    vi.doMock('@/lib/i18n/dictionaries/zh-CN-admin', async (importOriginal) => {
+      adminRequests += 1;
+      return importOriginal();
+    });
+    const { LocaleProvider, useAdminDictionary, useLocale } = await import('./LocaleProvider');
+    function Controls() {
+      const { locale, requestedLocale, setLocale, t } = useLocale();
+      return (
+        <main data-locale={locale} data-requested={requestedLocale}>
+          <h1>{t('settings.title')}</h1>
+          <button type="button" onClick={() => setLocale('zh-CN')}>
+            简体中文
+          </button>
+        </main>
+      );
+    }
+    function AdminRoute() {
+      useAdminDictionary();
+      return <Controls />;
+    }
+
+    window.history.replaceState(null, '', '/admin/users');
+    const view = render(
+      <LocaleProvider>
+        <AdminRoute />
+      </LocaleProvider>,
+    );
+    expect(adminRequests).toBe(0);
+
+    // Leave admin while still in English, then switch to Chinese on a regular page.
+    window.history.replaceState(null, '', '/settings');
+    view.rerender(
+      <LocaleProvider>
+        <Controls />
+      </LocaleProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+    await chunk.deliver();
+    expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
+    expect(adminRequests).toBe(0);
+  });
+
+  it('applies core Chinese when the admin chunk fails, and updates admin strings on retry', async () => {
+    window.history.replaceState(null, '', '/admin/users');
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    let failAdmin = true;
+    vi.doMock('@/lib/i18n/dictionaries/zh-CN-admin', async (importOriginal) => {
+      if (failAdmin) throw new Error('Loading admin chunk failed');
+      return importOriginal();
+    });
+    await import('@/lib/i18n/dictionaries/accountAdmin');
+    const { LocaleProvider, useAdminDictionary, useLocale } = await import('./LocaleProvider');
+    function AdminProbe({ showAdmin }: { showAdmin: boolean }) {
+      const { locale, requestedLocale, settling, t } = useLocale();
+      return (
+        <main data-locale={locale} data-requested={requestedLocale} data-settling={settling}>
+          <h1>{t('settings.title')}</h1>
+          <p data-testid="admin-key">{t('adminAccounts.tools')}</p>
+          {showAdmin ? <AdminConsumer /> : null}
+        </main>
+      );
+    }
+    function AdminConsumer() {
+      useAdminDictionary();
+      return null;
+    }
+
+    const view = render(
+      <LocaleProvider>
+        <AdminProbe showAdmin={false} />
+      </LocaleProvider>,
+    );
+    await chunk.deliver();
+    expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
+    expectSettling(false);
+    expect(screen.getByTestId('admin-key')).toHaveTextContent('Account tools');
+
+    // A later admin mount retries the admin chunk and applies the admin translations in place.
+    failAdmin = false;
+    view.rerender(
+      <LocaleProvider>
+        <AdminProbe showAdmin />
+      </LocaleProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('admin-key')).toHaveTextContent('账号工具'));
+    expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
+  });
 });
 
 describe('a sign-in while the Chinese dictionary loads', () => {

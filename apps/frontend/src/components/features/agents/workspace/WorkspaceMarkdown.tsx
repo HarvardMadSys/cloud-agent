@@ -20,6 +20,7 @@ import { REMARK_PLUGINS } from '@/components/ui/markdownBlocks';
 import { useNearView } from '@/lib/useNearView';
 import { workspaceLinkPath } from '@/lib/workspaceLink';
 
+import { PreviewLimit } from './WorkspaceCode';
 import { looksLikeImage, useWorkspaceImage } from './WorkspaceImage';
 
 type DocumentLinkTarget =
@@ -402,6 +403,7 @@ export function WorkspaceMarkdown({
   onOpenFile,
   attachments,
   className = 'mx-auto max-w-[60rem] px-6 py-5',
+  truncated = false,
 }: {
   jobId: string;
   path: string;
@@ -410,6 +412,8 @@ export function WorkspaceMarkdown({
   attachments?: Map<string, string>;
   /** Its place on the page. */
   className?: string;
+  /** Whether `text` was cut at the preview line limit. */
+  truncated?: boolean;
 }): ReactNode {
   const container = useRef<HTMLDivElement | null>(null);
   const goTo = useCallback((fragment: string) => {
@@ -458,6 +462,7 @@ export function WorkspaceMarkdown({
       >
         {document}
       </article>
+      {truncated ? <PreviewLimit /> : null}
     </DocumentLinksContext.Provider>
   );
 }
