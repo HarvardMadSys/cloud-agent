@@ -171,19 +171,25 @@ function ComposerBranchPicker({
 function ComposerProjectDialog({
   open,
   availableRepos,
+  existingProjectNames,
   onClose,
+  onSelectSingleRepo,
   onSaved,
 }: {
   open: boolean;
   availableRepos: string[];
+  existingProjectNames: string[];
   onClose: () => void;
+  onSelectSingleRepo: (repo: string) => void;
   onSaved: (projectKey: string) => void;
 }) {
   if (!open) return null;
   return (
     <DeferredProjectDialog
       availableRepos={availableRepos}
+      existingProjectNames={existingProjectNames}
       onClose={onClose}
+      onSelectSingleRepo={onSelectSingleRepo}
       onSaved={(saved) => onSaved(namedProjectKey(saved.id))}
     />
   );
@@ -661,7 +667,12 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       <ComposerProjectDialog
         open={createProjectOpen}
         availableRepos={selectableRepos(config)}
+        existingProjectNames={namedProjects.map((item) => item.name)}
         onClose={() => setCreateProjectOpen(false)}
+        onSelectSingleRepo={(singleRepo) => {
+          chooseRepository(singleRepo);
+          taskBox.current?.focus();
+        }}
         onSaved={(projectKey) => {
           chooseRepository(projectKey);
           taskBox.current?.focus();

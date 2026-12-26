@@ -1,16 +1,18 @@
 import type { projectsEn } from './projects';
 
 export const projectsZhCN: Record<keyof typeof projectsEn, string> = {
-  'projects.unnamed': '多仓库项目',
-  'projects.groupHeading': '多仓库项目',
-  'projects.repositoriesHeading': '单个仓库',
-  'projects.createAction': '新建多仓库项目…',
-  'projects.createTitle': '新建多仓库项目',
+  'projects.unnamed': '项目',
+  'projects.groupHeading': '项目',
+  'projects.repositoriesHeading': '仓库',
+  'projects.createAction': '新建项目…',
+  'projects.createTitle': '新建项目',
   'projects.editTitle': '项目设置',
   'projects.close': '关闭项目对话框',
   'projects.tabs': '项目设置标签页',
   'projects.tab.repositories': '仓库绑定',
   'projects.tab.environment': '项目环境',
+  'projects.selectReposLabel': '选择仓库',
+  'projects.addRepo': '添加仓库',
   'projects.nameLabel': '项目名称',
   'projects.namePlaceholder': '例如：Checkout Stack',
   'projects.nameRequired': '请输入项目名称。',

@@ -1,44 +1,37 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import {
   createGitHubRepository,
   getAgentConfig,
   listRepoBranches,
   type AgentConfigApi,
 } from '@/lib/api/agents';
+import { createNamedProject } from '@/lib/api/projects';
+import { namedProjectKey } from '@/lib/temporaryWorkspace';
 import { AddWorkspace } from './AddWorkspace';
 import { agentConfig } from '@/test/connectionConfig';
 
-/**
- * Another popup that opens while the workspace panel is still open, and gives focus to nothing: the
- * panel closes when focus goes elsewhere.
- */
-function OtherPopup() {
-  const trigger = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  useTopLayerEscape(open, () => setOpen(false), trigger);
-  return (
-    <>
-      <button type="button" onClick={() => setOpen(true)}>
-        Other
-      </button>
-      {open ? <div role="menu" aria-label="Other menu" /> : null}
-    </>
-  );
-}
 vi.mock('@/lib/api/agents', () => ({
   createGitHubRepository: vi.fn(),
   getAgentConfig: vi.fn(),
   listRepoBranches: vi.fn(),
 }));
+vi.mock('@/lib/api/projects', () => ({
+  createNamedProject: vi.fn(),
+  updateNamedProject: vi.fn(),
+  getNamedProjectEnvironment: vi.fn(),
+  saveNamedProjectEnvironment: vi.fn(),
+}));
 vi.mock('@/components/providers', async () => {
   const { translate } = await import('@/lib/i18n/translate');
-  return { useT: () => (key: Parameters<typeof translate>[1]) => translate('en', key) };
+  return {
+    useT: () => (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) =>
+      translate('en', key, vars),
+  };
 });
+
 const config = (repos = ['owner/repo', 'owner/empty']): AgentConfigApi =>
   agentConfig({
     repos,
@@ -46,12 +39,14 @@ const config = (repos = ['owner/repo', 'owner/empty']): AgentConfigApi =>
     github_install_url: null,
     runtimes: [],
   });
+
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
-describe('add workspace picker', () => {
-  it('creates and adds a repository before any conversation, including when GitHub has no repositories', async () => {
+
+describe('add workspace project dialog', () => {
+  it('creates a new GitHub repository inside Create Project and adds it on confirm', async () => {
     vi.mocked(getAgentConfig)
       .mockResolvedValueOnce(config([]))
       .mockResolvedValue(config(['owner/new-repo']));
@@ -68,55 +63,93 @@ describe('add workspace picker', () => {
     });
     const select = vi.fn();
     render(<AddWorkspace userId="alice" existing={[]} onSelect={select} />);
+
     fireEvent.click(screen.getByRole('button', { name: 'New project' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Create repository' }));
     const name = await screen.findByRole('textbox', { name: 'Repository name' });
     const dialog = screen.getByRole('dialog', { name: 'Create repository' });
-    // The dialog focuses its field from an effect that can land after the
-    // field is first found, on a loaded runner (CI 2026-10-21).
     await waitFor(() => expect(name).toHaveFocus());
     fireEvent.change(name, { target: { value: 'new-repo' } });
     fireEvent.submit(dialog.querySelector('form')!);
-    await waitFor(() => expect(select).toHaveBeenCalledExactlyOnceWith('owner/new-repo'));
+
+    await screen.findByRole('button', { name: 'Add Repository' });
     expect(createGitHubRepository).toHaveBeenCalledExactlyOnceWith({
       name: 'new-repo',
       private: true,
     });
     expect(getAgentConfig).toHaveBeenLastCalledWith({ fresh: true });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
+    await waitFor(() => expect(select).toHaveBeenCalledExactlyOnceWith('owner/new-repo'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'New project' })).toHaveFocus();
   });
 
-  it('lazily searches accessible repositories, deduplicates them and returns focus on selection', async () => {
+  it('lazily loads repositories, supports 1-repo selection and progressive multi-repo creation', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(
       config(['owner/repo', 'owner/empty', 'owner/empty']),
     );
+    vi.mocked(createNamedProject).mockResolvedValue({
+      id: 'aproj_1111222233334444',
+      name: 'empty + repo',
+      revision: 1,
+      repositories: [
+        { repo: 'owner/empty', mount_path: 'empty', ordinal: 0 },
+        { repo: 'owner/repo', mount_path: 'repo', ordinal: 1 },
+      ],
+      task_count: 0,
+      active_count: 0,
+      last_activity_at: null,
+      created_at: null,
+      updated_at: null,
+    });
     const select = vi.fn();
     render(<AddWorkspace userId="alice" existing={['owner/repo']} onSelect={select} />);
     expect(getAgentConfig).not.toHaveBeenCalled();
+
     fireEvent.click(screen.getByRole('button', { name: 'New project' }));
     await screen.findByRole('button', { name: 'owner/repo · Already added' });
     expect(screen.getAllByRole('button', { name: 'owner/empty' })).toHaveLength(1);
-    const input = screen.getByRole('textbox', { name: 'Search repositories…' });
-    expect(input).toHaveFocus();
+
+    const input = screen.getByRole('searchbox', { name: 'Search repositories…' });
+    await waitFor(() => expect(input).toHaveFocus());
     fireEvent.change(input, { target: { value: 'EMPTY' } });
     expect(screen.queryByTitle('owner/repo')).not.toBeInTheDocument();
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     expect(screen.getByRole('button', { name: 'owner/empty' })).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'owner/empty' }));
+
+    // 1 repo added -> single-repo card with + Add Repository
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
     expect(select).toHaveBeenCalledExactlyOnceWith('owner/empty');
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'New project' })).toHaveFocus();
+    expect(createNamedProject).not.toHaveBeenCalled();
+
+    // Reopen and add 2 repos -> automatically creates a multi-repo Named Project
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'owner/empty' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Repository' }));
+    fireEvent.click(screen.getByRole('button', { name: 'owner/repo' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
+
+    await waitFor(() =>
+      expect(createNamedProject).toHaveBeenCalledWith({
+        name: 'empty + repo',
+        repositories: [{ repo: 'owner/empty' }, { repo: 'owner/repo' }],
+      }),
+    );
+    expect(select).toHaveBeenLastCalledWith(namedProjectKey('aproj_1111222233334444'));
   });
-  it('moves through the repositories with the arrows, Home and End, and back to the search field', async () => {
+
+  it('moves through repositories with arrows, Home and End, and closes on Escape', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config(['owner/a', 'owner/b', 'owner/c']));
     render(<AddWorkspace userId="alice" existing={[]} onSelect={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'New project' }));
     await screen.findByTitle('owner/a');
-    const input = screen.getByRole('textbox');
+    const input = screen.getByRole('searchbox', { name: 'Search repositories…' });
+    await waitFor(() => expect(input).toHaveFocus());
+
     const press = (key: string, more = {}) =>
       fireEvent.keyDown(document.activeElement!, { key, ...more });
-    // The caret's own keys, and those of an input method's list of words.
     expect(press('End')).toBe(true);
     expect(press('ArrowDown', { keyCode: 229 })).toBe(true);
     expect(input).toHaveFocus();
@@ -130,74 +163,12 @@ describe('add workspace picker', () => {
     expect(screen.getByTitle('owner/a')).toHaveFocus();
     press('ArrowUp');
     expect(input).toHaveFocus();
-  });
-  it('does not accept an arbitrary repository and closes on Escape or outside click', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
-    const select = vi.fn();
-    render(<AddWorkspace userId="alice" existing={[]} onSelect={select} />);
-    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
-    await screen.findByTitle('owner/repo');
-    const input = screen.getByRole('textbox');
-    fireEvent.change(input, { target: { value: 'unauthorized/private' } });
-    expect(screen.getByText('No matching repositories.')).toBeInTheDocument();
-    fireEvent.keyDown(input, { key: 'Enter' });
-    expect(select).not.toHaveBeenCalled();
+
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
-    await screen.findByTitle('owner/repo');
-    fireEvent.pointerDown(document.body);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New project' })).toHaveFocus();
   });
 
-  it('leaves Escape to a popup opened above it, then closes on the next Escape', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
-    render(
-      <>
-        <AddWorkspace userId="alice" existing={[]} onSelect={vi.fn()} />
-        <OtherPopup />
-      </>,
-    );
-    const trigger = screen.getByRole('button', { name: 'New project' });
-    fireEvent.click(trigger);
-    await screen.findByTitle('owner/repo');
-    // A click event alone sends no pointerdown and moves no focus, so the workspace panel stays
-    // open beneath it.
-    fireEvent.click(screen.getByRole('button', { name: 'Other' }));
-    expect(screen.getByRole('menu', { name: 'Other menu' })).toBeInTheDocument();
-
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
-    expect(screen.queryByRole('menu', { name: 'Other menu' })).not.toBeInTheDocument();
-    expect(screen.getByRole('dialog', { name: 'New project' })).toBeInTheDocument();
-
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(trigger).toHaveFocus();
-  });
-
-  it('closes when Tab leaves its last control or Shift+Tab its first, resuming from its button', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
-    render(<AddWorkspace userId="alice" existing={[]} onSelect={vi.fn()} />);
-    const trigger = screen.getByRole('button', { name: 'New project' });
-    fireEvent.click(trigger);
-    const last = await screen.findByRole('button', { name: 'Create repository' });
-    const input = screen.getByRole('textbox', { name: 'Search repositories…' });
-    expect(fireEvent.keyDown(input, { key: 'Tab' })).toBe(true);
-    expect(fireEvent.keyDown(input, { key: 'Tab', shiftKey: true })).toBe(true);
-    expect(screen.getByRole('dialog', { name: 'New project' })).toBeInTheDocument();
-
-    last.focus();
-    expect(fireEvent.keyDown(last, { key: 'Tab' })).toBe(true);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(trigger).toHaveFocus();
-
-    fireEvent.click(trigger);
-    const first = await screen.findByRole('button', { name: 'Close project picker' });
-    first.focus();
-    expect(fireEvent.keyDown(first, { key: 'Tab', shiftKey: true })).toBe(false);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(trigger).toHaveFocus();
-  });
   it('retries errors and directs disconnected accounts to repository integrations', async () => {
     vi.mocked(getAgentConfig)
       .mockRejectedValueOnce(new Error('Unavailable'))
@@ -213,6 +184,7 @@ describe('add workspace picker', () => {
     expect(screen.queryByTitle('owner/repo')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Create repository' })).not.toBeInTheDocument();
   });
+
   it("hides another owner's pending response and disables anonymous additions", async () => {
     let finish!: (value: AgentConfigApi) => void;
     vi.mocked(getAgentConfig)

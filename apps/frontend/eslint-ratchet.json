@@ -9,10 +9,6 @@
       "rules": { "complexity": "off" }
     },
     {
-      "files": ["src/components/features/agents/sidebar/AddWorkspace.tsx"],
-      "rules": { "complexity": ["error", 16] }
-    },
-    {
       "files": [
         "src/app/(agents)/admin/hosts/HostSettings.tsx",
         "src/app/(agents)/admin/measurements/SamplesPanel.tsx",

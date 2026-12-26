@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState, type RefObject } from 'react';
 import { useT } from '@/components/providers';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { ErrorText } from '@/components/ui/ErrorText';
@@ -21,6 +21,8 @@ import { variableEdits } from '../environment/VariableEditor';
 import { ProjectEnvironmentTab, type ProjectEnvSubTab } from './ProjectEnvironmentTab';
 import { ProjectRepositoriesTab } from './ProjectRepositoriesTab';
 import {
+  defaultProjectName,
+  MAX_REPOS_PER_PROJECT,
   resolveProjectMounts,
   type ProjectRepoDraft,
   type ResolvedProjectMount,
@@ -62,6 +64,23 @@ async function persistProjectRepositories(
     });
   }
   return createNamedProject({ name: trimmed, repositories });
+}
+
+function canSubmitProjectRepos({
+  currentProject,
+  name,
+  resolved,
+  hasSingleRepoHandler,
+}: {
+  currentProject: NamedProjectApi | null;
+  name: string;
+  resolved: ResolvedProjectMount[];
+  hasSingleRepoHandler: boolean;
+}): boolean {
+  if (resolved.length === 0) return false;
+  if (!currentProject && resolved.length === 1 && hasSingleRepoHandler) return true;
+  if (currentProject && name.trim().length === 0) return false;
+  return !resolved.some((item) => item.invalidMount || item.duplicateMount);
 }
 
 function ProjectDialogFooter({
@@ -142,16 +161,40 @@ function ProjectDialogFooter({
 export function ProjectDialog({
   project,
   availableRepos,
+  existingProjectNames = [],
+  existingSingleRepos = [],
+  addedRepo,
+  onConsumedAddedRepo,
+  reposLoading = false,
+  reposError = null,
+  onRetryRepos,
+  githubConnected = true,
+  showManageLink = false,
+  onCreateRepository,
   initialTab = 'repositories',
+  returnFocus,
   onClose,
+  onSelectSingleRepo,
   onSaved,
   onEnvironmentSaved,
 }: {
-  /** Existing project to edit, or null/undefined to create a new multi-repo project. */
+  /** Existing project to edit, or null/undefined to create a new project. */
   project?: NamedProjectApi | null;
   availableRepos: string[];
+  existingProjectNames?: readonly string[];
+  existingSingleRepos?: readonly string[];
+  addedRepo?: string | null;
+  onConsumedAddedRepo?: () => void;
+  reposLoading?: boolean;
+  reposError?: string | null;
+  onRetryRepos?: () => void;
+  githubConnected?: boolean;
+  showManageLink?: boolean;
+  onCreateRepository?: () => void;
   initialTab?: ProjectDialogTab;
+  returnFocus?: RefObject<HTMLElement>;
   onClose: () => void;
+  onSelectSingleRepo?: (repo: string) => void;
   onSaved?: (saved: NamedProjectApi) => void;
   onEnvironmentSaved?: (environment: EnvironmentConfig, globals: GlobalEnvironment) => void;
 }) {
@@ -174,7 +217,22 @@ export function ProjectDialog({
   );
 
   const savedId = currentProject?.id ?? null;
+  const isEdit = Boolean(currentProject);
   const resolved = useMemo(() => resolveProjectMounts(entries), [entries]);
+  const suggestedName = useMemo(
+    () => defaultProjectName(resolved, existingProjectNames),
+    [resolved, existingProjectNames],
+  );
+
+  useEffect(() => {
+    if (!addedRepo) return;
+    setEntries((prev) => {
+      if (prev.length >= MAX_REPOS_PER_PROJECT) return prev;
+      if (prev.some((item) => item.repo.toLowerCase() === addedRepo.toLowerCase())) return prev;
+      return [...prev, { repo: addedRepo, customMount: '' }];
+    });
+    onConsumedAddedRepo?.();
+  }, [addedRepo, onConsumedAddedRepo]);
 
   useEffect(() => {
     if (tab !== 'environment' || !savedId || envLoadedFor === savedId) return undefined;
@@ -197,14 +255,18 @@ export function ProjectDialog({
     return () => controller.abort();
   }, [tab, savedId, envLoadedFor, fail]);
 
-  function toggleRepo(repo: string) {
+  function addRepo(repo: string) {
     clear();
     setEntries((prev) => {
-      const exists = prev.some((item) => item.repo.toLowerCase() === repo.toLowerCase());
-      return exists
-        ? prev.filter((item) => item.repo.toLowerCase() !== repo.toLowerCase())
-        : [...prev, { repo, customMount: '' }];
+      if (prev.length >= MAX_REPOS_PER_PROJECT) return prev;
+      if (prev.some((item) => item.repo.toLowerCase() === repo.toLowerCase())) return prev;
+      return [...prev, { repo, customMount: '' }];
     });
+  }
+
+  function removeRepo(repo: string) {
+    clear();
+    setEntries((prev) => prev.filter((item) => item.repo.toLowerCase() !== repo.toLowerCase()));
   }
 
   function updateCustomMount(repo: string, customMount: string) {
@@ -217,7 +279,13 @@ export function ProjectDialog({
   }
 
   async function saveRepositories() {
-    const saved = await persistProjectRepositories(currentProject, name, resolved, t);
+    if (!currentProject && resolved.length === 1 && onSelectSingleRepo) {
+      onSelectSingleRepo(resolved[0].repo);
+      onClose();
+      return;
+    }
+    const effectiveName = currentProject ? name : name.trim() || suggestedName;
+    const saved = await persistProjectRepositories(currentProject, effectiveName, resolved, t);
     setCurrentProject(saved);
     onSaved?.(saved);
     onClose();
@@ -251,47 +319,99 @@ export function ProjectDialog({
     onEnvironmentSaved?.(res.environment, res.globals);
   }
 
-  const canSaveRepos =
-    name.trim().length > 0 &&
-    resolved.length > 0 &&
-    !resolved.some((item) => item.invalidMount || item.duplicateMount);
+  const canSaveRepos = canSubmitProjectRepos({
+    currentProject,
+    name,
+    resolved,
+    hasSingleRepoHandler: Boolean(onSelectSingleRepo),
+  });
+
+  const body =
+    tab === 'repositories' ? (
+      <ProjectRepositoriesTab
+        name={name}
+        onNameChange={(next) => {
+          clear();
+          setName(next);
+        }}
+        suggestedName={suggestedName}
+        availableRepos={availableRepos}
+        existingSingleRepos={existingSingleRepos}
+        entries={entries}
+        resolved={resolved}
+        isEdit={isEdit}
+        busy={busy}
+        reposLoading={reposLoading}
+        reposError={reposError}
+        onRetryRepos={onRetryRepos}
+        githubConnected={githubConnected}
+        showManageLink={showManageLink}
+        onCreateRepository={onCreateRepository}
+        onCloseDialog={onClose}
+        onAddRepo={addRepo}
+        onRemoveRepo={removeRepo}
+        onCustomMountChange={updateCustomMount}
+      />
+    ) : (
+      <ProjectEnvironmentTab
+        savedProjectId={savedId}
+        loading={envLoading}
+        value={envValue}
+        variables={envVariables}
+        inheritedGlobals={envGlobals?.variables ?? []}
+        busy={busy}
+        subTab={envSubTab}
+        onSubTabChange={setEnvSubTab}
+        onChangeValue={(next) => {
+          setEnvSavedNotice(false);
+          setEnvValue(next);
+        }}
+        onChangeVariables={(next) => {
+          setEnvSavedNotice(false);
+          setEnvVariables(next);
+        }}
+      />
+    );
 
   return (
     <DialogFrame
-      size="2xl"
-      tall
-      title={t(currentProject ? 'projects.editTitle' : 'projects.createTitle')}
+      size={isEdit ? '2xl' : 'lg'}
+      tall={isEdit}
+      title={t(isEdit ? 'projects.editTitle' : 'projects.createTitle')}
       description={currentProject?.name}
       closeLabel={t('projects.close')}
       onClose={() => {
         if (!busy) onClose();
       }}
       busy={busy}
-      initialFocus={currentProject ? '[role="tab"][aria-selected="true"]' : '[data-project-name]'}
+      returnFocus={returnFocus}
+      initialFocus={isEdit ? '[role="tab"][aria-selected="true"]' : undefined}
       toolbar={
-        <div className="px-6 pb-3">
-          <SegmentedControl
-            kind="tab"
-            idPrefix={tabId}
-            onePanel
-            label={t('projects.tabs')}
-            items={[
-              { value: 'repositories', label: t('projects.tab.repositories') },
-              { value: 'environment', label: t('projects.tab.environment') },
-            ]}
-            value={tab}
-            onChange={(next) => {
-              clear();
-              setEnvSavedNotice(false);
-              setTab(next);
-            }}
-          />
-        </div>
+        isEdit ? (
+          <div className="px-6 pb-3">
+            <SegmentedControl
+              kind="tab"
+              idPrefix={tabId}
+              onePanel
+              label={t('projects.tabs')}
+              items={[
+                { value: 'repositories', label: t('projects.tab.repositories') },
+                { value: 'environment', label: t('projects.tab.environment') },
+              ]}
+              value={tab}
+              onChange={(next) => {
+                clear();
+                setEnvSavedNotice(false);
+                setTab(next);
+              }}
+            />
+          </div>
+        ) : undefined
       }
       footer={
         <ProjectDialogFooter
           tab={tab}
-          isEdit={Boolean(currentProject)}
+          isEdit={isEdit}
           savedId={savedId}
           canSaveRepos={canSaveRepos}
           canSaveEnv={Boolean(envValue && !envLoading)}
@@ -307,48 +427,18 @@ export function ProjectDialog({
         />
       }
     >
-      <div
-        id={`${tabId}-panel`}
-        role="tabpanel"
-        aria-labelledby={`${tabId}-tab-${tab}`}
-        className="pt-1"
-      >
-        {tab === 'repositories' ? (
-          <ProjectRepositoriesTab
-            name={name}
-            onNameChange={(next) => {
-              clear();
-              setName(next);
-            }}
-            availableRepos={availableRepos}
-            entries={entries}
-            resolved={resolved}
-            isEdit={Boolean(currentProject)}
-            busy={busy}
-            onToggleRepo={toggleRepo}
-            onCustomMountChange={updateCustomMount}
-          />
-        ) : (
-          <ProjectEnvironmentTab
-            savedProjectId={savedId}
-            loading={envLoading}
-            value={envValue}
-            variables={envVariables}
-            inheritedGlobals={envGlobals?.variables ?? []}
-            busy={busy}
-            subTab={envSubTab}
-            onSubTabChange={setEnvSubTab}
-            onChangeValue={(next) => {
-              setEnvSavedNotice(false);
-              setEnvValue(next);
-            }}
-            onChangeVariables={(next) => {
-              setEnvSavedNotice(false);
-              setEnvVariables(next);
-            }}
-          />
-        )}
-      </div>
+      {isEdit ? (
+        <div
+          id={`${tabId}-panel`}
+          role="tabpanel"
+          aria-labelledby={`${tabId}-tab-${tab}`}
+          className="pt-1"
+        >
+          {body}
+        </div>
+      ) : (
+        <div className="pt-1">{body}</div>
+      )}
     </DialogFrame>
   );
 }

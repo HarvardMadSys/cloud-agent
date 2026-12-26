@@ -84,3 +84,24 @@ export function resolveProjectMounts(entries: readonly ProjectRepoDraft[]): Reso
     duplicateMount: (mountCounts.get(item.mountPath.toLowerCase()) ?? 0) > 1,
   }));
 }
+
+export function defaultProjectName(
+  resolved: readonly Pick<ResolvedProjectMount, 'mountPath'>[],
+  existingNames: readonly string[] = [],
+): string {
+  const base =
+    resolved
+      .map((item) => item.mountPath)
+      .filter(Boolean)
+      .join(' + ')
+      .slice(0, 80)
+      .trim() || 'Project';
+  const taken = new Set(existingNames.map((n) => n.trim().toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let suffix = 2; suffix <= 99; suffix += 1) {
+    const tag = ` (${suffix})`;
+    const candidate = `${base.slice(0, 80 - tag.length).trimEnd()}${tag}`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+  return base;
+}

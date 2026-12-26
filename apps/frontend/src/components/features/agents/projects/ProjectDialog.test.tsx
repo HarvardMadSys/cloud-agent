@@ -51,7 +51,36 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Named Project UI components', () => {
-  it('creates a multi-repo project with auto-disambiguated mounts and custom alias override', async () => {
+  it('selects a single repository directly without requiring a project name or mount path', () => {
+    const onSelectSingleRepo = vi.fn();
+    const onSaved = vi.fn();
+    const onClose = vi.fn();
+
+    render(
+      <LocaleProvider>
+        <ProjectDialog
+          availableRepos={['org-a/api', 'org-b/api', 'org-a/web']}
+          onSelectSingleRepo={onSelectSingleRepo}
+          onSaved={onSaved}
+          onClose={onClose}
+        />
+      </LocaleProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'org-a/api' }));
+    expect(screen.getByRole('button', { name: 'Add Repository' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Project name')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Mount directory for org-a/api')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
+
+    expect(onSelectSingleRepo).toHaveBeenCalledExactlyOnceWith('org-a/api');
+    expect(createNamedProject).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('upgrades to a multi-repo project when adding a second repository with auto-disambiguated mounts and custom alias override', async () => {
     vi.mocked(createNamedProject).mockResolvedValue(SAMPLE_PROJECT);
     const onSaved = vi.fn();
     const onClose = vi.fn();
@@ -60,16 +89,15 @@ describe('Named Project UI components', () => {
       <LocaleProvider>
         <ProjectDialog
           availableRepos={['org-a/api', 'org-b/api', 'org-a/web']}
+          onSelectSingleRepo={vi.fn()}
           onSaved={onSaved}
           onClose={onClose}
         />
       </LocaleProvider>,
     );
 
-    fireEvent.change(screen.getByPlaceholderText('e.g. Checkout Stack'), {
-      target: { value: 'Checkout Stack' },
-    });
     fireEvent.click(screen.getByRole('button', { name: 'org-a/api' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Repository' }));
     fireEvent.click(screen.getByRole('button', { name: 'org-b/api' }));
 
     const aliasA = screen.getByLabelText('Mount directory for org-a/api') as HTMLInputElement;
@@ -77,6 +105,8 @@ describe('Named Project UI components', () => {
     expect(aliasA.placeholder).toBe('org-a__api');
     expect(aliasB.placeholder).toBe('org-b__api');
 
+    const nameInput = screen.getByPlaceholderText('org-a__api + org-b__api');
+    fireEvent.change(nameInput, { target: { value: 'Checkout Stack' } });
     fireEvent.change(aliasB, { target: { value: 'payments_api' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
 
@@ -88,6 +118,36 @@ describe('Named Project UI components', () => {
     );
     expect(onSaved).toHaveBeenCalledWith(SAMPLE_PROJECT);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('auto-generates a unique default name when creating a multi-repo project without typing a name', async () => {
+    vi.mocked(createNamedProject).mockResolvedValue(SAMPLE_PROJECT);
+    const onSaved = vi.fn();
+
+    render(
+      <LocaleProvider>
+        <ProjectDialog
+          availableRepos={['org-a/api', 'org-a/web']}
+          existingProjectNames={['api + web']}
+          onSelectSingleRepo={vi.fn()}
+          onSaved={onSaved}
+          onClose={vi.fn()}
+        />
+      </LocaleProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'org-a/api' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Repository' }));
+    fireEvent.click(screen.getByRole('button', { name: 'org-a/web' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
+
+    await waitFor(() =>
+      expect(createNamedProject).toHaveBeenCalledWith({
+        name: 'api + web (2)',
+        repositories: [{ repo: 'org-a/api' }, { repo: 'org-a/web' }],
+      }),
+    );
+    expect(onSaved).toHaveBeenCalledWith(SAMPLE_PROJECT);
   });
 
   it('loads and saves the built-in 1:1 Project Environment tab with inherited Global Variables', async () => {

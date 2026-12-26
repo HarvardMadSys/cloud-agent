@@ -23,7 +23,6 @@ import {
   MENU_EMPTY_START,
   MENU_FOOTER,
   MENU_FOOTER_ACTION,
-  MENU_HEADING,
   MENU_POSITIONED,
   MENU_ROW,
   MENU_ROW_SELECTED,
@@ -296,11 +295,9 @@ function NamedProjectsSection({
   value: string;
   onChoose: (key: string) => void;
 }) {
-  const t = useT();
   if (projects.length === 0) return null;
   return (
     <>
-      <div className={`${MENU_HEADING} px-2.5 pt-1.5 pb-0.5`}>{t('projects.groupHeading')}</div>
       {projects.map((project) => {
         const key = namedProjectKey(project.id);
         const selected = value === key;
@@ -329,11 +326,7 @@ function NamedProjectsSection({
           </button>
         );
       })}
-      {showRepoHeading ? (
-        <div className={`${MENU_HEADING} px-2.5 pt-2 pb-0.5`}>
-          {t('projects.repositoriesHeading')}
-        </div>
-      ) : null}
+      {showRepoHeading ? <div role="separator" className="my-1 border-t border-border" /> : null}
     </>
   );
 }
