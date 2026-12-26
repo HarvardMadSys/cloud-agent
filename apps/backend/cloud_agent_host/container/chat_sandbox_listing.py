@@ -211,9 +211,25 @@ class SandboxLister:
     def _rows(self) -> list[dict[str, str]]:
         """What ``ls`` reports of each retained container of this deployment.
 
-        Probes and environment tests are left out: they belong to the process running them and are
-        never adopted.
+        Probes, environment tests and sign-ins are left out: they belong to the process running
+        them and are never adopted.
         """
+        return [
+            row
+            for row in self._owned_rows(f"{CHAT_SANDBOX_LABEL}=true")
+            if not row["probe"] and not row["environment_test"] and not row["subscription_sign_in"]
+        ]
+
+    def ephemeral_sign_ins(self) -> dict[str, str]:
+        """The session id of each sign-in container of this deployment, by its container id."""
+        return {
+            row["id"]: row["subscription_sign_in"]
+            for row in self._owned_rows(EPHEMERAL_SIGN_IN_LABEL)
+            if row["subscription_sign_in"]
+        }
+
+    def _owned_rows(self, label: str) -> list[dict[str, str]]:
+        """What ``ls`` reports of each of this deployment's containers that has ``label``."""
         result = self._exact.run(
             [
                 self._exact.backend.docker_binary,
@@ -224,7 +240,7 @@ class SandboxLister:
                 "--format",
                 _LISTING_FORMAT,
                 "--filter",
-                f"label={CHAT_SANDBOX_LABEL}=true",
+                f"label={label}",
             ],
             timeout=30,
         )
@@ -233,14 +249,7 @@ class SandboxLister:
         rows = [_listed_row(line) for line in result.stdout.splitlines()]
         # Ownership is read from ls before inspecting: a wedged foreign Kata shim can block even
         # docker inspect.
-        return [
-            row
-            for row in rows
-            if row["namespace"] == self._exact.backend.sandbox_namespace
-            and not row["probe"]
-            and not row["environment_test"]
-            and not row["subscription_sign_in"]
-        ]
+        return [row for row in rows if row["namespace"] == self._exact.backend.sandbox_namespace]
 
     def _inspect(
         self, rows: dict[str, dict[str, str]]

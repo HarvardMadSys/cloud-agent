@@ -7,7 +7,7 @@ run here. Claude Code and Antigravity are refused unconditionally.
 Each session boots a single disposable sandbox container under the host's network guard,
 runs the unmodified official CLI login command in a PTY as member slot 0 with credentials on
 tmpfs only, and removes the container as soon as the login file is harvested, closed, or past
-its hard TTL.
+its hard TTL. One that a crash or a failed removal left behind is found by its label and removed.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.manager_api.models import TerminalSignIn
 from cloud_agent_host.subscription_sign_in import member_vendor_home, sign_in_spec
 from cloud_agent_host.terminal_session import _TerminalLimits, _TerminalSession
-from cloud_agent_shared.kept_logins import keepable_vendor
+from cloud_agent_shared.kept_logins import SIGN_IN_SANDBOX_MAX_S, keepable_vendor
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
@@ -44,10 +44,10 @@ logger = get_logger("cloud_agent_host.sandbox_manager")
 
 #: Maximum concurrent disposable sign-in sandboxes on one host.
 MAX_EPHEMERAL_SIGN_INS = 8
-#: Hard lifetime of one pre-task sign-in container (seconds).
-EPHEMERAL_SIGN_IN_TTL_S = 300.0
 #: How often the background reaper checks for expired sign-in containers.
 _REAP_INTERVAL_S = 15.0
+#: How long after a failed removal of leftover containers it is tried again.
+_LEFTOVER_RETRY_S = 60.0
 #: Member slot inside the disposable container (only one member ever runs in it).
 _EPHEMERAL_SLOT = 0
 
@@ -75,6 +75,14 @@ class EphemeralSignInRunner(Protocol):
         cols: int,
     ) -> _PreparedSignIn:
         """Start one disposable sandbox and return its PTY and cleanup handle."""
+        ...
+
+    def containers(self) -> dict[str, str]:
+        """Every sign-in container on this host, whoever started it: its session id by its id."""
+        ...
+
+    def remove_leftover(self, container_id: str) -> None:
+        """Remove one container that no session of this process owns."""
         ...
 
 
@@ -209,6 +217,12 @@ class _DockerEphemeralSignInRunner:
                     self._manager.remove_ephemeral_sign_in(spec, container_id=container_id)
             raise
 
+    def containers(self) -> dict[str, str]:
+        return self._manager.ephemeral_sign_in_containers()
+
+    def remove_leftover(self, container_id: str) -> None:
+        self._manager.remove_leftover_sign_in(container_id)
+
 
 @dataclass
 class _ActiveSignIn:
@@ -231,7 +245,7 @@ class EphemeralSignInManager:
         retained_manager: ChatSandboxManager | None = None,
         runner: EphemeralSignInRunner | None = None,
         max_sessions: int = MAX_EPHEMERAL_SIGN_INS,
-        ttl_s: float = EPHEMERAL_SIGN_IN_TTL_S,
+        ttl_s: float = SIGN_IN_SANDBOX_MAX_S,
         limits: _TerminalLimits | None = None,
     ) -> None:
         self._runner: EphemeralSignInRunner | None = (
@@ -248,6 +262,11 @@ class EphemeralSignInManager:
         self._limits = limits or _TerminalLimits()
         self._sessions: dict[str, _ActiveSignIn] = {}
         self._spawning = 0
+        #: The sessions whose container this process still starts, runs or removes.
+        self._owned: set[str] = set()
+        #: When to look for containers nobody owns, on the monotonic clock; ``None`` for never.
+        #: The first pass finds what an earlier process left.
+        self._leftovers_due: float | None = 0.0
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self._reaper: threading.Thread | None = None
@@ -307,7 +326,8 @@ class EphemeralSignInManager:
                     detail="Too many subscription sign-ins are running on this host.",
                 )
             self._spawning += 1
-        session_id = "sgn_" + secrets.token_urlsafe(18)
+            session_id = "sgn_" + secrets.token_urlsafe(18)
+            self._owned.add(session_id)
         prepared: _PreparedSignIn | None = None
         entry: _ActiveSignIn | None = None
         reserved = True
@@ -362,9 +382,12 @@ class EphemeralSignInManager:
                     self._spawning = max(0, self._spawning - 1)
             if entry is not None:
                 self._teardown(entry)
-            elif prepared is not None:
-                with contextlib.suppress(Exception):
-                    prepared.cleanup()
+            else:
+                if prepared is not None:
+                    with contextlib.suppress(Exception):
+                        prepared.cleanup()
+                # A start or a cleanup that failed may have left its container.
+                self._disown(session_id, removed=False)
             raise
 
     def get(self, session_id: str) -> _TerminalSession:
@@ -421,22 +444,76 @@ class EphemeralSignInManager:
         for entry in expired:
             self._teardown(entry)
 
-    def _reap_loop(self) -> None:
-        while not self._stop.wait(_REAP_INTERVAL_S):
-            try:
-                self.reap()
-            except Exception:
-                logger.exception("ephemeral_sign_in_reap_failed")
+    def remove_leftovers(self) -> None:
+        """Remove the sign-in containers no session here owns, when some may exist.
 
-    @staticmethod
-    def _teardown(entry: _ActiveSignIn) -> None:
+        A process that crashed or was killed leaves its own, each perhaps holding a finished
+        login. One that cannot be removed now is tried again later.
+        """
+        with self._lock:
+            due = self._leftovers_due
+            if self._runner is None or due is None or time.monotonic() < due:
+                return
+            # Before the listing: a removal that fails from here on asks for another pass.
+            self._leftovers_due = None
+        failed = True
+        try:
+            # Listed first: a container is always owned before it exists.
+            found = self._runner.containers()
+            with self._lock:
+                leftovers = [ref for ref, session in found.items() if session not in self._owned]
+            kept = [ref for ref in leftovers if not self._remove_leftover(ref)]
+            failed = bool(kept)
+        finally:
+            if failed:
+                self._look_for_leftovers(after_s=_LEFTOVER_RETRY_S)
+
+    def _remove_leftover(self, container_id: str) -> bool:
+        assert self._runner is not None
+        extra = {"container_id": container_id[:12]}
+        try:
+            self._runner.remove_leftover(container_id)
+        except Exception:
+            logger.exception("ephemeral_sign_in_leftover_not_removed", extra=extra)
+            return False
+        logger.warning("ephemeral_sign_in_leftover_removed", extra=extra)
+        return True
+
+    def _look_for_leftovers(self, *, after_s: float = 0.0) -> None:
+        due = time.monotonic() + after_s
+        with self._lock:
+            self._leftovers_due = (
+                due if self._leftovers_due is None else min(due, self._leftovers_due)
+            )
+
+    def _disown(self, session_id: str, *, removed: bool) -> None:
+        with self._lock:
+            self._owned.discard(session_id)
+        if not removed:
+            self._look_for_leftovers()
+
+    def _reap_loop(self) -> None:
+        while True:
+            for step in (self.reap, self.remove_leftovers):
+                try:
+                    step()
+                except Exception:
+                    logger.exception("ephemeral_sign_in_reap_failed")
+            if self._stop.wait(_REAP_INTERVAL_S):
+                return
+
+    def _teardown(self, entry: _ActiveSignIn) -> None:
         with entry.cleanup_lock:
             with contextlib.suppress(Exception):
                 entry.terminal.close(mark_activity=False)
+            removed = False
             try:
                 entry.prepared.cleanup()
+                removed = True
             except Exception:
                 logger.exception(
                     "ephemeral_sign_in_cleanup_failed",
                     extra={"session_id": entry.session_id, "runtime_id": entry.runtime_id},
                 )
+            finally:
+                self._disown(entry.session_id, removed=removed)

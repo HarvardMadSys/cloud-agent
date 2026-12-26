@@ -41,6 +41,9 @@ KEPT_LOGIN_MARKER = ".kept-login"
 #: The marker of a Terminal sign-in not given to the control plane yet.
 KEPT_LOGIN_NEW = "new"
 DIGEST_PATTERN = r"^[0-9a-f]{64}$"
+#: How long the sandbox of a sign-in made before a task may live. The longest vendor code, Codex's,
+#: is valid for 15 minutes from when the CLI prints it, some seconds after the sandbox starts.
+SIGN_IN_SANDBOX_MAX_S = 16 * 60.0
 #: What a chat's marker may be set to.
 MARKER_PATTERN = rf"^(?:[0-9a-f]{{64}}|{KEPT_LOGIN_NEW})$"
 

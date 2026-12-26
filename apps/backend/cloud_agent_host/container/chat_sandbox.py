@@ -26,6 +26,7 @@ from cloud_agent_host.archive.sandbox_checkpoints import checkpoint_image_refere
 from cloud_agent_host.container.census_channel import CensusChannels
 from cloud_agent_host.container.chat_sandbox_create import ContainerCreationMixin
 from cloud_agent_host.container.chat_sandbox_exec import network_proof, spawn_target
+from cloud_agent_host.container.chat_sandbox_inspect import says_missing
 from cloud_agent_host.container.chat_sandbox_listing import SandboxLister, SandboxListing
 from cloud_agent_host.container.chat_sandbox_markers import ArchiveMarkersMixin
 from cloud_agent_host.container.chat_sandbox_members import MemberExecMixin
@@ -482,6 +483,23 @@ class ChatSandboxManager(
                     only_if_sandbox_unattached=True,
                     expected_network_id=network_ids.get(network_name),
                 )
+
+    def ephemeral_sign_in_containers(self) -> dict[str, str]:
+        """This deployment's sign-in containers, in any state: the session id of each, by its id."""
+        return self._lister.ephemeral_sign_ins()
+
+    def remove_leftover_sign_in(self, container_id: str) -> None:
+        """Force away a sign-in container whose process is gone; it holds nothing to keep.
+
+        Its bridge is left without a container, and orphan-network pruning removes that.
+        """
+        result = self.exact.run(
+            [self.backend.docker_binary, "container", "rm", "--force", container_id], timeout=120
+        )
+        if result.returncode and not says_missing(result.stderr, "container", container_id):
+            raise SandboxError(
+                "leftover sign-in container could not be removed: " + result.stderr.strip()[:300]
+            )
 
     def remove_stopped_archived(self, spec: ChatSandboxSpec, *, container_id: str) -> None:
         """Remove only a verified archive's exact stopped container, without force."""
