@@ -16,4 +16,8 @@ export interface NimboProp {
 // first load either (`reactionArt.tsx`).
 export const NIMBO_PROPS: Record<string, NimboProp> = {
   flower: { front: aside(() => import('./flower').then((parts) => parts.Flower)) },
+  papers: { behind: aside(() => import('./papers').then((parts) => parts.Papers)) },
+  juggling1: { front: aside(() => import('./juggling').then((parts) => parts.OneBall)) },
+  juggling2: { front: aside(() => import('./juggling').then((parts) => parts.TwoBalls)) },
+  juggling3: { front: aside(() => import('./juggling').then((parts) => parts.ThreeBalls)) },
 };

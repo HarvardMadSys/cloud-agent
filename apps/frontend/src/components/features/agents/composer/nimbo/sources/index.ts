@@ -4,7 +4,11 @@ import type { RefObject } from 'react';
 import type { NimboReaction } from '../reactions';
 import { useBackAfterAway } from './backAfterAway';
 import { useFileCatch } from './fileCatch';
+import { useOfflineShown } from './offline';
+import { useJuggling, useTasksEnded } from './ownTasks';
 import { usePromptText } from './promptText';
+import { useLoadShown } from './serviceLoad';
+import { useStartFailed, useStarting } from './startFailed';
 
 /** What a source may look at, on the page Nimbo sits on. */
 export interface NimboRoom {
@@ -18,5 +22,15 @@ export interface NimboRoom {
  * here; the order does not matter (`reactions.ts`).
  */
 export function useNimboSources(room: NimboRoom): (NimboReaction | null)[] {
-  return [useBackAfterAway(), ...usePromptText(room), useFileCatch(room)];
+  const starting = useStarting();
+  return [
+    useBackAfterAway(),
+    ...usePromptText(room),
+    useFileCatch(room),
+    useLoadShown(room.account !== undefined),
+    useOfflineShown(),
+    useStartFailed(starting),
+    useTasksEnded(room.account, starting),
+    useJuggling(),
+  ];
 }
