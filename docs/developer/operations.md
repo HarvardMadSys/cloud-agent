@@ -1169,7 +1169,7 @@ its target (`target_type`, `target_id`) and the user it affected
 - **Filters.** `user=<account id>` shows everything about an account, and
   `target_type=` with `target_id=` everything about one host, sandbox or server
   operation. `action=` keeps one exact action; `actor=` matches text in the
-  actor's id or recorded name or a named admin token's name, `target=` in the
+  actor's id or name or a named admin token's name, `target=` in the
   target's type, id or name or
   the affected account's id or name, and `q=` in any of them, the action, the
   caller's address, the reason or the details; each case-insensitively, with

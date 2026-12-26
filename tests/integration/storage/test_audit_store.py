@@ -469,6 +469,44 @@ async def test_text_filters_match_who_what_and_anything(
     assert await _actions(log, action=archive, target_text="alice") == [archive]
 
 
+async def test_text_filters_match_the_name_an_account_has_now(
+    store: PostgresAuditRepository, log: PostgresAuditLogRepository, pool
+) -> None:
+    """The page names both people by their accounts' current names, not by the recorded ones."""
+    ada, grace = "0" * 25 + "A", "0" * 25 + "G"
+    async with pool.acquire() as conn:
+        for account_id, name, email in (
+            (ada, "Ada Byron", "first@example.com"),
+            (grace, "Grace Hopper", "second@example.com"),
+        ):
+            await conn.execute(
+                "INSERT INTO agent_local_accounts (id, user_name) VALUES ($1, $2)",
+                account_id,
+                name,
+            )
+            await conn.execute(
+                "INSERT INTO agent_local_login_identities "
+                "(account_id, kind, value, value_normalized) VALUES ($1, 'email', $2, $2)",
+                account_id,
+                email,
+            )
+    drain, approve = "agent.runner_host.drain", "agent.local_account.approve"
+    await _record(store, action=drain, actor_id=f"admin:{ada}", target_user_id=None)
+    await _record(store, action=approve, target_user_id=grace, details={})
+    rows = await log.list_admin_actions(limit=5)
+    assert [(row["actor_label"], row["subject_label"]) for row in rows] == [
+        (None, "second@example.com"),
+        ("first@example.com", None),
+    ]
+
+    assert await _actions(log, actor="ada byron") == [drain]
+    assert await _actions(log, target_text="Hopper") == [approve]
+    assert await _actions(log, text="hopper") == [approve]
+    assert await _actions(log, text="Byron") == [drain]
+    # Each still looks in its own columns.
+    assert await _actions(log, actor="Hopper") == []
+
+
 async def test_a_stretch_of_time_narrows_the_read(
     store: PostgresAuditRepository, log: PostgresAuditLogRepository, pool
 ) -> None:
