@@ -36,7 +36,7 @@ const ALLOWED: Record<keyof typeof FORMATS, Record<string, string>> = {
   age: {
     'app/(agents)/admin/shared.tsx': 'the functions',
     'lib/i18n/dictionaries/sidebarTime.ts': "the task list's, in the reader's language",
-    'components/features/agents/skills/SkillRow.tsx': 'when a skill was added, in calendar days',
+    'lib/i18n/dictionaries/skillLibrary.ts': 'when a skill was added, in calendar days',
   },
 };
 

@@ -17,13 +17,17 @@ import {
   type McpTemplateApi,
 } from '@/lib/api/mcp';
 import { useAction } from '@/lib/useAction';
-import { failureText } from '@/lib/utils/errors';
+import { useT } from '@/components/providers';
+import { serviceText } from '@/lib/i18n/mcpServiceText';
+import { failure, say, type Translator } from '@/lib/i18n/translate';
 import { ErrorText } from '@/components/ui/ErrorText';
+import '@/lib/i18n/dictionaries/mcpAdd';
+import '@/lib/i18n/dictionaries/mcpServers';
 
 const ADD_METHODS = [
-  { value: 'servers', label: 'MCP servers' },
-  { value: 'directory', label: 'MCP directory' },
-  { value: 'json', label: 'JSON configuration' },
+  { value: 'servers', label: 'mcpAdd.method.servers' },
+  { value: 'directory', label: 'mcpAdd.method.directory' },
+  { value: 'json', label: 'mcpAdd.method.json' },
 ] as const;
 type McpAddMode = (typeof ADD_METHODS)[number]['value'];
 
@@ -36,13 +40,12 @@ export function McpAddDialog({
   onClose: () => void;
   onAdded: (connections: McpConnectionApi[]) => void;
 }) {
+  const t = useT();
   const [mode, setMode] = useState<McpAddMode>('servers');
   const [selected, setSelected] = useState<McpTemplateApi | null>(null);
   const [authKind, setAuthKind] = useState<McpAuthKind>('oauth');
   const [secret, setSecret] = useState('');
-  const { busy, error, run, clear } = useAction((cause) =>
-    failureText(cause, 'Could not add this server.'),
-  );
+  const { busy, error, run, clear } = useAction((cause) => say(t, failure(cause, 'mcpAdd.failed')));
   /** Another way to add a server is sending one. */
   const [elsewhere, setElsewhere] = useState(false);
   const saving = busy || elsewhere;
@@ -81,7 +84,7 @@ export function McpAddDialog({
               </span>
             </span>
             <span className="mt-3 block text-xs leading-5 text-secondary">
-              {template.description}
+              {serviceText(t, template.description)}
             </span>
           </button>
         ))}
@@ -102,11 +105,11 @@ export function McpAddDialog({
               rel="noreferrer"
               className="mt-2 inline-block text-xs text-blue-600 dark:text-blue-400"
             >
-              {selected.label} setup guide ↗
+              {t('mcpAdd.guide', { name: selected.label })} ↗
             </a>
           ) : null}
           {selected.name === 'github' ? (
-            <FormField label="Connect with" className="mt-3">
+            <FormField label={t('mcpAdd.connectWith')} className="mt-3">
               <Select<McpAuthKind>
                 disabled={saving}
                 value={authKind}
@@ -118,9 +121,9 @@ export function McpAddDialog({
                 className="ui-input w-full"
                 options={[
                   ...(selected.browser_sign_in_available
-                    ? [{ value: 'oauth' as const, label: 'Sign in with GitHub (recommended)' }]
+                    ? [{ value: 'oauth' as const, label: t('mcpAdd.gitHubRecommended') }]
                     : []),
-                  { value: 'static', label: 'Personal access token' },
+                  { value: 'static', label: t('mcpAdd.personalToken') },
                 ]}
               />
             </FormField>
@@ -128,7 +131,7 @@ export function McpAddDialog({
           {selected.name === 'github' && authKind === 'static' ? (
             <div className="mt-4 rounded-lg bg-gray-50 p-4 text-sm leading-6 text-gray-600 dark:bg-white/5 dark:text-gray-400">
               <p className="font-medium text-gray-900 dark:text-gray-100">
-                Connect GitHub in three steps
+                {t('mcpAdd.steps.title')}
               </p>
               <ol className="mt-2 list-decimal space-y-2 pl-5">
                 <li>
@@ -138,23 +141,18 @@ export function McpAddDialog({
                     rel="noreferrer"
                     className="text-blue-600 underline dark:text-blue-400"
                   >
-                    Create a token on GitHub ↗
+                    {t('mcpAdd.steps.create')} ↗
                   </a>
-                  . Choose the account or organization and repositories you want to connect.
+                  {t('mcpAdd.steps.createThen')}
                 </li>
-                <li>
-                  Give the token access to the repositories your agents need. To push changes and
-                  open pull requests, allow Contents and Pull requests read and write access.
-                </li>
-                <li>Copy the token, paste it below and select Connect GitHub.</li>
+                <li>{t('mcpAdd.steps.access')}</li>
+                <li>{t('mcpAdd.steps.paste')}</li>
               </ol>
-              <p className="mt-3 text-xs">
-                Organization repositories may require an administrator to approve the token.
-              </p>
+              <p className="mt-3 text-xs">{t('mcpAdd.steps.approval')}</p>
             </div>
           ) : null}
           {authKind === 'static' ? (
-            <FormField label="Access token" className="mt-3">
+            <FormField label={t('mcpAdd.token')} className="mt-3">
               <input
                 type="password"
                 autoComplete="off"
@@ -167,17 +165,15 @@ export function McpAddDialog({
             </FormField>
           ) : (
             <p className="mt-3 text-sm text-gray-600 dark:text-gray-400">
-              {signInHint(selected, authKind)}
+              {signInHint(t, selected, authKind)}
             </p>
           )}
           {selected.name === 'github' && !selected.browser_sign_in_available ? (
-            <p className="mt-2 text-xs text-secondary">
-              Browser sign-in is not available yet. Ask the service administrator to enable it.
-            </p>
+            <p className="mt-2 text-xs text-secondary">{t('mcpAdd.gitHubUnavailable')}</p>
           ) : null}
           {notes.map((note) => (
             <p key={note} className="mt-2 text-xs text-secondary">
-              {note}
+              {serviceText(t, note)}
             </p>
           ))}
           {error ? (
@@ -194,10 +190,10 @@ export function McpAddDialog({
             className="ui-button ui-button-primary ui-button-held mt-4"
           >
             {saving
-              ? 'Connecting…'
+              ? t('mcpServers.state.connecting')
               : selected.name === 'github' && authKind === 'oauth'
-                ? 'Sign in with GitHub'
-                : `Connect ${selected.label}`}
+                ? t('mcpServers.signInGitHub')
+                : t('mcpAdd.connect', { name: selected.label })}
           </button>
         </div>
       ) : null}
@@ -207,17 +203,16 @@ export function McpAddDialog({
   return (
     <DialogFrame
       size="2xl"
-      title="Add MCP server"
-      closeLabel="Close"
+      title={t('mcpAdd.title')}
+      closeLabel={t('mcpServers.close')}
       onClose={onClose}
       busy={saving}
-      lang="en"
       toolbar={
         <TabStrip
           kind="pressed"
           landmark
-          label="Add methods"
-          items={ADD_METHODS}
+          label={t('mcpAdd.methods')}
+          items={ADD_METHODS.map((method) => ({ ...method, label: t(method.label) }))}
           current={mode}
           onChange={(next) => {
             setMode(next);
@@ -277,13 +272,9 @@ function connectionRequest(
   };
 }
 
-function signInHint(selected: McpTemplateApi, authKind: McpAuthKind): string {
-  if (selected.location === 'sandbox') {
-    return 'Runs inside each task’s sandbox. No sign-in is needed.';
-  }
-  if (authKind === 'none') return `${selected.label} needs no sign-in.`;
-  if (selected.name === 'github') {
-    return 'GitHub asks you to sign in and choose the repositories, then brings you back here.';
-  }
-  return `Sign in to ${selected.label} to choose what your agents can access.`;
+function signInHint(t: Translator, selected: McpTemplateApi, authKind: McpAuthKind): string {
+  if (selected.location === 'sandbox') return t('mcpAdd.hint.program');
+  if (authKind === 'none') return t('mcpAdd.hint.none', { name: selected.label });
+  if (selected.name === 'github') return t('mcpAdd.hint.gitHub');
+  return t('mcpAdd.hint.oauth', { name: selected.label });
 }

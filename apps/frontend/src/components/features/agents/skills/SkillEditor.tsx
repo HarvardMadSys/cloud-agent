@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/components/providers';
 import { FormField } from '@/components/ui/FormField';
 import { formatFileSize } from '@/lib/metricFormat';
 
@@ -7,13 +8,9 @@ import { useId, useState } from 'react';
 import { createSkill, updateSkill, type SkillApi } from '@/lib/api/skills';
 import { useAction } from '@/lib/useAction';
 import { useSkillLimits } from './useSkillLimits';
-import {
-  SkillDefault,
-  SkillDialog,
-  SkillErrorMessage,
-  SKILL_BUTTON,
-  SKILL_PRIMARY,
-} from './SkillDialog';
+import { SkillDialog, SkillErrorMessage, SKILL_BUTTON, SKILL_PRIMARY } from './SkillDialog';
+import { SkillDefault } from './SkillDefault';
+import '@/lib/i18n/dictionaries/skillLibrary';
 
 export function SkillEditor({
   skill,
@@ -24,6 +21,7 @@ export function SkillEditor({
   onClose: () => void;
   onSaved: (skill: SkillApi) => void;
 }) {
+  const t = useT();
   const editing = Boolean(skill);
   const limits = useSkillLimits();
   const largest = limits && formatFileSize(limits.max_skill_bytes);
@@ -36,7 +34,9 @@ export function SkillEditor({
 
   async function save() {
     if (limits && new TextEncoder().encode(instructions).length > limits.max_skill_bytes) {
-      throw new Error(`Skill instructions must be no larger than ${largest}.`);
+      throw new Error(
+        t('skillLibrary.instructionsTooLarge', { size: formatFileSize(limits.max_skill_bytes) }),
+      );
     }
     const content = {
       name: name.trim(),
@@ -53,13 +53,13 @@ export function SkillEditor({
 
   return (
     <SkillDialog
-      title={editing ? 'Edit skill' : 'Create skill'}
+      title={t(editing ? 'skillLibrary.edit' : 'skillLibrary.create')}
       busy={busy}
       onClose={onClose}
       footer={
         <>
           <button type="button" className={SKILL_BUTTON} disabled={busy} onClick={onClose}>
-            Cancel
+            {t('skills.cancel')}
           </button>
           <button
             type="submit"
@@ -68,7 +68,13 @@ export function SkillEditor({
             aria-disabled={busy}
             aria-busy={busy}
           >
-            {busy ? 'Saving…' : editing ? 'Save changes' : 'Create skill'}
+            {t(
+              busy
+                ? 'skillLibrary.saving'
+                : editing
+                  ? 'skillLibrary.saveChanges'
+                  : 'skillLibrary.create',
+            )}
           </button>
         </>
       }
@@ -81,7 +87,7 @@ export function SkillEditor({
         }}
         className="space-y-4"
       >
-        <FormField label="Name">
+        <FormField label={t('skillLibrary.name')}>
           {/* Read-only, not disabled, while the skill is saved: Enter here submits it, and a
               disabled field would lose focus. */}
           <input
@@ -90,11 +96,11 @@ export function SkillEditor({
             value={name}
             readOnly={busy}
             onChange={(event) => setName(event.target.value)}
-            placeholder="e.g. Code review"
+            placeholder={t('skillLibrary.namePlaceholder')}
             className="ui-input w-full"
           />
         </FormField>
-        <FormField label="Description" about="The agent decides from it when to use the skill.">
+        <FormField label={t('skillLibrary.description')} about={t('skillLibrary.descriptionAbout')}>
           <textarea
             required
             maxLength={limits?.max_description_length}
@@ -102,13 +108,15 @@ export function SkillEditor({
             value={description}
             disabled={busy}
             onChange={(event) => setDescription(event.target.value)}
-            placeholder="When should the agent use this skill?"
+            placeholder={t('skillLibrary.descriptionPlaceholder')}
             className="ui-input w-full"
           />
         </FormField>
         <FormField
-          label="Instructions"
-          hint={<>Markdown supported{largest ? ` · up to ${largest}` : ''}.</>}
+          label={t('skillLibrary.instructions')}
+          hint={
+            largest ? t('skillLibrary.markdownUpTo', { size: largest }) : t('skillLibrary.markdown')
+          }
         >
           <textarea
             required
@@ -116,7 +124,7 @@ export function SkillEditor({
             value={instructions}
             disabled={busy}
             onChange={(event) => setInstructions(event.target.value)}
-            placeholder="Describe the steps, conventions, and expected output…"
+            placeholder={t('skillLibrary.instructionsPlaceholder')}
             className="ui-input w-full font-mono leading-relaxed"
           />
         </FormField>

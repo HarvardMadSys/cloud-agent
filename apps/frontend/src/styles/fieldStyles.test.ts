@@ -19,7 +19,7 @@ const NOT_INPUTS: Record<string, string[]> = {
 /** Labels that are not over a field of a form, by a part of what they say. */
 const NOT_FIELDS: Record<string, string[]> = {
   // Names a search field.
-  'components/features/agents/mcp/McpCatalogBrowser.tsx': ['Search MCP servers'],
+  'components/features/agents/mcp/McpCatalogBrowser.tsx': ['mcpAdd.directory.search'],
   // A file's name, in the bar over its editor.
   'components/features/agents/mcp/McpImportStep.tsx': ['mcp.json'],
 };

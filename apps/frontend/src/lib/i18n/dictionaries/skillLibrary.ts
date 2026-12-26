@@ -1,0 +1,71 @@
+import { english } from '../english';
+
+/** The skills of Settings → Plugins & MCPs. A chat's own choice of skills is in `skills.ts`. */
+export const skillLibraryEn = english({
+  'skillLibrary.import': 'Import skill',
+  'skillLibrary.create': 'Create skill',
+  'skillLibrary.edit': 'Edit skill',
+  'skillLibrary.remove': 'Remove skill',
+  'skillLibrary.empty': 'No skills yet.',
+  'skillLibrary.saved': '{name} saved to your skills.',
+  'skillLibrary.defaultsSaved': 'Defaults updated for new tasks.',
+  'skillLibrary.removed': 'Skill removed from your library.',
+
+  'skillLibrary.source.created': 'Created by you',
+  'skillLibrary.source.uploaded': 'Uploaded file',
+  'skillLibrary.source.github': 'GitHub',
+  'skillLibrary.addedToday': 'Added today',
+  'skillLibrary.addedYesterday': 'Added yesterday',
+  'skillLibrary.addedDaysAgo': 'Added {count} days ago',
+  'skillLibrary.viewDetails': 'View details',
+  'skillLibrary.view': 'View {name}',
+  'skillLibrary.manage': 'Manage {name}',
+  'skillLibrary.autoUse': 'Auto-use',
+  'skillLibrary.autoUseHint': 'Automatically enable skills in new tasks',
+  'skillLibrary.autoUseOf': 'Auto-use {name} in new tasks',
+
+  'skillLibrary.loadingOne': 'Loading skill…',
+  'skillLibrary.refresh': 'Refresh skill',
+  'skillLibrary.version': 'Version {version}',
+  'skillLibrary.confirmRemove':
+    'Remove this skill from your library? Existing conversations keep their saved version.',
+  'skillLibrary.confirmRemoval': 'Confirm removal',
+  'skillLibrary.removing': 'Removing…',
+  'skillLibrary.done': 'Done',
+
+  'skillLibrary.name': 'Name',
+  'skillLibrary.namePlaceholder': 'e.g. Code review',
+  'skillLibrary.description': 'Description',
+  'skillLibrary.descriptionAbout': 'The agent decides from it when to use the skill.',
+  'skillLibrary.descriptionPlaceholder': 'When should the agent use this skill?',
+  'skillLibrary.instructions': 'Instructions',
+  'skillLibrary.markdown': 'Markdown supported.',
+  'skillLibrary.markdownUpTo': 'Markdown supported · up to {size}.',
+  'skillLibrary.instructionsPlaceholder': 'Describe the steps, conventions, and expected output…',
+  'skillLibrary.useByDefault': 'Use by default in new tasks',
+  'skillLibrary.instructionsTooLarge': 'Skill instructions must be no larger than {size}.',
+  'skillLibrary.saving': 'Saving…',
+  'skillLibrary.saveChanges': 'Save changes',
+
+  'skillLibrary.importSource': 'Import source',
+  'skillLibrary.upload': 'Upload SKILL.md',
+  'skillLibrary.githubUrl': 'GitHub URL',
+  'skillLibrary.githubUrlHint':
+    'A skill folder or its SKILL.md. A private repository is read with your connected GitHub account.',
+  'skillLibrary.file': 'Skill file',
+  'skillLibrary.fileHint': 'Starts with YAML frontmatter that has a name and a description.',
+  'skillLibrary.fileHintUpTo':
+    'Up to {size}. Starts with YAML frontmatter that has a name and a description.',
+  'skillLibrary.urlMissing': 'Enter a GitHub URL.',
+  'skillLibrary.fileMissing': 'Choose a SKILL.md file.',
+  'skillLibrary.fileTooLarge': 'SKILL.md must be no larger than {size}.',
+  'skillLibrary.fileNotText': 'SKILL.md must be UTF-8 text without NUL characters.',
+  'skillLibrary.review': 'Review skill',
+  'skillLibrary.back': 'Back',
+  'skillLibrary.preview': 'Preview skill',
+  'skillLibrary.reading': 'Reading…',
+  'skillLibrary.importing': 'Importing…',
+  'skillLibrary.fileAbout':
+    'Only the instructions in this file are imported. Files and scripts it refers to are not included.',
+  'skillLibrary.revision': 'Revision {revision}',
+});

@@ -60,37 +60,6 @@ export type McpImportPreviewApi = Sent<ApiSchemas['ImportPreview']>;
 /** `redirect_uri` is the callback to register with a provider that requires an OAuth app. */
 type McpAuthorizeApi = Sent<ApiSchemas['AuthorizeResponse']>;
 
-/** Check an untrusted sign-in destination immediately before browser navigation. */
-export function validateMcpAuthorizationUrl(value: string): string {
-  const error = new Error('This server returned an unsafe sign-in address.');
-  if (
-    typeof value !== 'string' ||
-    !/^https:\/\//i.test(value) ||
-    /\s|\\/.test(value) ||
-    Array.from(value).some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)
-  ) {
-    throw error;
-  }
-  let url: URL;
-  try {
-    // No base URL: relative and protocol-relative addresses are not accepted.
-    url = new URL(value);
-  } catch {
-    throw error;
-  }
-  const authority = value.slice(value.indexOf('://') + 3).split(/[/?#]/, 1)[0];
-  if (
-    url.protocol !== 'https:' ||
-    !url.hostname ||
-    !authority ||
-    authority.includes('@') ||
-    value.includes('#')
-  ) {
-    throw error;
-  }
-  return value;
-}
-
 /**
  * `location` `sandbox`: its calls do not pass the relay, so no policy applies.
  * `selection_pending`: the platform mapped this binding without its owner choosing; every
