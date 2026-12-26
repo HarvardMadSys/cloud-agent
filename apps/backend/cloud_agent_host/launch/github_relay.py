@@ -22,12 +22,14 @@ class GitHubRelayFacet(LaunchFacet):
     author_name: str
     author_email: str
     coauthor: str
+    repositories: tuple[tuple[str, str], ...] = ()
 
     @override
     def fingerprint(self) -> Mapping[str, object]:
         return {
             "github": (self.credential, self.author_name, self.author_email, self.coauthor),
             "github_repo": self.repo,
+            "github_repositories": self.repositories,
         }
 
     @override

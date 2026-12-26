@@ -49,6 +49,7 @@ from cloud_agent.storage.repositories.pending_messages import PostgresPendingMes
 from cloud_agent.storage.repositories.profiling_control import (
     PostgresProfilingControlRepository,
 )
+from cloud_agent.storage.repositories.projects import PostgresProjectRepository
 from cloud_agent.storage.repositories.residency import PostgresResidencyRepository
 from cloud_agent.storage.repositories.sandbox.repository import PostgresSandboxRepository
 from cloud_agent.storage.repositories.sandbox_incidents import PostgresSandboxIncidentRepository
@@ -105,6 +106,7 @@ __all__ = [
     "PostgresOwnerWorkRepository",
     "PostgresPendingMessageRepository",
     "PostgresProfilingControlRepository",
+    "PostgresProjectRepository",
     "PostgresResidencyRepository",
     "PostgresSandboxIncidentRepository",
     "PostgresSandboxRepository",

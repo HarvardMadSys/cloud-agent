@@ -9,9 +9,14 @@ from cloud_agent.domain.execution import QUEUED, RUNNING, SUCCEEDED
 from cloud_agent.domain.sandbox_group import GroupState
 from cloud_agent.goals.models import GoalView
 from cloud_agent.schemas.events import EVENT_TYPE_PATTERN
-from cloud_agent.schemas.jobs import BASE_REF_METADATA_KEY, AgentJobResponse
+from cloud_agent.schemas.jobs import (
+    BASE_REF_METADATA_KEY,
+    AgentJobResponse,
+    AgentPullRequestSummary,
+)
 from cloud_agent.schemas.mcp import McpBindingSummary
 from cloud_agent.schemas.messages import AgentPendingMessageAttachment, AgentPendingMessageResponse
+from cloud_agent.schemas.projects import ThreadRepositoryView
 from cloud_agent.schemas.resources import (
     AgentAttemptSummary,
     AttemptResources,
@@ -167,6 +172,17 @@ def _job_response(
         parent_job_id=job.get("parent_job_id"),
         turn_no=job["turn_no"],
         repo=job["repo"],
+        project_id=job.get("project_id"),
+        project_name=job.get("project_name"),
+        repositories=[
+            ThreadRepositoryView(
+                repo=entry["repo"],
+                mount_path=entry["mount_path"],
+                base_sha=entry.get("base_sha"),
+                ordinal=int(entry.get("ordinal", idx)),
+            )
+            for idx, entry in enumerate(job.get("thread_repositories") or [])
+        ],
         task_prompt=job["task_prompt"],
         thread_preview=bool(job.get("thread_preview")),
         title=job.get("title"),
@@ -181,7 +197,7 @@ def _job_response(
         # A temporary workspace publishes nothing, so it has no branch.
         output_branch=(
             None
-            if job["repo"] is None
+            if job["repo"] is None and not job.get("project_id")
             else branch_name_for(sandbox.get("origin_thread_id") or job["thread_id"])
         ),
         state=job["state"],
@@ -221,6 +237,9 @@ def _job_response(
         native_fork_unavailable=fork_blocker,
         mid_turn_input_supported=mid_turn_input_supported(job),
         workspace_pr_url=sandbox.get("workspace_pr_url"),
+        workspace_pull_requests=[
+            AgentPullRequestSummary(**pr) for pr in (sandbox.get("workspace_pull_requests") or [])
+        ],
         workspace_epoch=sandbox.get("workspace_epoch"),
         started_at=_iso((telemetry or {}).get("started_at")),
         finished_at=_iso((telemetry or {}).get("finished_at")),

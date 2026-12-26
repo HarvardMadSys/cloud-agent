@@ -58,6 +58,11 @@ import {
   type SidebarPinUpdate,
   type RowActions,
 } from './SidebarRows';
+import {
+  projectFolderActions,
+  SidebarProjectModals,
+  useSidebarProjectModals,
+} from './useSidebarProjectModals';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
@@ -120,6 +125,7 @@ export function AgentsSidebar({
     error: projectsError,
     reload: reloadProjects,
   } = useAgentProjects(false, active);
+  const projectModals = useSidebarProjectModals(reloadProjects);
   const { refresh, refreshRef, reload, activityMoved } = useSidebarRefresh({
     active,
     userId,
@@ -535,6 +541,9 @@ export function AgentsSidebar({
                 <ProjectFolder
                   key={folder.repo}
                   repo={folder.repo}
+                  projectName={folder.project_name}
+                  repositories={folder.repositories}
+                  {...projectFolderActions(folder, projectModals)}
                   active={activeRepo === folder.repo}
                   activeCount={folder.active_count}
                   expanded={preferences.expanded[folder.repo] ?? folder.repo === defaultRepo}
@@ -603,6 +612,7 @@ export function AgentsSidebar({
           onConfirm={() => void confirmDelete(pendingDelete)}
         />
       ) : null}
+      <SidebarProjectModals shown={shown} modals={projectModals} />
     </>
   );
 }

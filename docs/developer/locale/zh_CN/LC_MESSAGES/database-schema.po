@@ -902,23 +902,62 @@ msgstr ""
 "attempt，并把它那一轮重新排队、取消或判为失败。删除对话是软删除：排队中的轮次被取消，正在运行的轮次被要求停止，上传的文件和待发送消息被删除，而轮次、attempt、事件和对话记录都保留下来。"
 
 #: ../developer/database-schema.md
+msgid "`agent_projects`"
+msgstr ""
+
+#: ../developer/database-schema.md
+msgid ""
+"One named multi-repository project of one owner: its name, normalized "
+"name, optimistic `revision`, and soft-delete stamp (`deleted_at`). Active"
+" project names are unique per owner, case-insensitively."
+msgstr "某个所有者的一个多仓库命名项目：名称、规范化名称、乐观锁 `revision`，以及软删除时间戳（`deleted_at`）。同一所有者下活跃项目的名称不区分大小写唯一。"
+
+#: ../developer/database-schema.md
+msgid "`0182_multi_repo_projects.py`"
+msgstr ""
+
+#: ../developer/database-schema.md
+msgid "`agent_project_repositories`"
+msgstr ""
+
+#: ../developer/database-schema.md
+msgid ""
+"One repository bound to a named project: its `owner/name`, its safe "
+"subdirectory `mount_path` under `/workspace`, and its display `ordinal` "
+"(0–9). Deleted with its project."
+msgstr "绑定到某个命名项目的一个仓库：`owner/name`、在 `/workspace` 下的安全子目录 `mount_path`，以及显示顺序 `ordinal`（0–9）。随所属项目一并删除。"
+
+#: ../developer/database-schema.md
 msgid "`agent_threads`"
 msgstr ""
 
 #: ../developer/database-schema.md
 msgid ""
-"One conversation of one owner: its repository (none for a temporary "
-"workspace), title, execution profile and environment binding, its "
-"archive, pin and delete stamps, the state of its goal and of its queue of"
-" pending messages, and the time of its latest activity, which two partial"
-" indexes keep in the conversation list's order. A side chat names the "
-"conversation it was opened beside (`side_chat_of`, added in "
-"`0160_side_chat_threads.py`); the owner's lists leave it out, and that "
-"conversation's archive and delete take it along."
+"One conversation of one owner: its repository (`repo`) or named project "
+"(`project_id`, added in `0182_multi_repo_projects.py`, mutually exclusive"
+" with `repo`; both null for a temporary workspace), title, execution "
+"profile and environment binding, its archive, pin and delete stamps, the "
+"state of its goal and of its queue of pending messages, and the time of "
+"its latest activity, which two partial indexes keep in the conversation "
+"list's order. A side chat names the conversation it was opened beside "
+"(`side_chat_of`, added in `0160_side_chat_threads.py`); the owner's lists"
+" leave it out, and that conversation's archive and delete take it along."
 msgstr ""
-"某个所有者的一个对话：仓库（临时工作区没有仓库）、标题、execution profile "
+"某个所有者的一个对话：仓库（`repo`）或命名项目（`project_id`，在 `0182_multi_repo_projects.py` 中新增，与 `repo` 互斥；临时工作区两者均为空）、标题、execution profile "
 "和环境绑定，归档、置顶和删除的时间戳，目标和待发送消息队列的状态，以及最近一次活动的时间，两个部分索引按对话列表的顺序收录它。侧聊记下它旁边的那个对话（`side_chat_of`，在"
 " `0160_side_chat_threads.py` 中加入）；所有者的列表不列出侧聊，那个对话归档或删除时，侧聊也随之归档或删除。"
+
+#: ../developer/database-schema.md
+msgid "`agent_thread_repositories`"
+msgstr ""
+
+#: ../developer/database-schema.md
+msgid ""
+"One repository frozen on a named-project conversation when it was created"
+" (and copied by Fork): its `repo`, `mount_path`, `ordinal` and the "
+"`base_sha` checked out on its first turn, so later edits to the project "
+"affect new conversations only."
+msgstr "命名项目对话在创建时冻结（并由 Fork 复制）的一个仓库：`repo`、`mount_path`、`ordinal` 以及首轮检出的 `base_sha`，使项目后续的编辑只影响新建对话。"
 
 #: ../developer/database-schema.md
 msgid "`baseline/conversations.py`"
@@ -1574,9 +1613,11 @@ msgstr ""
 #: ../developer/database-schema.md
 msgid ""
 "One environment: an owner's personal environment for a repository, a "
-"team's environment for a repository, or the owner's single row of global "
-"variables. Archiving hides it; nothing but account erasure deletes it."
-msgstr "一个环境：所有者针对某个仓库的个人环境、团队针对某个仓库的环境，或者所有者唯一的一行全局变量。归档会隐藏它；只有彻底清除账号才会删除它。"
+"team's environment for a repository, a Named Project's built-in 1:1 "
+"environment (`project_id`, since `0183_project_env_and_memory.py`), or "
+"the owner's single row of global variables (`repo IS NULL AND project_id "
+"IS NULL`). Archiving hides it; nothing but account erasure deletes it."
+msgstr "一个环境：所有者针对某个仓库的个人环境、团队针对某个仓库的环境、命名项目内置的 1:1 环境（`project_id`，自 `0183_project_env_and_memory.py` 起），或者所有者唯一的一行全局变量（`repo IS NULL AND project_id IS NULL`）。归档会隐藏它；只有彻底清除账号才会删除它。"
 
 #: ../developer/database-schema.md
 msgid "`baseline/environments.py`"
@@ -2061,16 +2102,18 @@ msgstr ""
 msgid ""
 "One memory of up to 240 characters that an agent or the owner saved, or "
 "that was imported from the notes an agent's CLI keeps in a chat's "
-"sandbox, for one repository or for all the owner's projects. An imported "
-"memory is `pending`, given to no task, until the owner approves it (since"
-" `0161_pending_native_memories.py`); at most 30 wait per repository. A "
-"scope keeps 30 active: past that, the least recently used imported memory"
-" is archived, or else the least recently used one an agent saved, and "
-"archived memories are deleted after 90 days."
+"sandbox, for one repository, for one Named Project (`project_id`, since "
+"`0183_project_env_and_memory.py`), or for all the owner's projects (`repo"
+" IS NULL AND project_id IS NULL`). An imported memory is `pending`, given"
+" to no task, until the owner approves it (since "
+"`0161_pending_native_memories.py`); at most 30 wait per repository or "
+"project. A scope keeps 30 active: past that, the least recently used "
+"imported memory is archived, or else the least recently used one an agent"
+" saved, and archived memories are deleted after 90 days."
 msgstr ""
 "agent 或所有者保存的一条记忆，或从 agent 的 CLI 在对话沙箱中保存的笔记导入的一条记忆，最多 240 "
-"个字符，作用于某个仓库，或所有者的全部项目。导入的记忆处于 `pending` 状态，在所有者批准之前不会交给任何任务（自 "
-"`0161_pending_native_memories.py` 起）；每个仓库最多 30 条等待批准。每个作用范围最多保留 30 "
+"个字符，作用于某个仓库、某个命名项目（`project_id`，自 `0183_project_env_and_memory.py` 起），或所有者的全部项目（`repo IS NULL AND project_id IS NULL`）。导入的记忆处于 `pending` 状态，在所有者批准之前不会交给任何任务（自 "
+"`0161_pending_native_memories.py` 起）；每个仓库或项目最多 30 条等待批准。每个作用范围最多保留 30 "
 "条活跃记忆：超出时，归档导入的记忆中最久未用的一条，没有导入的记忆时则归档 agent 保存的记忆中最久未用的一条，归档的记忆 90 天后删除。"
 
 #: ../developer/database-schema.md
@@ -2079,17 +2122,18 @@ msgstr ""
 
 #: ../developer/database-schema.md
 msgid ""
-"Whether memory is on for one owner in one scope, `''` standing for all "
-"projects, and, for a repository, whether the notes Claude Code keeps in "
-"its sandboxes are imported (`native_import`, added in "
-"`0151_native_memory_imports.py`): `NULL` is no choice, which imports, "
-"since `0152_native_import_default.py`. No row means memory on and, for a "
-"repository, importing on."
+"Whether memory is on for one owner in one scope (`repo` or `project_id`, "
+"with `''` for both standing for all projects), and, for a repository or "
+"Named Project, whether the notes Claude Code keeps in its sandboxes are "
+"imported (`native_import`, added in `0151_native_memory_imports.py`, "
+"extended with `project_id` in `0183_project_env_and_memory.py`): `NULL` "
+"is no choice, which imports, since `0152_native_import_default.py`. No "
+"row means memory on and, for a repository or project, importing on."
 msgstr ""
-"某个所有者在某个作用范围内是否开启记忆，`''` 表示全部项目；对于仓库，还记录是否导入 Claude Code "
-"在其沙箱中保存的笔记（`native_import`，在 `0151_native_memory_imports.py` 中新增）：自 "
+"某个所有者在某个作用范围（`repo` 或 `project_id`，两者均为 `''` 时表示全部项目）内是否开启记忆；对于仓库或命名项目，还记录是否导入 Claude Code "
+"在其沙箱中保存的笔记（`native_import`，在 `0151_native_memory_imports.py` 中新增，并在 `0183_project_env_and_memory.py` 中扩展了 `project_id`）：自 "
 "`0152_native_import_default.py` 起，`NULL` "
-"表示尚未选择，此时会导入。没有对应行即为开启记忆，对于仓库也开启导入。"
+"表示尚未选择，此时会导入。没有对应行即为开启记忆，对于仓库或项目也开启导入。"
 
 #: ../developer/database-schema.md
 msgid "`agent_native_memory_imports`"
@@ -2097,14 +2141,15 @@ msgstr ""
 
 #: ../developer/database-schema.md
 msgid ""
-"One text imported into an owner's repository memory from the notes an "
-"agent's CLI keeps in its sandbox: the SHA-256 of its comparison key, the "
-"note's name, and the memory it became (`NULL` once that memory is "
-"deleted). A text recorded here is never imported again, and each "
-"repository keeps the 512 its sandboxes sent most recently."
+"One text imported into an owner's repository or Named Project "
+"(`project_id`, since `0183_project_env_and_memory.py`) memory from the "
+"notes an agent's CLI keeps in its sandbox: the SHA-256 of its comparison "
+"key, the note's name, and the memory it became (`NULL` once that memory "
+"is deleted). A text recorded here is never imported again, and each scope"
+" keeps the 512 its sandboxes sent most recently."
 msgstr ""
-"从 agent 的 CLI 在沙箱中保存的笔记导入所有者仓库记忆的一段文本：它的比较键的 "
-"SHA-256、笔记的名称，以及它成为的那条记忆（该记忆删除后为 `NULL`）。记录在这里的文本不会再次导入，每个仓库保留其沙箱最近发送过的 "
+"从 agent 的 CLI 在沙箱中保存的笔记导入所有者仓库或命名项目（`project_id`，自 `0183_project_env_and_memory.py` 起）记忆的一段文本：它的比较键的 "
+"SHA-256、笔记的名称，以及它成为的那条记忆（该记忆删除后为 `NULL`）。记录在这里的文本不会再次导入，每个范围保留其沙箱最近发送过的 "
 "512 条记录。"
 
 #: ../developer/database-schema.md

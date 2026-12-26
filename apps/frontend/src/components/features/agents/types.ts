@@ -200,6 +200,8 @@ export interface AgentWorkspaceGitChange {
   path: string;
   /** The name a renamed file had, where one entry stands for both names. */
   from?: string;
+  repo?: string | null;
+  mount_path?: string | null;
 }
 
 export interface AgentDiffFile {
@@ -307,6 +309,22 @@ export interface GoalTurn {
   evidence?: string[];
 }
 
+export interface AgentJobRepository {
+  repo: string;
+  mountPath: string;
+  baseSha?: string | null;
+  ordinal: number;
+}
+
+export interface AgentWorkspacePullRequest {
+  repo: string;
+  number: number;
+  url: string;
+  headRef?: string | null;
+  baseRef?: string | null;
+  draft: boolean;
+}
+
 export interface AgentJob {
   skills?: SelectedSkillApi[];
   goal?: AgentGoal;
@@ -342,6 +360,10 @@ export interface AgentJob {
    */
   threadPreview?: true;
   repo: string;
+  projectId?: string;
+  projectName?: string;
+  repositories?: AgentJobRepository[];
+  workspacePullRequests?: AgentWorkspacePullRequest[];
   baseRef?: string;
   baseSha: string;
   branch: string;

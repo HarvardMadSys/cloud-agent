@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
@@ -23,7 +23,9 @@ def session_query(*, archived: bool, filter_repo: bool = False) -> str:
     """
     sort_at = "t.archived_at" if archived else "j.created_at"
     repo_filter = (
-        "AND ($5::text IS NULL OR t.repo = $5) AND (NOT $9::boolean OR t.repo IS NULL)"
+        "AND ($5::text IS NULL OR t.repo = $5) "
+        "AND (NOT $9::boolean OR (t.repo IS NULL AND t.project_id IS NULL)) "
+        "AND ($10::text IS NULL OR t.project_id = $10)"
         if filter_repo
         else ""
     )
@@ -67,9 +69,13 @@ def session_cursor_scope(
     state: str | None,
     *,
     temporary: bool = False,
+    project_id: str | None = None,
 ) -> str:
     """Bind pagination to the same owner's filter selection."""
-    return cursor_scope([user_id, archived, search, repo, state, temporary])
+    parts: list[Any] = [user_id, archived, search, repo, state, temporary]
+    if project_id is not None:
+        parts.append(project_id)
+    return cursor_scope(parts)
 
 
 class SessionCursor(BaseModel):

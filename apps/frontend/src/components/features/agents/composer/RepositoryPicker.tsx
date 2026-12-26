@@ -12,11 +12,18 @@ import {
   type RefObject,
 } from 'react';
 import { useT } from '@/components/providers';
-import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
+import type { NamedProjectApi } from '@/lib/api/projects';
+import {
+  isNamedProject,
+  namedProjectId,
+  namedProjectKey,
+  TEMPORARY_WORKSPACE,
+} from '@/lib/temporaryWorkspace';
 import {
   MENU_EMPTY_START,
   MENU_FOOTER,
   MENU_FOOTER_ACTION,
+  MENU_HEADING,
   MENU_POSITIONED,
   MENU_ROW,
   MENU_ROW_SELECTED,
@@ -28,6 +35,7 @@ import { useDismissOutside } from '@/components/ui/useDismissOutside';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import { CheckIcon, GitHubMark, PlusIcon } from '@/components/ui/icons';
 import { SearchField } from '@/components/ui/SearchField';
+import { MultiRepoProjectMark } from '../projects/ProjectIcons';
 import { useComposerPlacement } from './composerFrame';
 import { TOOLBAR_CONTROL } from './composerMenuStyles';
 import { isComposingText } from '@/lib/keyboardShortcuts';
@@ -65,8 +73,274 @@ function TemporaryMark({ className }: { className: string }) {
   );
 }
 
+function filterNamedProjects(
+  projects: readonly NamedProjectApi[],
+  needle: string,
+): NamedProjectApi[] {
+  if (!needle) return [...projects];
+  return projects.filter(
+    (project) =>
+      project.name.toLocaleLowerCase().includes(needle) ||
+      project.repositories.some((item) => item.repo.toLocaleLowerCase().includes(needle)),
+  );
+}
+
+function firstMatchKey(
+  needle: string,
+  projectMatches: NamedProjectApi[],
+  matches: string[],
+  showTemporary: boolean,
+): string | undefined {
+  if (!needle) return TEMPORARY_WORKSPACE;
+  if (projectMatches[0]) return namedProjectKey(projectMatches[0].id);
+  if (matches[0]) return matches[0];
+  return showTemporary ? TEMPORARY_WORKSPACE : undefined;
+}
+
+function resolvePickerSearch(
+  sorted: string[],
+  namedProjects: readonly NamedProjectApi[],
+  disconnected: boolean,
+  query: string,
+  temporaryName: string,
+) {
+  const needle = query.trim().toLocaleLowerCase();
+  const matches = needle
+    ? sorted.filter((repo) => repo.toLocaleLowerCase().includes(needle))
+    : sorted;
+  const projectMatches = disconnected ? [] : filterNamedProjects(namedProjects, needle);
+  const showTemporary = !needle || temporaryName.toLocaleLowerCase().includes(needle);
+  const first = firstMatchKey(needle, projectMatches, matches, showTemporary);
+  const emptyList = projectMatches.length === 0 && matches.length === 0;
+  const nothingToChoose = needle ? emptyList && !showTemporary : emptyList && !disconnected;
+  return { needle, matches, projectMatches, showTemporary, first, nothingToChoose };
+}
+
+function resolvePickerTrigger(
+  value: string,
+  namedProjects: readonly NamedProjectApi[],
+  t: ReturnType<typeof useT>,
+) {
+  if (value === TEMPORARY_WORKSPACE) {
+    const shown = t('temporaryWorkspace.name');
+    return {
+      temporary: true,
+      named: false,
+      shown,
+      triggerLabel: shown,
+      triggerTitle: t('temporaryWorkspace.optionHint'),
+    };
+  }
+  if (isNamedProject(value)) {
+    const selectedProject = namedProjects.find((project) => project.id === namedProjectId(value));
+    const shown = selectedProject?.name ?? t('projects.unnamed');
+    const summary = selectedProject?.repositories.map((item) => item.repo).join(', ');
+    return {
+      temporary: false,
+      named: true,
+      shown,
+      triggerLabel: shown,
+      triggerTitle: selectedProject && summary ? `${selectedProject.name} (${summary})` : shown,
+    };
+  }
+  const [, name] = splitRepository(value);
+  return {
+    temporary: false,
+    named: false,
+    shown: value,
+    triggerLabel: value ? name : t('composer.repositoryPlaceholder'),
+    triggerTitle: value || t('composer.repositoryPlaceholder'),
+  };
+}
+
+function PickerTriggerIcon({ temporary, named }: { temporary: boolean; named: boolean }) {
+  if (temporary) return <TemporaryMark className={`h-4 w-4 shrink-0 ${PROJECT_INK}`} />;
+  if (named) return <MultiRepoProjectMark className={`h-4 w-4 shrink-0 ${PROJECT_INK}`} />;
+  return <GitHubMark className={PROJECT_INK} />;
+}
+
+function RepositoryPickerFooter({
+  disconnected,
+  onConnect,
+  onConfigure,
+  onCreate,
+  onCreateProject,
+  createDisabled,
+  onRefresh,
+  refreshing,
+  onClose,
+  onDismiss,
+}: {
+  disconnected: boolean;
+  onConnect?: () => void;
+  onConfigure?: () => void;
+  onCreate: () => void;
+  onCreateProject?: () => void;
+  createDisabled: boolean;
+  onRefresh: () => void;
+  refreshing: boolean;
+  onClose: () => void;
+  onDismiss: () => void;
+}) {
+  const t = useT();
+  if (disconnected) {
+    if (!onConnect) return null;
+    return (
+      <div className={MENU_FOOTER}>
+        <button
+          type="button"
+          onClick={() => {
+            onDismiss();
+            onConnect();
+          }}
+          className={MENU_FOOTER_ACTION}
+        >
+          <GitHubMark />
+          <span className="truncate">{t('temporaryWorkspace.connect')}</span>
+        </button>
+      </div>
+    );
+  }
+  const configure = (
+    <>
+      <PlusIcon />
+      <span className="truncate">{t('composer.repositoryConfigure')}</span>
+    </>
+  );
+  return (
+    <>
+      {/* No padding above or below: on a phone the list needs the room. */}
+      <div className="shrink-0 border-t border-border px-1.5">
+        {onCreateProject ? (
+          <button
+            type="button"
+            disabled={createDisabled}
+            onClick={() => {
+              onClose();
+              onCreateProject();
+            }}
+            className={`${MENU_ROW} font-medium`}
+          >
+            <span aria-hidden="true" className="w-4 text-center">
+              +
+            </span>
+            {t('projects.createAction')}
+          </button>
+        ) : null}
+        <button
+          type="button"
+          disabled={createDisabled}
+          onClick={() => {
+            onClose();
+            onCreate();
+          }}
+          className={`${MENU_ROW} font-medium`}
+        >
+          <span aria-hidden="true" className="w-4 text-center">
+            +
+          </span>
+          {t('repositoryCreate.title')}
+        </button>
+      </div>
+      <div className={MENU_FOOTER}>
+        <a
+          href="https://github.com/new"
+          target="_blank"
+          rel="noreferrer"
+          className={MENU_FOOTER_ACTION}
+        >
+          <GitHubMark />
+          <span className="truncate">{t('composer.repositoryCreate')}</span>
+          <span aria-hidden="true" className="shrink-0">
+            ↗
+          </span>{' '}
+          <span className="sr-only">{t('common.opensInNewTab')}</span>
+        </a>
+        {onConfigure ? (
+          <button
+            type="button"
+            onClick={() => {
+              onDismiss();
+              onConfigure();
+            }}
+            className={MENU_FOOTER_ACTION}
+          >
+            {configure}
+          </button>
+        ) : (
+          <Link href="/settings/integrations" className={MENU_FOOTER_ACTION}>
+            {configure}
+          </Link>
+        )}
+        <button
+          type="button"
+          onClick={onRefresh}
+          aria-disabled={refreshing}
+          className={`${MENU_FOOTER_ACTION} ui-button-held flex-none`}
+        >
+          {refreshing ? t('composer.repositoryRefreshing') : t('composer.repositoryRefresh')}
+        </button>
+      </div>
+    </>
+  );
+}
+
+function NamedProjectsSection({
+  projects,
+  showRepoHeading,
+  value,
+  onChoose,
+}: {
+  projects: NamedProjectApi[];
+  showRepoHeading: boolean;
+  value: string;
+  onChoose: (key: string) => void;
+}) {
+  const t = useT();
+  if (projects.length === 0) return null;
+  return (
+    <>
+      <div className={`${MENU_HEADING} px-2.5 pt-1.5 pb-0.5`}>{t('projects.groupHeading')}</div>
+      {projects.map((project) => {
+        const key = namedProjectKey(project.id);
+        const selected = value === key;
+        const summary = project.repositories.map((item) => item.repo).join(', ');
+        return (
+          <button
+            key={key}
+            type="button"
+            data-repository-option
+            aria-label={project.name}
+            aria-current={selected ? 'true' : undefined}
+            title={summary ? `${project.name} (${summary})` : project.name}
+            onClick={() => onChoose(key)}
+            className={selected ? MENU_ROW_SELECTED : MENU_ROW}
+          >
+            <MultiRepoProjectMark className="h-4 w-4 shrink-0 text-muted" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">{project.name}</span>
+              {summary ? (
+                <span className="block truncate text-[12px] font-normal leading-4 text-secondary">
+                  {summary}
+                </span>
+              ) : null}
+            </span>
+            {selected ? <CheckIcon className="text-accent" /> : null}
+          </button>
+        );
+      })}
+      {showRepoHeading ? (
+        <div className={`${MENU_HEADING} px-2.5 pt-2 pb-0.5`}>
+          {t('projects.repositoriesHeading')}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 export function RepositoryPicker({
   repos,
+  namedProjects = [],
   value,
   onChange,
   open,
@@ -75,12 +349,14 @@ export function RepositoryPicker({
   refreshing,
   onConfigure,
   onCreate,
+  onCreateProject,
   createDisabled,
   returnFocusTo,
   disconnected,
   onConnect,
 }: {
   repos: string[];
+  namedProjects?: NamedProjectApi[];
   value: string;
   onChange: (repo: string) => void;
   open: boolean;
@@ -90,6 +366,7 @@ export function RepositoryPicker({
   /** Go straight to GitHub to add repositories; without it, the Integrations page. */
   onConfigure?: () => void;
   onCreate: () => void;
+  onCreateProject?: () => void;
   createDisabled: boolean;
   /** Where focus goes after a choice; the trigger by default. */
   returnFocusTo?: RefObject<HTMLElement>;
@@ -114,22 +391,9 @@ export function RepositoryPicker({
       [...new Set(repos)].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })),
     [repos],
   );
-  const needle = query.trim().toLocaleLowerCase();
-  const matches = needle
-    ? sorted.filter((repo) => repo.toLocaleLowerCase().includes(needle))
-    : sorted;
   const temporaryLabel = t('temporaryWorkspace.option');
-  // Found by its name only: "(no repository)" would answer a search for a repository. Under a
-  // search the repositories come first, and Enter takes the first row shown either way.
-  const showTemporary =
-    !needle || t('temporaryWorkspace.name').toLocaleLowerCase().includes(needle);
-  const first = needle
-    ? (matches[0] ?? (showTemporary ? TEMPORARY_WORKSPACE : undefined))
-    : TEMPORARY_WORKSPACE;
-  // Nothing matches the search; or, connected, no repository has been given to the App yet.
-  const nothingToChoose = needle
-    ? matches.length === 0 && !showTemporary
-    : sorted.length === 0 && !disconnected;
+  const { needle, matches, projectMatches, showTemporary, first, nothingToChoose } =
+    resolvePickerSearch(sorted, namedProjects, disconnected, query, t('temporaryWorkspace.name'));
 
   // The open menu must own the caret, also when a restored draft opens it during a config update.
   useLayoutEffect(() => {
@@ -152,10 +416,12 @@ export function RepositoryPicker({
     (returnFocusTo?.current ?? trigger.current)?.focus();
   }
 
-  const temporary = value === TEMPORARY_WORKSPACE;
+  const { temporary, named, shown, triggerLabel, triggerTitle } = resolvePickerTrigger(
+    value,
+    namedProjects,
+    t,
+  );
   const rowClass = (chosen: boolean) => (chosen ? MENU_ROW_SELECTED : MENU_ROW);
-  const shown = temporary ? t('temporaryWorkspace.name') : value;
-  const [, name] = splitRepository(value);
   const temporaryRow = showTemporary ? (
     <button
       type="button"
@@ -176,12 +442,6 @@ export function RepositoryPicker({
       {temporary ? <CheckIcon className="text-accent" /> : null}
     </button>
   ) : null;
-  const configure = (
-    <>
-      <PlusIcon />
-      <span className="truncate">{t('composer.repositoryConfigure')}</span>
-    </>
-  );
 
   return (
     <>
@@ -192,27 +452,17 @@ export function RepositoryPicker({
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         aria-label={`${t('composer.repository')}: ${shown || t('composer.repositoryPlaceholder')}`}
-        title={
-          temporary
-            ? t('temporaryWorkspace.optionHint')
-            : value || t('composer.repositoryPlaceholder')
-        }
+        title={triggerTitle}
         onClick={() => onOpenChange(!open)}
         data-chosen={Boolean(value)}
         className={`ui-focus-ring group inline-flex min-w-0 max-w-full items-center font-medium ui-press-wide hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11 ${TOOLBAR_CONTROL} ${
           open ? 'bg-surface-hover' : ''
         } ${value ? 'text-foreground' : 'text-accent'}`}
       >
-        {temporary ? (
-          <TemporaryMark className={`h-4 w-4 shrink-0 ${PROJECT_INK}`} />
-        ) : (
-          <GitHubMark className={PROJECT_INK} />
-        )}
+        <PickerTriggerIcon temporary={temporary} named={named} />
         {/* The name alone: the owner repeats across most rows and would take the room the name
             needs. */}
-        <span className="min-w-0 max-w-[16rem] truncate">
-          {temporary ? shown : value ? name : t('composer.repositoryPlaceholder')}
-        </span>
+        <span className="min-w-0 max-w-[16rem] truncate">{triggerLabel}</span>
         <PopupChevron open={open} />
       </button>
       {open ? (
@@ -246,6 +496,12 @@ export function RepositoryPicker({
           />
           <div className={`${MENU_SCROLL} border-t border-border pt-1`}>
             {needle ? null : temporaryRow}
+            <NamedProjectsSection
+              projects={projectMatches}
+              showRepoHeading={matches.length > 0}
+              value={value}
+              onChoose={choose}
+            />
             {matches.map((repo) => {
               const [repoOwner, repoName] = splitRepository(repo);
               return (
@@ -277,81 +533,18 @@ export function RepositoryPicker({
               </p>
             ) : null}
           </div>
-          {disconnected && onConnect ? (
-            <div className={MENU_FOOTER}>
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenChange(false);
-                  onConnect();
-                }}
-                className={MENU_FOOTER_ACTION}
-              >
-                <GitHubMark />
-                <span className="truncate">{t('temporaryWorkspace.connect')}</span>
-              </button>
-            </div>
-          ) : null}
-          {disconnected ? null : (
-            // No padding above or below: on a phone the list needs the room.
-            <div className="shrink-0 border-t border-border px-1.5">
-              <button
-                type="button"
-                disabled={createDisabled}
-                onClick={() => {
-                  close();
-                  onCreate();
-                }}
-                className={`${MENU_ROW} font-medium`}
-              >
-                <span aria-hidden="true" className="w-4 text-center">
-                  +
-                </span>
-                {t('repositoryCreate.title')}
-              </button>
-            </div>
-          )}
-          {disconnected ? null : (
-            <div className={MENU_FOOTER}>
-              <a
-                href="https://github.com/new"
-                target="_blank"
-                rel="noreferrer"
-                className={MENU_FOOTER_ACTION}
-              >
-                <GitHubMark />
-                <span className="truncate">{t('composer.repositoryCreate')}</span>
-                <span aria-hidden="true" className="shrink-0">
-                  ↗
-                </span>{' '}
-                <span className="sr-only">{t('common.opensInNewTab')}</span>
-              </a>
-              {onConfigure ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenChange(false);
-                    onConfigure();
-                  }}
-                  className={MENU_FOOTER_ACTION}
-                >
-                  {configure}
-                </button>
-              ) : (
-                <Link href="/settings/integrations" className={MENU_FOOTER_ACTION}>
-                  {configure}
-                </Link>
-              )}
-              <button
-                type="button"
-                onClick={onRefresh}
-                aria-disabled={refreshing}
-                className={`${MENU_FOOTER_ACTION} ui-button-held flex-none`}
-              >
-                {refreshing ? t('composer.repositoryRefreshing') : t('composer.repositoryRefresh')}
-              </button>
-            </div>
-          )}
+          <RepositoryPickerFooter
+            disconnected={disconnected}
+            onConnect={onConnect}
+            onConfigure={onConfigure}
+            onCreate={onCreate}
+            onCreateProject={onCreateProject}
+            createDisabled={createDisabled}
+            onRefresh={onRefresh}
+            refreshing={refreshing}
+            onClose={close}
+            onDismiss={() => onOpenChange(false)}
+          />
         </div>
       ) : null}
     </>

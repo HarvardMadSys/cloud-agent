@@ -15,6 +15,7 @@ from cloud_agent.attachments.selection import prompt_with_attachments
 from cloud_agent.goals.prompts import prompt_with_goal
 from cloud_agent.memory.agent_memory import fit_task_memories, prompt_with_agent_memories
 from cloud_agent.skills.selection import prompt_with_skills
+from cloud_agent_shared.git.branches import branch_name_for
 from cloud_agent_shared.text_tokens import split_counts
 
 if TYPE_CHECKING:
@@ -28,6 +29,37 @@ def _names(rows: list[dict[str, Any]] | None, key: str) -> list[str]:
     return [str(row.get(key))[:120] for row in rows or [] if row.get(key)][:MAX_NAMES]
 
 
+def prompt_with_workspace_manifest(
+    prompt: str,
+    *,
+    project_name: str | None,
+    repositories: list[dict[str, Any]] | None,
+    thread_id: str | None,
+) -> str:
+    """Describe the ``/workspace/<mount_path>`` multi-repository layout of a Named Project."""
+    if not repositories:
+        return prompt
+    branch = branch_name_for(thread_id) if thread_id else "agent/<thread>"
+    header = f"Project: {project_name}" if project_name else "Multi-repository project workspace"
+    repo_lines = [
+        f"- `/workspace/{entry['mount_path']}/` -> `{entry['repo']}` (branch `{branch}`)"
+        for entry in repositories
+    ]
+    manifest = "\n".join(
+        [
+            "<workspace_manifest>",
+            header,
+            "Your working directory `/workspace` is a container directory holding these Git repositories (it is not itself a Git repository):",
+            *repo_lines,
+            "When working inside a repository, read its `/workspace/<dir>/AGENTS.md` or `/workspace/<dir>/CLAUDE.md` if present, and run `git` commands, commits, pushes, and pull requests per repository directory.",
+            "</workspace_manifest>",
+            "",
+            "",
+        ]
+    )
+    return manifest + prompt
+
+
 def claim_prompt(
     task_prompt: str,
     *,
@@ -38,6 +70,9 @@ def claim_prompt(
     goal: dict[str, Any] | None,
     plugins: list[dict[str, Any]] | None = None,
     sandbox: SandboxNotes | None = None,
+    project_name: str | None = None,
+    repositories: list[dict[str, Any]] | None = None,
+    thread_id: str | None = None,
 ) -> tuple[str, list[dict[str, Any]]]:
     """The prompt the turn runs with, and what each platform wrapper added to it."""
     kept = fit_task_memories(memories) if memories is not None else None
@@ -48,6 +83,17 @@ def claim_prompt(
             lambda prompt: prompt_with_attachments(prompt, attachments),
             len(attachments or []),
             [],
+        ),
+        (
+            "workspace_manifest",
+            lambda prompt: prompt_with_workspace_manifest(
+                prompt,
+                project_name=project_name,
+                repositories=repositories,
+                thread_id=thread_id,
+            ),
+            len(repositories or []),
+            _names(repositories, "repo"),
         ),
         (
             "memory",

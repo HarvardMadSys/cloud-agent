@@ -14,10 +14,13 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlsplit
+
+if TYPE_CHECKING:
+    from collections.abc import Collection, Sequence
 
 #: The two names the relay answers for. Everything else on GitHub
 #: (``codeload``, ``raw.githubusercontent.com``, release assets) is reached
@@ -61,6 +64,8 @@ class Decision:
     #: (:func:`check_lfs_request`), and GitHub's answer is written out again
     #: from what may be relayed (:func:`lfs_download_answer`).
     inspect_lfs: bool = False
+    #: Canonical ``owner/name`` from the conversation's repository set when ``CREDENTIAL`` matched one.
+    repo: str | None = None
 
     @property
     def inspect_json(self) -> bool:
@@ -198,40 +203,71 @@ def _as_lenient_router_reads(rest: str) -> str:
 _ACCOUNT_READS = frozenset({"/user", "/rate_limit"})
 
 
-def _same_repo(owner: str, repo: str, session_repo: str | None) -> bool:
-    """GitHub names are case-insensitive; ``.git`` is a transport suffix."""
-    if not session_repo:
-        return False
+def _matched_repo(owner: str, repo: str, session_repos: Sequence[str]) -> str | None:
+    """Return the matched canonical ``owner/name`` from ``session_repos``, or ``None``."""
+    if not session_repos:
+        return None
     name = repo[:-4] if repo.lower().endswith(".git") else repo
-    return f"{owner}/{name}".casefold() == session_repo.casefold()
+    target = f"{owner}/{name}".casefold()
+    for allowed in session_repos:
+        if allowed and target == allowed.casefold():
+            return allowed
+    return None
 
 
-def decide(*, host: str, method: str, path: str, query: str, session_repo: str | None) -> Decision:
+def _normalize_session_repos(
+    session_repo: str | None, session_repos: Collection[str]
+) -> tuple[str, ...]:
+    if session_repos:
+        return tuple(repo for repo in session_repos if repo)
+    if session_repo:
+        return (session_repo,)
+    return ()
+
+
+def decide(
+    *,
+    host: str,
+    method: str,
+    path: str,
+    query: str,
+    session_repo: str | None = None,
+    session_repos: Collection[str] = (),
+) -> Decision:
     """Classify one request the relay received for ``host``.
 
     ``path`` is the decoded path and ``query`` the query string as it is sent.
-    ``session_repo`` is the conversation's ``owner/name``, or ``None`` for a
-    conversation without a repository, which therefore never speaks as anyone.
+    ``session_repo`` / ``session_repos`` name the conversation's ``owner/name``
+    set (empty for a temporary workspace, which never speaks as anyone).
     """
     method = method.upper()
+    allowed_repos = _normalize_session_repos(session_repo, session_repos)
     if any(unicodedata.category(char) == "Cc" for char in path):
         # No name GitHub routes by holds one. A server that drops one reads
         # ``hoo\x00ks`` as ``hooks``, and the rules' ``$`` matches before a
         # final line feed, which GitHub would then receive.
         return Decision(Outcome.REFUSE, "a control character in a path is not relayed")
     if host == WEB_HOST:
-        return _decide_web(method=method, path=path, query=query, session_repo=session_repo)
+        return _decide_web(method=method, path=path, query=query, session_repos=allowed_repos)
     if host == API_HOST:
-        return _decide_api(method=method, path=path, query=query, session_repo=session_repo)
+        return _decide_api(method=method, path=path, query=query, session_repos=allowed_repos)
     return Decision(Outcome.REFUSE, f"the GitHub relay does not serve {host!r}")
 
 
-def _decide_web(*, method: str, path: str, query: str, session_repo: str | None) -> Decision:
+def _decide_web(*, method: str, path: str, query: str, session_repos: Sequence[str]) -> Decision:
     lfs = _LFS.match(path)
-    if lfs is not None and _same_repo(lfs["owner"], lfs["repo"], session_repo):
-        return _decide_lfs(method=method, rest=lfs["rest"] or "", query=query)
+    if lfs is not None:
+        matched_lfs = _matched_repo(lfs["owner"], lfs["repo"], session_repos)
+        if matched_lfs is not None:
+            return replace(
+                _decide_lfs(method=method, rest=lfs["rest"] or "", query=query),
+                repo=matched_lfs,
+            )
     match = _SMART_HTTP.match(path)
-    if match is None or not _same_repo(match["owner"], match["repo"], session_repo):
+    matched = (
+        _matched_repo(match["owner"], match["repo"], session_repos) if match is not None else None
+    )
+    if match is None or matched is None:
         # A web page, or another repository: as nobody.
         return Decision(Outcome.ANONYMOUS)
     service = match["service"]
@@ -242,12 +278,12 @@ def _decide_web(*, method: str, path: str, query: str, session_repo: str | None)
             "git-receive-pack",
         }:
             return Decision(Outcome.REFUSE, "only git's smart HTTP protocol is relayed")
-        return Decision(Outcome.CREDENTIAL)
+        return Decision(Outcome.CREDENTIAL, repo=matched)
     if method != "POST":
         return Decision(Outcome.REFUSE, "only git's smart HTTP protocol is relayed")
     if service == "git-receive-pack":
-        return Decision(Outcome.CREDENTIAL, inspect_push=True)
-    return Decision(Outcome.CREDENTIAL)
+        return Decision(Outcome.CREDENTIAL, inspect_push=True, repo=matched)
+    return Decision(Outcome.CREDENTIAL, repo=matched)
 
 
 def _decide_lfs(*, method: str, rest: str, query: str) -> Decision:
@@ -267,13 +303,16 @@ def _decide_lfs(*, method: str, rest: str, query: str) -> Decision:
     )
 
 
-def _decide_api(*, method: str, path: str, query: str, session_repo: str | None) -> Decision:
+def _decide_api(*, method: str, path: str, query: str, session_repos: Sequence[str]) -> Decision:
     if path.rstrip("/") == "/graphql":
         return Decision(Outcome.REFUSE, GRAPHQL_REFUSAL)
     if path in _ACCOUNT_READS and method in {"GET", "HEAD"}:
         return Decision(Outcome.CREDENTIAL)
     match = _API_REPO.match(path)
-    if match is None or not _same_repo(match["owner"], match["repo"], session_repo):
+    matched = (
+        _matched_repo(match["owner"], match["repo"], session_repos) if match is not None else None
+    )
+    if match is None or matched is None:
         return Decision(Outcome.ANONYMOUS)
     rest = match["rest"] or ""
     lenient = _as_lenient_router_reads(rest)
@@ -296,22 +335,23 @@ def _decide_api(*, method: str, path: str, query: str, session_repo: str | None)
         refusal = _denied_read(rest) or _denied_read(lenient)
         if refusal is not None:
             return Decision(Outcome.REFUSE, refusal)
-        return Decision(Outcome.CREDENTIAL)
+        return Decision(Outcome.CREDENTIAL, repo=matched)
     for methods, pattern in _WRITE_ALLOWLIST:
         if method in methods and pattern.match(rest):
-            return _allowed_write(method, rest, query)
+            return _allowed_write(method, rest, query, repo=matched)
     return Decision(
         Outcome.REFUSE,
         f"{method} {rest or '/'} is not something this session may do to its repository",
     )
 
 
-def _allowed_write(method: str, rest: str, query: str) -> Decision:
+def _allowed_write(method: str, rest: str, query: str, *, repo: str) -> Decision:
     """An allowlisted write, with what of its body the relay must check first."""
     decision = Decision(
         Outcome.CREDENTIAL,
         records_pull_request=(method == "POST" and rest == "/pulls"),
         inspect_ref_creation=(method == "POST" and rest == "/git/refs"),
+        repo=repo,
     )
     if query and decision.inspect_json:
         # GitHub may read a parameter from the query string as from the body,

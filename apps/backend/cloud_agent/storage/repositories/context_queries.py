@@ -160,14 +160,14 @@ def _range_runs_sql(f: int, *, day: bool = True, prompt: bool = False) -> str:
     }
     FROM agent_jobs j
     CROSS JOIN LATERAL (
-        SELECT t.repo, t.title, t.deleted_at FROM agent_threads t WHERE t.id = j.thread_id OFFSET 0
+        SELECT t.repo, t.project_id, t.title, t.deleted_at FROM agent_threads t WHERE t.id = j.thread_id OFFSET 0
     ) t
     WHERE j.user_id = $1 AND j.created_at >= $2 AND j.created_at < $3
       AND j.fork_source_job_id IS NULL AND t.deleted_at IS NULL
       AND ({q}::text = '' OR POSITION(LOWER({q}) IN LOWER(COALESCE(t.title, ''))) > 0
            OR POSITION(LOWER({q}) IN LOWER(COALESCE(t.repo, ''))) > 0)
       AND ({repo}::text IS NULL OR t.repo = {repo})
-      AND (NOT {temporary}::boolean OR t.repo IS NULL)
+      AND (NOT {temporary}::boolean OR (t.repo IS NULL AND t.project_id IS NULL))
       {day_sql}
     """
 

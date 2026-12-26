@@ -22,6 +22,17 @@ class ClaimUnreachable(Exception):
     """No answer to a claim, or to a wait for work, arrived, so this host has no turn to run."""
 
 
+@dataclass(frozen=True)
+class ClaimedRepository:
+    """One bound repository in a Named Project conversation's frozen workspace snapshot."""
+
+    repo: str
+    mount_path: str
+    base_sha: str | None = None
+    # Runner-only prefetch credential; never enters the sandbox container.
+    clone_token: str | None = field(default=None, repr=False)
+
+
 @dataclass
 class ClaimedJob:
     """What the control plane handed the enrolled host."""
@@ -37,6 +48,8 @@ class ClaimedJob:
     runtime: str
     model: str
     worker_token: str
+    #: Non-empty for a Named Project conversation: each bound repository under ``/workspace/<mount_path>``.
+    repositories: tuple[ClaimedRepository, ...] = ()
     execution_profile: str = "trusted-v1"
     # None is Auto: no flag, whatever the CLI and model default to.
     reasoning_effort: str | None = None
@@ -93,6 +106,15 @@ class ClaimedJob:
             attempt_no=body["attempt_no"],
             repo=body["repo"],
             base_sha=body["base_sha"],
+            repositories=tuple(
+                ClaimedRepository(
+                    repo=str(item["repo"]),
+                    mount_path=str(item["mount_path"]),
+                    base_sha=item.get("base_sha") or None,
+                    clone_token=item.get("clone_token") or None,
+                )
+                for item in (body.get("repositories") or ())
+            ),
             task_prompt=body["task_prompt"],
             environment=BoundEnvironment.model_validate(environment) if environment else None,
             environment_snapshot=(

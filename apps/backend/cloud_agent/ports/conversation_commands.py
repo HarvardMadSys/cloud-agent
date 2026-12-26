@@ -30,6 +30,8 @@ class ConversationCommands(Protocol):
         *,
         user_id: str,
         repo: str | None,
+        project_id: str | None = None,
+        thread_repositories: list[dict[str, Any]] | None = None,
         task_prompt: str,
         runtime: str,
         model: str,

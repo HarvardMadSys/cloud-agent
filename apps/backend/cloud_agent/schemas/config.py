@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from cloud_agent.attachments.models import AttachmentLimits
 from cloud_agent.goals.models import GoalLimits
+from cloud_agent.schemas.projects import NamedProjectResponse  # noqa: TC001
 from cloud_agent.skills.models import SkillLimits
 from cloud_agent.source_control.source_control_runtime import (
     LoadStatus,  # noqa: TC001 — Pydantic resolves annotations at runtime.
@@ -100,6 +101,11 @@ class AgentConfigResponse(BaseModel):
     repos: list[str] = Field(
         default_factory=list,
         description="Repositories this deployment is entitled to work on. Empty means none.",
+    )
+    named_projects: list[NamedProjectResponse] = Field(
+        default_factory=list,
+        exclude_if=lambda value: not value,
+        description="Named multi-repository projects owned by the caller; omitted when empty.",
     )
     runtimes: list[str] = Field(default_factory=list, description="Runtime ids that can run here.")
     sign_in_only_runtimes: list[str] = Field(

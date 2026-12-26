@@ -252,7 +252,7 @@ class PostgresEnvironmentRepository(
         async with self._pool.acquire() as conn, conn.transaction():
             env = await self._environment_row(conn, user_id, environment_id)
             if env["repo"] is None:
-                raise EnvironmentNotFound("Global variables have no installation")
+                raise EnvironmentNotFound("Global or project variables have no single-repo test")
             binding_id = await bind_environment(
                 conn,
                 user_id,
@@ -263,26 +263,45 @@ class PostgresEnvironmentRepository(
 
 
 async def bind_environment(
-    conn: Any, user_id: str, repo: str | None, selection: dict[str, Any]
+    conn: Any,
+    user_id: str,
+    repo: str | None,
+    selection: dict[str, Any],
+    *,
+    project_id: str | None = None,
 ) -> str:
     """Freeze an environment snapshot in the caller's work-item transaction.
 
-    Temporary workspaces bind globals only. Team bindings use member globals at
-    runtime and record the access generation checked by later turns.
+    Temporary workspaces bind globals only. Named Projects bind their built-in 1:1
+    project environment (if configured) over personal globals without installation
+    snapshots in v1. Team bindings use member globals at runtime.
     """
     ops = PostgresEnvironmentRepository
     await ops._environment_lock(conn, user_id)
     environment_id = selection.get("environment_id")
-    if repo is None:
+    env: dict[str, Any] | None = None
+    if project_id is not None:
+        if environment_id:
+            raise EnvironmentNotFound("A named project uses its built-in environment")
+        proj_env = await conn.fetchrow(
+            "SELECT * FROM agent_environments "
+            "WHERE user_id=$1 AND project_id=$2 AND archived_at IS NULL",
+            user_id,
+            project_id,
+        )
+        env = dict(proj_env) if proj_env is not None else None
+    elif repo is None:
         if environment_id:
             raise EnvironmentNotFound("A temporary workspace has no repository environment")
     elif not selection.get("environment_id_provided", False):
         environment_id = await ops._repository_default(conn, user_id, repo)
-    env = await ops._environment_row(conn, user_id, environment_id) if environment_id else None
-    if env and env["repo"] != repo:
-        raise EnvironmentNotFound("Environment not found for this repository")
+    if project_id is None and environment_id:
+        env = await ops._environment_row(conn, user_id, environment_id)
+        if env and env["repo"] != repo:
+            raise EnvironmentNotFound("Environment not found for this repository")
     global_row = await conn.fetchrow(
-        "SELECT * FROM agent_environments WHERE user_id=$1 AND repo IS NULL", user_id
+        "SELECT * FROM agent_environments WHERE user_id=$1 AND repo IS NULL AND project_id IS NULL",
+        user_id,
     )
     for key, row in (("environment_revision", env), ("global_revision", global_row)):
         if selection.get(key) is not None and selection[key] != (row["revision"] if row else 0):
@@ -322,8 +341,8 @@ async def bind_environment(
         selection.get("setup_override"),
         has_override,
         required,
-        # Only a saved environment's installation can be snapshotted.
-        optional_setup_fingerprint(setup, merged) if version else None,
+        # Only a saved single-repository environment's installation can be snapshotted in v1.
+        optional_setup_fingerprint(setup, merged) if (version and project_id is None) else None,
         team_id,
         env["team_access_generation"] if env and team_id else None,
     )

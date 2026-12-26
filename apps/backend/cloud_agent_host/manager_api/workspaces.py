@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import json
 import tempfile
 from typing import TYPE_CHECKING, Any
 
@@ -38,7 +39,17 @@ from cloud_agent_host.retained_workspace import (
 )
 from cloud_agent_host.ssh_access import apply_ssh_access
 from cloud_agent_host.workspace_download import write_workspace_download
-from cloud_agent_host.workspace_git import read_base_file, run_git, run_git_metadata
+from cloud_agent_host.workspace_git import (
+    COMMIT_SHA,
+    GitMount,
+    read_base_file,
+    read_multi_base_file,
+    run_git,
+    run_git_metadata,
+    run_multi_git,
+    run_multi_git_metadata,
+    validate_git_mount,
+)
 from cloud_agent_shared.workspace_browser import WorkspacePathError, normalize_workspace_path
 
 if TYPE_CHECKING:
@@ -54,6 +65,32 @@ def _relative_path(raw: str | None) -> str:
         return normalize_workspace_path(raw)
     except WorkspacePathError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _parse_mounts(raw: str | None) -> list[GitMount]:
+    if not raw:
+        return []
+    try:
+        decoded = json.loads(raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="invalid mounts payload") from exc
+    if not isinstance(decoded, list) or not 1 <= len(decoded) <= 10:
+        raise HTTPException(status_code=400, detail="mounts must name 1..10 repositories")
+    mounts: list[GitMount] = []
+    for item in decoded:
+        if not isinstance(item, dict):
+            raise HTTPException(status_code=400, detail="invalid mount entry")
+        repo = str(item.get("repo") or "").strip()
+        mount_path = validate_git_mount(str(item.get("mount_path") or ""))
+        base_sha = item.get("base_sha")
+        if base_sha is not None:
+            base_sha = str(base_sha)
+            if not COMMIT_SHA.fullmatch(base_sha):
+                raise HTTPException(status_code=400, detail="base SHA is not a commit hash")
+        if not repo:
+            raise HTTPException(status_code=400, detail="mount repo is required")
+        mounts.append(GitMount(repo=repo, mount_path=mount_path, base_sha=base_sha))
+    return mounts
 
 
 class WorkspaceRoutes:
@@ -308,12 +345,31 @@ class WorkspaceRoutes:
         base_sha: str | None = Query(None, max_length=64),
         metadata: bool = False,
         changes_limit: int | None = Query(None, ge=0, le=10_000),
+        mounts: str | None = Query(None, max_length=8192),
     ) -> dict[str, Any]:
-        """Inspect the workspace's Git state against ``base_sha``.
+        """Inspect the workspace's Git state against ``base_sha`` (or multi-repo ``mounts``).
 
         ``changes_limit`` applies to ``metadata`` alone.
         """
         settings = self._context.settings
+        parsed_mounts = _parse_mounts(mounts)
+        if parsed_mounts:
+            multi_op = (
+                functools.partial(run_multi_git_metadata, changes_limit=changes_limit)
+                if metadata
+                else run_multi_git
+            )
+            return await self._context.owner_command(
+                workspace_id,
+                lambda retained, _call: multi_op(
+                    retained,
+                    "/workspace",
+                    parsed_mounts,
+                    timeout_s=settings.workspace.command_timeout_s,
+                    max_output_bytes=settings.workspace.command_output_bytes,
+                ),
+                start_seq=start_seq,
+            )
         operation = (
             functools.partial(run_git_metadata, changes_limit=changes_limit)
             if metadata
@@ -338,10 +394,25 @@ class WorkspaceRoutes:
         start_seq: StartSeq,
         path: str = Query(..., min_length=1, max_length=4096),
         base_sha: str | None = Query(None, max_length=64),
+        mounts: str | None = Query(None, max_length=8192),
     ) -> dict[str, Any]:
         """Open one file as ``base_sha`` has it, as base64, under the image bound."""
         relative = _relative_path(path)
+        parsed_mounts = _parse_mounts(mounts)
         settings = self._context.settings
+        if parsed_mounts:
+            return await self._context.owner_command(
+                workspace_id,
+                lambda retained, _call: read_multi_base_file(
+                    retained,
+                    "/workspace",
+                    parsed_mounts,
+                    relative,
+                    max_bytes=IMAGE_MAX_BYTES,
+                    timeout_s=settings.workspace.command_timeout_s,
+                ),
+                start_seq=start_seq,
+            )
         return await self._context.owner_command(
             workspace_id,
             lambda retained, _call: read_base_file(

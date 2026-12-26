@@ -43,6 +43,7 @@ class AgentMemoryView(BaseModel):
 
     id: str
     repo: str | None
+    project_id: str | None = Field(None, exclude_if=lambda value: value is None)
     content: str
     description: str
     #: ``pending`` waits for its owner's approval; no task sees it until then.
@@ -57,11 +58,12 @@ class AgentMemoryView(BaseModel):
 
 
 class AgentMemoryScopeView(BaseModel):
-    """The memories of one scope: the user (``repo`` is null) or a repository."""
+    """The memories of one scope: the user, a repository, or a Named Project."""
 
     repo: str | None
+    project_id: str | None = Field(None, exclude_if=lambda value: value is None)
     enabled: bool
-    #: Whether the repository's memory takes its chats' sandbox notes; always off for the user.
+    #: Whether the repository's or project's memory takes its chats' sandbox notes.
     native_import: bool = False
     memories: list[AgentMemoryView] = Field(default_factory=list)
     pending: list[AgentMemoryView] = Field(default_factory=list)
@@ -180,10 +182,10 @@ _TASK_FOOTER = "\n\nCurrent task:\n"
 
 
 def _task_memories(memories: dict[str, Any], *, project: list[Any], user: list[Any]) -> str:
-    return json.dumps(
-        {"project": {"repo": memories.get("repo"), "memories": project}, "user": user},
-        ensure_ascii=False,
-    )
+    project_meta: dict[str, Any] = {"repo": memories.get("repo"), "memories": project}
+    if memories.get("project_id") is not None:
+        project_meta["project_id"] = memories["project_id"]
+    return json.dumps({"project": project_meta, "user": user}, ensure_ascii=False)
 
 
 def fit_task_memories(memories: dict[str, Any]) -> dict[str, Any]:
@@ -199,11 +201,16 @@ def fit_task_memories(memories: dict[str, Any]) -> dict[str, Any]:
             if len(_TASK_HEADER) + len(encoded) + len(_TASK_FOOTER) > TASK_CONTEXT_LIMIT:
                 break
             kept = candidate
-    return {"repo": memories.get("repo"), **kept}
+    extra = {"project_id": memories["project_id"]} if memories.get("project_id") is not None else {}
+    return {"repo": memories.get("repo"), **extra, **kept}
 
 
 async def claim_agent_memories(
-    repository: AgentMemoryRepository, user_id: str, repo: str | None
+    repository: AgentMemoryRepository,
+    user_id: str,
+    repo: str | None,
+    *,
+    project_id: str | None = None,
 ) -> dict[str, Any]:
     """Read the memories that fit the task's prompt and mark only those used.
 
@@ -211,27 +218,40 @@ async def claim_agent_memories(
     """
     try:
         async with asyncio.timeout(_MEMORY_TIMEOUT_SECONDS):
-            kept = fit_task_memories(await repository.task_memories(user_id, repo))
+            raw = (
+                await repository.task_memories(user_id, repo, project_id=project_id)
+                if project_id is not None
+                else await repository.task_memories(user_id, repo)
+            )
+            kept = fit_task_memories(raw)
             await repository.mark_memories_used(
                 user_id, [memory["id"] for scope in ("project", "user") for memory in kept[scope]]
             )
             return kept
     except Exception:
         _claim_logger.warning("agent_claim_durable_memory_unavailable")
-        return {"repo": repo, "project": [], "user": []}
+        extra = {"project_id": project_id} if project_id is not None else {}
+        return {"repo": repo, **extra, "project": [], "user": []}
 
 
 async def claim_native_import(
-    repository: AgentMemoryRepository, user_id: str, repo: str | None, runtime: str
+    repository: AgentMemoryRepository,
+    user_id: str,
+    repo: str | None,
+    runtime: str,
+    *,
+    project_id: str | None = None,
 ) -> bool:
     """Whether the turn's settlement gives the control plane its CLI's sandbox notes.
 
     Unavailable memory answers no and never blocks the claim: the notes stay for a later turn.
     """
-    if repo is None or not keeps_native_memory(runtime):
+    if (repo is None and project_id is None) or not keeps_native_memory(runtime):
         return False
     try:
         async with asyncio.timeout(_MEMORY_TIMEOUT_SECONDS):
+            if project_id is not None:
+                return await repository.native_import_enabled(user_id, repo, project_id=project_id)
             return await repository.native_import_enabled(user_id, repo)
     except Exception:
         _claim_logger.warning("agent_claim_native_import_unavailable")

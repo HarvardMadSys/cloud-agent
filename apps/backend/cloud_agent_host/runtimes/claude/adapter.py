@@ -285,6 +285,8 @@ class ClaudeCodeRuntime(AgentRuntime):
             # Stops the scheduler too: it also runs what a repository's
             # .claude/scheduled_tasks.json lists.
             "CLAUDE_CODE_DISABLE_CRON": "1",
+            # Allow loading CLAUDE.md instructions from sub-repositories under /workspace/<dir>.
+            "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1",
         }
         if mcp_config.sandbox:
             # The CLI otherwise gives up on a server's tool list after 30 s, for the life of its

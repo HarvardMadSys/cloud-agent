@@ -53,6 +53,7 @@ class SharedResidentLaunchConfig(BaseModel):
     )
     github_credential: str = Field("", max_length=16384, repr=False)
     github_repo: str = Field("", max_length=512)
+    github_repositories: list[tuple[str, str]] = Field(default_factory=list, max_length=10)
     git_author_name: str = Field("", max_length=256)
     git_author_email: str = Field("", max_length=512)
     git_coauthor: str = Field("", max_length=1024)
@@ -153,6 +154,7 @@ def resident_launch(
         sandbox_mcp_servers=tuple(body.sandbox_mcp_servers) if body.mcp_server_ids else (),
         github_credential=body.github_credential,
         github_repo=body.github_repo,
+        github_repositories=tuple((str(m), str(r)) for m, r in body.github_repositories),
         git_author_name=body.git_author_name,
         git_author_email=body.git_author_email,
         git_coauthor=body.git_coauthor,

@@ -22,13 +22,93 @@ import { SearchField } from '@/components/ui/SearchField';
 import { moveFocusAmong } from '@/components/ui/listKeys';
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { failure, say, type Message } from '@/lib/i18n/translate';
+import { namedProjectKey } from '@/lib/temporaryWorkspace';
 import { DeferredCreateRepositoryDialog } from '../composer/DeferredCreateRepositoryDialog';
+import { DeferredProjectDialog } from '../projects/DeferredProjectDialog';
 import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
 import { IconButton } from '@/components/ui/IconButton';
 
 function tabStops(panel: HTMLElement): HTMLElement[] {
   return [...panel.querySelectorAll<HTMLElement>('button, input, a[href]')].filter(
     (element) => !element.matches(':disabled'),
+  );
+}
+
+function AddWorkspaceFooter({
+  config,
+  onClose,
+  onCreateProject,
+  onCreateRepository,
+}: {
+  config?: AgentConfigApi;
+  onClose: () => void;
+  onCreateProject: () => void;
+  onCreateRepository: () => void;
+}) {
+  const t = useT();
+  if (!config) return null;
+  return (
+    <div className="shrink-0 border-t border-border p-1.5">
+      <Link href="/settings/integrations" onClick={onClose} className={MENU_FOOTER_ACTION_ACCENT}>
+        {t('sidebar.manageRepositories')}
+      </Link>
+      {config.github_connected ? (
+        <>
+          <button
+            type="button"
+            onClick={onCreateProject}
+            className={`${menuRowClass({ accent: true })} font-medium`}
+          >
+            {t('projects.createAction')}
+          </button>
+          <button
+            type="button"
+            onClick={onCreateRepository}
+            className={`${menuRowClass({ accent: true })} font-medium`}
+          >
+            {t('repositoryCreate.title')}
+          </button>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function AddWorkspaceDialogs({
+  userId,
+  creatingProjectFor,
+  creatingFor,
+  availableRepos,
+  onCloseProject,
+  onProjectSaved,
+  onCloseRepository,
+  onRepositoryAvailable,
+}: {
+  userId?: string;
+  creatingProjectFor: string | null;
+  creatingFor: string | null;
+  availableRepos: string[];
+  onCloseProject: () => void;
+  onProjectSaved: (projectKey: string) => void;
+  onCloseRepository: () => void;
+  onRepositoryAvailable: (repo: string, config: AgentConfigApi) => void;
+}) {
+  return (
+    <>
+      {userId && creatingProjectFor === userId ? (
+        <DeferredProjectDialog
+          availableRepos={availableRepos}
+          onClose={onCloseProject}
+          onSaved={(saved) => onProjectSaved(namedProjectKey(saved.id))}
+        />
+      ) : null}
+      <DeferredCreateRepositoryDialog
+        key={userId}
+        open={Boolean(userId && creatingFor === userId)}
+        onClose={onCloseRepository}
+        onAvailable={onRepositoryAvailable}
+      />
+    </>
   );
 }
 
@@ -70,6 +150,7 @@ export function AddWorkspace({
   const [query, setQuery] = useState('');
   const [retry, setRetry] = useState(0);
   const [creatingFor, setCreatingFor] = useState<string | null>(null);
+  const [creatingProjectFor, setCreatingProjectFor] = useState<string | null>(null);
   const [data, setData] = useState<{
     userId?: string;
     config?: AgentConfigApi;
@@ -221,41 +302,37 @@ export function AddWorkspace({
                 </p>
               )}
             </div>
-            {config && (
-              <div className="shrink-0 border-t border-border p-1.5">
-                <Link
-                  href="/settings/integrations"
-                  onClick={close}
-                  className={MENU_FOOTER_ACTION_ACCENT}
-                >
-                  {t('sidebar.manageRepositories')}
-                </Link>
-                {config.github_connected && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      close();
-                      setCreatingFor(userId!);
-                    }}
-                    className={`${menuRowClass({ accent: true })} font-medium`}
-                  >
-                    {t('repositoryCreate.title')}
-                  </button>
-                )}
-              </div>
-            )}
+            <AddWorkspaceFooter
+              config={config}
+              onClose={close}
+              onCreateProject={() => {
+                close();
+                setCreatingProjectFor(userId!);
+              }}
+              onCreateRepository={() => {
+                close();
+                setCreatingFor(userId!);
+              }}
+            />
           </div>,
           container ?? document.body,
         )}
-      <DeferredCreateRepositoryDialog
-        key={userId}
-        open={Boolean(userId && creatingFor === userId)}
-        onClose={() => {
+      <AddWorkspaceDialogs
+        userId={userId}
+        creatingProjectFor={creatingProjectFor}
+        creatingFor={creatingFor}
+        availableRepos={config?.repos ?? []}
+        onCloseProject={() => {
+          setCreatingProjectFor(null);
+          trigger.current?.focus();
+        }}
+        onProjectSaved={onSelect}
+        onCloseRepository={() => {
           setCreatingFor(null);
           trigger.current?.focus();
         }}
-        onAvailable={(repo, config) => {
-          setData({ userId, config });
+        onRepositoryAvailable={(repo, nextConfig) => {
+          setData({ userId, config: nextConfig });
           onSelect(repo);
         }}
       />

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import hashlib
 import os
 import pathlib
 import queue
@@ -48,9 +49,11 @@ from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
     import threading
+    from collections.abc import Sequence
 
     from cloud_agent_host.claimed_job import (
         ClaimedJob,
+        ClaimedRepository,
     )
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
 
@@ -66,6 +69,7 @@ _CLONE_WATCH_INTERVAL_S = 0.5
 # operand belongs; checked here too, since this process holds clone credentials.
 _COMMIT_SHA = re.compile(r"[0-9a-fA-F]{7,64}")
 _REPO_SLUG = re.compile(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+")
+_MOUNT_PATH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,139}$")
 
 # Read only by the runner: a job cannot choose where a repository credential goes.
 ENV_REPO_CLONE_BASE_URL = "AGENT_REPO_CLONE_BASE_URL"
@@ -595,8 +599,41 @@ def _read_bounded(process: Any, *, what: str, deadline_s: float, max_bytes: int)
     return "".join(chunks)
 
 
+def _validate_mount_path(mount_path: str) -> str:
+    """Ensure a multi-repo directory segment cannot traverse paths or inject Git options."""
+    if not _MOUNT_PATH.fullmatch(mount_path) or mount_path.lower() == ".git":
+        raise WorktreeError(f"invalid repository mount path: {mount_path!r}")
+    return mount_path
+
+
+def _directory_bytes(root: str) -> int:
+    """Total regular-file and symlink bytes materialized under ``root``."""
+    total = 0
+    for dirpath, _dirnames, filenames in os.walk(root, followlinks=False):
+        for name in filenames:
+            with contextlib.suppress(OSError):
+                total += os.lstat(os.path.join(dirpath, name)).st_size
+    return total
+
+
+def _multi_repo_manifest_digest(pairs: Sequence[tuple[str, str]]) -> str:
+    """Deterministic 64-hex SHA-256 digest matching control-plane multi-repo settlement."""
+    joined = "\n".join(f"{repo}:{sha}" for repo, sha in pairs)
+    return hashlib.sha256(joined.encode("utf-8")).hexdigest()
+
+
 def _resident_base_ready(workdir: str, job: ClaimedJob, backend: SandboxBackend) -> bool:
     """Whether the turn's pinned base is resolvable in the retained workspace."""
+    repositories = getattr(job, "repositories", ()) or ()
+    if repositories:
+        for entry in repositories:
+            if entry.base_sha and not _sandbox_has_commit(
+                f"{workdir}/{_validate_mount_path(entry.mount_path)}",
+                entry.base_sha,
+                backend,
+            ):
+                return False
+        return True
     if not job.base_sha:
         return True
     return _sandbox_has_commit(workdir, job.base_sha, backend)
@@ -644,6 +681,7 @@ class SourceRequest:
     thread_id: str
     base_ref: str | None = None
     clone_token: str | None = field(default=None, repr=False)
+    repositories: tuple[ClaimedRepository, ...] = ()
 
     @classmethod
     def for_job(cls, job: ClaimedJob) -> SourceRequest:
@@ -654,6 +692,7 @@ class SourceRequest:
             thread_id=job.thread_id,
             base_ref=job.base_ref,
             clone_token=job.clone_token,
+            repositories=tuple(getattr(job, "repositories", ()) or ()),
         )
 
 
@@ -691,9 +730,17 @@ class GitSourcePrefetch(SourcePrefetch):
         self._uid = uid
         self._gid = gid
         self._max_bytes = max_bytes
+        self._repository_bases: dict[str, str] = {}
         super().__init__()
 
+    @property
+    def repository_bases(self) -> dict[str, str]:
+        """Per-repository resolved starting commits for a multi-repository checkout."""
+        return dict(self._repository_bases)
+
     def _check_out(self, workdir: str, stop: threading.Event) -> str:
+        if self._request.repositories:
+            return self._check_out_repositories(workdir, stop)
         base_sha = materialize(self._request, workdir, max_bytes=self._max_bytes, stop=stop)
         if self._request.repo is None:
             # Nothing to clone and nothing to publish, so no output branch.
@@ -712,7 +759,38 @@ class GitSourcePrefetch(SourcePrefetch):
         checkout_output_branch(workdir, self._request.thread_id, stop=stop)
         return base_sha
 
+    def _check_out_repositories(self, workdir: str, stop: threading.Event) -> str:
+        remaining = self._max_bytes
+        resolved_pairs: list[tuple[str, str]] = []
+        for entry in self._request.repositories:
+            check_source_stop(stop)
+            mount = _validate_mount_path(entry.mount_path)
+            repo_dir = os.path.join(workdir, mount)
+            os.makedirs(repo_dir, exist_ok=True)
+            sha = prepare_worktree(
+                workdir=repo_dir,
+                repo=entry.repo,
+                base_sha=entry.base_sha,
+                clone_token=entry.clone_token,
+                remote_base=repo_clone_base_url(clone_token=entry.clone_token),
+                max_bytes=remaining,
+                stop=stop,
+            )
+            check_source_stop(stop)
+            checkout_output_branch(repo_dir, self._request.thread_id, stop=stop)
+            used = _directory_bytes(repo_dir)
+            remaining -= used
+            if remaining < 0:
+                raise WorktreeError(
+                    f"multi-repository checkout exceeded {self._max_bytes} bytes limit"
+                )
+            self._repository_bases[entry.repo] = sha
+            resolved_pairs.append((entry.repo, sha))
+        return _multi_repo_manifest_digest(resolved_pairs)
+
     def _list_lockfiles(self, workdir: str, stop: threading.Event) -> dict[str, str] | None:
+        if self._request.repositories:
+            return None
         return tracked_lockfiles(workdir, stop=stop)
 
     def _build_archive(self, workdir: str, out: BinaryIO, stop: threading.Event) -> None:
@@ -733,6 +811,36 @@ def import_retained_base(
     The bundle carries only what the commit adds when the workspace holds its
     parent: the whole tree of a large repository does not fit one.
     """
+    if request.repositories:
+        pairs: list[tuple[str, str]] = []
+        for entry in request.repositories:
+            mount = _validate_mount_path(entry.mount_path)
+            sub_workdir = f"{CHAT_WORKDIR}/{mount}"
+            if entry.base_sha and _sandbox_has_commit(sub_workdir, entry.base_sha, backend):
+                pairs.append((entry.repo, entry.base_sha))
+                continue
+            sub_request = SourceRequest(
+                repo=entry.repo,
+                base_sha=entry.base_sha,
+                thread_id=request.thread_id,
+                clone_token=entry.clone_token,
+            )
+            with tempfile.TemporaryDirectory(prefix="cloud-agent-base-") as source:
+                resolved = materialize(sub_request, source)
+                parent = _run_git(["rev-parse", "--verify", "--quiet", "HEAD^1"], cwd=source)
+                sub_held = (parent.stdout.strip() or None) if parent.returncode == 0 else None
+                if sub_held and not _sandbox_has_commit(sub_workdir, sub_held, backend):
+                    sub_held = None
+                with build_base_bundle(source, commit=resolved, prerequisite=sub_held) as bundle:
+                    manager.import_base_bundle(
+                        spec,
+                        bundle,
+                        commit=resolved,
+                        env=dict(SANDBOX_GIT_ENV),
+                        workdir=sub_workdir,
+                    )
+            pairs.append((entry.repo, resolved))
+        return _multi_repo_manifest_digest(pairs)
     with tempfile.TemporaryDirectory(prefix="cloud-agent-base-") as source:
         resolved = materialize(request, source)
         held: str | None = None
@@ -752,7 +860,33 @@ def import_retained_base(
     return resolved
 
 
-def _retained_head(backend: RetainedChatBackend) -> str:
+def _retained_head(
+    backend: RetainedChatBackend,
+    repositories: Sequence[ClaimedRepository] = (),
+) -> str:
+    if repositories:
+        pairs: list[tuple[str, str]] = []
+        for entry in repositories:
+            if entry.base_sha:
+                pairs.append((entry.repo, entry.base_sha))
+                continue
+            mount = _validate_mount_path(entry.mount_path)
+            process = backend.spawn(
+                SandboxSpec(
+                    argv=["git", "rev-parse", "HEAD"],
+                    workdir=f"{CHAT_WORKDIR}/{mount}",
+                    env=dict(SANDBOX_GIT_ENV),
+                    offline=True,
+                )
+            )
+            head = _read_bounded(
+                process,
+                what=f"reading {mount}'s HEAD",
+                deadline_s=_GIT_TIMEOUT_S,
+                max_bytes=65536,
+            ).strip()
+            pairs.append((entry.repo, head))
+        return _multi_repo_manifest_digest(pairs)
     process = backend.spawn(
         SandboxSpec(
             argv=["git", "rev-parse", "HEAD"],

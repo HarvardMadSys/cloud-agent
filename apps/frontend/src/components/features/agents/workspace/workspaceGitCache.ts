@@ -106,7 +106,10 @@ async function targetForRefresh(job: GitTarget): Promise<{
   if (!metadata.available) {
     return {
       target: job,
-      unavailable: { view: { ...metadata, patch: '', commits: [], left_out: [] }, read },
+      unavailable: {
+        view: { ...metadata, repositories: undefined, patch: '', commits: [], left_out: [] },
+        read,
+      },
     };
   }
   return {

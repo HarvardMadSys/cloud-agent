@@ -127,10 +127,11 @@ def _string(arguments: dict[str, Any], key: str) -> str:
 
 def _result(action: str, memory: dict[str, Any]) -> dict[str, Any]:
     """Answer with the memory as the next task will see it."""
+    is_global = memory["repo"] is None and not memory.get("project_id")
     shown = {
         "id": memory["id"],
         "content": memory["content"],
-        "scope": "all_projects" if memory["repo"] is None else "repository",
+        "scope": "all_projects" if is_global else "repository",
     }
     return {"content": [{"type": "text", "text": json.dumps({action: shown}, ensure_ascii=False)}]}
 

@@ -204,7 +204,11 @@ def _group_walk(
 SHARED_WORKSPACE_PERMISSIONS_SCRIPT = (
     f'set -eu; python3 -I -c {shlex.quote(_OPEN_TO_GROUP_PROGRAM)} "$(id -u)" '
     f"{shlex.quote(json.dumps([_group_walk(CHAT_WORKDIR), _group_walk(CHAT_STATE_DIR)]))}; "
-    f"git -C {CHAT_WORKDIR} config core.sharedRepository group"
+    f"if test -d {CHAT_WORKDIR}/.git; then "
+    f"git -C {CHAT_WORKDIR} config core.sharedRepository group; "
+    f"else for gitdir in {CHAT_WORKDIR}/*/.git; do "
+    'if test -d "$gitdir"; then git -C "${gitdir%/.git}" config core.sharedRepository group; fi; '
+    "done; fi"
 )
 _FULL_OBJECT_ID = re.compile(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})")
 #: Left in ``/uploads`` for the agent when files of the conversation could not be written there.
@@ -478,6 +482,7 @@ class WorkspaceFilesMixin(MemberExecMixin):
         *,
         commit: str,
         env: dict[str, str] | None = None,
+        workdir: str = CHAT_WORKDIR,
     ) -> None:
         """Import a follow-up's base objects without changing workspace Git state.
 
@@ -506,7 +511,7 @@ class WorkspaceFilesMixin(MemberExecMixin):
             spec,
             ["/bin/sh", "-c", script, "sh", commit, f"{commit}^{{commit}}"],
             env={**(env or {}), "GIT_ALLOW_PROTOCOL": ""},
-            workdir=CHAT_WORKDIR,
+            workdir=workdir,
             timeout_s=300,
             stdin=bundle,
         )

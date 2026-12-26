@@ -515,6 +515,21 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                     "SELECT base_sha FROM agent_jobs WHERE id = $1",
                     job_id,
                 )
+            if base_sha is None:
+                base_sha = await conn.fetchval(
+                    """
+                    SELECT encode(
+                        sha256(
+                            string_agg(repo || ':' || base_sha, E'\\n' ORDER BY ordinal)::bytea
+                        ),
+                        'hex'
+                    )
+                    FROM agent_thread_repositories
+                    WHERE thread_id = $1
+                    HAVING COUNT(*) > 0 AND BOOL_AND(base_sha IS NOT NULL)
+                    """,
+                    thread_id,
+                )
             group = await conn.fetchrow(
                 SETTLE_THREAD_SANDBOX_GROUP_SQL,
                 shared["sandbox_id"],

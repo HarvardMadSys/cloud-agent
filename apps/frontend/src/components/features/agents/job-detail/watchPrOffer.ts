@@ -6,7 +6,8 @@ import type { FollowUpSubmission } from './runRecovery';
 /** What decides whether the turn on screen offers Watch PR. */
 export interface WatchPrOfferInputs {
   userId?: string;
-  job: Pick<AgentJob, 'id' | 'state' | 'prUrl' | 'workspacePrUrl' | 'conversationState'>;
+  job: Pick<AgentJob, 'id' | 'state' | 'prUrl' | 'workspacePrUrl' | 'conversationState'> &
+    Partial<Pick<AgentJob, 'workspacePullRequests'>>;
   isArchived: boolean;
   contextLost: boolean;
   submitting: FollowUpSubmission | null;
@@ -21,7 +22,7 @@ export interface WatchPrOfferInputs {
 function turnAllowsWatchPr({ userId, job, isArchived, contextLost }: WatchPrOfferInputs) {
   return (
     userId &&
-    (job.prUrl ?? job.workspacePrUrl) &&
+    (job.prUrl ?? job.workspacePrUrl ?? job.workspacePullRequests?.[0]?.url) &&
     isSuccessfulState(job.state) &&
     !isActiveJobState(job.state) &&
     !isArchived &&

@@ -38,3 +38,8 @@ def new_team_invitation_id() -> str:
 def new_team_join_request_id() -> str:
     """Generate the id of the join request a claimed invitation creates."""
     return f"atjr_{secrets.token_hex(12)}"
+
+
+def new_project_id() -> str:
+    """Generate the stable opaque id of an owner's named multi-repository project."""
+    return f"aproj_{secrets.token_hex(8)}"

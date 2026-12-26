@@ -11,6 +11,7 @@ from __future__ import annotations
 import pathlib
 from typing import Any
 
+from tests.support.fake_projects import FakeProjectsMixin
 from tests.support.owners import CONNECTION_ID, connection_row
 
 from cloud_agent.environments.environments import EnvironmentAccessRevoked
@@ -27,7 +28,7 @@ CAPABILITIES = frozenset(p.stem for p in _PORTS.glob("*.py") if p.name != "__ini
 }
 
 
-class AllCapabilities:
+class AllCapabilities(FakeProjectsMixin):
     """Mixin: answer every capability name with the fake itself."""
 
     async def ssh_group_state(self, *, thread_id: str):

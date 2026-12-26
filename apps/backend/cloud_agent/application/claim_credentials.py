@@ -48,6 +48,34 @@ async def mint_clone_token(
         await _hand_back(attempt_commands, claim, exc)
 
 
+async def mint_repository_clone_tokens(
+    attempt_commands: AttemptCommands,
+    claim: ClaimRow,
+    *,
+    app_credentials: Any | None,
+) -> dict[str, str | None]:
+    """Mint per-repository read-only clone tokens for a Named Project conversation."""
+    entries = claim.get("thread_repositories") or []
+    if not entries:
+        return {}
+    if app_credentials is None:
+        return {str(entry["repo"]): None for entry in entries}
+    tokens: dict[str, str | None] = {}
+    for entry in entries:
+        repo = str(entry["repo"])
+        try:
+            tokens[repo] = await app_credentials.token_for(repo, permissions=_CLONE_SCOPE)
+        except AppNotInstalled:
+            logger.info(
+                "agent_job_clone_token_unavailable",
+                extra={"event": "agent_job_clone_token_unavailable", "job_id": claim["id"]},
+            )
+            tokens[repo] = None
+        except Exception as exc:
+            await _hand_back(attempt_commands, claim, exc)
+    return tokens
+
+
 async def _hand_back(
     attempt_commands: AttemptCommands, claim: ClaimRow, exc: Exception
 ) -> NoReturn:

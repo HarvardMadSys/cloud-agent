@@ -12,17 +12,25 @@ class AgentMemoryRepository(Protocol):
     """Store one row per memory, scoped to its owner and optional repository."""
 
     async def list_memories(
-        self, user_id: str, repo: str | None, *, archive_cursor: str | None = None
+        self,
+        user_id: str,
+        repo: str | None,
+        *,
+        project_id: str | None = None,
+        archive_cursor: str | None = None,
     ) -> dict[str, Any]:
         """Read one scope's active memories, at most 50 archives newest first, and its enabled setting."""
         ...
 
-    async def add_memory(self, user_id: str, repo: str | None, content: str) -> dict[str, Any]:
-        """Save a memory the owner wrote; it takes effect immediately.
-
-        An identical active memory is reused. Reusing an agent's memory makes
-        it the owner's, as an edit does, so it is never archived to make room.
-        """
+    async def add_memory(
+        self,
+        user_id: str,
+        repo: str | None,
+        content: str,
+        *,
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Save a memory the owner wrote; it takes effect immediately."""
         ...
 
     async def update_memory(
@@ -32,13 +40,10 @@ class AgentMemoryRepository(Protocol):
         *,
         content: str,
         repo: str | None,
+        project_id: str | None = None,
         expected_version: int,
     ) -> dict[str, Any]:
-        """Rewrite or move an active memory at the version the owner examined; the edit makes it manual.
-
-        Refused with ``AgentMemoryExists`` when the scope already has another
-        active memory with that text, as restoring and approving one are.
-        """
+        """Rewrite or move an active memory at the version the owner examined; the edit makes it manual."""
         ...
 
     async def delete_memory(self, user_id: str, memory_id: str, *, expected_version: int) -> None:
@@ -54,43 +59,59 @@ class AgentMemoryRepository(Protocol):
     async def approve_memory(
         self, user_id: str, memory_id: str, *, expected_version: int
     ) -> dict[str, Any]:
-        """Make an imported memory that waits for approval active, within its scope's limit.
-
-        It stays marked as imported. An approved earlier version of the same
-        note is archived in its favour, and names it in ``superseded_by``.
-        """
+        """Make an imported memory that waits for approval active, within its scope's limit."""
         ...
 
     async def set_memory_enabled(
-        self, user_id: str, repo: str | None, enabled: bool
+        self,
+        user_id: str,
+        repo: str | None,
+        enabled: bool,
+        *,
+        project_id: str | None = None,
     ) -> dict[str, Any]:
         """Turn one scope's memory on or off; its memories are kept either way."""
         ...
 
-    async def set_native_import(self, user_id: str, repo: str, enabled: bool) -> dict[str, Any]:
-        """Turn importing the repository's sandbox notes on or off; imported memories stay."""
+    async def set_native_import(
+        self,
+        user_id: str,
+        repo: str | None,
+        enabled: bool,
+        *,
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Turn importing the repository's or project's sandbox notes on or off."""
         ...
 
-    async def native_import_enabled(self, user_id: str, repo: str | None) -> bool:
-        """Whether a turn in ``repo`` gives its sandbox notes: its memory and importing are on."""
+    async def native_import_enabled(
+        self,
+        user_id: str,
+        repo: str | None,
+        *,
+        project_id: str | None = None,
+    ) -> bool:
+        """Whether a turn gives its sandbox notes: its memory and importing are on."""
         ...
 
     async def memory_projects(self, user_id: str) -> list[str]:
         """Repositories the owner worked in or keeps memories or a switch for."""
         ...
 
-    async def clear_memories(self, user_id: str, repo: str | None) -> None:
+    async def memory_named_projects(self, user_id: str) -> list[dict[str, str]]:
+        """Active Named Projects the owner created or keeps memories/switches for."""
+        ...
+
+    async def clear_memories(
+        self, user_id: str, repo: str | None, *, project_id: str | None = None
+    ) -> None:
         """Delete every memory in one scope, archived ones included."""
         ...
 
-    async def task_memories(self, user_id: str, repo: str | None) -> dict[str, Any]:
-        """Return the active memories a task in ``repo`` follows, newest first per scope.
-
-        Project memories come only from that repository; a scope whose memory
-        is turned off contributes nothing. Within a scope the most recently
-        written or edited come first, so a prompt that cannot fit them all
-        leaves out the oldest.
-        """
+    async def task_memories(
+        self, user_id: str, repo: str | None, *, project_id: str | None = None
+    ) -> dict[str, Any]:
+        """Return the active memories a task follows, newest first per scope."""
         ...
 
     async def mark_memories_used(self, user_id: str, memory_ids: list[str]) -> None:

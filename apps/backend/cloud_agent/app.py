@@ -43,6 +43,7 @@ _NO_STORE_PREFIXES = (
     "/v1/agent/profile",
     "/v1/agent/config",
     "/v1/agent/projects",
+    "/v1/agent/named-projects",
     "/v1/agent/skills",
     "/v1/agent/conversations/read-receipts",
 )

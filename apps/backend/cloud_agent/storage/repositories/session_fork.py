@@ -396,8 +396,8 @@ class PostgresSessionForkRepository(SessionForkRepository):
             # The child exists from here on: a thread with no turns, invisible to every
             # owner-facing list until finalization copies the history in.
             source_thread = await conn.fetchrow(
-                "SELECT repo, title, execution_profile, plugins, environment_binding_id, "
-                "goal_objective, goal_max_rounds, side_chat_of "
+                "SELECT repo, project_id, title, execution_profile, plugins, "
+                "environment_binding_id, goal_objective, goal_max_rounds, side_chat_of "
                 "FROM agent_threads WHERE id = $1",
                 source["thread_id"],
             )
@@ -406,13 +406,13 @@ class PostgresSessionForkRepository(SessionForkRepository):
             await conn.execute(
                 """
                 INSERT INTO agent_threads
-                    (id, user_id, repo, title, title_source,
+                    (id, user_id, repo, project_id, title, title_source,
                      execution_profile,
                      goal_id, goal_objective, goal_state, goal_pause_reason,
                      goal_pause_detail, goal_max_rounds, goal_revision,
                      goal_created_at, goal_updated_at, plugins, environment_binding_id,
                      side_chat_of)
-                VALUES ($1, $2, $3, $4, 'inherited', $5,
+                VALUES ($1, $2, $3, $12, $4, 'inherited', $5,
                         CASE WHEN $6::text IS NULL THEN NULL ELSE $8 END,
                         $6, CASE WHEN $6::text IS NULL THEN NULL ELSE 'paused' END,
                         CASE WHEN $6::text IS NULL THEN NULL ELSE 'fork' END,
@@ -434,6 +434,17 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 json.dumps(load_json(source_thread["plugins"]) or []),
                 source_thread["environment_binding_id"],
                 (source_thread["side_chat_of"] or source["thread_id"]) if side_chat else None,
+                source_thread["project_id"],
+            )
+            await conn.execute(
+                """
+                INSERT INTO agent_thread_repositories
+                    (thread_id, user_id, repo, mount_path, base_sha, ordinal)
+                SELECT $1, user_id, repo, mount_path, base_sha, ordinal
+                FROM agent_thread_repositories WHERE thread_id = $2
+                """,
+                target_thread_id,
+                source["thread_id"],
             )
             await conn.execute(
                 """

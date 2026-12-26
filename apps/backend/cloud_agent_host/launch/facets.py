@@ -61,6 +61,7 @@ def launch_facets(launch: ResidentLaunch) -> tuple[LaunchFacet, ...]:
         GitHubRelayFacet(
             credential=launch.github_credential,
             repo=launch.github_repo,
+            repositories=launch.github_repositories,
             author_name=launch.git_author_name,
             author_email=launch.git_author_email,
             coauthor=launch.git_coauthor,
