@@ -78,6 +78,8 @@ export function useTermsConsent(
       const ids = new Set(confirmed);
       if (!ids.delete(id)) ids.add(id);
       setTicked({ key, ids });
+      // Agreeing covered the boxes as they were: a change needs Agree again.
+      setDecision(null);
     },
     complete,
     agreed,

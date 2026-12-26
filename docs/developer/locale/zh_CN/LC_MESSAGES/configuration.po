@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-26 20:34+0000\n"
+"POT-Creation-Date: 2026-12-26 20:45+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -5039,8 +5039,7 @@ msgstr "`confirmations.yaml`"
 msgid ""
 "Statements a new account must confirm one by one, besides agreeing to the"
 " Terms."
-msgstr ""
-"新账号除同意服务条款外，还必须逐项确认的声明。"
+msgstr "新账号除同意服务条款外，还必须逐项确认的声明。"
 
 #: ../developer/configuration.md:1
 msgid "`site.yaml`"
@@ -5063,15 +5062,15 @@ msgstr ""
 
 #: ../../ENVIRONMENT.md:892
 msgid ""
-"`confirmations.yaml` is a list of at most 10 statements. The sign-up form"
-" shows each with its own box under the Terms, and the server refuses an "
-"email or phone sign-up that leaves one out. Signing in with another "
-"service asks only for the Terms, so the Terms must also say what the "
-"statements do."
+"`confirmations.yaml` is a list of at most 10 statements, each at most "
+"1,000 characters. The sign-up form shows each with its own box under the "
+"Terms, and the server refuses an email or phone sign-up that leaves one "
+"out. Signing in with another service asks only for the Terms, so the "
+"Terms must also say what the statements do."
 msgstr ""
-"`confirmations.yaml` 是一个最多包含 10 条声明的列表。注册表单会在服务条款下方逐条显示，每条都有单独的复选框；邮箱或手机号注册只要漏掉一条，服务器就会拒绝。使用其他服务登录时只要求同意服务条款，因此服务条款中也必须写明这些声明的内容。"
+"`confirmations.yaml` 是一个最多包含 10 条声明的列表，每条不超过 1,000 个字符。注册表单会在服务条款下方逐条显示，每条都有单独的复选框；邮箱或手机号注册只要漏掉一条，服务器就会拒绝。使用其他服务登录时只要求同意服务条款，因此服务条款中也必须写明这些声明的内容。"
 
-#: ../../ENVIRONMENT.md:904
+#: ../../ENVIRONMENT.md:905
 msgid ""
 "A label is either text or a mapping of `en` and `zh-CN` to text. URLs "
 "must be absolute http(s). An unknown key, an invalid value or a file over"
@@ -5081,15 +5080,15 @@ msgstr ""
 "标签可以是一段文本，也可以是 `en`、`zh-CN` 到文本的映射。URL 必须是绝对的 http(s) 地址。遇到未知的键、无效的值或超过 "
 "256 KiB 的文件，会记一条 `site_content_ignored` 日志，并把这个文件当作不存在，所以部署前要先检查这些文件。"
 
-#: ../../ENVIRONMENT.md:909
+#: ../../ENVIRONMENT.md:910
 msgid "Infrastructure (not environment variables)"
 msgstr "基础设施（不是环境变量）"
 
-#: ../../ENVIRONMENT.md:911
+#: ../../ENVIRONMENT.md:912
 msgid "Decide these per deployment; record the answers in the private overlay."
 msgstr "这些需要每个部署自行决定；把结论记录在私有 overlay 中。"
 
-#: ../../ENVIRONMENT.md:913
+#: ../../ENVIRONMENT.md:914
 msgid ""
 "**Domains**: one host for the web app and the control-plane API, the API "
 "under `/api`, for example `agents.example.org` and a staging sibling. The"
@@ -5098,7 +5097,7 @@ msgstr ""
 "**域名**：Web 应用和控制平面 API 共用一个主机名，API 在 `/api` 下，例如 `agents.example.org` "
 "和对应的预发布域名。这些名称填进 `AGENT_WEB_BASE_URL` 和 `AGENT_PUBLIC_API_URL`。"
 
-#: ../../ENVIRONMENT.md:916
+#: ../../ENVIRONMENT.md:917
 msgid ""
 "**What a sandbox reaches**: its MCP relay, the resolver in "
 "`AGENT_EGRESS_DNS_SERVER` and public IPv4 on TCP 80/443, the same during "
@@ -5113,27 +5112,27 @@ msgstr ""
 "监听进程。沙箱在运行轮次期间持有所有者的服务商密钥；这种暴露是[已接受的](docs/developer/operations.md#mcp-"
 "prerequisite-and-accepted-owner-key-exposure)，范围仅限所有者自己的密钥和额度。"
 
-#: ../../ENVIRONMENT.md:923
+#: ../../ENVIRONMENT.md:924
 msgid "**Sandbox image registry**: where hosts pull `AGENT_SANDBOX_IMAGE` from."
 msgstr "**沙箱镜像 registry**：主机从哪里拉取 `AGENT_SANDBOX_IMAGE`。"
 
-#: ../../ENVIRONMENT.md:925
+#: ../../ENVIRONMENT.md:926
 msgid "Adding a variable"
 msgstr "新增变量时"
 
-#: ../../ENVIRONMENT.md:927
+#: ../../ENVIRONMENT.md:928
 msgid "Add a row here, in the right section, marked NEW."
 msgstr "在本页合适的小节中添加一行，并标记 NEW。"
 
-#: ../../ENVIRONMENT.md:928
+#: ../../ENVIRONMENT.md:929
 msgid "Say who provisions it and whether it differs per environment."
 msgstr "说明由谁提供，以及不同环境的取值是否不同。"
 
-#: ../../ENVIRONMENT.md:929
+#: ../../ENVIRONMENT.md:930
 msgid "For a secret, say where it is stored, never the value."
 msgstr "如果是 secret，写明它存放在哪里，绝不写值本身。"
 
-#: ../../ENVIRONMENT.md:930
+#: ../../ENVIRONMENT.md:931
 msgid ""
 "Classify it in `tests/support/env_inventory.py`. "
 "`tests/unit/test_environment_inventory.py` and "
@@ -5144,7 +5143,7 @@ msgstr ""
 "中为它分类。代码读取的变量如果在本页没有对应行，或在那里没有条目，`tests/unit/test_environment_inventory.py`"
 " 和 `tests/unit/test_env_classification.py` 就会失败。"
 
-#: ../../ENVIRONMENT.md:935
+#: ../../ENVIRONMENT.md:936
 msgid ""
 "A saved setting in `cloud_agent/settings.py` with an environment name "
 "gets its row in the [Saved settings](#saved-settings) table, and a host "

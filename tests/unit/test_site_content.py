@@ -298,6 +298,11 @@ def test_sign_up_needs_every_statement_the_deployment_asks_for(site_dir: Path) -
         assert refused.value.detail["error"]["type"] == "confirmations_required"
 
 
+def test_a_statement_may_be_longer_than_a_team_label() -> None:
+    (item,) = site_content.parse_confirmations(f"- {{id: age, label: {'x' * 1000}}}")
+    assert len(item.label["en"]) == 1000
+
+
 @pytest.mark.parametrize(
     ("raw", "message"),
     [
@@ -307,6 +312,7 @@ def test_sign_up_needs_every_statement_the_deployment_asks_for(site_dir: Path) -
         ("- {id: Age 1, label: A}", "confirmations[0].id"),
         ("- {id: age, label: A}\n- {id: age, label: B}", "repeats age"),
         ("- {id: age, label: {fr: Oui}}", "unknown locales: fr"),
+        (f"- {{id: age, label: {'x' * 1001}}}", "longer than 1000 characters"),
         ("- {id: age, label: ''}", "confirmations[0].label"),
         ("- [", "not valid YAML"),
     ],

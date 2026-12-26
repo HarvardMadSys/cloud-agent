@@ -286,6 +286,50 @@ describe('statements the deployment asks to confirm', () => {
     );
   });
 
+  it('withdraws the agreement when a box is unticked and the dialog closed', async () => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue({
+      ...OPTIONS,
+      signup_confirmations: STATEMENTS,
+    });
+    render(<SignupPage />);
+    await openedDialog();
+    reachEnd();
+    fireEvent.click(box('I am an adult.'));
+    fireEvent.click(box('I take part in the research.'));
+    fireEvent.click(agreeButton());
+    fillEmail();
+    expectReady(createButton());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Read again' }));
+    fireEvent.click(box('I take part in the research.'));
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Close' }));
+
+    expect(createButton()).toBeDisabled();
+    fireEvent.submit(createButton().closest('form')!);
+    expect(api.signupAccount).not.toHaveBeenCalled();
+  });
+
+  it('asks again when a statement changes', () => {
+    const terms = shownTerms({ terms_url: '', terms_text: 'Terms.' }, 'en');
+    function Harness({ label }: { label: string }) {
+      const consent = useTermsConsent(terms, [{ id: 'age', label: { en: label } }]);
+      return (
+        <>
+          <TermsConsent consent={consent} />
+          <output data-testid="agreed">{String(consent.agreed)}</output>
+        </>
+      );
+    }
+    const { rerender } = render(<Harness label="I am 18." />);
+    reachEnd();
+    fireEvent.click(box('I am 18.'));
+    fireEvent.click(agreeButton());
+    expect(screen.getByTestId('agreed')).toHaveTextContent('true');
+    rerender(<Harness label="I am 21." />);
+    expect(screen.getByTestId('agreed')).toHaveTextContent('false');
+    expect(box('I am 21.')).not.toBeChecked();
+  });
+
   it('sends them with a phone sign-up, and Disagree clears them', async () => {
     vi.mocked(api.getAuthOptions).mockResolvedValue({
       ...OPTIONS,

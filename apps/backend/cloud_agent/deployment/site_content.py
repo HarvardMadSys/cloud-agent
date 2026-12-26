@@ -43,6 +43,8 @@ _MAX_FILE_BYTES = 256 * 1024
 _MAX_MEMBERS = 50
 _MAX_ROLES = 10
 _MAX_LABEL = 200
+#: A statement is a sentence or two, where a label is a few words.
+_MAX_STATEMENT = 1000
 _MAX_CONFIRMATIONS = 10
 _CONFIRMATION_ID = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 _SITE_KEYS = {"source_url", "members"}
@@ -130,11 +132,11 @@ def _http_url(value: object, where: str) -> str:
     return url
 
 
-def _text(value: object, where: str) -> str:
+def _text(value: object, where: str, limit: int = _MAX_LABEL) -> str:
     if not isinstance(value, str) or not value.strip():
         raise SiteContentError(f"{where} must be non-empty text")
-    if len(value) > _MAX_LABEL:
-        raise SiteContentError(f"{where} is longer than {_MAX_LABEL} characters")
+    if len(value) > limit:
+        raise SiteContentError(f"{where} is longer than {limit} characters")
     return value.strip()
 
 
@@ -161,10 +163,10 @@ def _photo(value: object, where: str) -> str | InlinePhoto:
     return url
 
 
-def _localized(value: object, where: str) -> dict[str, str]:
+def _localized(value: object, where: str, limit: int = _MAX_LABEL) -> dict[str, str]:
     """Text for every locale, or a mapping of locale to text."""
     if isinstance(value, str):
-        text = _text(value, where)
+        text = _text(value, where, limit)
         return dict.fromkeys(LOCALES, text)
     if not isinstance(value, Mapping) or not value:
         raise SiteContentError(f"{where} must be text or a mapping of locale to text")
@@ -174,7 +176,9 @@ def _localized(value: object, where: str) -> dict[str, str]:
             f"{where} names unknown locales: {', '.join(sorted(map(str, unknown)))}"
         )
     return {
-        locale: _text(value[locale], f"{where}.{locale}") for locale in LOCALES if locale in value
+        locale: _text(value[locale], f"{where}.{locale}", limit)
+        for locale in LOCALES
+        if locale in value
     }
 
 
@@ -242,7 +246,9 @@ def parse_confirmations(raw: str) -> tuple[Confirmation, ...]:
             raise SiteContentError(f"{where}.id must be a short lowercase name")
         if name in found:
             raise SiteContentError(f"{where}.id repeats {name}")
-        found[name] = Confirmation(name, _localized(item["label"], f"{where}.label"))
+        found[name] = Confirmation(
+            name, _localized(item["label"], f"{where}.label", _MAX_STATEMENT)
+        )
     return tuple(found.values())
 
 

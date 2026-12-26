@@ -888,7 +888,8 @@ members:
       - Visiting scholar                 # one text for every language
 ```
 
-`confirmations.yaml` is a list of at most 10 statements. The sign-up form shows
+`confirmations.yaml` is a list of at most 10 statements, each at most 1,000
+characters. The sign-up form shows
 each with its own box under the Terms, and the server refuses an email or phone
 sign-up that leaves one out. Signing in with another service asks only for the
 Terms, so the Terms must also say what the statements do.
