@@ -234,6 +234,38 @@ it('does not blush at a kind word that was in the draft', () => {
   expect(feels()).toBeUndefined();
 });
 
+it('does not take the words of a paste, or of a text put in the box, for typed ones', () => {
+  render(page());
+  paste('the log says: please try again, nimbo');
+  pass(WORDS_AFTER_MS + 100);
+  expect(feels()).toBeUndefined();
+  taskBox.current!.value = 'thanks';
+  write('thanks!');
+  pass(WORDS_AFTER_MS + 100);
+  expect(feels()).toBeUndefined();
+  // What the reader types after it still counts.
+  write('thanks! Nimbo');
+  pass(WORDS_AFTER_MS + 100);
+  expect(feels()).toBe('happy');
+});
+
+it('keeps a line that waits to be said when a face without words follows', () => {
+  render(page());
+  fireEvent.keyDown(taskBox.current!, { key: 'Enter' });
+  expect(line()).toBeInTheDocument();
+  // That line has ended, and the silence after it has two seconds left.
+  pass(25_000);
+  expect(line()).not.toBeInTheDocument();
+  write('a'.repeat(1_199));
+  write('a'.repeat(1_200));
+  write(`${'a'.repeat(1_200)} please`);
+  pass(WORDS_AFTER_MS + 100);
+  expect(feels()).toBe('happy');
+  expect(line()).not.toBeInTheDocument();
+  pass(2_500);
+  expect(line()).toHaveTextContent('Ooh, a long one! Let me fluff up and read.');
+});
+
 it.each([
   ['en', undefined],
   ['zh-CN', 'happy'],

@@ -95,20 +95,23 @@ const runOf = (box: HTMLElement) =>
  */
 function watchPrompt(
   box: HTMLTextAreaElement,
-  tell: (reaction: NimboReaction) => void,
+  say: (reaction: NimboReaction) => void,
+  show: (reaction: NimboReaction) => void,
   locale: () => string,
 ) {
+  // A face without words comes apart from a line, so that it does not take the place of a line
+  // that still waits to be said.
   const fire = (reaction: NimboReaction) => {
     const lines = SAYS[reaction.id];
-    tell(lines ? { ...reaction, says: oneOf(lines) } : reaction);
+    if (lines) say({ ...reaction, says: oneOf(lines) });
+    else show(reaction);
   };
   /** The length after the last change the reader made, and before the one being made. */
   let seen = box.value.length;
   let before: number | null = null;
   /** The longest the text has been since it was last empty. */
   let peak = seen;
-  /** The text was changed by something other than the reader's keys, so its words are not new. */
-  let stale = false;
+  /** The words that were in the text before the reader's last keys. */
   let had: PromptWords = wordsIn(box.value, locale());
   let puzzled = false;
 
@@ -117,8 +120,7 @@ function watchPrompt(
     const has = wordsIn(box.value, locale());
     const [named, thanked] = [has.name && !had.name, has.polite && !had.polite];
     had = has;
-    if (stale) stale = false;
-    else if (named && firstTime(NAMED)) fire(NAMED);
+    if (named && firstTime(NAMED)) fire(NAMED);
     else if (thanked && firstTime(THANKED)) fire(THANKED);
   });
   const signs = afterPause(SIGNS_AFTER_MS, () => {
@@ -134,10 +136,15 @@ function watchPrompt(
     } else if (was < VERY_LONG_AT && now >= VERY_LONG_AT && firstTime(VERY_LONG)) fire(VERY_LONG);
     else if (was < LONG_AT && now >= LONG_AT && now < VERY_LONG_AT && firstTime(LONG)) fire(LONG);
   };
+  /** The words of a text that the reader did not type are not new. */
+  const notTyped = () => {
+    had = wordsIn(box.value, locale());
+  };
   const changing = () => {
     before = box.value.length;
     if (before === seen) return;
-    stale = true;
+    // Something else changed the text since the reader's last key.
+    notTyped();
     peak = before;
   };
   const changed = (event: Event) => {
@@ -147,7 +154,9 @@ function watchPrompt(
     seen = now;
     words.touch();
     signs.touch();
-    const pasted = (event as InputEvent).inputType?.startsWith('insertFromPaste') ?? false;
+    const kind = (event as InputEvent).inputType ?? '';
+    const pasted = kind.startsWith('insertFromPaste');
+    if (pasted || kind === 'insertFromDrop') notTyped();
     if (now > was) lengthened(was, now, pasted);
     peak = Math.max(peak, was, now);
     if (now > 0) return;
@@ -185,14 +194,15 @@ function watchPrompt(
  * kind word, a text of only signs, Run with nothing to run, and a long text deleted. A draft that
  * was there when the page opened, and a text that something else put in the box, are not answered.
  */
-export function usePromptText({ taskBox }: Pick<NimboRoom, 'taskBox'>): NimboReaction | null {
-  const [moment, fire] = useNimboMoment();
+export function usePromptText({ taskBox }: Pick<NimboRoom, 'taskBox'>): (NimboReaction | null)[] {
+  const [said, say] = useNimboMoment();
+  const [shown, show] = useNimboMoment();
   const { locale } = useLocale();
   const spoken = useRef(locale);
   spoken.current = locale;
   useEffect(() => {
     const box = taskBox.current;
-    return box ? watchPrompt(box, fire, () => spoken.current) : undefined;
-  }, [taskBox, fire]);
-  return moment;
+    return box ? watchPrompt(box, say, show, () => spoken.current) : undefined;
+  }, [taskBox, say, show]);
+  return [said, shown];
 }

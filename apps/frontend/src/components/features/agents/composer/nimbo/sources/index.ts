@@ -18,5 +18,5 @@ export interface NimboRoom {
  * here; the order does not matter (`reactions.ts`).
  */
 export function useNimboSources(room: NimboRoom): (NimboReaction | null)[] {
-  return [useBackAfterAway(), usePromptText(room), useFileCatch(room)];
+  return [useBackAfterAway(), ...usePromptText(room), useFileCatch(room)];
 }

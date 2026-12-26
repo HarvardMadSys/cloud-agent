@@ -66,7 +66,8 @@ export function useFileCatch({ taskBox }: Pick<NimboRoom, 'taskBox'>): NimboReac
   const [moment, fire] = useNimboMoment();
   const [dropping, setDropping] = useState(false);
   useEffect(() => {
-    const frame = taskBox.current?.parentElement;
+    const box = taskBox.current;
+    const frame = box?.parentElement;
     if (!frame) return undefined;
     // What was attached before it looked is no news.
     let known = filesIn(frame);
@@ -78,7 +79,10 @@ export function useFileCatch({ taskBox }: Pick<NimboRoom, 'taskBox'>): NimboReac
       if (news) fire(news);
     };
     look();
-    const observer = new MutationObserver(look);
+    // React writes the text into the box at every key, which is no news of a file.
+    const observer = new MutationObserver((changes) => {
+      if (changes.some(({ target }) => target !== box)) look();
+    });
     observer.observe(frame, {
       subtree: true,
       childList: true,
