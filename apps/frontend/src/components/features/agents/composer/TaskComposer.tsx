@@ -143,7 +143,14 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     setSettingsOpen(false);
     setSignInTarget(target);
   }, []);
-  const composerModel = useComposerModel(draft, runtime, mode, modes.switchMode, startModel, openPlanSignIn);
+  const composerModel = useComposerModel(
+    draft,
+    runtime,
+    mode,
+    modes.switchMode,
+    startModel,
+    openPlanSignIn,
+  );
   const { draftFields, requestFields, missingModel } = composerModel;
   const { model, connectionId } = composerModel.choice;
   const [effort, setEffort] = useState(draft?.effort ?? '');
