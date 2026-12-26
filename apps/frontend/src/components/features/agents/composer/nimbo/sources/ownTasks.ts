@@ -136,6 +136,10 @@ export function useTasksEnded(
       window.clearTimeout(drop);
     };
   }, [goToTask]);
+  // Dropped for good: one that came back after a failed start would be said a second time.
+  useEffect(() => {
+    if (starting) setTold(null);
+  }, [starting]);
   return starting ? null : told;
 }
 

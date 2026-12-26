@@ -60,6 +60,8 @@ function note(next: OwnTask): void {
 }
 
 function pushed(change: AgentRecordsChange): void {
+  // Changes may have been missed, so a kept copy read since is as good as what was pushed before.
+  if (change.resync) pushedJobs.clear();
   for (const thread of change.threads) {
     const task = tasks.get(thread.id);
     // One put away is not waited for.

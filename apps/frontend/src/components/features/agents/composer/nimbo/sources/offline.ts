@@ -27,8 +27,8 @@ export function forgetOfflineLine() {
 
 /**
  * Nimbo is sad while the browser has no connection, and glad when it is back. It says so unless
- * the page's own notice (`ReconnectingNotice`) already does, and not over and over on a connection
- * that comes and goes.
+ * the page's own notice (`ReconnectingNotice`) is up by then, and not over and over on a
+ * connection that comes and goes.
  */
 export function useOfflineShown(): NimboReaction | null {
   const [lost, setLost] = useState<NimboReaction | null>(null);
@@ -45,6 +45,9 @@ export function useOfflineShown(): NimboReaction | null {
       setLost(shown);
     };
     const offline = () => {
+      // Its word that the connection is back may still wait, and is no longer true.
+      window.clearTimeout(forget);
+      setFound(null);
       if (!shown) timer ??= window.setTimeout(show, OFFLINE_AFTER_MS);
     };
     const online = () => {

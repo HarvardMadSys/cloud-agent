@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { BAND, useNimboMoment, type NimboReaction } from '../reactions';
-import { useServiceLoad, type ServiceLoad } from '../useServiceLoad';
+import { appQueryClient } from '@/lib/query/appQueryClient';
+import { SERVICE_LOAD_KEY, useServiceLoad, type ServiceLoad } from '../useServiceLoad';
 
 /** It says again that it is full at most this often. */
 export const FULL_SAID_EVERY_MS = 10 * 60_000;
@@ -41,6 +42,14 @@ export function forgetFullLine() {
   fullLine.normalSince = true;
 }
 
+/** Whether the service itself said that its load is normal, in its last answer. */
+function answeredNormal(): boolean {
+  return (
+    appQueryClient.getQueryData(SERVICE_LOAD_KEY) === 'normal' &&
+    appQueryClient.getQueryState(SERVICE_LOAD_KEY)?.status !== 'error'
+  );
+}
+
 function fullNow(): NimboReaction {
   const now = Date.now();
   if (!fullLine.normalSince || now - fullLine.saidAt < FULL_SAID_EVERY_MS) return FULL_UNSAID;
@@ -58,16 +67,18 @@ export function useLoadShown(signedIn = true): NimboReaction | null {
   const level = useServiceLoad(signedIn);
   const [held, setHeld] = useState<NimboReaction | null>(null);
   const [relief, fire] = useNimboMoment();
-  const before = useRef<ServiceLoad>('normal');
+  const before = useRef<ServiceLoad | null>(null);
   useEffect(() => {
     const was = before.current;
+    // Once for each level: a development build runs an effect twice.
+    if (was === level) return;
     before.current = level;
     if (level === 'full') setHeld(fullNow());
     else setHeld(level === 'busy' ? BUSY : null);
-    if (level !== 'normal') return;
+    // The hook says `normal` too before its first answer and after a read that failed.
+    if (level !== 'normal' || !answeredNormal()) return;
     fullLine.normalSince = true;
-    // A level that cannot be read is also `normal`, and without a connection that is no relief.
-    if (was !== 'normal' && navigator.onLine !== false) fire(RELIEVED);
+    if (was === 'busy' || was === 'full') fire(RELIEVED);
   }, [level, fire]);
   // The relief of an earlier time does not show over a load that is back.
   return held ?? (level === 'normal' ? relief : null);

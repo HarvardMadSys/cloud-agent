@@ -90,3 +90,15 @@ it('does not say it again on a connection that comes and goes', () => {
   pass(OFFLINE_AFTER_MS);
   expect(result.current?.says).toBe('nimbo.offline');
 });
+
+it('takes back its word that the connection is back when it goes again', () => {
+  const { result } = renderHook(() => useOfflineShown());
+  goes('offline');
+  pass(OFFLINE_AFTER_MS);
+  goes('online');
+  expect(result.current?.says).toBe('nimbo.online');
+  goes('offline');
+  expect(result.current).toBeNull();
+  pass(OFFLINE_AFTER_MS);
+  expect(result.current).toMatchObject({ mood: 'sad' });
+});

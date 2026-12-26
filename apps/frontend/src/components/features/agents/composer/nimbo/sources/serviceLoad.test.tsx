@@ -5,8 +5,18 @@ import { BAND } from '../reactions';
 import type { ServiceLoad } from '../useServiceLoad';
 import { forgetFullLine, FULL_SAID_EVERY_MS, useLoadShown } from './serviceLoad';
 
-const service = vi.hoisted(() => ({ level: 'normal' as string }));
-vi.mock('../useServiceLoad', () => ({ useServiceLoad: () => service.level }));
+/** `level` is what the hook says; `failed` says the last read gave no answer. */
+const service = vi.hoisted(() => ({ level: 'normal' as string, failed: false }));
+vi.mock('../useServiceLoad', () => ({
+  SERVICE_LOAD_KEY: ['service-load'],
+  useServiceLoad: () => service.level,
+}));
+vi.mock('@/lib/query/appQueryClient', () => ({
+  appQueryClient: {
+    getQueryData: () => (service.failed ? 'full' : service.level),
+    getQueryState: () => ({ status: service.failed ? 'error' : 'success' }),
+  },
+}));
 
 function shown() {
   const hook = renderHook(() => useLoadShown());
@@ -21,6 +31,7 @@ function shown() {
 beforeEach(() => {
   vi.useFakeTimers();
   service.level = 'normal';
+  service.failed = false;
   forgetFullLine();
 });
 afterEach(() => {
@@ -74,11 +85,15 @@ it('is glad for a moment when the load is back to normal, and says nothing', () 
   expect(hook.result.current).toBeNull();
 });
 
-it('is not glad when the level is normal only because the browser lost its connection', () => {
+it('is not glad when the level is normal only because it could not be read', () => {
   const { at } = shown();
   at('full');
-  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  service.failed = true;
   expect(at('normal')).toBeNull();
+  // Nor does that count as a normal time between two lines.
+  service.failed = false;
+  vi.advanceTimersByTime(FULL_SAID_EVERY_MS);
+  expect(at('full')).toMatchObject({ wears: 'papers', says: undefined });
 });
 
 it('drops its relief when the load comes straight back', () => {

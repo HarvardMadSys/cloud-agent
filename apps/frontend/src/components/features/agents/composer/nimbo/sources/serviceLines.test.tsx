@@ -16,7 +16,10 @@ import { forgetFullLine } from './serviceLoad';
 // each in the live region.
 
 const service = vi.hoisted(() => ({ level: 'normal' }));
-vi.mock('../useServiceLoad', () => ({ useServiceLoad: () => service.level }));
+vi.mock('../useServiceLoad', () => ({
+  SERVICE_LOAD_KEY: ['service-load'],
+  useServiceLoad: () => service.level,
+}));
 const router = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
 

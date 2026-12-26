@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   PUSH_BATCH_MS,
   receiveJobChange,
+  receiveSync,
   receiveThreadChange,
   resetAgentPush,
 } from '../../agentPush';
@@ -148,4 +149,17 @@ it('forgets a task that is archived or deleted, and another account’s', () => 
   act(() => noteKeptTasks('you', []));
   expect(result.current).toBe(0);
   expect(ended).not.toHaveBeenCalled();
+});
+
+it('trusts a kept copy again after the change stream had a gap', () => {
+  const { result } = renderHook(() => useRunningTasks());
+  push('a', 'running');
+  pushes();
+  expect(result.current).toBe(1);
+  // The task ended while nothing was pushed.
+  receiveSync();
+  pushes();
+  act(() => noteKeptTasks('me', [kept('a', 'succeeded')]));
+  expect(result.current).toBe(0);
+  expect(ended).toHaveBeenCalledWith(expect.objectContaining({ threadId: 'a', state: 'done' }));
 });

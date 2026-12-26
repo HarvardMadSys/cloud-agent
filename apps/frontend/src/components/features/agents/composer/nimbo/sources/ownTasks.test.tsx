@@ -134,11 +134,20 @@ it('says nothing of a task that ended before the page was open, or that its owne
   expect(result.current).toBeNull();
 });
 
-it('says nothing while a task is being started', () => {
-  listed(row('a', 'running'));
-  const { result } = renderHook(() => useTasksEnded('me', true));
-  listed(row('a', 'failed'));
+it('says nothing while a task is being started, nor after that start has failed', () => {
+  listed(row('a', 'running'), row('b', 'running'));
+  const { result, rerender } = renderHook(({ starting }) => useTasksEnded('me', starting), {
+    initialProps: { starting: false },
+  });
+  // Told before the start: it does not come back after it as a second happening.
+  listed(row('a', 'done'));
   pass(ENDED_TOGETHER_MS);
+  expect(result.current).not.toBeNull();
+  rerender({ starting: true });
+  expect(result.current).toBeNull();
+  listed(row('b', 'failed'));
+  pass(ENDED_TOGETHER_MS);
+  rerender({ starting: false });
   expect(result.current).toBeNull();
 });
 
