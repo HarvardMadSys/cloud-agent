@@ -143,7 +143,7 @@ async def test_the_templates_of_one_read_share_its_limit(client, store, monkeypa
     """The match found first is not used: a template that was not decided may deny it."""
     from cloud_agent.mcp import resource_template_values
 
-    names = [_TEMPLATE, *(f"repo://files/{{name}}/part-{part}" for part in range(9))]
+    names = [_TEMPLATE, *(f"repo://files/{{name}}{{;part_{part}}}" for part in range(9))]
     store.snapshots[7]["resource_templates"] = [{"name": name} for name in names]
     store.bindings[0]["resource_rules"] = dict.fromkeys(names, "allow")
     monkeypatch.setattr(resource_template_values, "MAX_MATCH_STEPS", 100)
@@ -162,6 +162,20 @@ async def test_a_hundred_templates_that_begin_alike_can_be_read(client, store):
     uri = (
         "app://workspaces/Research%20lab/kinds/042/items/7/revisions/3/files/src/main.py?format=md"
     )
+    response = await _read(client, f"mcp-resource://7/{uri}")
+    assert "result" in response.json()
+    assert client[1].read == [{"uri": uri}]
+
+
+async def test_a_full_listing_of_templates_that_begin_alike_can_be_read(client, store):
+    """As many as a discovery stores: the texts between their variables tell them apart."""
+    names = [
+        f"app://workspaces/{{workspace}}/kinds/{kind:04d}/items/{{item}}/revisions/{{revision}}"
+        for kind in range(2000)
+    ]
+    store.snapshots[7]["resource_templates"] = [{"name": name} for name in names]
+    store.bindings[0]["resource_rules"] = dict.fromkeys(names, "allow")
+    uri = "app://workspaces/Research%20lab/kinds/1042/items/7/revisions/3"
     response = await _read(client, f"mcp-resource://7/{uri}")
     assert "result" in response.json()
     assert client[1].read == [{"uri": uri}]
