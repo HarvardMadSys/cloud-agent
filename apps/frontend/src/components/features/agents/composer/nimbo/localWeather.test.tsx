@@ -10,6 +10,9 @@ import { appQueryClient } from '@/lib/query/appQueryClient';
 import { NimboOnBox } from './NimboOnBox';
 import { WEATHER_EVERY_MS, weatherStorageKey } from './useLocalWeather';
 
+// The source of finished tasks opens one through the router.
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+
 vi.mock('../SubscriptionMode', () => ({ useModelNotice: () => false }));
 const readWeather = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api/weather', () => ({ readWeather }));

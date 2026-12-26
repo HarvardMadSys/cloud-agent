@@ -1339,6 +1339,92 @@
     animation: none;
   }
 
+  /* The pile of papers beside it (`props/papers.tsx`) stands where its effort shows on that side. */
+  .ui-nimbo-papers ~ .ui-nimbo-ticks path:last-child {
+    display: none;
+  }
+
+  /*
+   * The balls it juggles while tasks run (`props/juggling.tsx`): a high throw to the right and a
+   * low pass back, so two never meet. Drawn in a row over its head, where they rest when it is not
+   * calm and under reduced motion.
+   */
+  .ui-nimbo-balls {
+    pointer-events: none;
+  }
+
+  .ui-nimbo[data-mood='calm'] .ui-nimbo-ball {
+    animation: ui-nimbo-juggle-across 2.1s linear infinite;
+  }
+
+  .ui-nimbo[data-mood='calm'] .ui-nimbo-ball circle {
+    animation: ui-nimbo-juggle-up 2.1s linear infinite;
+  }
+
+  .ui-nimbo-balls[data-count='2'] .ui-nimbo-ball:nth-child(2),
+  .ui-nimbo-balls[data-count='2'] .ui-nimbo-ball:nth-child(2) circle {
+    animation-delay: -1.05s;
+  }
+
+  .ui-nimbo-balls[data-count='3'] .ui-nimbo-ball:nth-child(2),
+  .ui-nimbo-balls[data-count='3'] .ui-nimbo-ball:nth-child(2) circle {
+    animation-delay: -0.7s;
+  }
+
+  .ui-nimbo-balls[data-count='3'] .ui-nimbo-ball:nth-child(3),
+  .ui-nimbo-balls[data-count='3'] .ui-nimbo-ball:nth-child(3) circle {
+    animation-delay: -1.4s;
+  }
+
+  @keyframes ui-nimbo-juggle-across {
+    0%,
+    100% {
+      transform: translateX(-27px);
+    }
+    50% {
+      transform: translateX(27px);
+    }
+  }
+
+  /* A thrown ball's path, drawn point by point: each rise slows and each fall quickens. */
+  @keyframes ui-nimbo-juggle-up {
+    0%,
+    50%,
+    100% {
+      transform: translateY(22px);
+    }
+    6.25%,
+    43.75% {
+      transform: translateY(5.8px);
+    }
+    12.5%,
+    37.5% {
+      transform: translateY(-5.8px);
+    }
+    18.75%,
+    31.25% {
+      transform: translateY(-12.7px);
+    }
+    25% {
+      transform: translateY(-15px);
+    }
+    56.25%,
+    93.75% {
+      transform: translateY(18.1px);
+    }
+    62.5%,
+    87.5% {
+      transform: translateY(15.2px);
+    }
+    68.75%,
+    81.25% {
+      transform: translateY(13.6px);
+    }
+    75% {
+      transform: translateY(13px);
+    }
+  }
+
   @keyframes ui-nimbo-bob {
     from {
       transform: translateY(1.5px) rotate(-5deg);
