@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/components/providers';
 import { DialogFrame, type DialogFrameProps } from '@/components/ui/DialogFrame';
 import { ErrorText } from '@/components/ui/ErrorText';
 
@@ -25,45 +26,10 @@ export function SkillIcon({ className }: { className: string }) {
   );
 }
 
-/** A dialog of the skill library, whose screens are in English only. */
+/** A dialog of the skill library. */
 export function SkillDialog(props: Omit<DialogFrameProps, 'closeLabel' | 'initialFocus'>) {
-  return (
-    <DialogFrame
-      {...props}
-      closeLabel="Close skill dialog"
-      initialFocus="input, textarea"
-      lang="en"
-    />
-  );
-}
-
-export function SkillDefault({
-  checked,
-  onChange,
-  disabled = false,
-  busy = false,
-}: {
-  checked: boolean;
-  onChange: (value: boolean) => void;
-  disabled?: boolean;
-  /** Its own change is being saved: held, so that it keeps focus. */
-  busy?: boolean;
-}) {
-  return (
-    <label className="mt-5 flex items-start gap-2 text-sm text-gray-700 dark:text-gray-200">
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(event) => {
-          if (!busy) onChange(event.target.checked);
-        }}
-        disabled={disabled}
-        aria-disabled={busy || undefined}
-        className="ui-button-held mt-0.5"
-      />
-      Use by default in new tasks
-    </label>
-  );
+  const t = useT();
+  return <DialogFrame {...props} closeLabel={t('skills.dismiss')} initialFocus="input, textarea" />;
 }
 
 export function SkillErrorMessage({ message }: { message: string | null }) {

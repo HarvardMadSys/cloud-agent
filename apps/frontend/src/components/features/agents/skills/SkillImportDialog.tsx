@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/components/providers';
 import { TabStrip } from '@/components/ui/TabStrip';
 import { About } from '@/components/ui/About';
 import { FormField } from '@/components/ui/FormField';
@@ -15,22 +16,17 @@ import {
 } from '@/lib/api/skills';
 import { MAX_SKILL_BYTES } from '@/lib/skillLimits';
 import { useAction } from '@/lib/useAction';
+import { Refusal } from '@/lib/utils/errors';
 import { useSkillLimits } from './useSkillLimits';
-import {
-  SkillDefault,
-  SkillDialog,
-  SkillErrorMessage,
-  SKILL_BUTTON,
-  SKILL_PRIMARY,
-} from './SkillDialog';
+import { SkillDialog, SkillErrorMessage, SKILL_BUTTON, SKILL_PRIMARY } from './SkillDialog';
+import { SkillDefault } from './SkillDefault';
 import { CodeBox } from '@/components/ui/CodeBox';
+import '@/lib/i18n/dictionaries/skillLibrary';
 
 const IMPORT_SOURCES = [
-  { value: 'github', label: 'GitHub' },
-  { value: 'upload', label: 'Upload SKILL.md' },
+  { value: 'github', label: 'skillLibrary.source.github' },
+  { value: 'upload', label: 'skillLibrary.upload' },
 ] as const;
-
-const NOT_TEXT = 'SKILL.md must be UTF-8 text without NUL characters.';
 
 /**
  * Decoded strictly: `file.text()` would turn bytes that are not UTF-8 into U+FFFD and send the
@@ -43,11 +39,11 @@ async function skillText(file: File): Promise<string> {
     content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch (cause) {
     // The decoder's own refusal is a TypeError; anything else is some other failure.
-    if (cause instanceof TypeError) throw new Error(NOT_TEXT, { cause });
+    if (cause instanceof TypeError) throw new Refusal('skillLibrary.fileNotText');
     throw cause;
   }
   // NUL is valid UTF-8, but the API refuses any body with one, with a less useful reason.
-  if (content.includes('\u0000')) throw new Error(NOT_TEXT);
+  if (content.includes('\u0000')) throw new Refusal('skillLibrary.fileNotText');
   return content;
 }
 
@@ -58,6 +54,7 @@ export function SkillImportDialog({
   onClose: () => void;
   onSaved: (skill: SkillApi) => void;
 }) {
+  const t = useT();
   const limits = useSkillLimits();
   const [mode, setMode] = useState<'github' | 'upload'>('github');
   const [url, setUrl] = useState('');
@@ -70,14 +67,14 @@ export function SkillImportDialog({
   async function review() {
     let input: { url: string } | { content: string };
     if (mode === 'github') {
-      if (!url.trim()) throw new Error('Enter a GitHub URL.');
+      if (!url.trim()) throw new Refusal('skillLibrary.urlMissing');
       input = { url: url.trim() };
     } else {
-      if (!file) throw new Error('Choose a SKILL.md file.');
+      if (!file) throw new Refusal('skillLibrary.fileMissing');
       // Checked before reading the file; without /config, the API's own cap applies.
       const maxBytes = limits?.max_skill_bytes ?? MAX_SKILL_BYTES;
       if (file.size > maxBytes)
-        throw new Error(`SKILL.md must be no larger than ${formatFileSize(maxBytes)}.`);
+        throw new Error(t('skillLibrary.fileTooLarge', { size: formatFileSize(maxBytes) }));
       input = { content: await skillText(file) };
     }
     const result = await previewSkillImport(input);
@@ -97,7 +94,7 @@ export function SkillImportDialog({
 
   return (
     <SkillDialog
-      title={preview ? 'Review skill' : 'Import skill'}
+      title={t(preview ? 'skillLibrary.review' : 'skillLibrary.import')}
       busy={busy}
       onClose={onClose}
       footer={
@@ -112,11 +109,11 @@ export function SkillImportDialog({
               }}
               className={`${SKILL_BUTTON} mr-auto`}
             >
-              Back
+              {t('skillLibrary.back')}
             </button>
           ) : null}
           <button type="button" disabled={busy} onClick={onClose} className={SKILL_BUTTON}>
-            Cancel
+            {t('skills.cancel')}
           </button>
           <button
             type="button"
@@ -126,20 +123,22 @@ export function SkillImportDialog({
             onClick={() => void run(preview ? () => confirm(preview) : review)}
             className={`${SKILL_PRIMARY} ui-button-held`}
           >
-            {busy
-              ? preview
-                ? 'Importing…'
-                : 'Reading…'
-              : preview
-                ? 'Import skill'
-                : 'Preview skill'}
+            {t(
+              busy
+                ? preview
+                  ? 'skillLibrary.importing'
+                  : 'skillLibrary.reading'
+                : preview
+                  ? 'skillLibrary.import'
+                  : 'skillLibrary.preview',
+            )}
           </button>
         </>
       }
     >
       {preview ? (
         <>
-          <FormField label="Name">
+          <FormField label={t('skillLibrary.name')}>
             <input
               value={name}
               onChange={(event) => setName(event.target.value)}
@@ -162,13 +161,12 @@ export function SkillImportDialog({
           <div className="mt-5 flex justify-between text-xs text-secondary">
             <span className="inline-flex items-center gap-1">
               SKILL.md
-              <About name="SKILL.md">
-                Only the instructions in this file are imported. Files and scripts it refers to are
-                not included.
-              </About>
+              <About name="SKILL.md">{t('skillLibrary.fileAbout')}</About>
             </span>
             {preview.source_revision ? (
-              <span>Revision {preview.source_revision.slice(0, 7)}</span>
+              <span>
+                {t('skillLibrary.revision', { revision: preview.source_revision.slice(0, 7) })}
+              </span>
             ) : null}
           </div>
           <CodeBox label="SKILL.md" className="mt-2">
@@ -180,8 +178,8 @@ export function SkillImportDialog({
         <>
           <TabStrip
             kind="pressed"
-            label="Import source"
-            items={IMPORT_SOURCES}
+            label={t('skillLibrary.importSource')}
+            items={IMPORT_SOURCES.map(({ value, label }) => ({ value, label: t(label) }))}
             current={mode}
             onChange={(next) => {
               setMode(next);
@@ -191,10 +189,7 @@ export function SkillImportDialog({
             className="mb-5"
           />
           {mode === 'github' ? (
-            <FormField
-              label="GitHub URL"
-              hint="A skill folder or its SKILL.md. A private repository is read with your connected GitHub account."
-            >
+            <FormField label={t('skillLibrary.githubUrl')} hint={t('skillLibrary.githubUrlHint')}>
               <input
                 type="url"
                 value={url}
@@ -206,12 +201,11 @@ export function SkillImportDialog({
             </FormField>
           ) : (
             <FormField
-              label="Skill file"
+              label={t('skillLibrary.file')}
               hint={
-                <>
-                  {limits ? `Up to ${formatFileSize(limits.max_skill_bytes)}. ` : ''}Starts with
-                  YAML frontmatter that has a name and a description.
-                </>
+                limits
+                  ? t('skillLibrary.fileHintUpTo', { size: formatFileSize(limits.max_skill_bytes) })
+                  : t('skillLibrary.fileHint')
               }
             >
               <input
