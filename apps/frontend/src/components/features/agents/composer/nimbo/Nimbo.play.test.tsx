@@ -322,6 +322,21 @@ describe('a double-click', () => {
 describe('a tickle', () => {
   const finger = (x: number, y: number) => mouse(x, y, 'touch');
 
+  it('leaves a cheer that began under the finger', async () => {
+    const { rerender } = await seated();
+    fireEvent.pointerDown(nimbo(), finger(10, 10));
+    pass(TICKLE_AFTER_MS + 10);
+    rerender(
+      <LocaleProvider>
+        <Nimbo cheering onPlay={onPlay} />
+      </LocaleProvider>,
+    );
+    expect(nimbo()).toHaveAttribute('data-mood', 'cheering');
+    fireEvent.pointerUp(nimbo(), finger(10, 10));
+    pass(3_000);
+    expect(nimbo()).toHaveAttribute('data-mood', 'cheering');
+  });
+
   it('comes of a finger that stays, for as long as it stays', async () => {
     await seated();
     fireEvent.pointerDown(nimbo(), finger(10, 10));

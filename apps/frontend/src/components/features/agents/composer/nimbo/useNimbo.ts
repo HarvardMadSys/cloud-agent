@@ -217,7 +217,13 @@ export function useNimbo({
   };
 
   // Every event of the pointer, in order, also those that came before its play had.
-  const pointer = (event: ReactPointerEvent) => withPlay((play) => play.pointer(event));
+  const pointer = (event: ReactPointerEvent) => {
+    // Held from the press itself, and timed by when it happened: its play may come later.
+    if (event.type === 'pointerdown' && !event.button)
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    const at = Date.now();
+    withPlay((play) => play.pointer(event, at));
+  };
 
   return {
     button,

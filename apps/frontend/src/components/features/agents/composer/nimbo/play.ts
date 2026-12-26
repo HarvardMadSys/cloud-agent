@@ -337,7 +337,7 @@ export function createPlay(hand: () => NimboHand) {
     button.current.setAttribute('data-tickled', '');
     tickleTimer = window.setTimeout(() => {
       endTickle();
-      hand().feel('happy', GLAD_MS);
+      hand().settle();
     }, TICKLE_MOST_MS);
   }
 
@@ -430,15 +430,9 @@ export function createPlay(hand: () => NimboHand) {
     } else {
       tickleTimer = window.setTimeout(startTickle, TICKLE_AFTER_MS);
     }
-    try {
-      element.setPointerCapture?.(event.pointerId);
-    } catch {
-      // The pointer was lifted before this file came.
-    }
   }
 
-  function stroked(x: number) {
-    const now = Date.now();
+  function stroked(x: number, now: number) {
     const way = Math.sign(x - stroke.x);
     if (!way) return;
     const turned = stroke.way !== 0 && way !== stroke.way;
@@ -449,10 +443,10 @@ export function createPlay(hand: () => NimboHand) {
     if (hand().minds()) hand().feel('happy', GLAD_MS);
   }
 
-  function move(event: Pointer) {
+  function move(event: Pointer, now: number) {
     const element = hand().button.current;
     if (!element || !press || press.id !== event.pointerId) {
-      if (!press) stroked(event.clientX);
+      if (!press) stroked(event.clientX, now);
       return;
     }
     const [x, y] = [event.clientX - press.x, event.clientY - press.y];
@@ -465,7 +459,7 @@ export function createPlay(hand: () => NimboHand) {
     }
     endTickle();
     const { left, right, top, bottom } = press.within;
-    const sample = { at: Date.now(), x: clamp(x, left, right), y: clamp(y, top, bottom) };
+    const sample = { at: now, x: clamp(x, left, right), y: clamp(y, top, bottom) };
     element.style.transform = at(sample.x, sample.y);
     samples = [...samples.filter((earlier) => sample.at - earlier.at <= 200), sample];
     if (dizzy || !shaken(sample)) return;
@@ -477,7 +471,7 @@ export function createPlay(hand: () => NimboHand) {
    * Whether this saw to how it feels as it is let go, and to its way back: dizzy it sways on its
    * seat, thrown it flies first.
    */
-  function fliesOrSways(element: HTMLElement, room: Room): boolean {
+  function fliesOrSways(element: HTMLElement, room: Room, now: number): boolean {
     const last = samples[samples.length - 1];
     if (!last) return false;
     if (dizzy) {
@@ -489,7 +483,7 @@ export function createPlay(hand: () => NimboHand) {
       driftBack(element, at(last.x, last.y));
       return true;
     }
-    const velocity = motionAllowed(element) ? flingVelocity(samples, Date.now()) : null;
+    const velocity = motionAllowed(element) ? flingVelocity(samples, now) : null;
     if (!velocity) return false;
     const inside = (least: number, most: number) =>
       most - least > 2 * CLEAR_PX ? [least + CLEAR_PX, most - CLEAR_PX] : [least, most];
@@ -499,7 +493,7 @@ export function createPlay(hand: () => NimboHand) {
     return true;
   }
 
-  function letGo(event: Pointer) {
+  function letGo(event: Pointer, now: number) {
     const [element, was] = [hand().button.current, press];
     if (!element || !was || was.id !== event.pointerId) return;
     press = null;
@@ -510,7 +504,7 @@ export function createPlay(hand: () => NimboHand) {
     if (!was.held) {
       if (tickling) {
         endTickle();
-        hand().feel('happy', GLAD_MS);
+        hand().settle();
       }
       if (tickled) dropped = drops;
       return;
@@ -519,17 +513,17 @@ export function createPlay(hand: () => NimboHand) {
     element.style.transform = '';
     dropped = drops;
     // A cheer that began in the hand shows now. Else shaken it stays dizzy, and thrown it flies.
-    if (!hand().cheers.current && fliesOrSways(element, was.within)) return;
+    if (!hand().cheers.current && fliesOrSways(element, was.within, now)) return;
     hand().settle();
     driftBack(element, from);
   }
 
   return {
-    /** Any event of the pointer on its button. */
-    pointer(event: Pointer) {
+    /** Any event of the pointer on its button, which happened at `now`. */
+    pointer(event: Pointer, now: number) {
       if (event.type === 'pointerdown') down(event);
-      else if (event.type === 'pointermove') move(event);
-      else letGo(event);
+      else if (event.type === 'pointermove') move(event, now);
+      else letGo(event, now);
     },
 
     /** Whether it is in the reader's hand. */
