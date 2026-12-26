@@ -13,8 +13,8 @@ from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 from cloud_agent.storage._sql.compute_admission import host_compute_admission, lock_compute_topology
 from cloud_agent.storage._sql.environment_runs import (
     env_run_blocks_host,
-    env_run_holds_slot,
 )
+from cloud_agent.storage._sql.host_slots import SLOTS_BESIDE_TURNS_SQL
 from cloud_agent.storage._sql.hosts import (
     HOST_CAPACITY_COLUMNS,
     HOST_COLUMNS,
@@ -119,11 +119,11 @@ _RESTORABLE_TURNS_SQL = f"""
 """
 
 
-def _free_slots(host: Mapping[str, Any], tests: int) -> int:
-    """The slots ``host`` has free beside its turns and ``tests``; none before it reports them."""
+def _free_slots(host: Mapping[str, Any], beside_turns: int) -> int:
+    """The slots ``host`` has free after its turns and what else holds slots; none before it reports them."""
     ceilings = [host.get("slots_total"), host.get("slots_desired")]
     limits = [value for value in ceilings if isinstance(value, int)]
-    return max(0, min(limits) - int(host.get("slots_used") or 0) - tests) if limits else 0
+    return max(0, min(limits) - int(host.get("slots_used") or 0) - beside_turns) if limits else 0
 
 
 def _take_slot(turn: Any, free: dict[str, _HostCapacity], hosts: Iterable[str]) -> bool:
@@ -296,11 +296,8 @@ class AutoscalingMixin(HostPoolBase, HostPoolRepository):
             full_hosts: dict[str, _HostCapacity] = {}
             templates: list[tuple[str, str | None]] = []
             free_slots = 0
-            active_tests = {
-                row["host"]: int(row["count"])
-                for row in await conn.fetch(
-                    f"SELECT host,COUNT(*) AS count FROM agent_environment_runs WHERE host IS NOT NULL AND {env_run_holds_slot()} GROUP BY host"
-                )
+            beside_turns = {
+                row["host"]: int(row["count"]) for row in await conn.fetch(SLOTS_BESIDE_TURNS_SQL)
             }
             cleanup_blocked_hosts = {
                 row["host"]
@@ -359,7 +356,7 @@ class AutoscalingMixin(HostPoolBase, HostPoolRepository):
                 shape = host["sandbox_runtime"]
                 if raw["autoscaler_owned"]:
                     templates.append((str(host["host"]), shape))
-                free = _free_slots(host, active_tests.get(host["host"], 0))
+                free = _free_slots(host, beside_turns.get(host["host"], 0))
                 if free and host.get("new_sandbox_error"):
                     full_hosts[str(host["host"])] = (shape, free)
                 elif free:

@@ -13,9 +13,9 @@ from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 from cloud_agent.schemas.compute import RenewalPolicy
-from cloud_agent.storage._sql import environment_runs
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.compute_observation import TERMINAL_STATES
+from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.hosts import RETAINED_GROUP_SQL
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.compute._common import ComputeRepositoryBase, _json, _row
@@ -878,7 +878,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
             ):
                 raise StorageConflict(ConflictCode.AUTOSCALING_MEMBER_NOT_RETIRABLE)
             hosts = await conn.fetch(
-                f"""SELECT h.host,(h.slots_used+{environment_runs.env_runs_holding_slots("h.host")}) AS slots_used
+                f"""SELECT h.host,(h.slots_used+{slots_beside_turns("h.host")}) AS slots_used
                    FROM agent_compute_nodes n JOIN agent_runner_hosts h ON h.compute_node_id=n.id WHERE n.allocation_id=$1 FOR UPDATE OF h""",
                 allocation_id,
             )

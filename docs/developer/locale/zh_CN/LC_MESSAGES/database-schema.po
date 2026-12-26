@@ -2410,3 +2410,13 @@ msgstr ""
 #~ "ran without tool approvals."
 #~ msgstr "未使用：没有代码写入或读取它。在 agent 不再需要工具审批之前，它记录等待所有者批准的 MCP 调用。"
 
+msgid "`agent_sign_in_slots`"
+msgstr "`agent_sign_in_slots`"
+
+msgid "`0182_sign_in_slots.py`"
+msgstr "`0182_sign_in_slots.py`"
+
+msgid ""
+"One slot that a sign-in made before a task holds on its host, until the "
+"sandbox is removed or `expires_at` passes. It names no account."
+msgstr "任务开始前的一次登录在其主机上占用的一个槽位，直到沙箱被移除或 `expires_at` 已过。它不记录任何账户。"

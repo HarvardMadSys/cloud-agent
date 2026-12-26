@@ -17,13 +17,14 @@ from cloud_agent.api import kept_logins as kept_logins_api
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._pre_task_sign_in import PRE_TASK_SIGN_INS
 from cloud_agent.api.deps import get_storage
-from cloud_agent.application.kept_logins import choose_sign_in_host
+from cloud_agent.application.kept_logins import sign_in_host_candidates
 from cloud_agent.domain.subscriptions import enabled_key
+from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.container.sandbox import ProcessBackend, TerminalProcess
 from cloud_agent_host.ephemeral_sign_in import EphemeralSignInManager
 from cloud_agent_host.kept_logins import KeptLoginCopy
 from cloud_agent_host.sandbox_manager import create_app as create_sandbox_manager_app
-from cloud_agent_shared.kept_logins import login_digest
+from cloud_agent_shared.kept_logins import SIGN_IN_SANDBOX_MAX_S, login_digest
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -122,6 +123,12 @@ class _FakeRunner:
         )
         self.created.append((session_id, prepared))
         return prepared
+
+    def containers(self) -> dict[str, str]:
+        return {}
+
+    def remove_leftover(self, container_id: str) -> None:
+        raise AssertionError(f"nothing is left over: {container_id}")
 
 
 class _StubSupervisor:
@@ -243,37 +250,33 @@ def test_host_ephemeral_sign_in_enforces_concurrency_cap() -> None:
     manager.close()
 
 
-def test_choose_sign_in_host_prefers_active_host_with_runtime() -> None:
-    hosts = [
-        {
-            "host": "host-offline",
-            "status": "offline",
-            "sandbox_manager_url": "http://10.0.0.1:8001",
-            "runtime_versions_available": {"grok": ["1.0.92"]},
-            "is_active": True,
-        },
-        {
-            "host": "host-a",
-            "status": "online",
-            "sandbox_manager_url": "http://10.0.0.2:8001",
-            "runtime_versions_available": {"grok": ["1.0.92", "1.0.95"]},
-            "is_active": False,
-        },
-        {
-            "host": "host-b",
-            "status": "online",
-            "sandbox_manager_url": "http://10.0.0.3:8001",
-            "runtime_versions_available": {"grok": ["1.0.92", "1.0.95"]},
-            "is_active": True,
-        },
-    ]
-    chosen = choose_sign_in_host(hosts, runtime="grok", selected_version="1.0.95")
-    assert chosen is not None
-    assert chosen[0]["host"] == "host-b"
-    assert chosen[1] == "1.0.95"
+def _pool_host(name: str, *, status: str = "online", versions: tuple[str, ...] = ("1.0.92",)):
+    return {
+        "host": name,
+        "status": status,
+        "sandbox_manager_url": f"http://{name}:8001",
+        "runtime_versions_available": {"grok": list(versions)},
+    }
 
-    # Draining / inactive hosts are excluded even when online.
-    assert choose_sign_in_host([hosts[1]], runtime="grok", selected_version="1.0.95") is None
+
+def test_sign_in_hosts_are_ranked_by_version_and_kept_to_the_pinned_one() -> None:
+    hosts = [
+        _pool_host("host-offline", status="offline"),
+        _pool_host("host-draining", status="draining"),
+        _pool_host("host-old"),
+        _pool_host("host-new", versions=("1.0.92", "1.0.95")),
+    ]
+
+    def ranked(pinned: str | None) -> list[tuple[str, str | None]]:
+        found = sign_in_host_candidates(
+            hosts, runtime="grok", pinned=pinned, selected_version="1.0.95"
+        )
+        return [(host["host"], version) for host, version in found]
+
+    # Nothing pinned, as in most deployments: every online host takes a sign-in.
+    assert ranked(None) == [("host-new", "1.0.95"), ("host-old", "1.0.92")]
+    assert ranked("host-old") == [("host-old", "1.0.92")]
+    assert ranked("host-offline") == []
 
 
 def test_docker_ephemeral_runner_uses_private_member_collections_and_cleans_start_failure() -> None:
@@ -355,6 +358,8 @@ def test_control_plane_pre_task_sign_in_lifecycle(monkeypatch: pytest.MonkeyPatc
     )
 
     stored: list[dict[str, Any]] = []
+    held: dict[str, str] = {}
+    full = {"host-0"}
 
     class _FakeSubRepo:
         async def keep_owner_login(self, **kwargs: Any) -> str:
@@ -367,21 +372,25 @@ def test_control_plane_pre_task_sign_in_lifecycle(monkeypatch: pytest.MonkeyPatc
         async def forget_login(self, *, user_id: str, runtime: str) -> bool:
             return False
 
+        async def hold_sign_in_slot(self, *, slot_id: str, host: str, max_s: float) -> bool:
+            # Longer than the host gives the sandbox, which starts after this.
+            assert max_s > SIGN_IN_SANDBOX_MAX_S
+            if host in full:
+                return False
+            held[slot_id] = host
+            return True
+
+        async def release_sign_in_slot(self, *, slot_id: str) -> None:
+            del held[slot_id]
+
     class _FakeHostPool:
         async def runner_pool(
             self,
         ) -> tuple[list[dict[str, Any]], str | None, dict[str, str], set[str]]:
             return (
-                [
-                    {
-                        "host": "host-1",
-                        "status": "online",
-                        "sandbox_manager_url": "http://127.0.0.1:9001",
-                        "runtime_versions_available": {"grok": ["1.0.92"]},
-                        "is_active": True,
-                    }
-                ],
-                "host-1",
+                # As the store answers with nothing pinned.
+                [{**_pool_host(name), "is_active": False} for name in ("host-0", "host-1")],
+                None,
                 {},
                 set(),
             )
@@ -394,8 +403,11 @@ def test_control_plane_pre_task_sign_in_lifecycle(monkeypatch: pytest.MonkeyPatc
         def __init__(self) -> None:
             self.deleted: list[str] = []
             self.inputs: list[tuple[str, str]] = []
+            self.refusal: SandboxManagerError | None = None
 
         async def create_ephemeral_sign_in(self, **_kwargs: Any) -> dict[str, Any]:
+            if self.refusal is not None:
+                raise self.refusal
             return {"id": "sgn_test1", "state": "running", "rows": 24, "cols": 80, "last_seq": 0}
 
         async def send_ephemeral_sign_in_input(
@@ -443,6 +455,8 @@ def test_control_plane_pre_task_sign_in_lifecycle(monkeypatch: pytest.MonkeyPatc
         assert started.status_code == 200
         session_id = started.json()["id"]
         assert session_id == "sgn_test1"
+        # It counts on the host that had room.
+        assert list(held.values()) == ["host-1"]
 
         # Another owner cannot touch Alice's session.
         current_user["user_id"] = "user-bob"
@@ -458,6 +472,7 @@ def test_control_plane_pre_task_sign_in_lifecycle(monkeypatch: pytest.MonkeyPatc
         completed = client.post(f"/v1/agent/subscription-logins/grok/sign-in/{session_id}/complete")
         assert completed.status_code == 200
         assert completed.json() == {"kept": True}
+        assert held == {}
         assert len(stored) == 1
         assert stored[0]["job_id"] is None
         assert stored[0]["user_id"] == "user-alice"
@@ -467,4 +482,22 @@ def test_control_plane_pre_task_sign_in_lifecycle(monkeypatch: pytest.MonkeyPatc
         listed = client.get("/v1/agent/subscription-logins")
         assert listed.status_code == 200
         assert [item["runtime"] for item in listed.json()["kept"]] == ["grok"]
+
+        # A cancelled one gives its slot back, and so does one the host refused.
+        sign_in = "/v1/agent/subscription-logins/grok/sign-in"
+        assert client.post(sign_in, json={}).status_code == 200 and len(held) == 1
+        assert client.delete(f"{sign_in}/sgn_test1").status_code == 204 and held == {}
+        fake_manager.refusal = SandboxManagerError(429, "Too many sign-ins.")
+        assert client.post(sign_in, json={}).status_code == 429 and held == {}
+
+        # A host that did not answer may still start it: the slot stays until it expires.
+        fake_manager.refusal = SandboxManagerError(503, "No answer.", answered=False)
+        assert client.post(sign_in, json={}).status_code == 503 and len(held) == 1
+
+        # With every host full, nothing starts.
+        held.clear()
+        full.add("host-1")
+        refused = client.post(sign_in, json={})
+        assert refused.status_code == 503 and held == {}
+        assert "busy" in refused.text
     PRE_TASK_SIGN_INS.clear()

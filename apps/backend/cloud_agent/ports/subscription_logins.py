@@ -74,6 +74,17 @@ class SubscriptionLoginRepository(Protocol):
         """
         ...
 
+    async def hold_sign_in_slot(self, *, slot_id: str, host: str, max_s: float) -> bool:
+        """Count a sign-in made before a task as one slot of ``host``, for at most ``max_s``.
+
+        ``False``, with nothing held, when the host takes no new sandbox now or has no slot free.
+        """
+        ...
+
+    async def release_sign_in_slot(self, *, slot_id: str) -> None:
+        """Give the slot back once its sandbox is gone, and let the host claim work for it."""
+        ...
+
     async def list_kept_logins(self, *, user_id: str) -> list[dict[str, Any]]:
         """Each agent the owner has a kept sign-in to, by ``runtime``."""
         ...

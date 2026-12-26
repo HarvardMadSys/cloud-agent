@@ -718,6 +718,17 @@ again. The downgrade drops the column.
 Hosts and the control plane can be updated in either order. Until both run this
 release, such a turn fails at once without the sign-in, as before.
 
+### A sign-in made before a task holds a slot of its host
+
+An owner can sign in to Codex, Grok Build or Muse Code before sending a task, in a
+sandbox of its own ([Bring your own
+subscription](operations.md#bring-your-own-subscription)). It holds one of the
+host's slots while it lasts.
+
+`0182_sign_in_slots` adds the empty table `agent_sign_in_slots`, which locks
+nothing. The control plane being replaced serves on the revision. The downgrade
+drops the table.
+
 ### Host settings that never applied are gone
 
 `AGENT_SANDBOX_RUNTIME`, `AGENT_SANDBOX_UID`, `AGENT_SANDBOX_GID`,

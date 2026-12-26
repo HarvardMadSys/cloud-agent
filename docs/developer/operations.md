@@ -2323,7 +2323,8 @@ Set a host's concurrency on the admin Servers page (**Execution slots**), or wit
 it to the host's `AGENT_HOST_SLOTS` default (3). The range is 2 (a fork's sibling
 runs beside its parent) to 128. The limit is how many turns the host runs at
 once; the rest wait in the queue. A sandbox gets 2 vCPU and 4 GiB by default, so
-budget roughly that per slot. The host reads a new limit from its next heartbeat
+budget roughly that per slot. Environment runs and [sign-ins made before a
+task](#bring-your-own-subscription) hold slots too. The host reads a new limit from its next heartbeat
 answer, so nothing restarts.
 
 Saving is not applying, and the page shows the difference. Claims admit against
@@ -4513,6 +4514,13 @@ turn rather than run at another. A turn on one runs only its own agent, and
 nothing verifies the models: one the owner's plan does not include fails in the
 turn with the vendor's answer. Prompt rewriting is not offered on a
 subscription.
+
+The sandbox of a sign-in made before a task lives for at most 16 minutes, longer
+than any vendor's code is valid, and holds one slot of its host until it is
+removed. Only a host that takes new sandboxes and has a slot free is given one;
+with none, the owner is asked to try again in a few minutes. When its
+sandbox manager starts, the host removes any that a crash left behind, and it
+tries again every minute until each is gone.
 
 1. The chat's first turn gives its agent a place in the sandbox. Before the
    CLI starts, the host runs the CLI's own status command (`claude auth

@@ -5,6 +5,7 @@ No route answers the file itself; :mod:`cloud_agent_shared.kept_logins` has the 
 
 from __future__ import annotations
 
+import secrets
 from typing import TYPE_CHECKING, Any, Protocol
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
@@ -15,6 +16,7 @@ from cloud_agent.api._body_limits import HostBodyLimitRoute
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._pre_task_sign_in import (
     PRE_TASK_SIGN_INS,
+    SIGN_IN_SLOT_MAX_S,
     SIGN_IN_STREAM_SLOTS,
     SSE_HEADERS,
     relay_sign_in_stream,
@@ -39,6 +41,7 @@ from cloud_agent_shared.kept_logins import DIGEST_PATTERN, KEPT_LOGIN_MAX_CHARS,
 if TYPE_CHECKING:
     from cloud_agent.ports.host_pool import HostPoolRepository
     from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
+    from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 
 
 class _Storage(Protocol):
@@ -186,6 +189,32 @@ async def forget_kept_sign_in(
     return Response(status_code=204)
 
 
+async def _take_sign_in_host(
+    storage: _Storage, *, runtime: str, slot_id: str
+) -> tuple[SandboxManagerClient, str | None]:
+    """Hold a slot for a sign-in on the best host that has one free: its manager and CLI version."""
+    hosts, pinned, selected_versions, _ = await storage.host_pool.runner_pool()
+    busy = False
+    for host, version in sign_in_host_candidates(
+        hosts, runtime=runtime, pinned=pinned, selected_version=selected_versions.get(runtime)
+    ):
+        sandbox_manager = sandbox_manager_for_host(host)
+        if sandbox_manager is None:
+            continue
+        if await storage.subscription_logins.hold_sign_in_slot(
+            slot_id=slot_id, host=host["host"], max_s=SIGN_IN_SLOT_MAX_S
+        ):
+            return sandbox_manager, version
+        busy = True
+    raise typed_error(
+        503,
+        "workspace_unavailable",
+        "Every server is busy right now. Try again in a few minutes."
+        if busy
+        else "No online host is available to run this sign-in right now.",
+    )
+
+
 @router.post("/{runtime}/sign-in", response_model=PreTaskSignInSessionResponse)
 async def start_pre_task_sign_in(
     runtime: str,
@@ -203,30 +232,10 @@ async def start_pre_task_sign_in(
     user_id = str(user["user_id"])
     storage = require_store(store)
     with PRE_TASK_SIGN_INS.reserve(user_id):
-        hosts, _, selected_versions, _ = await storage.host_pool.runner_pool()
-        candidates = sign_in_host_candidates(
-            hosts, runtime=runtime, selected_version=selected_versions.get(runtime)
+        slot_id = "sslot_" + secrets.token_urlsafe(18)
+        sandbox_manager, version = await _take_sign_in_host(
+            storage, runtime=runtime, slot_id=slot_id
         )
-        if not candidates:
-            raise typed_error(
-                503,
-                "workspace_unavailable",
-                "No online host is available to run this sign-in right now.",
-            )
-        sandbox_manager = None
-        version: str | None = None
-        for host, candidate_version in candidates:
-            candidate_manager = sandbox_manager_for_host(host)
-            if candidate_manager is not None:
-                sandbox_manager = candidate_manager
-                version = candidate_version
-                break
-        if sandbox_manager is None:
-            raise typed_error(
-                503,
-                "workspace_unavailable",
-                "No live sandbox manager is configured for this sign-in.",
-            )
         try:
             created = await sandbox_manager.create_ephemeral_sign_in(
                 runtime_id=runtime,
@@ -235,6 +244,9 @@ async def start_pre_task_sign_in(
                 cols=body.cols,
             )
         except SandboxManagerError as exc:
+            # Without an answer the host may still start it, so the slot is held until it expires.
+            if exc.answered:
+                await storage.subscription_logins.release_sign_in_slot(slot_id=slot_id)
             raise typed_error(
                 sandbox_manager_status(exc), "subscription_sign_in_failed", exc.message
             ) from None
@@ -244,6 +256,7 @@ async def start_pre_task_sign_in(
             user_id=user_id,
             runtime=runtime,
             sandbox_manager=sandbox_manager,
+            slot_id=slot_id,
         )
     return PreTaskSignInSessionResponse(
         id=session_id,
@@ -317,20 +330,22 @@ async def complete_pre_task_sign_in(
 ) -> PreTaskSignInCompleteResponse:
     """Harvest the finished disposable sign-in file and store it encrypted for future chats."""
     user_id = str(user["user_id"])
+    logins = require_store(store).subscription_logins
     binding = PRE_TASK_SIGN_INS.require(session_id=session_id, user_id=user_id, runtime=runtime)
     try:
         answer = await binding.sandbox_manager.harvest_ephemeral_sign_in(session_id)
     except SandboxManagerError as exc:
         if exc.status_code == 404:
             PRE_TASK_SIGN_INS.pop(session_id=session_id, user_id=user_id, runtime=runtime)
+            await logins.release_sign_in_slot(slot_id=binding.slot_id)
         raise typed_error(
             sandbox_manager_status(exc), "subscription_sign_in_failed", exc.message
         ) from None
     PRE_TASK_SIGN_INS.pop(session_id=session_id, user_id=user_id, runtime=runtime)
-    content = answer.get("content")
-    if not answer.get("changed") or not isinstance(content, str):
-        return PreTaskSignInCompleteResponse(kept=False)
     try:
+        content = answer.get("content")
+        if not answer.get("changed") or not isinstance(content, str):
+            return PreTaskSignInCompleteResponse(kept=False)
         outcome = await keep_new_sign_in(
             require_store(store),
             user_id=user_id,
@@ -340,6 +355,9 @@ async def complete_pre_task_sign_in(
         )
     except ValueError as exc:
         raise typed_error(422, "kept_login_invalid", str(exc)) from None
+    finally:
+        # The sandbox is gone. Only after the login is stored: this may fail.
+        await logins.release_sign_in_slot(slot_id=binding.slot_id)
     return PreTaskSignInCompleteResponse(kept=outcome == "kept")
 
 
@@ -348,6 +366,7 @@ async def cancel_pre_task_sign_in(
     runtime: str,
     session_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
+    store: _Storage | None = Depends(get_storage),
 ) -> Response:
     """Cancel and destroy a disposable pre-task sign-in session."""
     binding = PRE_TASK_SIGN_INS.pop(
@@ -362,4 +381,5 @@ async def cancel_pre_task_sign_in(
             raise typed_error(
                 sandbox_manager_status(exc), "subscription_sign_in_failed", exc.message
             ) from None
+    await require_store(store).subscription_logins.release_sign_in_slot(slot_id=binding.slot_id)
     return Response(status_code=204)

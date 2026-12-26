@@ -16,6 +16,7 @@ from cloud_agent.api._owner_auth import (
 from cloud_agent.api._stream_slots import StreamSlots
 from cloud_agent.api.errors import typed_error
 from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
+from cloud_agent_shared.kept_logins import SIGN_IN_SANDBOX_MAX_S
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
@@ -27,8 +28,11 @@ if TYPE_CHECKING:
         SandboxManagerStream,
     )
 
-#: Hard lifetime for control-plane session bindings (slightly past the host's 300 s TTL).
-_BINDING_TTL_S = 360.0
+#: How long a session's host is remembered: slightly past the life the host gives its sandbox.
+_BINDING_TTL_S = SIGN_IN_SANDBOX_MAX_S + 60.0
+#: How long a session may count as a slot of its host. The slot is taken before the sandbox starts,
+#: and is given back earlier when the sandbox is known to be gone.
+SIGN_IN_SLOT_MAX_S = SIGN_IN_SANDBOX_MAX_S + 120.0
 #: Maximum concurrent pre-task sign-in sessions per user and process-wide.
 _MAX_PER_USER = 2
 _MAX_TOTAL = 16
@@ -56,6 +60,8 @@ class SignInBinding:
     user_id: str
     runtime: str
     sandbox_manager: SandboxManagerClient
+    #: The slot it holds on that host.
+    slot_id: str
     created_at: float
 
 
@@ -105,13 +111,16 @@ class PreTaskSignInRegistry:
             else:
                 self._pending_by_user.pop(user_id, None)
 
-    def put(self, *, session_id: str, user_id: str, runtime: str, sandbox_manager: Any) -> None:
+    def put(
+        self, *, session_id: str, user_id: str, runtime: str, sandbox_manager: Any, slot_id: str
+    ) -> None:
         self._prune()
         self._bindings[session_id] = SignInBinding(
             session_id=session_id,
             user_id=user_id,
             runtime=runtime,
             sandbox_manager=sandbox_manager,
+            slot_id=slot_id,
             created_at=time.monotonic(),
         )
 

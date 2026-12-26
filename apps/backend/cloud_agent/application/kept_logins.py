@@ -222,14 +222,18 @@ def sign_in_host_candidates(
     hosts: list[dict[str, Any]],
     *,
     runtime: str,
+    pinned: str | None,
     selected_version: str | None = None,
 ) -> list[tuple[dict[str, Any], str | None]]:
-    """Rank active online hosts with a sandbox manager that can run ``runtime``'s sign-in."""
+    """Rank the online hosts with a sandbox manager that can run ``runtime``'s sign-in.
+
+    ``pinned`` is the only host that takes new sandboxes, or ``None`` when every one does.
+    """
     online = [
         host
         for host in hosts
         if host.get("status") == "online"
-        and host.get("is_active", True) is not False
+        and pinned in (None, host["host"])
         and (host.get("sandbox_manager_url") or "").strip()
     ]
     if not online:
@@ -257,14 +261,3 @@ def sign_in_host_candidates(
             chosen_version = versions[0] if versions else selected_version
         ranked.append((candidate, chosen_version))
     return ranked
-
-
-def choose_sign_in_host(
-    hosts: list[dict[str, Any]],
-    *,
-    runtime: str,
-    selected_version: str | None = None,
-) -> tuple[dict[str, Any], str | None] | None:
-    """Pick the top active online host with a sandbox manager for ``runtime``'s sign-in."""
-    candidates = sign_in_host_candidates(hosts, runtime=runtime, selected_version=selected_version)
-    return candidates[0] if candidates else None

@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from cloud_agent.storage._sql import environment_runs
 from cloud_agent.storage._sql.compute_admission import compute_admission
+from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.hosts import RETAINED_GROUP_SQL
 
 RowDecoder = Callable[[Any], dict[str, Any]]
@@ -37,7 +37,7 @@ async def load_allocations(conn: Any, decode: RowDecoder) -> list[dict[str, Any]
     for row in await conn.fetch(
         f"""
         SELECT n.allocation_id AS inventory_allocation_id,h.host,h.status,h.compute_node_id,
-               (h.slots_used+{environment_runs.env_runs_holding_slots("h.host")}) AS slots_used,
+               (h.slots_used+{slots_beside_turns("h.host")}) AS slots_used,
                h.last_heartbeat_at,h.broker_url AS sandbox_manager_url,h.drain_fence_active,
                (SELECT count(*) FROM agent_sandboxes g
                 WHERE g.host=h.host AND {RETAINED_GROUP_SQL}) AS retained_groups
@@ -75,7 +75,7 @@ async def load_hosts(conn: Any, allocations: list[dict[str, Any]]) -> list[dict[
         SELECT h.host,h.status,h.drain_fence_active,
                (h.removal_requested_at IS NOT NULL) AS removal_pending,h.compute_node_id,
                n.allocation_id,
-               (h.slots_used+{environment_runs.env_runs_holding_slots("h.host")}) AS slots_used,
+               (h.slots_used+{slots_beside_turns("h.host")}) AS slots_used,
                h.slots_total,h.slots_desired,h.last_heartbeat_at,
                h.labels->>'physical_host' AS physical_host,h.broker_url AS sandbox_manager_url,
                (SELECT count(*) FROM agent_sandboxes g
