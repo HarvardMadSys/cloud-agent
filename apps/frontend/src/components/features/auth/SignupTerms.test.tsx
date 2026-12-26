@@ -245,6 +245,74 @@ describe('the Terms dialog on sign-up', () => {
   });
 });
 
+describe('statements the deployment asks to confirm', () => {
+  const STATEMENTS: api.AuthOptions['signup_confirmations'] = [
+    { id: 'age', label: { en: 'I am an adult.', 'zh-CN': '我已成年。' } },
+    { id: 'research', label: { en: 'I take part in the research.' } },
+  ];
+  const box = (name: string) => within(dialog()).getByRole('checkbox', { name });
+
+  it('offers Agree once the text is read and every box is ticked, and sends each id', async () => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue({
+      ...OPTIONS,
+      signup_confirmations: STATEMENTS,
+    });
+    render(<SignupPage />);
+    await openedDialog();
+    fireEvent.click(box('I am an adult.'));
+    fireEvent.click(box('I take part in the research.'));
+    expect(agreeButton()).toBeDisabled();
+    fireEvent.click(box('I take part in the research.'));
+    reachEnd();
+    expect(agreeButton()).toBeDisabled();
+    expect(within(dialog()).getByText('Confirm each statement to agree.')).toBeVisible();
+    fireEvent.click(agreeButton());
+    expect(createButton()).toBeDisabled();
+
+    fireEvent.click(box('I take part in the research.'));
+    fireEvent.click(agreeButton());
+    fillEmail();
+    fireEvent.click(createButton());
+
+    await waitFor(() =>
+      expect(api.signupAccount).toHaveBeenCalledWith(
+        'ada@example.edu',
+        'Goodpass123',
+        expect.objectContaining({
+          accepted_tos: true,
+          accepted_confirmations: ['age', 'research'],
+        }),
+      ),
+    );
+  });
+
+  it('sends them with a phone sign-up, and Disagree clears them', async () => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue({
+      ...OPTIONS,
+      signup_confirmations: STATEMENTS,
+    });
+    render(<SignupPage />);
+    await openedDialog();
+    reachEnd();
+    fireEvent.click(box('I am an adult.'));
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Disagree' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Read and agree' }));
+    expect(box('I am an adult.')).not.toBeChecked();
+    fireEvent.click(box('I am an adult.'));
+    fireEvent.click(box('I take part in the research.'));
+    fireEvent.click(agreeButton());
+    fireEvent.click(screen.getByRole('tab', { name: 'Phone number' }));
+    fill('Phone number', '13800138000');
+    fill('Verification code', '123456');
+    fireEvent.click(createButton());
+    await waitFor(() =>
+      expect(api.signupPhone).toHaveBeenCalledWith(
+        expect.objectContaining({ accepted_confirmations: ['age', 'research'] }),
+      ),
+    );
+  });
+});
+
 describe('Terms other than text', () => {
   it('is honest about a link elsewhere: it opens a new tab and is not measured', async () => {
     vi.mocked(api.getAuthOptions).mockResolvedValue({

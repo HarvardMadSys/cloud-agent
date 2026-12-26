@@ -870,6 +870,7 @@ restart. Every file is optional:
 |---|---|
 | `terms.en.txt` | Terms of Service in English, plain UTF-8 text; blank lines separate paragraphs. |
 | `terms.zh-CN.txt` | The same in Simplified Chinese. `/terms` shows the reader's language, else English. |
+| `confirmations.yaml` | Statements a new account must confirm one by one, besides agreeing to the Terms. |
 | `site.yaml` | `source_url`, the GitHub link in About and in the footer, and `members`, the Team page. |
 
 Any Terms file replaces the `AGENT_LOCAL_TERMS_URL` and `AGENT_LOCAL_TERMS_TEXT`
@@ -885,6 +886,18 @@ members:
     roles:                               # optional, at most 10
       - {en: Professor, zh-CN: 教授}
       - Visiting scholar                 # one text for every language
+```
+
+`confirmations.yaml` is a list of at most 10 statements. The sign-up form shows
+each with its own box under the Terms, and the server refuses an email or phone
+sign-up that leaves one out. Signing in with another service asks only for the
+Terms, so the Terms must also say what the statements do.
+
+```yaml
+- id: age                                # lowercase letters, digits, - and _
+  label:
+    en: I confirm that I am at least 18 years old.
+    zh-CN: 我确认自己已年满 18 周岁。
 ```
 
 A label is either text or a mapping of `en` and `zh-CN` to text. URLs must be

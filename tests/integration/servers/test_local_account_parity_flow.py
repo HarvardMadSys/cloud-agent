@@ -25,6 +25,7 @@ from cloud_agent.api import _owner_auth, auth, auth_phone
 from cloud_agent.application import phone_accounts
 from cloud_agent.application.account_broadcasts import send_due_broadcasts
 from cloud_agent.application.owner_termination import enforce_ended_access
+from cloud_agent.deployment import site_content
 from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -347,6 +348,31 @@ async def test_deleting_the_account_stops_everything_and_an_administrator_can_re
         )
         back = await _login(http, "leaving@example.edu")
         assert back.status_code == 200 and back.json()["agent_access"]["allowed"] is False
+
+
+async def test_both_sign_ups_need_every_statement_of_the_deployment(env, monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENT_LOCAL_SMS_ENABLED", "true")
+    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_HOUR", "20")
+    monkeypatch.setattr(site_content, "SITE_CONTENT_DIR", tmp_path)
+    statements = "- {id: age, label: I am an adult.}\n- {id: research, label: I take part.}\n"
+    (tmp_path / "confirmations.yaml").write_text(statements)
+    phone = "+8613800138000"
+    async with _client(env) as http:
+        options = (await http.get("/v1/auth/options")).json()
+        assert [item["id"] for item in options["signup_confirmations"]] == ["age", "research"]
+        await http.post("/v1/auth/phone/code", json={"phone": phone, "purpose": "signup"})
+        code = env.state.sms_sender.code_for(phone)
+        for path, body, created in (
+            ("/v1/auth/signup", {"email": "consents@example.edu", "password": PASSWORD}, 200),
+            ("/v1/auth/phone/signup", {"phone": phone, "code": code}, 201),
+        ):
+            sent = {**body, "accepted_tos": True}
+            for partial in ({}, {"accepted_confirmations": ["age"]}):
+                refused = await http.post(path, json={**sent, **partial})
+                assert refused.status_code == 400
+                assert refused.json()["detail"]["error"]["type"] == "confirmations_required"
+            sent["accepted_confirmations"] = ["age", "research"]
+            assert (await http.post(path, json=sent)).status_code == created
 
 
 async def test_phone_sign_up_sign_in_and_binding_through_a_fake_provider(env, pool, monkeypatch):

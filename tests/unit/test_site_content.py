@@ -272,3 +272,46 @@ def test_admin_terms_stay_editable_without_files(
     assert not any(d["read_only"] for d in view["definitions"])
     assert view["values"] == {"accounts.terms_text": "Admin."}
     admin_settings._refuse_managed({"accounts.terms_text": "Edited."})
+
+
+CONFIRMATIONS = """\
+- id: age
+  label: {en: I am an adult., zh-CN: 我已成年。}
+- id: research
+  label: I take part.
+"""
+
+
+def test_sign_up_needs_every_statement_the_deployment_asks_for(site_dir: Path) -> None:
+    auth.require_confirmations([])
+    (site_dir / "confirmations.yaml").write_text(CONFIRMATIONS)
+
+    assert [(item.id, item.label) for item in site_content.site_content().confirmations] == [
+        ("age", {"en": "I am an adult.", "zh-CN": "我已成年。"}),
+        ("research", {"en": "I take part.", "zh-CN": "I take part."}),
+    ]
+    auth.require_confirmations(["research", "age"])
+    for accepted in ([], ["age"], ["age", "other"]):
+        with pytest.raises(HTTPException) as refused:
+            auth.require_confirmations(accepted)
+        assert refused.value.status_code == 400
+        assert refused.value.detail["error"]["type"] == "confirmations_required"
+
+
+@pytest.mark.parametrize(
+    ("raw", "message"),
+    [
+        ("age: yes", "must be a list"),
+        ("- id: age", "must have an id and a label"),
+        ("- {id: age, label: A, title: B}", "nothing else"),
+        ("- {id: Age 1, label: A}", "confirmations[0].id"),
+        ("- {id: age, label: A}\n- {id: age, label: B}", "repeats age"),
+        ("- {id: age, label: {fr: Oui}}", "unknown locales: fr"),
+        ("- {id: age, label: ''}", "confirmations[0].label"),
+        ("- [", "not valid YAML"),
+    ],
+)
+def test_invalid_confirmations_are_refused_with_where(raw: str, message: str) -> None:
+    with pytest.raises(site_content.SiteContentError) as refused:
+        site_content.parse_confirmations(raw)
+    assert message in str(refused.value)

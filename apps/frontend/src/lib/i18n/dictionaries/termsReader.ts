@@ -12,6 +12,8 @@ export const termsReaderEn = english({
   'terms.noneConsent': 'Creating an account still requires agreeing to them.',
   'terms.scrollHint': 'Read to the end of the Terms to agree.',
   'terms.reachedEnd': 'You have reached the end of the Terms.',
+  'terms.confirmTitle': 'Confirm each statement',
+  'terms.confirmHint': 'Confirm each statement to agree.',
   'terms.agreeButton': 'Agree',
   'terms.disagreeButton': 'Disagree',
   'terms.close': 'Close',

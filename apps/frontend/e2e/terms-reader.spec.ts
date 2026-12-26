@@ -11,7 +11,7 @@ const SECTIONS = Array.from(
   (_, index) => `${index + 1}. Example section ${index + 1}. ${CLAUSE}`,
 );
 const TERMS = ['Last updated: January 1, 2026.', ...SECTIONS].join('\n\n');
-async function serve(page: Page, sent: unknown[]) {
+async function serve(page: Page, sent: unknown[], changes: object = {}) {
   await page.route('**/api/v1/auth/config', (route) =>
     route.fulfill({ json: { signup_enabled: true } }),
   );
@@ -31,6 +31,7 @@ async function serve(page: Page, sent: unknown[]) {
         terms_text: TERMS,
         setup_required: false,
         max_accounts_per_browser: 5,
+        ...changes,
       },
     }),
   );
@@ -171,6 +172,46 @@ for (const viewport of [
       await page.mouse.wheel(0, 600);
     await expect(agree).toBeEnabled();
     expect(await onScreen(agree)).toBe(true);
+  });
+}
+
+const STATEMENTS = [
+  { id: 'age', label: { en: 'I confirm that I am at least 18 years old.' } },
+  { id: 'terms', label: { en: 'I agree to the Terms of Service.' } },
+  {
+    id: 'research',
+    label: { en: `I take part in the study. ${CLAUSE.slice(0, 120)}` },
+  },
+  { id: 'sharing', label: { en: `I agree to the sharing. ${CLAUSE.slice(0, 160)}` } },
+];
+
+for (const viewport of [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844 },
+]) {
+  test(`each statement after the Terms is ticked before Agree on a ${viewport.name} screen`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize(viewport);
+    await serve(page, [], { signup_confirmations: STATEMENTS });
+    await page.goto('/signup');
+    const dialog = page.getByRole('dialog', { name: 'Terms of Service' });
+    const agree = dialog.getByRole('button', { name: 'Agree', exact: true });
+    await expect(dialog.getByRole('region', { name: 'Terms of Service text' })).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(dialog.getByText('Confirm each statement to agree.')).toBeVisible();
+    const boxes = dialog.getByRole('checkbox');
+    await expect(boxes).toHaveCount(4);
+    for (const box of await boxes.all()) {
+      await expect(agree).toBeDisabled();
+      await box.check();
+    }
+    await expect(agree).toBeEnabled();
+    expect(await onScreen(agree)).toBe(true);
+    expect(await fitsWidth(page)).toBe(true);
+    await page.screenshot({ path: info.outputPath(`confirmations-${viewport.name}.png`) });
+    await agree.click();
+    await expect(page.getByText('You agreed to the Terms of Service.')).toBeVisible();
   });
 }
 

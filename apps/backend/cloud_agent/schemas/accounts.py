@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -54,6 +54,13 @@ class AuthConfigResponse(BaseModel):
     sign_in_provider: SignInProviderOffer | None = None
 
 
+class SignupConfirmation(BaseModel):
+    """A statement a new account confirms on its own. ``label`` maps a locale to its text."""
+
+    id: str
+    label: dict[str, str]
+
+
 class AuthOptionsResponse(BaseModel):
     """What this deployment's account pages offer. Public; carries no secret."""
 
@@ -71,6 +78,8 @@ class AuthOptionsResponse(BaseModel):
     terms_text: str = ""
     #: The deployment's own Terms files by locale, which replace the two fields above.
     terms_by_locale: dict[str, str] = Field(default_factory=dict)
+    #: Sign-up needs each of these confirmed, besides the Terms.
+    signup_confirmations: list[SignupConfirmation] = Field(default_factory=list)
     setup_required: bool = False
     max_accounts_per_browser: int = 5
     sign_in_provider: SignInProviderOffer | None = None
@@ -85,6 +94,10 @@ class LoginRequest(_Request):
     password: str = Field(min_length=1, max_length=_PASSWORD_MAX_CHARS)
 
 
+#: The ids of the ``signup_confirmations`` the person confirmed.
+_Confirmed = Annotated[list[Annotated[str, Field(max_length=64)]], Field(max_length=20)]
+
+
 class SignupRequest(_Request):
     """Email sign-up. ``use_case`` present submits the Agent application with it."""
 
@@ -93,6 +106,7 @@ class SignupRequest(_Request):
     user_name: str | None = Field(default=None, min_length=2, max_length=50, pattern=_USER_NAME)
     use_case: str | None = Field(default=None, max_length=MAX_PURPOSE_CHARS)
     accepted_tos: bool = False
+    accepted_confirmations: _Confirmed = Field(default_factory=list)
     turnstile_token: str | None = Field(default=None, max_length=4096)
 
 
@@ -162,6 +176,7 @@ class PhoneSignupRequest(PhoneVerifyRequest):
     user_name: str | None = Field(default=None, min_length=2, max_length=50, pattern=_USER_NAME)
     use_case: str | None = Field(default=None, max_length=MAX_PURPOSE_CHARS)
     accepted_tos: bool = False
+    accepted_confirmations: _Confirmed = Field(default_factory=list)
 
 
 class SignupResponse(BaseModel):

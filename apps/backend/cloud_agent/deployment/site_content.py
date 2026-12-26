@@ -4,7 +4,9 @@ Optional files the deployment's repository reviews and mounts read-only at
 
 :data:`SITE_CONTENT_DIR`: ``site.yaml`` (``source_url`` and ``members``) and
 
-``terms.<locale>.txt``, which replace the Admin Terms settings. An unreadable or invalid
+``terms.<locale>.txt``, which replace the Admin Terms settings, and
+
+``confirmations.yaml``, the statements sign-up asks to confirm beside the Terms. An unreadable or invalid
 
 file is logged and treated as absent, so a mistake hides a page rather than stopping
 
@@ -17,6 +19,7 @@ import base64
 import binascii
 import hashlib
 import os
+import re
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -40,6 +43,8 @@ _MAX_FILE_BYTES = 256 * 1024
 _MAX_MEMBERS = 50
 _MAX_ROLES = 10
 _MAX_LABEL = 200
+_MAX_CONFIRMATIONS = 10
+_CONFIRMATION_ID = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 _SITE_KEYS = {"source_url", "members"}
 _MEMBER_KEYS = {"name", "website", "photo_url", "badge", "roles"}
 
@@ -91,12 +96,21 @@ class TeamMember:
 
 
 @dataclass(frozen=True)
+class Confirmation:
+    """One statement a new account confirms on its own. ``label`` maps a locale to its text."""
+
+    id: str
+    label: dict[str, str]
+
+
+@dataclass(frozen=True)
 class SiteContent:
     """What the deployment's files say; empty where a file is absent."""
 
     terms: dict[str, str] = field(default_factory=dict)
     source_url: str = ""
     team: tuple[TeamMember, ...] = ()
+    confirmations: tuple[Confirmation, ...] = ()
 
     def inline_photo(self, digest: str) -> InlinePhoto | None:
         """The inline photo of a member with this digest, or ``None``."""
@@ -206,6 +220,32 @@ def parse_site_yaml(raw: str) -> tuple[str, tuple[TeamMember, ...]]:
     return source_url, tuple(_member(member, index) for index, member in enumerate(members))
 
 
+def parse_confirmations(raw: str) -> tuple[Confirmation, ...]:
+    """What ``confirmations.yaml`` asks for, in order, or :class:`SiteContentError`."""
+    try:
+        document = yaml.safe_load(raw)
+    except yaml.YAMLError as exc:
+        raise SiteContentError(f"confirmations.yaml is not valid YAML: {exc}") from None
+    if document is None:
+        return ()
+    if not isinstance(document, list) or len(document) > _MAX_CONFIRMATIONS:
+        raise SiteContentError(
+            f"confirmations.yaml must be a list of at most {_MAX_CONFIRMATIONS} statements"
+        )
+    found: dict[str, Confirmation] = {}
+    for index, item in enumerate(document):
+        where = f"confirmations[{index}]"
+        if not isinstance(item, Mapping) or set(item) != {"id", "label"}:
+            raise SiteContentError(f"{where} must have an id and a label, and nothing else")
+        name = item["id"]
+        if not isinstance(name, str) or not _CONFIRMATION_ID.fullmatch(name):
+            raise SiteContentError(f"{where}.id must be a short lowercase name")
+        if name in found:
+            raise SiteContentError(f"{where}.id repeats {name}")
+        found[name] = Confirmation(name, _localized(item["label"], f"{where}.label"))
+    return tuple(found.values())
+
+
 def _read(path: Path) -> str | None:
     """A file's text, or ``None`` when it does not exist."""
     try:
@@ -242,7 +282,12 @@ def read_site_content(directory: Path) -> SiteContent:
             source_url, team = parse_site_yaml(raw)
     except SiteContentError as exc:
         logger.warning("site_content_ignored %s", exc)
-    return SiteContent(terms=terms, source_url=source_url, team=team)
+    confirmations: tuple[Confirmation, ...] = ()
+    try:
+        confirmations = parse_confirmations(_read(directory / "confirmations.yaml") or "")
+    except SiteContentError as exc:
+        logger.warning("site_content_ignored %s", exc)
+    return SiteContent(terms=terms, source_url=source_url, team=team, confirmations=confirmations)
 
 
 _lock = threading.Lock()
@@ -251,7 +296,7 @@ _cached: tuple[tuple[object, ...], SiteContent] | None = None
 
 def _fingerprint(directory: Path) -> tuple[object, ...]:
     marks: list[object] = [str(directory)]
-    for name in ("site.yaml", *(f"terms.{locale}.txt" for locale in LOCALES)):
+    for name in ("site.yaml", "confirmations.yaml", *(f"terms.{locale}.txt" for locale in LOCALES)):
         try:
             stat = os.stat(directory / name)
         except OSError:
