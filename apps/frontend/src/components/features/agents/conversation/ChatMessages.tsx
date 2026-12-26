@@ -416,7 +416,7 @@ export function historyTurnParts({
           ))}
       </>
     ),
-    activityLabel: `Run ${turn.displayNo} agent activity`,
+    activityLabel: 'conversationPage.runActivity',
     rows: (
       <EventList
         events={turn.events}

@@ -69,6 +69,26 @@ describe('the chat in Chinese', () => {
     expect(await screen.findByRole('region', { name: '任务进度' })).toBeInTheDocument();
     expect(screen.getByLabelText('Agent 活动')).toBeInTheDocument();
   });
+
+  it('names each run and what its agent did, for a screen reader', async () => {
+    const earlier = {
+      jobId: 'job-0',
+      turnNo: 1,
+      state: 'done' as const,
+      forkable: false,
+      messages: [],
+      events: [{ kind: 'message' as const, text: 'Done.', attemptNo: 1 }],
+    };
+    render(
+      <LocaleProvider>
+        <JobDetail job={{ ...JOB, turnNo: 2, historyTurns: [earlier] }} threadJobs={[]} />
+      </LocaleProvider>,
+    );
+
+    expect(await screen.findByRole('region', { name: '第 1 次运行' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '第 2 次运行' })).toBeInTheDocument();
+    expect(screen.getByLabelText('第 1 次运行的 Agent 活动')).toHaveTextContent('Done.');
+  });
 });
 
 describe('a failed request in Chinese', () => {

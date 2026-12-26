@@ -56,6 +56,7 @@ import { skillsZhCN } from './skills.zh-CN';
 import { goalZhCN } from './goal.zh-CN';
 import { gettingStartedZhCN } from './gettingStarted.zh-CN';
 import { firstRunZhCN } from './firstRun.zh-CN';
+import { mcpSessionZhCN } from './mcpSession.zh-CN';
 import { messageQueueZhCN } from './messageQueue.zh-CN';
 import { teamsZhCN } from './teams.zh-CN';
 import { sshServersZhCN } from './sshServers.zh-CN';
@@ -128,6 +129,7 @@ export const zhCNCore = {
   ...goalZhCN,
   ...gettingStartedZhCN,
   ...firstRunZhCN,
+  ...mcpSessionZhCN,
   ...messageQueueZhCN,
   ...teamsZhCN,
   ...sshServersZhCN,
