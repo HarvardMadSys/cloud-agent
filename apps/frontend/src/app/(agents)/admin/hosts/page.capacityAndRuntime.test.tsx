@@ -186,7 +186,7 @@ function host(over: Partial<Record<string, unknown>> = {}) {
     sandbox_manager_url: 'http://runner-a:8092',
     last_heartbeat_at: '2026-08-05T00:00:00Z',
     sandbox_runtime: 'io.containerd.kata.v2',
-    sandbox_image_digest: 'freeinference-cloud-agent-job@sha256:abcdef0123456789',
+    sandbox_image_digest: 'cloud-agent-job@sha256:abcdef0123456789',
     runtime_versions: { 'claude-code': '2.1.220' },
     runtime_versions_available: { 'claude-code': ['2.1.220', '2.1.235'] },
     capacity_epoch: RUNNER_A_EPOCH,
