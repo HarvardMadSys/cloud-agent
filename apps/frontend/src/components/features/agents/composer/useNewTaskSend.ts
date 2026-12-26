@@ -6,6 +6,7 @@ import type { AgentJobApi, CreateAgentJobRequest, GoalInputApi } from '@/lib/api
 import { failure, say, type Translator } from '@/lib/i18n/translate';
 import { useAgentReads } from '../AgentReadProvider';
 import type { useAttachments } from '../attachments/useAttachments';
+import { clearReturnDraft } from '../githubReturn';
 import { openCreatedTask } from '../taskOpening';
 import { newTaskRequest, type NewTaskChoices } from './newTaskRequest';
 import type { ComposerDraftStore } from './useComposerDraft';
@@ -87,6 +88,8 @@ export function useNewTaskSend({
    * loaded.
    */
   function openCreated(job: AgentJobApi, sent: string, firstMessage = false) {
+    // Its text can still wait there for a trip to GitHub that failed or that Back ended.
+    clearReturnDraft(userId);
     if (!mounted.current) return;
     reads.prefetch(job.id, { opening: true });
     openCreatedTask(job, sent, { firstMessage });
