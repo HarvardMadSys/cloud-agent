@@ -173,12 +173,24 @@ describe('the sign-in a running turn waits for', () => {
     expect(submitThreadMessage).not.toHaveBeenCalled();
   });
 
+  it('leaves the caret in the follow-up box when the login opens by itself', async () => {
+    const { rerender } = render(<JobDetail userId="alice" job={RUNNING} />);
+    await waitFor(() => expect(getAgentConfig).toHaveBeenCalled());
+    const box = screen.getByRole('textbox');
+    box.focus();
+    rerender(<JobDetail userId="alice" job={WAITING} />);
+    await waitFor(() => expect(openAgentTerminal).toHaveBeenCalledOnce());
+    expect(screen.getByRole('tab', { name: 'Terminal' })).toBeVisible();
+    expect(box).toHaveFocus();
+  });
+
   it('shows the card after a reload, and its button opens the login', async () => {
     render(<JobDetail userId="alice" job={WAITING} />);
     await waitFor(() => expect(button()).toBeInTheDocument());
     expect(openAgentTerminal).not.toHaveBeenCalled();
     fireEvent.click(button()!);
     await waitFor(() => expect(openAgentTerminal).toHaveBeenCalledOnce());
+    expect(screen.getByRole('tab', { name: 'Terminal' })).toHaveFocus();
   });
 });
 

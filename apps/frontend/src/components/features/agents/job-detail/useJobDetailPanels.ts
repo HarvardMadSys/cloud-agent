@@ -225,6 +225,9 @@ export function useJobDetailPanels({
     signInRequests.current += 1;
     setSignInRequest(signInRequests.current);
     openWorkspace('terminal');
+    // It may open by itself while its owner types: their box keeps focus, unless the tab hides it.
+    const typing = focusedElement()?.closest(KEYBOARD_INPUT_SELECTOR);
+    if (typing && !typing.closest('#job-workspace-pane')) focusWorkspaceRef.current = false;
   }, [openWorkspace]);
   const signInRequestHandled = useCallback((request: number) => {
     setSignInRequest((current) => (current === request ? undefined : current));
