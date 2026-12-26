@@ -166,6 +166,8 @@ export function createFixture() {
       usage: {},
       usageSource: {},
       changesLive: false,
+      // What `/v1/agent/service-load` answers; a spec sets it with `configure`.
+      serviceLoad: 'normal',
       unknown: [],
     };
   }
@@ -331,6 +333,7 @@ export function createFixture() {
         waits_for_disk_space: false,
         sandbox_restore_failed: false,
       });
+    else if (api === '/v1/agent/service-load') json(res, { level: state.serviceLoad });
     else if (api === '/admin/agent/queue-status')
       json(res, { alarm: '', queue: {}, checked_at: new Date().toISOString() });
     else if (api === '/v1/agent/skills') json(res, { skills: [] });

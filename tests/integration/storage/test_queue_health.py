@@ -242,6 +242,8 @@ async def test_autoscaling_observes_only_new_groups_and_effective_free_slots(job
     assert initial["active_host"] is None
     assert initial["runnable_new_group_jobs"] == 1
     assert initial["fresh_effective_free_slots"] == 3
+    assert initial["fresh_effective_slots"] == 3
+    assert initial["placeable_new_group_jobs"] == 1
     assert initial["unmatched_new_group_jobs"] == 0
     assert initial["autoscaling_template_hosts"] == []
     assert initial["observed_at"] is not None
@@ -253,6 +255,14 @@ async def test_autoscaling_observes_only_new_groups_and_effective_free_slots(job
         expected_deployment_sha="test-deployment"
     )
     assert limited["fresh_effective_free_slots"] == 1
+    # A host with no slot free still counts in what the pool holds.
+    assert limited["fresh_effective_slots"] == 2
+    await job_pool.execute("UPDATE agent_runner_hosts SET slots_used=2 WHERE host='runner-a'")
+    taken = await job_store.host_pool.autoscaling_observation(
+        expected_deployment_sha="test-deployment"
+    )
+    assert (taken["fresh_effective_slots"], taken["fresh_effective_free_slots"]) == (2, 0)
+    assert taken["placeable_new_group_jobs"] == 0
 
     await job_pool.execute(
         "UPDATE agent_runner_hosts SET last_heartbeat_at=NOW() - INTERVAL '91 seconds' "
@@ -262,6 +272,9 @@ async def test_autoscaling_observes_only_new_groups_and_effective_free_slots(job
         expected_deployment_sha="test-deployment"
     )
     assert stale["fresh_effective_free_slots"] == 0
+    assert stale["fresh_effective_slots"] == 0
+    # The turn still waits, and takes no slot of a pool that has none for it.
+    assert (stale["runnable_new_group_jobs"], stale["placeable_new_group_jobs"]) == (1, 0)
     assert stale["unmatched_new_group_jobs"] == 1
     assert stale["autoscaling_template_hosts"] == []
 

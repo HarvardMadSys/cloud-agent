@@ -4888,6 +4888,11 @@ export interface ApiSchemas {
     name: string;
     revision: number;
   };
+  /** Whether a task started now would start as usual. */
+  ServiceLoadResponse: {
+    /** `normal`; `busy` (most of the servers' places for tasks are taken, so a new task may start slower); or `full` (none is free, so a new task waits for one). `normal` too when the load could not be measured, and when no server takes new tasks at all, which `GET /v1/agent/queue-status` reports. It changes at most every half minute and falls back only after the load has stayed lower. */
+    level: 'normal' | 'busy' | 'full';
+  };
   /** One category of recorded content, estimated. */
   SessionCategoryShare: {
     items: number;
