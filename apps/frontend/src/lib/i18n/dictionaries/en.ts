@@ -26,6 +26,7 @@ import { environmentActionsEn } from './environmentActions';
 import { taskPageEn } from './taskPage';
 import { chatStepsEn } from './chatSteps';
 import { conversationActivityEn } from './conversationActivity';
+import { mcpSessionEn } from './mcpSession';
 import { messageQueueEn } from './messageQueue';
 import { goalEn } from './goal';
 
@@ -65,6 +66,7 @@ export const en = {
   ...taskPageEn,
   ...chatStepsEn,
   ...conversationActivityEn,
+  ...mcpSessionEn,
   ...messageQueueEn,
   ...goalEn,
 } as const;

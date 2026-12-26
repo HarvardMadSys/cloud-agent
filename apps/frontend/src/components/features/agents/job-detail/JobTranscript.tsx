@@ -504,7 +504,7 @@ export function JobTranscript({
         </>
       }
       activityRef={activity}
-      activityLabel={t('conversationPage.activity')}
+      activityLabel="conversationPage.activity"
       rows={
         <EventList
           events={visibleEvents}
