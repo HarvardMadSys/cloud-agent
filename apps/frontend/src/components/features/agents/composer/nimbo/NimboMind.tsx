@@ -32,13 +32,16 @@ export default function NimboMind({
   onLook: (look: NimboLook) => void;
 }) {
   const [talks] = useNimboTalks(room.account);
-  const { feels, wears, wakeful, line, dismiss, hold } = useNimboReactions(useNimboSources(room), {
-    talks,
-    quiet,
-  });
+  const { feels, since, wears, wakeful, line, dismiss, hold } = useNimboReactions(
+    useNimboSources(room),
+    {
+      talks,
+      quiet,
+    },
+  );
   useEffect(() => {
-    onLook({ feels, wears, wakeful });
-  }, [onLook, feels, wears, wakeful]);
+    onLook({ feels, since, wears, wakeful });
+  }, [onLook, feels, since, wears, wakeful]);
   useEffect(() => () => onLook({}), [onLook]);
   // Its other faces are fetched while nothing else is, so that it can look sad about a
   // connection that has gone.

@@ -38,12 +38,12 @@ import type { NimboMood } from './NimboArt';
  *    a trick, in its rain and rainbow and in the cheer on Run, it shows that and the reaction
  *    after. Left alone it also falls asleep over a reaction, and a new one wakes it. Only a
  *    reaction in the `SERVICE` band keeps it awake, so that a reader who comes back sees it.
- *  - It says one line at a time, the highest that waits. An id is said once until the page is
- *    loaded again, or once for each happening with `repeats`. A line stays `lineMs` and waits
- *    while the pointer is over it, also after its source has dropped it. After a line ends or is
- *    sent away, `SILENCE_MS` pass before the next. A line that `informs` waits for neither the
- *    silence nor a line that does not inform, which it replaces, and is said with "Nimbo talks"
- *    off too.
+ *  - It says one line at a time, the highest that waits, and what `informs` before the rest. An
+ *    id is said once until the page is loaded again, or once for each happening with `repeats`.
+ *    A line stays `lineMs` and waits while the pointer is over it, also after its source has
+ *    dropped it. After a line ends or is sent away, `SILENCE_MS` pass before the next. A line
+ *    that `informs` waits for neither the silence nor a line that does not inform, which it
+ *    replaces, and is said with "Nimbo talks" off too.
  *  - The bubble is above the task box and beside Nimbo, where the heading is. Text it would lie
  *    on makes way for as long as it is open (`useSpeaksInPlace.ts`). A line has room for about 70
  *    characters, which are two lines.
@@ -138,6 +138,8 @@ export interface NimboSays {
 
 export interface NimboShows {
   feels?: NimboMood;
+  /** When the reaction it feels this about came: a new one wakes it, also with the same mood. */
+  since?: number;
   wears?: string;
   /** What it feels keeps it from falling asleep. */
   wakeful: boolean;
@@ -173,19 +175,32 @@ export function useNimboReactions(
     }
     before.current = present;
   });
+  // As it leaves the page, every source has dropped its reaction, and a line cut short has ended.
+  useEffect(
+    () => () => {
+      for (const gone of before.current) {
+        arrived.delete(gone);
+        said.happenings.delete(gone);
+      }
+      if (shown.current) said.silentUntil = Date.now() + SILENCE_MS;
+    },
+    [],
+  );
 
   const lasting = present.filter((reaction) => now < moodEnds(reaction));
   const look = first(lasting.filter(({ mood, wears }) => mood !== undefined || wears));
   const nextEnd = Math.min(...lasting.map(moodEnds));
   useEffect(() => {
     if (nextEnd === Infinity) return undefined;
-    const timer = window.setTimeout(again, nextEnd - Date.now());
+    // Asked again after each draw (`drawn`): a timer may be a moment early.
+    const timer = window.setTimeout(again, Math.max(1, nextEnd - Date.now()));
     return () => window.clearTimeout(timer);
-  }, [nextEnd]);
+  }, [nextEnd, drawn]);
 
   // What is being said, set as it is said: another draw may come before `line` has it, and the
   // next line must not be said, and spent, in its place.
   const shown = useRef<NimboReaction | null>(null);
+
   const dismiss = useCallback(() => {
     const ended = shown.current;
     if (!ended) return;
@@ -195,11 +210,11 @@ export function useNimboReactions(
     hold(false);
   }, []);
 
-  const waits = first(
-    present.filter(
-      (reaction) => reaction.says && (reaction.informs || talks) && !wasSaid(reaction),
-    ),
+  const unsaid = present.filter(
+    (reaction) => reaction.says && (reaction.informs || talks) && !wasSaid(reaction),
   );
+  // What informs goes first, so that it never waits behind a line that does not.
+  const waits = first(unsaid.filter(({ informs }) => informs)) ?? first(unsaid);
   // What waits may be said now, at the end of the silence (`drawn`), or after this line.
   useEffect(() => {
     if (!waits || quiet) return undefined;
@@ -243,6 +258,7 @@ export function useNimboReactions(
 
   return {
     feels: look?.mood,
+    since: look && arrived.get(look),
     wears: look?.wears,
     wakeful: look !== undefined && look.priority >= BAND.SERVICE,
     line: line ? { reaction: line, text } : null,

@@ -53,7 +53,7 @@ function NimboImpl(
 }
 
 /** How a reaction makes it look. */
-export type NimboLook = Pick<NimboRole, 'feels' | 'wakeful'> & { wears?: string };
+export type NimboLook = Pick<NimboRole, 'feels' | 'since' | 'wakeful'> & { wears?: string };
 
 /** Nimbo in the server's HTML, in the same seat, before the app can run. */
 export function NimboSeated() {

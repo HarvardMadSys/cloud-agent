@@ -79,7 +79,9 @@ it('says a line beside it that screen readers pass over and that takes no focus'
   expect(line()).not.toHaveAttribute('data-long');
   expect(screen.getByRole('status')).toBeEmptyDOMElement();
   expect(document.body).toHaveFocus();
-  expect(onLook).toHaveBeenLastCalledWith({ feels: 'amazed', wears: undefined, wakeful: false });
+  expect(onLook).toHaveBeenLastCalledWith(
+    expect.objectContaining({ feels: 'amazed', wears: undefined, wakeful: false }),
+  );
 });
 
 it('has a line that informs read out, and keeps Nimbo awake for it', () => {
@@ -87,7 +89,9 @@ it('has a line that informs read out, and keeps Nimbo awake for it', () => {
   render(page());
   expect(line()).toHaveAttribute('data-long');
   expect(screen.getByRole('status')).toHaveTextContent('You can turn this off in My settings.');
-  expect(onLook).toHaveBeenLastCalledWith({ feels: 'sad', wears: undefined, wakeful: true });
+  expect(onLook).toHaveBeenLastCalledWith(
+    expect.objectContaining({ feels: 'sad', wears: undefined, wakeful: true }),
+  );
   pass(9_100);
   expect(screen.getByRole('status')).toBeEmptyDOMElement();
 });

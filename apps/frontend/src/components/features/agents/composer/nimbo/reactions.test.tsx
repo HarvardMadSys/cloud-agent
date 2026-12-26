@@ -224,6 +224,46 @@ describe('what Nimbo says', () => {
   });
 });
 
+describe('what informs', () => {
+  it('does not wait behind a higher line that does not', () => {
+    const done: NimboReaction = { id: 'done', says: SHORT_LINE, priority: BAND.SERVICE + 1 };
+    const load: NimboReaction = {
+      id: 'load',
+      says: LONG_LINE,
+      informs: true,
+      priority: BAND.SERVICE,
+    };
+    const first: NimboReaction = { id: 'first', says: SHORT_LINE, priority: BAND.AMBIENT };
+    const { result, rerender } = shows({ sources: [first] });
+    act(() => result.current.dismiss());
+    // In the silence, with a line that must wait for its end.
+    rerender({ sources: [done, load] });
+    expect(result.current.line?.reaction).toBe(load);
+  });
+});
+
+describe('a page that is left', () => {
+  const long: NimboReaction = {
+    id: 'long',
+    mood: 'amazed',
+    moodMs: 2_000,
+    says: SHORT_LINE,
+    priority: BAND.PROMPT,
+  };
+
+  it('has dropped its reactions, which are new on the next visit, after a silence', () => {
+    const visit = shows({ sources: [long] });
+    pass(3_000);
+    expect(visit.result.current.feels).toBeUndefined();
+    visit.unmount();
+    const other: NimboReaction = { id: 'other', says: LONG_LINE, priority: BAND.PROMPT };
+    const { result } = shows({ sources: [long, other] });
+    expect(result.current).toMatchObject({ feels: 'amazed', line: null });
+    pass(SILENCE_MS + 100);
+    expect(result.current.line?.reaction).toBe(other);
+  });
+});
+
 describe('with a source that draws the page again as it starts', () => {
   const { useSetting } = accountSetting<string>(
     'test.nimbo.seen.',

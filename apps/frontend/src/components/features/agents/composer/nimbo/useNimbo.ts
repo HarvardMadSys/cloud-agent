@@ -106,6 +106,8 @@ export interface NimboRole {
    * reader's play, a cheer and sleep all come before it. A new one wakes it.
    */
   feels?: NimboMood;
+  /** When what it feels began: a new reaction wakes it, also with the mood of the last. */
+  since?: number;
   /** What it feels keeps it from falling asleep. */
   wakeful?: boolean;
   /** Told of each poke it answers, and of being picked up. */
@@ -118,6 +120,7 @@ export function useNimbo({
   cheering = false,
   rest = 'calm',
   feels,
+  since,
   wakeful = false,
   onPlay,
 }: NimboRole) {
@@ -143,7 +146,7 @@ export function useNimbo({
   const stirs = useRef(() => {});
   useEffect(() => {
     if (feels) stirs.current();
-  }, [feels]);
+  }, [feels, since]);
 
   const feel = useCallback(
     (next: NimboMood, ms?: number, after: () => void = () => {}) => {

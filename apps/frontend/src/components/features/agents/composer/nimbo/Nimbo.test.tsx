@@ -110,6 +110,14 @@ describe('Nimbo', () => {
     expect(nimbo()).toHaveAttribute('data-mood', 'asleep');
   });
 
+  it('is woken by a new reaction that feels the same as the last', () => {
+    const { rerender } = render(page(false, { feels: 'amazed', since: 1 }));
+    pass(SLEEPS_AFTER_MS + 100);
+    expect(nimbo()).toHaveAttribute('data-mood', 'asleep');
+    rerender(page(false, { feels: 'amazed', since: 2 }));
+    expect(nimbo()).toHaveAttribute('data-mood', 'amazed');
+  });
+
   it('stays awake for as long as what it feels keeps it up', () => {
     const { rerender } = render(page(false, { feels: 'busy', wakeful: true }));
     pass(3 * SLEEPS_AFTER_MS);
