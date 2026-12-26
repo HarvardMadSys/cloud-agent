@@ -49,6 +49,8 @@ class JobRow(TypedDict):
     reasoning_effort: str | None
     state: str
     conversation_state: ConversationState
+    #: The turn runs, and waits for its owner to sign in to its agent.
+    waiting_for_sign_in: bool
     cancel_requested: bool
     terminal_resume_pending: bool
     current_attempt_id: int | None

@@ -6,6 +6,7 @@ import json
 import logging
 import stat
 import subprocess
+import threading
 from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -755,7 +756,8 @@ def _new_sign_in(login, give_back: str | None = None, *, slot_id: int = 2) -> Ke
     """The control plane's take of a new sign-in: no lease, the member's own slot."""
     sandbox = _Sandbox()
     sandbox.backend = SimpleNamespace(gid=10001)  # type: ignore[attr-defined]
-    group, member = SimpleNamespace(spec="the group's spec"), SimpleNamespace(resident_slot_id=2)
+    group = SimpleNamespace(spec="the group's spec")
+    member = SimpleNamespace(resident_slot_id=2, login_lock=threading.Lock())
     state = SimpleNamespace(lock=nullcontext(), member=lambda thread_id: (group, member))
     return take_new_sign_in(
         state,  # type: ignore[arg-type]

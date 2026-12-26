@@ -23,11 +23,13 @@ import { sshServersEn } from './sshServers';
 import { settingsEn } from './settings';
 import { modelConnectionsEn } from './modelConnections';
 import { modelSetupEn } from './modelSetup';
+import { nimboEn } from './nimbo';
 import { environmentEditorEn } from './environmentEditor';
 import { environmentActionsEn } from './environmentActions';
 import { taskPageEn } from './taskPage';
 import { chatStepsEn } from './chatSteps';
 import { conversationActivityEn } from './conversationActivity';
+import { mcpSessionEn } from './mcpSession';
 import { messageQueueEn } from './messageQueue';
 import { goalEn } from './goal';
 
@@ -64,11 +66,13 @@ export const en = {
   ...settingsEn,
   ...modelConnectionsEn,
   ...modelSetupEn,
+  ...nimboEn,
   ...environmentEditorEn,
   ...environmentActionsEn,
   ...taskPageEn,
   ...chatStepsEn,
   ...conversationActivityEn,
+  ...mcpSessionEn,
   ...messageQueueEn,
   ...goalEn,
 } as const;

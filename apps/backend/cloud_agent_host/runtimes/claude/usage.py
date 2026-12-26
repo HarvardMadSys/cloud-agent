@@ -7,10 +7,14 @@ since the last one.
 
 The growth needs a known start. Where there is none, or the growth is smaller than ``usage``, the
 result counts as ``usage``: a figure may be too low, never too high.
+
+``total_cost_usd`` adds up in the same way, and is reported as its growth. There is no smaller figure
+to fall back on, so without a known start the cost is ``None``.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -35,6 +39,8 @@ class SessionUsage:
         self._totals: dict[str, int] | None = (
             None if resumed else dict.fromkeys(_COUNTERS.values(), 0)
         )
+        #: The same of ``total_cost_usd``.
+        self._cost: float | None = None if resumed else 0.0
         #: Whether a call was reported after the last result, by its own record.
         self._reported_since = False
         #: Whether the next result may be of the last turn, which counted its calls already.
@@ -49,7 +55,7 @@ class SessionUsage:
         the ``init`` of a query of its own.
         """
         if self._reported_since:
-            self._totals = None
+            self._totals = self._cost = None
             self._may_be_late = True
         self._reported_since = False
 
@@ -63,16 +69,18 @@ class SessionUsage:
         self._reported_since = False
         native_id = record.get("uuid")
         if isinstance(native_id, str) and native_id == self._last_result:
-            return replace(event, payload={**event.payload, "usage": None})
+            return _with_cost(replace(event, payload={**event.payload, "usage": None}), None)
         self._last_result = native_id if isinstance(native_id, str) else None
         if self._may_be_late:
             self._may_be_late = False
             self._totals = _totals(record.get("modelUsage"))
-            return replace(event, payload={**event.payload, "usage": None})
+            self._cost = _cost(record.get("total_cost_usd"))
+            return _with_cost(replace(event, payload={**event.payload, "usage": None}), None)
         reported = event.payload.get("usage")
         usage: dict[str, Any] = reported if isinstance(reported, dict) else {}
         if record.get("modelUsage") == {} and not any(map(usage.get, _COUNTERS.values())):
             return event  # Ended before its first call.
+        event = _with_cost(event, self._cost_since(record))
         before, self._totals = self._totals, _totals(record.get("modelUsage"))
         if before is None or self._totals is None or not usage:
             return event
@@ -81,8 +89,22 @@ class SessionUsage:
         if any(spent.values()) and any(
             spent[name] < (_count(usage.get(name)) or 0) for name in spent
         ):
-            return event
+            return _with_cost(event, None)
         return replace(event, payload={**event.payload, "usage": {**usage, **spent}})
+
+    def _cost_since(self, record: dict[str, Any]) -> float | None:
+        """What was spent since the last result, to a millionth of a dollar, if that is known."""
+        before, self._cost = self._cost, _cost(record.get("total_cost_usd"))
+        if before is None or self._cost is None or self._cost < before:
+            return None
+        return round(self._cost - before, 6)
+
+
+def _with_cost(event: HarnessEvent, cost: float | None) -> HarnessEvent:
+    """``event`` with this cost, if it is of a kind that reports one."""
+    if event.payload.get("reported_cost_usd") is None:
+        return event
+    return replace(event, payload={**event.payload, "reported_cost_usd": cost})
 
 
 def _totals(models: object) -> dict[str, int] | None:
@@ -97,6 +119,12 @@ def _totals(models: object) -> dict[str, int] | None:
                 return None
             totals[ours] += count
     return totals
+
+
+def _cost(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return value if math.isfinite(value) and value >= 0 else None
 
 
 def _count(value: object) -> int | None:

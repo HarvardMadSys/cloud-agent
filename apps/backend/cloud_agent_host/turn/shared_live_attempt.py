@@ -72,6 +72,7 @@ from cloud_agent_host.turn.run_failure import (
     owner_text,
     with_reason,
 )
+from cloud_agent_host.turn.sign_in_wait import open_resident_signed_in
 from cloud_agent_host.turn.source_preparation import (
     GitSourcePrefetch,
     SourceRequest,
@@ -843,7 +844,7 @@ class _SharedLiveAttempt:
         self._lifecycle("environment_prepared", **prepared)
         return None
 
-    def _start_resident(self) -> None:
+    def _start_resident(self) -> int | None:
         """Borrow the member's live CLI process, or open a residency and start one."""
         supervisor, token = self._acquired()
         launch = self._resident_launch()
@@ -857,13 +858,17 @@ class _SharedLiveAttempt:
             launch=launch,
         )
         if resident_descriptor is None:
-            launch, resident_descriptor, resident_call = self._open_resident(launch)
+            opened = open_resident_signed_in(self, launch)
+            if opened is None:
+                return 0
+            launch, resident_descriptor, resident_call = opened
         else:
             # What the process was started with and this turn was never sent. Taken out of the
             # answer, which the measurement reads next.
             self.control.add_secrets(resident_descriptor.pop("launch_secrets", {}))
         self.launch = launch
         self._record_resident(resident_descriptor, resident_call)
+        return None
 
     def _give_kept_login(self, supervisor: SandboxManagerClient, token: str) -> None:
         """Give the control plane the chat's login when it changed in this chat.
@@ -951,9 +956,13 @@ class _SharedLiveAttempt:
         )
 
     def _open_resident(
-        self, launch: ResidentLaunch
+        self, launch: ResidentLaunch, *, signed_in_here: bool = False
     ) -> tuple[ResidentLaunch, dict[str, Any], str | None]:
-        """Open a residency for a new CLI process and start it under that residency."""
+        """Open a residency for a new CLI process and start it under that residency.
+
+        ``signed_in_here``: the owner has signed in since the claim, in this chat. The kept
+        sign-in the claim brought is older, and would replace or remove the new one.
+        """
         job = self.job
         supervisor, token = self._acquired()
         # A repeat opens the next residency, which replaces one whose answer was lost.
@@ -981,7 +990,7 @@ class _SharedLiveAttempt:
             credential=credential,
             mcp_credential=mcp_credential,
             residency_generation=int(residency["generation"]),
-            kept_login=job.kept_login,
+            kept_login=None if signed_in_here else job.kept_login,
             **residency_github_launch(job.repo, residency),
         )
         # Masked from here on, before the process starts.

@@ -7,7 +7,11 @@ const ACTIVE_ATTEMPT_PHASES = new Set([
   'setup',
   'workspace_preparing',
   'workspace_ready',
+  'subscription_signed_in',
 ]);
+
+/** The attempt waits for its owner to sign in to its agent; the next phase ends the wait. */
+const SIGN_IN_WAITING = 'subscription_sign_in_waiting';
 
 /** Apply one live attempt-state event to the cached owner-facing job row. */
 export function applyAgentLifecycleEvent(
@@ -21,17 +25,20 @@ export function applyAgentLifecycleEvent(
       state: 'queued',
       conversation_state: 'queued',
       current_attempt_id: null,
+      waiting_for_sign_in: false,
     };
   }
   if (event.event_type !== 'lifecycle') return current;
   const phase = event.payload?.phase;
   if (typeof phase !== 'string') return current;
-  if (ACTIVE_ATTEMPT_PHASES.has(phase)) {
+  const waits = phase === SIGN_IN_WAITING;
+  if (waits || ACTIVE_ATTEMPT_PHASES.has(phase)) {
     return {
       ...current,
       state: 'running',
       conversation_state: 'running',
       current_attempt_id: event.attempt_id,
+      waiting_for_sign_in: waits,
     };
   }
   return current;

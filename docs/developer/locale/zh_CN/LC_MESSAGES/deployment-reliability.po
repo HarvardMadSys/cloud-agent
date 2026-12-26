@@ -177,8 +177,11 @@ msgstr ""
 msgid ""
 "The stop signal drains the host service: it stops claiming and waits for "
 "each turn child to finish its turn, without forwarding the signal to the "
-"children."
-msgstr "停止信号会排空主机服务：它停止认领，等待每个轮次子进程完成自己的轮次，并且不把信号转发给子进程。"
+"children. A turn that only [waits for its owner to sign in](operations.md"
+"#bring-your-own-subscription) holds the drain too, for up to 15 minutes."
+msgstr ""
+"停止信号会排空主机服务：它停止认领，等待每个轮次子进程完成自己的轮次，并且不把信号转发给子进程。只是在[等待所有者登录](operations.md"
+"#bring-your-own-subscription)的一轮也会拖住排空，最多 15 分钟。"
 
 #: ../developer/deployment-reliability.md:83
 msgid "Host runtime qualification"

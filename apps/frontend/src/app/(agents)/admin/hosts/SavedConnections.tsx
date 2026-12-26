@@ -44,6 +44,8 @@ import { SUBGROUP_LABEL } from '../settings/settingRows';
 import SshKeyFacts from './SshKeyFacts';
 import SshKeyName from './SshKeyName';
 
+const EN_CONJUNCTION = new Intl.ListFormat('en', { type: 'conjunction' });
+
 // The `data-focus` of each Remove.
 const removeOf = (id: string) => `remove:${id}`;
 const SSH = 'existing_ssh';
@@ -669,7 +671,7 @@ function ConnectionRow({
       </div>
       <p className="text-xs leading-5 text-secondary">
         {users
-          ? `Used by ${new Intl.ListFormat('en', { type: 'conjunction' }).format([...users])}.`
+          ? `Used by ${EN_CONJUNCTION.format([...users])}.`
           : 'Not used by any server, auto-scaling or Server setup.'}
       </p>
       {connection.provider_id === SSH && <SshKeyFacts connection={connection} />}

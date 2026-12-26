@@ -70,6 +70,7 @@ def _job(row: dict[str, Any]) -> dict[str, Any]:
         "revision": row["revision"],
         "state": row["state"],
         "conversation_state": row.get("conversation_state"),
+        "waiting_for_sign_in": bool(row.get("waiting_for_sign_in")),
         "published_pr_url": row.get("published_pr_url"),
     }
 

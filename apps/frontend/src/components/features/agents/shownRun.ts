@@ -11,7 +11,7 @@ import type { AgentJob } from './types';
 /** What a sidebar row's icon reads from a turn. */
 export type ShownRun = Pick<
   AgentJob,
-  'id' | 'threadId' | 'turnNo' | 'state' | 'conversationState' | 'failureCause'
+  'id' | 'threadId' | 'turnNo' | 'state' | 'conversationState' | 'failureCause' | 'signInWait'
 >;
 
 const shown = new Map<string, ShownRun>();
@@ -44,10 +44,11 @@ export function useShowRun({
   state,
   conversationState,
   failureCause,
+  signInWait,
 }: ShownRun): void {
   useEffect(
-    () => showRun({ id, threadId, turnNo, state, conversationState, failureCause }),
-    [id, threadId, turnNo, state, conversationState, failureCause],
+    () => showRun({ id, threadId, turnNo, state, conversationState, failureCause, signInWait }),
+    [id, threadId, turnNo, state, conversationState, failureCause, signInWait],
   );
 }
 

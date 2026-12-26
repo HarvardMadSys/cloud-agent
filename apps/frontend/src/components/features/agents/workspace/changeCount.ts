@@ -1,6 +1,7 @@
 'use client';
 
 import { useLocale } from '@/components/providers';
+import { cachedNumberFormat } from '@/lib/intlCache';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { isActiveJobState } from '../conversationJob';
@@ -15,11 +16,11 @@ const ROUNDED_FROM = 1000;
  * 2,464 is "2.4K+" in English and "2400+" in Chinese, whose compact form starts at 万.
  */
 export function changeCountLabel(count: number, lang: string): string {
-  if (count < ROUNDED_FROM) return count.toLocaleString(lang);
+  if (count < ROUNDED_FROM) return cachedNumberFormat(lang).format(count);
   // The place of the second digit: 100 for 2,464, 1,000 for 12,345.
   const step = 10 ** (String(Math.trunc(count)).length - 2);
   const rounded = Math.floor(count / step) * step;
-  const label = new Intl.NumberFormat(lang, {
+  const label = cachedNumberFormat(lang, 'compact1', {
     notation: 'compact',
     maximumFractionDigits: 1,
   }).format(rounded);
@@ -52,7 +53,7 @@ export function useChangeCount(count: number): { label: string; title: string } 
   return {
     label: changeCountLabel(count, lang),
     title: t(count === 1 ? 'gitPanel.files.one' : 'gitPanel.files.other', {
-      count: count.toLocaleString(lang),
+      count: cachedNumberFormat(lang).format(count),
     }),
   };
 }

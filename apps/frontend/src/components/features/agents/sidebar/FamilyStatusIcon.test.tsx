@@ -26,7 +26,7 @@ import { conversationRow } from './useConversationList';
 
 afterEach(cleanup);
 
-function row(id: string, from: string | null, state: 'idle' | 'running') {
+function row(id: string, from: string | null, state: 'idle' | 'running', waits = false) {
   return conversationRow({
     job: jobRow({
       id,
@@ -34,6 +34,7 @@ function row(id: string, from: string | null, state: 'idle' | 'running') {
       task_prompt: id,
       state: state === 'idle' ? 'succeeded' : 'running',
       conversation_state: state,
+      waiting_for_sign_in: waits,
     }),
     title: id,
     archived: false,
@@ -60,4 +61,24 @@ it('keeps showing a waiting fork, without a new read, when the forks change orde
   expect(reads.asked).toEqual(['one', 'two', 'three']);
   rerender(mark('three', 'one'));
   expect(screen.getByRole('img')).toHaveAccessibleName(/^A fork is running/);
+});
+
+it.each([
+  [
+    'a fork that waits for a sign-in, before one that runs',
+    false,
+    true,
+    /^A fork is waiting for sign-in/,
+  ],
+  ['its own wait for a sign-in, before a fork that runs', true, false, /^Waiting for sign-in/],
+])('shows %s', (_case, own, fork, name) => {
+  const parent = row('root', null, 'running', own);
+  const [tree] = forkTree(
+    [parent, row('one', 'root', 'running', fork), row('two', 'root', 'running')],
+    {
+      folded: ['root'],
+    },
+  );
+  render(<FamilyStatusIcon tree={tree} job={parent.job} />);
+  expect(screen.getByRole('img')).toHaveAccessibleName(name);
 });

@@ -127,6 +127,15 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "SharedStopTurnRequest",
         (),
     ),
+    # Added for a turn that waits for its owner's sign-in.
+    (
+        "POST",
+        "/shared-sandboxes/{thread_id}/sign-in-wait",
+        "shared_sign_in_wait",
+        _ANY,
+        "SharedLeaseRequest",
+        (),
+    ),
     (
         "POST",
         "/shared-sandboxes/{thread_id}/input",

@@ -43,6 +43,14 @@ describe('changesSidebarRows', () => {
     expect(changesSidebarRows(change({ threads: [{ ...thread, revision: 3 }] }), seen)).toBe(true);
   });
 
+  it('reads the rows again when a running turn starts or stops waiting for a sign-in', () => {
+    const seen = new Map<string, string>();
+    changesSidebarRows(change({ jobs: [{ ...job, waiting_for_sign_in: false }] }), seen);
+    const waiting = change({ jobs: [{ ...job, revision: 2, waiting_for_sign_in: true }] });
+    expect(changesSidebarRows(waiting, seen)).toBe(true);
+    expect(changesSidebarRows(waiting, seen)).toBe(false);
+  });
+
   it('counts a record seen for the first time, then ignores activity alone', () => {
     const seen = new Map<string, string>();
     expect(changesSidebarRows(change({ threads: [thread], jobs: [job] }), seen)).toBe(true);

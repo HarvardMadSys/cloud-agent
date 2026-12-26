@@ -16,10 +16,12 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _FakeOwners,
 )
 from tests.support.owners import connection_row
+from tests.support.saved_settings import adopt_settings
 
 from cloud_agent import settings
 from cloud_agent.api.deps import get_owner_directory
 from cloud_agent.application import model_sign_in_secret as secret
+from cloud_agent.application.weather import WEATHER_SETTING
 from cloud_agent.domain.model_sign_in import KEY_BASE_URL, KEY_SECRET
 from cloud_agent.domain.subscriptions import enabled_key
 
@@ -144,3 +146,9 @@ async def test_an_owner_is_offered_the_models_their_own_cli_listed(monkeypatch) 
     }
     # Grok Build listed nothing for this owner yet: its defaults.
     assert sources["sub_grok"]["models"] == ["grok-4.7", "grok-4.6", "grok-4.5"]
+
+
+async def test_weather_is_offered_until_an_administrator_turns_it_off(monkeypatch) -> None:
+    assert (await _config(lambda user: []))["weather_enabled"] is True
+    adopt_settings(monkeypatch, {WEATHER_SETTING: False})
+    assert (await _config(lambda user: []))["weather_enabled"] is False

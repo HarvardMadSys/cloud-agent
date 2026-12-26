@@ -694,6 +694,30 @@ DELETE FROM agent_model_connection_scan_keys;
 
 Database backups made before the upgrade still hold the copies.
 
+### The page after GitHub or GitLab knows whether it was saved
+
+`0180_oauth_state_saved` adds a nullable column to `agent_oauth_states` for when
+the connection of an authorization was stored. The control plane being replaced
+serves on the revision. The revision waits at most five seconds for its lock and
+fails without a change when it cannot get it; apply it again. The downgrade drops
+the column.
+
+### A turn on an owner's own subscription waits for the sign-in
+
+A turn whose agent is not signed in to its owner's subscription no longer fails at
+once: it waits up to 15 minutes for the owner to sign in in the chat's Terminal,
+then goes on by itself ([Bring your own
+subscription](operations.md#bring-your-own-subscription)). It keeps its place on
+the host while it waits.
+
+`0181_sign_in_wait` adds a column to `agent_attempts` that says so. The control
+plane being replaced serves on the revision. The revision waits at most five
+seconds for its lock and fails without a change when it cannot get it; apply it
+again. The downgrade drops the column.
+
+Hosts and the control plane can be updated in either order. Until both run this
+release, such a turn fails at once without the sign-in, as before.
+
 ### Host settings that never applied are gone
 
 `AGENT_SANDBOX_RUNTIME`, `AGENT_SANDBOX_UID`, `AGENT_SANDBOX_GID`,

@@ -9,10 +9,12 @@ import type { AgentJob } from './types';
 export type RunState =
   | 'queued'
   | 'settingUp'
+  | 'signInWait'
   | 'starting'
   | 'awaitingFirst'
   | 'thinking'
   | 'runningTool'
+  | 'answerWait'
   | 'finishing'
   | 'stopping'
   | 'done'
@@ -20,9 +22,14 @@ export type RunState =
   | 'signIn'
   | 'failed';
 
-type SignInJob = Pick<AgentJob, 'state' | 'conversationState' | 'failureCause'>;
+type SignInJob = Pick<AgentJob, 'state' | 'conversationState' | 'failureCause' | 'signInWait'>;
 
 export type RunStateJob = Pick<AgentJob, 'cancelRequested' | 'liveNote' | 'liveStage'> & SignInJob;
+
+/** Whether a turn is running and waits for its owner to sign in to its agent's own plan. */
+export function runWaitsForSignIn(job: Pick<AgentJob, 'state' | 'signInWait'>): boolean {
+  return job.state === 'running' && job.signInWait === true;
+}
 
 /**
  * Whether a turn ended because its agent was not signed in to its owner's own plan and is still
@@ -38,8 +45,9 @@ export function waitsForSignIn(job: SignInJob, latest: boolean): boolean {
   );
 }
 
-function runningState({ liveNote, liveStage }: RunStateJob): RunState {
+function runningState({ liveNote, liveStage }: RunStateJob, asking: boolean): RunState {
   if (liveStage === 'settled') return 'finishing';
+  if (asking) return 'answerWait';
   if (liveNote === 'Starting agent') return 'starting';
   if (liveNote === 'Waiting for first response') return 'awaitingFirst';
   if (liveNote === 'Running tool call') return 'runningTool';
@@ -52,18 +60,20 @@ interface RunStateContext {
   latest: boolean;
   /** The page's own Stop request, before the row records it. */
   stopping?: boolean;
+  /** The agent waits for the owner's answer to a question (`useSessionReview`). */
+  asking?: boolean;
 }
 
 export function runState(
   job: RunStateJob,
-  { latest, stopping = false }: RunStateContext,
+  { latest, stopping = false, asking = false }: RunStateContext,
 ): RunState {
   if (job.state === 'done' || job.state === 'needs_review') return 'done';
   if (job.state === 'cancelled') return 'stopped';
   if (job.state === 'failed') return waitsForSignIn(job, latest) ? 'signIn' : 'failed';
   if (stopping || job.cancelRequested) return 'stopping';
   if (job.state === 'queued') return 'queued';
-  return runningState(job);
+  return runWaitsForSignIn(job) ? 'signInWait' : runningState(job, asking);
 }
 
 const ENDED: ReadonlySet<RunState> = new Set(['done', 'stopped', 'signIn', 'failed']);
@@ -75,15 +85,17 @@ export function isLiveRunState(state: RunState): boolean {
 export const RUN_STATE_LABELS: Record<RunState, TranslationKey> = {
   queued: 'runState.queued',
   settingUp: 'runState.settingUp',
+  // The sidebar's words, so the two say it alike.
+  signInWait: 'conversation.state.signIn',
   starting: 'runState.starting',
   awaitingFirst: 'runState.awaitingFirst',
   thinking: 'runState.thinking',
   runningTool: 'runState.runningTool',
+  answerWait: 'sidebar.needsReview',
   finishing: 'runState.finishing',
   stopping: 'runState.stopping',
   done: 'runState.done',
   stopped: 'runState.stopped',
-  // The sidebar's words, so the two say it alike.
   signIn: 'conversation.state.signIn',
   failed: 'runState.failed',
 };

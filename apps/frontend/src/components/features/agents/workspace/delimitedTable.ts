@@ -133,6 +133,8 @@ export interface TableSort {
   direction: 'asc' | 'desc';
 }
 
+const NUMERIC_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
 /** The rows in the sort's order; those with no value there come last in either direction. */
 export function sortedRows(
   { rows, decimal }: Pick<DelimitedTable, 'rows' | 'decimal'>,
@@ -141,12 +143,11 @@ export function sortedRows(
 ): string[][] {
   if (!sort) return rows;
   const sign = sort.direction === 'asc' ? 1 : -1;
-  const words = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
   const numbers = (a: string, b: string) => {
     const [left, right] = [numberOf(a, decimal) ?? 0, numberOf(b, decimal) ?? 0];
     return left === right ? 0 : left < right ? -1 : 1;
   };
-  const compare = numeric ? numbers : words.compare;
+  const compare = numeric ? numbers : NUMERIC_COLLATOR.compare;
   const missing = (cell: string) => (numeric ? MISSING.test(cell.trim()) : cell === '');
   const [empty, full] = [[] as string[][], [] as string[][]];
   for (const row of rows) (missing(row[sort.column]) ? empty : full).push(row);

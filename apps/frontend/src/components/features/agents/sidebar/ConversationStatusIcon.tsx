@@ -3,7 +3,7 @@
 import { useT } from '@/components/providers';
 
 import { isSuccessfulState } from '../conversationJob';
-import { waitsForSignIn } from '../runState';
+import { runWaitsForSignIn, waitsForSignIn } from '../runState';
 import { useRowRun, type ShownRun } from '../shownRun';
 import { TONE_TEXT } from '../stateTones';
 import { activityLabel } from './relativeTime';
@@ -21,10 +21,11 @@ const ROW_STATUS_KEYS = {
 } as const;
 
 /** What a row's folded forks are doing, when it shows that in place of its own state. */
-type ForksStatus = 'review' | 'running' | 'queued';
+type ForksStatus = 'review' | 'signIn' | 'running' | 'queued';
 
 const FORKS_STATUS_KEYS = {
   review: 'sidebar.forkWaiting',
+  signIn: 'sidebar.forkSignIn',
   running: 'sidebar.forkRunning',
   queued: 'sidebar.forkQueued',
 } as const;
@@ -34,14 +35,14 @@ const FORKS_STATUS_KEYS = {
  * turn ended. `needs_review` is done as well, and waiting for the owner's sign-in is not a failure.
  */
 function rowStatus(job: StatusJob): RowStatus {
-  if (waitsForSignIn(job, true)) return 'signIn';
+  if (runWaitsForSignIn(job) || waitsForSignIn(job, true)) return 'signIn';
   if (job.conversationState !== 'idle') return job.conversationState;
   if (job.state === 'cancelled') return 'stopped';
   if (isSuccessfulState(job.state)) return 'done';
   return 'idle';
 }
 
-type StatusJob = Pick<ShownRun, 'state' | 'conversationState' | 'failureCause'>;
+type StatusJob = Pick<ShownRun, 'state' | 'conversationState' | 'failureCause' | 'signInWait'>;
 
 /**
  * The row of the conversation the task page shows follows the page's turn (`shownRun`), so the two

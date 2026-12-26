@@ -1,6 +1,7 @@
 export const conversationPageEn = {
   'conversationPage.progress': 'Task progress',
   'conversationPage.activity': 'Agent activity',
+  'conversationPage.runActivity': 'Run {turn} agent activity',
   'conversationPage.usage': 'Usage',
   'conversationPage.runUsage': 'Run usage',
   'conversationPage.inputTokens': '{count} input tokens',

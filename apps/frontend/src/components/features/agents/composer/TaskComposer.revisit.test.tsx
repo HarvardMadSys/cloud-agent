@@ -23,10 +23,13 @@ import { listMcpConnections } from '@/lib/api/mcp';
 import { listSkills } from '@/lib/api/skills';
 import { listSshServers } from '@/lib/api/sshServers';
 import { getUserProfile } from '@/lib/api/userProfile';
-import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { agentConfig, offering, TEST_CONNECTION, undeclaredEfforts } from '@/test/connectionConfig';
 import { deferred } from '@/test/deferred';
+import { chooseIn } from '@/test/runSettings';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 
+import { githubAccessUrl, leaveFor } from '../githubAccess';
+import { requestGitHubAccess } from '../githubReturn';
 import { carryIntoNewTask } from './newTaskDraft';
 import { TaskComposer } from './TaskComposer';
 import { composerDraftStorageKey } from './useComposerDraft';
@@ -58,6 +61,7 @@ vi.mock('@/lib/api/mcp', () => ({
   getMcpConnectionCapabilities: vi.fn(),
 }));
 vi.mock('@/lib/api/sshServers', () => ({ listSshServers: vi.fn() }));
+vi.mock('../githubAccess', () => ({ githubAccessUrl: vi.fn(), leaveFor: vi.fn() }));
 
 const GLOBALS = globalEnvironment({ revision: 3 });
 
@@ -190,6 +194,50 @@ describe('a second New task page', () => {
     expect(settings()).toHaveAccessibleDescription(expect.stringContaining('model-b'));
   });
 
+  describe('with a model only Codex runs beside one only Claude Code does', () => {
+    const [connection] = offering(['model-a', 'model-b']).model_connections;
+    const runtimes = { 'model-a': ['claude-code'], 'model-b': ['codex'] };
+    const both = (default_model: string) =>
+      config({
+        runtimes: ['claude-code', 'codex'],
+        model_connections: [
+          { ...connection, model_runtimes: runtimes, model_efforts: undeclaredEfforts(runtimes) },
+        ],
+        default_model,
+      });
+    const shows = (...parts: string[]) => {
+      for (const part of parts) {
+        expect(settings()).toHaveAccessibleDescription(expect.stringContaining(part));
+      }
+      expect(settings()).not.toHaveAccessibleDescription(expect.stringContaining('unavailable'));
+    };
+
+    beforeEach(() => void vi.mocked(getAgentConfig).mockResolvedValue(both('model-a')));
+
+    it('moves to an agent that runs the default model of now', async () => {
+      const { answer } = await revisit();
+      shows('Claude Code', 'model-a');
+      await answer(both('model-b'));
+      shows('Codex', 'model-b');
+    });
+
+    it('keeps an agent the owner picked, though it cannot run the default model of now', async () => {
+      const { answer } = await revisit();
+      chooseIn('Agent', 'Codex');
+      chooseIn('Agent', 'Claude Code');
+      await answer(both('model-b'));
+      expect(settings()).toHaveAccessibleDescription(expect.stringContaining('Claude Code'));
+      expect(settings()).toHaveAccessibleDescription(expect.stringContaining('unavailable'));
+    });
+
+    it('keeps the agent of a model picked before the answer', async () => {
+      const { answer } = await revisit();
+      chooseIn('Model', 'model-a');
+      await answer(both('model-b'));
+      shows('Claude Code', 'model-a');
+    });
+  });
+
   it('says so when the project it opened for is gone', async () => {
     const { answer } = await revisit({ initialRepo: 'owner/a' });
     expect(project()).toHaveAccessibleName(/a$/);
@@ -240,14 +288,18 @@ describe('typing a task', () => {
 describe('a New task page opened after its task was run', () => {
   const run = () => screen.getByRole('button', { name: /^Run/ });
 
-  /** Runs a task whose create and branch list answer when the test says. */
-  async function runTask() {
+  /**
+   * Runs a task whose create and branch list answer when the test says. `beforeRun` acts once the
+   * task is typed.
+   */
+  async function runTask(beforeRun?: () => Promise<void>) {
     const branches = deferred<RepoBranchesApi>();
     const created = deferred<AgentJobApi>();
     vi.mocked(listRepoBranches).mockReturnValue(branches.promise);
     vi.mocked(createAgentJob).mockReturnValue(created.promise);
     const page = render(<TaskComposer initialRepo="owner/a" />);
     fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Running task' } });
+    await beforeRun?.();
     await waitFor(() => expect(run()).toBeEnabled());
     fireEvent.click(run());
     await waitFor(() => expect(createAgentJob).toHaveBeenCalledOnce());
@@ -280,6 +332,31 @@ describe('a New task page opened after its task was run', () => {
     const { page, branchesRead, taskCreated } = await runTask();
     await taskCreated();
     await branchesRead();
+    page.unmount();
+    await expectNoDraft();
+  });
+
+  it.each([
+    [
+      'Back returned from GitHub',
+      async () => {
+        vi.mocked(githubAccessUrl).mockResolvedValue('https://github.test/login/oauth/authorize');
+        await act(async () => void requestGitHubAccess('manage'));
+        expect(leaveFor).toHaveBeenCalledOnce();
+        await act(async () => void window.dispatchEvent(new Event('pageshow')));
+      },
+    ],
+    [
+      'a trip to GitHub failed',
+      async () => {
+        vi.mocked(githubAccessUrl).mockRejectedValue(new Error('down'));
+        await act(async () => void requestGitHubAccess('manage'));
+        expect(await screen.findByText('down')).toBeInTheDocument();
+      },
+    ],
+  ])('is empty when %s before the task was run', async (_, trip) => {
+    const { page, taskCreated } = await runTask(trip);
+    await taskCreated();
     page.unmount();
     await expectNoDraft();
   });

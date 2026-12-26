@@ -48,6 +48,7 @@ REVIEWED_TABLES: dict[str, tuple[str, ...]] = {
         "lease_generation",
         "lease_expires_at",
         "terminal_ready",
+        "waiting_for_sign_in",
         "status",
         "started_at",
         "finished_at",

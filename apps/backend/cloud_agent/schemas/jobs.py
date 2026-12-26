@@ -229,6 +229,9 @@ class AgentJobResponse(BaseModel):
     output_branch: str | None = None
     state: str
     conversation_state: Literal["queued", "running", "idle", "failed"]
+    waiting_for_sign_in: bool = Field(
+        False, description="The turn is running and waits for its owner to sign in to its agent."
+    )
     cancel_requested: bool = False
     current_attempt_id: int | None = None
     published_pr_url: str | None = Field(

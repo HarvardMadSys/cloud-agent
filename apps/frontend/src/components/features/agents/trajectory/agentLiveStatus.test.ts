@@ -33,6 +33,15 @@ const later = '2026-10-10T12:00:05Z';
 const end = '2026-10-10T12:00:10Z';
 
 describe('live agent status', () => {
+  it('says nothing while the turn waits for a sign-in, and times the agent’s start from it', () => {
+    const events = [timedEvent(1, 'lifecycle', start, { phase: 'workspace_ready' })];
+    expect(liveNote(job, events)).toBe('Starting agent');
+    events.push(timedEvent(2, 'lifecycle', start, { phase: 'subscription_sign_in_waiting' }));
+    expect(agentLiveStatus(job, events)).toBeUndefined();
+    events.push(timedEvent(3, 'lifecycle', later, { phase: 'subscription_signed_in' }));
+    expect(agentLiveStatus(job, events)).toEqual({ note: 'Starting agent', startedAt: later });
+  });
+
   it('keeps workspace setup quiet, then waits once the prompt is dispatched', () => {
     const events = [
       event(1, 'lifecycle', { phase: 'started' }),

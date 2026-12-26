@@ -6,7 +6,8 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { CheckCircleIcon, CloseIcon, SearchIcon } from '@/components/ui/icons';
 import { FLIP_KEY } from '@/lib/useFlipRows';
 import { RetryNotice } from '@/components/ui/RetryNotice';
-import { ARCHIVE_FOCUS, ArchiveIcon } from './ArchiveControls';
+import { Nimbo } from '../composer/nimbo/Nimbo';
+import { ARCHIVE_FOCUS } from './ArchiveControls';
 import { IconButton } from '@/components/ui/IconButton';
 
 export const TEXT_BUTTON = `ui-press-wide rounded px-1 py-1 text-xs font-medium ui-link disabled:opacity-50 ${ARCHIVE_FOCUS}`;
@@ -85,7 +86,7 @@ export function ArchiveEmpty({ filtered, onClear }: { filtered: boolean; onClear
     <EmptyState as="div" boxed className="ui-enter text-xs">
       <div className="py-10">
         <span className="mx-auto mb-4 flex w-fit text-muted">
-          {filtered ? <SearchIcon size={20} /> : <ArchiveIcon name="archive" className="h-5 w-5" />}
+          {filtered ? <SearchIcon size={20} /> : <Nimbo standing rest="asleep" />}
         </span>
         <h2 className="text-sm font-medium text-foreground">
           {t(filtered ? 'archive.noResults' : 'archive.empty')}

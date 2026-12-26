@@ -45,6 +45,7 @@ export const sidebarZhCN: Record<keyof typeof sidebarEn, string> = {
   'sidebar.showForks': '显示 Fork',
   'sidebar.hideForks': '收起 Fork',
   'sidebar.forkWaiting': '有 Fork 在等待你的回答',
+  'sidebar.forkSignIn': '有 Fork 在等待登录',
   'sidebar.forkRunning': '有 Fork 正在运行',
   'sidebar.forkQueued': '有 Fork 正在排队',
   'sidebar.forkUnread': '有 Fork 的结果未读',

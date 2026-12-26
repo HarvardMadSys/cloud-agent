@@ -51,7 +51,7 @@ class AuditLogQueries(Protocol):
                 itself, or something it owns.
             target: Keep only rows that acted on this ``(type, id)``.
             action: Keep only this exact action.
-            actor: Keep only rows whose actor id or recorded name contains this.
+            actor: Keep only rows whose actor id or name contains this.
             target_text: Keep only rows whose target type, id or name, or the
                 affected user's id or name, contains this.
             text: Keep only rows that contain this in any of the above, the

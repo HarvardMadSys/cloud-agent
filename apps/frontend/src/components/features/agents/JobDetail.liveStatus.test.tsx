@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { answerQueue } from '@/test/jobDetailPage';
 import { displayJob } from '@/test/displayJob';
-import { jobUsage } from '@/test/responses';
+import { agentQuestion, jobUsage } from '@/test/responses';
 import { TEST_CONNECTION } from '@/test/connectionConfig';
 import '@testing-library/jest-dom/vitest';
 
@@ -9,9 +9,11 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { getAgentJobUsage, type AgentJobEventApi } from '@/lib/api/agents';
+import { listThreadQuestions } from '@/lib/api/questions';
 import { RUNNING_JOB } from '@/test/agentJobs';
 import { toDisplayJob } from './adapt/jobAdapter';
 import { displayEvents } from './adapt/transcriptFold';
+import { AgentReadProvider } from './AgentReadProvider';
 import { transcriptPresentationDefaultKey } from './conversation/transcriptPresentation';
 import { JobDetail } from './JobDetail';
 import { ConversationStatusIcon } from './sidebar/ConversationStatusIcon';
@@ -54,6 +56,25 @@ function running(log: AgentJobEventApi[]): AgentJob {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+});
+
+describe('the header’s status pill', () => {
+  it('says that the run waits for an answer, as the sidebar does, and not that it runs a tool', async () => {
+    const asking = { ...running(ANSWERING), liveNote: 'Running tool call' } as const;
+    vi.mocked(listThreadQuestions).mockResolvedValueOnce({
+      job_id: asking.id,
+      attempt_id: 1,
+      questions: [{ request_id: 'question-1', questions: [agentQuestion()] }],
+    });
+    render(
+      <AgentReadProvider userId="alice">
+        <JobDetail job={{ ...asking, currentAttemptId: 1 }} />
+      </AgentReadProvider>,
+    );
+    const pill = screen.getByRole('group', { name: 'Run status' });
+    expect(pill).toHaveTextContent(/^Running tool/);
+    await waitFor(() => expect(pill).toHaveTextContent(/^Needs review/));
+  });
 });
 
 describe("the agent's live status", () => {

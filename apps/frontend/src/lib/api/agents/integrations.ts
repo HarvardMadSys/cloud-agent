@@ -27,8 +27,8 @@ export type AgentIntegrationProviderApi = Sent<ApiSchemas['SourceControlProvider
 
 export type AgentIntegrationsApi = Sent<ApiSchemas['SourceControlIntegrationsResponse']>;
 
-export async function getAgentIntegrations(): Promise<AgentIntegrationsApi> {
-  return requestJson('/v1/agent/integrations');
+export async function getAgentIntegrations(signal?: AbortSignal): Promise<AgentIntegrationsApi> {
+  return requestJson('/v1/agent/integrations', { signal });
 }
 
 export type GitHubConnectionApi = Sent<ApiSchemas['GitHubConnectionResponse']>;
@@ -60,6 +60,20 @@ export async function connectGitLab(
     '/v1/agent/integrations/gitlab/connect',
     jsonRequest('POST', { code, state }),
   ).catch(worded(CONNECT_REFUSALS));
+}
+
+export type ConnectOutcomeApi = Sent<ApiSchemas['ConnectOutcomeResponse']>;
+
+/** What became of the authorization `state` belongs to, when connecting did not answer. */
+export async function getConnectOutcome(
+  provider: AgentIntegrationProvider,
+  state: string,
+  signal?: AbortSignal,
+): Promise<ConnectOutcomeApi> {
+  return requestJson<ConnectOutcomeApi>('/v1/agent/integrations/connect/outcome', {
+    ...jsonRequest('POST', { provider, state }),
+    signal,
+  });
 }
 
 /**

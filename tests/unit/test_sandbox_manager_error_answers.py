@@ -198,6 +198,7 @@ ROUTES = (
     ),
     Route("POST", f"{_MEMBER}/interrupt", _LEASE, "interrupt", _ONLY_SANDBOX),
     Route("POST", f"{_MEMBER}/stop-turn", {"owner": "attempt:1"}, "stop_turn", _SANDBOX_DRIVER),
+    Route("POST", f"{_MEMBER}/sign-in-wait", _LEASE, "sign_in_wait", _ONLY_SANDBOX),
     Route(
         "POST",
         f"{_MEMBER}/input",

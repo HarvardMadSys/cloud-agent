@@ -10,16 +10,6 @@
     },
     {
       "files": [
-        "src/app/(agents)/admin/sandboxes/SandboxResults.tsx",
-        "src/app/(agents)/admin/settings/settingValues.ts",
-        "src/components/features/agents/sidebar/SidebarRows.tsx",
-        "src/components/features/agents/skills/SkillsSection.tsx",
-        "src/lib/pluginConfiguration.ts"
-      ],
-      "rules": { "complexity": ["error", 16] }
-    },
-    {
-      "files": [
         "src/app/(agents)/admin/hosts/HostSettings.tsx",
         "src/app/(agents)/admin/measurements/SamplesPanel.tsx",
         "src/components/features/agents/conversation/NativeQuestionPrompt.tsx",

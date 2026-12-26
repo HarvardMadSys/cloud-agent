@@ -58,6 +58,7 @@ import { useComposerMode } from './useComposerMode';
 import { useComposerModel } from './useComposerModel';
 import { useEnvironmentStatus } from './useEnvironmentStatus';
 import { EnvironmentPicker, type EnvironmentSelection } from '../environment/EnvironmentPicker';
+import { useStartModel } from './useStartModel';
 import { UserAvatar } from './UserAvatar';
 import { UserHomeInsights } from './UserHomeInsights';
 import { useUserHomeProfile } from './useUserHomeProfile';
@@ -133,7 +134,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const firstRun = useFirstRun();
   const branchChoice = useBranchChoice(draft);
   const { branches, branch, branchOptionsRepo } = branchChoice;
-  const modes = useComposerMode(config, draft);
+  const startModel = useStartModel();
+  const modes = useComposerMode(config, draft, startModel.start);
   const { mode, runtime, setRuntime } = modes;
   const [signInTarget, setSignInTarget] = useState<PreTaskSignInTarget | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -141,7 +143,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     setSettingsOpen(false);
     setSignInTarget(target);
   }, []);
-  const composerModel = useComposerModel(draft, runtime, mode, modes.switchMode, openPlanSignIn);
+  const composerModel = useComposerModel(draft, runtime, mode, modes.switchMode, startModel, openPlanSignIn);
   const { draftFields, requestFields, missingModel } = composerModel;
   const { model, connectionId } = composerModel.choice;
   const [effort, setEffort] = useState(draft?.effort ?? '');
@@ -357,6 +359,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       >
         {/* Before the prompt, where the caret starts: Tab goes on to the task's own controls. */}
         <NimboOnBox
+          account={userId}
           locked={locked}
           noRepositories={noRepositories}
           config={config}

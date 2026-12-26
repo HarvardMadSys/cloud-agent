@@ -72,6 +72,7 @@ export function formatCpu(usec: number | null | undefined): string | null {
   return formatDuration(usec / 1000);
 }
 
+const STANDARD = new Intl.NumberFormat('en-US');
 /** Three digits and one decimal at least, but for zeros at the end. */
 const COMPACT = new Intl.NumberFormat('en-US', {
   notation: 'compact',
@@ -83,7 +84,7 @@ const COMPACT = new Intl.NumberFormat('en-US', {
 /** 9,907 stays whole; 1,234,567 reads 1.23M, 397,212,004 reads 397.2M. A dash for none reported. */
 export function compactCount(value: number | null | undefined): string {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '—';
-  return value < 10_000 ? value.toLocaleString('en-US') : COMPACT.format(value);
+  return value < 10_000 ? STANDARD.format(value) : COMPACT.format(value);
 }
 
 const TOKEN_UNITS: ReadonlyArray<readonly [number, string]> = [

@@ -841,6 +841,8 @@ export interface ApiSchemas {
     skill_limits?: ApiSchemas['SkillLimits'];
     /** Agents an owner may run on their own vendor subscription. */
     subscription_sources?: ApiSchemas['SubscriptionModelSource'][];
+    /** Whether `POST /v1/agent/weather` may have weather for the mascot to show. */
+    weather_enabled?: boolean;
   };
   /** One conversation, with its canonical title and latest run. */
   AgentConversation: {
@@ -1088,6 +1090,8 @@ export interface ApiSchemas {
     turn_no: number;
     turn_source?: 'human' | 'goal';
     updated_at?: string | null;
+    /** The turn is running and waits for its owner to sign in to its agent. */
+    waiting_for_sign_in?: boolean;
     workspace_epoch?: number | null;
     /** The newest pull request the conversation's agent opened through the GitHub relay. */
     workspace_pr_url?: string | null;
@@ -2394,6 +2398,17 @@ export interface ApiSchemas {
   /** The SSH key every server and Server setup's machine sign in with. */
   ComputeSignInKey: {
     ssh_connection_id: string;
+  };
+  /** The state of an authorization whose connect answer did not arrive. */
+  ConnectOutcomeRequest: {
+    provider: 'github' | 'gitlab';
+    state: string;
+  };
+  /** What became of one authorization, whatever connections the user had before it. */
+  ConnectOutcomeResponse: {
+    connections?: Record<string, unknown>[];
+    install_url?: string | null;
+    saved: boolean;
   };
   /** One thing an account connected that holds a credential; never the credential. */
   ConnectedCredential: {
@@ -5636,6 +5651,27 @@ export interface ApiSchemas {
     minimum_bytes: number;
     status: 'passed' | 'warning' | 'failed';
   };
+  /** The current weather at one rounded place. */
+  Weather: {
+    /** Whether the rain, snow or thunderstorm is a heavy one. */
+    heavy: boolean;
+    is_day: boolean;
+    sky: 'clear' | 'partly_cloudy' | 'cloudy' | 'fog' | 'drizzle' | 'rain' | 'snow' | 'thunder';
+    temperature_c: number;
+    wind_kmh: number;
+  };
+  /** Where the reader is; the server rounds it before it uses it. */
+  WeatherRequest: {
+    /** Degrees north. Rounded to 0.1. */
+    latitude: number;
+    /** Degrees east. Rounded to 0.1. */
+    longitude: number;
+  };
+  /** The weather, or null when there is none to show. */
+  WeatherResponse: {
+    /** Null while the deployment has weather turned off, when the weather service gave no usable answer, and when a limit on asking it was reached. */
+    weather: ApiSchemas['Weather'] | null;
+  };
   /** What the owner's recent requests show, for the home page and avatar. */
   WorkInsights: {
     avatar: ApiSchemas['UserAvatar'];
@@ -5736,6 +5772,7 @@ export interface ApiSchemas {
     thread_sandbox?: ApiSchemas['WorkerThreadSandbox'] | null;
     turn_attachment_count?: number;
     turn_no?: number;
+    waits_for_sign_in?: boolean;
     worker_token: string;
   };
   /** How the native session continued: in its live process, or resumed in a new one. */

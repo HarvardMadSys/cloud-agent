@@ -3,7 +3,6 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
@@ -95,14 +94,25 @@ function playTrick(element: HTMLElement, index: number) {
   }
 }
 
+export interface NimboRole {
+  /** The box it reads along with. */
+  taskBox?: RefObject<HTMLTextAreaElement>;
+  /** A task is being started. */
+  cheering?: boolean;
+  /** How it feels when nothing happens. Calm, it falls asleep when left alone. */
+  rest?: 'calm' | 'stormy' | 'asleep';
+  /** Told of each poke it answers, and of being picked up. */
+  onPlay?: (how: 'poke' | 'held') => void;
+}
+
 /** What Nimbo does: it looks about, sleeps, and answers a poke, a stroke and being picked up. */
-export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: boolean) {
+export function useNimbo({ taskBox, cheering = false, rest = 'calm', onPlay }: NimboRole) {
   const button = useRef<HTMLButtonElement>(null);
   /** What moves in a trick. The button stays, so the next poke does not miss it. */
   const figure = useRef<HTMLSpanElement>(null);
-  const [mood, setMood] = useState<NimboMood>('calm');
+  const [mood, setMood] = useState<NimboMood>(rest);
   const moodNow = useRef(mood);
-  useLayoutEffect(() => {
+  useEffect(() => {
     moodNow.current = mood;
   }, [mood]);
   const moodTimer = useRef<number>();
@@ -114,15 +124,18 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
   const dropped = useRef(false);
   const stroke = useRef({ x: 0, way: 0, turns: 0, last: 0 });
 
-  const feel = useCallback((next: NimboMood, ms?: number, after: () => void = () => {}) => {
-    window.clearTimeout(moodTimer.current);
-    setMood(next);
-    if (ms === undefined) return;
-    moodTimer.current = window.setTimeout(() => {
-      setMood('calm');
-      after();
-    }, ms);
-  }, []);
+  const feel = useCallback(
+    (next: NimboMood, ms?: number, after: () => void = () => {}) => {
+      window.clearTimeout(moodTimer.current);
+      setMood(next);
+      if (ms === undefined) return;
+      moodTimer.current = window.setTimeout(() => {
+        setMood(rest);
+        after();
+      }, ms);
+    },
+    [rest],
+  );
   useEffect(() => () => window.clearTimeout(moodTimer.current), []);
 
   const cheers = useRef(cheering);
@@ -135,9 +148,9 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
       if (figure.current) playTrick(figure.current, 0);
     }
     return () => {
-      if (!press.current?.held) feel('calm');
+      if (!press.current?.held) feel(rest);
     };
-  }, [cheering, feel]);
+  }, [cheering, feel, rest]);
 
   // Where it looks is written to the element: a moving pointer must not draw the page again.
   useEffect(() => {
@@ -157,7 +170,7 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
     // A moving pointer calls this at every step, so awake it only notes the time.
     const stir = () => {
       stirred = Date.now();
-      if (moodNow.current !== 'asleep') return;
+      if (rest === 'asleep' || moodNow.current !== 'asleep') return;
       moodNow.current = 'calm';
       setMood('calm');
       sleep = window.setTimeout(doze, SLEEPS_AFTER_MS);
@@ -178,11 +191,11 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
     };
     const typed = (event: Event) => {
       stir();
-      if (event.target !== taskBox.current) return;
+      if (!taskBox || event.target !== taskBox.current) return;
       readsUntil = Date.now() + READS_MS;
       look(-0.6, 0.9);
     };
-    sleep = window.setTimeout(doze, SLEEPS_AFTER_MS);
+    if (rest === 'calm') sleep = window.setTimeout(doze, SLEEPS_AFTER_MS);
     window.addEventListener('pointermove', pointed, { passive: true });
     window.addEventListener('input', typed);
     window.addEventListener('click', stir);
@@ -195,19 +208,22 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
       window.removeEventListener('click', stir);
       window.removeEventListener('keydown', stir);
     };
-  }, [taskBox]);
+  }, [taskBox, rest]);
 
   /** A cheer lasts until the task has started, and nothing cuts the rain short. */
   const minds = () => !cheers.current && Date.now() >= pokes.current.rainsUntil;
 
   const poke = () => {
     if (!minds()) return;
+    onPlay?.('poke');
     const now = Date.now();
     const count = now - pokes.current.last < POKE_GAP_MS ? pokes.current.count + 1 : 1;
     pokes.current = { count, last: now, rainsUntil: 0 };
     if (count >= POKES_TO_RAIN) {
       pokes.current = { count: 0, last: 0, rainsUntil: now + RAIN_MS };
-      feel('stormy', RAIN_MS, () => feel('rainbow', RAIN_MS));
+      const rainbow = () => feel('rainbow', RAIN_MS);
+      if (rest === 'stormy') rainbow();
+      else feel('stormy', RAIN_MS, rainbow);
       return;
     }
     feel('happy', MOOD_MS);
@@ -264,6 +280,7 @@ export function useNimbo(taskBox: RefObject<HTMLTextAreaElement>, cheering: bool
     if (!now.held && Math.hypot(x, y) < PICKED_UP_PX) return;
     if (!now.held) {
       now.held = true;
+      onPlay?.('held');
       pokes.current.rainsUntil = 0;
       feel('held');
     }

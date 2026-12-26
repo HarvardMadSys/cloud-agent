@@ -29,6 +29,7 @@ from cloud_agent_host.session_lifecycle import (
     CONTAINER_ACTION_HEADER,
     LISTED_MODELS_HEADER,
     OWNER_READABLE_HEADER,
+    SIGN_IN_REQUIRED_HEADER,
     SessionBusy,
     SessionLeaseLost,
     conflict_kind,
@@ -147,12 +148,12 @@ def _translated(exc: Exception, safe_detail: str | None) -> HTTPException:
         return HTTPException(status_code=409, detail=detail, headers=headers)
     if isinstance(exc, (ValueError, EnvironmentScriptFailed)):
         return HTTPException(status_code=422, detail=detail)
-    listed = exc.listed_models if isinstance(exc, DriverError) else ()
-    return HTTPException(
-        status_code=503,
-        detail=brief,
-        headers={LISTED_MODELS_HEADER: ",".join(listed)} if listed else None,
-    )
+    headers = {}
+    if isinstance(exc, DriverError) and exc.listed_models:
+        headers[LISTED_MODELS_HEADER] = ",".join(exc.listed_models)
+    if isinstance(exc, SubscriptionSignInRequired):
+        headers[SIGN_IN_REQUIRED_HEADER] = str(exc.sign_ins)
+    return HTTPException(status_code=503, detail=brief, headers=headers or None)
 
 
 @contextlib.contextmanager

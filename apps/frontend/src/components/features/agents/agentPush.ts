@@ -212,6 +212,7 @@ export function overlayPushed(job: AgentJobApi): AgentJobApi {
       revision: pushedJob.revision,
       state: pushedJob.state,
       conversation_state: pushedJob.conversation_state ?? result.conversation_state,
+      waiting_for_sign_in: pushedJob.waiting_for_sign_in ?? result.waiting_for_sign_in,
       published_pr_url: pushedJob.published_pr_url ?? null,
     };
   }

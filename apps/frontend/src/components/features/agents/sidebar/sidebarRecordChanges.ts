@@ -20,6 +20,7 @@ export function changesSidebarRows(change: AgentRecordsChange, seen: Map<string,
       job.thread_id,
       job.state,
       job.conversation_state,
+      job.waiting_for_sign_in,
       job.published_pr_url,
     ];
     changed = remember(seen, `job:${job.id}`, shown) || changed;

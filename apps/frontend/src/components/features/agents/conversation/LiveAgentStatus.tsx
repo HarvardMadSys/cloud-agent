@@ -36,6 +36,7 @@ const NOTED: ReadonlySet<RunState> = new Set([
   'starting',
   'awaitingFirst',
   'runningTool',
+  'answerWait',
   'thinking',
 ]);
 

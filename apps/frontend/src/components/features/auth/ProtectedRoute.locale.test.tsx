@@ -27,7 +27,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  vi.doUnmock('@/lib/i18n/dictionaries/zh-CN');
+  vi.doUnmock('@/lib/i18n/dictionaries/zh-CN-core');
+  vi.doUnmock('@/lib/i18n/dictionaries/zh-CN-admin');
   window.localStorage.clear();
 });
 

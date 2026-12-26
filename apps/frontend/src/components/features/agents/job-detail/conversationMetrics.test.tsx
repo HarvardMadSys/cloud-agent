@@ -306,6 +306,33 @@ describe('ConversationMetricsProvider', () => {
     expect(await screen.findByText(/^3m \| /)).toBeInTheDocument();
   });
 
+  it('keeps the time of earlier turns, whose rows do not say it, while a new turn is read', async () => {
+    // A conversation lists its turns by rows that name no attempt; only the shown turn's row does.
+    const listed = (id: string, turnNo: number): AgentJobApi => ({
+      ...turn(id, turnNo, 0),
+      telemetry_attempt_id: null,
+      duration_ms: null,
+      attempt_telemetry: [],
+    });
+    const attempt = { attempt_id: 1, attempt_no: 1, duration_ms: 60_000 };
+    vi.mocked(getAgentTrajectoryTimings)
+      .mockResolvedValueOnce({ jobs: [{ job_id: 'job-1', attempts: [attempt] }] } as never)
+      .mockReturnValue(new Promise(() => {}));
+    const page = (jobs: AgentJobApi[]) => (
+      <ConversationMetricsProvider job={SETTLED} jobs={jobs} getSteps={() => STEPS}>
+        <Line />
+      </ConversationMetricsProvider>
+    );
+    const { rerender } = render(page([listed('job-1', 1)]));
+    expect(await screen.findByText('1m | 3')).toBeInTheDocument();
+
+    rerender(page([listed('job-1', 1), turn('job-2', 2, 5_000)]));
+    expect(screen.getByText('1m 5s | 3')).toBeInTheDocument();
+    // The next turn takes the page before the second one's time was read.
+    rerender(page([listed('job-1', 1), listed('job-2', 2), turn('job-3', 3, 1_000)]));
+    expect(screen.getByText('1m 6s | 3')).toBeInTheDocument();
+  });
+
   it('counts a running turn up each second from its recorded start, as Elapsed does', async () => {
     vi.useFakeTimers({ now: Date.parse('2026-10-17T00:01:30.400Z'), shouldAdvanceTime: false });
     const running = {

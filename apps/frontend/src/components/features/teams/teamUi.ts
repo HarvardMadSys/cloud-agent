@@ -1,5 +1,6 @@
 import type { Locale } from '@/lib/i18n/locales';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
+import { cachedDateTimeFormat } from '@/lib/intlCache';
 import type { Translator } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 
@@ -44,7 +45,7 @@ export function teamErrorMessage(t: Translator, cause: unknown): string {
 }
 
 export function formatTeamTime(locale: Locale, iso: string): string {
-  return new Intl.DateTimeFormat(LOCALE_HTML_LANG[locale], {
+  return cachedDateTimeFormat(LOCALE_HTML_LANG[locale], 'teamTime', {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(new Date(iso));

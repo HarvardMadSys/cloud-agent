@@ -86,6 +86,23 @@ class OAuthConnectRequest(BaseModel):
     state: str = Field(..., min_length=16, max_length=512)
 
 
+class ConnectOutcomeRequest(BaseModel):
+    """The state of an authorization whose connect answer did not arrive."""
+
+    provider: Literal["github", "gitlab"]
+    state: str = Field(..., min_length=16, max_length=512)
+
+
+class ConnectOutcomeResponse(BaseModel):
+    """What became of one authorization, whatever connections the user had before it."""
+
+    #: Its connection is stored. False while the connect still runs, and after one that failed.
+    saved: bool
+    #: As the connect itself answers; empty for GitLab and until the connection is stored.
+    connections: list[dict[str, Any]] = Field(default_factory=list)
+    install_url: str | None = None
+
+
 class RepoBranchesResponse(BaseModel):
     """Branches of one repository the caller is entitled to."""
 

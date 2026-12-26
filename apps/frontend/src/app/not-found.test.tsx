@@ -23,6 +23,10 @@ describe('page not found', () => {
     render(<NotFound />);
     expect(screen.getByRole('heading', { name: 'Page not found' })).toBeVisible();
     expect(screen.getByRole('link', { name: 'Go to tasks' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('button', { name: 'Play with Nimbo' })).toHaveAttribute(
+      'data-mood',
+      'stormy',
+    );
   });
 
   it('speaks the reader’s language', () => {

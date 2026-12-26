@@ -362,6 +362,18 @@ describe('TaskComposer own-subscription mode', () => {
     expect(screen.queryByText(new RegExp(HINT))).toBeNull();
   });
 
+  it('opens on the agent whose plan the owner’s default model runs on', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(
+      config({ default_model: 'grok-4.7', default_model_connection_id: 'sub_grok' }),
+    );
+    render(<TaskComposer />);
+    // Claude Code runs on a plan too, and is listed first.
+    expect(await screen.findByText('Your Grok plan')).toBeVisible();
+    await chooseRepository();
+    expect(chosen('Agent')).toHaveAccessibleName('Grok Build');
+    expect(chosen('Model')).toHaveAccessibleName('grok-4.7');
+  });
+
   it('stays in the mode an agent moved it to, in the draft too', async () => {
     render(<TaskComposer />);
     await chooseRepository();

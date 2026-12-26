@@ -62,6 +62,26 @@ it.each([
   },
 );
 
+it('names and colours a running turn that waits for a sign-in alike in both', () => {
+  const job = {
+    ...turn,
+    state: 'running',
+    conversationState: 'running',
+    signInWait: true,
+  } as AgentJob;
+  render(
+    <LocaleProvider>
+      <RunStatusPill job={job} run={runState(job, { latest: true })} />
+      <ConversationStatusIcon job={job} />
+    </LocaleProvider>,
+  );
+  const pill = screen.getByRole('group', { name: 'Run status' });
+  expect(pill).toHaveTextContent('Waiting for sign-in');
+  expect(colour(pill.firstElementChild)).toBe('status-warning');
+  const icon = screen.getByRole('img', { name: 'Waiting for sign-in' });
+  expect(colour(icon.querySelector('svg'))).toBe('status-warning');
+});
+
 it.each([
   ['subscription_sign_in_required', 'Waiting for sign-in', 'status-warning'],
   ['site_misconfigured', 'Failed', 'status-error'],

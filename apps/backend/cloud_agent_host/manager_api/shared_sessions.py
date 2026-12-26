@@ -205,6 +205,13 @@ class SharedSessionRoutes:
         )
         return {"interrupted": interrupted}
 
+    @route("POST", "/shared-sandboxes/{thread_id}/sign-in-wait")
+    async def shared_sign_in_wait(self, thread_id: str, body: SharedLeaseRequest) -> dict[str, Any]:
+        """Tell a turn that waits for its owner's sign-in whether one ended, or a Stop came."""
+        return await self._context.supervisor_call(
+            lambda supervisor: supervisor.sign_in_wait(thread_id, body.token), SandboxError
+        )
+
     @route("POST", "/shared-sandboxes/{thread_id}/input")
     async def inject_shared_input(self, thread_id: str, body: SharedInputRequest) -> dict[str, Any]:
         """Give the member's turn a message for the model's next step, or say why not.

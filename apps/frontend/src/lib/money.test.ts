@@ -1,6 +1,29 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { formatUsd, formatUsdCost } from './money';
+
+async function withGermanDefaultLocale(run: (money: typeof import('./money')) => void) {
+  const OriginalNumberFormat = Intl.NumberFormat;
+  const originalToLocaleString = Number.prototype.toLocaleString;
+  // A locale that groups with a point and writes a decimal comma.
+  const numberFormatSpy = vi.spyOn(Intl, 'NumberFormat').mockImplementation(function (
+    locales?: Intl.LocalesArgument,
+    options?: Intl.NumberFormatOptions,
+  ) {
+    return new OriginalNumberFormat(locales ?? 'de-DE', options);
+  } as unknown as typeof Intl.NumberFormat);
+  Number.prototype.toLocaleString = function toLocaleString(locales, options) {
+    return originalToLocaleString.call(this, locales ?? 'de-DE', options);
+  };
+  vi.resetModules();
+  try {
+    run(await import('./money'));
+  } finally {
+    Number.prototype.toLocaleString = originalToLocaleString;
+    numberFormatSpy.mockRestore();
+    vi.resetModules();
+  }
+}
 
 describe('micro-dollars for reading', () => {
   it('are dollars with two decimals', () => {
@@ -32,19 +55,13 @@ describe('micro-dollars for reading', () => {
     expect(precise(1_000_000_000_000)).toBe('$1,000,000.00');
   });
 
-  it('read the same whatever the reader’s locale', () => {
-    const original = Number.prototype.toLocaleString;
-    // A locale that groups with a point and writes a decimal comma.
-    Number.prototype.toLocaleString = function toLocaleString(locales, options) {
-      return original.call(this, locales ?? 'de-DE', options);
-    };
-    try {
+  it('read the same whatever the reader’s locale', async () => {
+    await withGermanDefaultLocale((money) => {
+      expect(new Intl.NumberFormat().format(1234.5)).toBe('1.234,5');
       expect((1234.5).toLocaleString()).toBe('1.234,5');
-      expect(formatUsd(1_234_500_000)).toBe('$1,234.50');
-      expect(formatUsd(1_234_500_000, { precise: true })).toBe('$1,234.50');
-    } finally {
-      Number.prototype.toLocaleString = original;
-    }
+      expect(money.formatUsd(1_234_500_000)).toBe('$1,234.50');
+      expect(money.formatUsd(1_234_500_000, { precise: true })).toBe('$1,234.50');
+    });
   });
 
   it('say so for an amount below zero, and read as unknown for what is not a number', () => {
@@ -81,16 +98,12 @@ describe('a cost in a column of costs', () => {
     expect(formatUsdCost(49)).toBe('<$0.0001');
   });
 
-  it('reads the same whatever the reader’s locale', () => {
-    const original = Number.prototype.toLocaleString;
-    Number.prototype.toLocaleString = function toLocaleString(locales, options) {
-      return original.call(this, locales ?? 'de-DE', options);
-    };
-    try {
-      expect(formatUsdCost(1_234_500_000)).toBe('$1,234.5000');
-    } finally {
-      Number.prototype.toLocaleString = original;
-    }
+  it('reads the same whatever the reader’s locale', async () => {
+    await withGermanDefaultLocale((money) => {
+      expect(new Intl.NumberFormat().format(1234.5)).toBe('1.234,5');
+      expect((1234.5).toLocaleString()).toBe('1.234,5');
+      expect(money.formatUsdCost(1_234_500_000)).toBe('$1,234.5000');
+    });
   });
 
   it('says so for an amount below zero, and reads as unknown for what is not a number', () => {

@@ -32,6 +32,7 @@ Start with the task you need:
 | Configure or troubleshoot tools and repository access | [MCP servers](#mcp-servers), [repository entitlements](#who-may-run-a-job-against-which-repository) |
 | Answer a waiting agent question | [Native agent questions](#native-agent-questions) |
 | Investigate a task | [Recorded events and audit](#reading-a-tasks-recorded-events) |
+| See or turn off what the mascot's weather sends | [Local weather](#local-weather) |
 | Measure startup, terminal and file latency | [Operation measurements](#operation-measurements) |
 | Choose the tests for a runtime or MCP change | [Runtime verification](#runtime-verification) |
 | Let owners reach their own servers | [SSH servers](#ssh-servers) |
@@ -1168,7 +1169,7 @@ its target (`target_type`, `target_id`) and the user it affected
 - **Filters.** `user=<account id>` shows everything about an account, and
   `target_type=` with `target_id=` everything about one host, sandbox or server
   operation. `action=` keeps one exact action; `actor=` matches text in the
-  actor's id or recorded name or a named admin token's name, `target=` in the
+  actor's id or name or a named admin token's name, `target=` in the
   target's type, id or name or
   the affected account's id or name, and `q=` in any of them, the action, the
   caller's address, the reason or the details; each case-insensitively, with
@@ -1227,6 +1228,50 @@ active members, its owner included, and 20 unclaimed invitations at once
 (`domain/teams.py`). Membership shares the team's
 [environments](#team-environments) and nothing else: it grants no repository
 access and no model connection.
+
+## Local weather
+
+Nimbo, the web app's mascot, can show the weather where a user is. A user turns
+this on in the web app, which sends no place before that. The weather comes from
+[Open-Meteo](https://open-meteo.com/), without a key.
+
+**What is sent.** The browser sends the user's place to the control plane in the
+body of `POST /v1/agent/weather` (`latitude`, `longitude`). The control plane
+rounds both to 0.1 degree, about 11 km, and asks Open-Meteo for the weather
+there. Open-Meteo sees the rounded place and the control plane's address, and
+nothing about the user: no address, account or cookie. Its terms say that its web
+server logs can hold coordinates and are deleted after 90 days.
+
+**What is kept.** The control plane keeps each account's last rounded place and
+its weather in memory, so for that time the account is linked with the place. It
+removes them 15 minutes after the answer, or one minute after a failed call. A
+request for another place replaces them. At most 2,048 accounts' answers are
+kept. An answer is never used for another account, which could otherwise find
+out that someone had asked about a place. The control plane also counts the
+calls each account caused, without their places. A place is never written to the
+database, a log or a metric.
+
+**Limits.** Open-Meteo's free service allows 600 calls a minute, 5,000 an hour
+and 10,000 a day from one address. A control-plane process makes at most 60 a
+minute and 5,000 a day, and at most 20 an hour for one account. An answer from
+memory does not count. A call has 4 seconds, follows no redirect and reads at
+most 16 KiB.
+
+At a limit, during an outage, or for an answer the control plane cannot read,
+the API answers 200 with `{"weather": null}`. A failed call is logged as
+`agent_weather_unread` with a category, never the place.
+
+**Terms.** The free service is for non-commercial use only, and its data is
+licensed under CC BY 4.0, which requires attribution. Read
+[Open-Meteo's terms](https://open-meteo.com/en/terms) before you offer it. A
+commercial deployment must turn it off.
+
+**Turning it off.** It is on by default. Turn off **Local weather for the
+mascot** under **Admin → Settings → General → Mascot**. The control plane then
+calls Open-Meteo for nobody, and `weather_enabled` in `GET /v1/agent/config` is
+false, so the web app does not offer it.
+
+Source: [`weather.py`](../../apps/backend/cloud_agent/application/weather.py).
 
 ## MCP servers
 
@@ -3126,7 +3171,8 @@ On a host, activation:
    invalidating the ready marker;
 2. stops the old runner gracefully, with no time limit: it stops claiming and
    waits for every admitted turn to finish, while the sandbox manager and
-   tunnels stay up;
+   tunnels stay up. A turn that only [waits for its owner to sign
+   in](#bring-your-own-subscription) counts too, for up to 15 minutes;
 3. replaces the sandbox manager and runner, runs the isolation, tunnel, runtime
    and Docker-root checks, records `.deployed-sha`, and only then publishes the
    `shared-sandbox-deployment:<sha>` capability.
@@ -4453,9 +4499,10 @@ or, for an owner with no connection at all, the provider the deployment offers a
 key at; where several names or none cover it, the composer says **a model
 connection** instead. On a connection, the composer still asks an owner with no
 model connection to set one up. New task opens in the mode the owner's default
-model runs in, or the one its kept draft was in, with the badge showing, and a
-follow-up offers only models of the kind its chat runs on, which names them
-*model · your Claude plan* and so on. Plan models run at Auto reasoning only,
+model runs in, or the one its kept draft was in, with the badge showing, on the
+first agent that runs that model unless the draft keeps another that does or a
+model of its own, and a follow-up offers only models of the kind its chat runs
+on, which names them *model · your Claude plan* and so on. Plan models run at Auto reasoning only,
 the agent choosing its own level, and the composer's **Reasoning** control says
 so instead of offering levels, except for Antigravity's Gemini models: for
 those it offers the thinking levels Google documents, `low`, `medium` and
@@ -4470,35 +4517,40 @@ subscription.
 1. The chat's first turn gives its agent a place in the sandbox. Before the
    CLI starts, the host runs the CLI's own status command (`claude auth
    status`, `codex login status`) as the chat's member and reads only its exit
-   status. Without a login the turn fails, with a message that says how to
-   sign in (`subscription_sign_in_required`). Grok Build, Muse Code and
-   Antigravity have no status command: each one's own session refuses to open
-   without a login (`Authentication required`, or Muse Code's `log in to Muse
-   before opening a session`), and the turn fails the same way. Grok Build's
-   turn fails so before its CLI starts when its login file is missing or
-   empty: the host checks only that the file is there, never what it holds.
+   status. Without a login the turn waits for one, for up to 15 minutes. Grok
+   Build, Muse Code and Antigravity have no status command: each one's own
+   session refuses to open without a login (`Authentication required`, or Muse
+   Code's `log in to Muse before opening a session`), and the turn waits the
+   same way. Grok Build's turn waits before its CLI starts when its login file
+   is missing or empty: the host checks only that the file is there, never what
+   it holds.
 2. In the chat's **Terminal** tab, the owner chooses **Sign in to Claude**,
    **Sign in to ChatGPT**, **Sign in to Grok**, **Sign in to Meta** or **Sign
-   in to Google**. The failed turn offers the same button, which opens that tab
-   with the sign-in started. Signing in comes before the agent's session: the
-   new-task composer says so on a subscription, unless the owner's sign-in to
-   that agent is kept, and the page opens the sign-in by itself when a turn it
-   watched ends this way and its message goes again by itself. On a chat's
-   first turn the card reads **Sign in to ChatGPT to start Codex** rather than
-   a failure, and the task list shows **Waiting for sign-in**. A terminal opens
+   in to Google**. The waiting turn shows a card, **Sign in to ChatGPT to start
+   Codex**, whose button opens that tab with the sign-in started, and the
+   header and the task list show **Waiting for sign-in**. The page opens the
+   sign-in by itself, once, when it watched the turn come to wait; a page opened
+   during the wait leaves it to the button. The new-task composer says that
+   signing in comes first, unless the owner's sign-in to that agent is kept. A
+   terminal opens
    that runs the CLI's own login command (`claude auth login --claudeai`,
    `codex login --device-auth`, `grok login --device-auth`, `muse login`, `agy
    acp --login`) as the chat's member, with the member's own home: no shell, no
    environment and no credential of the platform's. Claude Code prints a link
    and asks for the code claude.ai shows, and Antigravity for the code Google
    shows; Codex, Grok Build and Muse Code print a link and a one-time code.
-3. The owner sends their message again. After a sign-in started from the failed
-   turn, the page sends it once the login exits successfully: as the chat's
-   next turn, with the model, effort and skills the failed one had, and only
-   while the failed turn is still the chat's latest with nothing waiting behind
-   it. It leaves a goal round to its goal, and a message that carried files to
-   its owner, since each upload goes with one message only. The turn starts the
-   CLI with no key, Base URL, relay, meter or translator, and without any
+3. Once the login exits successfully, the turn goes on by itself, with its
+   message, files and goal. If the agent is still signed out, the turn waits
+   again. **Stop** ends the wait at once. Fifteen minutes after the turn began
+   to wait, it fails, with a message that says how to sign in
+   (`subscription_sign_in_required`), and the failed turn offers the same
+   button. After a sign-in started from there, the page sends the message again
+   as the chat's next turn, with the model, effort and skills the failed one
+   had, and only while the failed turn is still the chat's latest with nothing
+   waiting behind it. It leaves a goal round to its goal, and a message that
+   carried files to its owner, since each upload goes with one message only.
+   While a turn waits it keeps its place on the host and its sandbox, and its
+   agent's time limit has not begun. The turn starts the CLI with no key, Base URL, relay, meter or translator, and without any
    variable that would outrank the login (an API key, a token, a cloud
    provider). The CLI reaches its vendor with the login it holds. Grok Build
    also starts with its own lock, `GROK_DISABLE_API_KEY_AUTH=1`, which refuses

@@ -18,6 +18,7 @@ import { StatusText } from '@/components/ui/StatusText';
 import { disconnectAgentIntegration, disconnectGitHubAccount } from '@/lib/api/agents';
 import type { AgentIntegrationProvider, AgentIntegrationProviderApi } from '@/lib/api/agents';
 import type { Locale } from '@/lib/i18n/locales';
+import { cachedListFormat } from '@/lib/intlCache';
 import {
   failure,
   say,
@@ -27,6 +28,7 @@ import {
 } from '@/lib/i18n/translate';
 import { usePoll } from '@/lib/usePoll';
 import { forgetComposerConfig } from './composer/keptComposerConfig';
+import { repositoriesUrl } from './githubAccess';
 import { forgetAgentConfig } from './lastAgentConfig';
 import { SOURCE_CONTROL_RECHECK_MS } from './sourceControlRecovery';
 import { RetryNotice } from '@/components/ui/RetryNotice';
@@ -91,9 +93,10 @@ function connectedDescription(
   t: Translator,
   locale: Locale,
 ): string {
-  const accounts = new Intl.ListFormat(locale, { type: 'conjunction', style: 'narrow' }).format(
-    provider.accounts.map((account) => account.label).filter(Boolean),
-  );
+  const accounts = cachedListFormat(locale, 'conjunctionNarrow', {
+    type: 'conjunction',
+    style: 'narrow',
+  }).format(provider.accounts.map((account) => account.label).filter(Boolean));
   const repositoryCount = provider.repositories.length;
 
   // The connection is intact but unusable right now, so do not say "Connected" with no
@@ -183,6 +186,7 @@ function ProviderActions({
       ? [{ id: GITHUB_ACCOUNT, label: copy.name }]
       : integration.accounts;
   const manageLabel = t('integrations.manageProvider', { name: copy.name });
+  const configureUrl = integration.manage_url ? repositoriesUrl(integration) : null;
   return (
     <>
       {integration.load_status === 'unavailable' ? (
@@ -191,8 +195,8 @@ function ProviderActions({
         <StatusText tone="success">{t('integrations.connected')}</StatusText>
       )}
       {/* Out of the menu: it is the one way to add repositories. */}
-      {integration.manage_url ? (
-        <a href={integration.manage_url} className={ACTION}>
+      {configureUrl ? (
+        <a href={configureUrl} className={ACTION}>
           {t('integrations.configureRepositories')}
         </a>
       ) : null}

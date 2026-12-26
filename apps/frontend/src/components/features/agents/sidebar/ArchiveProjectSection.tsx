@@ -2,8 +2,9 @@
 
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { cachedDateTimeFormat } from '@/lib/intlCache';
 import { Disclosing } from '@/components/ui/Disclosing';
 import { FolderIcon, TrashIcon } from '@/components/ui/icons';
 import { FLIP_KEY } from '@/lib/useFlipRows';
@@ -170,18 +171,14 @@ function ArchivedRows({
 }) {
   const { t, locale } = useLocale();
   const outline = useSkeleton(firstRead, ARCHIVE_LOAD);
-  const dates = useMemo(
-    () =>
-      new Intl.DateTimeFormat(locale, {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-      }),
-    [locale],
-  );
+  const dates = cachedDateTimeFormat(locale, 'archiveRowDate', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
   return (
     <>
       {sessions.map((session) => (

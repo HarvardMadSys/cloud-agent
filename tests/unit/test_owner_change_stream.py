@@ -193,6 +193,7 @@ async def test_a_changed_job_and_thread_reach_the_tab_at_once_with_their_revisio
             "revision": 4,
             "state": "succeeded",
             "conversation_state": "idle",
+            "waiting_for_sign_in": False,
             "published_pr_url": "https://example.test/pr/1",
         },
     )

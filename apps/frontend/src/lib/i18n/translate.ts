@@ -7,37 +7,107 @@ export type { TranslationKey };
 
 export type Dictionary = Record<TranslationKey, string>;
 
+type DictionaryPart = 'core' | 'admin';
+
 /**
  * English is the source and the fallback, so it ships with the code that says it (`english.ts`).
- * Every other language is a chunk fetched on demand: bundled, the Chinese was about 45 KB (gzipped)
- * of every first load.
+ * Every other language is fetched on demand, split into user-facing strings (`core`) and
+ * admin-console strings (`admin`) so regular pages never download the admin translations.
  */
-const IMPORTERS: Record<Locale, () => Promise<Dictionary>> = {
-  en: async () => ENGLISH,
-  'zh-CN': () => import('./dictionaries/zh-CN').then((module) => module.zhCN),
+const PART_IMPORTERS: Record<
+  Exclude<Locale, 'en'>,
+  Record<DictionaryPart, () => Promise<Partial<Dictionary>>>
+> = {
+  'zh-CN': {
+    core: () => import('./dictionaries/zh-CN-core').then((module) => module.zhCNCore),
+    admin: () => import('./dictionaries/zh-CN-admin').then((module) => module.zhCNAdmin),
+  },
 };
 
-const loaded = new Map<Locale, Dictionary>([['en', ENGLISH]]);
-const loading = new Map<Locale, Promise<Dictionary>>();
+const loaded = new Map<Locale, Partial<Dictionary>>([['en', ENGLISH]]);
+const loadedParts = new Map<Locale, Set<DictionaryPart>>([['en', new Set(['core', 'admin'])]]);
+const loadingParts = new Map<string, Promise<Partial<Dictionary>>>();
+const loadingFull = new Map<Locale, Promise<Dictionary>>();
+
+function hasPart(locale: Locale, part: DictionaryPart): boolean {
+  return loadedParts.get(locale)?.has(part) ?? false;
+}
+
+export function isCoreDictionaryLoaded(locale: Locale): boolean {
+  return hasPart(locale, 'core');
+}
+
+export function isAdminDictionaryLoaded(locale: Locale): boolean {
+  return hasPart(locale, 'admin');
+}
+
 export function isDictionaryLoaded(locale: Locale): boolean {
-  return loaded.has(locale);
+  return hasPart(locale, 'core') && hasPart(locale, 'admin');
+}
+
+function mergePart(
+  locale: Locale,
+  part: DictionaryPart,
+  entries: Partial<Dictionary>,
+): Partial<Dictionary> {
+  let target = loaded.get(locale);
+  if (!target) {
+    target = {};
+    loaded.set(locale, target);
+  }
+  Object.assign(target, entries);
+  let parts = loadedParts.get(locale);
+  if (!parts) {
+    parts = new Set();
+    loadedParts.set(locale, parts);
+  }
+  parts.add(part);
+  return target;
+}
+
+function loadPart(locale: Locale, part: DictionaryPart): Promise<Partial<Dictionary>> {
+  if (locale === 'en') return Promise.resolve(ENGLISH);
+  if (hasPart(locale, part)) return Promise.resolve(loaded.get(locale)!);
+  const key = `${locale}:${part}`;
+  let pending = loadingParts.get(key);
+  if (!pending) {
+    pending = PART_IMPORTERS[locale][part]()
+      .then((entries) => mergePart(locale, part, entries))
+      .finally(() => loadingParts.delete(key));
+    loadingParts.set(key, pending);
+  }
+  return pending;
 }
 
 /**
- * Concurrent callers share one request; a failed one is forgotten, so the next call tries again.
+ * Load the user-facing strings for `locale`. Concurrent callers share one request; a failed one is
+ * forgotten, so the next call tries again.
+ */
+export function loadCoreDictionary(locale: Locale): Promise<Partial<Dictionary>> {
+  return loadPart(locale, 'core');
+}
+
+/**
+ * Load the admin-console strings for `locale`. Concurrent callers share one request; a failed one
+ * is forgotten, so the next call tries again.
+ */
+export function loadAdminDictionary(locale: Locale): Promise<Partial<Dictionary>> {
+  return loadPart(locale, 'admin');
+}
+
+/**
+ * Load every string for `locale` (both core and admin chunks). Concurrent callers share one
+ * request; a failed one is forgotten, so the next call tries again.
  */
 export function loadDictionary(locale: Locale): Promise<Dictionary> {
-  const ready = loaded.get(locale);
-  if (ready) return Promise.resolve(ready);
-  let pending = loading.get(locale);
+  if (locale === 'en') return Promise.resolve(ENGLISH);
+  if (isDictionaryLoaded(locale)) return Promise.resolve(loaded.get(locale) as Dictionary);
+  let pending = loadingFull.get(locale);
   if (!pending) {
-    pending = IMPORTERS[locale]()
-      .then((dictionary) => {
-        loaded.set(locale, dictionary);
-        return dictionary;
-      })
-      .finally(() => loading.delete(locale));
-    loading.set(locale, pending);
+    pending = Promise.all([loadCoreDictionary(locale), loadAdminDictionary(locale)])
+      .then(() => loaded.get(locale) as Dictionary)
+      .finally(() => loadingFull.delete(locale));
+    loadingFull.set(locale, pending);
   }
   return pending;
 }

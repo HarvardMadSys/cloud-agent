@@ -152,6 +152,7 @@ async def hand_over_claim(
     )
     return WorkerClaimResponse(
         native_memory_import=native_memory_import,
+        waits_for_sign_in=True,
         thread_attachment_count=thread_attachment_count,
         turn_attachment_count=len(claim.get("attachments") or []),
         job_id=claim["id"],

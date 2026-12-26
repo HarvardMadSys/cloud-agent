@@ -1,26 +1,46 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AgentsConnectedPage from './page';
 
-const navigation = vi.hoisted(() => ({ search: '', replace: vi.fn() }));
+const { navigation, router } = vi.hoisted(() => {
+  const navigation = { search: '', replace: vi.fn() };
+  return { navigation, router: { replace: navigation.replace, push: vi.fn() } };
+});
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ replace: navigation.replace }),
+  useRouter: () => router,
   useSearchParams: () => new URLSearchParams(navigation.search),
 }));
 
 vi.mock('@/lib/api/agents', () => ({
   connectGitHub: vi.fn(),
   connectGitLab: vi.fn(),
+  getAgentIntegrations: vi.fn(),
+  getConnectOutcome: vi.fn(),
 }));
+vi.mock('react-hot-toast', () => ({ default: { success: vi.fn() } }));
 
-import { connectGitHub, connectGitLab } from '@/lib/api/agents';
+import toast from 'react-hot-toast';
+import {
+  GIVE_UP_MS,
+  LOST_ANSWER_MS,
+  SLOW_ANSWER_MS,
+} from '@/components/features/agents/connectReturn';
+import {
+  connectGitHub,
+  connectGitLab,
+  getAgentIntegrations,
+  getConnectOutcome,
+} from '@/lib/api/agents';
+import { APIError } from '@/lib/utils/errors';
 
 const mockedConnectGitHub = connectGitHub as unknown as ReturnType<typeof vi.fn>;
 const mockedConnectGitLab = connectGitLab as unknown as ReturnType<typeof vi.fn>;
+
+const NOT_SAVED = { saved: false, connections: [], install_url: null };
 
 describe('AgentsConnectedPage', () => {
   beforeEach(() => {
@@ -29,10 +49,279 @@ describe('AgentsConnectedPage', () => {
     navigation.replace.mockReset();
     mockedConnectGitHub.mockReset();
     mockedConnectGitLab.mockReset();
+    vi.mocked(getAgentIntegrations).mockReset().mockResolvedValue({ providers: [] });
+    vi.mocked(getConnectOutcome).mockReset().mockResolvedValue(NOT_SAVED);
+    vi.mocked(toast.success).mockReset();
   });
 
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
+  });
+
+  const CALLBACK = 'provider=github&code=github-code&state=signed-state';
+  const INSTALL_URL = 'https://github.com/apps/example/installations/new?state=own';
+  const noteReturn = (path = '/') =>
+    sessionStorage.setItem(
+      'agents.github.return',
+      JSON.stringify({ value: path, savedAt: Date.now() }),
+    );
+  const listed = (connected: boolean, accounts: string[] = []) =>
+    vi.mocked(getAgentIntegrations).mockResolvedValue({
+      providers: [
+        {
+          provider: 'github',
+          connected,
+          connect_url: 'https://github.com/login/oauth/authorize?state=again',
+          accounts: accounts.map((id) => ({ id, label: 'acme' })),
+        },
+      ],
+    } as never);
+  /** The service stored the connection of this very trip. */
+  const saved = (found: { connections?: object[]; install_url?: string } = {}) =>
+    vi.mocked(getConnectOutcome).mockResolvedValue({
+      saved: true,
+      connections: [{ installation_id: 77 }],
+      install_url: null,
+      ...found,
+    } as never);
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  it('goes back once the connection is saved, when its answer does not come', async () => {
+    vi.useFakeTimers();
+    noteReturn();
+    navigation.search = CALLBACK;
+    mockedConnectGitHub.mockReturnValue(new Promise(() => {}));
+
+    render(<AgentsConnectedPage />);
+    await wait(SLOW_ANSWER_MS);
+    expect(navigation.replace).not.toHaveBeenCalled();
+    saved();
+    await wait(5_000);
+
+    expect(navigation.replace).toHaveBeenCalledExactlyOnceWith('/');
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith('GitHub connected.');
+  });
+
+  it('takes a slow answer that comes while it asks what was saved', async () => {
+    vi.useFakeTimers();
+    noteReturn();
+    navigation.search = CALLBACK;
+    let answer!: (value: unknown) => void;
+    mockedConnectGitHub.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    vi.mocked(getConnectOutcome).mockReturnValue(new Promise(() => {}));
+
+    render(<AgentsConnectedPage />);
+    await wait(SLOW_ANSWER_MS);
+    await act(async () => answer({ connections: [{}], repos: [], install_url: null }));
+
+    expect(navigation.replace).toHaveBeenCalledExactlyOnceWith('/');
+  });
+
+  it('gives up on a connection nothing confirms, and can start it again', async () => {
+    vi.useFakeTimers();
+    noteReturn();
+    navigation.search = CALLBACK;
+    mockedConnectGitHub.mockReturnValue(new Promise(() => {}));
+
+    render(<AgentsConnectedPage />);
+    await wait(GIVE_UP_MS + 5_000);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not complete the connection.');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    // Trying again comes back through this page, which then returns to the task.
+    expect(sessionStorage.getItem('agents.github.return')).not.toBeNull();
+  });
+
+  it.each([
+    ['the answer was lost', new APIError('NETWORK_ERROR', 'Failed to fetch')],
+    ['the page was opened again meanwhile', new APIError('oauth_state_invalid', 'Expired', 400)],
+  ])('goes back when the connection was saved although %s', async (_name, refusal) => {
+    noteReturn();
+    navigation.search = CALLBACK;
+    mockedConnectGitHub.mockRejectedValue(refusal);
+    saved();
+
+    render(<AgentsConnectedPage />);
+
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/'));
+    expect(getConnectOutcome).toHaveBeenCalledWith('github', 'signed-state', expect.anything());
+  });
+
+  it('still offers the App’s installation when the answer that named it was lost', async () => {
+    navigation.search = CALLBACK;
+    mockedConnectGitHub.mockRejectedValue(new APIError('NETWORK_ERROR', 'Failed to fetch'));
+    saved({ connections: [], install_url: INSTALL_URL });
+
+    render(<AgentsConnectedPage />);
+
+    expect(await screen.findByRole('link', { name: 'Install GitHub App' })).toHaveAttribute(
+      'href',
+      INSTALL_URL,
+    );
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  describe('for an owner who was connected before', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      navigation.search = CALLBACK;
+      listed(true, ['77']);
+    });
+    const failed = () => {
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+      expect(navigation.replace).not.toHaveBeenCalled();
+      expect(toast.success).not.toHaveBeenCalled();
+    };
+
+    it('says so when the authorization had expired', async () => {
+      mockedConnectGitHub.mockRejectedValue(new APIError('oauth_state_invalid', 'Expired', 400));
+      render(<AgentsConnectedPage />);
+      await wait(0);
+      failed();
+    });
+
+    it('says so when a slow connect fails in the end', async () => {
+      let refuse!: (cause: unknown) => void;
+      mockedConnectGitHub.mockReturnValue(new Promise((_resolve, reject) => (refuse = reject)));
+      render(<AgentsConnectedPage />);
+      await wait(SLOW_ANSWER_MS + 2_000);
+      expect(navigation.replace).not.toHaveBeenCalled();
+      await act(async () =>
+        refuse(new APIError('source_control_connect_failed', 'GitHub refused the code.', 400)),
+      );
+      failed();
+    });
+
+    it('says so again when the page of a failed connect is reloaded', async () => {
+      mockedConnectGitHub.mockRejectedValueOnce(
+        new APIError('source_control_connect_failed', 'GitHub refused the code.', 400),
+      );
+      render(<AgentsConnectedPage />);
+      await wait(0);
+      cleanup();
+      mockedConnectGitHub.mockRejectedValue(new APIError('oauth_state_invalid', 'Expired', 400));
+      render(<AgentsConnectedPage />);
+      await wait(LOST_ANSWER_MS + 5_000);
+      failed();
+    });
+  });
+
+  it('reports a refusal at once, without asking what was saved', async () => {
+    navigation.search = CALLBACK;
+    mockedConnectGitHub.mockRejectedValue(
+      new APIError('source_control_connect_failed', 'GitHub refused the code.', 400),
+    );
+
+    render(<AgentsConnectedPage />);
+
+    expect(await screen.findByText('GitHub refused the code.')).toBeInTheDocument();
+    expect(getConnectOutcome).not.toHaveBeenCalled();
+  });
+
+  it('sends the code once when the page is drawn again meanwhile', async () => {
+    navigation.search = CALLBACK;
+    noteReturn();
+    let answer!: (value: unknown) => void;
+    mockedConnectGitHub.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+
+    render(<AgentsConnectedPage />);
+    cleanup();
+    render(<AgentsConnectedPage />);
+    await act(async () => answer({ connections: [{}], repos: [], install_url: null }));
+
+    expect(mockedConnectGitHub).toHaveBeenCalledTimes(1);
+    expect(navigation.replace).toHaveBeenCalledExactlyOnceWith('/');
+  });
+
+  it('does not ask to install again an owner who has just installed on an organization', async () => {
+    noteReturn();
+    navigation.search = `${CALLBACK}&installation_id=77&setup_action=install`;
+    mockedConnectGitHub.mockResolvedValue({
+      connections: [{ installation_id: 77, account_login: 'acme' }],
+      repos: [],
+      install_url: INSTALL_URL,
+    });
+
+    render(<AgentsConnectedPage />);
+
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/'));
+  });
+
+  it('does not ask to install after repositories of an installation were changed', async () => {
+    noteReturn();
+    navigation.search = `${CALLBACK}&installation_id=77&setup_action=update`;
+    mockedConnectGitHub.mockResolvedValue({
+      connections: [{ installation_id: 77 }],
+      repos: [],
+      install_url: INSTALL_URL,
+    });
+
+    render(<AgentsConnectedPage />);
+
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/'));
+  });
+
+  it('says when GitHub does not list the new installation yet', async () => {
+    navigation.search = `${CALLBACK}&installation_id=88&setup_action=install`;
+    mockedConnectGitHub.mockResolvedValue({
+      connections: [{ installation_id: 77 }],
+      repos: [],
+      install_url: INSTALL_URL,
+    });
+
+    render(<AgentsConnectedPage />);
+
+    expect(await screen.findByRole('button', { name: 'Check again' })).toBeInTheDocument();
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it.each([CALLBACK, 'provider=github'])(
+    'says that an organization has to approve the App (%s)',
+    async (query) => {
+      noteReturn();
+      navigation.search = `${query}&setup_action=request`;
+      mockedConnectGitHub.mockResolvedValue({
+        connections: [],
+        repos: [],
+        install_url: INSTALL_URL,
+      });
+
+      render(<AgentsConnectedPage />);
+
+      expect(await screen.findByText('Waiting for approval')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      expect(navigation.replace).toHaveBeenCalledWith('/');
+      expect(toast.success).not.toHaveBeenCalled();
+    },
+  );
+
+  it('goes back after a changed installation, which brings no code', async () => {
+    noteReturn();
+    navigation.search = 'provider=github&installation_id=77&setup_action=update';
+    listed(true, ['77']);
+
+    render(<AgentsConnectedPage />);
+
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/'));
+    expect(mockedConnectGitHub).not.toHaveBeenCalled();
+  });
+
+  it('offers a plain link when the way back does not arrive', async () => {
+    vi.useFakeTimers();
+    navigation.search = CALLBACK;
+    mockedConnectGitHub.mockResolvedValue({ connections: [{}], repos: [], install_url: null });
+
+    render(<AgentsConnectedPage />);
+    await wait(0);
+    expect(screen.getByRole('status')).toHaveTextContent('GitHub connected.');
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    await wait(3_000);
+
+    expect(screen.getByRole('link', { name: 'Continue' })).toHaveAttribute(
+      'href',
+      '/settings/integrations?connected=github',
+    );
   });
 
   it('completes GitLab OAuth with the returned state', async () => {

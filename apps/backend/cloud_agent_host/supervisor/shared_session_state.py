@@ -177,6 +177,12 @@ class _Member:
     #: Belongs to exactly one activation, as the cursor does.
     window: MemberWindow | None = None
     turn_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    #: Held while the CLI starts, and while a new sign-in is copied out.
+    login_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    #: How many sign-ins the member's terminals finished (``member_sign_ins``).
+    sign_ins: int = 0
+    #: The lease owner whose attempt its owner stopped before it ran a turn here.
+    stopped_owner: str | None = None
 
     def clear_turn(self) -> None:
         """Forget the turn, its fences and its measurement window."""

@@ -73,31 +73,45 @@ export function validPluginForRuntime(runtime: string, selection: AgentPluginInp
   );
 }
 
+function isValidDraftPlugin(item: unknown): item is AgentPluginInputApi {
+  if (!item || typeof item !== 'object') return false;
+  const candidate = item as { plugin?: unknown; marketplace?: unknown };
+  if (typeof candidate.plugin !== 'string') return false;
+  if (candidate.marketplace === undefined) return validNpmPlugin(candidate.plugin);
+  return (
+    typeof candidate.marketplace === 'string' &&
+    validPluginName(candidate.plugin) &&
+    validPluginMarketplace(candidate.marketplace)
+  );
+}
+
+function recordMarketplaceSource(
+  marketplaceSources: Map<string, string>,
+  plugin: string,
+  marketplace: string,
+): boolean {
+  const name = plugin.split('@')[1];
+  const existingSource = marketplaceSources.get(name);
+  if (existingSource !== undefined && existingSource !== marketplace) return false;
+  marketplaceSources.set(name, marketplace);
+  return true;
+}
+
 /** Null when malformed: malformed stored values never reach the API. */
 export function readDraftPlugins(value: unknown): AgentPluginInputApi[] | null {
   if (!Array.isArray(value) || value.length > MAX_PLUGINS) return null;
   const names = new Set<string>();
   const marketplaceSources = new Map<string, string>();
   for (const item of value) {
-    if (
-      !item ||
-      typeof item !== 'object' ||
-      typeof item.plugin !== 'string' ||
-      !(item.marketplace === undefined
-        ? validNpmPlugin(item.plugin)
-        : typeof item.marketplace === 'string' &&
-          validPluginName(item.plugin) &&
-          validPluginMarketplace(item.marketplace))
-    )
-      return null;
+    if (!isValidDraftPlugin(item)) return null;
     const identity = item.marketplace === undefined ? npmPluginIdentity(item.plugin) : item.plugin;
     if (names.has(identity)) return null;
     names.add(identity);
-    if (typeof item.marketplace === 'string') {
-      const name = item.plugin.split('@')[1];
-      const existingSource = marketplaceSources.get(name);
-      if (existingSource !== undefined && existingSource !== item.marketplace) return null;
-      marketplaceSources.set(name, item.marketplace);
+    if (
+      typeof item.marketplace === 'string' &&
+      !recordMarketplaceSource(marketplaceSources, item.plugin, item.marketplace)
+    ) {
+      return null;
     }
   }
   return value;
