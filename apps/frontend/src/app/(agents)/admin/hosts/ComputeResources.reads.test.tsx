@@ -199,3 +199,44 @@ it('cancels a move kept from the last visit only for the reason it shows', async
   expect(await screen.findByText('rotate: cancelled')).toBeInTheDocument();
   expect(sent(1)).toEqual({ acknowledged_reason: 'source_ended_copy_kept' });
 });
+
+/** One operation of `allocation-1`, open for a retry unless it succeeded. */
+function ended(id: string, change: Partial<ComputeOperation>): ComputeOperation {
+  return {
+    ...operationFields,
+    id,
+    request_id: id,
+    kind: 'extend',
+    allocation_id: 'allocation-1',
+    state: 'blocked',
+    step: 'extension_rejected',
+    message: 'CloudLab rejected the request',
+    created_at: '2026-12-26T01:11:00Z',
+    updated_at: '2026-12-26T01:11:00Z',
+    allowed_actions: change.state === 'succeeded' ? [] : ['retry', 'cancel'],
+    blocked_reasons: [{ code: 'request_rejected', message: 'CloudLab rejected the request' }],
+    ...change,
+  };
+}
+
+it('counts a renewal that is refused again and again as one', async () => {
+  vi.mocked(api.getComputeServers).mockResolvedValueOnce(servers);
+  vi.mocked(api.getComputeOperations).mockResolvedValueOnce({
+    operations: [
+      ended('renew:allocation-1:1798336500:1:3', { message: 'Refused a third time' }),
+      ended('renew:allocation-1:1798336500:1:2', { message: 'Refused a second time' }),
+      ended('asked-by-an-administrator', { message: 'Refused an administrator' }),
+      ended('renew:allocation-1:1798336500:1', { message: 'Refused a first time' }),
+      ended('renew:allocation-1:1798250100:2', { state: 'unknown', message: 'Still unanswered' }),
+      ended('renew:allocation-1:1798250100:1', { state: 'succeeded', message: 'Extended before' }),
+    ],
+  });
+  render(<ComputeResources onHostsChanged={vi.fn()} />);
+  press(await screen.findByRole('button', { name: /Activity.*3 active/ }));
+  expect(screen.getByText('Still unanswered')).toBeVisible();
+  expect(screen.getByText('Refused a third time')).toBeVisible();
+  expect(screen.getByText('Refused an administrator')).toBeVisible();
+  press(screen.getByRole('button', { name: 'Show recent operations' }));
+  expect(screen.getByText('Extended before')).toBeVisible();
+  expect(screen.queryByText(/a (first|second) time/)).toBeNull();
+});

@@ -358,7 +358,9 @@ export function OperationDetails({ operation }: { operation: ComputeOperation })
           ))}
         </ul>
       )}
-      <Reasons reasons={operation.blocked_reasons} />
+      <Reasons
+        reasons={operation.blocked_reasons.filter(({ message }) => message !== operation.message)}
+      />
       <p className="text-xs text-muted">
         Last update: <Time value={operation.updated_at} fallback="Not observed" />
       </p>
