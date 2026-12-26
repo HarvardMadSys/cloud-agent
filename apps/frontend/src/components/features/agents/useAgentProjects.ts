@@ -54,7 +54,12 @@ export function useAgentProjects(
     listAgentProjects(archived)
       .then((api) => {
         if (!current()) return;
-        setProjects(api.map((project) => ({ ...project, repo: projectKey(project.repo) })));
+        setProjects(
+          api.map((project) => ({
+            ...project,
+            repo: projectKey(project.repo, project.project_id),
+          })),
+        );
         setError(null);
         setLoading(false);
         readAnswered();

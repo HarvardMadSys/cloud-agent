@@ -554,7 +554,12 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         # The conversation's, not the turn's: written below, read back per
         # request.
         goal = kwargs.pop("goal", None)
+        thread_repos = kwargs.pop("thread_repositories", None) or []
+        project_id = kwargs.get("project_id")
+        project_row = self._named_projects_map().get(project_id) if project_id else None
         self.thread_owners[thread_id] = str(kwargs["user_id"])
+        if thread_repos:
+            self._thread_repos_map()[thread_id] = [dict(item) for item in thread_repos]
         job = {
             "id": job_id,
             "thread_id": thread_id,
@@ -566,6 +571,9 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "current_attempt_id": None,
             "published_pr_url": None,
             "detail": None,
+            "project_id": project_id,
+            "project_name": project_row["name"] if project_row else None,
+            "thread_repositories": [dict(item) for item in thread_repos],
             "mcp_bindings": sorted(
                 (self._binding_summary(binding) for binding in bindings),
                 key=lambda summary: (summary["alias"], summary["connection_id"]),
@@ -1569,15 +1577,18 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         limit: int = 50,
         archived: bool = False,
         repo: str | None = None,
+        project_id: str | None = None,
         temporary: bool = False,
     ) -> list[dict[str, Any]]:
         jobs = [
             {**self._read(job), "pinned_at": self.pinned_threads.get(job["thread_id"])}
             for job in self.jobs.values()
             if job["user_id"] == user_id
+            and job.get("deleted_at") is None
             and (job["thread_id"] in self.archived_threads) is archived
             and (repo is None or job["repo"] == repo)
-            and (not temporary or job["repo"] is None)
+            and (project_id is None or job.get("project_id") == project_id)
+            and (not temporary or (job["repo"] is None and job.get("project_id") is None))
         ]
         minimum = datetime.min.replace(tzinfo=UTC)
         jobs.sort(
@@ -1591,49 +1602,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         return jobs[:limit]
 
     async def list_projects(self, *, user_id: str, archived: bool = False) -> list[dict[str, Any]]:
-        projects: dict[str, dict[str, Any]] = {}
-        for job in self.jobs.values():
-            if job["user_id"] != user_id:
-                continue
-            if (job["thread_id"] in self.archived_threads) is not archived:
-                continue
-            project = projects.setdefault(
-                job["repo"],
-                {
-                    "repo": job["repo"],
-                    "task_count": 0,
-                    "active_count": 0,
-                    "last_activity_at": None,
-                    "pinned_at": None,
-                    "_threads": set(),
-                },
-            )
-            project["_threads"].add(job["thread_id"])
-            project["task_count"] = len(project["_threads"])
-            if job["state"] in {"queued", "running"}:
-                project["active_count"] += 1
-            pinned_at = self.pinned_threads.get(job["thread_id"])
-            if pinned_at is not None and (
-                project["pinned_at"] is None or pinned_at > project["pinned_at"]
-            ):
-                project["pinned_at"] = pinned_at
-            created = job.get("created_at")
-            if created is not None and (
-                project["last_activity_at"] is None or created > project["last_activity_at"]
-            ):
-                project["last_activity_at"] = created
-        for project in projects.values():
-            project.pop("_threads")
-        minimum = datetime.min.replace(tzinfo=UTC)
-        return sorted(
-            projects.values(),
-            key=lambda project: (
-                project["pinned_at"] is not None,
-                project["pinned_at"] or minimum,
-                project["last_activity_at"] or minimum,
-            ),
-            reverse=True,
-        )
+        return await self._rollup_projects(user_id=user_id, archived=archived)
 
     async def set_thread_archived(
         self, *, job_id: str, user_id: str, archived: bool

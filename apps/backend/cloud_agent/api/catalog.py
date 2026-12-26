@@ -8,7 +8,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from cloud_agent.api._job_views import _iso, _job_response
 from cloud_agent.api._owner_auth import require_agent_owner
-from cloud_agent.api._project_filter import TemporaryFilter, require_single_project_filter
+from cloud_agent.api._project_filter import (
+    ProjectIdFilter,
+    TemporaryFilter,
+    require_single_project_filter,
+)
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.application.residency import close_released_residencies
 from cloud_agent.domain.read_receipts import READ_RECEIPT_BATCH_SIZE
@@ -58,13 +62,14 @@ async def list_agent_sessions(
     cursor: str | None = Query(None, max_length=1024),
     search: str | None = Query(None, max_length=200, pattern=r"^[^\x00]*$"),
     repo: str | None = Query(None, pattern=REPO_PATTERN, max_length=140),
+    project_id: ProjectIdFilter = None,
     temporary: TemporaryFilter = False,
     state: AgentSessionState | None = Query(None),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _CatalogStorage | None = Depends(get_storage),
 ) -> AgentSessionListResponse:
     """Search complete conversations by stable title, project and display state."""
-    require_single_project_filter(repo, temporary)
+    require_single_project_filter(repo, temporary, project_id)
     job_store = require_store(store)
     try:
         result = await job_store.conversation_queries.list_sessions(
@@ -74,6 +79,7 @@ async def list_agent_sessions(
             cursor=cursor,
             search=(search.strip() or None) if search is not None else None,
             repo=repo,
+            **({"project_id": project_id} if project_id is not None else {}),
             state=state,
             include_summary=include_summary,
             temporary=temporary,
@@ -212,6 +218,7 @@ async def get_agent_notification_state(
 async def list_agent_conversations(
     q: str = Query("", max_length=200),
     repo: str | None = Query(None, pattern=REPO_PATTERN, max_length=140),
+    project_id: ProjectIdFilter = None,
     temporary: TemporaryFilter = False,
     include_archived: bool = Query(False),
     pinned: bool | None = Query(None),
@@ -221,13 +228,14 @@ async def list_agent_conversations(
     store: _CatalogStorage | None = Depends(get_storage),
 ) -> AgentConversationListResponse:
     """Search owned conversation titles and repositories across all history."""
-    require_single_project_filter(repo, temporary)
+    require_single_project_filter(repo, temporary, project_id)
     job_store = require_store(store)
     try:
         page = await job_store.conversation_queries.list_conversations(
             user_id=user["user_id"],
             q=q.strip(),
             repo=repo,
+            **({"project_id": project_id} if project_id is not None else {}),
             include_archived=include_archived,
             pinned=pinned,
             limit=limit,
@@ -268,6 +276,10 @@ async def list_agent_projects(
         projects=[
             AgentProject(
                 repo=project["repo"],
+                project_id=project.get("project_id"),
+                project_name=project.get("project_name"),
+                project_revision=project.get("project_revision"),
+                repositories=project.get("repositories") or [],
                 task_count=project["task_count"],
                 active_count=project["active_count"],
                 last_activity_at=_iso(project["last_activity_at"]),

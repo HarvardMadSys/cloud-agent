@@ -3,7 +3,7 @@
 import { useCallback, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import { failure, say, type Translator } from '@/lib/i18n/translate';
-import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
+import { isNamedProject, TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { selectableRepos } from './repositoryChoice';
 import { useComposerConfig } from './useComposerConfig';
 
@@ -54,7 +54,9 @@ export function useNewTaskConfig({
       // A re-read keeps every choice still on offer and drops only the others.
       const repos = selectableRepos(cfg);
       setRepo((current) =>
-        current === TEMPORARY_WORKSPACE || (current && repos.includes(current))
+        current === TEMPORARY_WORKSPACE ||
+        (isNamedProject(current) && cfg.github_connected) ||
+        (current && repos.includes(current))
           ? current
           : repos.length === 0
             ? TEMPORARY_WORKSPACE

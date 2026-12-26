@@ -160,7 +160,9 @@ class BindingsMixin(EnvironmentRepositoryBase, EnvironmentBindingRepository):
             if env and env["archived_at"] is not None:
                 raise EnvironmentConflict("Environment is archived")
             global_row = await conn.fetchrow(
-                "SELECT * FROM agent_environments WHERE user_id=$1 AND repo IS NULL", user_id
+                "SELECT * FROM agent_environments "
+                "WHERE user_id=$1 AND repo IS NULL AND project_id IS NULL",
+                user_id,
             )
             latest = (
                 await self._environment_version(conn, env["id"], env["revision"]) if env else None
@@ -345,7 +347,8 @@ class BindingsMixin(EnvironmentRepositoryBase, EnvironmentBindingRepository):
         async with self._pool.acquire() as conn:
             global_revision = (
                 await conn.fetchval(
-                    "SELECT revision FROM agent_environments WHERE user_id=$1 AND repo IS NULL",
+                    "SELECT revision FROM agent_environments "
+                    "WHERE user_id=$1 AND repo IS NULL AND project_id IS NULL",
                     user_id,
                 )
                 or 0

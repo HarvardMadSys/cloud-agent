@@ -9,9 +9,12 @@ that would show nothing did is what the lightweight view costs.
 
 from __future__ import annotations
 
+import hashlib
+import posixpath
 import re
 import secrets
 import shlex
+from dataclasses import dataclass
 from itertools import batched
 from typing import TYPE_CHECKING, Any
 
@@ -29,13 +32,31 @@ from cloud_agent_shared.git.temporary_workspace import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
     from cloud_agent_host.container.sandbox import SandboxBackend
 
 COMMIT_SHA = re.compile(r"^[0-9a-fA-F]{7,64}$")
 _REVISION = re.compile(r"[0-9a-f]{64}")
+_MOUNT_PATH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,139}$")
+
+
+@dataclass(frozen=True)
+class GitMount:
+    """One sub-repository mounted at ``<workdir>/<mount_path>``."""
+
+    repo: str
+    mount_path: str
+    base_sha: str | None = None
+
+
+def validate_git_mount(mount_path: str) -> str:
+    """Ensure a sub-repository mount segment cannot escape ``/workspace``."""
+    if not _MOUNT_PATH.fullmatch(mount_path) or mount_path.lower() == ".git":
+        raise HTTPException(status_code=400, detail="invalid repository mount path")
+    return mount_path
+
 
 # Git reads the member-writable repository configuration. These overrides disable every
 # configured command the read-only views do not need.
@@ -482,3 +503,258 @@ def run_git(
         ],
         "commits": commits,
     }
+
+
+def _prefix_quoted_or_plain(token: str, side: str, mount_path: str) -> str:
+    if token.startswith(f'"{side}/'):
+        return f'"{side}/{mount_path}/' + token[len(side) + 2 :]
+    if token.startswith(f"{side}/"):
+        return f"{side}/{mount_path}/" + token[len(side) + 1 :]
+    return token
+
+
+def _rewrite_diff_header_line(line: str, mount_path: str) -> str:
+    if line.startswith("diff --git "):
+        rest = line[len("diff --git ") :]
+        if rest.startswith('"a/'):
+            # Quoted git path pair: "a/..." "b/..."
+            sep = rest.find('" "b/')
+            if sep != -1:
+                left = _prefix_quoted_or_plain(rest[: sep + 1], "a", mount_path)
+                right = _prefix_quoted_or_plain(rest[sep + 2 :], "b", mount_path)
+                return f"diff --git {left} {right}"
+        else:
+            parts = rest.split(" b/", 1)
+            if len(parts) == 2 and parts[0].startswith("a/"):
+                left = _prefix_quoted_or_plain(parts[0], "a", mount_path)
+                right = _prefix_quoted_or_plain("b/" + parts[1], "b", mount_path)
+                return f"diff --git {left} {right}"
+        return line
+    if line.startswith("--- ") and line != "--- /dev/null":
+        return "--- " + _prefix_quoted_or_plain(line[4:], "a", mount_path)
+    if line.startswith("+++ ") and line != "+++ /dev/null":
+        return "+++ " + _prefix_quoted_or_plain(line[4:], "b", mount_path)
+    for prefix in ("rename from ", "rename to ", "copy from ", "copy to "):
+        if line.startswith(prefix):
+            target = line[len(prefix) :]
+            if target.startswith('"'):
+                return f'{prefix}"{mount_path}/{target[1:]}'
+            return f"{prefix}{mount_path}/{target}"
+    return line
+
+
+def prefix_patch_paths(patch: str, mount_path: str) -> str:
+    """Prefix unified diff file headers with ``<mount_path>/`` without touching hunk bodies."""
+    if not patch:
+        return ""
+    out: list[str] = []
+    in_header = False
+    for line in patch.splitlines(keepends=True):
+        stripped = line.rstrip("\r\n")
+        ending = line[len(stripped) :]
+        if stripped.startswith("diff --git "):
+            in_header = True
+            out.append(_rewrite_diff_header_line(stripped, mount_path) + ending)
+        elif in_header and (stripped.startswith("@@ ") or stripped.startswith("GIT binary patch")):
+            in_header = False
+            out.append(line)
+        elif in_header:
+            out.append(_rewrite_diff_header_line(stripped, mount_path) + ending)
+        else:
+            out.append(line)
+    return "".join(out)
+
+
+def _combined_revision(parts: Sequence[tuple[str, str]]) -> str:
+    joined = "\n".join(f"{mount}:{rev}" for mount, rev in parts)
+    return hashlib.sha256(joined.encode("utf-8")).hexdigest()
+
+
+def _mount_workdir(workdir: Path | str, mount_path: str) -> str:
+    return posixpath.join(str(workdir), validate_git_mount(mount_path))
+
+
+def run_multi_git_metadata(
+    backend: SandboxBackend,
+    workdir: Path | str,
+    mounts: Sequence[GitMount],
+    *,
+    changes_limit: int | None = None,
+    timeout_s: float = DEFAULT_COMMAND_TIMEOUT_S,
+    max_output_bytes: int = MAX_COMMAND_OUTPUT_BYTES,
+) -> dict[str, Any]:
+    """Read per-repository and aggregated Git metadata across ``<workdir>/<mount_path>``."""
+    repo_views: list[dict[str, Any]] = []
+    all_changes: list[dict[str, Any]] = []
+    rev_parts: list[tuple[str, str]] = []
+    total_count = 0
+    any_too_large = False
+    branches: list[str] = []
+
+    for mount in mounts:
+        sub_dir = _mount_workdir(workdir, mount.mount_path)
+        sub = run_git_metadata(
+            backend,
+            sub_dir,
+            mount.base_sha,
+            changes_limit=changes_limit,
+            timeout_s=timeout_s,
+            max_output_bytes=max_output_bytes,
+        )
+        prefixed_changes = [
+            {
+                "code": item["code"],
+                "path": f"{mount.mount_path}/{item['path']}",
+                "repo": mount.repo,
+                "mount_path": mount.mount_path,
+            }
+            for item in sub["changes"]
+        ]
+        total_count += int(sub["change_count"])
+        any_too_large = any_too_large or bool(sub.get("too_large"))
+        if sub["branch"] and sub["branch"] not in branches:
+            branches.append(sub["branch"])
+        rev_parts.append((mount.mount_path, str(sub["revision"])))
+        all_changes.extend(prefixed_changes)
+        repo_views.append(
+            {
+                "repo": mount.repo,
+                "mount_path": mount.mount_path,
+                "base_sha": mount.base_sha,
+                "revision": sub["revision"],
+                "branch": sub["branch"],
+                "changes": prefixed_changes,
+                "change_count": int(sub["change_count"]),
+            }
+        )
+
+    omitted = changes_limit is not None and total_count > changes_limit
+    view: dict[str, Any] = {
+        "available": True,
+        "revision": _combined_revision(rev_parts),
+        "branch": branches[0] if len(branches) == 1 else "",
+        "changes": [] if omitted else all_changes,
+        "change_count": total_count,
+        "repositories": repo_views,
+    }
+    if changes_limit is not None:
+        view["changes_omitted"] = omitted
+        view["too_large"] = any_too_large
+    return view
+
+
+def run_multi_git(
+    backend: SandboxBackend,
+    workdir: Path | str,
+    mounts: Sequence[GitMount],
+    *,
+    timeout_s: float = DEFAULT_COMMAND_TIMEOUT_S,
+    max_output_bytes: int = MAX_COMMAND_OUTPUT_BYTES,
+) -> dict[str, Any]:
+    """Read per-repository and aggregated live Git status, unified diff and commits."""
+    repo_views: list[dict[str, Any]] = []
+    all_changes: list[dict[str, Any]] = []
+    all_patches: list[str] = []
+    all_left_out: list[dict[str, Any]] = []
+    all_commits: list[dict[str, Any]] = []
+    rev_parts: list[tuple[str, str]] = []
+    branches: list[str] = []
+    remaining_bytes = max_output_bytes
+
+    for mount in mounts:
+        sub_dir = _mount_workdir(workdir, mount.mount_path)
+        sub = run_git(
+            backend,
+            sub_dir,
+            mount.base_sha,
+            timeout_s=timeout_s,
+            max_output_bytes=max(remaining_bytes, 65536),
+        )
+        prefixed_patch = prefix_patch_paths(sub["patch"], mount.mount_path)
+        remaining_bytes -= len(prefixed_patch.encode("utf-8", errors="replace"))
+        if remaining_bytes < 0:
+            raise HTTPException(status_code=413, detail="workspace command output is too large")
+        prefixed_changes = [
+            {
+                "code": item["code"],
+                "path": f"{mount.mount_path}/{item['path']}",
+                "repo": mount.repo,
+                "mount_path": mount.mount_path,
+            }
+            for item in sub["changes"]
+        ]
+        prefixed_left_out = [
+            {
+                "reason": item["reason"],
+                "path": f"{mount.mount_path}/{item['path']}",
+                "repo": mount.repo,
+                "mount_path": mount.mount_path,
+            }
+            for item in sub["left_out"]
+        ]
+        tagged_commits = [
+            {**commit, "repo": mount.repo, "mount_path": mount.mount_path}
+            for commit in sub["commits"]
+        ]
+        if sub["branch"] and sub["branch"] not in branches:
+            branches.append(sub["branch"])
+        rev_parts.append((mount.mount_path, str(sub["revision"])))
+        all_changes.extend(prefixed_changes)
+        if prefixed_patch:
+            all_patches.append(prefixed_patch)
+        all_left_out.extend(prefixed_left_out)
+        all_commits.extend(tagged_commits)
+        repo_views.append(
+            {
+                "repo": mount.repo,
+                "mount_path": mount.mount_path,
+                "base_sha": mount.base_sha,
+                "revision": sub["revision"],
+                "branch": sub["branch"],
+                "changes": prefixed_changes,
+                "change_count": len(prefixed_changes),
+                "patch": prefixed_patch,
+                "left_out": prefixed_left_out,
+                "commits": tagged_commits,
+            }
+        )
+
+    all_commits.sort(key=lambda item: item.get("authored_at") or "", reverse=True)
+    return {
+        "available": True,
+        "revision": _combined_revision(rev_parts),
+        "branch": branches[0] if len(branches) == 1 else "",
+        "changes": all_changes,
+        "change_count": len(all_changes),
+        "patch": "".join(all_patches),
+        "left_out": all_left_out,
+        "commits": all_commits[:40],
+        "repositories": repo_views,
+    }
+
+
+def read_multi_base_file(
+    backend: SandboxBackend,
+    workdir: Path | str,
+    mounts: Sequence[GitMount],
+    relative: str,
+    *,
+    max_bytes: int,
+    timeout_s: float = DEFAULT_COMMAND_TIMEOUT_S,
+) -> dict[str, Any]:
+    """Read a base-commit file at ``<mount_path>/<inner_path>`` from its mounted repository."""
+    mount_segment, sep, inner = relative.partition("/")
+    if not sep or not inner:
+        raise HTTPException(status_code=404, detail="the base commit has no such file")
+    matched = next((m for m in mounts if m.mount_path == mount_segment), None)
+    if matched is None:
+        raise HTTPException(status_code=404, detail="the base commit has no such file")
+    body = read_base_file(
+        backend,
+        _mount_workdir(workdir, matched.mount_path),
+        matched.base_sha,
+        inner,
+        max_bytes=max_bytes,
+        timeout_s=timeout_s,
+    )
+    return {**body, "path": relative}

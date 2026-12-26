@@ -43,10 +43,16 @@ class ResidencyGitHubLaunch(TypedDict):
     git_coauthor: str
 
 
-def residency_github_launch(repo: str | None, residency: dict[str, Any]) -> ResidencyGitHubLaunch:
-    """A residency's owner identity, and its placeholder when the chat has a repository."""
+def residency_github_launch(
+    repo: str | None,
+    residency: dict[str, Any],
+    *,
+    has_repositories: bool = False,
+) -> ResidencyGitHubLaunch:
+    """A residency's owner identity, and its placeholder when the chat has any repository."""
+    enabled = bool(repo) or has_repositories
     return ResidencyGitHubLaunch(
-        github_credential=str(residency.get("github_credential") or "") if repo else "",
+        github_credential=str(residency.get("github_credential") or "") if enabled else "",
         git_author_name=str(residency.get("git_author_name") or ""),
         git_author_email=str(residency.get("git_author_email") or ""),
         git_coauthor=str(residency.get("git_coauthor") or ""),

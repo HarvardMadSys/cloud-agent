@@ -158,6 +158,7 @@ class ResidentLaunch:
     # environment, never in shared workspace or image config.
     github_credential: str = field(default="", repr=False)
     github_repo: str = ""
+    github_repositories: tuple[tuple[str, str], ...] = ()
     # The owner as commit author, and the co-author line for the agent.
     git_author_name: str = ""
     git_author_email: str = ""

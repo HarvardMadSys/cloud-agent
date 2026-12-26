@@ -12,6 +12,7 @@ from cloud_agent.api.deps import (
     get_github_app_state,
     get_storage,
 )
+from cloud_agent.api.projects import _project_response
 from cloud_agent.application.kept_logins import kept_sign_in_runtimes
 from cloud_agent.application.kept_models import readable_connections
 from cloud_agent.application.model_connection_status import model_efforts, usable_runtimes
@@ -107,12 +108,14 @@ async def get_agent_config(
         github.credentials.forget_user(user["user_id"])
     (
         (repos, github_account),
+        named_projects,
         preference,
         model_connections,
         provided,
         listed,
     ) = await asyncio.gather(
         _repositories_and_account(store, github, user["user_id"]),
+        _named_projects_for_user(store, user["user_id"]),
         _model_preference_for_user(store, user["user_id"]),
         _model_connections_for_user(store, user["user_id"]),
         _provided_sources(store),
@@ -165,6 +168,7 @@ async def get_agent_config(
     ]
     return AgentConfigResponse(
         repos=repos,
+        named_projects=named_projects,
         runtimes=runtimes,
         sign_in_only_runtimes=[runtime for runtime in runtimes if not runtime_protocol(runtime)],
         kept_sign_in_runtimes=kept_sign_in_runtimes(),
@@ -269,3 +273,12 @@ async def _listed_subscription_models(
     if store is None:
         return {}
     return await store.subscription_models.listed_models(user_id=user_id)
+
+
+async def _named_projects_for_user(store: _ConfigStorage | None, user_id: str) -> list[Any]:
+    """The owner's active named projects; none when the store does not carry them."""
+    projects = getattr(store, "projects", None)
+    list_fn = getattr(projects, "list_named_projects", None)
+    if list_fn is None:
+        return []
+    return [_project_response(row) for row in await list_fn(user_id=user_id)]

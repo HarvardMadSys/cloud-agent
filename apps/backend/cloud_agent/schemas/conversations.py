@@ -13,6 +13,10 @@ from cloud_agent.schemas.jobs import (
 from cloud_agent.schemas.messages import (
     AgentThreadMessageResponse,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
+from cloud_agent.schemas.projects import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
+    ProjectRepositoryView,
+    ThreadRepositoryView,
+)
 
 AgentSessionState = Literal[
     "running", "queued", "idle", "needs_review", "done", "failed", "cancelled"
@@ -42,8 +46,10 @@ class AgentSessionResponse(BaseModel):
 class AgentSessionProjectCount(BaseModel):
     """A project facet after archive, title and state filters, before repo."""
 
-    #: Null is the temporary workspaces.
+    #: Null is the temporary workspaces unless ``project_id`` names a named project.
     repo: str | None
+    project_id: str | None = Field(None, exclude_if=lambda value: value is None)
+    project_name: str | None = Field(None, exclude_if=lambda value: value is None)
     count: int
 
 
@@ -176,10 +182,14 @@ class AgentReadReceiptsResponse(BaseModel):
 
 
 class AgentProject(BaseModel):
-    """One repo the caller has run tasks in, summarized for the task tree."""
+    """One repo or named project the caller works in, summarized for the task tree."""
 
-    #: Null groups the temporary workspaces.
+    #: Null groups the temporary workspaces unless ``project_id`` is set.
     repo: str | None
+    project_id: str | None = None
+    project_name: str | None = None
+    project_revision: int | None = None
+    repositories: list[ProjectRepositoryView] = Field(default_factory=list)
     # Conversations, not turns.
     task_count: int
     # Non-terminal jobs.
@@ -250,8 +260,11 @@ class AgentThreadResponse(BaseModel):
     """Conversation context and runs for the thread containing a job."""
 
     thread_id: str
-    #: Null for a temporary workspace.
+    #: Null for a temporary workspace or a named project.
     repo: str | None
+    project_id: str | None = None
+    project_name: str | None = None
+    repositories: list[ThreadRepositoryView] = Field(default_factory=list)
     title: str
     messages: list[AgentThreadMessageResponse]
     jobs: list[AgentJobResponse]

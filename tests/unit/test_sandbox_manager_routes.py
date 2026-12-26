@@ -290,7 +290,14 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
     # Added after this list was frozen: a download past the preview's bound.
     ("GET", "/workspaces/{workspace_id}/files/bytes", "file_bytes", _ANY, None, ("path",)),
     # Added after this list was frozen: a changed picture as it was.
-    ("GET", "/workspaces/{workspace_id}/git/file", "git_file", _ANY, None, ("path", "base_sha")),
+    (
+        "GET",
+        "/workspaces/{workspace_id}/git/file",
+        "git_file",
+        _ANY,
+        None,
+        ("path", "base_sha", "mounts"),
+    ),
     (
         "GET",
         "/workspaces/{workspace_id}/artifacts/images",
@@ -411,7 +418,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "git",
         _ANY,
         None,
-        ("base_sha", "metadata", "changes_limit"),
+        ("base_sha", "metadata", "changes_limit", "mounts"),
     ),
 )
 

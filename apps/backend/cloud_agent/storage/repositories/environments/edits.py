@@ -85,18 +85,20 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
         candidate: builtins.list[EnvironmentVariable],
         *,
         team: bool = False,
+        project_id: str | None = None,
     ) -> None:
         if len(candidate) > MAX_VARIABLES:
             raise EnvironmentInputError("An environment accepts at most 100 variables")
         if team:
             # The combined limits are checked per member, when a task binds it.
             merge_variables(candidate)
-        elif repo is None:
+        elif repo is None and project_id is None:
             merge_variables(candidate)
             rows = await conn.fetch(
                 "SELECT e.name,v.id FROM agent_environments e JOIN agent_environment_versions v "
                 "ON v.environment_id=e.id AND v.revision=e.revision WHERE e.user_id=$1 "
-                "AND e.team_id IS NULL AND e.repo IS NOT NULL AND e.archived_at IS NULL",
+                "AND e.team_id IS NULL AND (e.repo IS NOT NULL OR e.project_id IS NOT NULL) "
+                "AND e.archived_at IS NULL",
                 user_id,
             )
             for row in rows:
@@ -124,13 +126,15 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
         name: str,
         document: dict[str, Any],
         edits: builtins.list[dict[str, Any]],
+        *,
+        project_id: str | None = None,
     ) -> tuple[dict[str, Any], str, builtins.list[VariableEdit]]:
         """The scripts, name and variable edits of a save, checked on their own."""
         scripts = EnvironmentScripts.model_validate(document).model_dump(mode="json")
         name = name.strip()
         if not 1 <= len(name) <= 80:
             raise EnvironmentInputError("Environment name must have 1-80 characters")
-        if repo is None and any(scripts.values()):
+        if repo is None and project_id is None and any(scripts.values()):
             raise EnvironmentInputError("Global scope accepts only variables")
         parsed = [VariableEdit.model_validate(e) for e in edits]
         if len(parsed) != len({e.name for e in parsed}):
@@ -142,7 +146,8 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
         """Refuse an import previewed against other global variables than the current ones."""
         actual_global = (
             await conn.fetchval(
-                "SELECT revision FROM agent_environments WHERE user_id=$1 AND repo IS NULL",
+                "SELECT revision FROM agent_environments "
+                "WHERE user_id=$1 AND repo IS NULL AND project_id IS NULL",
                 user_id,
             )
             or 0
@@ -217,7 +222,8 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
         """The environment a save changes, at ``revision``, and whether the save created it."""
         if environment_id is None and repo is None:
             existing = await conn.fetchrow(
-                "SELECT * FROM agent_environments WHERE user_id=$1 AND repo IS NULL",
+                "SELECT * FROM agent_environments "
+                "WHERE user_id=$1 AND repo IS NULL AND project_id IS NULL",
                 user_id,
             )
             environment_id = existing["id"] if existing else None
@@ -503,3 +509,82 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
                 values,
                 [{"operation": "restore", "source_revision": source_revision}],
             )
+
+    @override
+    async def save_project_environment(
+        self,
+        user_id: str,
+        project_id: str,
+        *,
+        revision: int,
+        document: dict[str, Any],
+        edits: builtins.list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        from cloud_agent.domain.projects import ProjectNotFound
+
+        async with self._pool.acquire() as conn, conn.transaction():
+            await self._environment_lock(conn, user_id)
+            project = await conn.fetchrow(
+                "SELECT id, name FROM agent_projects "
+                "WHERE id=$1 AND user_id=$2 AND deleted_at IS NULL FOR SHARE",
+                project_id,
+                user_id,
+            )
+            if project is None:
+                raise ProjectNotFound("Project not found.")
+            scripts, env_name, parsed = self._save_input(
+                None, project["name"], document, edits, project_id=project_id
+            )
+            existing = await conn.fetchrow(
+                "SELECT * FROM agent_environments "
+                "WHERE user_id=$1 AND project_id=$2 AND archived_at IS NULL FOR UPDATE",
+                user_id,
+                project_id,
+            )
+            current_rev = int(existing["revision"]) if existing is not None else 0
+            if current_rev != revision:
+                raise EnvironmentConflict(
+                    "Environment changed; refresh before saving",
+                    current_revision=current_rev,
+                )
+            if existing is None:
+                row = dict(
+                    await conn.fetchrow(
+                        "INSERT INTO agent_environments"
+                        "(id,user_id,repo,project_id,name,normalized_name) "
+                        "VALUES($1,$2,NULL,$3,$4,$5) RETURNING *",
+                        _id(),
+                        user_id,
+                        project_id,
+                        env_name,
+                        env_name.casefold(),
+                    )
+                )
+            else:
+                row = dict(existing)
+                await conn.execute(
+                    "UPDATE agent_environments SET name=$2,normalized_name=$3 WHERE id=$1",
+                    row["id"],
+                    env_name,
+                    env_name.casefold(),
+                )
+            version = (
+                await self._environment_version(conn, row["id"], revision) if revision > 0 else None
+            )
+            old = await self._environment_stored_variables(conn, version["id"] if version else None)
+            values, changes = self._apply_variable_edits(old, parsed)
+            await self._environment_check_merged(
+                conn,
+                user_id,
+                None,
+                row["id"],
+                self._environment_decode(values),
+                project_id=project_id,
+            )
+            published = await self._environment_publish(
+                conn, {**row, "name": env_name}, scripts, values, changes
+            )
+        return {
+            "environment": published,
+            "globals": await self.get_global_environment(user_id),
+        }

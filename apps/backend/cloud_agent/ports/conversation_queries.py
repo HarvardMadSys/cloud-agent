@@ -164,6 +164,7 @@ class ConversationQueries(Protocol):
         limit: int = 50,
         archived: bool = False,
         repo: str | None = None,
+        project_id: str | None = None,
         temporary: bool = False,
     ) -> list[JobRow]:
         """List a user's jobs with pinned threads first, then newest first.
@@ -181,6 +182,7 @@ class ConversationQueries(Protocol):
         user_id: str,
         q: str = "",
         repo: str | None = None,
+        project_id: str | None = None,
         include_archived: bool = False,
         pinned: bool | None = None,
         limit: int = 50,
@@ -236,6 +238,7 @@ class ConversationQueries(Protocol):
         cursor: str | None = None,
         search: str | None = None,
         repo: str | None = None,
+        project_id: str | None = None,
         state: str | None = None,
         include_summary: bool = True,
         temporary: bool = False,

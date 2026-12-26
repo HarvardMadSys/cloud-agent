@@ -15,7 +15,7 @@ import { say } from '@/lib/i18n/translate';
 import { SIDEBAR_WIDTH_STORAGE_KEY, SIDEBAR_WIDTHS } from '@/lib/sidebarPlace';
 import { useWasDrawn } from '../opening';
 import { useAgentReads } from '../AgentReadProvider';
-import { scratchJobIds } from '@/lib/temporaryWorkspace';
+import { isNamedProject, scratchJobIds } from '@/lib/temporaryWorkspace';
 import { DeferredArchiveDeleteDialog } from './DeferredArchiveDeleteDialog';
 import { createProjectRefreshTracker } from './sidebarProjectRefresh';
 import { createSidebarReadQueue } from './sidebarReadQueue';
@@ -58,6 +58,11 @@ import {
   type SidebarPinUpdate,
   type RowActions,
 } from './SidebarRows';
+import {
+  projectFolderActions,
+  SidebarProjectModals,
+  useSidebarProjectModals,
+} from './useSidebarProjectModals';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
@@ -120,6 +125,7 @@ export function AgentsSidebar({
     error: projectsError,
     reload: reloadProjects,
   } = useAgentProjects(false, active);
+  const projectModals = useSidebarProjectModals(reloadProjects);
   const { refresh, refreshRef, reload, activityMoved } = useSidebarRefresh({
     active,
     userId,
@@ -418,10 +424,13 @@ export function AgentsSidebar({
               existing={baseFolders.map((folder) => folder.repo)}
               onSelect={(repo) => {
                 closeSearch();
+                if (isNamedProject(repo)) reloadProjects();
                 updatePreferences((old) => ({
                   ...old,
                   group: 'project',
-                  addedProjects: [...new Set([...old.addedProjects, repo])],
+                  addedProjects: isNamedProject(repo)
+                    ? old.addedProjects
+                    : [...new Set([...old.addedProjects, repo])],
                   expanded: { ...old.expanded, [repo]: true },
                 }));
               }}
@@ -535,6 +544,9 @@ export function AgentsSidebar({
                 <ProjectFolder
                   key={folder.repo}
                   repo={folder.repo}
+                  projectName={folder.project_name}
+                  repositories={folder.repositories}
+                  {...projectFolderActions(folder, projectModals)}
                   active={activeRepo === folder.repo}
                   activeCount={folder.active_count}
                   expanded={preferences.expanded[folder.repo] ?? folder.repo === defaultRepo}
@@ -603,6 +615,7 @@ export function AgentsSidebar({
           onConfirm={() => void confirmDelete(pendingDelete)}
         />
       ) : null}
+      <SidebarProjectModals shown={shown} modals={projectModals} />
     </>
   );
 }

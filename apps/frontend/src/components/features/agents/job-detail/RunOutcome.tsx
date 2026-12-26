@@ -40,7 +40,7 @@ function offersDownload(
 
 /** Its own pull request, or the workspace's latest. */
 function turnPullRequestUrl(job: AgentJob): string | undefined {
-  return job.prUrl ?? job.workspacePrUrl;
+  return job.prUrl ?? job.workspacePrUrl ?? job.workspacePullRequests?.[0]?.url;
 }
 
 /** What lost a chat's session, by `lostContextCause`. */
@@ -194,12 +194,30 @@ function RunActions({
 }) {
   const t = useT();
   const { changes, download, prUrl } = actions;
+  const prs = job.workspacePullRequests ?? [];
   return (
     <>
       {changes ? <ViewChangesButton onOpenDiff={onOpenDiff} /> : null}
       {/* A temporary workspace has no repository: its files leave as a download. */}
       {download ? <TurnDownloadAction jobId={job.id} /> : null}
-      {prUrl ? (
+      {prs.length > 1 ? (
+        <>
+          {prs.map((pr) => (
+            <a
+              key={`${pr.repo}#${pr.number}`}
+              href={pr.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={TURN_ACTION}
+            >
+              <OpenPageIcon />
+              {t('outcome.openPrFor', { repo: pr.repo, number: pr.number })}
+            </a>
+          ))}
+          <ReviewButton onReview={onReview} className={TURN_ACTION} />
+          <WatchPullRequestButton onWatchPr={onWatchPr} className={TURN_ACTION} />
+        </>
+      ) : prUrl ? (
         <>
           <a href={prUrl} target="_blank" rel="noopener noreferrer" className={TURN_ACTION}>
             <OpenPageIcon />

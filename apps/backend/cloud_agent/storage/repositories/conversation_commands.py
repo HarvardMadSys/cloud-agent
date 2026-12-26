@@ -155,6 +155,8 @@ class PostgresConversationCommands(ConversationCommands):
         *,
         user_id: str,
         repo: str | None,
+        project_id: str | None = None,
+        thread_repositories: list[dict[str, Any]] | None = None,
         task_prompt: str,
         runtime: str,
         model: str,
@@ -192,16 +194,18 @@ class PostgresConversationCommands(ConversationCommands):
         user_input_seq = 1 if goal is not None else 0
         try:
             async with self._pool.acquire() as conn, conn.transaction():
-                binding_id = await bind_environment(conn, user_id, repo, environment_selection)
+                binding_id = await bind_environment(
+                    conn, user_id, repo, environment_selection, project_id=project_id
+                )
                 await conn.execute(
                     """
                     INSERT INTO agent_threads
-                        (id, user_id, repo, title, title_source,
+                        (id, user_id, repo, project_id, title, title_source,
                          execution_profile,
                          goal_id, goal_objective, goal_state, goal_max_rounds,
                          goal_revision, goal_created_at, goal_updated_at,
                          user_input_seq, plugins, environment_binding_id)
-                    VALUES ($1, $2, $3, $4, 'fallback', $5,
+                    VALUES ($1, $2, $3, $12, $4, 'fallback', $5,
                             CASE WHEN $6::text IS NULL THEN NULL ELSE $8 END,
                             $6, CASE WHEN $6::text IS NULL THEN NULL ELSE 'active' END,
                             $7,
@@ -222,7 +226,27 @@ class PostgresConversationCommands(ConversationCommands):
                     user_input_seq,
                     json.dumps(plugins or []),
                     binding_id,
+                    project_id,
                 )
+                if thread_repositories:
+                    await conn.executemany(
+                        """
+                        INSERT INTO agent_thread_repositories
+                            (thread_id, user_id, repo, mount_path, base_sha, ordinal)
+                        VALUES ($1, $2, $3, $4, $5, $6)
+                        """,
+                        [
+                            (
+                                thread_id,
+                                user_id,
+                                item["repo"],
+                                item["mount_path"],
+                                item.get("base_sha"),
+                                int(item.get("ordinal", idx)),
+                            )
+                            for idx, item in enumerate(thread_repositories)
+                        ],
+                    )
                 await write_mcp_bindings(conn, thread_id=thread_id, bindings=mcp_bindings)
                 if ssh_server_ids:
                     await enable_ssh_servers(

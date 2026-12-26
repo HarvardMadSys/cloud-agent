@@ -6,6 +6,7 @@ import json
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic_core import InitErrorDetails, ValidationError
 
 from cloud_agent.attachments.models import (
     AttachmentRef,  # noqa: TC001 — Pydantic resolves annotations at runtime.
@@ -15,6 +16,7 @@ from cloud_agent.domain.goals import (  # noqa: TC001 — Pydantic resolves anno
     GoalReportOutcome,
     GoalReportParse,
 )
+from cloud_agent.domain.projects import PROJECT_ID_PATTERN
 from cloud_agent.domain.source_control import REPO_PATTERN, is_ref_name
 from cloud_agent.goals.models import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
     GoalView,
@@ -26,6 +28,9 @@ from cloud_agent.schemas.goals import (  # noqa: TC001 — Pydantic resolves ann
 from cloud_agent.schemas.mcp import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
     McpBindingInput,
     McpBindingSummary,
+)
+from cloud_agent.schemas.projects import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
+    ThreadRepositoryView,
 )
 from cloud_agent.schemas.resources import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
     AgentAttemptSummary,
@@ -60,12 +65,18 @@ class AgentJobCreate(BaseModel):
     """Request body for creating an agent job."""
 
     repo: str | None = Field(
-        ...,
+        None,
         # Interpolated into a clone URL, and git reads a leading `-` as an option.
         pattern=REPO_PATTERN,
         max_length=140,
-        # Required: a client that leaves it out must not get a workspace with no repository.
+        # Required unless project_id is supplied: omitting both is refused below.
         description="Target repository, 'owner/name'; null starts an empty temporary workspace.",
+    )
+    project_id: str | None = Field(
+        None,
+        pattern=PROJECT_ID_PATTERN,
+        max_length=40,
+        description="Target named multi-repository project id, mutually exclusive with `repo`.",
     )
     task_prompt: str = Field(
         ..., min_length=1, max_length=100_000, description="What the agent should do."
@@ -154,15 +165,37 @@ class AgentJobCreate(BaseModel):
     @classmethod
     def execution_profile_is_server_owned(cls, value: Any) -> Any:
         """Refuse an apparent profile choice instead of silently ignoring it."""
-        if isinstance(value, dict) and "execution_profile" in value:
-            raise ValueError(
-                "execution_profile is server-owned; callers cannot select or downgrade it"
-            )
+        if isinstance(value, dict):
+            if "execution_profile" in value:
+                raise ValueError(
+                    "execution_profile is server-owned; callers cannot select or downgrade it"
+                )
+            if "repo" not in value and value.get("project_id") is None:
+                raise ValidationError.from_exception_data(
+                    cls.__name__,
+                    [InitErrorDetails(type="missing", loc=("repo",), input=value)],
+                )
         return value
 
     @model_validator(mode="after")
     def temporary_workspace_names_no_repository(self) -> AgentJobCreate:
-        """Refuse a branch, commit or repository environment without a repository."""
+        """Enforce exclusive target selection (repo, project_id or explicit null temporary)."""
+        if self.project_id is not None:
+            if self.repo is not None:
+                raise ValueError("repo and project_id cannot be combined")
+            named = [
+                name for name in ("base_ref", "base_sha", "environment_id") if getattr(self, name)
+            ]
+            if named:
+                raise ValueError(
+                    f"{', '.join(named)} must be omitted when project_id is set: "
+                    "a named project checks out its repositories' default branches and uses its built-in environment"
+                )
+            return self
+        if "repo" not in self.model_fields_set:
+            raise ValueError(
+                "repo is required (pass explicit null for a temporary workspace, or set project_id)"
+            )
         if self.repo is None:
             named = [
                 name for name in ("base_ref", "base_sha", "environment_id") if getattr(self, name)
@@ -203,6 +236,17 @@ NativeForkBlocker = Literal[
 ]
 
 
+class AgentPullRequestSummary(BaseModel):
+    """One pull request opened by a conversation's agent through the GitHub relay."""
+
+    repo: str
+    number: int
+    url: str
+    head_ref: str = ""
+    base_ref: str = ""
+    draft: bool = False
+
+
 class AgentJobResponse(BaseModel):
     """One agent job as returned to its owner."""
 
@@ -210,8 +254,11 @@ class AgentJobResponse(BaseModel):
     thread_id: str
     parent_job_id: str | None = None
     turn_no: int
-    #: Null for a temporary workspace.
+    #: Null for a temporary workspace or a named multi-repository project.
     repo: str | None
+    project_id: str | None = None
+    project_name: str | None = None
+    repositories: list[ThreadRepositoryView] = Field(default_factory=list)
     task_prompt: str
     #: Thread pages may preview wide fields; ``GET /jobs/{id}`` returns full detail.
     thread_preview: bool = False
@@ -284,6 +331,10 @@ class AgentJobResponse(BaseModel):
     workspace_pr_url: str | None = Field(
         None,
         description="The newest pull request the conversation's agent opened through the GitHub relay.",
+    )
+    workspace_pull_requests: list[AgentPullRequestSummary] = Field(
+        default_factory=list,
+        description="All pull requests opened by this conversation through the GitHub relay, newest first.",
     )
     workspace_epoch: int | None = None
     # The newest attempt's clocks, not queue time or a sum across attempts.

@@ -32,14 +32,30 @@ class PostgresGitHubRelayRepository(GitHubRelayRepository):
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
-                SELECT j.id AS job_id, a.id AS attempt_id, j.thread_id, j.user_id, t.repo
+                SELECT j.id AS job_id, a.id AS attempt_id, j.thread_id, j.user_id, t.repo,
+                       CASE
+                           WHEN t.repo IS NOT NULL THEN ARRAY[t.repo]
+                           WHEN t.project_id IS NOT NULL THEN ARRAY(
+                               SELECT tr.repo
+                               FROM agent_thread_repositories tr
+                               WHERE tr.thread_id = t.id
+                               ORDER BY tr.ordinal
+                           )
+                           ELSE ARRAY[]::text[]
+                       END AS repos
                 FROM {RESIDENCY_CALLER_FROM}
                 WHERE {live_residency_caller_sql("$1", "$2")}
                 """,
                 thread_id,
                 residency_generation,
             )
-        return dict(row) if row is not None else None
+        if row is None:
+            return None
+        result = dict(row)
+        raw_repos = tuple(result.pop("repos", None) or ())
+        if result.get("repo") is None and raw_repos:
+            result["repos"] = raw_repos
+        return result
 
     @override
     async def record_pull_request(

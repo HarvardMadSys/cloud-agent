@@ -659,39 +659,36 @@ describe('sidebar navigation interactions', () => {
     );
     expect(screen.getByRole('link', { name: 'Renamed task · owner/repo' })).toBeInTheDocument();
   });
-
   it('adds an empty authorized workspace, exits flat search and restores it without duplicates', async () => {
-    localStorage.setItem(
-      sidebarPreferencesKey('alice'),
-      JSON.stringify({ ...DEFAULT_PREFERENCES, group: 'flat' }),
-    );
+    const prefKey = sidebarPreferencesKey('alice');
+    localStorage.setItem(prefKey, JSON.stringify({ ...DEFAULT_PREFERENCES, group: 'flat' }));
     api.config.mockResolvedValue({ repos: ['owner/empty', 'owner/repo'], github_connected: true });
     api.list.mockImplementation(async ({ repo }: { repo?: string }) => ({
       conversations: repo === 'owner/empty' ? [] : base,
       next_cursor: null,
     }));
-    const view = render(<AgentsSidebar />);
+    const { unmount } = render(<AgentsSidebar />);
     await screen.findByRole('link', { name: 'Task a · owner/repo' });
     fireEvent.click(screen.getByRole('button', { name: 'Search and filter tasks' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks' }), {
       target: { value: 'anything' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'owner/empty' }));
+    const addProject = async (label: string) => {
+      fireEvent.click(screen.getByRole('button', { name: 'New project' }));
+      fireEvent.click(await screen.findByRole('button', { name: label }));
+      fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
+    };
+    await addProject('owner/empty');
     expect(screen.queryByRole('textbox', { name: 'Search tasks' })).not.toBeInTheDocument();
     expect(screen.getByTitle('owner/empty')).toHaveAttribute('aria-expanded', 'true');
-    const saved = JSON.parse(localStorage.getItem(sidebarPreferencesKey('alice'))!);
-    expect(saved.group).toBe('project');
-    expect(saved.addedProjects).toEqual(['owner/empty']);
-    expect(saved.manualInitialized).toBe(false);
-    view.unmount();
+    const { group, addedProjects, manualInitialized } = JSON.parse(localStorage.getItem(prefKey)!);
+    expect([group, addedProjects, manualInitialized]).toEqual(['project', ['owner/empty'], false]);
+    unmount();
     render(<AgentsSidebar />);
     expect(await screen.findByTitle('owner/empty')).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'owner/empty · Already added' }));
+    await addProject('owner/empty · Already added');
     expect(screen.getAllByTitle('owner/empty')).toHaveLength(1);
-    const preferences = JSON.parse(localStorage.getItem(sidebarPreferencesKey('alice'))!);
-    expect(preferences.addedProjects).toEqual(['owner/empty']);
+    expect(JSON.parse(localStorage.getItem(prefKey)!).addedProjects).toEqual(['owner/empty']);
   });
   it('marks a running chat as running and clears completion unread dots when opened', async () => {
     const running = conversation('a');

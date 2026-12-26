@@ -201,6 +201,18 @@ def _write_source_tar(
     return written
 
 
+def _has_git_checkout(root: pathlib.Path) -> bool:
+    if not root.is_dir():
+        return False
+    if (root / ".git").exists():
+        return True
+    children = list(root.iterdir())
+    return bool(children) and all(
+        child.is_dir() and not child.is_symlink() and (child / ".git").exists()
+        for child in children
+    )
+
+
 def build_source_archive(
     workdir: str,
     out: BinaryIO,
@@ -225,7 +237,7 @@ def build_source_archive(
         raise ValueError("source archive entry limit must be positive")
     if max_manifest_bytes <= 0:
         raise ValueError("source archive manifest size limit must be positive")
-    if not root.is_dir() or not (root / ".git").exists():
+    if not _has_git_checkout(root):
         raise SandboxError("source preparer produced no Git checkout")
 
     try:

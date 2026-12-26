@@ -1,5 +1,7 @@
+import { namedProjectId, namedProjectKey } from '@/lib/temporaryWorkspace';
 import { fetchWithAuth } from './client';
 import type { ApiSchemas } from './generated';
+import { recordNamedMemoryProject } from './memoryProjectLabels';
 import {
   getJson,
   jsonOrThrowKeeping,
@@ -12,21 +14,45 @@ import type { Sent } from './sent';
 
 const MEMORIES = '/v1/agent/memories';
 
-/** `native` `origin`: imported from the notes an agent's own CLI kept in a chat's sandbox. */
-export type AgentMemory = Sent<ApiSchemas['AgentMemoryView']>;
+/**
+ * `native` `origin`: imported from the notes an agent's own CLI kept in a chat's sandbox.
+ * The server omits `project_id` unless the memory belongs to a Named Project.
+ */
+export type AgentMemory = Sent<Omit<ApiSchemas['AgentMemoryView'], 'project_id'>> &
+  Pick<ApiSchemas['AgentMemoryView'], 'project_id'>;
 
 /**
- * The user's (`repo` null) or one repository's. `native_import` is never on for the user's scope;
- * `pending` memories reach no task until the owner approves them.
+ * The user's (`repo` null), one repository's, or one Named Project's (`:project:<id>`).
+ * `native_import` is never on for the user's scope; `pending` waits for approval.
  */
-export type AgentMemoryScope = Sent<ApiSchemas['AgentMemoryScopeView']>;
+export type AgentMemoryScope = Sent<
+  Omit<ApiSchemas['AgentMemoryScopeView'], 'project_id' | 'memories' | 'pending' | 'archived'>
+> &
+  Pick<ApiSchemas['AgentMemoryScopeView'], 'project_id'> & {
+    memories: AgentMemory[];
+    pending: AgentMemory[];
+    archived: AgentMemory[];
+  };
+
+function queryScopeTarget(scope: string | null): { repo: string | null } | { project_id: string } {
+  const projectId = namedProjectId(scope);
+  return projectId ? { project_id: projectId } : { repo: scope };
+}
+
+function bodyScopeTarget(scope: string | null): { repo: string | null; project_id?: string } {
+  const projectId = namedProjectId(scope);
+  return projectId ? { repo: null, project_id: projectId } : { repo: scope };
+}
 
 export async function getMemories(
   repo: string | null,
   signal?: AbortSignal,
   archiveCursor?: string,
 ): Promise<AgentMemoryScope> {
-  return getJson(withQuery(MEMORIES, { repo, archive_cursor: archiveCursor }), signal);
+  return getJson(
+    withQuery(MEMORIES, { ...queryScopeTarget(repo), archive_cursor: archiveCursor }),
+    signal,
+  );
 }
 
 /** Send a memory's text; a refusal of it keeps why (`length`, `credential` or `temporary`). */
@@ -45,7 +71,7 @@ export async function addMemory(
   content: string,
   signal?: AbortSignal,
 ): Promise<AgentMemory> {
-  return sendContent(MEMORIES, jsonRequest('POST', { repo, content }, signal));
+  return sendContent(MEMORIES, jsonRequest('POST', { ...bodyScopeTarget(repo), content }, signal));
 }
 
 export async function updateMemory(
@@ -56,7 +82,11 @@ export async function updateMemory(
 ): Promise<AgentMemory> {
   return sendContent(
     `${MEMORIES}/${encodeURIComponent(memory.id)}`,
-    jsonRequest('PATCH', { content, repo, expected_version: memory.version }, signal),
+    jsonRequest(
+      'PATCH',
+      { content, ...bodyScopeTarget(repo), expected_version: memory.version },
+      signal,
+    ),
   );
 }
 
@@ -88,7 +118,7 @@ export async function approveMemory(
 }
 
 export async function clearMemories(repo: string | null, signal?: AbortSignal): Promise<void> {
-  await requestOk(withQuery(MEMORIES, { repo }), {
+  await requestOk(withQuery(MEMORIES, queryScopeTarget(repo)), {
     method: 'DELETE',
     signal,
   });
@@ -99,7 +129,10 @@ export async function setMemoryEnabled(
   enabled: boolean,
   signal?: AbortSignal,
 ): Promise<AgentMemoryScope> {
-  return requestJson(`${MEMORIES}/settings`, jsonRequest('PUT', { repo, enabled }, signal));
+  return requestJson(
+    `${MEMORIES}/settings`,
+    jsonRequest('PUT', { ...bodyScopeTarget(repo), enabled }, signal),
+  );
 }
 
 export async function setNativeImport(
@@ -109,10 +142,20 @@ export async function setNativeImport(
 ): Promise<AgentMemoryScope> {
   return requestJson(
     `${MEMORIES}/settings/native-import`,
-    jsonRequest('PUT', { repo, enabled }, signal),
+    jsonRequest('PUT', { ...bodyScopeTarget(repo), enabled }, signal),
   );
 }
 
 export async function getMemoryProjects(signal?: AbortSignal): Promise<string[]> {
-  return (await getJson<{ projects: string[] }>(`${MEMORIES}/projects`, signal)).projects;
+  const res = await getJson<{
+    projects: string[];
+    named_projects?: { id: string; name: string }[];
+  }>(`${MEMORIES}/projects`, signal);
+  const namedKeys: string[] = [];
+  for (const item of res.named_projects ?? []) {
+    const key = namedProjectKey(item.id);
+    recordNamedMemoryProject(key, item.name);
+    namedKeys.push(key);
+  }
+  return [...namedKeys, ...res.projects];
 }

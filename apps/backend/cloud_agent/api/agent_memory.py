@@ -7,12 +7,13 @@ from typing import TYPE_CHECKING, Any, Protocol
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import SensitiveRoute
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import error_detail, typed_error
+from cloud_agent.domain.projects import PROJECT_ID_PATTERN
 from cloud_agent.memory.agent_memory import (
     MEMORY_CONTENT_LIMIT,
     AgentMemoryConflict,
@@ -57,19 +58,27 @@ router = APIRouter(
 )
 
 _REPO = Query(None, min_length=1, max_length=140, pattern=r"\S")
+_PROJECT_ID = Query(None, pattern=PROJECT_ID_PATTERN, max_length=64)
 
 
 class _MemoryStorage(Protocol):
     agent_memory: AgentMemoryRepository
 
 
-class _Repo(BaseModel):
+class _ScopeBody(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     repo: str | None = Field(min_length=1, max_length=140, pattern=r"\S")
+    project_id: str | None = Field(None, pattern=PROJECT_ID_PATTERN, max_length=64)
+
+    @model_validator(mode="after")
+    def _single_scope_target(self) -> _ScopeBody:
+        if self.repo is not None and self.project_id is not None:
+            raise ValueError("repo and project_id cannot both be set")
+        return self
 
 
-class AddMemory(_Repo):
-    """A memory the owner writes; ``repo`` is null for every project."""
+class AddMemory(_ScopeBody):
+    """A memory the owner writes; ``repo`` and ``project_id`` are null for all projects."""
 
     content: str = Field(min_length=1, max_length=MEMORY_CONTENT_LIMIT)
 
@@ -85,6 +94,11 @@ class MemoryVersion(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
     expected_version: DbBigint = Field(ge=0)
+
+
+def _check_query_scope(repo: str | None, project_id: str | None) -> None:
+    if repo is not None and project_id is not None:
+        raise typed_error(422, "invalid_request", "Pass at most one of repo or project_id.")
 
 
 def _content(content: str) -> str:
@@ -116,43 +130,61 @@ def _failure(exc: ValueError) -> HTTPException:
 @router.get("", response_model=AgentMemoryScopeView)
 async def list_memories(
     repo: str | None = _REPO,
+    project_id: str | None = _PROJECT_ID,
     archive_cursor: str | None = Query(None, max_length=256),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _MemoryStorage | None = Depends(get_storage),
 ) -> AgentMemoryScopeView:
-    """Read the owner's memories for every project, or for one repository."""
+    """Read the owner's memories for every project, one repository, or one Named Project."""
+    _check_query_scope(repo, project_id)
     repository = require_store(store).agent_memory
+    kwargs: dict[str, Any] = {}
+    if project_id is not None:
+        kwargs["project_id"] = project_id
+    if archive_cursor is not None:
+        kwargs["archive_cursor"] = archive_cursor
     try:
-        values = (
-            await repository.list_memories(user["user_id"], repo)
-            if archive_cursor is None
-            else await repository.list_memories(
-                user["user_id"], repo, archive_cursor=archive_cursor
-            )
-        )
+        values = await repository.list_memories(user["user_id"], repo, **kwargs)
     except ValueError:
         raise HTTPException(422, "Invalid archive cursor") from None
     return AgentMemoryScopeView.model_validate(values)
 
 
-class MemorySetting(_Repo):
-    """Turn one scope's memory on or off; ``repo`` is null for every project."""
+class MemorySetting(_ScopeBody):
+    """Turn one scope's memory on or off; ``repo`` and ``project_id`` are null for all projects."""
 
     enabled: bool
 
 
 class NativeImportSetting(BaseModel):
-    """Turn importing one repository's sandbox notes into its memory on or off."""
+    """Turn importing one repository's or Named Project's sandbox notes into its memory on or off."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    repo: str = Field(min_length=1, max_length=140, pattern=r"\S")
+    repo: str | None = Field(min_length=1, max_length=140, pattern=r"\S")
+    project_id: str | None = Field(None, pattern=PROJECT_ID_PATTERN, max_length=64)
     enabled: bool
+
+    @model_validator(mode="after")
+    def _require_exactly_one_target(self) -> NativeImportSetting:
+        if (self.repo is None) == (self.project_id is None):
+            raise ValueError("Pass exactly one of repo or project_id")
+        return self
+
+
+class MemoryNamedProject(BaseModel):
+    """One Named Project that can hold project memory."""
+
+    id: str
+    name: str
 
 
 class MemoryProjects(BaseModel):
-    """Repositories that can have project memory."""
+    """Repositories and Named Projects that can have project memory."""
 
     projects: list[str]
+    named_projects: list[MemoryNamedProject] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
 
 
 @router.get("/projects", response_model=MemoryProjects)
@@ -160,9 +192,15 @@ async def list_memory_projects(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _MemoryStorage | None = Depends(get_storage),
 ) -> MemoryProjects:
-    """List repositories the owner worked in or keeps memories for."""
-    projects = await require_store(store).agent_memory.memory_projects(user["user_id"])
-    return MemoryProjects(projects=projects)
+    """List repositories and Named Projects the owner worked in or keeps memories for."""
+    repo_store = require_store(store).agent_memory
+    projects = await repo_store.memory_projects(user["user_id"])
+    named_fn = getattr(repo_store, "memory_named_projects", None)
+    named = await named_fn(user["user_id"]) if callable(named_fn) else []
+    return MemoryProjects(
+        projects=projects,
+        named_projects=[MemoryNamedProject.model_validate(item) for item in named],
+    )
 
 
 @router.put("/settings", response_model=AgentMemoryScopeView)
@@ -172,8 +210,9 @@ async def set_memory_enabled(
     store: _MemoryStorage | None = Depends(get_storage),
 ) -> AgentMemoryScopeView:
     """Turn a scope off to stop showing its memories to tasks and refuse agent writes."""
+    kwargs = {"project_id": body.project_id} if body.project_id is not None else {}
     values = await require_store(store).agent_memory.set_memory_enabled(
-        user["user_id"], body.repo, body.enabled
+        user["user_id"], body.repo, body.enabled, **kwargs
     )
     return AgentMemoryScopeView.model_validate(values)
 
@@ -184,12 +223,10 @@ async def set_native_import(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _MemoryStorage | None = Depends(get_storage),
 ) -> AgentMemoryScopeView:
-    """Import the notes Claude Code keeps in this repository's chats, or stop.
-
-    Memories already imported stay until the owner removes them.
-    """
+    """Import the notes Claude Code keeps in this repository's or project's chats, or stop."""
+    kwargs = {"project_id": body.project_id} if body.project_id is not None else {}
     values = await require_store(store).agent_memory.set_native_import(
-        user["user_id"], body.repo, body.enabled
+        user["user_id"], body.repo, body.enabled, **kwargs
     )
     return AgentMemoryScopeView.model_validate(values)
 
@@ -201,9 +238,10 @@ async def add_memory(
     store: _MemoryStorage | None = Depends(get_storage),
 ) -> AgentMemoryView:
     """Save a memory the owner wrote; it applies from the next task."""
+    kwargs = {"project_id": body.project_id} if body.project_id is not None else {}
     try:
         values = await require_store(store).agent_memory.add_memory(
-            user["user_id"], body.repo, _content(body.content)
+            user["user_id"], body.repo, _content(body.content), **kwargs
         )
     except ValueError as exc:
         raise _failure(exc) from None
@@ -218,6 +256,7 @@ async def update_memory(
     store: _MemoryStorage | None = Depends(get_storage),
 ) -> AgentMemoryView:
     """Rewrite or move a memory; the owner's edit makes it manual."""
+    kwargs = {"project_id": body.project_id} if body.project_id is not None else {}
     try:
         values = await require_store(store).agent_memory.update_memory(
             user["user_id"],
@@ -225,6 +264,7 @@ async def update_memory(
             content=_content(body.content),
             repo=body.repo,
             expected_version=body.expected_version,
+            **kwargs,
         )
     except ValueError as exc:
         raise _failure(exc) from None
@@ -285,9 +325,12 @@ async def approve_memory(
 @router.delete("", status_code=204)
 async def clear_memories(
     repo: str | None = _REPO,
+    project_id: str | None = _PROJECT_ID,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _MemoryStorage | None = Depends(get_storage),
 ) -> Response:
-    """Delete every memory for every project, or for one repository."""
-    await require_store(store).agent_memory.clear_memories(user["user_id"], repo)
+    """Delete every memory for every project, one repository, or one Named Project."""
+    _check_query_scope(repo, project_id)
+    kwargs = {"project_id": project_id} if project_id is not None else {}
+    await require_store(store).agent_memory.clear_memories(user["user_id"], repo, **kwargs)
     return Response(status_code=204)

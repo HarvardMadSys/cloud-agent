@@ -9,6 +9,7 @@ from cloud_agent.domain.thread_history import THREAD_PAGE_BYTES, entry_key, hist
 from cloud_agent.schemas.conversations import AgentThreadForkSource, AgentThreadResponse
 from cloud_agent.schemas.jobs import AgentJobResponse  # noqa: TC001
 from cloud_agent.schemas.messages import AgentThreadMessageResponse
+from cloud_agent.schemas.projects import ThreadRepositoryView
 
 
 def message_response(message: dict[str, Any], offset: int = 0) -> AgentThreadMessageResponse:
@@ -55,6 +56,17 @@ def thread_response(thread: dict[str, Any]) -> AgentThreadResponse:
     response = AgentThreadResponse(
         thread_id=thread["id"],
         repo=thread["repo"],
+        project_id=thread.get("project_id"),
+        project_name=thread.get("project_name"),
+        repositories=[
+            ThreadRepositoryView(
+                repo=entry["repo"],
+                mount_path=entry["mount_path"],
+                base_sha=entry.get("base_sha"),
+                ordinal=int(entry.get("ordinal", idx)),
+            )
+            for idx, entry in enumerate(thread.get("thread_repositories") or [])
+        ],
         title=thread["title"],
         messages=[],
         jobs=[],

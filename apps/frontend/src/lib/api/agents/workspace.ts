@@ -80,9 +80,44 @@ export async function downloadAgentJobBaseFile(
   return resp.blob();
 }
 
-export type AgentGitWorkspaceMetadataApi = Sent<ApiSchemas['AgentGitWorkspaceMetadataResponse']>;
+export type AgentGitChangeApi = Sent<Omit<ApiSchemas['AgentGitChange'], 'repo' | 'mount_path'>> &
+  Pick<ApiSchemas['AgentGitChange'], 'repo' | 'mount_path'>;
 
-export type AgentGitWorkspaceApi = Sent<ApiSchemas['AgentGitWorkspaceResponse']>;
+export type AgentGitCommitApi = Sent<Omit<ApiSchemas['AgentGitCommit'], 'repo' | 'mount_path'>> &
+  Pick<ApiSchemas['AgentGitCommit'], 'repo' | 'mount_path'>;
+
+export type AgentGitLeftOutApi = Sent<Omit<ApiSchemas['AgentGitLeftOut'], 'repo' | 'mount_path'>> &
+  Pick<ApiSchemas['AgentGitLeftOut'], 'repo' | 'mount_path'>;
+
+export type AgentGitRepositoryMetadataApi = Sent<
+  Omit<ApiSchemas['AgentGitRepositoryMetadata'], 'changes'>
+> & {
+  changes: AgentGitChangeApi[];
+};
+
+export type AgentGitRepositoryWorkspaceApi = Sent<
+  Omit<ApiSchemas['AgentGitRepositoryWorkspace'], 'changes' | 'commits' | 'left_out'>
+> & {
+  changes: AgentGitChangeApi[];
+  commits: AgentGitCommitApi[];
+  left_out: AgentGitLeftOutApi[];
+};
+
+export type AgentGitWorkspaceMetadataApi = Sent<
+  Omit<ApiSchemas['AgentGitWorkspaceMetadataResponse'], 'changes' | 'repositories'>
+> & {
+  changes: AgentGitChangeApi[];
+  repositories?: AgentGitRepositoryMetadataApi[] | null;
+};
+
+export type AgentGitWorkspaceApi = Sent<
+  Omit<ApiSchemas['AgentGitWorkspaceResponse'], 'changes' | 'commits' | 'left_out' | 'repositories'>
+> & {
+  changes: AgentGitChangeApi[];
+  commits: AgentGitCommitApi[];
+  left_out: AgentGitLeftOutApi[];
+  repositories?: AgentGitRepositoryWorkspaceApi[] | null;
+};
 
 /** The most changed files a status read lists. A longer list is read when it is shown. */
 const LISTED_CHANGES = 200;

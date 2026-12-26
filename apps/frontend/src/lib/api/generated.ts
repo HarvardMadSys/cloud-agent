@@ -146,9 +146,10 @@ export interface ApiSchemas {
     source_bundle_base64: string;
     timeout_seconds?: number;
   };
-  /** A memory the owner writes; ``repo`` is null for every project. */
+  /** A memory the owner writes; ``repo`` and ``project_id`` are null for all projects. */
   AddMemory: {
     content: string;
+    project_id?: string | null;
     repo: string | null;
   };
   /** One model id to add to a connection's list. */
@@ -826,6 +827,8 @@ export interface ApiSchemas {
     model_connections_enabled?: boolean;
     /** The provider this owner can create or link an account at, if any. */
     model_sign_in?: ApiSchemas['ModelSignInOffer'] | null;
+    /** Named multi-repository projects owned by the caller; omitted when empty. */
+    named_projects?: ApiSchemas['NamedProjectResponse'][];
     /** Runtime ids that support plugins installed at sandbox initialization. */
     plugin_runtimes?: string[];
     /** Connections this deployment provides to every admitted owner. */
@@ -865,22 +868,51 @@ export interface ApiSchemas {
   /** One worktree status row. */
   AgentGitChange: {
     code: string;
+    mount_path?: string | null;
     path: string;
+    repo?: string | null;
   };
   /** One recent commit visible from the worktree. */
   AgentGitCommit: {
     author: string;
     authored_at: string;
+    mount_path?: string | null;
+    repo?: string | null;
     sha: string;
     short_sha: string;
     subject: string;
   };
   /** A path whose changes the patch cannot hold. */
   AgentGitLeftOut: {
+    mount_path?: string | null;
     /** A directory's ends with a slash. */
     path: string;
     /** unreadable: only the user that owns it may read it. no_commit: it is a repository of its own without a commit. */
     reason: 'unreadable' | 'no_commit';
+    repo?: string | null;
+  };
+  /** Per-repository metadata summary in a multi-repository Named Project workspace. */
+  AgentGitRepositoryMetadata: {
+    base_sha?: string | null;
+    branch?: string;
+    change_count?: number;
+    changes?: ApiSchemas['AgentGitChange'][];
+    mount_path: string;
+    repo: string;
+    revision: string;
+  };
+  /** Per-repository status, unified diff and commits in a Named Project workspace. */
+  AgentGitRepositoryWorkspace: {
+    base_sha?: string | null;
+    branch?: string;
+    change_count?: number;
+    changes?: ApiSchemas['AgentGitChange'][];
+    commits?: ApiSchemas['AgentGitCommit'][];
+    left_out?: ApiSchemas['AgentGitLeftOut'][];
+    mount_path: string;
+    patch?: string;
+    repo: string;
+    revision: string;
   };
   /** Cheap status and revision data for invalidating an on-demand Git view. */
   AgentGitWorkspaceMetadataResponse: {
@@ -890,6 +922,7 @@ export interface ApiSchemas {
     changes?: ApiSchemas['AgentGitChange'][];
     /** There are more changes than changes_limit: change_count counts them and changes is empty. */
     changes_omitted?: boolean;
+    repositories?: ApiSchemas['AgentGitRepositoryMetadata'][] | null;
     revision?: string | null;
     /** The full Git view is known to pass its size limit. Answered only with changes_limit; false when that is not known. */
     too_large?: boolean;
@@ -903,6 +936,7 @@ export interface ApiSchemas {
     commits?: ApiSchemas['AgentGitCommit'][];
     left_out?: ApiSchemas['AgentGitLeftOut'][];
     patch?: string;
+    repositories?: ApiSchemas['AgentGitRepositoryWorkspace'][] | null;
     revision?: string | null;
   };
   /** A stored observation as the admin page reads it, with the server's own accounting. */
@@ -992,10 +1026,12 @@ export interface ApiSchemas {
     model_connection_id?: string | null;
     /** Plugins installed for this chat during sandbox initialization. */
     plugins?: ApiSchemas['SandboxPlugin'][] | null;
+    /** Target named multi-repository project id, mutually exclusive with `repo`. */
+    project_id?: string | null;
     /** Null is Auto. A value the runtime and model do not both accept is a 400. */
     reasoning_effort?: string | null;
     /** Target repository, 'owner/name'; null starts an empty temporary workspace. */
-    repo: string | null;
+    repo?: string | null;
     /** Agent runtime id. */
     runtime?: string;
     /** Shell run before the agent starts. Omitted inherits the environment's; null disables it. */
@@ -1068,10 +1104,13 @@ export interface ApiSchemas {
     parent_job_id?: string | null;
     pinned_at?: string | null;
     plugins?: ApiSchemas['SandboxPlugin'][];
+    project_id?: string | null;
+    project_name?: string | null;
     /** The pull request this turn's agent opened, if it opened one. */
     published_pr_url?: string | null;
     reasoning_effort?: string | null;
     repo: string | null;
+    repositories?: ApiSchemas['ThreadRepositoryView'][];
     resident_state?: 'stopped' | 'starting' | 'live' | 'restarting' | 'lost' | null;
     resources?: ApiSchemas['AttemptResources'] | null;
     revision: number;
@@ -1095,13 +1134,15 @@ export interface ApiSchemas {
     workspace_epoch?: number | null;
     /** The newest pull request the conversation's agent opened through the GitHub relay. */
     workspace_pr_url?: string | null;
+    /** All pull requests opened by this conversation through the GitHub relay, newest first. */
+    workspace_pull_requests?: ApiSchemas['AgentPullRequestSummary'][];
     workspace_shared?: boolean;
   };
   /** Whether the sign-in just made in a chat's Terminal is now kept for the owner's chats. */
   AgentKeptSignInResponse: {
     kept: boolean;
   };
-  /** The memories of one scope: the user (``repo`` is null) or a repository. */
+  /** The memories of one scope: the user, a repository, or a Named Project. */
   AgentMemoryScopeView: {
     archived?: ApiSchemas['AgentMemoryView'][];
     archived_next_cursor?: string | null;
@@ -1109,6 +1150,7 @@ export interface ApiSchemas {
     memories?: ApiSchemas['AgentMemoryView'][];
     native_import?: boolean;
     pending?: ApiSchemas['AgentMemoryView'][];
+    project_id?: string | null;
     repo: string | null;
   };
   /** One durable memory as its owner sees it. */
@@ -1120,6 +1162,7 @@ export interface ApiSchemas {
     id: string;
     last_used_at?: string | null;
     origin: 'agent' | 'manual' | 'native';
+    project_id?: string | null;
     repo: string | null;
     source_job_ids?: string[];
     status: 'active' | 'archived' | 'pending';
@@ -1226,19 +1269,32 @@ export interface ApiSchemas {
     skill_ids?: number[] | null;
     state?: 'held' | 'queued' | null;
   };
-  /** One repo the caller has run tasks in, summarized for the task tree. */
+  /** One repo or named project the caller works in, summarized for the task tree. */
   AgentProject: {
     active_count: number;
     last_activity_at?: string | null;
     membership_token?: string | null;
     pinned_at?: string | null;
+    project_id?: string | null;
+    project_name?: string | null;
+    project_revision?: number | null;
     refresh_token?: string | null;
     repo: string | null;
+    repositories?: ApiSchemas['ProjectRepositoryView'][];
     task_count: number;
   };
   /** Every project the caller has tasks in, most recently active first. */
   AgentProjectListResponse: {
     projects: ApiSchemas['AgentProject'][];
+  };
+  /** One pull request opened by a conversation's agent through the GitHub relay. */
+  AgentPullRequestSummary: {
+    base_ref?: string;
+    draft?: boolean;
+    head_ref?: string;
+    number: number;
+    repo: string;
+    url: string;
   };
   /** A native question rendered without exposing its transport dialect. */
   AgentQuestion: {
@@ -1390,6 +1446,8 @@ export interface ApiSchemas {
   /** A project facet after archive, title and state filters, before repo. */
   AgentSessionProjectCount: {
     count: number;
+    project_id?: string | null;
+    project_name?: string | null;
     repo: string | null;
   };
   /** One conversation with its stable title and latest turn. */
@@ -1550,7 +1608,10 @@ export interface ApiSchemas {
     jobs: ApiSchemas['AgentJobResponse'][];
     messages: ApiSchemas['AgentThreadMessageResponse'][];
     next_cursor?: string | null;
+    project_id?: string | null;
+    project_name?: string | null;
     repo: string | null;
+    repositories?: ApiSchemas['ThreadRepositoryView'][];
     sync_cursor?: string | null;
     thread_id: string;
     title: string;
@@ -3806,13 +3867,20 @@ export interface ApiSchemas {
     running: boolean;
     scope: 'this_control_plane_process';
   };
-  /** Repositories that can have project memory. */
+  /** One Named Project that can hold project memory. */
+  MemoryNamedProject: {
+    id: string;
+    name: string;
+  };
+  /** Repositories and Named Projects that can have project memory. */
   MemoryProjects: {
+    named_projects?: ApiSchemas['MemoryNamedProject'][];
     projects: string[];
   };
-  /** Turn one scope's memory on or off; ``repo`` is null for every project. */
+  /** Turn one scope's memory on or off; ``repo`` and ``project_id`` are null for all projects. */
   MemorySetting: {
     enabled: boolean;
+    project_id?: string | null;
     repo: string | null;
   };
   /** The version the owner examined before removing, restoring or approving a memory. */
@@ -3929,10 +3997,44 @@ export interface ApiSchemas {
     status: 'ready' | 'unverified' | 'failed' | 'unsupported';
     unavailable?: Record<string, string[]>;
   };
-  /** Turn importing one repository's sandbox notes into its memory on or off. */
+  /** Create an owner-scoped named multi-repository project. */
+  NamedProjectCreateRequest: {
+    name: string;
+    repositories: ApiSchemas['ProjectRepositoryInput'][];
+  };
+  /** Outcome of soft-deleting a named project. */
+  NamedProjectDeleteResponse: {
+    affected_conversations?: number;
+    conversations_action: 'keep' | 'archive' | 'delete';
+    project_id: string;
+  };
+  /** The caller's active named projects. */
+  NamedProjectListResponse: {
+    projects: ApiSchemas['NamedProjectResponse'][];
+  };
+  /** One named project as returned to its owner. */
+  NamedProjectResponse: {
+    active_count?: number;
+    created_at?: string | null;
+    id: string;
+    last_activity_at?: string | null;
+    name: string;
+    repositories: ApiSchemas['ProjectRepositoryView'][];
+    revision: number;
+    task_count?: number;
+    updated_at?: string | null;
+  };
+  /** Update a named project's name and repository list at a reviewed revision. */
+  NamedProjectUpdateRequest: {
+    name: string;
+    repositories: ApiSchemas['ProjectRepositoryInput'][];
+    revision: number;
+  };
+  /** Turn importing one repository's or Named Project's sandbox notes into its memory on or off. */
   NativeImportSetting: {
     enabled: boolean;
-    repo: string;
+    project_id?: string | null;
+    repo: string | null;
   };
   /** One note as the host read it: its file name and its text. */
   NativeMemoryNote: {
@@ -4328,6 +4430,39 @@ export interface ApiSchemas {
     count: number;
     limit: number;
     runs: ApiSchemas['ProfilingRun'][];
+  };
+  /** A Named Project's built-in environment paired with inherited Global Variables. */
+  ProjectEnvironmentEnvelope: {
+    environment: ApiSchemas['ProjectEnvironmentView'];
+    globals: ApiSchemas['GlobalEnvironmentView'];
+  };
+  /** A Named Project's built-in 1:1 environment (`id` is null until first saved). */
+  ProjectEnvironmentView: {
+    actions?: ApiSchemas['EnvironmentAction'][];
+    archived?: boolean;
+    can_edit?: boolean;
+    id?: string | null;
+    name: string;
+    project_id: string;
+    repo?: null;
+    revision?: number;
+    setup_script?: string;
+    start_script?: string;
+    update_script?: string;
+    updated_at?: unknown;
+    variables?: ApiSchemas['SavedVariableView'][];
+    verify_script?: string;
+  };
+  /** One repository to bind to a named project, with an optional directory alias. */
+  ProjectRepositoryInput: {
+    mount_path?: string | null;
+    repo: string;
+  };
+  /** One bound repository in a named project. */
+  ProjectRepositoryView: {
+    mount_path: string;
+    ordinal?: number;
+    repo: string;
   };
   /** One clarification question and the owner's answer to it. */
   PromptRewriteAnswer: {
@@ -4820,6 +4955,16 @@ export interface ApiSchemas {
     setup_script?: string;
     start_script?: string;
     team_id?: string | null;
+    update_script?: string;
+    variables?: ApiSchemas['VariableEdit'][];
+    verify_script?: string;
+  };
+  /** Publish all scripts, actions, and variable edits for a Named Project's built-in environment. */
+  SaveProjectEnvironmentRequest: {
+    actions?: ApiSchemas['EnvironmentAction'][];
+    revision?: number;
+    setup_script?: string;
+    start_script?: string;
     update_script?: string;
     variables?: ApiSchemas['VariableEdit'][];
     verify_script?: string;
@@ -5353,6 +5498,13 @@ export interface ApiSchemas {
     tokens?: ApiSchemas['SessionTokens'] | null;
     turns: ApiSchemas['ContextTurn'][];
   };
+  /** One frozen repository snapshot on a conversation. */
+  ThreadRepositoryView: {
+    base_sha?: string | null;
+    mount_path: string;
+    ordinal?: number;
+    repo: string;
+  };
   /** Where the executions' time went. */
   ThreadTiming: {
     active_ms: number;
@@ -5518,6 +5670,7 @@ export interface ApiSchemas {
   UpdateMemory: {
     content: string;
     expected_version: number;
+    project_id?: string | null;
     repo: string | null;
   };
   /** Save names and optionally replace or remove the profile picture. */
@@ -5705,6 +5858,14 @@ export interface ApiSchemas {
     sandbox_runtime?: string | null;
     storage_low?: boolean;
   };
+  /** One bound repository in a Named Project conversation's frozen workspace snapshot. */
+  WorkerClaimRepository: {
+    base_sha?: string | null;
+    /** Read-only credential for this one repository. Never enters the sandbox. */
+    clone_token?: string | null;
+    mount_path: string;
+    repo: string;
+  };
   /** Worker request to claim the next queued job. */
   WorkerClaimRequest: {
     /** What this exact runner replica runs; required for every claim. */
@@ -5737,6 +5898,7 @@ export interface ApiSchemas {
     plugins?: ApiSchemas['SandboxPlugin'][];
     reasoning_effort?: string | null;
     repo: string | null;
+    repositories?: ApiSchemas['WorkerClaimRepository'][];
     runtime: string;
     runtime_version?: string | null;
     /** MCP servers the owner chose to run inside the sandbox. They carry no secret. */
@@ -5779,6 +5941,8 @@ export interface ApiSchemas {
     /** The commit the agent worked from; recorded only if the job carries none. */
     base_sha?: string | null;
     detail?: string | null;
+    /** Per-repository starting commits resolved for a Named Project conversation. */
+    repository_bases?: Record<string, unknown> | null;
     /** succeeded|failed|cancelled */
     state: string;
   };
@@ -5960,6 +6124,7 @@ export interface ApiSchemas {
     context_status: 'new' | 'live' | 'restored';
     idle_timeout_seconds?: number;
     native_session_id?: string | null;
+    repository_bases?: Record<string, unknown> | null;
     residency_generation: number;
     sandbox_generation: number;
   };

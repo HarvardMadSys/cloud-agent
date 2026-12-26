@@ -62,12 +62,14 @@ type Change = (signal: AbortSignal) => Promise<unknown>;
 export function MemoryScopePanel({
   account,
   repo,
+  scopeLabel,
   title,
   headerSlot,
 }: {
   /** Whose they are; the last ones read are kept under it. */
   account?: string;
   repo: string | null;
+  scopeLabel?: string;
   title?: React.ReactNode;
   headerSlot?: HTMLElement | null;
 }) {
@@ -174,7 +176,7 @@ export function MemoryScopePanel({
   }
 
   const clearTitle = repo
-    ? t('settings.projectMemory.confirmTitle', { repo })
+    ? t('settings.projectMemory.confirmTitle', { repo: scopeLabel ?? repo })
     : t('settings.memory.confirmTitle');
   // Clear deletes archived and waiting memories too. Its question, once open, can always be closed.
   const nothingToClear =
@@ -285,8 +287,7 @@ export function MemoryScopePanel({
                 onSave={async () => {
                   if (!editing || pending) return;
                   const text = editing.text.trim();
-                  if (!(await run((signal) => updateMemory(memory, text, memory.repo, signal))))
-                    return;
+                  if (!(await run((signal) => updateMemory(memory, text, repo, signal)))) return;
                   setEditing(null);
                   refocus(`edit:${memory.id}`);
                 }}

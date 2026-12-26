@@ -73,9 +73,11 @@ def public_environment(
     if isinstance(document, str):
         document = json.loads(document)
     team_id = row.get("team_id")
+    project_id = row.get("project_id")
     return {
         "id": row["id"],
         "repo": row["repo"],
+        **({"project_id": project_id} if project_id is not None else {}),
         "name": row["name"],
         "team": {"id": team_id, "name": row.get("team_name") or ""} if team_id else None,
         "can_edit": team_id is None or row.get("team_role") in {"owner", "admin"},

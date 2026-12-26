@@ -1,4 +1,5 @@
 import type { AgentConfigApi } from '@/lib/api/agents';
+import { isNamedProject } from '@/lib/temporaryWorkspace';
 import type { EnvironmentSelection } from '../environment/EnvironmentPicker';
 import { canRunInRepository } from './repositoryChoice';
 
@@ -42,7 +43,7 @@ export function runReadiness({
     canRunInRepository(config, repo, configRefreshing) &&
     task.trim().length > 0 &&
     !busy &&
-    !(repo && !environmentSelection && environmentStatus !== 'error') &&
+    !(repo && !isNamedProject(repo) && !environmentSelection && environmentStatus !== 'error') &&
     // A file still in flight has no id yet: running now would queue a job without the attachment.
     !uploading &&
     !pluginsBlocked &&

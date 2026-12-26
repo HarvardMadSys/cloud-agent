@@ -36,6 +36,9 @@ class JobRow(TypedDict):
     native_turn_no: int | None
     user_id: str
     repo: str | None
+    project_id: str | None
+    project_name: str | None
+    thread_repositories: list[dict[str, Any]]
     base_sha: str | None
     task_prompt: str
     title: str | None

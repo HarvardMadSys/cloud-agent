@@ -22,7 +22,6 @@
         "src/app/(agents)/admin/conversations/filters.ts",
         "src/app/(agents)/admin/hosts/CapacityChart.tsx",
         "src/components/features/agents/composer/PendingMessageQueue.tsx",
-        "src/components/features/agents/sidebar/AddWorkspace.tsx",
         "src/components/features/settings/ProfileSettings.tsx"
       ],
       "rules": { "complexity": ["error", 18] }
@@ -61,7 +60,10 @@
       "rules": { "complexity": ["error", 21] }
     },
     {
-      "files": ["src/components/features/agents/mcp/McpAddDialog.tsx"],
+      "files": [
+        "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
+        "src/components/features/agents/mcp/McpAddDialog.tsx"
+      ],
       "rules": { "complexity": ["error", 22] }
     },
     {
@@ -69,7 +71,10 @@
       "rules": { "complexity": ["error", 23] }
     },
     {
-      "files": ["src/app/(agents)/admin/settings/AgentVersions.tsx"],
+      "files": [
+        "src/app/(agents)/admin/settings/AgentVersions.tsx",
+        "src/components/features/agents/composer/TaskComposer.tsx"
+      ],
       "rules": { "complexity": ["error", 24] }
     },
     {
@@ -84,15 +89,8 @@
       "rules": { "complexity": ["error", 26] }
     },
     {
-      "files": [
-        "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
-        "src/components/features/agents/sidebar/ArchivedTasksView.tsx"
-      ],
+      "files": ["src/components/features/agents/sidebar/ArchivedTasksView.tsx"],
       "rules": { "complexity": ["error", 27] }
-    },
-    {
-      "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
-      "rules": { "complexity": ["error", 28] }
     },
     {
       "files": ["src/app/(agents)/admin/settings/page.tsx"],
@@ -115,10 +113,7 @@
       "rules": { "complexity": ["error", 32] }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/AddComputeServer.tsx",
-        "src/components/features/agents/composer/RepositoryPicker.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/hosts/AddComputeServer.tsx"],
       "rules": { "complexity": ["error", 33] }
     },
     {

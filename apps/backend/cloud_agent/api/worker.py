@@ -118,6 +118,7 @@ if TYPE_CHECKING:
         GoalWakeupRepository,
         OperationMeasurements,
         PendingMessageRepository,
+        ProjectRepository,
         ResidencyRepository,
         SandboxRepository,
         SkillRepository,
@@ -184,6 +185,7 @@ class _WorkerStorage(ClaimStorage, Protocol):
     goals: GoalRepository
     operation_measurements: OperationMeasurements
     pending_messages: PendingMessageRepository
+    projects: ProjectRepository
     residency: ResidencyRepository
     sandbox: SandboxRepository
     skills: SkillRepository
@@ -837,6 +839,14 @@ async def worker_settle_thread_sandbox(
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
     thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
+    if body.repository_bases:
+        recorded_bases = await job_store.projects.record_thread_repository_bases(
+            job_id=job_id,
+            **claims,
+            repository_bases=list(body.repository_bases.items()),
+        )
+        if not recorded_bases:
+            raise _lease_lost()
     row = await job_store.sandbox.settle_thread_sandbox(
         thread_id=thread_id,
         **claims,
@@ -1120,6 +1130,15 @@ async def worker_finish(
             raise typed_error(503, "workspace_unavailable", exc.message) from exc
     # Read before the outcome commits, so both land in one transaction.
     goal_envelope = await _goal_envelope_for_turn(job, job_store.conversation_queries)
+    if body.repository_bases:
+        recorded_bases = await job_store.projects.record_thread_repository_bases(
+            job_id=job_id,
+            **claims,
+            repository_bases=list(body.repository_bases.items()),
+        )
+        if not recorded_bases:
+            await restore()
+            raise _lease_lost()
     try:
         ok = await job_store.attempt_commands.transition(
             job_id=job_id,

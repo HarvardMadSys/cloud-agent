@@ -8,6 +8,7 @@ CLAIM_DEFAULTS: dict[str, Any] = {
     "parent_job_id": None,
     "turn_no": 1,
     "base_sha": None,
+    "repositories": [],
     "setup_script": None,
     "environment": None,
     "environment_snapshot": None,

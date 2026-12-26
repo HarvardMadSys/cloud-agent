@@ -6,7 +6,8 @@ import type { RefObject } from 'react';
 import { SubagentPaneToggle } from '../conversation/SubagentPane';
 import { ThreadActions } from '../conversation/ThreadActions';
 import { SharedWorkspaceBadge } from '../fork/ForkParent';
-import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
+import { isNamedProject, isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
+import { projectLabel, projectTitle } from '../sidebar/conversations';
 import {
   TranscriptPresentationControl,
   type TranscriptPresentationChange,
@@ -142,9 +143,13 @@ export function JobDetailHeader({
               {!isTemporaryWorkspace(job.repo) && (
                 <span
                   className="agent-conversation-repo min-w-0 truncate text-xs text-secondary"
-                  title={job.repo}
+                  title={
+                    isNamedProject(job.repo)
+                      ? projectTitle(job.repo, t, job.projectName, job.repositories)
+                      : job.repo
+                  }
                 >
-                  {job.repo}
+                  {isNamedProject(job.repo) ? projectLabel(job.repo, t, job.projectName) : job.repo}
                 </span>
               )}
               <ForkedFrom source={job.forkedFrom} />

@@ -103,7 +103,7 @@ function restartOf(
   job: AgentJobApi | null | undefined,
   turnFallback: AgentJob | null,
 ): Pick<RunFacts, 'repo' | 'prompt' | 'model' | 'restartable'> {
-  const repo = job ? projectKey(job.repo) : turnFallback?.repo;
+  const repo = job ? projectKey(job.repo, job.project_id) : turnFallback?.repo;
   const prompt = (job?.task_prompt ?? turnFallback?.prompt ?? '').trim();
   const model = job?.model ?? turnFallback?.model;
   const restartable = state === 'failed' && Boolean(repo && prompt && model);

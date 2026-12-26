@@ -21,12 +21,19 @@ export type AgentSessionApi = Omit<Sent<ApiSchemas['AgentSessionResponse']>, 'jo
   job: AgentJobApi;
 };
 
-/** `repo` null counts the temporary workspaces. */
-export type AgentSessionProjectApi = Sent<ApiSchemas['AgentSessionProjectCount']>;
+/** `repo` null counts the temporary workspaces unless `project_id` names a Named Project. */
+export type AgentSessionProjectApi = Sent<
+  Omit<ApiSchemas['AgentSessionProjectCount'], 'project_id' | 'project_name'>
+> &
+  Pick<ApiSchemas['AgentSessionProjectCount'], 'project_id' | 'project_name'>;
 
 /** `projects` honor search and state, but not the repository filter; null when omitted. */
-export type AgentSessionListApi = Omit<Sent<ApiSchemas['AgentSessionListResponse']>, 'sessions'> & {
+export type AgentSessionListApi = Omit<
+  Sent<ApiSchemas['AgentSessionListResponse']>,
+  'sessions' | 'projects'
+> & {
   sessions: AgentSessionApi[];
+  projects: AgentSessionProjectApi[] | null;
 };
 
 export interface AgentSessionListOptions {

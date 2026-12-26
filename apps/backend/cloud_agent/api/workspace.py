@@ -172,24 +172,28 @@ async def _require_workspace_entitlement(
     store: Any,
     app_credentials: Any | None,
 ) -> None:
-    """Recheck that the owner may still access the workspace repository, if it has one.
+    """Recheck that the owner may still access the workspace repository (or project repositories).
 
     A repository renamed or moved since the chat started keeps its workspace open to an owner
     who may still push to it: a workspace operation asks GitHub for nothing by name.
     """
-    if job["repo"] is None:
-        return
-    try:
-        await require_entitled_repo(
-            job["repo"],
-            user["user_id"],
-            store=store.source_control,
-            app_credentials=app_credentials,
-        )
-    except RepoRenamed:
-        return
-    except RepoNotAllowed as exc:
-        raise typed_error(403, "repo_not_allowed", str(exc)) from exc
+    repos = (
+        [job["repo"]]
+        if job["repo"] is not None
+        else [str(item["repo"]) for item in (job.get("thread_repositories") or [])]
+    )
+    for repo in repos:
+        try:
+            await require_entitled_repo(
+                repo,
+                user["user_id"],
+                store=store.source_control,
+                app_credentials=app_credentials,
+            )
+        except RepoRenamed:
+            continue
+        except RepoNotAllowed as exc:
+            raise typed_error(403, "repo_not_allowed", str(exc)) from exc
 
 
 def _team_environment_revoked(refusal: EnvironmentAccessRevoked) -> HTTPException:
@@ -1211,13 +1215,21 @@ async def delete_agent_job_terminal(
     )
 
 
+def _job_git_mounts(job: JobRow) -> list[dict[str, Any]] | None:
+    entries = job.get("thread_repositories") or []
+    return list(entries) if entries else None
+
+
 async def _agent_job_git_workspace(
     *,
     job_id: str,
     user: dict[str, Any],
     store: _WorkspaceStorage | None,
     app_credentials: Any | None,
-    read: Callable[[SandboxManagerClient, str, str | None], Awaitable[dict[str, Any]]],
+    read: Callable[
+        [SandboxManagerClient, str, str | None, list[dict[str, Any]] | None],
+        Awaitable[dict[str, Any]],
+    ],
 ) -> dict[str, Any]:
     """What ``read`` answers for the job's live workspace, or that there is none."""
     job_store = require_store(store)
@@ -1229,7 +1241,9 @@ async def _agent_job_git_workspace(
     if sandbox_manager is None:
         return {"available": False}
     try:
-        return await read(sandbox_manager, _workspace_id(job), job.get("base_sha"))
+        return await read(
+            sandbox_manager, _workspace_id(job), job.get("base_sha"), _job_git_mounts(job)
+        )
     except SandboxManagerError as exc:
         if _workspace_not_materialized(exc):
             return {"available": False}
@@ -1256,8 +1270,11 @@ async def get_agent_job_git_workspace_metadata(
         user=user,
         store=store,
         app_credentials=app_credentials,
-        read=lambda manager, workspace_id, base_sha: manager.git_metadata(
-            workspace_id, base_sha=base_sha, changes_limit=changes_limit
+        read=lambda manager, workspace_id, base_sha, mounts: manager.git_metadata(
+            workspace_id,
+            base_sha=base_sha,
+            changes_limit=changes_limit,
+            **({"mounts": mounts} if mounts else {}),
         ),
     )
     return AgentGitWorkspaceMetadataResponse.model_validate(result)
@@ -1276,7 +1293,11 @@ async def get_agent_job_git_workspace(
         user=user,
         store=store,
         app_credentials=app_credentials,
-        read=lambda manager, workspace_id, base_sha: manager.git(workspace_id, base_sha=base_sha),
+        read=lambda manager, workspace_id, base_sha, mounts: manager.git(
+            workspace_id,
+            base_sha=base_sha,
+            **({"mounts": mounts} if mounts else {}),
+        ),
     )
     return AgentGitWorkspaceResponse.model_validate(result)
 
@@ -1297,8 +1318,14 @@ async def download_agent_job_base_file(
     except WorkspacePathError as exc:
         raise typed_error(400, "invalid_path", str(exc)) from exc
     sandbox_manager = await _workspace_sandbox_manager(job_store, job, user, app_credentials)
+    mounts = _job_git_mounts(job)
     try:
-        body = await sandbox_manager.git_file(_workspace_id(job), safe_path, job.get("base_sha"))
+        body = await sandbox_manager.git_file(
+            _workspace_id(job),
+            safe_path,
+            job.get("base_sha"),
+            **({"mounts": mounts} if mounts else {}),
+        )
     except SandboxManagerError as exc:
         raise _workspace_read_error(exc) from exc
     return _file_response(body, safe_path)

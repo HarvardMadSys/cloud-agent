@@ -45,6 +45,7 @@ from cloud_agent.storage.repositories import (
     PostgresOwnerWorkRepository,
     PostgresPendingMessageRepository,
     PostgresProfilingControlRepository,
+    PostgresProjectRepository,
     PostgresResidencyRepository,
     PostgresSandboxIncidentRepository,
     PostgresSandboxRepository,
@@ -113,6 +114,7 @@ if TYPE_CHECKING:
         OwnerWorkTermination,
         PendingMessageRepository,
         ProfilingControl,
+        ProjectRepository,
         ResidencyRepository,
         SandboxRepository,
         SessionForkRepository,
@@ -164,8 +166,7 @@ class Storage:
         self.attempt_summaries: AttemptSummaries = PostgresAttemptSummaryRepository(pool)
         self._admin_access(pool)
         self.compute_resources: ComputeResourceRepository = PostgresComputeResourceRepository(pool)
-        self.conversation_commands: ConversationCommands = PostgresConversationCommands(pool)
-        self.conversation_queries: ConversationQueries = PostgresConversationQueries(pool)
+        self._conversations(pool)
         self.credential_queries: CredentialQueries = PostgresCredentialQueries(pool)
         self.execution_queries: ExecutionQueries = PostgresExecutionQueries(pool)
         self.file_activity_queries: FileActivityQueries = PostgresFileActivityQueries(pool)
@@ -185,7 +186,6 @@ class Storage:
         self.owner_usage: OwnerUsageQueries = PostgresOwnerUsageRepository(pool)
         self.context_queries: ContextQueries = PostgresContextQueries(pool)
         self.command_executions: CommandExecutionQueries = PostgresCommandExecutionQueries(pool)
-        self.pending_messages: PendingMessageRepository = PostgresPendingMessageRepository(pool)
         self.profiling_control: ProfilingControl = PostgresProfilingControlRepository(pool)
         self.residency: ResidencyRepository = PostgresResidencyRepository(pool)
         self.sandbox: SandboxRepository = PostgresSandboxRepository(pool, wakes)
@@ -209,6 +209,13 @@ class Storage:
         self.web_search: WebSearchRepository = PostgresWebSearchRepository(pool)
         self.local_accounts: LocalAccountRepository = PostgresLocalAccountRepository(pool)
         self.owner_work: OwnerWorkTermination = PostgresOwnerWorkRepository(pool)
+
+    def _conversations(self, pool: asyncpg.Pool) -> None:
+        """Conversations, their waiting messages, and the named projects that group them."""
+        self.conversation_commands: ConversationCommands = PostgresConversationCommands(pool)
+        self.conversation_queries: ConversationQueries = PostgresConversationQueries(pool)
+        self.pending_messages: PendingMessageRepository = PostgresPendingMessageRepository(pool)
+        self.projects: ProjectRepository = PostgresProjectRepository(pool)
 
     def _admin_access(self, pool: asyncpg.Pool) -> None:
         """The admin audit trail, and the named admin tokens whose actions it records."""

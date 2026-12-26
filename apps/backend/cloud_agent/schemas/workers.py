@@ -211,6 +211,19 @@ class WorkerAttachmentContentResponse(BaseModel):
     content_base64: str
 
 
+class WorkerClaimRepository(BaseModel):
+    """One bound repository in a Named Project conversation's frozen workspace snapshot."""
+
+    repo: str
+    mount_path: str
+    base_sha: str | None = None
+    clone_token: str | None = Field(
+        None,
+        repr=False,
+        description="Read-only credential for this one repository. Never enters the sandbox.",
+    )
+
+
 class WorkerClaimResponse(BaseModel):
     """A claimed job plus the capability token scoped to this attempt."""
 
@@ -243,6 +256,8 @@ class WorkerClaimResponse(BaseModel):
     #: Null for a temporary workspace: an empty one, with no clone or credential.
     repo: str | None
     base_sha: str | None = None
+    #: Non-empty for a Named Project conversation: each bound repository under ``/workspace/<mount_path>``.
+    repositories: list[WorkerClaimRepository] = Field(default_factory=list)
     task_prompt: str
     #: What the platform wrapped ``task_prompt`` in, by size and never by text.
     context_injections: list[dict[str, Any]] = Field(default_factory=list)
@@ -379,7 +394,20 @@ class WorkerSandboxSettleRequest(BaseModel):
     context_status: Literal["new", "live", "restored"]
     native_session_id: StorableName | None = Field(None, max_length=512)
     base_sha: StorableName | None = Field(None, min_length=7, max_length=64)
+    repository_bases: dict[StorableName, StorableName] | None = Field(None, max_length=10)
     idle_timeout_seconds: float = Field(1800.0, gt=0, le=7 * 24 * 60 * 60)
+
+    @field_validator("repository_bases")
+    @classmethod
+    def _validate_repository_bases(cls, value: dict[str, str] | None) -> dict[str, str] | None:
+        if value is None:
+            return None
+        import re
+
+        for repo, sha in value.items():
+            if not repo or len(repo) > 200 or not re.fullmatch(r"[0-9a-fA-F]{7,64}", sha):
+                raise ValueError("invalid repository base SHA entry")
+        return value
 
     @field_validator("native_session_id")
     @classmethod
@@ -426,6 +454,25 @@ class WorkerFinishRequest(BaseModel):
         pattern=r"^[0-9a-fA-F]{7,64}$",
         description="The commit the agent worked from; recorded only if the job carries none.",
     )
+    repository_bases: dict[StorableName, str] | None = Field(
+        None,
+        max_length=10,
+        description="Per-repository starting commits resolved for a Named Project conversation.",
+    )
+
+    @field_validator("repository_bases")
+    @classmethod
+    def _validate_finish_repository_bases(
+        cls, value: dict[str, str] | None
+    ) -> dict[str, str] | None:
+        if value is None:
+            return None
+        import re
+
+        for repo, sha in value.items():
+            if not repo or len(repo) > 200 or not re.fullmatch(r"[0-9a-fA-F]{7,64}", sha):
+                raise ValueError("invalid repository base SHA entry")
+        return value
 
     @field_validator("detail")
     @classmethod

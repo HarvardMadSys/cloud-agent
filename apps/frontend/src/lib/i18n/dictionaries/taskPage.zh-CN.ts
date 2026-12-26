@@ -100,6 +100,7 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'watchPr.sendFailed': '无法开始关注此 PR。',
   'outcome.stoppedBeforeStart': '运行在开始前就已停止，没有做任何更改。',
   'outcome.openPr': '打开 PR',
+  'outcome.openPrFor': '{repo} #{number}',
   'outcome.stopped': '运行已停止',
   'outcome.failed': '运行失败',
   'outcome.repositoryLimit': '请管理员提高仓库导入限制，或使用更小的仓库。',
@@ -327,4 +328,6 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'gitPanel.pinnedBase': '固定的基准提交',
   'gitPanel.noPullRequest': '还没有 Pull Request。可以让 Agent 创建一个。',
   'gitPanel.noCommits': '只有在线的工作区才有提交历史。',
+  'gitPanel.repoFilter': '按仓库筛选',
+  'gitPanel.allRepos': '全部（{count}）',
 };

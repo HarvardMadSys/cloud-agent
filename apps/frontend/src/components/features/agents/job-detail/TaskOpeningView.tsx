@@ -3,7 +3,8 @@
 import { useLayoutEffect, useRef } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import '@/lib/i18n/dictionaries/taskPage';
-import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
+import { isNamedProject, isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
+import { projectLabel } from '../sidebar/conversations';
 import type { SkeletonPhase } from '@/lib/useSkeleton';
 import { Bone } from '@/components/ui/Bone';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
@@ -113,7 +114,7 @@ export function TaskOpeningView({
               )}
               {repo && !isTemporaryWorkspace(repo) ? (
                 <span className="agent-conversation-repo min-w-0 truncate text-xs text-secondary">
-                  {repo}
+                  {isNamedProject(repo) ? projectLabel(repo, t) : repo}
                 </span>
               ) : null}
             </div>

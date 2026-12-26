@@ -7,7 +7,7 @@ spelling out literals.
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, Any, TypedDict
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -211,6 +211,7 @@ class ThreadSandboxRow(TypedDict):
     fork_anchor_job_id: str | None
     group_last_activity_at: datetime
     workspace_pr_url: str | None
+    workspace_pull_requests: Any
     workspace_epoch: int
     native_fork_capable: bool
     mid_turn_input_capable: bool

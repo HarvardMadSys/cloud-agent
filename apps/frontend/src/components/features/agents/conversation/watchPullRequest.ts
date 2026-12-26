@@ -1,15 +1,59 @@
-import type { AgentJob } from '../types';
+import { isNamedProject } from '@/lib/temporaryWorkspace';
+import type { AgentJob, AgentWorkspacePullRequest } from '../types';
 
 /** All tabs watching one conversation boundary share the server's submission receipt. */
 export function watchPullRequestRequestId(threadId: string, latestJobId: string): string {
   return `watch-pr:v2:${threadId}:${latestJobId}`;
 }
 
+function parseGitHubPrUrl(url: string | undefined): AgentWorkspacePullRequest | null {
+  if (!url) return null;
+  const match = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/i.exec(url);
+  if (!match) return null;
+  return {
+    repo: match[1],
+    number: Number(match[2]),
+    url,
+    draft: false,
+  };
+}
+
+function resolvePullRequests(job: AgentJob): AgentWorkspacePullRequest[] {
+  const recorded = job.workspacePullRequests ?? [];
+  if (recorded.length > 0) return recorded;
+  const parsed = parseGitHubPrUrl(job.prUrl ?? job.workspacePrUrl);
+  return parsed ? [parsed] : [];
+}
+
+function multiPullRequestPrompt(job: AgentJob, prs: AgentWorkspacePullRequest[]): string {
+  const mountsByRepo = new Map(
+    (job.repositories ?? []).map((item) => [item.repo.toLowerCase(), item.mountPath]),
+  );
+  const prLines = prs.map((pr) => {
+    const mount = mountsByRepo.get(pr.repo.toLowerCase());
+    const location = mount ? ` (mounted at \`/workspace/${mount}\`)` : '';
+    return `- ${pr.repo} #${pr.number}: ${pr.url}${location}`;
+  });
+  return [
+    `Watch the following pull requests in this multi-repository workspace until every PR's tests pass and required reviews are approved, then merge them. This workspace's local branch in each repository is ${job.branch}:\n${prLines.join('\n')}`,
+    'In this workspace, `git` (through `origin` inside each mounted repository directory) and `gh` act on GitHub as me. `gh` subcommands that use GraphQL, such as `gh pr view`, `gh pr checks` and `gh pr merge`, are refused; use the REST API through `gh api` with explicit `repos/<owner>/<repo>/...` paths. For each PR (`<owner>/<repo>` and number `N`): `gh api repos/<owner>/<repo>/pulls/N` for the PR, its head branch, head SHA and mergeability; `gh api repos/<owner>/<repo>/commits/<head sha>/check-runs` and `gh api repos/<owner>/<repo>/commits/<head sha>/status` for checks; `gh api repos/<owner>/<repo>/pulls/N/reviews` for reviews; `gh api repos/<owner>/<repo>/pulls/N/comments` and `gh api repos/<owner>/<repo>/issues/N/comments` for review threads and comments. If GitHub refuses access, explain what I need to connect or authorize and stop; do not look for other credentials.',
+    'For each PR, verify its repository and read its head branch. Skip any PR already merged; if one was closed without merging, report that and do not reopen it. If any PR is a draft and cannot be marked ready through REST, tell me to mark it ready; never merge a draft.',
+    'Monitor checks and review feedback across all open PRs using bounded waits. If actionable test failures or review feedback need code changes, make them in the corresponding `/workspace/<mount_path>` checkout (keeping cross-repo contracts synchronized), run validation, commit, and push from that repository directory to its PR head branch (`git push origin HEAD:<head branch>`); do not force-push. Then keep watching the new head.',
+    'Before merging each PR, re-read its latest head, checks, reviews, review comments and mergeability. Merge only when all required tests and checks pass on the current head, required reviews approve it, and no blocking change requests or actionable unresolved review comments remain. Respect branch protection and each repository’s merge policy; never bypass them or force a merge. Merge each PR with `gh api -X PUT repos/<owner>/<repo>/pulls/N/merge -f sha=<head sha>`, adding `-f merge_method=squash` or `rebase` when required.',
+    'Keep routine unchanged progress quiet. Report when all PRs merge, a blocker needs my attention, or this turn cannot keep watching; do not claim a background watch continues after the turn ends.',
+  ].join('\n\n');
+}
+
 /**
- * Uses the pull request the agent opened, never an inferred branch URL. The platform's relay
+ * Uses the pull request(s) the agent opened, never an inferred branch URL. The platform's relay
  * refuses GraphQL, so every GitHub read and write the prompt names is a REST call.
  */
 export function watchPullRequestPrompt(job: AgentJob): string {
+  const recordedPrs = job.workspacePullRequests ?? [];
+  if (recordedPrs.length > 1 || isNamedProject(job.repo)) {
+    const prs = resolvePullRequests(job);
+    if (prs.length > 0) return multiPullRequestPrompt(job, prs);
+  }
   const api = `repos/${job.repo}`;
   return [
     `Watch the pull request ${job.prUrl ?? job.workspacePrUrl} in ${job.repo} until its tests pass and required reviews are approved, then merge it. This workspace's local branch is ${job.branch}.`,

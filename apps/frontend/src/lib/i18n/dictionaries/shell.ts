@@ -26,6 +26,7 @@ import { archiveEn } from './archive';
 import { turnNavigationEn } from './turnNavigation';
 import { conversationEn } from './conversation';
 import { newTaskEn } from './newTask';
+import { projectsEn } from './projects';
 import { repositoryCreateEn } from './repositoryCreate';
 import { temporaryWorkspaceEn } from './temporaryWorkspace';
 import { composerCommandsEn } from './composerCommands';
@@ -68,6 +69,7 @@ export const shellEn = {
   ...turnNavigationEn,
   ...conversationEn,
   ...newTaskEn,
+  ...projectsEn,
   ...repositoryCreateEn,
   ...temporaryWorkspaceEn,
   ...composerCommandsEn,

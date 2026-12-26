@@ -631,6 +631,7 @@ async def _relayed(
         # Read as bytes: a query that is not UTF-8 is refused at the forward.
         query=(request.scope.get("query_string") or b"").decode("latin-1"),
         session_repo=caller.get("repo"),
+        session_repos=caller.get("repos") or (),
     )
     if decision.outcome is Outcome.REFUSE:
         _log_refusal(caller, request.method, host)
@@ -767,10 +768,11 @@ async def _forward_as_owner(
         if isinstance(response, RelayedAnswer):
             await response.close()
         raise
+    target_repo = str(decision.repo or caller.get("repo") or "")
     if decision.lfs and 300 <= response.status_code < 400:
-        return await _lfs_moved(response, str(caller["repo"]))
+        return await _lfs_moved(response, target_repo)
     if decision.records_pull_request and response.status_code == 201:
-        created = _created_pull_request(caller, response)
+        created = _created_pull_request(caller, response, repo=target_repo)
         if created is not None:
             await records.record(store, created)
     return response
@@ -848,7 +850,7 @@ async def _checked_body(
         if decision.inspect_ref_creation:
             check_ref_creation(document.get("ref") if isinstance(document, dict) else None)
         if decision.records_pull_request:
-            check_pull_request_head(document, str(caller["repo"]))
+            check_pull_request_head(document, str(decision.repo or caller.get("repo") or ""))
         if decision.inspect_lfs:
             check_lfs_request(document)
     except _BodyLate:
@@ -869,8 +871,11 @@ def _pull_request_page(url: object, repo: str, number: int) -> str:
     return page[0]
 
 
-def _created_pull_request(caller: dict[str, Any], response: Response) -> CreatedPullRequest | None:
+def _created_pull_request(
+    caller: dict[str, Any], response: Response, *, repo: str | None = None
+) -> CreatedPullRequest | None:
     """The pull request GitHub's answer describes, or ``None`` for an answer that names none."""
+    target_repo = str(repo or caller.get("repo") or "")
     try:
         created = json.loads(bytes(response.body))
         number = int(created["number"])
@@ -878,9 +883,9 @@ def _created_pull_request(caller: dict[str, Any], response: Response) -> Created
             thread_id=str(caller["thread_id"]),
             job_id=str(caller["job_id"]),
             user_id=str(caller["user_id"]),
-            repo=str(caller["repo"]),
+            repo=target_repo,
             number=number,
-            url=_pull_request_page(created["html_url"], str(caller["repo"]), number),
+            url=_pull_request_page(created["html_url"], target_repo, number),
             head_ref=str((created.get("head") or {}).get("ref") or ""),
             base_ref=str((created.get("base") or {}).get("ref") or ""),
             draft=bool(created.get("draft")),

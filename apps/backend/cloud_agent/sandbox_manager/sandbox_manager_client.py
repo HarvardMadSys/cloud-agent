@@ -25,7 +25,7 @@ from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER
 from cloud_agent_shared.storable_text import storable_json
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+    from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
     from contextlib import AbstractAsyncContextManager
 
 
@@ -711,32 +711,79 @@ class SandboxManagerClient:
         # Places of its own, as on the Sandbox Manager: a terminal closes while other requests wait.
         return await self._request("DELETE", workspace_id, suffix, places=f"close {workspace_id}")
 
+    @staticmethod
+    def _encode_mounts(mounts: Sequence[Mapping[str, Any]] | None) -> str | None:
+        if not mounts:
+            return None
+        return json.dumps(
+            [
+                {
+                    "repo": m["repo"],
+                    "mount_path": m["mount_path"],
+                    "base_sha": m.get("base_sha"),
+                }
+                for m in mounts
+            ],
+            separators=(",", ":"),
+        )
+
     async def git_metadata(
-        self, workspace_id: str, base_sha: str | None = None, changes_limit: int | None = None
+        self,
+        workspace_id: str,
+        base_sha: str | None = None,
+        changes_limit: int | None = None,
+        *,
+        mounts: Sequence[Mapping[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Read a cheap revision and changed-path summary for the live workspace.
 
         More than ``changes_limit`` changes are counted instead of listed.
         """
-        params = {"metadata": "true", **({"base_sha": base_sha} if base_sha else {})}
+        encoded_mounts = self._encode_mounts(mounts)
+        params = {
+            "metadata": "true",
+            **({"base_sha": base_sha} if base_sha else {}),
+            **({"mounts": encoded_mounts} if encoded_mounts else {}),
+        }
         if changes_limit is not None:
             params["changes_limit"] = str(changes_limit)
         return await self._request(
             "GET", workspace_id, "git", params=params, timeout=GIT_READ_TIMEOUT_S
         )
 
-    async def git(self, workspace_id: str, base_sha: str | None = None) -> dict[str, Any]:
+    async def git(
+        self,
+        workspace_id: str,
+        base_sha: str | None = None,
+        *,
+        mounts: Sequence[Mapping[str, Any]] | None = None,
+    ) -> dict[str, Any]:
         """Read live status, base-relative diff, and recent commits."""
-        params = {"base_sha": base_sha} if base_sha else None
+        encoded_mounts = self._encode_mounts(mounts)
+        params: dict[str, str] = {}
+        if base_sha:
+            params["base_sha"] = base_sha
+        if encoded_mounts:
+            params["mounts"] = encoded_mounts
         return await self._request(
-            "GET", workspace_id, "git", params=params, timeout=GIT_READ_TIMEOUT_S
+            "GET", workspace_id, "git", params=params or None, timeout=GIT_READ_TIMEOUT_S
         )
 
     async def git_file(
-        self, workspace_id: str, path: str, base_sha: str | None = None
+        self,
+        workspace_id: str,
+        path: str,
+        base_sha: str | None = None,
+        *,
+        mounts: Sequence[Mapping[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Read one file as the base commit has it, under the image bound."""
-        params = {"path": path, **({"base_sha": base_sha} if base_sha else {})}
+        encoded_mounts = self._encode_mounts(mounts)
+        params = {
+            "path": path,
+            **({"base_sha": base_sha} if base_sha else {}),
+            **({"mounts": encoded_mounts} if encoded_mounts else {}),
+        }
         return await self._request(
             "GET", workspace_id, "git/file", params=params, timeout=GIT_READ_TIMEOUT_S
         )

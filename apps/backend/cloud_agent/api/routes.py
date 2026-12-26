@@ -14,6 +14,7 @@ from cloud_agent.api import (
     jobs,
     kept_logins,
     native_memories,
+    projects,
     prompt_rewrite,
     source_control,
     threads,
@@ -38,6 +39,7 @@ SURFACE_ROUTERS = (
     jobs.router,
     prompt_rewrite.router,
     catalog.router,
+    projects.router,
     turns.router,
     workspace.router,
 )

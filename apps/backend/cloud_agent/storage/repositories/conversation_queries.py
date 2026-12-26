@@ -19,7 +19,7 @@ from cloud_agent.storage._sql.jobs import (
     read_job,
 )
 from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
-from cloud_agent.storage._sql.rows import job_row_to_dict
+from cloud_agent.storage._sql.rows import job_row_to_dict, load_json
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE, restore_failures
 from cloud_agent.storage._sql.sessions import (
     ConversationListCursor,
@@ -318,6 +318,7 @@ class PostgresConversationQueries(ConversationQueries):
         limit: int = 50,
         archived: bool = False,
         repo: str | None = None,
+        project_id: str | None = None,
         temporary: bool = False,
     ) -> list[JobRow]:
         async with self._pool.acquire() as conn, conn.transaction(readonly=True):
@@ -331,7 +332,8 @@ class PostgresConversationQueries(ConversationQueries):
                   AND t.deleted_at IS NULL
                   AND t.side_chat_of IS NULL
                   AND ($4::text IS NULL OR t.repo = $4)
-                  AND (NOT $5::boolean OR t.repo IS NULL)
+                  AND ($6::text IS NULL OR t.project_id = $6)
+                  AND (NOT $5::boolean OR (t.repo IS NULL AND t.project_id IS NULL))
                   AND (($3 AND t.archived_at IS NOT NULL)
                        OR (NOT $3 AND t.archived_at IS NULL))
                 ORDER BY t.pinned_at DESC NULLS LAST, j.created_at DESC
@@ -342,6 +344,7 @@ class PostgresConversationQueries(ConversationQueries):
                 archived,
                 repo,
                 temporary,
+                project_id,
             )
         return [job_row_to_dict(row) for row in rows]
 
@@ -352,6 +355,7 @@ class PostgresConversationQueries(ConversationQueries):
         user_id: str,
         q: str = "",
         repo: str | None = None,
+        project_id: str | None = None,
         include_archived: bool = False,
         pinned: bool | None = None,
         limit: int = 50,
@@ -373,7 +377,17 @@ class PostgresConversationQueries(ConversationQueries):
         q = q.strip()
         if not 1 <= limit <= 200 or len(q) > 200 or "\x00" in q:
             raise ValueError("Invalid conversation search parameters")
-        scope = cursor_scope([user_id, q, repo, include_archived, pinned, temporary])
+        scope = cursor_scope(
+            [
+                user_id,
+                q,
+                repo,
+                include_archived,
+                pinned,
+                temporary,
+                *([project_id] if project_id is not None else []),
+            ]
+        )
         after = decode_cursor(cursor, ConversationListCursor, scope)
         boundary = (
             (after.pin is not None, after.pin, after.activity, after.thread)
@@ -392,9 +406,22 @@ class PostgresConversationQueries(ConversationQueries):
                       AND t.last_activity_at IS NOT NULL
                       AND t.side_chat_of IS NULL
                       AND ($2::text IS NULL OR t.repo = $2)
-                      AND (NOT $11::boolean OR t.repo IS NULL)
+                      AND ($12::text IS NULL OR t.project_id = $12)
+                      AND (NOT $11::boolean OR (t.repo IS NULL AND t.project_id IS NULL))
                       AND ($3::text = '' OR POSITION(LOWER($3) IN LOWER(t.title)) > 0
-                           OR POSITION(LOWER($3) IN LOWER(t.repo)) > 0)
+                           OR POSITION(LOWER($3) IN LOWER(COALESCE(t.repo, ''))) > 0
+                           OR (t.project_id IS NOT NULL AND (
+                               EXISTS (
+                                   SELECT 1 FROM agent_projects p
+                                   WHERE p.id = t.project_id
+                                     AND POSITION(LOWER($3) IN LOWER(p.name)) > 0
+                               )
+                               OR EXISTS (
+                                   SELECT 1 FROM agent_thread_repositories tr
+                                   WHERE tr.thread_id = t.id
+                                     AND POSITION(LOWER($3) IN LOWER(tr.repo)) > 0
+                               )
+                           )))
                       AND ($4::boolean OR t.archived_at IS NULL)
                       AND ($10::boolean IS NULL
                            OR ($10 AND {_PIN_KEY} > '-infinity'::timestamptz)
@@ -434,6 +461,7 @@ class PostgresConversationQueries(ConversationQueries):
                 *boundary,
                 pinned,
                 temporary,
+                project_id,
             )
         next_cursor = None
         if len(rows) > limit:
@@ -466,31 +494,86 @@ class PostgresConversationQueries(ConversationQueries):
             await conn.execute(CUSTOM_PLANS_SQL)
             rows = await conn.fetch(
                 """
-                SELECT t.repo,
-                       COUNT(DISTINCT j.thread_id) AS task_count,
-                       COUNT(*) FILTER (
-                           WHERE j.state IN ('queued', 'running')
-                       ) AS active_count,
-                       MAX(GREATEST(t.updated_at, j.updated_at)) AS last_activity_at,
-                       MAX(t.pinned_at) AS pinned_at,
-                       (bit_xor(hash_record_extended(ROW(j.id, j.revision, t.id, t.revision), 0))::bit(64)
-                           || bit_xor(hash_record_extended(ROW(j.id, j.revision, t.id, t.revision), 1))::bit(64))::text AS refresh_token,
-                       (bit_xor(hash_record_extended(ROW(j.id, t.id), 0))::bit(64)
-                           || bit_xor(hash_record_extended(ROW(j.id, t.id), 1))::bit(64))::text AS membership_token
-                FROM agent_jobs j
-                JOIN agent_threads t ON t.id = j.thread_id AND t.user_id = $1
-                WHERE j.user_id = $1
-                  AND t.deleted_at IS NULL
-                  AND t.side_chat_of IS NULL
-                  AND (($2 AND t.archived_at IS NOT NULL)
-                       OR (NOT $2 AND t.archived_at IS NULL))
-                GROUP BY t.repo
-                ORDER BY pinned_at DESC NULLS LAST, last_activity_at DESC
+                SELECT * FROM (
+                    SELECT t.repo,
+                           NULL::text AS project_id,
+                           NULL::text AS project_name,
+                           NULL::bigint AS project_revision,
+                           '[]'::jsonb AS repositories,
+                           COUNT(DISTINCT j.thread_id) AS task_count,
+                           COUNT(*) FILTER (
+                               WHERE j.state IN ('queued', 'running')
+                           ) AS active_count,
+                           MAX(GREATEST(t.updated_at, j.updated_at)) AS last_activity_at,
+                           MAX(t.pinned_at) AS pinned_at,
+                           (bit_xor(hash_record_extended(ROW(j.id, j.revision, t.id, t.revision), 0))::bit(64)
+                               || bit_xor(hash_record_extended(ROW(j.id, j.revision, t.id, t.revision), 1))::bit(64))::text AS refresh_token,
+                           (bit_xor(hash_record_extended(ROW(j.id, t.id), 0))::bit(64)
+                               || bit_xor(hash_record_extended(ROW(j.id, t.id), 1))::bit(64))::text AS membership_token
+                    FROM agent_jobs j
+                    JOIN agent_threads t ON t.id = j.thread_id AND t.user_id = $1
+                    WHERE j.user_id = $1
+                      AND t.project_id IS NULL
+                      AND t.deleted_at IS NULL
+                      AND t.side_chat_of IS NULL
+                      AND (($2 AND t.archived_at IS NOT NULL)
+                           OR (NOT $2 AND t.archived_at IS NULL))
+                    GROUP BY t.repo
+                    UNION ALL
+                    SELECT NULL::text AS repo,
+                           p.id AS project_id,
+                           p.name AS project_name,
+                           CASE WHEN p.deleted_at IS NULL THEN p.revision ELSE NULL END AS project_revision,
+                           COALESCE((
+                               SELECT jsonb_agg(
+                                   jsonb_build_object(
+                                       'repo', pr.repo,
+                                       'mount_path', pr.mount_path,
+                                       'ordinal', pr.ordinal
+                                   ) ORDER BY pr.ordinal
+                               )
+                               FROM agent_project_repositories pr
+                               WHERE pr.project_id = p.id
+                           ), '[]'::jsonb) AS repositories,
+                           COALESCE(stats.task_count, 0) AS task_count,
+                           COALESCE(stats.active_count, 0) AS active_count,
+                           COALESCE(
+                               stats.last_activity_at,
+                               CASE WHEN NOT $2 AND p.deleted_at IS NULL THEN p.updated_at ELSE NULL END
+                           ) AS last_activity_at,
+                           stats.pinned_at,
+                           COALESCE(stats.refresh_token, p.revision::text) AS refresh_token,
+                           COALESCE(stats.membership_token, p.id) AS membership_token
+                    FROM agent_projects p
+                    LEFT JOIN LATERAL (
+                        SELECT COUNT(DISTINCT j.thread_id) AS task_count,
+                               COUNT(*) FILTER (
+                                   WHERE j.state IN ('queued', 'running')
+                               ) AS active_count,
+                               MAX(GREATEST(t.updated_at, j.updated_at)) AS last_activity_at,
+                               MAX(t.pinned_at) AS pinned_at,
+                               (bit_xor(hash_record_extended(ROW(j.id, j.revision, t.id, t.revision, p.revision), 0))::bit(64)
+                                   || bit_xor(hash_record_extended(ROW(j.id, j.revision, t.id, t.revision, p.revision), 1))::bit(64))::text AS refresh_token,
+                               (bit_xor(hash_record_extended(ROW(j.id, t.id), 0))::bit(64)
+                                   || bit_xor(hash_record_extended(ROW(j.id, t.id), 1))::bit(64))::text AS membership_token
+                        FROM agent_jobs j
+                        JOIN agent_threads t ON t.id = j.thread_id AND t.user_id = $1
+                        WHERE j.user_id = $1
+                          AND t.project_id = p.id
+                          AND t.deleted_at IS NULL
+                          AND t.side_chat_of IS NULL
+                          AND (($2 AND t.archived_at IS NOT NULL)
+                               OR (NOT $2 AND t.archived_at IS NULL))
+                    ) stats ON TRUE
+                    WHERE p.user_id = $1
+                      AND ((NOT $2 AND p.deleted_at IS NULL) OR COALESCE(stats.task_count, 0) > 0)
+                ) combined
+                ORDER BY pinned_at DESC NULLS LAST, last_activity_at DESC NULLS LAST
                 """,
                 user_id,
                 archived,
             )
-        return [dict(row) for row in rows]
+        return [{**dict(row), "repositories": load_json(row["repositories"]) or []} for row in rows]
 
     @override
     async def list_sessions(
@@ -502,11 +585,20 @@ class PostgresConversationQueries(ConversationQueries):
         cursor: str | None = None,
         search: str | None = None,
         repo: str | None = None,
+        project_id: str | None = None,
         state: str | None = None,
         include_summary: bool = True,
         temporary: bool = False,
     ) -> dict[str, Any]:
-        scope = session_cursor_scope(user_id, archived, search, repo, state, temporary=temporary)
+        scope = session_cursor_scope(
+            user_id,
+            archived,
+            search,
+            repo,
+            state,
+            temporary=temporary,
+            project_id=project_id,
+        )
         after = decode_cursor(cursor, SessionCursor, scope)
         async with (
             self._pool.acquire() as conn,
@@ -516,7 +608,9 @@ class PostgresConversationQueries(ConversationQueries):
             projects = (
                 await conn.fetch(
                     session_query(archived=archived)
-                    + "SELECT repo, COUNT(*) AS count FROM matched GROUP BY repo ORDER BY repo",
+                    + "SELECT repo, project_id, MAX(project_name) AS project_name, "
+                    "COUNT(*) AS count FROM matched "
+                    "GROUP BY repo, project_id ORDER BY repo, project_id",
                     user_id,
                     archived,
                     search,
@@ -543,13 +637,16 @@ class PostgresConversationQueries(ConversationQueries):
                 after.id if after is not None else None,
                 limit + 1,
                 temporary,
+                project_id,
             )
         page = rows[:limit]
 
-        def selected(project: str | None) -> bool:
+        def selected(row_repo: str | None, row_project_id: str | None) -> bool:
             if temporary:
-                return project is None
-            return repo is None or project == repo
+                return row_repo is None and row_project_id is None
+            if project_id is not None:
+                return row_project_id == project_id
+            return repo is None or row_repo == repo
 
         return {
             "sessions": [
@@ -563,12 +660,28 @@ class PostgresConversationQueries(ConversationQueries):
                 for row in page
             ],
             "total": (
-                sum(int(item["count"]) for item in projects if selected(item["repo"]))
+                sum(
+                    int(item["count"])
+                    for item in projects
+                    if selected(item["repo"], item["project_id"])
+                )
                 if projects is not None
                 else None
             ),
             "projects": (
-                [{"repo": item["repo"], "count": int(item["count"])} for item in projects]
+                [
+                    (
+                        {
+                            "repo": item["repo"],
+                            "project_id": item["project_id"],
+                            "project_name": item["project_name"],
+                            "count": int(item["count"]),
+                        }
+                        if item["project_id"] is not None
+                        else {"repo": item["repo"], "count": int(item["count"])}
+                    )
+                    for item in projects
+                ]
                 if projects is not None
                 else None
             ),

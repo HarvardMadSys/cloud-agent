@@ -27,6 +27,9 @@ import { EagerLink } from '@/components/ui/EagerLink';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { PlusIcon } from '@/components/ui/icons';
 import { ShowMore } from '@/components/ui/ShowMore';
+import { isNamedProject } from '@/lib/temporaryWorkspace';
+import { MultiRepoProjectMark } from '../projects/ProjectIcons';
+import { ProjectFolderMenu } from './ProjectFolderMenu';
 export function Highlight({ text, query }: { text: string; query: string }) {
   if (!query) return <>{text}</>;
   const pieces = [];
@@ -245,7 +248,7 @@ function rowAriaLabel(
 ): string {
   const title = rowTitle(row, tree, t);
   if (!flat) return title;
-  const project = projectTitle(row.job.repo, t);
+  const project = projectTitle(row.job.repo, t, row.job.projectName, row.job.repositories);
   return row.archived
     ? `${title} · ${project} · ${t('sidebar.archived')}`
     : `${title} · ${project}`;
@@ -323,7 +326,7 @@ export function TaskRow({
         aria-current={isActive ? 'page' : undefined}
         aria-describedby={needsReview ? undefined : statusId}
         data-search-result={search ? 'true' : undefined}
-        title={`${projectTitle(job.repo, t)} · ${job.title}`}
+        title={`${projectTitle(job.repo, t, job.projectName, job.repositories)} · ${job.title}`}
         className={`ui-focus-ring flex min-h-[34px] w-full items-center rounded-md py-1 pr-2 text-left text-[13.5px] leading-5 transition-colors max-md:min-h-12 max-md:pr-12 [@media(pointer:coarse)]:min-h-12 [@media(pointer:coarse)]:select-none [@media(pointer:coarse)]:pr-12 [@media(pointer:coarse)]:[-webkit-touch-callout:none] ${ROW_INDENT[flat ? 'flat' : 'project']} ${rowTone(isActive, status === 'stopped')}`}
       >
         {isActive ? <ActiveRowBar /> : null}
@@ -337,7 +340,10 @@ export function TaskRow({
             <SessionReviewBadge shown={needsReview} className="block truncate text-[12px]" />
             {flat && (
               <span className="mt-0.5 block truncate text-[12px] font-normal text-secondary">
-                <Highlight text={projectTitle(job.repo, t)} query={query} />
+                <Highlight
+                  text={projectTitle(job.repo, t, job.projectName, job.repositories)}
+                  query={query}
+                />
                 {row.archived ? ` · ${t('sidebar.archived')}` : ''}
               </span>
             )}
@@ -469,8 +475,102 @@ export function reconcileSidebarPins(
   return [...byKey.values()];
 }
 
+function ProjectFolderHeader({
+  repo,
+  label,
+  fullTitle,
+  repositories,
+  onEditProject,
+  onDeleteProject,
+  active,
+  activeCount,
+  expanded,
+  listId,
+  onToggle,
+  reorderProps,
+}: {
+  repo: string;
+  label: string;
+  fullTitle: string;
+  repositories?: readonly { repo: string }[] | null;
+  onEditProject?: (tab: 'repositories' | 'environment') => void;
+  onDeleteProject?: () => void;
+  active: boolean;
+  activeCount: number;
+  expanded: boolean;
+  listId: string;
+  onToggle: () => void;
+  reorderProps: SidebarReorderProps;
+}) {
+  const t = useT();
+  const [folderMenuOpen, setFolderMenuOpen] = useState(false);
+  const named = isNamedProject(repo);
+  const repoCount = named && repositories ? repositories.length : 0;
+  return (
+    <div
+      className="group relative flex items-center gap-0.5 rounded-md transition-colors hover:bg-surface-hover has-[[data-reorder-project]:active]:bg-border"
+      {...reorderProps}
+    >
+      <DropIndicator position={reorderProps['data-drop-position']} />
+      <button
+        type="button"
+        data-reorder-project
+        draggable={Boolean(reorderProps.draggable)}
+        aria-expanded={expanded}
+        aria-controls={listId}
+        aria-current={active ? 'true' : undefined}
+        title={fullTitle}
+        onClick={onToggle}
+        className="ui-focus-ring flex min-h-[34px] min-w-0 flex-1 items-center gap-2 rounded-md py-1 pl-2 pr-1 text-left text-[13.5px] font-medium leading-5 text-foreground max-md:min-h-12 [@media(pointer:coarse)]:min-h-12"
+      >
+        <DisclosureChevron
+          open={expanded}
+          className={`-mx-0.5 ${active ? 'text-foreground' : 'text-muted'}`}
+        />
+        {named ? <MultiRepoProjectMark className="h-3.5 w-3.5 shrink-0 text-muted" /> : null}
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {repoCount > 0 ? (
+          <span className="shrink-0 rounded bg-surface px-1.5 py-0.5 text-[12px] font-normal tabular-nums text-secondary">
+            {repoCount}
+          </span>
+        ) : null}
+        {!expanded && activeCount > 0 ? (
+          <Spinner
+            label={t('sidebar.runningOrQueued', { count: activeCount })}
+            className="text-muted"
+          />
+        ) : null}
+      </button>
+      {named && onEditProject && onDeleteProject ? (
+        <ProjectFolderMenu
+          projectName={label}
+          open={folderMenuOpen}
+          onOpenChange={setFolderMenuOpen}
+          onEditRepositories={() => onEditProject('repositories')}
+          onEditEnvironment={() => onEditProject('environment')}
+          onDelete={onDeleteProject}
+        />
+      ) : null}
+      <EagerLink
+        href={`/?repo=${encodeURIComponent(repo)}`}
+        draggable={reorderProps.draggable ? false : undefined}
+        data-row-action
+        aria-label={t('sidebar.newTaskIn', { project: label })}
+        title={t('sidebar.newTaskIn', { project: label })}
+        className={`${SIDEBAR_ROW_ICON_BUTTON} opacity-0 focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 max-md:h-11 max-md:w-11 max-md:opacity-100 [@media(pointer:coarse)]:opacity-100`}
+      >
+        <PlusIcon />
+      </EagerLink>
+    </div>
+  );
+}
+
 export function ProjectFolder({
   repo,
+  projectName,
+  repositories,
+  onEditProject,
+  onDeleteProject,
   enabled,
   active,
   activeCount,
@@ -494,6 +594,10 @@ export function ProjectFolder({
   ...actions
 }: RowActions & {
   repo: string;
+  projectName?: string | null;
+  repositories?: readonly { repo: string }[] | null;
+  onEditProject?: (tab: 'repositories' | 'environment') => void;
+  onDeleteProject?: () => void;
   enabled: boolean;
   active: boolean;
   activeCount: number;
@@ -517,6 +621,8 @@ export function ProjectFolder({
   reorderProps: SidebarReorderProps;
 }) {
   const t = useT();
+  const label = projectLabel(repo, t, projectName);
+  const fullTitle = projectTitle(repo, t, projectName, repositories);
   const list = useConversationList({
     repo,
     pinned: false,
@@ -559,45 +665,20 @@ export function ProjectFolder({
     <div data-flip-key={`project:${repo}`}>
       {/* A project is a heading for the rows under it, never painted as selected. The one that
           holds the current page has its chevron in the foreground ink. */}
-      <div
-        className="group relative flex items-center gap-0.5 rounded-md transition-colors hover:bg-surface-hover has-[[data-reorder-project]:active]:bg-border"
-        {...reorderProps}
-      >
-        <DropIndicator position={reorderProps['data-drop-position']} />
-        <button
-          type="button"
-          data-reorder-project
-          draggable={Boolean(reorderProps.draggable)}
-          aria-expanded={expanded}
-          aria-controls={listId}
-          aria-current={active ? 'true' : undefined}
-          title={projectTitle(repo, t)}
-          onClick={onToggle}
-          className="ui-focus-ring flex min-h-[34px] min-w-0 flex-1 items-center gap-2 rounded-md py-1 pl-2 pr-1 text-left text-[13.5px] font-medium leading-5 text-foreground max-md:min-h-12 [@media(pointer:coarse)]:min-h-12"
-        >
-          <DisclosureChevron
-            open={expanded}
-            className={`-mx-0.5 ${active ? 'text-foreground' : 'text-muted'}`}
-          />
-          <span className="min-w-0 flex-1 truncate">{projectLabel(repo, t)}</span>
-          {!expanded && activeCount > 0 && (
-            <Spinner
-              label={t('sidebar.runningOrQueued', { count: activeCount })}
-              className="text-muted"
-            />
-          )}
-        </button>
-        <EagerLink
-          href={`/?repo=${encodeURIComponent(repo)}`}
-          draggable={reorderProps.draggable ? false : undefined}
-          data-row-action
-          aria-label={t('sidebar.newTaskIn', { project: projectLabel(repo, t) })}
-          title={t('sidebar.newTaskIn', { project: projectLabel(repo, t) })}
-          className={`${SIDEBAR_ROW_ICON_BUTTON} opacity-0 focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 max-md:h-11 max-md:w-11 max-md:opacity-100 [@media(pointer:coarse)]:opacity-100`}
-        >
-          <PlusIcon />
-        </EagerLink>
-      </div>
+      <ProjectFolderHeader
+        repo={repo}
+        label={label}
+        fullTitle={fullTitle}
+        repositories={repositories}
+        onEditProject={onEditProject}
+        onDeleteProject={onDeleteProject}
+        active={active}
+        activeCount={activeCount}
+        expanded={expanded}
+        listId={listId}
+        onToggle={onToggle}
+        reorderProps={reorderProps}
+      />
       {expanded && (
         // The rows fade and the projects below move as this opens and closes
         // (`useFlipRows`).

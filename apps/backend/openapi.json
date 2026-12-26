@@ -804,13 +804,26 @@
       },
       "AddMemory": {
         "additionalProperties": false,
-        "description": "A memory the owner writes; ``repo`` is null for every project.",
+        "description": "A memory the owner writes; ``repo`` and ``project_id`` are null for all projects.",
         "properties": {
           "content": {
             "maxLength": 240,
             "minLength": 1,
             "title": "Content",
             "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "pattern": "^aproj_[0-9a-f]{16}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
           },
           "repo": {
             "anyOf": [
@@ -4905,6 +4918,14 @@
             ],
             "description": "The provider this owner can create or link an account at, if any."
           },
+          "named_projects": {
+            "description": "Named multi-repository projects owned by the caller; omitted when empty.",
+            "items": {
+              "$ref": "#/components/schemas/NamedProjectResponse"
+            },
+            "title": "Named Projects",
+            "type": "array"
+          },
           "plugin_runtimes": {
             "description": "Runtime ids that support plugins installed at sandbox initialization.",
             "items": {
@@ -5077,9 +5098,31 @@
             "title": "Code",
             "type": "string"
           },
+          "mount_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mount Path"
+          },
           "path": {
             "title": "Path",
             "type": "string"
+          },
+          "repo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo"
           }
         },
         "required": [
@@ -5099,6 +5142,28 @@
           "authored_at": {
             "title": "Authored At",
             "type": "string"
+          },
+          "mount_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mount Path"
+          },
+          "repo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo"
           },
           "sha": {
             "title": "Sha",
@@ -5126,6 +5191,17 @@
       "AgentGitLeftOut": {
         "description": "A path whose changes the patch cannot hold.",
         "properties": {
+          "mount_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mount Path"
+          },
           "path": {
             "description": "A directory's ends with a slash.",
             "title": "Path",
@@ -5139,6 +5215,17 @@
             ],
             "title": "Reason",
             "type": "string"
+          },
+          "repo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo"
           }
         },
         "required": [
@@ -5146,6 +5233,133 @@
           "reason"
         ],
         "title": "AgentGitLeftOut",
+        "type": "object"
+      },
+      "AgentGitRepositoryMetadata": {
+        "description": "Per-repository metadata summary in a multi-repository Named Project workspace.",
+        "properties": {
+          "base_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Sha"
+          },
+          "branch": {
+            "default": "",
+            "title": "Branch",
+            "type": "string"
+          },
+          "change_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Change Count",
+            "type": "integer"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/AgentGitChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "mount_path": {
+            "title": "Mount Path",
+            "type": "string"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "mount_path",
+          "revision"
+        ],
+        "title": "AgentGitRepositoryMetadata",
+        "type": "object"
+      },
+      "AgentGitRepositoryWorkspace": {
+        "description": "Per-repository status, unified diff and commits in a Named Project workspace.",
+        "properties": {
+          "base_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Sha"
+          },
+          "branch": {
+            "default": "",
+            "title": "Branch",
+            "type": "string"
+          },
+          "change_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Change Count",
+            "type": "integer"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/AgentGitChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "commits": {
+            "items": {
+              "$ref": "#/components/schemas/AgentGitCommit"
+            },
+            "title": "Commits",
+            "type": "array"
+          },
+          "left_out": {
+            "items": {
+              "$ref": "#/components/schemas/AgentGitLeftOut"
+            },
+            "title": "Left Out",
+            "type": "array"
+          },
+          "mount_path": {
+            "title": "Mount Path",
+            "type": "string"
+          },
+          "patch": {
+            "default": "",
+            "title": "Patch",
+            "type": "string"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "mount_path",
+          "revision"
+        ],
+        "title": "AgentGitRepositoryWorkspace",
         "type": "object"
       },
       "AgentGitWorkspaceMetadataResponse": {
@@ -5178,6 +5392,20 @@
             "description": "There are more changes than changes_limit: change_count counts them and changes is empty.",
             "title": "Changes Omitted",
             "type": "boolean"
+          },
+          "repositories": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AgentGitRepositoryMetadata"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repositories"
           },
           "revision": {
             "anyOf": [
@@ -5247,6 +5475,20 @@
             "default": "",
             "title": "Patch",
             "type": "string"
+          },
+          "repositories": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AgentGitRepositoryWorkspace"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repositories"
           },
           "revision": {
             "anyOf": [
@@ -5912,6 +6154,20 @@
             "description": "Plugins installed for this chat during sandbox initialization.",
             "title": "Plugins"
           },
+          "project_id": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "pattern": "^aproj_[0-9a-f]{16}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Target named multi-repository project id, mutually exclusive with `repo`.",
+            "title": "Project Id"
+          },
           "reasoning_effort": {
             "anyOf": [
               {
@@ -6003,7 +6259,6 @@
           }
         },
         "required": [
-          "repo",
           "task_prompt",
           "model"
         ],
@@ -6493,6 +6748,28 @@
             "title": "Plugins",
             "type": "array"
           },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
+          },
           "published_pr_url": {
             "anyOf": [
               {
@@ -6526,6 +6803,13 @@
               }
             ],
             "title": "Repo"
+          },
+          "repositories": {
+            "items": {
+              "$ref": "#/components/schemas/ThreadRepositoryView"
+            },
+            "title": "Repositories",
+            "type": "array"
           },
           "resident_state": {
             "anyOf": [
@@ -6700,6 +6984,14 @@
             "description": "The newest pull request the conversation's agent opened through the GitHub relay.",
             "title": "Workspace Pr Url"
           },
+          "workspace_pull_requests": {
+            "description": "All pull requests opened by this conversation through the GitHub relay, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/AgentPullRequestSummary"
+            },
+            "title": "Workspace Pull Requests",
+            "type": "array"
+          },
           "workspace_shared": {
             "default": false,
             "title": "Workspace Shared",
@@ -6736,7 +7028,7 @@
         "type": "object"
       },
       "AgentMemoryScopeView": {
-        "description": "The memories of one scope: the user (``repo`` is null) or a repository.",
+        "description": "The memories of one scope: the user, a repository, or a Named Project.",
         "properties": {
           "archived": {
             "items": {
@@ -6778,6 +7070,17 @@
             },
             "title": "Pending",
             "type": "array"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
           },
           "repo": {
             "anyOf": [
@@ -6850,6 +7153,17 @@
             ],
             "title": "Origin",
             "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
           },
           "repo": {
             "anyOf": [
@@ -7507,7 +7821,7 @@
         "type": "object"
       },
       "AgentProject": {
-        "description": "One repo the caller has run tasks in, summarized for the task tree.",
+        "description": "One repo or named project the caller works in, summarized for the task tree.",
         "properties": {
           "active_count": {
             "title": "Active Count",
@@ -7546,6 +7860,39 @@
             ],
             "title": "Pinned At"
           },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
+          },
+          "project_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Revision"
+          },
           "refresh_token": {
             "anyOf": [
               {
@@ -7567,6 +7914,13 @@
               }
             ],
             "title": "Repo"
+          },
+          "repositories": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectRepositoryView"
+            },
+            "title": "Repositories",
+            "type": "array"
           },
           "task_count": {
             "title": "Task Count",
@@ -7596,6 +7950,45 @@
           "projects"
         ],
         "title": "AgentProjectListResponse",
+        "type": "object"
+      },
+      "AgentPullRequestSummary": {
+        "description": "One pull request opened by a conversation's agent through the GitHub relay.",
+        "properties": {
+          "base_ref": {
+            "default": "",
+            "title": "Base Ref",
+            "type": "string"
+          },
+          "draft": {
+            "default": false,
+            "title": "Draft",
+            "type": "boolean"
+          },
+          "head_ref": {
+            "default": "",
+            "title": "Head Ref",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "number",
+          "url"
+        ],
+        "title": "AgentPullRequestSummary",
         "type": "object"
       },
       "AgentQuestion": {
@@ -8412,6 +8805,28 @@
           "count": {
             "title": "Count",
             "type": "integer"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
           },
           "repo": {
             "anyOf": [
@@ -9284,6 +9699,28 @@
             ],
             "title": "Next Cursor"
           },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
+          },
           "repo": {
             "anyOf": [
               {
@@ -9294,6 +9731,13 @@
               }
             ],
             "title": "Repo"
+          },
+          "repositories": {
+            "items": {
+              "$ref": "#/components/schemas/ThreadRepositoryView"
+            },
+            "title": "Repositories",
+            "type": "array"
           },
           "sync_cursor": {
             "anyOf": [
@@ -22237,9 +22681,35 @@
         "title": "MeasurementWriterStatus",
         "type": "object"
       },
-      "MemoryProjects": {
-        "description": "Repositories that can have project memory.",
+      "MemoryNamedProject": {
+        "description": "One Named Project that can hold project memory.",
         "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "MemoryNamedProject",
+        "type": "object"
+      },
+      "MemoryProjects": {
+        "description": "Repositories and Named Projects that can have project memory.",
+        "properties": {
+          "named_projects": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryNamedProject"
+            },
+            "title": "Named Projects",
+            "type": "array"
+          },
           "projects": {
             "items": {
               "type": "string"
@@ -22256,11 +22726,24 @@
       },
       "MemorySetting": {
         "additionalProperties": false,
-        "description": "Turn one scope's memory on or off; ``repo`` is null for every project.",
+        "description": "Turn one scope's memory on or off; ``repo`` and ``project_id`` are null for all projects.",
         "properties": {
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "pattern": "^aproj_[0-9a-f]{16}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
           },
           "repo": {
             "anyOf": [
@@ -22869,20 +23352,223 @@
         "title": "ModelStatusView",
         "type": "object"
       },
+      "NamedProjectCreateRequest": {
+        "additionalProperties": false,
+        "description": "Create an owner-scoped named multi-repository project.",
+        "properties": {
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "repositories": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectRepositoryInput"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Repositories",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "repositories"
+        ],
+        "title": "NamedProjectCreateRequest",
+        "type": "object"
+      },
+      "NamedProjectDeleteResponse": {
+        "description": "Outcome of soft-deleting a named project.",
+        "properties": {
+          "affected_conversations": {
+            "default": 0,
+            "title": "Affected Conversations",
+            "type": "integer"
+          },
+          "conversations_action": {
+            "enum": [
+              "keep",
+              "archive",
+              "delete"
+            ],
+            "title": "Conversations Action",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "conversations_action"
+        ],
+        "title": "NamedProjectDeleteResponse",
+        "type": "object"
+      },
+      "NamedProjectListResponse": {
+        "description": "The caller's active named projects.",
+        "properties": {
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/NamedProjectResponse"
+            },
+            "title": "Projects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "projects"
+        ],
+        "title": "NamedProjectListResponse",
+        "type": "object"
+      },
+      "NamedProjectResponse": {
+        "description": "One named project as returned to its owner.",
+        "properties": {
+          "active_count": {
+            "default": 0,
+            "title": "Active Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "id": {
+            "pattern": "^aproj_[0-9a-f]{16}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_activity_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Activity At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "repositories": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectRepositoryView"
+            },
+            "title": "Repositories",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "task_count": {
+            "default": 0,
+            "title": "Task Count",
+            "type": "integer"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "revision",
+          "repositories"
+        ],
+        "title": "NamedProjectResponse",
+        "type": "object"
+      },
+      "NamedProjectUpdateRequest": {
+        "additionalProperties": false,
+        "description": "Update a named project's name and repository list at a reviewed revision.",
+        "properties": {
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "repositories": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectRepositoryInput"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Repositories",
+            "type": "array"
+          },
+          "revision": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "name",
+          "repositories"
+        ],
+        "title": "NamedProjectUpdateRequest",
+        "type": "object"
+      },
       "NativeImportSetting": {
         "additionalProperties": false,
-        "description": "Turn importing one repository's sandbox notes into its memory on or off.",
+        "description": "Turn importing one repository's or Named Project's sandbox notes into its memory on or off.",
         "properties": {
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
           },
+          "project_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "pattern": "^aproj_[0-9a-f]{16}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
           "repo": {
-            "maxLength": 140,
-            "minLength": 1,
-            "pattern": "\\S",
-            "title": "Repo",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 140,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo"
           }
         },
         "required": [
@@ -25021,6 +25707,169 @@
           "limit"
         ],
         "title": "ProfilingRunCatalogue",
+        "type": "object"
+      },
+      "ProjectEnvironmentEnvelope": {
+        "description": "A Named Project's built-in environment paired with inherited Global Variables.",
+        "properties": {
+          "environment": {
+            "$ref": "#/components/schemas/ProjectEnvironmentView"
+          },
+          "globals": {
+            "$ref": "#/components/schemas/GlobalEnvironmentView"
+          }
+        },
+        "required": [
+          "environment",
+          "globals"
+        ],
+        "title": "ProjectEnvironmentEnvelope",
+        "type": "object"
+      },
+      "ProjectEnvironmentView": {
+        "description": "A Named Project's built-in 1:1 environment (`id` is null until first saved).",
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentAction"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "archived": {
+            "default": false,
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "can_edit": {
+            "default": true,
+            "title": "Can Edit",
+            "type": "boolean"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "null"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "setup_script": {
+            "default": "",
+            "title": "Setup Script",
+            "type": "string"
+          },
+          "start_script": {
+            "default": "",
+            "title": "Start Script",
+            "type": "string"
+          },
+          "update_script": {
+            "default": "",
+            "title": "Update Script",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "variables": {
+            "items": {
+              "$ref": "#/components/schemas/SavedVariableView"
+            },
+            "title": "Variables",
+            "type": "array"
+          },
+          "verify_script": {
+            "default": "",
+            "title": "Verify Script",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "name"
+        ],
+        "title": "ProjectEnvironmentView",
+        "type": "object"
+      },
+      "ProjectRepositoryInput": {
+        "additionalProperties": false,
+        "description": "One repository to bind to a named project, with an optional directory alias.",
+        "properties": {
+          "mount_path": {
+            "anyOf": [
+              {
+                "maxLength": 140,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,139}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mount Path"
+          },
+          "repo": {
+            "maxLength": 140,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,38}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$",
+            "title": "Repo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo"
+        ],
+        "title": "ProjectRepositoryInput",
+        "type": "object"
+      },
+      "ProjectRepositoryView": {
+        "description": "One bound repository in a named project.",
+        "properties": {
+          "mount_path": {
+            "title": "Mount Path",
+            "type": "string"
+          },
+          "ordinal": {
+            "default": 0,
+            "title": "Ordinal",
+            "type": "integer"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "mount_path"
+        ],
+        "title": "ProjectRepositoryView",
         "type": "object"
       },
       "PromptRewriteAnswer": {
@@ -27740,6 +28589,61 @@
           "revision"
         ],
         "title": "SaveEnvironment",
+        "type": "object"
+      },
+      "SaveProjectEnvironmentRequest": {
+        "additionalProperties": false,
+        "description": "Publish all scripts, actions, and variable edits for a Named Project's built-in environment.",
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentAction"
+            },
+            "maxItems": 20,
+            "title": "Actions",
+            "type": "array"
+          },
+          "revision": {
+            "default": 0,
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "setup_script": {
+            "default": "",
+            "maxLength": 8000,
+            "title": "Setup Script",
+            "type": "string"
+          },
+          "start_script": {
+            "default": "",
+            "maxLength": 8000,
+            "title": "Start Script",
+            "type": "string"
+          },
+          "update_script": {
+            "default": "",
+            "maxLength": 8000,
+            "title": "Update Script",
+            "type": "string"
+          },
+          "variables": {
+            "items": {
+              "$ref": "#/components/schemas/VariableEdit"
+            },
+            "maxItems": 200,
+            "title": "Variables",
+            "type": "array"
+          },
+          "verify_script": {
+            "default": "",
+            "maxLength": 8000,
+            "title": "Verify Script",
+            "type": "string"
+          }
+        },
+        "title": "SaveProjectEnvironmentRequest",
         "type": "object"
       },
       "SavedVariableView": {
@@ -30576,6 +31480,41 @@
         "title": "ThreadContextView",
         "type": "object"
       },
+      "ThreadRepositoryView": {
+        "description": "One frozen repository snapshot on a conversation.",
+        "properties": {
+          "base_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Sha"
+          },
+          "mount_path": {
+            "title": "Mount Path",
+            "type": "string"
+          },
+          "ordinal": {
+            "default": 0,
+            "title": "Ordinal",
+            "type": "integer"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "mount_path"
+        ],
+        "title": "ThreadRepositoryView",
+        "type": "object"
+      },
       "ThreadTiming": {
         "additionalProperties": false,
         "description": "Where the executions' time went.",
@@ -31502,6 +32441,19 @@
             "minimum": 0.0,
             "title": "Expected Version",
             "type": "integer"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "pattern": "^aproj_[0-9a-f]{16}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
           },
           "repo": {
             "anyOf": [
@@ -32538,6 +33490,48 @@
         "title": "WorkerClaimAttestation",
         "type": "object"
       },
+      "WorkerClaimRepository": {
+        "description": "One bound repository in a Named Project conversation's frozen workspace snapshot.",
+        "properties": {
+          "base_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Sha"
+          },
+          "clone_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Read-only credential for this one repository. Never enters the sandbox.",
+            "title": "Clone Token"
+          },
+          "mount_path": {
+            "title": "Mount Path",
+            "type": "string"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "mount_path"
+        ],
+        "title": "WorkerClaimRepository",
+        "type": "object"
+      },
       "WorkerClaimRequest": {
         "additionalProperties": false,
         "description": "Worker request to claim the next queued job.",
@@ -32731,6 +33725,13 @@
               }
             ],
             "title": "Repo"
+          },
+          "repositories": {
+            "items": {
+              "$ref": "#/components/schemas/WorkerClaimRepository"
+            },
+            "title": "Repositories",
+            "type": "array"
           },
           "runtime": {
             "title": "Runtime",
@@ -32982,6 +33983,24 @@
               }
             ],
             "title": "Detail"
+          },
+          "repository_bases": {
+            "anyOf": [
+              {
+                "maxProperties": 10,
+                "patternProperties": {
+                  "^[^\\x00]*$": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Per-repository starting commits resolved for a Named Project conversation.",
+            "title": "Repository Bases"
           },
           "state": {
             "description": "succeeded|failed|cancelled",
@@ -34063,6 +35082,24 @@
               }
             ],
             "title": "Native Session Id"
+          },
+          "repository_bases": {
+            "anyOf": [
+              {
+                "maxProperties": 10,
+                "patternProperties": {
+                  "^[^\\x00]*$": {
+                    "pattern": "^[^\\x00]*$",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repository Bases"
           },
           "residency_generation": {
             "maximum": 9.223372036854776e+18,
@@ -43906,6 +44943,26 @@
             }
           },
           {
+            "description": "Only conversations in this named multi-repository project.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "pattern": "^aproj_[0-9a-f]{16}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only conversations in this named multi-repository project.",
+              "title": "Project Id"
+            }
+          },
+          {
             "description": "Only temporary workspaces: the conversations without a repository.",
             "in": "query",
             "name": "temporary",
@@ -46295,6 +47352,26 @@
                 }
               ],
               "title": "Repo"
+            }
+          },
+          {
+            "description": "Only conversations in this named multi-repository project.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "pattern": "^aproj_[0-9a-f]{16}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only conversations in this named multi-repository project.",
+              "title": "Project Id"
             }
           },
           {
@@ -50739,7 +51816,7 @@
     },
     "/v1/agent/memories": {
       "delete": {
-        "description": "Delete every memory for every project, or for one repository.",
+        "description": "Delete every memory for every project, one repository, or one Named Project.",
         "operationId": "clear_memories_v1_agent_memories_delete",
         "parameters": [
           {
@@ -50759,6 +51836,24 @@
                 }
               ],
               "title": "Repo"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^aproj_[0-9a-f]{16}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
             }
           },
           {
@@ -50799,7 +51894,7 @@
         ]
       },
       "get": {
-        "description": "Read the owner's memories for every project, or for one repository.",
+        "description": "Read the owner's memories for every project, one repository, or one Named Project.",
         "operationId": "list_memories_v1_agent_memories_get",
         "parameters": [
           {
@@ -50819,6 +51914,24 @@
                 }
               ],
               "title": "Repo"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^aproj_[0-9a-f]{16}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
             }
           },
           {
@@ -50943,7 +52056,7 @@
     },
     "/v1/agent/memories/projects": {
       "get": {
-        "description": "List repositories the owner worked in or keeps memories for.",
+        "description": "List repositories and Named Projects the owner worked in or keeps memories for.",
         "operationId": "list_memory_projects_v1_agent_memories_projects_get",
         "parameters": [
           {
@@ -51053,7 +52166,7 @@
     },
     "/v1/agent/memories/settings/native-import": {
       "put": {
-        "description": "Import the notes Claude Code keeps in this repository's chats, or stop.\n\nMemories already imported stay until the owner removes them.",
+        "description": "Import the notes Claude Code keeps in this repository's or project's chats, or stop.",
         "operationId": "set_native_import_v1_agent_memories_settings_native_import_put",
         "parameters": [
           {
@@ -52155,6 +53268,443 @@
         ]
       }
     },
+    "/v1/agent/named-projects": {
+      "get": {
+        "description": "List the caller's active named multi-repository projects.",
+        "operationId": "list_named_projects_v1_agent_named_projects_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamedProjectListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Named Projects",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "description": "Create a named multi-repository project after verifying access to every repository.",
+        "operationId": "create_named_project_v1_agent_named_projects_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NamedProjectCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamedProjectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Named Project",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/agent/named-projects/{project_id}": {
+      "delete": {
+        "description": "Soft-delete a named project and optionally archive or delete its conversations.",
+        "operationId": "delete_named_project_v1_agent_named_projects__project_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "pattern": "^aproj_[0-9a-f]{16}$",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "conversations",
+            "required": false,
+            "schema": {
+              "default": "keep",
+              "enum": [
+                "keep",
+                "archive",
+                "delete"
+              ],
+              "title": "Conversations",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamedProjectDeleteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Named Project",
+        "tags": [
+          "projects"
+        ]
+      },
+      "get": {
+        "description": "Read one owned named project.",
+        "operationId": "get_named_project_v1_agent_named_projects__project_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "pattern": "^aproj_[0-9a-f]{16}$",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamedProjectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Named Project",
+        "tags": [
+          "projects"
+        ]
+      },
+      "patch": {
+        "description": "Update a named project's name and repository bindings for future conversations.",
+        "operationId": "update_named_project_v1_agent_named_projects__project_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "pattern": "^aproj_[0-9a-f]{16}$",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NamedProjectUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamedProjectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Named Project",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/agent/named-projects/{project_id}/environment": {
+      "get": {
+        "description": "Read a Named Project's built-in 1:1 environment and inherited Global Variables.",
+        "operationId": "get_named_project_environment_v1_agent_named_projects__project_id__environment_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "pattern": "^aproj_[0-9a-f]{16}$",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectEnvironmentEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Named Project Environment",
+        "tags": [
+          "projects"
+        ]
+      },
+      "put": {
+        "description": "Create or publish a new revision of a Named Project's built-in 1:1 environment.",
+        "operationId": "save_named_project_environment_v1_agent_named_projects__project_id__environment_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "pattern": "^aproj_[0-9a-f]{16}$",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveProjectEnvironmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectEnvironmentEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Named Project Environment",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/v1/agent/notifications/state": {
       "get": {
         "description": "Bootstrap live turns, then page only durable owner changes.",
@@ -52691,6 +54241,26 @@
                 }
               ],
               "title": "Repo"
+            }
+          },
+          {
+            "description": "Only conversations in this named multi-repository project.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "pattern": "^aproj_[0-9a-f]{16}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only conversations in this named multi-repository project.",
+              "title": "Project Id"
             }
           },
           {
