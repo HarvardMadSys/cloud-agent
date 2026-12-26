@@ -15,7 +15,8 @@ import { say } from '@/lib/i18n/translate';
 import { SIDEBAR_WIDTH_STORAGE_KEY, SIDEBAR_WIDTHS } from '@/lib/sidebarPlace';
 import { useWasDrawn } from '../opening';
 import { useAgentReads } from '../AgentReadProvider';
-import { ArchiveDeleteDialog, scratchJobIds } from './ArchiveControls';
+import { scratchJobIds } from '@/lib/temporaryWorkspace';
+import { DeferredArchiveDeleteDialog } from './DeferredArchiveDeleteDialog';
 import { createProjectRefreshTracker } from './sidebarProjectRefresh';
 import { createSidebarReadQueue } from './sidebarReadQueue';
 import { sidebarFolders } from './sidebarFolders';
@@ -592,7 +593,7 @@ export function AgentsSidebar({
       </aside>
       {shown && <PaneResizer pane={pane} label={t('sidebar.resize')} controls="agents-sidebar" />}
       {shown && pendingDelete ? (
-        <ArchiveDeleteDialog
+        <DeferredArchiveDeleteDialog
           count={1}
           scope={t('archive.scopeSession', { title: pendingDelete.job.title })}
           busy={deletion.busy}

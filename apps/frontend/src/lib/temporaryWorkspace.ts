@@ -22,3 +22,8 @@ export function projectKey(repo: string | null): string {
 export function apiRepo(key: string): string | null {
   return key === TEMPORARY_WORKSPACE ? null : key;
 }
+
+/** One turn of each task among `jobs` that has no repository. */
+export function scratchJobIds(jobs: { id: string; repo: string | null | undefined }[]): string[] {
+  return jobs.filter((job) => isTemporaryWorkspace(job.repo)).map((job) => job.id);
+}

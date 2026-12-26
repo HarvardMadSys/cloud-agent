@@ -11,7 +11,6 @@ import {
 } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
 import { MoreIcon, TrashIcon } from '@/components/ui/icons';
 import { IconButton } from '@/components/ui/IconButton';
@@ -146,10 +145,7 @@ function counted(t: Translator, count: number, one: TranslationKey, other: Trans
   return t(count === 1 ? one : other, { count });
 }
 
-/** One turn of each task among `jobs` that has no repository. */
-export function scratchJobIds(jobs: { id: string; repo: string | null | undefined }[]): string[] {
-  return jobs.filter((job) => isTemporaryWorkspace(job.repo)).map((job) => job.id);
-}
+export { scratchJobIds } from '@/lib/temporaryWorkspace';
 
 /**
  * A task being deleted with no repository has its files in its workspace alone. One such task
