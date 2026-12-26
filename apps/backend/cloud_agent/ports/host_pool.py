@@ -64,6 +64,9 @@ class HostPoolRepository(Protocol):
         with a sandbox that a host could start now. The caller reads the first
         from the ``turns.max_running_per_user`` setting.
 
+        ``fresh_effective_slots`` is what the hosts behind the free slots hold in all,
+        used or free: with the free slots it says how much of the pool is taken.
+
         Capacity is the effective claim ceiling (the lower of reported and
         desired slots), after liveness, placement, release and rotation holds,
         deployment attestation and archive-policy gates have all been applied.

@@ -28053,6 +28053,27 @@
         "title": "SelectedSkill",
         "type": "object"
       },
+      "ServiceLoadResponse": {
+        "additionalProperties": false,
+        "description": "Whether a task started now would start as usual.",
+        "properties": {
+          "level": {
+            "description": "`normal`; `busy` (most of the servers' places for tasks are taken, so a new task may start slower); or `full` (none is free, so a new task waits for one). `normal` too when the load could not be measured, and when no server takes new tasks at all, which `GET /v1/agent/queue-status` reports. It changes at most every half minute and falls back only after the load has stayed lower.",
+            "enum": [
+              "normal",
+              "busy",
+              "full"
+            ],
+            "title": "Level",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level"
+        ],
+        "title": "ServiceLoadResponse",
+        "type": "object"
+      },
       "SessionCategoryShare": {
         "additionalProperties": false,
         "description": "One category of recorded content, estimated.",
@@ -52740,6 +52761,56 @@
           }
         },
         "summary": "Create Github Repository"
+      }
+    },
+    "/v1/agent/service-load": {
+      "get": {
+        "description": "The load level; never an error of its own.",
+        "operationId": "service_load_v1_agent_service_load_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceLoadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Service Load",
+        "tags": [
+          "jobs"
+        ]
       }
     },
     "/v1/agent/sessions": {

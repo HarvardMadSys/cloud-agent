@@ -22,6 +22,14 @@ export async function configure(request: APIRequestContext, settings: Record<str
   expect((await request.post('/__fixture/config', { data: settings })).ok()).toBe(true);
 }
 
+/** How loaded the fixture says the service is, from the page's next read on. */
+export async function setServiceLoad(
+  request: APIRequestContext,
+  level: 'normal' | 'busy' | 'full',
+) {
+  await configure(request, { serviceLoad: level });
+}
+
 export async function release(request: APIRequestContext, key: string, fail = false) {
   expect((await request.post('/__fixture/release', { data: { key, fail } })).ok()).toBe(true);
 }
