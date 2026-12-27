@@ -24,7 +24,7 @@ import { contextHref, contextBar } from '../agents/context/contextPresent';
 import { ContextActivityHeatmap, HeatmapFrame } from './ContextActivityHeatmap';
 import { Bar, ContextCompositionChart } from './ContextCompositionChart';
 import { ContextInsightsFilterBar, ContextProjectGroups } from './ContextInsightsFilters';
-import { NO_FILTERS, hasFilters, recordedSlices } from './contextInsightsPresent';
+import { NO_FILTERS, hasFilters, projectFilters, recordedSlices } from './contextInsightsPresent';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
 import { INSIGHTS_PAGE, usageInsights } from './usageReads';
 import { Badge } from '@/components/ui/Badge';
@@ -245,8 +245,7 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
               setGrouped(false);
               setFilters((current) => ({
                 ...current,
-                repo: project.repo,
-                temporary: project.repo === null,
+                ...projectFilters(project),
               }));
             }}
           />

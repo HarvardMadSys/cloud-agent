@@ -10,6 +10,10 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._project_filter import (  # noqa: TC001 — FastAPI resolves annotations at runtime.
+    ProjectIdFilter,
+    TemporaryFilter,
+)
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.api.owner_usage import resolve_period, usage_unavailable
@@ -286,10 +290,12 @@ def _invalid(message: str) -> HTTPException:
     return typed_error(422, "invalid_filter", message)
 
 
-def _filters(q: str | None, repo: str | None, temporary: bool, day: date | None) -> InsightsFilters:
+def _filters(
+    q: str | None, repo: str | None, temporary: bool, project_id: str | None, day: date | None
+) -> InsightsFilters:
     """The list's filters; a day is bound to the range once it is resolved."""
-    if repo is not None and temporary:
-        raise _invalid("Choose one repository or the temporary workspaces, not both.")
+    if (repo is not None) + temporary + (project_id is not None) > 1:
+        raise _invalid("Choose one repository, one project or the temporary workspaces.")
     if repo is not None and not repo.strip():
         raise _invalid("A repository filter needs a repository.")
     if day == date.max:  # No day follows it, to end it at.
@@ -299,6 +305,7 @@ def _filters(q: str | None, repo: str | None, temporary: bool, day: date | None)
         q=(q or "").strip(),
         repo=repo,
         temporary=temporary,
+        project_id=project_id,
         day_since=since,
         day_until=since + timedelta(days=1) if since is not None else None,
     )
@@ -320,14 +327,15 @@ async def read_context_insights(
         description="Title or repository, case-insensitive, over the whole range.",
     ),
     repo: str | None = Query(None, max_length=512, description="One repository's conversations."),
-    temporary: bool = Query(False, description="Only conversations without a repository."),
+    temporary: TemporaryFilter = False,
+    project_id: ProjectIdFilter = None,
     day: date | None = Query(None, description="One UTC day of the range."),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _ContextStorage | None = Depends(get_storage),
 ) -> ContextInsightsPage:
     """A ranked page of the owner's conversations with runs in the range."""
     context_store: _ContextStorage = require_store(store)
-    filters = _filters(q, repo, temporary, day)
+    filters = _filters(q, repo, temporary, project_id, day)
     scope = context_cursor_scope(sort, period, filters)
     try:
         after = decode_cursor(cursor, ContextInsightsCursor, scope)

@@ -40,12 +40,14 @@ MAX_SEARCH_CHARS = 200
 class InsightsFilters:
     """What narrows the list: a search of titles and repositories, one project, one UTC day.
 
-    ``repo`` and ``temporary`` (conversations without one) are never both set.
+    At most one of ``repo``, ``project_id`` (a named project) and ``temporary`` (conversations
+    with neither) is set.
     """
 
     q: str = ""
     repo: str | None = None
     temporary: bool = False
+    project_id: str | None = None
     day_since: datetime | None = None
     day_until: datetime | None = None
 
@@ -55,12 +57,14 @@ class InsightsFilters:
             self.q,
             self.repo if project else None,
             self.temporary if project else False,
+            self.project_id if project else None,
         ]
         return [*values, self.day_since, self.day_until] if day else values
 
     def scope(self) -> list[Any]:
         """What a cursor is bound to, beyond the sort and range."""
-        return [self.q, self.repo, self.temporary, self.day_since and self.day_since.isoformat()]
+        day = self.day_since and self.day_since.isoformat()
+        return [self.q, self.repo, self.temporary, self.project_id, day]
 
 
 def context_cursor_scope(sort: ContextSort, preset: str | None, filters: InsightsFilters) -> str:
@@ -168,11 +172,16 @@ class ContextActivityDay(BaseModel):
 
 
 class ContextProject(BaseModel):
-    """One project of the matching runs: a repository, or ``None`` for temporary workspaces."""
+    """One project of the matching runs: a repository, a named project, or temporary workspaces.
+
+    Temporary workspaces have neither a ``repo`` nor a ``project_id``.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     repo: str | None = None
+    project_id: str | None = None
+    project_name: str | None = None
     conversations: int = Field(ge=0)
     turns: int = Field(ge=0)
     main_requests: int = Field(ge=0)

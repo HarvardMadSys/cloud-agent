@@ -92,29 +92,37 @@ export function heatmapWindow(
   };
 }
 
-/** The project filter as one select value: all, one repository, or none. */
-type ProjectChoice = '' | 'temporary' | `repo:${string}`;
+/** The project filter as one select value: all, one repository, one named project, or neither. */
+type ProjectChoice = '' | 'temporary' | `repo:${string}` | `project:${string}`;
+type ProjectFilters = Pick<ContextInsightsFilters, 'repo' | 'temporary' | 'project'>;
 
-export function projectChoice(
-  filters: Pick<ContextInsightsFilters, 'repo' | 'temporary'>,
-): ProjectChoice {
+export function projectChoice(filters: ProjectFilters): ProjectChoice {
   if (filters.repo) return `repo:${filters.repo}`;
+  if (filters.project) return `project:${filters.project.id}`;
   return filters.temporary ? 'temporary' : '';
 }
 
-export function projectFilters(choice: string): Pick<ContextInsightsFilters, 'repo' | 'temporary'> {
-  if (choice === 'temporary') return { repo: null, temporary: true };
-  if (choice.startsWith('repo:')) return { repo: choice.slice(5), temporary: false };
-  return { repo: null, temporary: false };
+/** The filters that select one row of the projects; none selects them all. */
+export function projectFilters(project?: ContextProject): ProjectFilters {
+  const named = project?.project_id
+    ? { id: project.project_id, name: project.project_name ?? '' }
+    : null;
+  const repo = project?.repo ?? null;
+  return { repo, project: named, temporary: Boolean(project) && !repo && !named };
 }
 
-/** Repositories by name, then the temporary workspaces as their own bucket. */
+/** What a project is called: null for the temporary workspaces. */
+export function projectName(project: ContextProject): string | null {
+  return project.repo ?? project.project_name;
+}
+
+/** Repositories and named projects by name, then the temporary workspaces as their own bucket. */
 export function orderedProjects(projects: ContextProject[]): ContextProject[] {
   return [
     ...projects
-      .filter((project) => project.repo !== null)
-      .sort((a, b) => (a.repo ?? '').localeCompare(b.repo ?? '')),
-    ...projects.filter((project) => project.repo === null),
+      .filter((project) => projectName(project) !== null)
+      .sort((a, b) => (projectName(a) ?? '').localeCompare(projectName(b) ?? '')),
+    ...projects.filter((project) => projectName(project) === null),
   ];
 }
 
@@ -131,12 +139,15 @@ export function recordedSlices(composition: ContextComposition): CompositionSlic
 }
 
 export function hasFilters(filters: ContextInsightsFilters): boolean {
-  return Boolean(filters.q.trim() || filters.repo || filters.temporary || filters.day);
+  return Boolean(
+    filters.q.trim() || filters.repo || filters.temporary || filters.project || filters.day,
+  );
 }
 
 export const NO_FILTERS: ContextInsightsFilters = {
   q: '',
   repo: null,
   temporary: false,
+  project: null,
   day: null,
 };

@@ -25,6 +25,7 @@ from cloud_agent.context.context_insights import (
     context_cursor_scope,
 )
 from cloud_agent.context.context_profile import CONTEXT_PROFILE_VERSION
+from cloud_agent.domain.projects import resolve_project_repositories
 from cloud_agent.storage.repositories import context_queries
 from cloud_agent.storage.repositories.context_queries import PostgresContextQueries
 from cloud_agent_shared.text_tokens import estimate_from_counts, split_counts
@@ -197,6 +198,50 @@ async def test_whole_range_composes_each_item_once_and_narrows_by_search_project
 
     nothing = await _read(ledger_store, InsightsFilters(q="login", temporary=True))
     assert nothing["page"] == [] and nothing["summary"]["conversations"] == 0
+
+
+async def test_a_named_projects_conversations_are_its_own_and_not_temporary(
+    ledger_db, ledger_store
+):
+    await _seed(ledger_db, ledger_store)
+    ids = {}
+    for name in ("Checkout", "Closed"):
+        project = await ledger_store.projects.create_named_project(
+            user_id=OWNER,
+            name=name,
+            repositories=resolve_project_repositories([("acme/web", None)]),
+        )
+        ids[name] = project["id"]
+        thread_id = f"athr_{name.lower()}"
+        await _thread(ledger_db, ledger_store, thread_id, at=BASE)
+        await _set(ledger_db, thread_id, repo=None, title=name)
+        await ledger_db.execute(
+            "UPDATE agent_threads SET project_id = $2 WHERE id = $1", thread_id, project["id"]
+        )
+    # Deleted with its conversations kept: they are still that project's.
+    await ledger_store.projects.delete_named_project(user_id=OWNER, project_id=ids["Closed"])
+
+    projects = (await _read(ledger_store))["projects"]
+    assert {
+        (row["repo"], row["project_id"], row["project_name"]): row["conversations"]
+        for row in projects
+    } == {
+        ("acme/web", None, None): 1,
+        ("acme/api", None, None): 1,
+        (None, ids["Checkout"], "Checkout"): 1,
+        (None, ids["Closed"], "Closed"): 1,
+        (None, None, None): 1,
+    }
+    # Each choice lists as many as its row counts, on the day of the runs too.
+    temporary = await _read(ledger_store, InsightsFilters(temporary=True))
+    assert _threads(temporary) == ["athr_tmp"]
+    for name in ids:
+        chosen = InsightsFilters(project_id=ids[name], day_since=BASE, day_until=BASE + DAY)
+        found = await _read(ledger_store, chosen)
+        assert _threads(found) == [f"athr_{name.lower()}"]
+        assert [row["thread_id"] for row in found["composition"]] == [f"athr_{name.lower()}"]
+        assert found["summary"]["conversations"] == 1
+        assert sum(day["conversations"] for day in found["activity"]) == 1
 
 
 async def test_filtered_pages_continue_without_overlap(ledger_db, ledger_store):
