@@ -89,7 +89,7 @@
   flex-direction: column;
 }
 
-/* The new-task page's light, at rest: a copy of `ui-page-glow` in globals.css, at 0.875 of its
+/* The new-task page's light: a copy of `ui-page-glow` in globals.css, at 0.875 of its
    height. A task's page has none. */
 .main::before {
   position: absolute;

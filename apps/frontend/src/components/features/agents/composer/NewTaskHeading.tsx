@@ -3,7 +3,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import type { RoomUnder } from '@/components/ui/anchoredPopover';
-import { useGlowFollowsPointer } from '@/lib/pageGlow';
 import { ComposerRoom } from './composerFrame';
 
 /** The room the suggestions take under the box: a row of chips and two lines of advice. */
@@ -87,7 +86,6 @@ export function NewTaskFrame({
   children: ReactNode;
 }) {
   const frame = useRef<HTMLDivElement>(null);
-  useGlowFollowsPointer(frame);
   const column = useRef<HTMLElement>(null);
   const [over, setOver] = useState<number | null>(null);
   const placeNow = useRef(() => {});
