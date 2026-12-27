@@ -22,6 +22,7 @@ from cloud_agent.application.cloudlab_inventory import (
     CloudLabInventoryUnavailable,
     CloudLabNodeInventory,
 )
+from cloud_agent.application.compute_gone import LOOKS_FOR_GONE
 from cloud_agent.application.compute_setup import (
     load_control_plane_host_release,
     validate_host_bundle,
@@ -1086,9 +1087,13 @@ class ComputeCommands:
         )
         return await self.operation_view(resolved)
 
-    async def queue_inspection(self, row: dict[str, Any], *, request_key: str) -> None:
-        """Schedule an observation without mutating the external resource."""
-        parameters = {"allocation_id": row["id"]}
+    async def queue_inspection(
+        self, row: dict[str, Any], *, request_key: str, looks_for_gone: bool = False
+    ) -> None:
+        """Queue a read of the server, or a look for one taken as gone (``ComputeGone``)."""
+        parameters: dict[str, Any] = {"allocation_id": row["id"]}
+        if looks_for_gone:
+            parameters[LOOKS_FOR_GONE] = True
         await self.repository.create_operation(
             request_id=request_key,
             fingerprint=fingerprint("inspect", parameters),

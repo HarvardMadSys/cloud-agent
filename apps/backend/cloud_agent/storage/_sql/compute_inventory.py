@@ -8,6 +8,7 @@ from typing import Any
 from cloud_agent.storage._sql.compute_admission import compute_admission
 from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.hosts import RETAINED_GROUP_SQL
+from cloud_agent.storage._sql.rows import load_json
 
 RowDecoder = Callable[[Any], dict[str, Any]]
 
@@ -144,3 +145,26 @@ async def load_scheduling_operations(
         if operation["kind"] in {"extend", "rotate"} and (lifecycle_recent <= 200 or unresolved):
             lifecycle.setdefault(allocation_id, []).append(operation)
     return operations, lifecycle
+
+
+async def load_taken_as_gone(conn: Any, allocation_id: str | None = None) -> list[dict[str, Any]]:
+    """What operations of the last day recorded under ``taken_as_gone``: one row for each server.
+
+    ``looking`` says whether a look for the server's entries has not ended.
+    """
+    rows = await conn.fetch(
+        """SELECT o.allocation_id,
+                  jsonb_agg(entry.value ORDER BY o.created_at,entry.ordinality) AS entries,
+                  EXISTS (SELECT 1 FROM agent_compute_operations look
+                          WHERE look.allocation_id=o.allocation_id AND look.kind='inspect'
+                            AND look.parameters ? 'looks_for_gone'
+                            AND look.state IN ('pending','running','waiting')) AS looking
+           FROM agent_compute_operations o
+           CROSS JOIN LATERAL jsonb_array_elements(o.result->'taken_as_gone')
+               WITH ORDINALITY AS entry
+           WHERE o.result ? 'taken_as_gone' AND o.updated_at>NOW()-INTERVAL '25 hours'
+             AND ($1::text IS NULL OR o.allocation_id=$1)
+           GROUP BY o.allocation_id""",
+        allocation_id,
+    )
+    return [{**dict(row), "entries": load_json(row["entries"])} for row in rows]

@@ -144,6 +144,9 @@ class ProviderCapabilities(ComputeValue):
     #: create that leaves the node type to a preference list is placed, or not, later;
     #: the orchestrator then tries the next type. Others refuse a type they cannot place.
     places_after_accepting: bool = False
+    #: ``still_lists`` reads the provider's own list of resources, so a resource taken as gone
+    #: without proof can be looked for afterwards.
+    lists_resources: bool = False
 
 
 class NodeRegistration(ComputeValue):
@@ -330,6 +333,14 @@ class ComputeProvider(ABC):
     async def inspect(self, ref: ResourceRef) -> ResourceObservation:
         """Observe the exact resource identity and its full known node scope."""
         ...
+
+    async def still_lists(self, ref: ResourceRef) -> bool:
+        """Whether the provider's own list shows this exact resource, and not as ended.
+
+        Raises a ProviderError when the list cannot be read. Only adapters that declare
+        ``lists_resources`` are called.
+        """
+        raise UnsupportedCapability("still_lists")
 
     @staticmethod
     def observation_diagnostics(

@@ -87,7 +87,11 @@ class FakeCloud:
 
     def capabilities(self) -> ProviderCapabilities:
         return ProviderCapabilities(
-            acquisition_modes=("attach", "provision"), can_extend=True, can_release=True
+            acquisition_modes=("attach", "provision"),
+            can_extend=True,
+            can_release=True,
+            places_after_accepting=True,
+            lists_resources=True,
         )
 
     def validate_config(self, mode, config):
@@ -165,6 +169,9 @@ class FakeCloud:
                 "CloudLab cannot confirm this experiment's existence or visibility",
             )
         return self.experiments[ref.external_id]
+
+    async def still_lists(self, ref):
+        return ref.external_id in self.experiments and ref.external_id not in self.deleted
 
     async def recover_acquire(self, intent):
         raise AssertionError("no acquisition is recovered in these tests")

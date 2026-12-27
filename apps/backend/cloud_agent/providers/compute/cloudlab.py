@@ -520,6 +520,7 @@ class CloudLabProvider(ComputeProvider):
             can_release=True,
             recovers_unanswered_create=True,
             places_after_accepting=True,
+            lists_resources=True,
         )
 
     def validate_config(self, mode: str, config: dict[str, Any]) -> dict[str, Any]:
@@ -886,6 +887,27 @@ class CloudLabProvider(ComputeProvider):
             and same_key(item)
             and _created_since(item.get("created_at"), earliest)
         ]
+
+    async def still_lists(self, ref: ResourceRef) -> bool:
+        """Whether the project's list shows this experiment.
+
+        Matched by UUID. The name would not do: a node type that is tried again after an
+        hour gives the next experiment the name of the first.
+        """
+        config = CloudLabConfig.model_validate(ref.config)
+        external_id = str(UUID(ref.external_id))
+        _, listed = await self._list(
+            "experiments",
+            {"project": config.project},
+            config.credential_ref,
+            _labels(config, external_id=external_id),
+        )
+        return any(
+            isinstance(item, dict)
+            and item.get("id") == external_id
+            and _STATES.get(str(item.get("status", "")).lower()) != "terminated"
+            for item in listed
+        )
 
     async def inspect(self, ref: ResourceRef) -> ResourceObservation:
         """Observe the exact resource identity and its full known node scope."""

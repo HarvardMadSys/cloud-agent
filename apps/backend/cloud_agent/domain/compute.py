@@ -757,6 +757,7 @@ _RELEASE_EVIDENCE_SOURCES = {
     "delete_acknowledged",
     "provider_terminal",
     "expired_not_found",
+    "not_found_after_delete",
     "never_created",
     ADMINISTRATOR_STATED_GONE,
 }

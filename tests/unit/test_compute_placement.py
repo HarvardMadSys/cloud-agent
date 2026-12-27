@@ -54,9 +54,11 @@ def _preferring(monkeypatch):
     """A new server whose node type CloudLab picks from a preference list."""
     h = harness(monkeypatch)
     h.allocation["configuration"] = deepcopy(PREFERRED)
-    # As CloudLab's own: it accepts an experiment before it places it.
+    # No read has shown a node of a new server yet.
+    h.allocation["nodes"] = []
+    # As CloudLab's own: it accepts an experiment before it places it, and lists its experiments.
     h.provider.capabilities.return_value = h.provider.capabilities.return_value.model_copy(
-        update={"places_after_accepting": True}
+        update={"places_after_accepting": True, "lists_resources": True}
     )
     return h
 
@@ -100,6 +102,7 @@ async def test_an_experiment_cloudlab_cannot_place_is_deleted_and_the_next_type_
     assert h.repository.checkpoint_operation.await_args.kwargs["drop"] == (
         "resource_ref",
         "external_id",
+        "release_evidence",
     )
     assert "resource_ref" not in h.operation["result"]
     assert "external_id" not in h.operation["result"]
