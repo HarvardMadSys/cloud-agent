@@ -20,6 +20,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
       'lib/scroll.ts': 'a reader holding the scrollbar',
       'lib/heldPress.ts': 'a press on something that then moved',
       [`${AGENTS}/composer/nimbo/sources/promptText.ts`]: 'a press on Run with nothing to run',
+      [`${AGENTS}/composer/nimbo/sources/tricksKept.ts`]: 'whether Nimbo is in the hand',
       [`${AGENTS}/composer/roomUnderBox.ts`]: 'keeps the page still under a press',
       [`${AGENTS}/job-detail/TaskOpeningView.tsx`]: 'keeps focus out of a view that is leaving',
       [`${AGENTS}/job-detail/composerRest.ts`]: 'whether focus came from a press',

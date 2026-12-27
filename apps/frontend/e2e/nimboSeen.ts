@@ -6,14 +6,15 @@ const KEY = 'agents.nimbo.seen.browser-owner';
 /**
  * What Nimbo remembers of the reader as a test's page opens. `daysAway` is how long ago the last
  * visit was. A part given as null is forgotten, so that Nimbo says its line: `hello` who it is,
- * `late` the line of this night, `newYear` its wish for this year. `milestone` is the number of
- * tasks it last cheered.
+ * `late` the line of this night, `newYear` its wish for this year, `tricks` where it keeps its
+ * tricks. `milestone` is the number of tasks it last cheered.
  */
 export interface NimboMemory {
   daysAway?: number;
   hello?: null;
   late?: null;
   newYear?: null;
+  tricks?: null;
   milestone?: number;
 }
 
@@ -38,6 +39,7 @@ export async function nimboKnowsReader(
         late: `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`,
         newYear: now.getFullYear(),
         milestone: 1_000,
+        tricks: true,
         ...memory,
       };
       for (const part of Object.keys(seen)) if (seen[part] === null) delete seen[part];

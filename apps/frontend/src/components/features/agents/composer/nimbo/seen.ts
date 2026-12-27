@@ -13,6 +13,8 @@ export interface NimboSeen {
   newYear?: number;
   /** The highest number of tasks it has cheered, or that was passed before it started to. */
   milestone?: number;
+  /** It has said where it keeps its tricks. */
+  tricks?: true;
 }
 
 const NOTHING: NimboSeen = {};
@@ -20,13 +22,14 @@ const NOTHING: NimboSeen = {};
 function parse(saved: string | null): NimboSeen {
   if (saved === null) return NOTHING;
   try {
-    const { visit, hello, late, newYear, milestone } = JSON.parse(saved) ?? {};
+    const { visit, hello, late, newYear, milestone, tricks } = JSON.parse(saved) ?? {};
     return {
       ...(Number.isFinite(visit) && { visit }),
       ...(hello === true && { hello }),
       ...(typeof late === 'string' && { late }),
       ...(Number.isFinite(newYear) && { newYear }),
       ...(Number.isFinite(milestone) && { milestone }),
+      ...(tricks === true && { tricks }),
     };
   } catch {
     return NOTHING;

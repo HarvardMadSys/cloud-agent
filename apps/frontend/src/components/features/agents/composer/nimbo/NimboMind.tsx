@@ -9,6 +9,7 @@ import { reactionArt } from './reactionArt';
 import { useNimboReactions } from './reactions';
 import { useNimboSources, type NimboRoom } from './sources';
 import { useNimboTalks } from './useNimboTalks';
+import { useTricksKept } from './useTricksKept';
 // Its tricks come with this file, so that they are there before the first poke (`useNimbo.ts`).
 import './tricks';
 
@@ -29,13 +30,14 @@ export default function NimboMind({
   onLook: (look: NimboLook) => void;
 }) {
   const [talks] = useNimboTalks(room.account);
-  const { feels, since, wears, wakeful, line, dismiss, hold } = useNimboReactions(
+  const { feels, since, wears, wakeful, shows, line, dismiss, hold } = useNimboReactions(
     useNimboSources(room),
     {
       talks,
       quiet,
     },
   );
+  useTricksKept(room.account, shows, line?.reaction.id);
   // Its faces come with this file, so it can look sad about a connection that has gone.
   const art = useMemo(() => reactionArt(feels, wears), [feels, wears]);
   useEffect(() => {

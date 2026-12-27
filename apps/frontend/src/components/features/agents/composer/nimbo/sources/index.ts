@@ -15,6 +15,7 @@ import { usePromptText } from './promptText';
 import { useLoadShown } from './serviceLoad';
 import { useStartFailed, useStarting } from './startFailed';
 import { useThemeChange } from './themeChange';
+import { useTricksTold } from './tricksKept';
 
 /** What a source may look at, on the page Nimbo sits on. */
 export interface NimboRoom {
@@ -46,5 +47,6 @@ export function useNimboSources(room: NimboRoom): (NimboReaction | null)[] {
     useArrival(room),
     useLateNight(room),
     useNewYear(room),
+    useTricksTold(room),
   ];
 }
