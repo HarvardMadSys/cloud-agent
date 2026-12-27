@@ -35,6 +35,9 @@ vi.mock('@/lib/api/queueStatus', () => ({
   getAdminQueueStatus: vi.fn(async () => ({ alarm: '', queue: {}, checked_at: '' })),
 }));
 
+// Nimbo asks how loaded the service is wherever New task is drawn: normal, unless a test says.
+vi.mock('@/lib/api/serviceLoad', () => ({ getServiceLoad: vi.fn(async () => 'normal') }));
+
 // The default 1 s failed correct renders on a busy CI host.
 configure({ asyncUtilTimeout: 5_000 });
 

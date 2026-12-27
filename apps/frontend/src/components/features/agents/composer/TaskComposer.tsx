@@ -373,6 +373,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           modes={modes}
           taskBox={taskBox}
           cheering={submitting}
+          reasoning={{ effort, offer: effortChoice.offer }}
         />
         <ComposerFrame.Provider value={composerFrame}>
           <NewTaskPrompt

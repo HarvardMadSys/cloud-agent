@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useSignedInAccount, useT } from '@/components/providers';
-import { say } from '@/lib/i18n/translate';
+import { say, type Message } from '@/lib/i18n/translate';
 import {
   deleteSkill,
   getSkill,
@@ -11,7 +11,8 @@ import {
   type SkillSummaryApi,
 } from '@/lib/api/skills';
 import { useAction } from '@/lib/useAction';
-import { SkillDefault, SkillDialog, SkillErrorMessage, SKILL_BUTTON } from './SkillDialog';
+import { SkillDialog, SkillErrorMessage, SKILL_BUTTON } from './SkillDialog';
+import { SkillDefault } from './SkillDefault';
 import { SkillEditor } from './SkillEditor';
 import { SkillImportDialog } from './SkillImportDialog';
 import { useSkillLibrary } from './useSkillLibrary';
@@ -25,6 +26,7 @@ import {
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { CodeBox } from '@/components/ui/CodeBox';
+import '@/lib/i18n/dictionaries/skillLibrary';
 
 function SkillDetailsFooter({
   skill,
@@ -45,14 +47,15 @@ function SkillDetailsFooter({
   onEdit: (skill: SkillApi) => void;
   onClose: () => void;
 }) {
+  const t = useT();
   if (removing) {
     return (
       <>
         <p className="w-full pb-2 text-sm leading-6 text-secondary">
-          Remove this skill from your library? Existing conversations keep their saved version.
+          {t('skillLibrary.confirmRemove')}
         </p>
         <button type="button" disabled={busy} onClick={onCancelRemove} className={SKILL_BUTTON}>
-          Cancel
+          {t('skills.cancel')}
         </button>
         <button
           type="button"
@@ -61,7 +64,7 @@ function SkillDetailsFooter({
           onClick={onConfirmRemove}
           className="ui-button ui-button-danger ui-button-held"
         >
-          {busy ? 'Removing…' : 'Confirm removal'}
+          {t(busy ? 'skillLibrary.removing' : 'skillLibrary.confirmRemoval')}
         </button>
       </>
     );
@@ -74,7 +77,7 @@ function SkillDetailsFooter({
         onClick={onStartRemove}
         className="ui-button ui-button-ghost mr-auto text-status-error"
       >
-        Remove skill
+        {t('skillLibrary.remove')}
       </button>
       {skill.source !== 'github' ? (
         <button
@@ -83,7 +86,7 @@ function SkillDetailsFooter({
           onClick={() => onEdit(skill)}
           className={SKILL_BUTTON}
         >
-          Edit skill
+          {t('skillLibrary.edit')}
         </button>
       ) : null}
       <button
@@ -92,7 +95,7 @@ function SkillDetailsFooter({
         onClick={onClose}
         className="ui-button ui-button-primary"
       >
-        Done
+        {t('skillLibrary.done')}
       </button>
     </>
   );
@@ -115,6 +118,7 @@ function SkillDetails({
   onChanged: (skill: SkillApi) => void;
   onRemoved: (id: number) => void;
 }) {
+  const t = useT();
   const [skill, setSkill] = useState<SkillApi | null>(null);
   const [loading, setLoading] = useState(true);
   const { busy, error, run, fail, clear } = useAction();
@@ -176,12 +180,14 @@ function SkillDetails({
       }
     >
       {loading ? (
-        <LoadingLine>Loading skill…</LoadingLine>
+        <LoadingLine>{t('skillLibrary.loadingOne')}</LoadingLine>
       ) : skill ? (
         <>
           <div className="flex flex-wrap items-center gap-2 text-xs text-secondary">
-            <span>{SOURCE_LABELS[skill.source]}</span>
-            <span>· Version {skill.content_revision ?? skill.revision}</span>
+            <span>{t(SOURCE_LABELS[skill.source])}</span>
+            <span>
+              · {t('skillLibrary.version', { version: skill.content_revision ?? skill.revision })}
+            </span>
             {skill.source_revision ? <span>· {skill.source_revision.slice(0, 7)}</span> : null}
           </div>
           {skill.source_url ? (
@@ -194,8 +200,10 @@ function SkillDetails({
               {skill.source_url}
             </a>
           ) : null}
-          <h3 className="mt-5 text-sm font-medium text-foreground">Instructions</h3>
-          <CodeBox label="Instructions" className="mt-2">
+          <h3 className="mt-5 text-sm font-medium text-foreground">
+            {t('skillLibrary.instructions')}
+          </h3>
+          <CodeBox label={t('skillLibrary.instructions')} className="mt-2">
             {skill.instructions}
           </CodeBox>
           <SkillDefault
@@ -217,7 +225,7 @@ function SkillDetails({
           disabled={busy}
           className={`${SKILL_BUTTON} mt-3`}
         >
-          Refresh skill
+          {t('skillLibrary.refresh')}
         </button>
       ) : null}
     </SkillDialog>
@@ -235,7 +243,7 @@ export function SkillsSection() {
   const { skills, setSkills, loading, error, reload } = useSkillLibrary(useSignedInAccount());
   const [dialog, setDialog] = useState<DialogState>(null);
   const { busy, error: mutationError, run, clear } = useAction();
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Message | null>(null);
 
   function changed(skill: SkillApi) {
     setSkills((rows) =>
@@ -248,7 +256,7 @@ export function SkillsSection() {
     changed(skill);
     setDialog(null);
     clear();
-    setNotice(`${skill.name} saved to your skills.`);
+    setNotice({ key: 'skillLibrary.saved', vars: { name: skill.name } });
   }
   async function toggle(skill: SkillSummaryApi) {
     setNotice(null);
@@ -259,7 +267,7 @@ export function SkillsSection() {
           default_enabled: !skill.default_enabled,
         }),
       );
-      setNotice('Defaults updated for new tasks.');
+      setNotice({ key: 'skillLibrary.defaultsSaved' });
     } catch (cause) {
       void reload();
       throw cause;
@@ -269,16 +277,16 @@ export function SkillsSection() {
   const listed = !loading && !error && skills.length > 0;
   const listError = mutationError || (error && say(t, error));
   return (
-    <div lang="en">
+    <div>
       <SettingsSection
         id="skills-heading"
         title={
           listed ? (
             <>
-              Skills <span className="tabular-nums">· {skills.length}</span>
+              {t('skills.title')} <span className="tabular-nums">· {skills.length}</span>
             </>
           ) : (
-            'Skills'
+            t('skills.title')
           )
         }
         action={
@@ -289,7 +297,7 @@ export function SkillsSection() {
               disabled={loading}
               className="ui-button ui-button-ghost"
             >
-              Import skill
+              {t('skillLibrary.import')}
             </button>
             <button
               type="button"
@@ -297,29 +305,31 @@ export function SkillsSection() {
               disabled={loading}
               className="ui-button ui-button-secondary"
             >
-              Create skill
+              {t('skillLibrary.create')}
             </button>
           </>
         }
       >
         {notice ? (
           <p role="status" className="mt-3 break-words text-[13px] leading-5 text-foreground/80">
-            {notice}
+            {say(t, notice)}
           </p>
         ) : null}
         {listError ? (
           <RetryNotice
             className="mt-3 text-[13px] leading-5"
             message={listError}
-            label="Retry"
+            label={t('skills.tryAgain')}
             onRetry={error ? () => void reload() : undefined}
           />
         ) : null}
         {loading ? (
-          <SettingsLoading>Loading skills…</SettingsLoading>
+          <SettingsLoading>{t('skills.loading')}</SettingsLoading>
         ) : !error ? (
           <SettingsGroup as="ul" rows={skills.map((skill) => skill.id)}>
-            {skills.length === 0 ? <SettingsRow as="li" description="No skills yet." /> : null}
+            {skills.length === 0 ? (
+              <SettingsRow as="li" description={t('skillLibrary.empty')} />
+            ) : null}
             {skills.map((skill) => (
               <SkillRow
                 key={skill.id}
@@ -349,7 +359,7 @@ export function SkillsSection() {
           onRemoved={(id) => {
             setSkills((rows) => rows.filter((row) => row.id !== id));
             setDialog(null);
-            setNotice('Skill removed from your library.');
+            setNotice({ key: 'skillLibrary.removed' });
           }}
         />
       ) : null}

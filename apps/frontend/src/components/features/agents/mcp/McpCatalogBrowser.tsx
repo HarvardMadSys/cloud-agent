@@ -14,14 +14,19 @@ import {
   type McpConnectionApi,
 } from '@/lib/api/mcp';
 import { LoadingLine } from '@/components/ui/LoadingLine';
+import { useLocale, useT } from '@/components/providers';
+import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
+import type { TranslationKey } from '@/lib/i18n/translate';
+import '@/lib/i18n/dictionaries/mcpAdd';
+import '@/lib/i18n/dictionaries/mcpServers';
 
 const BUTTON = 'ui-button ui-button-secondary text-[13px]';
 
 type DirectoryView = 'recommended' | 'all';
 
-const VIEWS: { value: DirectoryView; label: string }[] = [
-  { value: 'recommended', label: 'Recommended' },
-  { value: 'all', label: 'All servers' },
+const VIEWS: { value: DirectoryView; label: TranslationKey }[] = [
+  { value: 'recommended', label: 'mcpAdd.directory.recommended' },
+  { value: 'all', label: 'mcpAdd.directory.all' },
 ];
 
 function DirectoryViews({
@@ -35,17 +40,28 @@ function DirectoryViews({
   disabled: boolean;
   onChange: (view: DirectoryView) => void;
 }) {
+  const t = useT();
   return (
     <div className="mb-3">
       <SegmentedControl
         kind="pressed"
-        label="Directory view"
-        items={VIEWS.map((item) => ({ ...item, disabled }))}
+        label={t('mcpAdd.directory.view')}
+        items={VIEWS.map((item) => ({ ...item, label: t(item.label), disabled }))}
         // A search reads the whole directory, so neither view is on.
         value={searching ? '' : view}
         onChange={onChange}
       />
     </div>
+  );
+}
+
+function DirectoryCount({ data, searching }: { data: McpCatalogApi | null; searching: boolean }) {
+  const { locale, t } = useLocale();
+  const count = data?.total.toLocaleString(LOCALE_HTML_LANG[locale]) ?? '';
+  return (
+    <p className="mb-3 text-xs text-secondary">
+      {t(searching ? 'mcpAdd.directory.matching' : 'mcpAdd.directory.total', { count })}
+    </p>
   );
 }
 
@@ -61,6 +77,7 @@ export function McpCatalogBrowser({
   onAdded: (connections: McpConnectionApi[]) => void;
   onBusyChange: (busy: boolean) => void;
 }) {
+  const t = useT();
   const [query, setQuery] = useState('');
   const searchId = useId();
   const [offset, setOffset] = useState(0);
@@ -126,7 +143,7 @@ export function McpCatalogBrowser({
           onClick={() => setSelected(null)}
           className={BUTTON}
         >
-          Back to servers
+          {t('mcpAdd.directory.back')}
         </button>
         <h3 className="mt-4 flex items-center gap-3 text-base font-semibold text-gray-900 dark:text-gray-100">
           <McpServerIcon name={selected.name} label={selected.label} iconUrl={selected.icon_url} />
@@ -140,7 +157,7 @@ export function McpCatalogBrowser({
           rel="noreferrer"
           className="mt-2 mr-4 inline-block text-xs text-blue-600 dark:text-blue-400"
         >
-          Registry details ↗
+          {t('mcpAdd.directory.registry')} ↗
         </a>
         {selected.website_url ? (
           <a
@@ -149,13 +166,13 @@ export function McpCatalogBrowser({
             rel="noreferrer"
             className="mt-2 inline-block text-xs text-blue-600 dark:text-blue-400"
           >
-            Server documentation ↗
+            {t('mcpAdd.directory.documentation')} ↗
           </a>
         ) : null}
         {selected.configurations.length > 1 ? (
-          <FormField label="Connection method" className="mt-4">
+          <FormField label={t('mcpAdd.directory.method')} className="mt-4">
             <Select
-              aria-label="Connection method"
+              aria-label={t('mcpAdd.directory.method')}
               value={String(option)}
               disabled={blocked}
               onValueChange={(next) => {
@@ -171,23 +188,25 @@ export function McpCatalogBrowser({
           </FormField>
         ) : null}
         {canUseToken ? (
-          <FormField label="Authentication" className="mt-4">
+          <FormField label={t('mcpAdd.directory.authentication')} className="mt-4">
             <Select
-              aria-label="Authentication"
+              aria-label={t('mcpAdd.directory.authentication')}
               value={useToken ? 'token' : 'auto'}
               disabled={blocked}
               onValueChange={(next) => setUseToken(next === 'token')}
               className="ui-input w-full"
               options={[
-                { value: 'auto', label: 'Detect from server' },
-                { value: 'token', label: 'Bearer access token' },
+                { value: 'auto', label: t('mcpAdd.directory.detect') },
+                { value: 'token', label: t('mcpAdd.directory.bearer') },
               ]}
             />
           </FormField>
         ) : null}
         {configuration ? (
           <div className="mt-4">
-            <p className="mb-3 text-xs text-secondary">Version {selected.version}</p>
+            <p className="mb-3 text-xs text-secondary">
+              {t('mcpAdd.directory.version', { version: selected.version })}
+            </p>
             <McpImportStep
               key={`${selected.name}:${option}:${useToken}`}
               initialText={configText}
@@ -197,8 +216,7 @@ export function McpCatalogBrowser({
           </div>
         ) : (
           <p className="mt-4 text-sm text-gray-600 dark:text-gray-400">
-            This server needs additional setup. Follow its documentation, then paste its
-            configuration in the JSON tab.
+            {t('mcpAdd.directory.moreSetup')}
           </p>
         )}
       </div>
@@ -212,12 +230,12 @@ export function McpCatalogBrowser({
         htmlFor={searchId}
         className="mb-2 block text-xs font-medium text-gray-700 dark:text-gray-300"
       >
-        Search MCP servers
+        {t('mcpAdd.directory.search')}
       </label>
       <SearchField
         id={searchId}
         size="lg"
-        label="Search MCP servers"
+        label={t('mcpAdd.directory.search')}
         disabled={blocked}
         value={query}
         maxLength={200}
@@ -225,7 +243,7 @@ export function McpCatalogBrowser({
           setQuery(next);
           setOffset(0);
         }}
-        placeholder="Search all servers by name, publisher or description"
+        placeholder={t('mcpAdd.directory.searchHint')}
       />
       <div className="mb-4 mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-secondary">
         <a
@@ -234,7 +252,7 @@ export function McpCatalogBrowser({
           rel="noreferrer"
           className="hover:underline"
         >
-          Official MCP Registry ↗
+          {t('mcpAdd.directory.official')} ↗
         </a>
       </div>
       <DirectoryViews
@@ -249,36 +267,27 @@ export function McpCatalogBrowser({
       />
       {data?.stale && available ? (
         <p role="status" className="mb-3 text-xs text-amber-700 dark:text-amber-300">
-          Showing saved directory results while the next sync completes.
+          {t('mcpAdd.directory.stale')}
         </p>
       ) : null}
       {loading ? (
-        <LoadingLine className="py-4 text-sm">Loading servers…</LoadingLine>
+        <LoadingLine className="py-4 text-sm">{t('mcpServers.loading')}</LoadingLine>
       ) : error || !available ? (
         <div>
           <div
             role="status"
             className="mb-4 flex items-center justify-between gap-3 text-xs text-secondary"
           >
-            <span>
-              {error
-                ? 'The directory is temporarily unavailable.'
-                : 'The directory is waiting for its first sync.'}{' '}
-              You can use these built-in servers or add JSON.
-            </span>
+            <span>{t(error ? 'mcpAdd.directory.unavailable' : 'mcpAdd.directory.waiting')}</span>
             <button type="button" className={BUTTON} onClick={() => setRetry((value) => value + 1)}>
-              Retry
+              {t('mcpAdd.directory.retry')}
             </button>
           </div>
           {fallback}
         </div>
       ) : (
         <>
-          {recommended ? null : (
-            <p className="mb-3 text-xs text-secondary">
-              {data?.total.toLocaleString('en-US')} {query.trim() ? 'matching servers' : 'servers'}
-            </p>
-          )}
+          {recommended ? null : <DirectoryCount data={data} searching={Boolean(query.trim())} />}
           <div className="grid gap-3 sm:grid-cols-2">
             {data?.entries.map((entry) => (
               <button
@@ -304,7 +313,7 @@ export function McpCatalogBrowser({
                 </span>
                 {!entry.configurations.length ? (
                   <span className="mt-2 block text-[12px] text-gray-500 dark:text-gray-400">
-                    Additional setup required
+                    {t('mcpAdd.directory.needsSetup')}
                   </span>
                 ) : null}
               </button>
@@ -312,9 +321,7 @@ export function McpCatalogBrowser({
           </div>
           {!data?.entries.length ? (
             <p className="py-4 text-sm text-secondary">
-              {recommended
-                ? 'No recommended servers available. Browse all servers or add a server in the JSON tab.'
-                : 'No matching servers. Try another name or add a server in the JSON tab.'}
+              {t(recommended ? 'mcpAdd.directory.noRecommended' : 'mcpAdd.directory.noMatch')}
             </p>
           ) : null}
           {offset > 0 || data?.next_offset != null ? (
@@ -325,7 +332,7 @@ export function McpCatalogBrowser({
                 disabled={!offset || blocked}
                 onClick={() => setOffset(Math.max(0, offset - 24))}
               >
-                Previous
+                {t('mcpAdd.directory.previous')}
               </button>
               <button
                 type="button"
@@ -333,7 +340,7 @@ export function McpCatalogBrowser({
                 disabled={data?.next_offset == null || blocked}
                 onClick={() => setOffset(data?.next_offset ?? 0)}
               >
-                Next
+                {t('mcpAdd.directory.next')}
               </button>
             </div>
           ) : null}

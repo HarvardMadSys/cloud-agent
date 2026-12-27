@@ -984,6 +984,8 @@
     width: 52px;
     height: 45px;
     -webkit-tap-highlight-color: transparent;
+    /* A finger that stays on it tickles it, and opens no menu. */
+    -webkit-touch-callout: none;
   }
 
   .dark .ui-nimbo {
@@ -1337,6 +1339,209 @@
   .ui-nimbo[data-mood='sad'] .ui-nimbo-foot,
   .ui-nimbo[data-mood='sad'] .ui-nimbo-scarf {
     animation: none;
+  }
+
+  /* The pile of papers beside it (`props/papers.tsx`) stands where its effort shows on that side. */
+  .ui-nimbo-papers ~ .ui-nimbo-ticks path:last-child {
+    display: none;
+  }
+
+  /*
+   * The balls it juggles while tasks run (`props/juggling.tsx`): a high throw to the right and a
+   * low pass back, so two never meet. Drawn in a row over its head, where they rest when it is not
+   * calm and under reduced motion.
+   */
+  .ui-nimbo-balls {
+    pointer-events: none;
+  }
+
+  .ui-nimbo[data-mood='calm'] .ui-nimbo-ball {
+    animation: ui-nimbo-juggle-across 2.1s linear infinite;
+  }
+
+  .ui-nimbo[data-mood='calm'] .ui-nimbo-ball circle {
+    animation: ui-nimbo-juggle-up 2.1s linear infinite;
+  }
+
+  .ui-nimbo-balls[data-count='2'] .ui-nimbo-ball:nth-child(2),
+  .ui-nimbo-balls[data-count='2'] .ui-nimbo-ball:nth-child(2) circle {
+    animation-delay: -1.05s;
+  }
+
+  .ui-nimbo-balls[data-count='3'] .ui-nimbo-ball:nth-child(2),
+  .ui-nimbo-balls[data-count='3'] .ui-nimbo-ball:nth-child(2) circle {
+    animation-delay: -0.7s;
+  }
+
+  .ui-nimbo-balls[data-count='3'] .ui-nimbo-ball:nth-child(3),
+  .ui-nimbo-balls[data-count='3'] .ui-nimbo-ball:nth-child(3) circle {
+    animation-delay: -1.4s;
+  }
+
+  @keyframes ui-nimbo-juggle-across {
+    0%,
+    100% {
+      transform: translateX(-27px);
+    }
+    50% {
+      transform: translateX(27px);
+    }
+  }
+
+  /* A thrown ball's path, drawn point by point: each rise slows and each fall quickens. */
+  @keyframes ui-nimbo-juggle-up {
+    0%,
+    50%,
+    100% {
+      transform: translateY(22px);
+    }
+    6.25%,
+    43.75% {
+      transform: translateY(5.8px);
+    }
+    12.5%,
+    37.5% {
+      transform: translateY(-5.8px);
+    }
+    18.75%,
+    31.25% {
+      transform: translateY(-12.7px);
+    }
+    25% {
+      transform: translateY(-15px);
+    }
+    56.25%,
+    93.75% {
+      transform: translateY(18.1px);
+    }
+    62.5%,
+    87.5% {
+      transform: translateY(15.2px);
+    }
+    68.75%,
+    81.25% {
+      transform: translateY(13.6px);
+    }
+    75% {
+      transform: translateY(13px);
+    }
+  }
+
+  /*
+   * In the reader's hand (`play.ts`): shaken it is dizzy and sways, and a finger that stays on it
+   * tickles its feet.
+   */
+  .ui-nimbo[data-mood='dizzy'],
+  .ui-nimbo[data-flying] {
+    @apply z-20;
+  }
+
+  .ui-nimbo[data-mood='dizzy'] .ui-nimbo-body {
+    animation: ui-nimbo-sway 1.3s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo[data-mood='dizzy'] .ui-nimbo-foot {
+    animation: ui-nimbo-kick 1.3s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo-coil {
+    transform-origin: center;
+    animation: ui-nimbo-turn 1.2s linear infinite;
+  }
+
+  .ui-nimbo-orbit {
+    transform-origin: center;
+    animation: ui-nimbo-orbit 1.5s linear infinite;
+  }
+
+  .ui-nimbo-orbit:last-child {
+    animation-delay: -0.75s;
+  }
+
+  /* The figure, which its tricks move too: a trick comes over this. */
+  .ui-nimbo[data-tickled] > span {
+    animation: ui-nimbo-giggle 0.11s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo[data-tickled] .ui-nimbo-foot {
+    animation: ui-nimbo-kick 0.16s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo[data-tickled] .ui-nimbo-feet > g:last-child .ui-nimbo-foot {
+    animation-delay: -0.16s;
+  }
+
+  /* It reads the book it holds (`props/book.tsx`), and blinks at a new light (`props/blink.tsx`). */
+  .ui-nimbo:has(.ui-nimbo-book) .ui-nimbo-eyes {
+    transform: translateY(4.4px);
+  }
+
+  /* It wears the blink for half of this, so it blinks twice and the loop never comes round. */
+  .ui-nimbo:has(.ui-nimbo-blinks) .ui-nimbo-eyes ellipse {
+    animation: ui-nimbo-blink-twice 1.12s linear infinite;
+  }
+
+  @keyframes ui-nimbo-sway {
+    from {
+      transform: rotate(-6deg);
+    }
+    to {
+      transform: rotate(6deg);
+    }
+  }
+
+  /* Round its head on a ring seen from the side: larger in front, smaller behind. */
+  @keyframes ui-nimbo-orbit {
+    0% {
+      transform: translate(27px, 0px) scale(1);
+    }
+    12.5% {
+      transform: translate(19.1px, 4.2px) scale(1.17);
+    }
+    25% {
+      transform: translate(0px, 6px) scale(1.24);
+    }
+    37.5% {
+      transform: translate(-19.1px, 4.2px) scale(1.17);
+    }
+    50% {
+      transform: translate(-27px, 0px) scale(1);
+    }
+    62.5% {
+      transform: translate(-19.1px, -4.2px) scale(0.83);
+    }
+    75% {
+      transform: translate(-0px, -6px) scale(0.76);
+    }
+    87.5% {
+      transform: translate(19.1px, -4.2px) scale(0.83);
+    }
+    100% {
+      transform: translate(27px, -0px) scale(1);
+    }
+  }
+
+  @keyframes ui-nimbo-blink-twice {
+    0%,
+    18%,
+    32%,
+    50%,
+    100% {
+      transform: none;
+    }
+    9%,
+    41% {
+      transform: scaleY(0.1);
+    }
+  }
+
+  @keyframes ui-nimbo-giggle {
+    from {
+      transform: rotate(-4deg) translateX(-1px);
+    }
+    to {
+      transform: rotate(4deg) translateX(1px);
+    }
   }
 
   @keyframes ui-nimbo-bob {

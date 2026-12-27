@@ -15,5 +15,11 @@ export interface NimboProp {
 // exports its parts, and comes with the first reaction that wears it. This list is no part of the
 // first load either (`reactionArt.tsx`).
 export const NIMBO_PROPS: Record<string, NimboProp> = {
+  book: { front: aside(() => import('./book').then((parts) => parts.Book)) },
+  blink: { front: aside(() => import('./blink').then((parts) => parts.Blink)) },
   flower: { front: aside(() => import('./flower').then((parts) => parts.Flower)) },
+  papers: { behind: aside(() => import('./papers').then((parts) => parts.Papers)) },
+  juggling1: { front: aside(() => import('./juggling').then((parts) => parts.OneBall)) },
+  juggling2: { front: aside(() => import('./juggling').then((parts) => parts.TwoBalls)) },
+  juggling3: { front: aside(() => import('./juggling').then((parts) => parts.ThreeBalls)) },
 };

@@ -4,6 +4,7 @@ import { useRef, useState, type RefObject } from 'react';
 import { useModelNotice } from '../SubscriptionMode';
 import { aside } from './aside';
 import { Nimbo, type NimboLook } from './Nimbo';
+import type { NimboRoom } from './sources';
 import { useLocalWeather } from './useLocalWeather';
 
 type ModelNotice = Parameters<typeof useModelNotice>;
@@ -21,7 +22,8 @@ export function NimboOnBox({
   modes,
   taskBox,
   cheering,
-}: {
+  reasoning,
+}: Pick<NimboRoom, 'reasoning'> & {
   account?: string;
   locked: boolean;
   noRepositories: boolean;
@@ -60,6 +62,7 @@ export function NimboOnBox({
       <NimboMind
         account={account}
         taskBox={taskBox}
+        reasoning={reasoning}
         quiet={talks && weather !== null}
         played={played}
         onLook={setLook}
