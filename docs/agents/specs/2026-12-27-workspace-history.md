@@ -1,7 +1,7 @@
 # Workspace history: undoing file changes
 
 - **Date**: 2026-12-27.
-- **Status**: The program in the sandbox is implemented (`cloud_agent_host/workspace_history`). Nothing runs it yet: the host, the routes and the page follow.
+- **Status**: The program in the sandbox (`cloud_agent_host/workspace_history`) and the host's part (`supervisor/workspace_history.py`) are implemented. No run asks for a point yet: the runner, the routes and the page follow.
 - **Not covered here**: a fork with files of its own. It needs a second sandbox, so it is a design of its own.
 
 ## Decision
@@ -97,12 +97,22 @@ A prototype of the same method, on real Kata on a physical server with a SATA SS
 
 Four threads scan best on Kata, and eight readers halve the first capture. The files were in the server's memory, so a project read from disk takes longer.
 
+## The host
+
+A run asks for its point just before its prompt, once its uploads and its environment are in place.
+
+- **When.** The end of a run saves the workspace in the background, and the next run gets that point if nothing used the folder since. Whatever may write counts as a use: another run, a terminal, a saved file, an environment's services, or commands that a run left going. Otherwise the run waits for a point of its own. A process that a closed terminal detached is not noticed.
+- **Beside another run** there is no point (rule 3). Of two runs that start together, the first to ask gets one, and the second waits until it is made.
+- **No program is paused** for a capture. A file that is written meanwhile is read again or left out. Captures, previews and restores take turns, and whatever freezes the sandbox's programs waits for the one in progress, which would stop with them.
+- **Limits.** 5 s, or 30 s for the first capture. 512 MiB, or a quarter of the container's disk limit. 20 points. The oldest go first, and a state that does not fit by itself is not saved. After three misses in a row, history pauses for that folder for ten minutes. A run waits up to 35 s for a preview or a capture in progress, and then goes ahead without a point.
+- **A restore** needs every run to have ended. It holds off new uses of the folder, waits up to 30 s for open requests, and pauses terminals and background commands meanwhile. Its time limit ends when it begins to replace files.
+
+What the host remembers is lost when it restarts, which costs one more capture.
+
 ## What follows
 
-- **When.** At the end of a run, in the background, if no other is active in the folder. At the start only if something other than a run used the folder since.
-- **Limits.** 5 s, or 30 s for the first capture. 512 MiB, or a quarter of the container's disk limit. 20 points. The oldest go first, and a state that does not fit by itself is not saved. After three misses in a row, history stops for that folder.
-- **Restoring** waits for no run to be active, and holds the queue. Terminals and background commands are paused meanwhile.
 - **The agents** are told with their next prompt that the owner restored files, and which.
+- **The queue** waits after a restore, so that no message written for the old files runs by itself.
 - **Later**: *Edit & rewind* gets a choice to restore the files too, off at first.
 
 ## Limits

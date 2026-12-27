@@ -8,7 +8,7 @@ import json
 import tempfile
 from typing import TYPE_CHECKING, Any
 
-from fastapi import HTTPException, Query
+from fastapi import HTTPException, Path, Query
 from fastapi.responses import StreamingResponse
 
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
@@ -20,13 +20,16 @@ from cloud_agent_host.manager_api.context import (
     StartSeq,
     supervised,
     supervisor_error,
+    workspace_error_detail,
 )
 from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
     EnvironmentPrepareRequest,
     FileWriteRequest,
+    RestoreRequest,
     SshAccessRequest,
 )
 from cloud_agent_host.manager_api.routing import route
+from cloud_agent_host.member_setup.history_program import RESTORE_POINT, history_answer
 from cloud_agent_host.operation_call import open_call
 from cloud_agent_host.retained_workspace import (
     IMAGE_MAX_BYTES,
@@ -137,6 +140,7 @@ class WorkspaceRoutes:
             _read,
             call=call,
             start_seq=start_seq,
+            reads_only=True,
         )
 
     @route("GET", "/workspaces/{workspace_id}/files/image")
@@ -154,6 +158,7 @@ class WorkspaceRoutes:
             workspace_id,
             lambda retained, _call: read_retained_image(retained, relative),
             start_seq=start_seq,
+            reads_only=True,
         )
 
     @route("GET", "/workspaces/{workspace_id}/files/bytes")
@@ -171,6 +176,7 @@ class WorkspaceRoutes:
             workspace_id,
             lambda retained, _call: read_retained_bytes(retained, relative),
             start_seq=start_seq,
+            reads_only=True,
         )
 
     @route("GET", "/workspaces/{workspace_id}/artifacts/images")
@@ -187,6 +193,7 @@ class WorkspaceRoutes:
             workspace_id,
             lambda retained, _call: list_retained_images(retained, since=since),
             start_seq=start_seq,
+            reads_only=True,
         )
 
     @route("PUT", "/workspaces/{workspace_id}/files")
@@ -214,6 +221,50 @@ class WorkspaceRoutes:
             ),
             start_seq=start_seq,
         )
+
+    @route("GET", "/workspaces/{workspace_id}/history/{point}")
+    async def compare_history(
+        self,
+        workspace_id: str,
+        start_seq: StartSeq,
+        point: str = Path(..., pattern=RESTORE_POINT),
+    ) -> dict[str, Any]:
+        """What putting the files back to a restore point would change now.
+
+        ``error`` names why it cannot be told, such as ``unknown_point``.
+        """
+        context = self._context
+
+        def compare(_retained: RetainedChatBackend, _call: SandboxManagerCall) -> dict[str, Any]:
+            owner = context.require_shared_supervisor()
+            return history_answer(lambda: owner.history.compare_with_point(workspace_id, point))
+
+        return await context.owner_command(workspace_id, compare, start_seq=start_seq)
+
+    @route("POST", "/workspaces/{workspace_id}/history/{point}/restore")
+    async def restore_history(
+        self,
+        workspace_id: str,
+        start_seq: StartSeq,
+        body: RestoreRequest,
+        point: str = Path(..., pattern=RESTORE_POINT),
+    ) -> dict[str, Any]:
+        """Put the files back to a restore point, once no run uses them.
+
+        The answer names the point that reverses it. A repeated request changes nothing more.
+        """
+        context = self._context
+
+        def restore() -> dict[str, Any]:
+            owner = context.retained_owner(workspace_id)
+            with supervised(SandboxError, ValueError, safe_detail=workspace_error_detail):
+                return history_answer(
+                    lambda: owner.history.restore_point(
+                        workspace_id, point, request_id=body.request_id, start_seq=start_seq
+                    )
+                )
+
+        return await context.endpoint_calls.run_on(context.preparation_pool, restore)
 
     @route("GET", "/workspaces/{workspace_id}/archive")
     async def workspace_archive(self, workspace_id: str, start_seq: StartSeq) -> StreamingResponse:

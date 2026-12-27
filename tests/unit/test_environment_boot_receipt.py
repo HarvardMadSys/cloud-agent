@@ -22,6 +22,7 @@ from tests.unit.test_shared_session_supervisor import (
 from cloud_agent_host.container.chat_sandbox import ChatSandboxStatus
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.environment_preparation import prepared_in
+from cloud_agent_host.supervisor import group_history
 from cloud_agent_shared.environment import BoundEnvironment
 
 
@@ -107,6 +108,23 @@ def test_a_receipt_of_the_running_boot_is_still_answered_without_preparing(tmp_p
 
     assert (result["ready"], result["boot_id"]) == (True, "boot-two")
     assert prepared == []
+    # The services an earlier process of this host started may still write.
+    history = supervisor.state.members["athr_source"].history
+    assert history.changing == {group_history.SERVICES}
+
+
+@pytest.mark.parametrize("environment", [{}, {"start_script": "serve", "skip_start": True}])
+def test_an_environment_that_starts_nothing_leaves_no_services(tmp_path, environment):
+    _manager, supervisor, lease, preparer = _booted(tmp_path, _installed(boot_id="boot-two"))
+
+    supervisor.prepare_environment(
+        "athr_source",
+        BoundEnvironment(binding_id="bound", setup_script="install", **environment),
+        SimpleNamespace(status=preparer.status, prepare=lambda *_args, **_kwargs: {"steps": []}),
+        activation_owner=lease.token,
+    )
+
+    assert supervisor.state.members["athr_source"].history.changing == set()
 
 
 @pytest.mark.parametrize(
@@ -159,7 +177,7 @@ def test_environment_preparation_reads_docker_outside_the_supervisor_lock(monkey
         return {"binding_id": binding_id, **ready}
 
     preparer = SimpleNamespace(status=receipt)
-    environment = SimpleNamespace(binding_id="binding-1")
+    environment = BoundEnvironment(binding_id="binding-1")
     preparing, outcome = _in_thread(
         lambda: supervisor.prepare_environment("athr_source", environment, preparer)
     )

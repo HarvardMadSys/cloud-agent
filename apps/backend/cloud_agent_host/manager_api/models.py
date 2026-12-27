@@ -54,6 +54,12 @@ class FileWriteRequest(BaseModel):
     content: str = Field(..., max_length=MAX_FILE_WRITE_BYTES)
 
 
+class RestoreRequest(BaseModel):
+    """One restore of the files, which a repeat of the request must not do again."""
+
+    request_id: str = Field(..., pattern=r"^[A-Za-z0-9_-]{1,64}$")
+
+
 class TerminalSignIn(BaseModel):
     """The member whose own agent CLI a sign-in terminal runs its login command for.
 
@@ -116,6 +122,14 @@ class SharedLeaseRequest(BaseModel):
     """Receipt for one shared member activation mutation."""
 
     token: str = Field(..., min_length=1, max_length=512)
+
+
+class SharedRestorePointRequest(SharedLeaseRequest):
+    """A run about to send its prompt asks for the state its files are in."""
+
+    #: The run itself wrote to the workspace while it prepared.
+    changed: bool = False
+    most_points: int = Field(20, ge=1, le=100)
 
 
 class SharedStopTurnRequest(BaseModel):

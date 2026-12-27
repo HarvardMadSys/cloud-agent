@@ -46,6 +46,7 @@ from cloud_agent_host.supervisor.shared_session_state import (
     SharedSessionDescriptor,
     SharedSessionState,
 )
+from cloud_agent_host.supervisor.workspace_history import WorkspaceHistory
 from cloud_agent_host.supervisor.workspace_references import WorkspaceReferences
 
 if TYPE_CHECKING:
@@ -117,6 +118,7 @@ class SharedChatSessionSupervisor:
         self._initial_archive = InitialArchiveCapture(self._state, lifecycle=self._lifecycle)
         self._windows = WindowSampler(self._state)
         self._references = WorkspaceReferences(self._state, lifecycle=self._lifecycle)
+        self._history = WorkspaceHistory(self._state, lifecycle=self._lifecycle)
         self.sign_in_wait = partial(sign_in_wait, self._state)
         self.on_sign_in_end = partial(on_sign_in_end, self._state)
         self._bind_public_calls()
@@ -157,7 +159,7 @@ class SharedChatSessionSupervisor:
         self.kept_login = self._sessions.kept_login
         self.new_sign_in = self._sessions.new_sign_in
         self.native_memories = self._sessions.native_memories
-        self.settle = self._sessions.settle
+        self.settle = partial(self._history.settle, self._sessions.settle)
         self.abandon = self._sessions.abandon
         self.residency_lost = self._sessions.residency_lost
         self.close_lost_turns = self._sessions.close_lost_turns
@@ -177,6 +179,11 @@ class SharedChatSessionSupervisor:
         self.terminal_opened = self._references.terminal_opened
         self.terminal_closed = self._references.terminal_closed
         self.backend = self._references.backend
+
+    @property
+    def history(self) -> WorkspaceHistory:
+        """The restore points of every group's workspace."""
+        return self._history
 
     @property
     def state(self) -> SharedSessionState:

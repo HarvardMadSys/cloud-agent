@@ -72,6 +72,7 @@ def detach_members_locked(group: _Group, reason: StopReason) -> Detached:
     group.life.advance_generation_locked()
     group.operation_tokens.clear()
     group.terminal_tokens.clear()
+    group.history.container_stopped()
     transports = [
         member.transport for member in group.members.values() if member.transport is not None
     ]

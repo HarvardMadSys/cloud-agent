@@ -34,10 +34,15 @@ class WorkspaceReferences:
         self._lifecycle = lifecycle
 
     def operation_opened(
-        self, thread_id: str, *, start_seq: int | None = None
+        self, thread_id: str, *, start_seq: int | None = None, reads_only: bool = False
     ) -> tuple[str, SharedSessionDescriptor]:
-        """Reference-count one shared workspace operation without serializing it."""
-        return self._open_reference(thread_id, start_seq=start_seq, terminal=False)
+        """Reference-count one shared workspace operation without serializing it.
+
+        One that ``reads_only`` leaves the workspace's last restore point true of it.
+        """
+        return self._open_reference(
+            thread_id, start_seq=start_seq, terminal=False, reads_only=reads_only
+        )
 
     def terminal_opened(
         self, thread_id: str, *, start_seq: int | None = None
@@ -46,7 +51,7 @@ class WorkspaceReferences:
         return self._open_reference(thread_id, start_seq=start_seq, terminal=True)
 
     def _open_reference(
-        self, thread_id: str, *, start_seq: int | None, terminal: bool
+        self, thread_id: str, *, start_seq: int | None, terminal: bool, reads_only: bool = False
     ) -> tuple[str, SharedSessionDescriptor]:
         """Admit one terminal or workspace operation; its token keeps the group awake.
 
@@ -72,6 +77,8 @@ class WorkspaceReferences:
             token = secrets.token_urlsafe(24)
             tokens = group.terminal_tokens if terminal else group.operation_tokens
             tokens[token] = thread_id
+            if not reads_only:
+                group.history.opened(token)
             group.idle_deadline = None
             return token, self._state.descriptor(group, member)
 
@@ -99,6 +106,7 @@ class WorkspaceReferences:
                 activity_at = min(activity_at, now)
             # A malformed close is retryable, so it must not consume the token.
             group.terminal_tokens.pop(token, None)
+            group.history.closed(token)
             self._state.arm_idle_if_quiescent(group, last_activity=activity_at)
             return None if member is None else self._state.descriptor(group, member)
 
@@ -112,6 +120,9 @@ class WorkspaceReferences:
             if group.operation_tokens.get(token) != thread_id:
                 raise SessionLeaseLost("shared workspace operation token is stale")
             group.operation_tokens.pop(token, None)
+            group.history.closed(token)
+            # A restore waits for the operations that were open before it.
+            self._state.condition.notify_all()
             self._state.arm_idle_if_quiescent(group)
             return None if member is None else self._state.descriptor(group, member)
 

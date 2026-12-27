@@ -404,6 +404,7 @@ class GroupRegistration:
                 continue
             group.members.pop(thread_id, None)
             self._state.members.pop(thread_id, None)
+            group.history.closed(thread_id)
         return self._state.descriptors(group)
 
     @staticmethod

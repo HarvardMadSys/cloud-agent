@@ -702,13 +702,14 @@ class MemberSessions:
             ),
             turn_resources=turn_resources,
         )
+        commands_left = turn.commands_left()
         boundary_error = self._enforce_activation_boundary(
             group,
             thread_id,
             slot_id=slot_id,
             activation_processes=activation_processes,
             resident_processes=resident_processes,
-            commands_left=turn.commands_left(),
+            commands_left=commands_left,
         )
         detached = False
         lost_turn: _LostTurn | None = None
@@ -717,6 +718,9 @@ class MemberSessions:
                 _, member = self._state.leased_member(thread_id, token)
                 if member.current_turn is not turn:
                     raise SessionLeaseLost("member turn generation is stale")
+                if commands_left is not CommandsLeft.NONE:
+                    # They end with the CLI at the latest, and until then nothing says when.
+                    group.history.opened(thread_id)
                 # From here this call owns the member lock's release.
                 member.clear_turn()
                 detached = True
@@ -1367,6 +1371,7 @@ class MemberSessions:
             )
             if not launch_invalid:
                 self._install_transport_locked(member, transport, launch, lease_token)
+                group.history.closed(member.thread_id)
         if launch_invalid:
             with contextlib.suppress(Exception):
                 transport.close()

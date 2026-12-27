@@ -118,6 +118,15 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "SharedLeaseRequest",
         (),
     ),
+    # Added for undoing file changes.
+    (
+        "POST",
+        "/shared-sandboxes/{thread_id}/restore-point",
+        "shared_restore_point",
+        _ANY,
+        "SharedRestorePointRequest",
+        (),
+    ),
     # Added for the owner's Stop, which the control plane hands over itself.
     (
         "POST",
@@ -313,6 +322,16 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         _ANY,
         "FileWriteRequest",
         ("path",),
+    ),
+    # Added for undoing file changes.
+    ("GET", "/workspaces/{workspace_id}/history/{point}", "compare_history", _ANY, None, ()),
+    (
+        "POST",
+        "/workspaces/{workspace_id}/history/{point}/restore",
+        "restore_history",
+        _ANY,
+        "RestoreRequest",
+        (),
     ),
     ("GET", "/workspaces/{workspace_id}/archive", "workspace_archive", "None", None, ()),
     (

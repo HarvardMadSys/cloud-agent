@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import secrets
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -22,6 +23,9 @@ logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
     from cloud_agent_host.supervisor.shared_session_state import SharedSessionState, _Group
+
+#: How long a freeze waits for a program of the workspace history, whose own limits are shorter.
+CAPTURE_END_S = 60.0
 
 
 @dataclass(frozen=True)
@@ -42,7 +46,15 @@ def freeze_writers(
     slots: list[int],
     expected_container_id: str,
 ) -> str:
-    """Stop the workspace's writers for the caller, which holds the exclusive workspace."""
+    """Stop the workspace's writers for the caller, which holds the exclusive workspace.
+
+    First a capture in progress ends: it runs as one of the users this stops.
+    """
+    with state.lock:
+        state.wait_while_locked(
+            lambda: "the workspace is being saved" if group.history.running else None,
+            deadline=time.monotonic() + CAPTURE_END_S,
+        )
     try:
         return state.manager.freeze_shared_writers(
             spec,

@@ -149,6 +149,7 @@ def _done(done: Restored) -> dict[str, Any]:
     return {
         "before": done.before,
         "now": done.now,
+        "repeated": done.repeated,
         "unequal": [printable(path) for path in done.unequal[:_NAMED]],
         "unkept": [printable(path) for path in done.unkept[:_NAMED]],
         **describe(done.changes),

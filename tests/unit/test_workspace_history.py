@@ -540,7 +540,7 @@ def test_a_repeated_request_is_answered_and_not_done_again(sandbox: Sandbox) -> 
     sandbox.write("a", "3")
     again = sandbox.run("restore", point=point, id="once")
     assert (sandbox.workspace / "a").read_text() == "3"
-    assert again == first
+    assert again == {**first, "repeated": True}
     sandbox.run("restore", point=first["before"], id="back")
     assert (sandbox.workspace / "a").read_text() == "2"
 

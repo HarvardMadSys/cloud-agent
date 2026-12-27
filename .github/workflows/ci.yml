@@ -495,6 +495,17 @@ jobs:
             --junitxml="${RUNNER_TEMP}/shared-member-permissions.xml"
           uv run python scripts/ci_tests_ran.py "${RUNNER_TEMP}/shared-member-permissions.xml"
 
+      # Files that several members own, saved and put back by a user who owns none of them.
+      - name: A workspace that two members wrote is saved and restored
+        timeout-minutes: 5
+        env:
+          AGENT_PERMISSION_TEST_IMAGE: python:3.12-slim
+        run: |
+          set -euo pipefail
+          uv run pytest -q -m external tests/external/test_workspace_history_members.py \
+            --junitxml="${RUNNER_TEMP}/workspace-history-members.xml"
+          uv run python scripts/ci_tests_ran.py "${RUNNER_TEMP}/workspace-history-members.xml"
+
       # Moving a Host between two systemd nodes over SSH, for real. Their image
       # is built here, with a limit of its own, because a slow Ubuntu mirror
       # once used up the test's whole timeout (#985).

@@ -1,0 +1,345 @@
+"""When a group's workspace is saved, which saved state a run began with, and how one comes back.
+
+A run asks for its restore point just before its prompt. The last run's end usually made it
+already, in the background: that point counts as long as nothing used the workspace since. Only
+the run that asks waits for a capture, and a run without a point goes ahead.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
+
+from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.member_setup.history_program import run_history
+from cloud_agent_host.session_lifecycle import SessionBusy, SessionInTransition
+from cloud_agent_host.supervisor.group_lifecycle import Operation
+from cloud_agent_host.supervisor.group_lifecycle_state import ExclusiveHolder
+from cloud_agent_host.supervisor.unresumed_writers import (
+    finish_thaw,
+    freeze_writers,
+    thaw_writers,
+)
+from cloud_agent_host.workspace_history.guest_files import HistoryError
+
+if TYPE_CHECKING:
+    from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
+    from cloud_agent_host.supervisor.shared_session_state import (
+        SharedSessionDescriptor,
+        SharedSessionState,
+        _Group,
+        _Member,
+    )
+
+logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
+
+#: The program, as :func:`run_history` runs it.
+Program = Callable[..., dict[str, Any]]
+
+#: Seconds a capture may read the workspace. The first one reads every file.
+CAPTURE_S = 5.0
+FIRST_CAPTURE_S = 30.0
+#: Seconds a run waits for another program of the history, or for whatever holds the workspace.
+WAIT_S = 35.0
+#: Seconds a comparison may take, for which a run has to wait, and a restore until it replaces files.
+COMPARE_S = 30.0
+RESTORE_S = 120.0
+#: Seconds a restore waits for the requests that were already reading the workspace.
+DRAIN_S = 30.0
+#: The most room a history takes, and the part of the sandbox's own disk limit it may be.
+MOST_BYTES = 512 * 1024 * 1024
+DISK_SHARE = 4
+
+#: Why a run has no restore point (the ``files_before`` reasons of the wire).
+OTHER_RUN = "other_run"
+STOPPED = "stopped"
+BUSY = "busy"
+
+
+class WorkspaceHistory:
+    """The restore points of every group's workspace."""
+
+    def __init__(
+        self,
+        state: SharedSessionState,
+        *,
+        lifecycle: GroupLifecycleController,
+        program: Program = run_history,
+    ) -> None:
+        self._state = state
+        self._lifecycle = lifecycle
+        self._program = program
+
+    # --- captures ---
+
+    def point_for_run(
+        self, thread_id: str, token: str, *, changed: bool, most_points: int
+    ) -> dict[str, Any]:
+        """The restore point the leased member's next prompt starts from, or why there is none.
+
+        ``changed`` says that the run itself wrote to the workspace while it prepared.
+        """
+        with self._state.lock:
+            group, member = self._state.leased_member(thread_id, token)
+            history = group.history
+            history.most_points = most_points
+            if changed:
+                history.use()
+            try:
+                self._state.wait_while_locked(
+                    lambda: _in_use_locked(group), deadline=time.monotonic() + WAIT_S
+                )
+            except SessionBusy:
+                return self._answer_locked(group, member, reason=BUSY)
+            group, member = self._state.leased_member(thread_id, token)
+            if _runs_beside(group, member):
+                return self._answer_locked(group, member, reason=OTHER_RUN)
+            container_id = group.inspection.container_id
+            point = history.current(container_id)
+            if point is not None:
+                return self._answer_locked(group, member, point=point)
+            if time.monotonic() < history.retry_at:
+                return self._answer_locked(group, member, reason=STOPPED)
+            history.running = True
+        reason = self._capture(group, container_id)
+        with self._state.lock:
+            group, member = self._state.leased_member(thread_id, token)
+            # A terminal or a service may have written meanwhile: the point is still the best there
+            # is of the moment the run began.
+            if reason is not None:
+                return self._answer_locked(group, member, reason=reason)
+            return self._answer_locked(group, member, point=history.point)
+
+    def _answer_locked(
+        self, group: _Group, member: _Member, *, point: str | None = None, reason: str | None = None
+    ) -> dict[str, Any]:
+        """Let the member's run begin: from here on it may change the workspace."""
+        member.history_lease = member.lease_token
+        group.history.use()
+        return {"point": point, "reason": reason}
+
+    def _capture(self, group: _Group, container_id: str) -> str | None:
+        """Make a point, with ``running`` set by the caller; why there is none."""
+        history = group.history
+        with self._state.lock:
+            uses, generation = history.uses, group.life.generation
+        began = time.monotonic()
+        reason: str | None = None
+        answer: dict[str, Any] = {}
+        try:
+            answer = self._program(
+                self._state.manager,
+                group.spec,
+                "capture",
+                seconds=CAPTURE_S if history.begun else FIRST_CAPTURE_S,
+                expected_container_id=container_id,
+                most_bytes=_most_bytes(group.spec.disk_limit_mib),
+                most_points=history.most_points,
+            )
+        except HistoryError as exc:
+            reason = exc.code
+            logger.warning(
+                "workspace_history_missed: sandbox_id=%s reason=%s",
+                group.spec.sandbox_id,
+                exc.code,
+                exc_info=exc.code == "failed",
+                extra={"event": "workspace_history_missed", "reason": exc.code},
+            )
+        except SandboxError:
+            reason = "failed"
+            logger.warning(
+                "workspace_history_missed: sandbox_id=%s", group.spec.sandbox_id, exc_info=True
+            )
+        finally:
+            with self._state.lock:
+                history.running = False
+                if answer:
+                    history.saved(answer["point"], uses, container_id)
+                elif group.life.generation == generation:
+                    # A stop of the sandbox ends a capture, which says nothing about the next.
+                    history.missed(time.monotonic())
+                self._state.condition.notify_all()
+        if answer:
+            logger.info(
+                "workspace_history_saved: sandbox_id=%s files=%s read=%s bytes=%s seconds=%.2f",
+                group.spec.sandbox_id,
+                answer["files"],
+                answer["read"],
+                answer["bytes"],
+                time.monotonic() - began,
+                extra={"event": "workspace_history_saved"},
+            )
+        return reason
+
+    def after_run(self, thread_id: str) -> None:
+        """Save the workspace for the next run, in the background, now that a run has ended."""
+        with self._state.lock:
+            group = self._state.members.get(thread_id)
+            if group is None:
+                return
+            history = group.history
+            container_id = group.inspection.container_id
+            if (
+                not history.most_points
+                or history.running
+                or time.monotonic() < history.retry_at
+                or history.current(container_id) is not None
+                or _runs_beside(group, None)
+                # What it writes makes the point useless by the time the next run asks.
+                or history.changing
+                or not group.inspection.running
+                or _in_use_locked(group) is not None
+            ):
+                return
+            history.running = True
+        worker = threading.Thread(
+            target=self._capture, args=(group, container_id), daemon=True, name="workspace-history"
+        )
+        try:
+            worker.start()
+        except RuntimeError:
+            # No thread to spare: the next run makes its own point.
+            with self._state.lock:
+                history.running = False
+                self._state.condition.notify_all()
+
+    def settle(
+        self,
+        settle: Callable[..., SharedSessionDescriptor],
+        thread_id: str,
+        *args: Any,
+        **kwargs: Any,
+    ) -> SharedSessionDescriptor:
+        """End a run with ``settle``, then save the workspace for the next one."""
+        descriptor = settle(thread_id, *args, **kwargs)
+        self.after_run(thread_id)
+        return descriptor
+
+    # --- what the owner asks for ---
+
+    def compare_with_point(self, thread_id: str, point: str) -> dict[str, Any]:
+        """What a restore of ``point`` would change now. The caller keeps the group awake."""
+        with self._state.lock:
+            group, _member = self._state.member(thread_id)
+            self._state.wait_while_locked(
+                lambda: _in_use_locked(group), deadline=time.monotonic() + WAIT_S
+            )
+            container_id = group.inspection.container_id
+            group.history.running = True
+        try:
+            return self._program(
+                self._state.manager,
+                group.spec,
+                "compare",
+                seconds=COMPARE_S,
+                expected_container_id=container_id,
+                point=point,
+            )
+        finally:
+            with self._state.lock:
+                group.history.running = False
+                self._state.condition.notify_all()
+
+    def restore_point(
+        self, thread_id: str, point: str, *, request_id: str, start_seq: int | None = None
+    ) -> dict[str, Any]:
+        """Make the workspace equal to ``point``, with every writer held off meanwhile.
+
+        A repeated ``request_id`` answers with what the first one did.
+        """
+        with self._state.lock:
+            group, _member = self._state.member(thread_id)
+            last = group.history.last_restore
+            if last is not None and last[0] == request_id:
+                return {**last[1], "repeated": True}
+        finish_thaw(self._state, group)
+        self._lifecycle.ensure_running(group, start_seq=start_seq)
+        with self._state.lock:
+            group, _member = self._state.member(thread_id)
+            group.lifecycle.admit(Operation.MUTATION)
+            if not group.inspection.running:
+                raise SessionInTransition("the sandbox has just stopped")
+            if any(
+                member.lease_token is not None or member.current_turn is not None
+                for member in group.members.values()
+            ):
+                raise SessionBusy("a restore waits for the workspace's runs to end")
+            self._state.join_run_locked(group, start_seq)
+            hold = group.life.begin_exclusive_locked(ExclusiveHolder.HISTORY)
+            group.idle_deadline = None
+            container_id = group.inspection.container_id
+            slots = [member.resident_slot_id for member in group.members.values()]
+            try:
+                self._state.wait_while_locked(
+                    lambda: "the workspace is still in use" if group.operation_tokens else None,
+                    deadline=time.monotonic() + DRAIN_S,
+                )
+            except BaseException:
+                group.life.end_exclusive_locked(hold)
+                self._state.arm_idle_if_quiescent(group)
+                raise
+        manifest: str | None = None
+        answer: dict[str, Any] = {}
+        try:
+            manifest = freeze_writers(
+                self._state, group, group.spec, slots=slots, expected_container_id=container_id
+            )
+            answer = self._program(
+                self._state.manager,
+                group.spec,
+                "restore",
+                seconds=RESTORE_S,
+                expected_container_id=container_id,
+                point=point,
+                id=request_id,
+            )
+            return answer
+        finally:
+            try:
+                if manifest is not None:
+                    thaw_writers(
+                        self._state,
+                        group,
+                        slots=slots,
+                        manifest=manifest,
+                        require_exact_census=False,
+                        expected_container_id=container_id,
+                    )
+            finally:
+                with self._state.lock:
+                    group.history.use()
+                    if answer:
+                        group.history.last_restore = (request_id, answer)
+                    if answer.get("now") is not None and not answer.get("repeated"):
+                        group.history.saved(answer["now"], group.history.uses, container_id)
+                    group.life.end_exclusive_locked(hold)
+                    self._state.arm_idle_if_quiescent(group)
+
+
+def _in_use_locked(group: _Group) -> str | None:
+    """What a program of the history has to wait for, if anything."""
+    if group.history.running:
+        return "the workspace is being saved"
+    return group.lifecycle.busy_reason(Operation.MUTATION)
+
+
+def _runs_beside(group: _Group, member: _Member | None) -> bool:
+    """Whether another member's run may be changing the workspace now."""
+    return any(
+        peer is not member
+        and (
+            peer.current_turn is not None
+            or (peer.lease_token is not None and peer.history_lease == peer.lease_token)
+        )
+        for peer in group.members.values()
+    )
+
+
+def _most_bytes(disk_limit_mib: int) -> int:
+    """The room a history may take; a sandbox without a limit of its own has none to share."""
+    if disk_limit_mib <= 0:
+        return MOST_BYTES
+    return min(MOST_BYTES, disk_limit_mib * 1024 * 1024 // DISK_SHARE)
