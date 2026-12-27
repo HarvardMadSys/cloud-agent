@@ -154,7 +154,7 @@ def _error_code(value: Any) -> int:
         return INTERNAL_ERROR
 
 
-def decode(body: bytes | str) -> list[Incoming]:
+def decode(body: bytes | str, *, limit: int = MAX_MESSAGE_BYTES) -> list[Incoming]:
     """Decode one frame into messages; every refusal, whatever the bytes, is a :class:`JsonRpcError`."""
     try:
         text = body.decode() if isinstance(body, bytes) else body
@@ -162,7 +162,7 @@ def decode(body: bytes | str) -> list[Incoming]:
         raise JsonRpcError(PARSE_ERROR, "the payload is not UTF-8 text") from exc
     if not text.strip():
         raise ProtocolViolation("an empty payload is not a JSON-RPC message")
-    if len(text.encode()) > MAX_MESSAGE_BYTES:
+    if len(text.encode()) > limit:
         raise MessageTooLarge("this message is larger than the protocol allows")
     check_values(text)
     try:

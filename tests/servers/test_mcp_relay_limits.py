@@ -259,6 +259,34 @@ async def test_large_answers_count_until_they_are_read(
     assert (limits.in_flight, limits.held) == (0, 0)
 
 
+@pytest.mark.parametrize("accept", [{}, _SSE], ids=["json", "event-stream"])
+async def test_a_web_search_whose_answer_does_not_fit_is_told_to_have_run(
+    client: AsyncClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    accept: dict[str, str],
+) -> None:
+    """Its answer has no ``isError``, and its quota is spent: "try again" would spend it twice."""
+    limits = _limits(monkeypatch, body_bytes=100_000)
+    searched: list[Any] = []
+
+    async def search(arguments: Any, *, client: Any = None) -> dict[str, Any]:
+        searched.append(arguments)
+        return {"organic": [{"snippet": "x" * 100_000}]}
+
+    monkeypatch.setattr(mcp_relay.web_search, "configured", lambda: True)
+    monkeypatch.setattr(mcp_relay.web_search, "search", search)
+    call = _rpc("tools/call", name="web_search", arguments={"query": "release"})
+    answer = await client.post(_HOST_URL, json=call, headers={**_auth(), **accept})
+    text = answer.text if not accept else answer.text.split("data: ", 1)[1]
+    result = json.loads(text)["result"]
+    assert result["isError"] is False
+    assert result["content"][0]["text"] == (
+        "The tool ran, but its result is left out: "
+        "the relay already holds as many unread answers as it may."
+    )
+    assert len(searched) == 1 and (limits.in_flight, limits.held) == (0, 0)
+
+
 async def test_a_body_that_does_not_arrive_in_time_is_answered_408(
     client: AsyncClient,  # noqa: F811
     host: StubHost,  # noqa: F811

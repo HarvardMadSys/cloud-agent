@@ -17,13 +17,14 @@ from weakref import WeakValueDictionary
 
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp import protocol
-from cloud_agent.mcp.jsonrpc import JsonRpcError, MessageTooLarge
+from cloud_agent.mcp.jsonrpc import MAX_MESSAGE_BYTES, JsonRpcError, MessageTooLarge
 from cloud_agent.mcp.models import (
     CapabilitySnapshot,
     McpConnection,
     Transport,
 )
 from cloud_agent.mcp.net_policy import EgressPolicy, normalize_url, protected_policy
+from cloud_agent.mcp.pictures import Picture, picture_lane, smaller_pictures
 from cloud_agent.mcp.transports import (
     SESSION_CLOSE_TIMEOUT_S,
     RemoteTransportConfig,
@@ -35,12 +36,12 @@ from cloud_agent_shared.storable_text import encodable_json, storable_text
 
 logger = get_logger(__name__)
 
-#: A larger text block is truncated, and a larger structured value left out: a tool result
-#: goes into a model's context.
+#: A larger text block is truncated, and larger binary or structured content left out: a tool result
+#: goes into a model's context. A picture is made smaller first (``mcp.pictures``).
 MAX_CONTENT_BYTES = 512 * 1024
-#: For a picture, a recording or a file as it is sent, in base64: 2.6 MB of PNG. The message it is
-#: in may be 4 MiB (``jsonrpc.MAX_MESSAGE_BYTES``), so all parts of one answer stay within that too.
-MAX_BINARY_BYTES = 7 * MAX_CONTENT_BYTES
+#: All parts of one tool result together: a message of the usual largest size, less its envelope and
+#: the texts that say what is left out.
+MAX_RESULT_BYTES = MAX_MESSAGE_BYTES - 64 * 1024
 MAX_CONTENT_BLOCKS = 64
 SESSION_CHECK_TIMEOUT_S = 5.0
 SESSION_REAP_DEADLINE_S = 5.0
@@ -137,6 +138,20 @@ def _part_left_out(reason: HostError) -> ContentBlock:
     return ContentBlock(type="text", text=f"A part of this answer is left out: {reason}.")
 
 
+class _Room:
+    """How much of one tool result may still be passed on."""
+
+    def __init__(self) -> None:
+        self._left = MAX_RESULT_BYTES
+
+    def take(self, part: Any) -> None:
+        """Count ``part``, or refuse it because the result is full."""
+        size = len(json.dumps(part, ensure_ascii=False).encode())
+        if size > self._left:
+            raise HostError("the whole result is larger than the platform limit")
+        self._left -= size
+
+
 def _require_one(parts: Sequence[Any], refused: Sequence[HostError]) -> None:
     """Raise the first refusal of an answer that has nothing else in it."""
     if refused and len(refused) == len(parts):
@@ -209,6 +224,8 @@ class Session:
     key: SessionKey
     transport: Any
     handshake: protocol.Handshake
+    #: Held while a result's pictures are made smaller, so that no session has two of the turns.
+    picture_turn: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False)
     _active_operations: int = field(default=0, init=False, repr=False)
     _retired: bool = field(default=False, init=False, repr=False)
     _closed: bool = field(default=False, init=False, repr=False)
@@ -278,7 +295,6 @@ class HostLimits:
     """Bounds applied to everything a server can send back."""
 
     max_content_bytes: int = MAX_CONTENT_BYTES
-    max_binary_bytes: int = MAX_BINARY_BYTES
 
 
 @dataclass(frozen=True)
@@ -312,6 +328,7 @@ class McpHost:
     ) -> None:
         self._policy = policy or protected_policy()
         self._limits = limits or HostLimits()
+        self._pictures = picture_lane()
         self._sessions: dict[str, Session] = {}
         self._closed = False
         self._opened_with: dict[str, SessionFingerprint] = {}
@@ -453,6 +470,7 @@ class McpHost:
         sessions = list(self._sessions.values())
         self._sessions.clear()
         self._opened_with.clear()
+        self._pictures.close()
         for offset in range(0, len(sessions), _CLEANUP_CONCURRENCY):
             await asyncio.gather(
                 *(session.aclose() for session in sessions[offset : offset + _CLEANUP_CONCURRENCY])
@@ -543,7 +561,7 @@ class McpHost:
                 except MessageTooLarge as exc:
                     return _ran_without_result(str(exc), exc)
                 if not protocol.input_required(result):
-                    return self._finished(result)
+                    return self._finished(result, await self._smaller_pictures(session, result))
                 params = {**base, "inputResponses": _input_responses(result.get("inputRequests"))}
                 # Echoed verbatim, never invented: an opaque value of the server's.
                 if state := result.get("requestState"):
@@ -617,14 +635,23 @@ class McpHost:
             "messages": rendered,
         }
 
-    def _finished(self, result: Any) -> ToolResult:
+    async def _smaller_pictures(self, session: Session, result: Any) -> dict[int, Picture]:
+        """The large pictures in a result, made smaller, one answer of a session at a time."""
+        content = result.get("content") if isinstance(result, Mapping) else None
+        if not isinstance(content, list):
+            return {}
+        return await smaller_pictures(
+            self._pictures, content[:MAX_CONTENT_BLOCKS], turn=session.picture_turn
+        )
+
+    def _finished(self, result: Any, pictures: Mapping[int, Picture]) -> ToolResult:
         """Render the result of a call that ran; one that cannot be passed on still says it ran.
 
         An error would read as a call that did not happen, and an agent that repeats a write
         makes it twice.
         """
         try:
-            return self.render_result(result)
+            return self.render_result(result, pictures)
         except Exception as exc:
             reason = (
                 str(exc) if isinstance(exc, HostError) else "the server's result could not be read"
@@ -632,11 +659,13 @@ class McpHost:
             is_error = isinstance(result, Mapping) and bool(result.get("isError"))
             return _ran_without_result(reason, exc, is_error=is_error)
 
-    def render_result(self, result: Any) -> ToolResult:
+    def render_result(
+        self, result: Any, pictures: Mapping[int, Picture] | None = None
+    ) -> ToolResult:
         """Normalize a ``tools/call`` result into the bounded shape runtimes see.
 
-        A part that cannot be passed on is replaced by a text that says why. A result with
-        nothing else in it raises.
+        ``pictures`` stand for the blocks at their places. A part that cannot be passed on is
+        replaced by a text that says why. A result with nothing else in it raises.
         """
         result = _writable(result)
         if not isinstance(result, Mapping):
@@ -646,13 +675,19 @@ class McpHost:
         blocks: list[ContentBlock] = []
         unsupported: list[str] = []
         refused: list[HostError] = []
-        for item in items[:MAX_CONTENT_BLOCKS]:
-            block = self._render_part(item, refused)
+        room = _Room()
+        for place, item in enumerate(items[:MAX_CONTENT_BLOCKS]):
+            picture = (pictures or {}).get(place)
+            if picture is not None:
+                item = {**item, "data": picture.data, "mimeType": picture.mime_type}
+            block = self._render_part(item, refused, room)
             if block is None:
                 if isinstance(item, Mapping):
                     unsupported.append(str(item.get("type") or "unknown"))
                 continue
             blocks.append(block)
+            if picture is not None and picture.reduced and block.type == "image":
+                blocks.append(ContentBlock(type="text", text=picture.reduced))
         structured = None
         if "structuredContent" in result:
             value = result["structuredContent"]
@@ -660,17 +695,19 @@ class McpHost:
             # but an object.
             structured = dict(value) if isinstance(value, Mapping) else {"result": value}
             serialized = json.dumps(structured, ensure_ascii=False)
-            if self._oversized(serialized):
-                structured = None
-                refused.append(
-                    HostError(
+            try:
+                if self._oversized(serialized):
+                    raise HostError(
                         "the server returned structured content larger than the platform limit"
                     )
-                )
-                blocks.append(_part_left_out(refused[-1]))
-            elif len(blocks) == len(refused):
+                room.take(structured)
                 # Some CLIs render only content.
-                blocks.append(ContentBlock(type="text", text=serialized))
+                if len(blocks) == len(refused):
+                    blocks.append(ContentBlock(type="text", text=serialized))
+            except HostError as exc:
+                structured = None
+                refused.append(exc)
+                blocks.append(_part_left_out(exc))
         _require_one(blocks, refused)
         blocks.extend(_left_out(items, "content blocks"))
         return ToolResult(
@@ -680,10 +717,15 @@ class McpHost:
             unsupported=tuple(unsupported),
         )
 
-    def _render_part(self, item: Any, refused: list[HostError]) -> ContentBlock | None:
+    def _render_part(
+        self, item: Any, refused: list[HostError], room: _Room | None = None
+    ) -> ContentBlock | None:
         """One content block, or the text that says why it is missing, noted in ``refused``."""
         try:
-            return self._render_content(item)
+            block = self._render_content(item)
+            if room is not None and block is not None:
+                room.take(block.as_dict())
+            return block
         except HostError as exc:
             refused.append(exc)
             return _part_left_out(exc)
@@ -699,7 +741,11 @@ class McpHost:
             return replace(block, metadata=_only(item, "annotations", "_meta"))
         if block_type in ("image", "audio"):
             data = str(item.get("data") or "")
-            self._require_binary_size(data)
+            if self._oversized(data):
+                reason = "the server returned binary content larger than the platform limit"
+                if block_type == "image":
+                    reason += "; ask for a smaller picture, or for a part of the page"
+                raise HostError(reason)
             return ContentBlock(
                 type=block_type,
                 data=data,
@@ -734,7 +780,8 @@ class McpHost:
             if bounded.truncated:
                 resource["truncated"] = True
         elif isinstance(item.get("blob"), str):
-            self._require_binary_size(item["blob"])
+            if self._oversized(item["blob"]):
+                raise HostError("the server returned binary content larger than the platform limit")
         else:
             raise HostError("the server returned resource content without text or a blob")
         return resource
@@ -744,10 +791,6 @@ class McpHost:
             return ContentBlock(type="text", text=text)
         kept = text.encode()[: self._limits.max_content_bytes].decode("utf-8", errors="ignore")
         return ContentBlock(type="text", text=kept, truncated=True)
-
-    def _require_binary_size(self, data: str) -> None:
-        if len(data.encode()) > self._limits.max_binary_bytes:
-            raise HostError("the server returned binary content larger than the platform limit")
 
     def _oversized(self, value: str) -> bool:
         return len(value.encode()) > self._limits.max_content_bytes

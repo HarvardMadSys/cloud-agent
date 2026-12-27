@@ -1361,6 +1361,14 @@ an error and not run. A request past a bound is answered `429` with
 bounds are per process: run one `mcp-relay` replica, or expect each to keep its
 own.
 
+A tool result carries texts, files and structured values of up to 512 KiB each and
+4 MiB together. A longer text is cut, and another part that does not fit is
+replaced by a text that says so. A picture over 256 KiB in base64 is saved again
+as a JPEG within that size and 2,000 pixels a side, in a process of its own
+([`pictures.py`](../../apps/backend/cloud_agent/mcp/pictures.py)): a runtime sends
+the pictures of a chat again with every model call, and the model relay takes
+32 MB for one.
+
 ### Listeners and connections
 
 The MCP listener is a separate FastAPI app on port 8001 that serves only the MCP

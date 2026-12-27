@@ -423,19 +423,21 @@ def _counted_answer(reply: dict[str, Any], payload: Any, slot: RelaySlot) -> byt
     try:
         slot.hold_more(len(answer))
     except RelayBusy:
-        return bytes(JSONResponse(_without_result(reply)).body)
+        return bytes(JSONResponse(_without_result(reply, str(payload.get("method")))).body)
     return answer
 
 
-def _without_result(reply: dict[str, Any]) -> dict[str, Any]:
-    """The reply that stands for one too large to keep beside the residency's others."""
-    reason = "the answers this task is waiting for are already as large as they may be together"
+def _without_result(reply: dict[str, Any], method: str) -> dict[str, Any]:
+    """The reply that stands for one too large to keep beside the others not read yet."""
+    reason = "the relay already holds as many unread answers as it may"
     result = reply.get("result")
-    if not isinstance(result, dict) or "isError" not in result:
-        return error_reply(reply["id"], f"Try again: {reason}.", INTERNAL_ERROR)
-    told = ran_without_result(reason, is_error=result["isError"]).as_dict()
-    stateless = "resultType" in result
-    return result_reply(reply["id"], told, stateless=stateless)
+    if method != protocol.TOOLS_CALL or not isinstance(result, dict):
+        return error_reply(
+            reply["id"], f"This answer is left out: {reason}. Try again shortly.", INTERNAL_ERROR
+        )
+    # A tool of the platform's own says nothing of an error when there was none.
+    told = ran_without_result(reason, is_error=bool(result.get("isError"))).as_dict()
+    return result_reply(reply["id"], told, stateless="resultType" in result)
 
 
 async def _host_reply(

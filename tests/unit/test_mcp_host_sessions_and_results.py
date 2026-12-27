@@ -365,14 +365,14 @@ def test_tool_content_keeps_required_mcp_fields(block):
     ],
 )
 def test_oversized_binary_content_is_refused_instead_of_forwarded_unbounded(block):
-    built = host.McpHost(limits=host.HostLimits(max_binary_bytes=16))
+    built = host.McpHost(limits=host.HostLimits(max_content_bytes=16))
     with pytest.raises(host.HostError):
         built.render_result({"content": [block]})
 
 
 @pytest.mark.asyncio
 async def test_a_part_that_cannot_be_read_leaves_the_rest_of_a_resource_and_a_prompt():
-    built = host.McpHost(limits=host.HostLimits(max_binary_bytes=16))
+    built = host.McpHost(limits=host.HostLimits(max_content_bytes=16))
     note = (
         "A part of this answer is left out: "
         "the server returned binary content larger than the platform limit."
@@ -396,10 +396,9 @@ async def test_a_part_that_cannot_be_read_leaves_the_rest_of_a_resource_and_a_pr
 
     messages = [{"role": "user", "content": picture}, {"role": "assistant", "content": words}]
     prompt = await built.get_prompt(session({"messages": messages}), name="p")
-    assert prompt["messages"] == [
-        {"role": "user", "content": {"type": "text", "text": note}},
-        messages[1],
-    ]
+    first, second = prompt["messages"]
+    assert first["content"]["text"].startswith(note.removesuffix("."))
+    assert second == messages[1]
 
 
 def test_embedded_resource_text_is_bounded_by_bytes_not_characters():

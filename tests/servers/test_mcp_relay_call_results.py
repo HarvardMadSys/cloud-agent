@@ -6,11 +6,15 @@ agent that is told a write failed repeats it, and the write happens twice.
 
 from __future__ import annotations
 
+import base64
+import io
 import json
+import random
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from PIL import Image
 from tests.servers.test_mcp_relay_host import (
     _HOST_URL,
     _auth,
@@ -22,9 +26,10 @@ from tests.servers.test_mcp_relay_host import (
 
 from cloud_agent.api import mcp_relay
 from cloud_agent.mcp import host as host_module, runtime as mcp_runtime
-from cloud_agent.mcp.host import HostLimits, McpHost
+from cloud_agent.mcp.host import MAX_CONTENT_BYTES, HostLimits, McpHost
+from cloud_agent.mcp.jsonrpc import MAX_MESSAGE_BYTES
 from cloud_agent.mcp.net_policy import EgressPolicy
-from cloud_agent.mcp.sse import MAX_EVENT_BYTES
+from cloud_agent.mcp.pictures import MAX_PICTURE_BYTES
 from cloud_agent.mcp.transports import MAX_RESPONSE_BYTES, connect_streamable
 
 if TYPE_CHECKING:
@@ -40,6 +45,11 @@ class Upstream:
         self.ran = 0
         self.result = "{}"
         self.streams = False
+        self.host: McpHost
+
+    def limits(self, max_content_bytes: int) -> None:
+        """Bound what the relay passes on of a result."""
+        self.host._limits = HostLimits(max_content_bytes=max_content_bytes)
 
     def answer(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
@@ -67,9 +77,10 @@ async def upstream(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Upstream]:
     monkeypatch.setattr(host_module, "connect_streamable", connect)
     built = McpHost(
         policy=EgressPolicy(allow_private=True, allow_plain_http=True),
-        limits=HostLimits(max_content_bytes=1024, max_binary_bytes=2 * 1024 * 1024),
+        limits=HostLimits(max_content_bytes=1024),
     )
     monkeypatch.setattr(mcp_runtime, "_HOST_INSTANCE", built)
+    server.host = built
     yield server
     await built.aclose()
 
@@ -133,8 +144,9 @@ async def test_a_result_json_cannot_carry_is_repaired(client, store, upstream, r
     ("result", "reason"),
     [
         pytest.param(
-            {"content": [{"type": "image", "data": "a" * 2097153, "mimeType": "image/png"}]},
-            "the server returned binary content larger than the platform limit",
+            {"content": [{"type": "image", "data": "a" * 2048, "mimeType": "image/png"}]},
+            "the server returned binary content larger than the platform limit; "
+            "ask for a smaller picture, or for a part of the page",
             id="too-large",
         ),
         pytest.param(
@@ -163,6 +175,12 @@ def _picture(size: int) -> dict[str, str]:
     return {"type": "image", "data": "a" * size, "mimeType": "image/png"}
 
 
+_TOO_LARGE = (
+    "the server returned binary content larger than the platform limit; "
+    "ask for a smaller picture, or for a part of the page"
+)
+
+
 def _missing(reason: str) -> dict[str, str]:
     return {"type": "text", "text": f"A part of this answer is left out: {reason}."}
 
@@ -170,17 +188,11 @@ def _missing(reason: str) -> dict[str, str]:
 @pytest.mark.parametrize(
     ("result", "told"),
     [
-        # A usual PNG of a web page is 600 KB.
         pytest.param(
-            {"content": [_TEXT, _picture(800_000)]},
-            {"content": [_TEXT, _picture(800_000)]},
-            id="screenshot",
-        ),
-        pytest.param(
-            {"content": [_picture(2_097_153), _TEXT]},
+            {"content": [_picture(2048), _TEXT]},
             {
                 "content": [
-                    _missing("the server returned binary content larger than the platform limit"),
+                    _missing(_TOO_LARGE),
                     _TEXT,
                 ]
             },
@@ -197,10 +209,10 @@ def _missing(reason: str) -> dict[str, str]:
             id="malformed-part",
         ),
         pytest.param(
-            {"content": [_picture(2_097_153)], "structuredContent": {"title": "Orders"}},
+            {"content": [_picture(2048)], "structuredContent": {"title": "Orders"}},
             {
                 "content": [
-                    _missing("the server returned binary content larger than the platform limit"),
+                    _missing(_TOO_LARGE),
                     {"type": "text", "text": '{"title": "Orders"}'},
                 ],
                 "structuredContent": {"title": "Orders"},
@@ -234,11 +246,53 @@ async def test_a_part_that_cannot_be_passed_on_leaves_the_others(
     assert reply["result"] == {**told, "isError": False}
 
 
-async def test_as_many_pictures_as_one_message_holds_are_passed_on(client, store, upstream):
-    content = [_picture(1_000_000)] * 4 + [_TEXT]
-    upstream.result = json.dumps({"content": content})
+def _screenshot(width: int, height: int, rows: int) -> dict[str, str]:
+    """A PNG with ``rows`` rows of a photograph, which PNG cannot make smaller."""
+    pixels = random.Random(1).randbytes(3 * width * rows) + b"\xf0" * (3 * width * (height - rows))
+    output = io.BytesIO()
+    Image.frombytes("RGB", (width, height), pixels).save(output, "PNG", compress_level=1)
+    return {**_picture(0), "data": base64.b64encode(output.getvalue()).decode()}
+
+
+def _pixels(block: dict[str, str]) -> tuple[int, int]:
+    with Image.open(io.BytesIO(base64.b64decode(block["data"]))) as picture:
+        assert Image.MIME[picture.format or ""] == block["mimeType"]
+        return picture.size
+
+
+async def test_a_large_picture_is_made_smaller_and_a_usual_one_left_alone(client, store, upstream):
+    usual, large = _screenshot(1280, 800, 40), _screenshot(1280, 800, 200)
+    assert len(usual["data"]) < MAX_PICTURE_BYTES < 1_000_000 < len(large["data"])
+    upstream.limits(MAX_CONTENT_BYTES)
+    upstream.result = json.dumps({"content": [_TEXT, usual, large]})
+    text, first, second = (await _call(client))["result"]["content"]
+    assert (text, first) == (_TEXT, usual)
+    assert _pixels(second) == (1280, 800) and len(second["data"]) <= MAX_PICTURE_BYTES
+
+
+async def test_pictures_larger_together_than_one_message_arrive(client, store, upstream):
+    """Three of a screen with twice the pixels: 7 MB, of which each part is small enough."""
+    upstream.limits(MAX_CONTENT_BYTES)
+    picture = _screenshot(2560, 1600, 230)
+    upstream.result = json.dumps({"content": [picture] * 3 + [_TEXT]})
+    assert MAX_MESSAGE_BYTES < len(upstream.result) < MAX_RESPONSE_BYTES
+    content = (await _call(client))["result"]["content"]
+    assert [block["type"] for block in content] == ["image", "text"] * 3 + ["text"]
+    assert _pixels(content[0]) == (2000, 1250)
+    assert content[1]["text"].startswith(
+        "This picture was reduced from 2560 by 1600 pixels to 2000"
+    )
+    assert content[-1] == _TEXT
+
+
+async def test_the_parts_passed_on_stay_within_one_message(client, store, upstream):
+    upstream.limits(MAX_CONTENT_BYTES)
+    long = {"type": "text", "text": "x" * 500_000}
+    upstream.result = json.dumps({"content": [long] * 10 + [_TEXT]})
     reply = await _call(client)
-    assert reply["result"]["content"] == content
+    missing = _missing("the whole result is larger than the platform limit")
+    assert reply["result"]["content"] == [long] * 8 + [missing] * 2 + [_TEXT]
+    assert len(json.dumps(reply)) < MAX_MESSAGE_BYTES
 
 
 async def test_an_answer_of_too_many_values_still_says_the_tool_ran(client, store, upstream):
@@ -259,7 +313,12 @@ async def test_an_answer_of_too_many_values_still_says_the_tool_ran(client, stor
             "this server sent more data than the platform will read for one request",
             id="body",
         ),
-        pytest.param(True, MAX_EVENT_BYTES, "the server sent an oversized SSE event", id="event"),
+        pytest.param(
+            True,
+            MAX_RESPONSE_BYTES,
+            "this server sent more data than the platform will read for one request",
+            id="event",
+        ),
     ],
 )
 async def test_an_answer_of_too_many_bytes_still_says_the_tool_ran(
