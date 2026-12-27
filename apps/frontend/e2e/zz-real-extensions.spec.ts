@@ -3,7 +3,6 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './network-change';
 
 test.setTimeout(80_000);
-test.skip(process.env.REAL_EXTENSIONS !== '1' && !process.env.CI, 'reads the real registry');
 
 const FILES: Record<string, string> = {
   'a.js': 'const   a = {b:1}\nfoo( a )\n',
@@ -126,6 +125,7 @@ for (const [id, name] of TRIES) {
     }
     found.said = [...new Set(said)].slice(0, 8);
     const message = JSON.stringify(found).replace(/%/g, '%25');
+    // eslint-disable-next-line no-console
     console.log(`\n::notice title=real ${id}::${message}`);
   });
 }

@@ -10,6 +10,17 @@ import {
   isVsCode,
 } from '@/config/contentSecurityPolicy';
 
+async function policyFor(pathname: string): Promise<string> {
+  if (pathname === EXTENSION_HOST_PATH) return extensionHostPolicy();
+  return contentSecurityPolicy({
+    nonce: createNonce(),
+    bootScriptHash: await bootScriptHash(),
+    development: process.env.NODE_ENV === 'development',
+    vsCode: isVsCode(pathname),
+    formTargets: formActionFor(pathname),
+  });
+}
+
 /**
  * Give each document its Content-Security-Policy and script nonce.
  *
@@ -20,17 +31,7 @@ import {
  * sent cannot choose the nonce. `contentSecurityPolicy.ts` explains the policy.
  */
 export async function middleware(request: NextRequest) {
-  const { pathname } = request.nextUrl;
-  const policy =
-    pathname === EXTENSION_HOST_PATH
-      ? extensionHostPolicy()
-      : contentSecurityPolicy({
-          nonce: createNonce(),
-          bootScriptHash: await bootScriptHash(),
-          development: process.env.NODE_ENV === 'development',
-          vsCode: isVsCode(pathname),
-          formTargets: formActionFor(pathname),
-        });
+  const policy = await policyFor(request.nextUrl.pathname);
   const headers = new Headers(request.headers);
   headers.set('content-security-policy', policy);
   const response = NextResponse.next({ request: { headers } });
