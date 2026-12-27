@@ -122,11 +122,23 @@ class SiteContent:
         return None
 
 
+def _check_encodable(value: str, where: str) -> None:
+    """An escape in YAML can name half a character, which no response can carry."""
+    try:
+        value.encode()
+    except UnicodeEncodeError:
+        raise SiteContentError(f"{where} has a character that UTF-8 cannot encode") from None
+
+
 def _http_url(value: object, where: str) -> str:
     if not isinstance(value, str):
         raise SiteContentError(f"{where} must be a string")
+    _check_encodable(value, where)
     url = value.strip()
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError as exc:
+        raise SiteContentError(f"{where} is not a URL: {exc}") from None
     if parts.scheme not in ("http", "https") or not parts.netloc or parts.username:
         raise SiteContentError(f"{where} must be an absolute http(s) URL")
     return url
@@ -135,6 +147,7 @@ def _http_url(value: object, where: str) -> str:
 def _text(value: object, where: str, limit: int = _MAX_LABEL) -> str:
     if not isinstance(value, str) or not value.strip():
         raise SiteContentError(f"{where} must be non-empty text")
+    _check_encodable(value, where)
     if len(value) > limit:
         raise SiteContentError(f"{where} is longer than {limit} characters")
     return value.strip()
@@ -201,12 +214,17 @@ def _member(value: object, index: int) -> TeamMember:
     )
 
 
+def _yaml(raw: str, name: str) -> object:
+    try:
+        return yaml.safe_load(raw)
+    except Exception as exc:
+        # Not only a YAMLError: a date that does not exist raises what `datetime` raises.
+        raise SiteContentError(f"{name} is not valid YAML: {exc}") from None
+
+
 def parse_site_yaml(raw: str) -> tuple[str, tuple[TeamMember, ...]]:
     """The source link and members ``site.yaml`` declares, or :class:`SiteContentError`."""
-    try:
-        document = yaml.safe_load(raw)
-    except yaml.YAMLError as exc:
-        raise SiteContentError(f"site.yaml is not valid YAML: {exc}") from None
+    document = _yaml(raw, "site.yaml")
     if document is None:
         return "", ()
     if not isinstance(document, Mapping):
@@ -226,10 +244,7 @@ def parse_site_yaml(raw: str) -> tuple[str, tuple[TeamMember, ...]]:
 
 def parse_confirmations(raw: str) -> tuple[Confirmation, ...]:
     """What ``confirmations.yaml`` asks for, in order, or :class:`SiteContentError`."""
-    try:
-        document = yaml.safe_load(raw)
-    except yaml.YAMLError as exc:
-        raise SiteContentError(f"confirmations.yaml is not valid YAML: {exc}") from None
+    document = _yaml(raw, "confirmations.yaml")
     if document is None:
         return ()
     if not isinstance(document, list) or len(document) > _MAX_CONFIRMATIONS:
