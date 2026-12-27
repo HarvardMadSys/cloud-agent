@@ -19,6 +19,8 @@ def mint_residency_sql(lease_seconds: str) -> str:
         residency_status = 'hot',
         residency_lease_expires_at = clock_timestamp() + make_interval(secs => {lease_seconds}),
         residency_established_at = NOW(),
+        residency_ends_at = NULL,
+        residency_ends_generation = NULL,
         residency_last_active_at = NOW()"""
 
 

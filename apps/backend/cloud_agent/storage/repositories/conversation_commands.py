@@ -36,11 +36,9 @@ from cloud_agent.storage._sql.mcp import write_mcp_bindings
 from cloud_agent.storage._sql.pending_messages import PAUSE_QUEUE_SQL
 from cloud_agent.storage._sql.queued_turns import require_queue_room
 from cloud_agent.storage._sql.read_receipts import merge_read_receipts
+from cloud_agent.storage._sql.residency_ends import end_residencies
 from cloud_agent.storage._sql.rows import job_row_to_dict, load_json
 from cloud_agent.storage._sql.sandbox import lock_memberships
-from cloud_agent.storage._sql.sandbox_transitions import (
-    RELEASE_THREADS_RESIDENCIES_SQL,
-)
 from cloud_agent.storage._sql.ssh import enable_ssh_servers
 from cloud_agent.storage.repositories.environments import bind_environment
 from cloud_agent.storage.repositories.goals import new_goal_id
@@ -368,10 +366,7 @@ class PostgresConversationCommands(ConversationCommands):
             # Memberships in thread order first, as a heartbeat extending several takes them:
             # the update's plan picks its own order.
             await lock_memberships(conn, thread_ids)
-            released = await conn.fetch(
-                RELEASE_THREADS_RESIDENCIES_SQL,
-                thread_ids,
-            )
+            ended = await end_residencies(conn, thread_ids)
             # The owner's content, not an audit row like the job rows the soft delete keeps,
             # and the foreign key's cascade never fires while those survive.
             await conn.execute(
@@ -402,7 +397,8 @@ class PostgresConversationCommands(ConversationCommands):
             )
         return {
             "thread_ids": selection,
-            "released_residencies": [dict(row) for row in released],
+            "released_residencies": ended.released,
+            "stopping_turns": ended.stopping,
         }
 
     @override

@@ -736,6 +736,23 @@ when the owner last signed in to the agent or forgot the sign-in, and fills it
 from `updated_at`. The control plane being replaced serves on the revision. The
 downgrade drops the column.
 
+### A changed model connection no longer ends the chats running on it
+
+A new key, a disabled or deleted connection, and ended Agent access close the
+agent processes that run on it. A chat whose turn was running then was lost for
+good. The turn is now stopped first and its process closed when it has ended
+([model connections](operations.md#owner-model-connections)).
+
+`0184_residency_ends` adds three nullable columns: when a residency ends, and which
+one that is, to `agent_thread_sandbox_memberships`, and why a turn was stopped, to
+`agent_jobs`. It also adds an index over the marked residencies, none of which exist
+yet. The control plane being replaced serves on the revision. The revision waits at
+most five seconds for each lock and fails without a change when it cannot get it;
+apply it again. The downgrade drops the columns.
+
+Hosts and the control plane can be updated in either order. Until a host runs this
+release, a turn that is only starting at such a change can still lose its chat.
+
 ### Host settings that never applied are gone
 
 `AGENT_SANDBOX_RUNTIME`, `AGENT_SANDBOX_UID`, `AGENT_SANDBOX_GID`,

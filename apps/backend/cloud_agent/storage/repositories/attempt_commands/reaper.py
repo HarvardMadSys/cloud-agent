@@ -21,6 +21,11 @@ from cloud_agent.storage._sql.goals import goal_after_terminal
 from cloud_agent.storage._sql.hosts import release_host_slot
 from cloud_agent.storage._sql.jobs import fail_discontinuous_follow_ups, fail_unrunnable_follow_ups
 from cloud_agent.storage._sql.pending_messages import HAND_OVER_AGAIN_SQL
+from cloud_agent.storage._sql.residency_ends import (
+    STOP_REASON_FIRST,
+    release_due_residencies,
+    say_chat_lost,
+)
 from cloud_agent.storage._sql.sandbox import release_restore
 from cloud_agent.storage._sql.sandbox_transitions import (
     REAP_ATTEMPT_GROUP_SQL,
@@ -139,6 +144,7 @@ async def _end_member_turn(
             row["attempt_id"],
             row["sandbox_thread_id"],
         )
+        await release_due_residencies(conn, row["sandbox_thread_id"])
     return lapsed, None
 
 
@@ -195,13 +201,14 @@ async def _write_outcome(conn: Any, job_id: str, outcome: _Outcome) -> None:
     """Write the turn's new state; a turn that already moved on is not written."""
     if outcome.action in TERMINAL_STATES:
         await conn.execute(
-            """
-            UPDATE agent_jobs
+            f"""
+            UPDATE agent_jobs j
             SET state = $2,
-                detail = COALESCE($3, detail),
+                detail = CASE WHEN $2 = 'cancelled' THEN {STOP_REASON_FIRST.format(detail="$3")}
+                              ELSE COALESCE($3, j.detail) END,
                 terminal_resume_pending = TRUE,
                 updated_at = NOW()
-            WHERE id = $1
+            WHERE j.id = $1
             """,
             job_id,
             outcome.action,
@@ -302,7 +309,9 @@ class ReaperMixin(AttemptCommandsBase, AttemptCommands):
             await goal_after_terminal(
                 conn, job_id=job_id, thread_id=row["thread_id"], state=outcome.action
             )
-            if not lapsed.indeterminate:
+            if lapsed.indeterminate:
+                await say_chat_lost(conn, job_id)
+            else:
                 # Ending an indeterminate turn has already failed every unrunnable descendant.
                 await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
         # The slot last: claiming or finishing a sibling takes the group before the host row.

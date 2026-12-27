@@ -445,7 +445,7 @@ async def test_session_mutations_are_atomic_owner_scoped_and_irreversible(
     assert (await job_store.conversation_queries.get_job(mine["id"]))["deleted_at"] is None
     assert await job_store.conversation_commands.delete_sessions(
         thread_ids=[mine["thread_id"]], user_id="user-1"
-    ) == {"thread_ids": [mine["thread_id"]], "released_residencies": []}
+    ) == {"thread_ids": [mine["thread_id"]], "released_residencies": [], "stopping_turns": []}
     retained = await job_store.conversation_queries.get_job(mine["id"])
     assert retained is not None and retained["deleted_at"] is not None
     assert retained["task_prompt"] == mine["task_prompt"]
@@ -643,6 +643,7 @@ async def test_deleting_an_idle_shared_session_keeps_workspace_sibling_and_billi
                 "host": "shared-runner",
             }
         ],
+        "stopping_turns": [],
     }
     assert await job_store.sandbox.thread_sandbox(thread_id=source["thread_id"]) == before
     assert (await job_store.conversation_queries.get_job(sibling_turn["id"]))["state"] == "queued"
@@ -691,7 +692,7 @@ async def test_deleting_a_working_session_cancels_its_turns_and_goal(job_pool, j
     selection = [queued["thread_id"], running["thread_id"]]
     assert await job_store.conversation_commands.delete_sessions(
         thread_ids=selection, user_id="user-1"
-    ) == {"thread_ids": selection, "released_residencies": []}
+    ) == {"thread_ids": selection, "released_residencies": [], "stopping_turns": []}
 
     async with job_pool.acquire() as conn:
         jobs = {

@@ -15,10 +15,8 @@ from cloud_agent.domain.sandbox_group import GroupState, sql_list
 from cloud_agent.ports.accounts import OwnerWorkTermination
 from cloud_agent.storage._sql.goals import PAUSE_GOALS_SQL
 from cloud_agent.storage._sql.pending_messages import PAUSE_QUEUE_SQL
+from cloud_agent.storage._sql.residency_ends import ACCESS_ENDED, end_residencies
 from cloud_agent.storage._sql.sandbox import lock_memberships
-from cloud_agent.storage._sql.sandbox_transitions import (
-    RELEASE_THREADS_RESIDENCIES_SQL,
-)
 
 if TYPE_CHECKING:
     import asyncpg
@@ -75,9 +73,11 @@ class PostgresOwnerWorkRepository(OwnerWorkTermination):
                 user_id,
             )
             stopping = await conn.fetch(
-                "UPDATE agent_jobs SET cancel_requested = TRUE, updated_at = NOW() "
+                "UPDATE agent_jobs SET cancel_requested = TRUE, stop_reason = $2, "
+                "updated_at = NOW() "
                 "WHERE user_id = $1 AND state = 'running' AND NOT cancel_requested RETURNING id",
                 user_id,
+                ACCESS_ENDED,
             )
             await conn.execute(PAUSE_QUEUE_SQL, thread_ids, QUEUE_PAUSED_STOPPED)
             await conn.execute(PAUSE_GOALS_SQL, thread_ids, "access_denied", ACCESS_ENDED_DETAIL)
@@ -94,10 +94,7 @@ class PostgresOwnerWorkRepository(OwnerWorkTermination):
                 "('succeeded', 'failed', 'closed', 'cancelled', 'stopped', 'unknown')",
                 user_id,
             )
-            released = await conn.fetch(
-                RELEASE_THREADS_RESIDENCIES_SQL,
-                thread_ids,
-            )
+            ended = await end_residencies(conn, thread_ids)
             groups = await conn.fetch(OWNED_LIVE_GROUPS_SQL, user_id)
             running = await conn.fetchval(
                 "SELECT count(*) FROM agent_jobs WHERE user_id = $1 AND state = 'running'",
@@ -107,6 +104,7 @@ class PostgresOwnerWorkRepository(OwnerWorkTermination):
             "cancelled": len(cancelled),
             "stopping": len(stopping),
             "running": int(running),
-            "released_residencies": [dict(row) for row in released],
+            "released_residencies": ended.released,
+            "stopping_turns": ended.stopping,
             "groups": [dict(row) for row in groups],
         }
