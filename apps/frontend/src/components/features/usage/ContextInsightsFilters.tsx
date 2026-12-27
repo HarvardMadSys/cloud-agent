@@ -14,6 +14,7 @@ import {
   orderedProjects,
   projectChoice,
   projectFilters,
+  projectName,
 } from './contextInsightsPresent';
 import { SettingsRow } from '@/components/features/settings/layout';
 import { compactCount } from '@/lib/metricFormat';
@@ -40,11 +41,12 @@ export function ContextInsightsFilterBar({
   const { t, locale } = useLocale();
   const groupedId = useId();
   const [text, setText, searchNow] = useSearchText(filters.q, (q) => onChange({ ...filters, q }));
-  const name = (project: ContextProject) => project.repo ?? t('contextInsights.project.none');
+  const name = (project: ContextProject) =>
+    projectName(project) ?? t('contextInsights.project.none');
   const options = [
     { value: '', label: t('contextInsights.project.all') },
     ...orderedProjects(projects).map((project) => ({
-      value: project.repo === null ? 'temporary' : `repo:${project.repo}`,
+      value: projectChoice(projectFilters(project)),
       label: t('contextInsights.project.count', {
         name: name(project),
         count: project.conversations.toLocaleString(locale),
@@ -56,7 +58,7 @@ export function ContextInsightsFilterBar({
     // A project with nothing in this range stays choosable, so it can be cleared.
     options.push({
       value: chosen,
-      label: filters.repo ?? t('contextInsights.project.none'),
+      label: filters.repo ?? filters.project?.name ?? t('contextInsights.project.none'),
     });
   }
   return (
@@ -77,7 +79,11 @@ export function ContextInsightsFilterBar({
         <Select
           id="usage-context-project"
           value={chosen}
-          onValueChange={(value) => onChange({ ...filters, ...projectFilters(value) })}
+          onValueChange={(value) => {
+            const picked = projects.find((row) => projectChoice(projectFilters(row)) === value);
+            // The chosen one without a row in this range stays as it is.
+            if (picked || !value) onChange({ ...filters, ...projectFilters(picked) });
+          }}
           aria-label={t('contextInsights.project')}
           className="ui-input w-full sm:w-44"
           options={options}
@@ -140,9 +146,9 @@ export function ContextProjectGroups({
     <ul className="divide-y divide-border">
       {orderedProjects(projects).map((project) => (
         <SettingsRow
-          key={project.repo ?? '\u0000none'}
+          key={projectChoice(projectFilters(project))}
           as="li"
-          title={project.repo ?? t('contextInsights.project.none')}
+          title={projectName(project) ?? t('contextInsights.project.none')}
           description={
             <span className="tabular-nums">
               {t('contextInsights.group.summary', {

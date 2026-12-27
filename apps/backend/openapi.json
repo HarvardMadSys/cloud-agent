@@ -15757,7 +15757,7 @@
       },
       "ContextProject": {
         "additionalProperties": false,
-        "description": "One project of the matching runs: a repository, or ``None`` for temporary workspaces.",
+        "description": "One project of the matching runs: a repository, a named project, or temporary workspaces.\n\nTemporary workspaces have neither a ``repo`` nor a ``project_id``.",
         "properties": {
           "compactions": {
             "minimum": 0.0,
@@ -15789,6 +15789,28 @@
               }
             ],
             "title": "Peak Prompt Tokens"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
           },
           "repo": {
             "anyOf": [
@@ -58526,15 +58548,35 @@
             }
           },
           {
-            "description": "Only conversations without a repository.",
+            "description": "Only temporary workspaces: the conversations without a repository.",
             "in": "query",
             "name": "temporary",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Only conversations without a repository.",
+              "description": "Only temporary workspaces: the conversations without a repository.",
               "title": "Temporary",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Only conversations in this named multi-repository project.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "pattern": "^aproj_[0-9a-f]{16}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only conversations in this named multi-repository project.",
+              "title": "Project Id"
             }
           },
           {

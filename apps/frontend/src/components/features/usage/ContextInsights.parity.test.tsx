@@ -98,6 +98,8 @@ function page(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage
     projects: [
       {
         repo: 'acme/web',
+        project_id: null,
+        project_name: null,
         conversations: 1,
         turns: 2,
         main_requests: 4,
@@ -107,6 +109,8 @@ function page(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage
       },
       {
         repo: null,
+        project_id: null,
+        project_name: null,
         conversations: 1,
         turns: 2,
         main_requests: 4,
@@ -270,6 +274,36 @@ it('groups by project, with the no-repository bucket, and opens one group', asyn
     expect(lastFilters()).toEqual(expect.objectContaining({ temporary: true, repo: null })),
   );
   expect(screen.getByRole('switch', { name: 'Group by project' })).not.toBeChecked();
+});
+
+it('lists a named project by its name, apart from the conversations without a repository', async () => {
+  const [web, scratch] = page().projects!;
+  vi.mocked(getContextInsights).mockResolvedValue(
+    page({
+      projects: [web, scratch, { ...scratch, project_id: 'aproj_1', project_name: 'Checkout' }],
+    }),
+  );
+  show();
+  fireEvent.click(await screen.findByRole('combobox', { name: 'Project' }));
+  const options = within(screen.getByRole('listbox')).getAllByRole('option');
+  expect(options.map((option) => option.textContent)).toEqual([
+    'All projects',
+    'acme/web (1)',
+    'Checkout (1)',
+    'Scratch (1)',
+  ]);
+  fireEvent.click(options[2]);
+  const chosen = { repo: null, temporary: false, project: { id: 'aproj_1', name: 'Checkout' } };
+  await waitFor(() => expect(lastFilters()).toEqual(expect.objectContaining(chosen)));
+
+  // Nothing of it in the range: it keeps its name, and can still be cleared.
+  vi.mocked(getContextInsights).mockResolvedValue(page({ projects: [web] }));
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search tasks' }), {
+    target: { value: 'login' },
+  });
+  await waitFor(() =>
+    expect(screen.getByRole('combobox', { name: 'Project' })).toHaveTextContent(/^Checkout$/),
+  );
 });
 
 it('tells each day of the heatmap and lists the conversations of a chosen day', async () => {

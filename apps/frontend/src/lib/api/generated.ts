@@ -2644,13 +2644,19 @@ export interface ApiSchemas {
     pending_attempts: number;
     pending_capped?: boolean;
   };
-  /** One project of the matching runs: a repository, or ``None`` for temporary workspaces. */
+  /**
+   * One project of the matching runs: a repository, a named project, or temporary workspaces.
+   *
+   * Temporary workspaces have neither a ``repo`` nor a ``project_id``.
+   */
   ContextProject: {
     compactions: number;
     conversations: number;
     last_turn_at: string;
     main_requests: number;
     peak_prompt_tokens?: number | null;
+    project_id?: string | null;
+    project_name?: string | null;
     repo?: string | null;
     turns: number;
   };

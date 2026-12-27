@@ -142,20 +142,21 @@ def _range_runs_sql(f: int, *, day: bool = True, prompt: bool = False) -> str:
     """The owner's runs in a range, as the usage history selects them, filtered.
 
     ``$f`` is the search (title or repository), ``$f+1`` one repository, ``$f+2`` only the
-    temporary workspaces, and with ``day`` ``$f+3``/``$f+4`` one UTC day inside the range.
+    temporary workspaces, ``$f+3`` one named project, and with ``day`` ``$f+4``/``$f+5`` one
+    UTC day inside the range.
 
     Each conversation is read by its key, behind ``OFFSET 0``: joined freely, the planner
     scanned a whole partial index for every run.
     """
-    q, repo, temporary = f"${f}", f"${f + 1}", f"${f + 2}"
+    q, repo, temporary, project = f"${f}", f"${f + 1}", f"${f + 2}", f"${f + 3}"
     day_sql = (
-        f"AND (${f + 3}::timestamptz IS NULL"
-        f" OR (j.created_at >= ${f + 3} AND j.created_at < ${f + 4}::timestamptz))"
+        f"AND (${f + 4}::timestamptz IS NULL"
+        f" OR (j.created_at >= ${f + 4} AND j.created_at < ${f + 5}::timestamptz))"
         if day
         else ""
     )
     return f"""
-    SELECT j.id, j.thread_id, j.created_at, j.runtime, j.model, t.repo{
+    SELECT j.id, j.thread_id, j.created_at, j.runtime, j.model, t.repo, t.project_id{
         ", j.task_prompt" if prompt else ""
     }
     FROM agent_jobs j
@@ -168,6 +169,7 @@ def _range_runs_sql(f: int, *, day: bool = True, prompt: bool = False) -> str:
            OR POSITION(LOWER({q}) IN LOWER(COALESCE(t.repo, ''))) > 0)
       AND ({repo}::text IS NULL OR t.repo = {repo})
       AND (NOT {temporary}::boolean OR (t.repo IS NULL AND t.project_id IS NULL))
+      AND ({project}::text IS NULL OR t.project_id = {project})
       {day_sql}
     """
 
@@ -301,7 +303,8 @@ _ACTIVITY_SQL = f"""
 _PROJECTS_SQL = f"""
     /* context_insights_projects */
     WITH runs AS ({_range_runs_sql(5)})
-    SELECT r.repo,
+    SELECT r.repo, r.project_id,
+           (SELECT p.name FROM agent_projects p WHERE p.id = r.project_id) AS project_name,
            COUNT(DISTINCT r.thread_id) AS conversations,
            COUNT(DISTINCT r.id) AS turns,
            COALESCE(SUM(p.main_requests), 0) AS main_requests,
@@ -312,8 +315,8 @@ _PROJECTS_SQL = f"""
     LEFT JOIN agent_attempts a ON a.job_id = r.id
     LEFT JOIN agent_attempt_context_profiles p
         ON p.attempt_id = a.id AND p.reducer_version = $4
-    GROUP BY r.repo
-    ORDER BY conversations DESC, turns DESC, r.repo NULLS LAST
+    GROUP BY r.repo, r.project_id
+    ORDER BY conversations DESC, turns DESC, r.repo NULLS LAST, r.project_id NULLS LAST
 """
 
 _CATEGORY_SUMS_SQL = ",\n           ".join(
@@ -333,7 +336,7 @@ _COMPOSITION_SQL = f"""
     /* context_insights_composition */
     WITH runs AS ({_range_runs_sql(5, prompt=True)}),
     chosen AS (
-        SELECT * FROM runs WHERE $10::text[] IS NULL OR thread_id = ANY($10::text[])
+        SELECT * FROM runs WHERE $11::text[] IS NULL OR thread_id = ANY($11::text[])
     )
     SELECT r.thread_id COLLATE "C" AS thread_id,
            COUNT(*) AS turns,
