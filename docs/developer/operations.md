@@ -1666,6 +1666,12 @@ Chrome DevTools presets drive that browser.
   only 10 seconds. It is recorded as `mcp_server_failed`
   ([Sandbox incidents](#sandbox-incidents)), so the chat shows it and the agent's
   next prompt says it.
+- **Pictures.** A CLI sends every picture of its chat again with each model
+  request, and the model relay takes 32 MB. So the gateway sends a tool's picture
+  of more than 256 KiB in base64 to the MCP relay (`cloud_agent/smaller_picture`),
+  which saves it again within that size, as it does for a remote server's. A
+  picture that the relay does not make smaller is passed on as it is up to 1 MiB,
+  and replaced by a text above that. The relay takes none over 4 MiB.
 - **How long the CLIs wait.** Every CLI waits up to 180 seconds for the gateway
   (`SANDBOX_TOOLS_LIMIT_S`), Pi longer. Claude Code has one limit for all its MCP
   servers, so in a chat with sandbox servers it waits that long for the relay too,

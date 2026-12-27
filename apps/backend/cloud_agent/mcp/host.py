@@ -368,6 +368,8 @@ class McpHost:
         self._policy = policy or protected_policy()
         self._limits = limits or HostLimits()
         self._pictures = picture_lane()
+        #: Held while a picture from a chat's sandbox is made smaller, so that no chat has two turns.
+        self._chat_turns: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
         self._sessions: dict[str, Session] = {}
         #: Replaced while calls ran in them, which they may finish, and what each was opened with.
         self._draining: dict[Session, SessionFingerprint | None] = {}
@@ -715,6 +717,12 @@ class McpHost:
         return await smaller_pictures(
             self._pictures, content[:MAX_CONTENT_BLOCKS], turn=session.picture_turn
         )
+
+    async def smaller_picture(self, data: str, *, chat: str) -> Picture | None:
+        """One large picture made smaller, for a server in the chat's own sandbox."""
+        block = {"type": "image", "data": data}
+        turn = self._chat_turns.setdefault(chat, asyncio.Lock())
+        return (await smaller_pictures(self._pictures, [block], turn=turn)).get(0)
 
     def _finished(self, result: Any, pictures: Mapping[int, Picture]) -> ToolResult:
         """Render the result of a call that ran; one that cannot be passed on still says it ran.
