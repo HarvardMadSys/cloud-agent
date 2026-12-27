@@ -14,20 +14,23 @@ import pytest
 from tests.support.model_urls import connection_url
 from tests.unit.test_live_sessions import _codex_turn
 
+from cloud_agent.file_activity.models import MAX_RECORDED_TEXT
 from cloud_agent.file_activity.normalize import CodexNotification
+from cloud_agent_host import bounded_output
 from cloud_agent_host.bounded_output import MAX_PROTOCOL_LINE_BYTES, protocol_lines
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxSpec
 from cloud_agent_host.drivers import LaunchContext, TurnInput
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, CodexRuntime
 from cloud_agent_host.runtimes.live import get_driver
-from cloud_agent_host.shortened_record import OMITTED, SHORTENED, ShortenedRecord
+from cloud_agent_host.shortened_record import LISTS_CUT, OMITTED, SHORTENED, ShortenedRecord
+from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 _FILE = "A" * 5000
 
 
-def _shortened(record: str, piece: int | None = None) -> str:
-    shortened = ShortenedRecord()
+def _shortened(record: str, piece: int | None = None, first_to_go: str | None = None) -> str:
+    shortened = ShortenedRecord(first_to_go=first_to_go)
     step = piece or len(record)
     for at in range(0, len(record), step):
         shortened.feed(record[at : at + step])
@@ -94,8 +97,13 @@ def test_whatever_is_kept_is_whole(seed):
             assert kept in (whole, OMITTED)
 
     record = {"id": "t1", "a": [value(0) for _ in range(20)], "b": value(0), "last": "kept"}
-    kept = json.loads(_shortened(_compact(record), rng.choice([5, 100, None])))
+    first_to_go = rng.choice([None, "k1"])
+    [shortened] = {
+        _shortened(_compact(record), piece, first_to_go) for piece in (5, 100, 9999, None)
+    }
+    kept = json.loads(shortened)
     assert kept.pop(SHORTENED) is True
+    kept.pop(LISTS_CUT, None)
     assert (kept["id"], kept["last"]) == ("t1", "kept")
     check(kept, record)
 
@@ -149,6 +157,22 @@ def test_a_long_record_is_not_held_in_memory():
     assert json.loads(lines[0])["last"] == "kept"
     assert lines[1] == '{"type":"result"}\n'
     assert peak < 3 * limit
+
+
+def test_a_line_that_does_not_end_is_refused(monkeypatch):
+    monkeypatch.setattr(bounded_output, "MAX_SHORTENED_LINE_BYTES", 50_000)
+    read = []
+
+    def chunks():
+        yield '{"file":"'
+        while True:
+            read.append(1)
+            yield "é" * 500
+
+    lines = protocol_lines(chunks(), max_bytes=5000, shorten=lambda _: ShortenedRecord())
+    with pytest.raises(SandboxError, match="byte limit"):
+        next(lines)
+    assert len(read) == 50
 
 
 @pytest.mark.parametrize(
@@ -208,8 +232,30 @@ def _item(method: str, **item: object) -> dict:
     return {"method": method, "params": {"item": item, "threadId": "thread-a", "turnId": "turn-a"}}
 
 
-def test_codex_file_changes_keep_their_files_without_counting_the_notice(tmp_path):
+def _file_operations(tmp_path, changes: list[dict]) -> list:
+    """What File Activity reads of a patch whose record Codex wrote past the limit."""
     _process, turn = _codex_turn(tmp_path)
+    note = _item("item/completed", type="fileChange", id="f", changes=changes, status="completed")
+    shorten = CodexRuntime().shorten_line("")
+    shorten.feed(_compact(note))
+    (event,) = turn.events_for_line(shorten.finish())
+    assert (event.event_type, event.payload["truncated"]) == ("raw", True)
+    recorded = json.dumps(event.payload["notification"])
+    assert len(recorded) < MAX_RECORDED_TEXT
+    read = CodexNotification.read(
+        {
+            "id": 1,
+            "attempt_id": 1,
+            "job_id": "j",
+            "file_change_method": "item/completed",
+            "file_change": recorded,
+        }
+    )
+    assert read is not None
+    return read.operations("/w")
+
+
+def test_codex_file_changes_keep_their_files_without_counting_the_notice(tmp_path):
     changes = [
         {"path": "/w/old.csv", "kind": {"type": "delete"}, "diff": "row\n" * 5000},
         {"path": "/w/a.py", "kind": {"type": "update"}, "diff": "@@ -1 +1 @@\n-a\n+b\n+c\n"},
@@ -218,25 +264,35 @@ def test_codex_file_changes_keep_their_files_without_counting_the_notice(tmp_pat
             for n in range(150)
         ),
     ]
-    note = _item("item/completed", type="fileChange", id="f", changes=changes, status="completed")
-    (event,) = turn.events_for_line(_shortened(_compact(note)))
-    assert (event.event_type, event.payload["truncated"]) == ("raw", True)
-
-    notification = event.payload["notification"]
-    read = CodexNotification.read(
-        {
-            "id": 1,
-            "attempt_id": 1,
-            "job_id": "j",
-            "file_change_method": "item/completed",
-            "file_change": json.dumps(notification),
-        }
-    )
-    assert read is not None
-    deleted, updated, *added = read.operations("/w")
+    deleted, updated, *added = _file_operations(tmp_path, changes)
     assert (deleted.path, deleted.action, deleted.removed) == ("/w/old.csv", "delete", None)
     assert (updated.path, updated.added, updated.removed) == ("/w/a.py", 2, 1)
     assert [(one.path, one.added) for one in added] == [(f"/w/{n}.py", None) for n in range(150)]
+
+
+def _deleted(count: int) -> list[dict]:
+    """Files a patch deleted, some with a text long enough to be left out."""
+    return [
+        {"path": f"/w/{n:04}.csv", "kind": {"type": "delete"}, "diff": "r\n" * (1 + n % 2 * 5000)}
+        for n in range(count)
+    ]
+
+
+def test_a_patch_of_very_many_files_keeps_their_names_longer_than_their_diffs(tmp_path):
+    operations = _file_operations(tmp_path, _deleted(700))
+    assert [one.path for one in operations] == [f"/w/{n:04}.csv" for n in range(700)]
+    assert {(one.action, one.patch_files, one.clipped) for one in operations} == {
+        ("delete", 700, False)
+    }
+
+
+def test_files_a_patch_has_no_room_for_are_not_left_out_silently(tmp_path):
+    *named, rest = _file_operations(tmp_path, _deleted(3000))
+    assert len(named) > 700
+    assert [one.path for one in named] == [f"/w/{n:04}.csv" for n in range(len(named))]
+    # How many files the patch had is not known.
+    assert {(one.patch_files, one.clipped) for one in named} == {(None, True)}
+    assert (rest.path, rest.status, rest.clipped) == (None, "succeeded", True)
 
 
 def test_a_codex_output_and_diff_say_that_they_are_missing(tmp_path):

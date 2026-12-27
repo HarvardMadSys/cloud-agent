@@ -38,6 +38,7 @@ from cloud_agent_host.runtimes.codex.session import CodexAppServerSession
 from cloud_agent_host.runtimes.http_bridge.session import HttpAgentLiveSession
 from cloud_agent_host.runtimes.live import driver_for, get_driver
 from cloud_agent_host.runtimes.pi.session import PiRpcSession
+from cloud_agent_host.shortened_record import LISTS_CUT, SHORTENED
 from cloud_agent_shared.event_payloads import SESSION_TITLE
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "agent_runtime_streams"
@@ -831,6 +832,34 @@ def test_codex_app_server_two_turns_and_prompt_free_fork(tmp_path):
     assert fork["params"]["lastTurnId"] == "turn-a"
     assert fork["params"]["excludeTurns"] is True
     assert all("one" not in json.dumps(line) for line in sent if line is fork)
+
+
+def test_codex_says_when_a_chat_is_too_long_to_fork_at_a_turn(tmp_path):
+    """The answer that lists the turns passed the limit on a line, and lost the last ones."""
+    process, turn = _codex_turn(tmp_path)
+    process.feed.extend(
+        _turn_lines(
+            {
+                "method": "turn/completed",
+                "params": {"turn": {"id": "turn-a", "status": "completed"}},
+            }
+        )
+    )
+    turn.wait()
+    cut = {SHORTENED: True, LISTS_CUT: True}
+    read = {"thread": {"id": "thread-a", "turns": [{"id": "turn-a"}, {"id": "turn-b"}]}}
+    fork = turn._session.fork_native
+
+    process.feed = _turn_lines({"id": "fork-read-far-4", "result": read, **cut})
+    with pytest.raises(DriverError, match="too large to fork at this turn"):
+        fork(source_session_id="thread-a", operation_id="far", source_native_turn_no=3)
+
+    process.feed = _turn_lines(
+        {"id": "fork-read-near-5", "result": read, **cut},
+        {"id": "fork-near-6", "result": {"thread": {"id": "child"}}},
+    )
+    child = fork(source_session_id="thread-a", operation_id="near", source_native_turn_no=2)
+    assert child == "child"
 
 
 def test_codex_starts_a_thread_with_the_owners_model_and_no_sandbox_of_its_own(tmp_path):

@@ -55,7 +55,7 @@ from cloud_agent_host.runtimes.codex.app_server import (
 )
 from cloud_agent_host.runtimes.codex.open_reasoning import OpenReasoning
 from cloud_agent_host.runtimes.unreadable import OPTIONAL_TEXT, require, unreadable
-from cloud_agent_host.shortened_record import SHORTENED, shortened_payload
+from cloud_agent_host.shortened_record import LISTS_CUT, SHORTENED, shortened_payload
 from cloud_agent_host.stream_deltas import StreamDelta
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
@@ -399,11 +399,15 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         *,
         activation: JsonResidentTurn[CodexRuntime] | None = None,
     ) -> dict[str, Any]:
-        """The result of a :meth:`_call`, whose error is a refusal."""
+        """The result of a :meth:`_call`, whose error is a refusal.
+
+        It says of itself when its lists lost elements to the limit on a line's length.
+        """
         answer = self._call(label, method, params, activation=activation)
         if answer.get("error") is not None:
             raise DriverError(f"Codex {method} failed: {answer['error']}")
-        return _mapping(answer.get("result"))
+        result = _mapping(answer.get("result"))
+        return {**result, LISTS_CUT: True} if answer.get(LISTS_CUT) else result
 
     def _thread_params(self) -> dict[str, Any]:
         return {
@@ -958,6 +962,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         turns = _mapping(read.get("thread")).get("turns")
         if isinstance(turns, list):
             turns = message_turns(turns)
+        if read.get(LISTS_CUT) and source_native_turn_no > len(turns or []):
+            raise DriverError("This chat's history is too large to fork at this turn")
         if not isinstance(turns, list) or source_native_turn_no > len(turns):
             raise DriverError(
                 "Codex native history does not contain the requested fork turn "

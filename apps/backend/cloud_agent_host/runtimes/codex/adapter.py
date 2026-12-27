@@ -324,9 +324,12 @@ class CodexRuntime(AgentRuntime):
         return argv, {MCP_TOKEN_ENV: mcp_config.credential, "CODEX_HOME": session_state_dir}
 
     def shorten_line(self, start: str) -> ShortenedRecord:
-        """Any record less its large values, such as the text of a file a patch deleted."""
+        """Any record less its large values, such as the text of a file a patch deleted.
+
+        A patch of very many files keeps their names longer than their diffs.
+        """
         del start
-        return ShortenedRecord()
+        return ShortenedRecord(first_to_go="diff")
 
     def _mcp_args(self, config: RuntimeMCPConfig) -> list[str]:
         """The authenticated relay entry, as a ``-c`` override; empty without servers."""
