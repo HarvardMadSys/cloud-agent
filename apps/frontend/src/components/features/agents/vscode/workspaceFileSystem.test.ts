@@ -15,7 +15,8 @@ import { WorkspaceFileSystem } from './workspaceFileSystem';
 
 vi.mock('@/lib/api/agents');
 
-const at = (path: string) => URI.from({ scheme: 'cloud-agent', path: `/workspace${path}` });
+const at = (path: string) =>
+  URI.from({ scheme: 'cloud-agent', authority: 'ajob_1', path: `/workspace${path}` });
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 const code = (reading: Promise<unknown>) =>
   reading.then(

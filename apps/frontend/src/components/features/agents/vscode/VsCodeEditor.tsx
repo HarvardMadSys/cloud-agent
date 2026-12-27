@@ -9,7 +9,7 @@ import { followAgent } from './followAgent';
 import { startEditor, type WorkspaceEditor } from './startEditor';
 import { StartingVsCode } from './StartingVsCode';
 
-export function VsCodeEditor({ jobId }: { jobId: string }) {
+export function VsCodeEditor({ jobId, extensions }: { jobId: string; extensions: string[] }) {
   const t = useT();
   const { resolved } = useTheme();
   const container = useRef<HTMLDivElement>(null);
@@ -24,14 +24,16 @@ export function VsCodeEditor({ jobId }: { jobId: string }) {
     started.current ??= startEditor(element, {
       jobId,
       theme: resolved,
+      extensions,
       unsupported: t('vscode.unsupported'),
       textOnly: t('vscode.textOnly'),
+      notAllowed: t('vscode.notAllowed'),
     });
     started.current.then(setEditor, (cause: unknown) => {
       console.error(cause);
       setFailed(true);
     });
-  }, [jobId, resolved, t]);
+  }, [jobId, extensions, resolved, t]);
 
   const shownTheme = useRef(resolved);
   useEffect(() => {

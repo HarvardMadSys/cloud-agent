@@ -5012,6 +5012,14 @@
             "title": "Vscode Enabled",
             "type": "boolean"
           },
+          "vscode_extensions": {
+            "description": "The VS Code extensions an owner may install: `publisher.name`, `publisher` or `*`.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Vscode Extensions",
+            "type": "array"
+          },
           "weather_enabled": {
             "default": false,
             "description": "Whether `GET /v1/agent/weather` may have weather for the mascot to show.",

@@ -8,8 +8,10 @@ import {
   contentSecurityPolicy,
   createNonce,
   formActionFor,
-  runsWebAssembly,
+  extensionHostPolicy,
+  isVsCode,
 } from '@/config/contentSecurityPolicy';
+import { EXTENSION_REGISTRY_ORIGINS } from '@/config/extensionRegistry';
 import { bootScript } from '@/lib/bootScript';
 import { middleware } from '@/middleware';
 
@@ -64,14 +66,30 @@ describe('contentSecurityPolicy', () => {
   });
 
   it('compiles WebAssembly on the VS Code page alone, and evaluates no code there either', () => {
-    expect(runsWebAssembly('/vscode/ajob_1')).toBe(true);
+    expect(isVsCode('/vscode/ajob_1')).toBe(true);
     for (const other of ['/', '/ajob_1', '/vscode', '/admin/settings']) {
-      expect(runsWebAssembly(other)).toBe(false);
+      expect(isVsCode(other)).toBe(false);
     }
-    const policy = contentSecurityPolicy({ ...BASE, apiBase: '/api', webAssembly: true });
+    const policy = contentSecurityPolicy({ ...BASE, apiBase: '/api', vsCode: true });
     const scripts = directives(policy).get('script-src');
     expect(scripts).toContain("'wasm-unsafe-eval'");
     expect(scripts).not.toContain("'unsafe-eval'");
+  });
+
+  it('lets the VS Code page read the extension registry and the icon fonts there', () => {
+    const policy = directives(contentSecurityPolicy({ ...BASE, apiBase: '/api', vsCode: true }));
+    for (const name of ['connect-src', 'font-src']) {
+      expect(policy.get(name)).toEqual(["'self'", ...EXTENSION_REGISTRY_ORIGINS]);
+    }
+  });
+
+  it('gives the frame that extensions run in no origin, and the registry alone', () => {
+    const policy = directives(extensionHostPolicy());
+    expect(policy.get('sandbox')).toEqual(['allow-scripts']);
+    expect(policy.get('connect-src')).toEqual(EXTENSION_REGISTRY_ORIGINS);
+    expect(policy.get('frame-ancestors')).toEqual(["'self'"]);
+    const page = contentSecurityPolicy({ ...BASE, apiBase: '/api' });
+    for (const origin of EXTENSION_REGISTRY_ORIGINS) expect(page).not.toContain(origin);
   });
 
   it('allows the images the app shows: avatars, previews and registry icons', () => {

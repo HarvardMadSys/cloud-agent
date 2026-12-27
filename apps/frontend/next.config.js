@@ -65,6 +65,13 @@ function sendVsCodeAsOne(config) {
   };
 }
 
+/** Keeps the worker that extensions run in whole: its frame has no address to load a part from. */
+function sendExtensionHostWhole(config) {
+  const { splitChunks } = config.optimization;
+  const { chunks } = splitChunks;
+  splitChunks.chunks = (chunk) => chunk.name !== 'extension-host' && chunks(chunk);
+}
+
 /** Has `next/dynamic` send preload links that the Content-Security-Policy allows. */
 const PRELOAD_NONCE_RULE = {
   test: /[\\/]next[\\/]dist[\\/]shared[\\/]lib[\\/]lazy-dynamic[\\/]preload-chunks\.js$/,
@@ -101,15 +108,53 @@ function leaveOutNodeParts(config, webpack) {
 }
 
 /**
- * What VS Code would load for extensions that run code and for their web views, neither of which
- * `startEditor.ts` starts. Its pages would otherwise be served from the app's own origin with no
- * Content-Security-Policy, so none of these files is written to the build.
+ * VS Code's pages for its web views and for the frame its extensions run in. They would be served
+ * from the app's own origin with no Content-Security-Policy, so none of these files is written to
+ * the build. The frame has a route (`app/vscode-extension-host`), and web views do not open.
  */
+const VSCODE_LEFT_OUT =
+  /[\\/]@codingame[\\/].*([\\/]resources[\\/].*\.(js|map)|\.html|[\\/]service-worker\.js)$/;
+
 const VSCODE_LEFT_OUT_RULE = {
-  test: /[\\/]@codingame[\\/].*([\\/]resources[\\/].*\.(js|map)|\.html|[\\/]service-worker\.js)$/,
+  test: VSCODE_LEFT_OUT,
+  resourceQuery: { not: /^\?source$/ },
   type: 'asset/resource',
   generator: { emit: false },
 };
+
+const VSCODE_NETWORK_RULE = {
+  test: /[\\/]@codingame[\\/].*\.js$/,
+  exclude: [
+    VSCODE_LEFT_OUT,
+    // The worker that extensions run in, whose frame limits its network.
+    /[\\/]workbench[\\/]api[\\/](common|worker)[\\/]/,
+  ],
+  loader: require.resolve('./scripts/vscode-network-loader.js'),
+};
+
+const VSCODE_WORKER_RULE = {
+  test: /[\\/]@codingame[\\/].*[\\/]workbench[\\/]api[\\/]worker[\\/]extensionHostWorker\.js$/,
+  loader: require.resolve('./scripts/vscode-worker-loader.js'),
+};
+
+/** The page of the frame that extensions run in, as the route that serves it reads it. */
+const EXTENSION_HOST_PAGE = require
+  .resolve('@codingame/monaco-vscode-extensions-service-override')
+  .replace(
+    /index\.js$/,
+    'vscode/src/vs/workbench/services/extensions/worker/webWorkerExtensionHostIframe.html',
+  );
+
+function serveExtensionHost(config) {
+  config.resolve.alias['vscode-extension-host.html$'] = `${EXTENSION_HOST_PAGE}?source`;
+  config.module.rules.push(
+    { resourceQuery: /^\?source$/, type: 'asset/source' },
+    {
+      test: /[\\/]agents[\\/]vscode[\\/]extensions\.ts$/,
+      parser: { worker: ['WorkerUrl from ./workerUrl'] },
+    },
+  );
+}
 
 const nextConfig = {
   reactStrictMode: true,
@@ -130,10 +175,14 @@ const nextConfig = {
     if (!dev && !isServer) {
       sendShellOnce(config);
       sendVsCodeAsOne(config);
+      sendExtensionHostWhole(config);
     }
     config.module.rules.push(AGENT_API_RULE);
     config.module.rules.push(PDF_DATA_RULE);
     config.module.rules.push(VSCODE_LEFT_OUT_RULE);
+    config.module.rules.push(VSCODE_NETWORK_RULE);
+    config.module.rules.push(VSCODE_WORKER_RULE);
+    serveExtensionHost(config);
     // Only the server writes the links.
     if (isServer) config.module.rules.push(PRELOAD_NONCE_RULE);
     return config;

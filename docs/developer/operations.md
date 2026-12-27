@@ -1309,8 +1309,8 @@ checks apply to each request, and a terminal counts against the same limits.
 The setting decides only whether the web app offers the page. Those API routes
 serve the owner either way.
 
-**What it does not do.** There is no extension host, marketplace, debugger,
-source control view or search across files. `.git` is not shown. The terminal
+**What it does not do.** There is no debugger, source control view or search
+across files. `.git` is not shown. The terminal
 adds folders and moves, renames or deletes files. A file over the preview limit
 (512 KiB at most) opens read-only, one over 10 MiB does not open, and only UTF-8
 text can be saved.
@@ -1325,10 +1325,51 @@ keep an idle sandbox up. Opening or saving a file starts a stopped one, as in
 the **Files** tab. Closing the page ends the terminals it opened.
 
 **The page's policy.** Its Content-Security-Policy also allows
-`'wasm-unsafe-eval'`, because VS Code's syntax highlighter is WebAssembly. No
-other page has it, and code from strings stays refused.
+`'wasm-unsafe-eval'`, because VS Code's syntax highlighter is WebAssembly, and
+requests to the extension registry. No other page has either, and code from
+strings stays refused.
 
 Source: [`startEditor.ts`](../../apps/frontend/src/components/features/agents/vscode/startEditor.ts).
+
+### Extensions
+
+Owners can install VS Code extensions once an administrator says which. List
+them in **VS Code extensions**, under the switch for VS Code: `publisher.name`
+for one, `publisher` for all of a publisher's, or `*` for any, separated by
+commas. VS Code then has an **Extensions** view. Empty, the default, allows
+none, and nothing of extensions is started. An installed extension that leaves
+the list stops running when the page is next loaded.
+
+**Where they come from.** [Open VSX](https://open-vsx.org), which the owner's
+browser reads directly. Microsoft's marketplace may be used by Microsoft's own
+products alone. The public Open VSX is free up to 3 requests a second and is
+[not meant for commercial offerings](https://managed.open-vsx.org/pricing/),
+which need a subscription. What an owner installs, and the settings of those
+extensions, are kept in that browser, for every account that uses it, and not in
+the control plane.
+
+**Which ones work.** Those built for VS Code for the Web, which run in the
+browser. VS Code marks the others as not available. An extension that starts a
+program, such as a language server that is not JavaScript or WebAssembly, or
+that needs Node.js, has nowhere to run: nothing is started in the sandbox for
+it. An extension's own panels (web views) do not open, nor does its description
+in the **Extensions** view. Snippets are not offered, and an extension that needs
+`.git` finds no repository.
+
+**What one can reach.** An extension is other people's code. It runs in a worker
+inside a frame with no origin of its own (`/vscode-extension-host`), whose
+policy allows requests to Open VSX alone, so it reads nothing of the page and
+its requests carry no session. VS Code itself fetches addresses that an
+extension names, so its modules are built with a `fetch` that reaches only its
+own files and Open VSX, without the session. An extension therefore cannot call
+the control plane as the owner or see another chat.
+
+Accepted: an extension can read and change every file of the workspace that is
+open, and open a terminal in its sandbox, as the repository's own code can. Allow
+the extensions you would let a repository depend on.
+
+Source: [`extensions.ts`](../../apps/frontend/src/components/features/agents/vscode/extensions.ts),
+[`editorNetwork.ts`](../../apps/frontend/src/components/features/agents/vscode/editorNetwork.ts).
 
 ## MCP servers
 

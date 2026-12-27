@@ -80,6 +80,8 @@ export class WorkspaceFileSystem
   private readonly changed = this._register(new Emitter<readonly IFileChange[]>());
   readonly onDidChangeFile = this.changed.event;
   private readonly versions = new Map<string, Version>();
+  /** Each chat's is its own to VS Code, which keeps what an extension stores for a workspace. */
+  readonly root: URI;
 
   constructor(
     private readonly jobId: string,
@@ -87,6 +89,7 @@ export class WorkspaceFileSystem
     private readonly textOnly: string,
   ) {
     super();
+    this.root = URI.from({ scheme: WORKSPACE_SCHEME, authority: jobId, path: WORKSPACE_ROOT });
   }
 
   /** Has VS Code read again the files it has open. */
@@ -94,7 +97,7 @@ export class WorkspaceFileSystem
     this.changed.fire(
       Array.from(this.versions.keys(), (path) => ({
         type: FileChangeType.UPDATED,
-        resource: URI.from({ scheme: WORKSPACE_SCHEME, path: `${WORKSPACE_ROOT}/${path}` }),
+        resource: this.root.with({ path: `${WORKSPACE_ROOT}/${path}` }),
       })),
     );
   }

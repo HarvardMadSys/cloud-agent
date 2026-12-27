@@ -58,7 +58,7 @@ const SETTING_GROUPS: SettingGroup[] = [
   },
   {
     title: 'Workspace',
-    keys: ['vscode_enabled'],
+    keys: ['vscode_enabled', 'vscode_extensions'],
   },
   {
     title: 'Sign-up and approval',

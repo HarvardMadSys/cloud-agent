@@ -27,7 +27,7 @@ export function VsCodeWorkspace({ jobId }: { jobId: string }) {
     <>
       <DocumentTitle title="VS Code" />
       {config?.vscode_enabled ? (
-        <VsCodeEditor jobId={jobId} />
+        <VsCodeEditor jobId={jobId} extensions={config.vscode_extensions} />
       ) : config ? (
         <ScreenMessage fill="window" title={t('vscode.offTitle')}>
           {t('vscode.off')}
