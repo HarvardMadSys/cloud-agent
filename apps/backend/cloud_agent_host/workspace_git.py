@@ -513,27 +513,24 @@ def _prefix_quoted_or_plain(token: str, side: str, mount_path: str) -> str:
     return token
 
 
-#: The two names after ``diff --git``. Git quotes each on its own account.
-_DIFF_NAMES = re.compile(r'(a/.+?|"a/(?:[^"\\]|\\.)*") (b/.+|"b/(?:[^"\\]|\\.)*")')
+def _rewrite_diff_git_line(line: str, mount_path: str, old: str | None = None) -> str:
+    """Prefix both names of a ``diff --git`` line, which Git quotes each on its own account.
 
-
-def _diff_names(names: str) -> tuple[str, str] | None:
-    """Split the names of a ``diff --git`` line. Unquoted, a name may hold `` b/`` itself."""
+    A space may be part of a name, so the line alone tells only two equal names apart. Where they
+    differ, ``old`` is the first one, as the header's ``rename from`` or ``copy from`` has it.
+    """
+    names = line[len("diff --git ") :]
     half = len(names) // 2
-    if names[half : half + 1] == " " and names[2:half] == names[half + 3 :]:
-        return names[:half], names[half + 1 :]
-    found = _DIFF_NAMES.fullmatch(names)
-    return (found[1], found[2]) if found else None
+    if old is not None:
+        half = len(old) + 2
+    elif names[2:half] != names[half + 3 :]:
+        return line
+    left = _prefix_quoted_or_plain(names[:half], "a", mount_path)
+    right = _prefix_quoted_or_plain(names[half + 1 :], "b", mount_path)
+    return f"diff --git {left} {right}"
 
 
 def _rewrite_diff_header_line(line: str, mount_path: str) -> str:
-    if line.startswith("diff --git "):
-        names = _diff_names(line[len("diff --git ") :])
-        if names is None:
-            return line
-        left = _prefix_quoted_or_plain(names[0], "a", mount_path)
-        right = _prefix_quoted_or_plain(names[1], "b", mount_path)
-        return f"diff --git {left} {right}"
     if line.startswith("--- ") and line != "--- /dev/null":
         return "--- " + _prefix_quoted_or_plain(line[4:], "a", mount_path)
     if line.startswith("+++ ") and line != "+++ /dev/null":
@@ -552,14 +549,18 @@ def prefix_patch_paths(patch: str, mount_path: str) -> str:
     if not patch:
         return ""
     lines = patch.split("\n")  # a line of a file may hold any other line separator
-    in_header = False
+    in_header, first, first_line = False, 0, ""
     for number, line in enumerate(lines):
         if line.startswith("diff --git "):
-            in_header = True
+            in_header, first, first_line = True, number, line
+            lines[number] = _rewrite_diff_git_line(line, mount_path)
         elif line.startswith(("@@ ", "GIT binary patch")):
             in_header = False
-        if in_header:
+        elif in_header:
             lines[number] = _rewrite_diff_header_line(line, mount_path)
+            if line.startswith(("rename from ", "copy from ")):
+                old = line.partition(" from ")[2]
+                lines[first] = _rewrite_diff_git_line(first_line, mount_path, old)
     return "\n".join(lines)
 
 
