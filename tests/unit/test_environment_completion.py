@@ -22,6 +22,7 @@ import pytest
 
 from cloud_agent_host import environment_process
 from cloud_agent_host.bounded_output import OutputPump, TextTail
+from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost, SandboxNotRunning
 from cloud_agent_host.container.sandbox import SandboxError, _PopenProcess
 from cloud_agent_host.environment_preparation import run_step
 from cloud_agent_host.environment_process import EnvironmentProcess
@@ -904,21 +905,185 @@ def test_guest_waits_that_end_at_once_start_no_closer_than_the_floor(guest, endi
 
 @pytest.mark.parametrize(
     ("trouble", "error"),
-    [("exec", "container is gone"), ("receipt", "Invalid environment completion receipt")],
+    [
+        (RetainedChatLost("chat sandbox container identity changed"), "identity changed"),
+        (SandboxNotRunning("chat sandbox is missing"), "is missing"),
+        (None, "Invalid environment completion receipt"),
+    ],
 )
-def test_a_guest_wait_that_failed_or_read_no_receipt_raises_as_a_read_would(guest, trouble, error):
-    if trouble == "exec":
-
-        def refuse(_limit):
-            raise SandboxError("chat sandbox exec failed: container is gone")
-
-        guest.guest_wait = refuse
+def test_a_guest_wait_that_lost_its_container_or_read_no_receipt_raises(guest, trouble, error):
+    if trouble is not None:
+        guest.guest_wait = _refusing(trouble)
     else:
         guest.write_receipt("0")
     process = guest.spawn_environment_script(phase="start", script="./serve &", env={})
 
     with pytest.raises(SandboxError, match=error):
         _eventually(lambda: process.poll() is not None, seconds=2)
+
+    assert len(guest.calls) == 1
+
+
+class _EndClock:
+    """The time of the reads after a script's end, which passes only as they and the pauses do."""
+
+    def __init__(self, monkeypatch):
+        self.now = 0.0
+        monkeypatch.setattr(
+            environment_process,
+            "time",
+            SimpleNamespace(monotonic=lambda: self.now, sleep=self.sleep),
+        )
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+def _refusing(error, *, first=None, then=None, takes=lambda: None):
+    """A guest wait that ``takes`` its time and fails: always, or ``first`` times.
+
+    After those, ``then`` answers.
+    """
+    asked = []
+
+    def wait(limit):
+        asked.append(limit)
+        if first is not None and len(asked) > first:
+            return then(limit)
+        takes()
+        raise error
+
+    return wait
+
+
+_TOO_SLOW = SandboxError("chat sandbox exec failed: timed out after 40 seconds")
+
+
+def test_a_script_goes_on_while_a_few_guest_waits_fail(local, monkeypatch):
+    # The waits, and then the read once the stream has ended.
+    monkeypatch.setattr(environment_process, "_RETRY_S", 0.05)
+    local.guest_wait = _refusing(_TOO_SLOW, first=3, then=local.guest_wait)
+
+    result = run_setup(
+        script="echo installing; sleep 1; echo installed",
+        backend=local,
+        timeout_s=30,
+        phase="setup",
+    )
+
+    assert (result.exit_code, result.detail) == (0, "setup completed")
+
+
+def test_an_ended_scripts_receipt_is_read_again_after_a_failed_read(guest, monkeypatch):
+    monkeypatch.setattr(environment_process, "_RETRY_S", 0.05)
+    process = guest.spawn_environment_script(phase="setup", script="./install", env={})
+    guest.write_receipt("0 12")
+    guest.helper.end(0)
+    guest.guest_wait = _refusing(_TOO_SLOW, first=2, then=guest.guest_wait)
+
+    assert process.wait() == 0
+    assert guest.limits() == ["0", "0", "0"]
+
+
+@pytest.mark.parametrize(
+    ("read_s", "reads", "gives_up_at"),
+    # A read that fails at once, one that runs into its own limit of 10 s, and one that also
+    # waits for Docker to look the container up.
+    [(0, 6, 5), (10, 3, 32), (40, 1, 40)],
+)
+def test_an_ended_scripts_receipt_nobody_can_read_is_given_up(
+    guest, monkeypatch, read_s, reads, gives_up_at
+):
+    clock = _EndClock(monkeypatch)
+    process = guest.spawn_environment_script(phase="setup", script="./install", env={})
+    guest.helper.end(0)
+    guest.guest_wait = _refusing(_TOO_SLOW, takes=lambda: clock.sleep(read_s))
+
+    with pytest.raises(SandboxError, match="timed out"):
+        process.wait()
+
+    assert (len(guest.calls), clock.now) == (reads, gives_up_at)
+
+
+def test_an_ended_scripts_receipt_is_read_again_after_a_read_that_ran_out_of_time(
+    guest, monkeypatch
+):
+    clock = _EndClock(monkeypatch)
+    process = guest.spawn_environment_script(phase="setup", script="./install", env={})
+    guest.write_receipt("0 12")
+    guest.helper.end(0)
+    guest.guest_wait = _refusing(
+        _TOO_SLOW, first=2, then=guest.guest_wait, takes=lambda: clock.sleep(10)
+    )
+
+    assert process.wait() == 0
+
+
+def test_the_receipt_of_a_killed_script_is_read_once(guest):
+    process = guest.spawn_environment_script(phase="setup", script="./install", env={})
+    guest.guest_wait = _refusing(_TOO_SLOW)
+    process.kill()
+
+    with pytest.raises(SandboxError, match="timed out"):
+        process.wait()
+
+    assert len(guest.calls) == 1
+
+
+def test_waits_that_all_fail_give_the_script_up(guest, monkeypatch):
+    monkeypatch.setattr(environment_process, "_RETRY_S", 0.01)
+    guest.guest_wait = _refusing(_TOO_SLOW)
+    process = guest.spawn_environment_script(phase="setup", script="./install", env={})
+
+    with pytest.raises(SandboxError, match="timed out"):
+        _eventually(lambda: process.poll() is not None)
+
+    assert len(guest.calls) == environment_process._WAIT_FAILURES
+
+
+def test_only_waits_that_fail_in_a_row_count(guest, monkeypatch):
+    monkeypatch.setattr(environment_process, "_RETRY_S", 0)
+    answers = guest.guest_wait
+    asked = []
+
+    def every_other(limit):
+        asked.append(limit)
+        if len(asked) % 2:
+            raise _TOO_SLOW
+        return SimpleNamespace(returncode=NOT_YET, stdout=b"")
+
+    guest.guest_wait = every_other
+    process = guest.spawn_environment_script(phase="setup", script="./install", env={})
+    while len(asked) < 3 * environment_process._WAIT_FAILURES:
+        assert process.poll() is None
+    guest.guest_wait = answers
+    guest.write_receipt("0 12")
+
+    _eventually(lambda: process.poll() == 0)
+
+
+@pytest.mark.parametrize("ending", ["stop", "time"])
+def test_a_script_ends_at_a_stop_or_its_time_while_its_waits_fail(guest, monkeypatch, ending):
+    monkeypatch.setattr(environment_process, "_WAIT_FAILURES", 10_000)
+    monkeypatch.setattr(environment_process, "_RETRY_S", 0.05)
+    answers = guest.guest_wait
+    guest.guest_wait = lambda limit: answers(limit) if limit == 0 else _refusing(_TOO_SLOW)(limit)
+    cancel = threading.Event()
+    if ending == "stop":
+        threading.Timer(0.3, cancel.set).start()
+
+    result = run_setup(
+        script="npm ci",
+        backend=guest,
+        cancel=cancel,
+        timeout_s=0.3 if ending == "time" else 60,
+        phase="setup",
+    )
+
+    assert (result.exit_code, result.timed_out) == (
+        (130, False) if ending == "stop" else (124, True)
+    )
+    assert guest.reaps == 1
 
 
 def test_a_cancel_ends_a_script_while_its_guest_wait_is_in_flight(guest):
