@@ -47,6 +47,10 @@ GIT_READ_TIMEOUT_S = HOST_SETTINGS_BY_KEY["workspace_command_timeout_s"].maximum
 MAX_SANDBOX_MANAGER_CONTENT_BYTES = 32 * 1024 * 1024
 #: The same for every other reply; native questions are the largest, at most 8 MiB.
 MAX_SANDBOX_MANAGER_CONTROL_BYTES = 16 * 1024 * 1024
+#: A comparison waits for one that runs already, up to 50 s, and may itself take 45.
+COMPARE_FILES_TIMEOUT_S = 110.0
+#: A restore waits for requests and a capture to end, and then replaces files however large.
+RESTORE_FILES_TIMEOUT_S = 1200.0
 #: The route suffixes whose replies are workspace content.
 _CONTENT_ROUTES = frozenset({"files", "files/image", "files/bytes", "git", "git/file"})
 
@@ -527,6 +531,29 @@ class SandboxManagerClient:
             "files",
             params={"path": path},
             json={"content": content},
+            places=workspace_id,
+        )
+
+    async def compare_files(self, workspace_id: str, point: str) -> dict[str, Any]:
+        """What a restore of one saved state would change, or the ``error`` that prevents it."""
+        return await self._request(
+            "GET",
+            workspace_id,
+            f"history/{point}",
+            timeout=COMPARE_FILES_TIMEOUT_S,
+            places=workspace_id,
+        )
+
+    async def restore_files(
+        self, workspace_id: str, point: str, *, request_id: str
+    ) -> dict[str, Any]:
+        """Put a workspace's files back to one saved state; ``before`` names the reversing one."""
+        return await self._request(
+            "POST",
+            workspace_id,
+            f"history/{point}/restore",
+            json={"request_id": request_id},
+            timeout=RESTORE_FILES_TIMEOUT_S,
             places=workspace_id,
         )
 

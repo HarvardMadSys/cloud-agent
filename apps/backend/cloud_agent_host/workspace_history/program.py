@@ -7,6 +7,7 @@ A failure exits 1 and answers ``{"error": code, "message": ...}``; the codes are
 from __future__ import annotations
 
 import collections
+import contextlib
 import errno
 import gc
 import json
@@ -81,7 +82,7 @@ def _capture(store: Store, workspace: Workspace, request: dict[str, Any]) -> dic
         store.rollback()
         raise HistoryError("too_large", "the workspace is larger than its history may be")
     store.commit()
-    store.fill_reserve()
+    _set_room_aside(store)
     return {"point": point.id, "files": reading.files, "read": reading.read, "bytes": store.size()}
 
 
@@ -93,9 +94,14 @@ def _compare(store: Store, workspace: Workspace, request: dict[str, Any]) -> dic
 
 def _restore(store: Store, workspace: Workspace, request: dict[str, Any]) -> dict[str, Any]:
     done = restore(store, workspace, request["point"], request.get("id", ""))
-    # For the restore that puts this one back.
-    store.fill_reserve()
+    _set_room_aside(store)
     return _done(done)
+
+
+def _set_room_aside(store: Store) -> None:
+    """For the next restore. What was asked for is done, with this or without."""
+    with contextlib.suppress(OSError):
+        store.fill_reserve()
 
 
 def _forget(store: Store, _workspace: Workspace, request: dict[str, Any]) -> dict[str, Any]:
@@ -124,7 +130,7 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
 
 
 def _run_once(request: dict[str, Any]) -> dict[str, Any]:
-    store = Store(request["store"])
+    store = Store(request["store"], spend_reserve=request["command"] == "restore")
     try:
         limits = Limits(**request.get("limits", {}))
         workspace = Workspace(
@@ -133,7 +139,7 @@ def _run_once(request: dict[str, Any]) -> dict[str, Any]:
         try:
             # A restore that was cut short comes first: until then the workspace is a mix.
             store.require_time = workspace.require_time
-            finished = finish_pending(store, workspace)
+            finished = finish_pending(store, workspace, request.get("id", ""))
             answer = _COMMANDS[request["command"]](store, workspace, request)
         finally:
             workspace.close()

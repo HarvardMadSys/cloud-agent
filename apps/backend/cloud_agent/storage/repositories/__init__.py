@@ -21,6 +21,7 @@ from cloud_agent.storage.repositories.conversation_queries import PostgresConver
 from cloud_agent.storage.repositories.credential_queries import PostgresCredentialQueries
 from cloud_agent.storage.repositories.execution_queries import PostgresExecutionQueries
 from cloud_agent.storage.repositories.file_activity import PostgresFileActivityQueries
+from cloud_agent.storage.repositories.file_restores import PostgresFileRestoreRepository
 from cloud_agent.storage.repositories.github_relay import PostgresGitHubRelayRepository
 from cloud_agent.storage.repositories.goal_wakeups import PostgresGoalWakeupRepository
 from cloud_agent.storage.repositories.goals import PostgresGoalRepository
@@ -87,6 +88,7 @@ __all__ = [
     "PostgresCredentialQueries",
     "PostgresExecutionQueries",
     "PostgresFileActivityQueries",
+    "PostgresFileRestoreRepository",
     "PostgresGitHubRelayRepository",
     "PostgresGoalRepository",
     "PostgresGoalWakeupRepository",

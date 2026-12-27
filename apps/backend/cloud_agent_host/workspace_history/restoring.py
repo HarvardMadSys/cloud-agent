@@ -102,31 +102,38 @@ def restore(store: Store, workspace: Workspace, point_id: str, request_id: str =
             changes = compare(store, store.point(goal.before).root, goal.target)
             return Restored(goal.before, now.decode() or None, changes, [], [], True)
     target = store.point(point_id).root
-    store.free_reserve()
     present = Reading(store, workspace, Saving.LINK).run()
     before = store.add_point(present).id
     try:
         return _reach(store, workspace, present, _Goal(target, before, request_id))
-    except (HistoryError, OSError) as exc:
-        if store.state(_PENDING) is None:
-            # Nothing was replaced, and the point may share files with the workspace.
+    except Exception as exc:
+        if not store.replacing:
+            # The point before it may share files with the workspace, so it goes too, unless the
+            # commit that failed did save the restore: then the next command finishes it.
             store.rollback()
-            raise
+            if store.state(_PENDING) is None:
+                raise
         raise HistoryError(
             "unfinished_restore", f"the restore stopped half way: {exc}", before=before
         ) from exc
 
 
-def finish_pending(store: Store, workspace: Workspace) -> Restored | Interrupted | None:
+def finish_pending(
+    store: Store, workspace: Workspace, request_id: str = ""
+) -> Restored | Interrupted | None:
     """Finish the restore a killed program left half done, if there is one.
 
     Only if nothing used the workspace since: a run may have gone ahead without its restore point,
-    and finishing would undo its work.
+    and finishing would undo its work. One that cannot be finished fails this command:
+    ``request_id`` says whether that is the restore it was asked for.
     """
     pending = store.state(_PENDING)
     if pending is None:
         return None
     goal = _Goal.decode(pending)
+    # Some files are replaced already, so whatever room there is goes into the rest.
+    store.replacing = True
+    store.free_reserve()
     # With time of its own: what the command may take is not meant for this.
     unhurried = Workspace(workspace.path, threads=workspace.threads, limits=Limits())
     store.require_time = unhurried.require_time
@@ -141,13 +148,15 @@ def finish_pending(store: Store, workspace: Workspace) -> Restored | Interrupted
         # Trying again would fail every later command the same way.
         store.rollback()
         _give_up(store)
+        own = bool(request_id) and goal.request_id == request_id
         raise HistoryError(
-            "unfinished_restore",
+            "unfinished_restore" if own else "earlier_restore",
             f"an interrupted restore could not be finished: {exc}",
             path=exc.path if isinstance(exc, HistoryError) else None,
             before=goal.before,
         ) from exc
     finally:
+        store.replacing = False
         store.require_time = workspace.require_time
         unhurried.close()
 
@@ -190,9 +199,11 @@ def _reach(store: Store, workspace: Workspace, present: bytes, goal: _Goal) -> R
             if store.state(_PENDING) is None:
                 store.set_state(_PENDING, goal.encode())
             store.commit()
+            store.replacing = True
             # Stopping here would leave a mix.
             workspace.take_time()
             _apply(workspace, changes, staged)
+            store.expect_folders(0)
         flush(workspace.root)
         present = Reading(store, workspace, Saving.CHECK if lent else Saving.COPY).run()
         applied = {change.path for change in changes}
@@ -283,7 +294,13 @@ def _stage(store: Store, workspace: Workspace, changes: list[Change]) -> tuple[l
     staged: list[_Staged] = []
     modes: list[tuple[str, int]] = []
     lent: set[bytes] = set()
-    for change in changes:
+    store.expect_folders(sum(1 for item in changes if item.new and item.new.kind == DIRECTORY))
+    store.claim(0)
+    large = store.large_contents()
+    # The large ones last: on a full disk only they can be lent, and the others need what room it has.
+    for change in sorted(
+        changes, key=lambda change: bool(change.new and change.new.value in large)
+    ):
         entry = change.new
         if entry is None or entry.kind == DIRECTORY:
             continue
@@ -294,6 +311,7 @@ def _stage(store: Store, workspace: Workspace, changes: list[Change]) -> tuple[l
                 lent.add(entry.value)
             modes.append((file, entry.mode))
         else:
+            store.claim(0)
             os.symlink(entry.value, os.fsencode(file))
         staged.append(_Staged(change.path, file))
     with ThreadPoolExecutor(workspace.readers) as pool:

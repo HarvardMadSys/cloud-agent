@@ -48,8 +48,8 @@ _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 #: finds every such route and checks that it is here.
 STATE_CHANGING_GETS = re.compile(
     r"/v1/agent/(?:"
-    r"jobs/[^/]+/(?:files|files/image|files/download|workspace/archive|artifacts/images|terminals"
-    r"|terminals/[^/]+/stream|git|git/metadata|git/file)"
+    r"jobs/[^/]+/(?:files|files/image|files/download|files/restore|workspace/archive"
+    r"|artifacts/images|terminals|terminals/[^/]+/stream|git|git/metadata|git/file)"
     r"|environment-action-runs/[^/]+"
     r")"
 )
