@@ -50,14 +50,14 @@ class ResolvedProjectRepository:
     ordinal: int
 
 
-def normalize_project_name(name: str) -> tuple[str, str]:
-    """Return ``(trimmed_name, normalized_name)`` or raise :class:`ProjectInvalid`."""
+def trimmed_project_name(name: str) -> str:
+    """The name without the space around it, or raise :class:`ProjectInvalid`."""
     trimmed = name.strip()
     if not 1 <= len(trimmed) <= MAX_PROJECT_NAME_LENGTH:
         raise ProjectInvalid(
             f"Project name must be between 1 and {MAX_PROJECT_NAME_LENGTH} characters."
         )
-    return trimmed, trimmed.lower()
+    return trimmed
 
 
 def _safe_default_segment(raw: str) -> str:

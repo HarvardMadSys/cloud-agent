@@ -15,7 +15,7 @@ from cloud_agent.domain.projects import (
     ProjectNameTaken,
     ProjectNotFound,
     ResolvedProjectRepository,
-    normalize_project_name,
+    trimmed_project_name,
 )
 from cloud_agent.ports.projects import ProjectConversationsAction, ProjectRepository
 from cloud_agent.ports.residency import EndedResidencies
@@ -227,19 +227,18 @@ class PostgresProjectRepository(ProjectRepository):
         name: str,
         repositories: Sequence[ResolvedProjectRepository],
     ) -> dict[str, Any]:
-        trimmed, normalized = normalize_project_name(name)
+        trimmed = trimmed_project_name(name)
         project_id = new_project_id()
         try:
             async with self._pool.acquire() as conn, conn.transaction():
                 await conn.execute(
                     """
                     INSERT INTO agent_projects (id, user_id, name, normalized_name, revision)
-                    VALUES ($1, $2, $3, $4, 1)
+                    VALUES ($1, $2, $3, lower(btrim($3)), 1)
                     """,
                     project_id,
                     user_id,
                     trimmed,
-                    normalized,
                 )
                 await _write_project_repos(
                     conn, project_id=project_id, user_id=user_id, repositories=repositories
@@ -264,7 +263,7 @@ class PostgresProjectRepository(ProjectRepository):
         name: str,
         repositories: Sequence[ResolvedProjectRepository],
     ) -> dict[str, Any]:
-        trimmed, normalized = normalize_project_name(name)
+        trimmed = trimmed_project_name(name)
         try:
             async with self._pool.acquire() as conn, conn.transaction():
                 existing = await conn.fetchrow(
@@ -283,13 +282,12 @@ class PostgresProjectRepository(ProjectRepository):
                 await conn.execute(
                     """
                     UPDATE agent_projects
-                    SET name = $3, normalized_name = $4, revision = revision + 1, updated_at = NOW()
+                    SET name = $3, normalized_name = lower(btrim($3)), revision = revision + 1, updated_at = NOW()
                     WHERE id = $1 AND user_id = $2
                     """,
                     project_id,
                     user_id,
                     trimmed,
-                    normalized,
                 )
                 await _write_project_repos(
                     conn, project_id=project_id, user_id=user_id, repositories=repositories

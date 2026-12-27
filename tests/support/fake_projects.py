@@ -11,7 +11,7 @@ from cloud_agent.domain.projects import (
     ProjectNameTaken,
     ProjectNotFound,
     ResolvedProjectRepository,
-    normalize_project_name,
+    trimmed_project_name,
 )
 
 if TYPE_CHECKING:
@@ -91,7 +91,8 @@ class FakeProjectsMixin:
         name: str,
         repositories: Sequence[ResolvedProjectRepository],
     ) -> dict[str, Any]:
-        trimmed, normalized = normalize_project_name(name)
+        trimmed = trimmed_project_name(name)
+        normalized = trimmed.lower()
         for existing in self._named_projects_map().values():
             if (
                 existing["user_id"] == user_id
@@ -127,7 +128,8 @@ class FakeProjectsMixin:
         name: str,
         repositories: Sequence[ResolvedProjectRepository],
     ) -> dict[str, Any]:
-        trimmed, normalized = normalize_project_name(name)
+        trimmed = trimmed_project_name(name)
+        normalized = trimmed.lower()
         row = self._named_projects_map().get(project_id)
         if row is None or row["user_id"] != user_id or row["deleted_at"] is not None:
             raise ProjectNotFound("Project not found.")
