@@ -48,12 +48,12 @@ class Killed(BaseException):
     """The bridge and its server are killed."""
 
 
-#: The bridge's work on a chat to be summarized in pieces, done once the test has got to it.
+#: The bridge's work between two runs of the server, done once the test has got to it.
 WORK: list[Callable[[], None]] = []
 
 
 def _thread(*, target: Callable[..., None], args: tuple[Any, ...] = (), daemon: bool) -> Any:
-    if getattr(target, "__name__", "") != "_go_on_in_pieces":
+    if getattr(target, "__name__", "") not in {"_go_on_in_pieces", "_compact"}:
         return threading.Thread(target=target, args=args, daemon=daemon)
     return SimpleNamespace(start=lambda: WORK.append(lambda: target(*args)))
 
@@ -90,6 +90,9 @@ def _size(messages: list[dict[str, Any]], output: int = WINDOW) -> int:
 
 class OpenCode(Server):
     """The server's side of a session, whose turns run to their end one at a time."""
+
+    #: The error for a request that does not fit. It compacts only for one with this name.
+    refusal = OVERFLOW
 
     def __init__(self, *, slow: bool) -> None:
         super().__init__()
@@ -143,6 +146,9 @@ class OpenCode(Server):
         if path.endswith("/summarize"):
             self._summarize()
             return True
+        if path.endswith("/message") and payload and "messageID" not in payload:
+            assert payload["noReply"] is True
+            return copy.deepcopy(self.add("user", *payload["parts"]))
         writing = self.piece_file is not None and self.piece_file.exists()
         if method == "PATCH" and writing:
             until = json.loads(self.piece_file.read_text())["until"]
@@ -163,7 +169,7 @@ class OpenCode(Server):
 
     def _own(self, part: dict[str, Any], message_id: str) -> None:
         part.setdefault("id", f"p-{next(self.ids):05}")
-        part["messageID"] = message_id
+        part.update(messageID=message_id, sessionID="session-a")
 
     def add(self, role: str, *parts: dict[str, Any], **info: Any) -> dict[str, Any]:
         message = {"info": {"id": f"m-{next(self.ids):05}", "role": role, **info}, "parts": []}
@@ -205,12 +211,13 @@ class OpenCode(Server):
                 self.kind = "killed"
                 break
             if not self.asked:
-                break
-            self.add("user", *copy.deepcopy(self.asked["parts"]))
+                continue
+            if self.asked["parts"]:
+                self.add("user", *copy.deepcopy(self.asked["parts"]))
+                self.resumed = True
+                self.in_pieces.add(prompt[:20])
             self.status("busy")
-            self.resumed = True
             answered = self._run(0)
-            self.in_pieces.add(prompt[:20])
         if self.stopping is not None:
             self.stopping.join()
             self.stopping = None
@@ -281,7 +288,10 @@ class OpenCode(Server):
             info.update(self._failed(fault))
             return "error"
         if OVERHEAD + _size(carried) > self.window:
-            self.event("session.error", error=OVERFLOW)
+            self.event("session.error", error=self.refusal)
+            if self.refusal is not OVERFLOW:
+                info["error"] = self.refusal
+                return "error"
             request = self.add("user", {"type": "compaction", "auto": True, "overflow": True})
             part = {**request["parts"][0], "sessionID": "session-a"}
             self.event("message.part.updated", part=part)
@@ -312,8 +322,8 @@ class OpenCode(Server):
             info.update(self._failed(fault))
             return False
         if self.refusing or _size(head[:tail_at], TOOL_OUTPUT) + TOOL_OUTPUT > self.window:
-            info.update(finish="error", error=OVERFLOW)
-            self.event("session.error", error=OVERFLOW)
+            info.update(finish="error", error=self.refusal)
+            self.event("session.error", error=self.refusal)
             self.message(info["id"], summary=True, mode="compaction", finish="error")
             return False
         info["finish"] = "stop"
@@ -355,8 +365,8 @@ class OpenCode(Server):
         if fault == "error" or (fault == "stop" and self.slow):
             info.update(self._failed(fault))
         elif self.refusing or size + TOOL_OUTPUT > self.window:
-            info.update(finish="error", error=OVERFLOW)
-            self.event("session.error", error=OVERFLOW)
+            info.update(finish="error", error=self.refusal)
+            self.event("session.error", error=self.refusal)
         else:
             info["finish"] = "stop"
             self.summarized |= {message["info"]["id"] for message in taken}

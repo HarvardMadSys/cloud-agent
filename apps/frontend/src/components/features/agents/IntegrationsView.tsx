@@ -43,6 +43,12 @@ const PROVIDERS: AgentIntegrationProvider[] = ['github', 'gitlab'];
 const ACTION = 'ui-button ui-button-secondary';
 
 /**
+ * How soon to look again while GitHub is still listing the repositories. Not as soon as New task:
+ * each look asks GitLab for its projects too.
+ */
+const READING_RECHECK_MS = 10_000;
+
+/**
  * How long the links of an answer are followed: the authorization each one starts is refused after
  * ten minutes (`OAUTH_STATE_TTL` in the backend's `source_control.py`).
  */
@@ -74,6 +80,8 @@ function emptyProvider(provider: AgentIntegrationProvider): AgentIntegrationProv
     accounts: [],
     repositories: [],
     error: null,
+    error_code: null,
+    repositories_reading: false,
     load_status: 'unconfigured',
   };
 }
@@ -99,6 +107,10 @@ function connectedDescription(
   }).format(provider.accounts.map((account) => account.label).filter(Boolean));
   const repositoryCount = provider.repositories.length;
 
+  if (provider.error_code === 'reconnect') {
+    return t('integrations.accessEnded', { name: PROVIDER_COPY[provider.provider].name });
+  }
+
   // The connection is intact but unusable right now, so do not say "Connected" with no
   // repositories, which reads as access that was lost.
   if (provider.load_status === 'unavailable') {
@@ -112,6 +124,10 @@ function connectedDescription(
   return [
     accounts ? t('integrations.connectedAs', { accounts }) : t('integrations.connected'),
     repositoryCount > 0 ? repositories : '',
+    provider.error_code === 'unreachable'
+      ? t('integrations.unreachable', { name: PROVIDER_COPY[provider.provider].name })
+      : '',
+    provider.repositories_reading ? t('integrations.reading') : '',
     provider.provider === 'gitlab' ? t('integrations.gitlabDiscoveryOnly') : '',
   ]
     .filter(Boolean)
@@ -189,7 +205,11 @@ function ProviderActions({
   const configureUrl = integration.manage_url ? repositoriesUrl(integration) : null;
   return (
     <>
-      {integration.load_status === 'unavailable' ? (
+      {integration.error_code === 'reconnect' && integration.connect_url ? (
+        <a href={integration.connect_url} className={ACTION}>
+          {t('integrations.reauthorize', { name: copy.name })}
+        </a>
+      ) : integration.load_status === 'unavailable' || integration.error_code ? (
         <StatusText tone="warning">{t('integrations.temporarilyUnavailable')}</StatusText>
       ) : (
         <StatusText tone="success">{t('integrations.connected')}</StatusText>
@@ -330,12 +350,17 @@ export function IntegrationsView({
     void load({ opening: true });
   }, [load]);
 
-  // The control plane reloads a GitHub App that failed to load, so look again until it is back. It
-  // does not retry GitLab.
-  const githubUnavailable = providers.some(
-    (provider) => provider.provider === 'github' && provider.load_status === 'unavailable',
+  // Look again until a provider that could not be reached answers. The control plane also reloads a
+  // GitHub App that failed to load, but does not retry GitLab.
+  const lookAgain = providers.some(
+    (provider) =>
+      provider.error_code === 'unreachable' ||
+      (provider.provider === 'github' && provider.load_status === 'unavailable'),
   );
-  usePoll(() => load({ quiet: true }), githubUnavailable ? SOURCE_CONTROL_RECHECK_MS : null);
+  const reading = providers.some((provider) => provider.repositories_reading);
+  const recheckMs = reading ? READING_RECHECK_MS : lookAgain ? SOURCE_CONTROL_RECHECK_MS : null;
+  // Not over a disconnect, whose answer a look sent after it would turn away.
+  usePoll(() => load({ quiet: true }), disconnecting === null ? recheckMs : null);
 
   async function disconnectGitHub() {
     setDisconnecting(GITHUB_ACCOUNT);
@@ -434,7 +459,7 @@ export function IntegrationsView({
                     ? t('integrations.loadingStatus')
                     : statusUnavailable
                       ? t('integrations.statusUnavailable')
-                      : integration.error ||
+                      : (!integration.error_code && integration.error) ||
                         (integration.connected
                           ? connectedDescription(integration, t, locale)
                           : t(copy.description))

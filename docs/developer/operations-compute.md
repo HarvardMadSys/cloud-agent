@@ -758,6 +758,8 @@ The pool adds one server at a time: at once while it has fewer working servers
 than **Minimum hosts**, and otherwise after turns have waited for the configured
 time and the cooldown has ended. When its last new server failed, it waits for the
 cooldown below the minimum too, and for at least a minute whatever the cooldown is.
+That minute doubles with each server in a row that the provider accepted and then
+failed without a node, up to an hour, and starts again when a server becomes ready or the settings are saved.
 It never holds more than **Maximum hosts**.
 While turns wait and it adds none, **Last decision** under **Current status**
 gives the reason.
@@ -798,8 +800,8 @@ gives the reason.
   it counts toward the maximum until the release is confirmed or its lease has
   ended. **Last decision** says how many such servers there are when they keep the
   pool from growing. `compute_operation_failing` alerts for each one whose release
-  stopped. If the provider no longer shows a failed server, the alert names it: look
-  for it there, delete it if it is still there, then
+  stopped. If the provider no longer shows a failed server that had a node, the
+  alert names it: look for it there, delete it if it is still there, then
   [force its removal](operations.md#removing-a-server). A release that stops before
   it is committed stops the pool, because its server may still hold chats.
 - **A server without a confirmed slot limit** that still reports delays growth for
@@ -879,8 +881,9 @@ chosen under **SSH key**.
    when it started meanwhile. A status read that times out, fails on the
    provider's side or is rate limited leaves the operation's message as it
    was, and is reported only after reads have failed for 10 minutes.
-   A server its provider has not shown ready within two hours stops as `blocked`
-   with `boot_timeout`, and `compute_server_boot_timeout` alerts. Time the control
+   A server its provider has not shown ready, with all its nodes listed, within
+   two hours stops as `blocked` with `boot_timeout`, and
+   `compute_server_boot_timeout` alerts. Time the control
    plane was away or the operation was stopped counts as ten minutes at most. Look
    the server up at the provider, then retry to wait two more hours. If it will
    not boot, delete it there, then
@@ -918,7 +921,12 @@ waits twice as long after each further error, up to 10 minutes. The server's
 other operations go on meanwhile, unless this one still has an unanswered
 request at the provider. At the sixth such error, each less than an hour after
 the one before, it ends as `blocked` for you to retry; a read goes on instead,
-because it holds nothing back. An acquisition whose create request is not settled
+because it holds nothing back. A failed read of a server is also repeated sooner:
+no wait is longer than **Compute observation interval**, so that the server takes
+new sandboxes again within that time once its provider answers. A renewal that was
+sent and waits to see its effect is repeated as often, because no other read of the
+server runs meanwhile. Only when the provider limits requests do these waits grow to
+10 minutes as well. An acquisition whose create request is not settled
 ends as `unknown` at the first such error, because its resource may exist. An
 `unknown` operation holds back every other operation of its server, reads and
 renewals included, until you retry or resolve it.
@@ -963,7 +971,7 @@ log has the type of an internal error under `compute_operation_failed`.
 
 | Result | Recovery |
 | --- | --- |
-| CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the **CloudLab API URL** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries after 30 seconds, then waits twice as long after each further failure, up to 10 minutes; **Check** on the account (`POST /admin/agent/compute-connections/{connection_id}/validate`) checks at once. |
+| CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the **CloudLab API URL** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries after 30 seconds, then waits twice as long after each further failure, up to 10 minutes, or up to **Compute observation interval** for a read of a server; **Check** on the account (`POST /admin/agent/compute-connections/{connection_id}/validate`) checks at once. |
 | CloudLab rejected the API token | CloudLab answers `401` for a revoked token and for one whose CloudLab user was removed or deactivated; the second says that CloudLab no longer has the token's user, although the token has not expired. The operation is `blocked` and the account is marked `rejected`, which renaming it does not clear. Until the account works again it is refused for new and imported servers, its servers say so, their renewals and node replacements wait, and they are read only hourly, near the end of their lease after at most half the time left, but no more often than every 5 minutes. A refusal that has passed is cleared by a read that CloudLab answers or, for an account without servers, by pressing **Check**. Otherwise, sign in to CloudLab as an active user, create a Portal API token, and save it with **Edit account** under the server's **Accounts & SSH keys**, which checks its servers again; then press **Check**. |
 | SSH key or identity refused | Fix the machine or key, update the connection and retry the same operation. Host-key checks stay on. |
 | Cloud create unanswered, no UUID saved | On CloudLab the operation waits (`create_unconfirmed`) and reads the project's experiments. The one with the server's name, profile and SSH key, created after the server was added, is adopted. If none has appeared 15 minutes after the create was sent, it is sent again under the same name, which CloudLab refuses while an experiment holds it, so a late create can never make a second one. Two such experiments, one that appears only after the create was sent again (its node holds an older registration token), a missing create sent within an hour of a node type being skipped (its name carries the type, so one sent again could carry another), or a create under an experiment name set in the server's configuration (only a name made from the server's ID proves ownership) stop the operation as `unknown`; other providers stop as `unknown` at once. For an `unknown` one, find the experiment in the account and project and resolve it explicitly. If the portal has none, **Nothing was created** cancels the operation for good, and the server can be removed once a queued `discard` has freed what the acquisition had set aside, normally within seconds. That is your statement, not checked with the provider, so check the portal first. It is refused once anything names an experiment: a registered node, a saved UUID, node or Host, or a provider diagnostic. Autoscaled acquisitions cancel on their own. |
@@ -978,16 +986,39 @@ so does a terminal experiment object with the same UUID and project. A `404`
 alone does not, because token visibility can change: the adapter reports
 `resource_visibility_unknown` and keeps the reservation, and a lost DELETE
 acknowledgement followed by `404` stays pending until the provider confirms.
-The one exception is an experiment its acquisition never saw with a node:
-CloudLab fails one it cannot place and removes it on its own, so after a DELETE
-a `404` lets the acquisition try the next type. Restore access and retry; never
-edit the database to infer deletion. When the machine is gone and access cannot
-be restored, [force the server's removal](operations.md#removing-a-server)
-instead. A missing experiment counts as `expired_not_found` only ten minutes past a recorded lease
-deadline. Renewal continues while retirement waits on retained state, and does
-not clear a manual drain or resource-owned admission holds. The claim
-transaction enforces the last known lease cutoff even if the resource worker
-stops.
+Restore access and retry; never edit the database to infer deletion. When the
+machine is gone and access cannot be restored, [force the server's
+removal](operations.md#removing-a-server) instead.
+
+After a DELETE a `404` is enough (`not_found_after_delete`) in two cases, in
+which no Host ever took work on the server. One is an experiment that no read
+showed with a node: CloudLab fails one that it cannot place and removes it on its
+own, and may answer the DELETE with `400` meanwhile. The acquisition then tries
+the next type, or fails if the type is fixed, and the pool or the move goes on. If
+you added the server yourself with a fixed type and the experiment disappears before
+its failure was read, the acquisition stops as `blocked` instead: look for it in
+CloudLab, and Retry reads it again.
+The other is a replacement node that a move gave up, if its release read it before
+it sent the DELETE and only the answer was lost. In both cases the credential must
+be the one that created or last read the experiment. A new name for the account or
+**Check** does not change it; saving another token does, and the server then stops as
+`blocked` unless a read with that token has shown the experiment. An acquisition that you
+resolved with an experiment UUID is never ended this way, because a mistyped UUID
+answers `404` too.
+
+In both cases Cloud Agent reads the list of the CloudLab project every 5 minutes
+for the next hour. If the experiment is in it, `compute_operation_failing` is sent
+once ("lists a server again"), the experiment is deleted again, and the hour starts
+over. If no list can be read for 2 hours, or the credential has changed, the same
+alert names the experiment, so that you can look for it; the reads end after 24
+hours. The records of the server stay until then, and removing it by hand is
+refused with `deletion_not_confirmed`.
+
+In every other case a missing experiment counts as ended (`expired_not_found`)
+only ten minutes past its recorded lease deadline. Renewal continues while
+retirement waits on retained state, and does not clear a manual drain or
+resource-owned admission holds. The claim transaction enforces the last known
+lease cutoff even if the resource worker stops.
 
 An automatic renewal that the provider refuses or does not confirm ends as
 `blocked`. The control plane asks again after 5 minutes, then waits twice as
@@ -1141,8 +1172,10 @@ candidates are released before the next type is tried. Configuration or
 credential errors stop at once, and the same failure on three types stops with
 an alert. A capacity refusal before any resource is named releases the
 candidate at once instead of after the two-hour candidate limit; rate limits
-and unknown outcomes never count as capacity refusals. Retry resumes the saved
-operation.
+and unknown outcomes never count as capacity refusals. A candidate that CloudLab
+shows as ready without all its nodes is released earlier, once it has waited longer
+than the old node's lease still lasts, so that another type can be tried. Retry
+resumes the saved operation.
 
 The candidate installs the host recipe and takes a live pre-copy without
 enrolling or claiming; the source then waits for an idle moment. At the drain

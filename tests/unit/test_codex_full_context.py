@@ -20,6 +20,7 @@ from cloud_agent_host.runtimes.codex.adapter import CodexRuntime
 from cloud_agent_host.runtimes.codex.app_server import (
     HISTORY_SCRIPT,
     NO_ROOM_TEXT,
+    OWN_SHORTENING_FAILED_TEXT,
     SHORTENED_TEXT,
     SHORTENING_FAILED_TEXT,
     SHORTENING_STOPPED_TEXT,
@@ -54,6 +55,8 @@ class _Codex(_LiveProcess):
         self.helped = True
         #: Whether the model answers a turn before it refuses a later request of it.
         self.answers_first = False
+        #: Whether Codex shortens the thread by itself in a message's turn: "begun" or "done".
+        self.by_itself: str | None = None
         #: Called as each line leaves, with what the platform would do then.
         self.on_line: Callable[[dict[str, Any]], None] = lambda _line: None
         self.turns: list[dict[str, Any]] = []
@@ -110,6 +113,11 @@ class _Codex(_LiveProcess):
         native = self._new_turn("userMessage")
         self._answer(request, {"turn": {"id": native["id"]}})
         self._put("turn/started", turn={"id": native["id"]})
+        for state in ("started", "completed")[: {"begun": 1, "done": 2}.get(self.by_itself, 0)]:
+            self._put(f"item/{state}", turnId=native["id"], item={"type": "contextCompaction"})
+        if self.by_itself:
+            # Codex takes the message into the thread even when the shortening failed.
+            self._put("item/started", turnId=native["id"], item={"type": "userMessage"})
         if self.error is None or self.answers_first:
             self._put("item/completed", turnId=native["id"], item={"type": "agentMessage"})
         self._end(native, self.error)
@@ -202,6 +210,17 @@ def test_a_thread_codex_cannot_shorten_still_ends_its_turn(tmp_path, error):
     # A failure that says nothing of the thread's length is worth another try.
     _run(session, "again")
     assert codex.methods().count("thread/compact/start") == (1 if error is _FULL else 2)
+
+
+def test_a_shortening_that_codex_began_by_itself_is_named_when_it_fails(tmp_path):
+    """The model never got the message, so the provider's reason alone would mislead."""
+    codex = _Codex(error=_BROKEN)
+    session = _session(codex, tmp_path)
+    codex.by_itself = "begun"
+    assert _texts(_run(session)[1]) == [OWN_SHORTENING_FAILED_TEXT + "stream disconnected"]
+    # A failure after it, or in the next turn, is the model's own.
+    for codex.by_itself in ("done", None):
+        assert _texts(_run(session)[1]) == ["stream disconnected"]
 
 
 def test_a_codex_that_refuses_to_shorten_the_thread_still_ends_its_turn(tmp_path):

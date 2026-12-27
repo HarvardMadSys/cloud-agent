@@ -3,6 +3,7 @@ import type { ApiSchemas } from '../generated';
 import { jsonRequest, requestJson } from '../request';
 import type { Sent } from '../sent';
 import { submitOnce } from './idempotency';
+import { worded } from '@/lib/utils/errors';
 
 export type AgentJobApiState = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 
@@ -41,6 +42,9 @@ export type AgentPluginInputApi = ApiSchemas['SandboxPlugin'];
 
 export type CreateAgentJobRequest = ApiSchemas['AgentJobCreate'];
 
+/** For `worded`. Here, because a new task loads this file first and `goals.ts` later. */
+export const GOAL_REFUSALS = { goal_unsupported: 'goal.agentUnsupported' } as const;
+
 export async function getAgentJob(jobId: string): Promise<AgentJobApi> {
   return requestJson(`/v1/agent/jobs/${encodeURIComponent(jobId)}?include_resources=false`);
 }
@@ -55,13 +59,13 @@ export async function createAgentJob(
 ): Promise<AgentJobApi> {
   const request = { ...body, task_prompt: body.task_prompt.trim() };
   const key = `agent-submission-request-create${options.account ? `:${options.account}` : ''}`;
-  return submitOnce(key, (requestId) =>
+  return submitOnce<AgentJobApi>(key, (requestId) =>
     fetchWithAuth('/v1/agent/jobs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Idempotency-Key': requestId },
       body: JSON.stringify(request),
     }),
-  );
+  ).catch(worded(GOAL_REFUSALS));
 }
 
 /** A turn that ended before the request came is answered as it ended, `cancel_requested` false. */

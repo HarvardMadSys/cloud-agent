@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
+import { reposIncomplete } from './repositoryChoice';
 
 interface RequestDraft {
   task: string;
@@ -27,12 +28,16 @@ interface RequestSetters {
  * offer there: one that is not may have been added since. The config that confirms it applies the
  * request when the first could not, or when the repository it gave is gone, and never over an agent
  * or a repository chosen in between.
+ *
+ * A config that lacks some repositories, as GitHub did not answer, takes the request at its word.
+ * The first complete one applies it again.
  */
 export function useRepositoryRequest({
   initialRepo,
   config,
   provisional = false,
   chosen = false,
+  asked = false,
   draft,
   setRuntime,
   setRepo,
@@ -45,6 +50,8 @@ export function useRepositoryRequest({
   provisional?: boolean;
   /** Whether the owner picked a repository themselves since this request was made. */
   chosen?: boolean;
+  /** Whether a real repository was ever asked for. */
+  asked?: boolean;
   draft: RequestDraft | null;
 } & RequestSetters) {
   const applied = useRef<AppliedRequest | null>(null);
@@ -52,6 +59,8 @@ export function useRepositoryRequest({
   const drawnEarly = useRef(false);
   const owned = useRef(chosen);
   owned.current = chosen;
+  const askedFor = useRef(asked);
+  askedFor.current = asked;
   useEffect(() => {
     const set = {
       setRuntime,
@@ -75,10 +84,12 @@ export function useRepositoryRequest({
     // confirmed config has dropped leaves the choice empty: the request was already turned down.
     if (owned.current) return;
     const early = drawnEarly.current;
+    if (reposIncomplete(config)) drawnEarly.current = true;
     // Back from GitHub: the owner's own last choices outrank the link that opened the page.
     if (next.first && draft && restoreDraft(config, draft, initialRepo, !early, set)) return;
     // Once drawn, the picker would open under a reader who is already writing.
-    applyRequest(config, draft, initialRepo, next.first && (provisional || !early), set);
+    const none = askedFor.current ? '' : TEMPORARY_WORKSPACE;
+    applyRequest(config, draft, initialRepo, none, next.first && (provisional || !early), set);
   }, [
     config,
     provisional,
@@ -94,7 +105,10 @@ export function useRepositoryRequest({
 
 interface AppliedRequest {
   request: string;
-  /** Applied from a provisional config, so the one that confirms it applies the request again. */
+  /**
+   * Applied from a provisional or incomplete config, so the one that confirms it applies the
+   * request again.
+   */
   provisional: boolean;
   /** The page opened with it, so the draft's choices count. */
   first: boolean;
@@ -110,8 +124,9 @@ function nextRequest(
 ): AppliedRequest | null {
   const request = initialRepo ?? '';
   const again = before?.request === request;
-  if (again && (provisional || !before.provisional)) return null;
-  const next = { request, provisional, first: again ? before.first : before === null };
+  const unconfirmed = provisional || reposIncomplete(config);
+  if (again && (unconfirmed || !before.provisional)) return null;
+  const next = { request, provisional: unconfirmed, first: again ? before.first : before === null };
   if (!config || request === TEMPORARY_WORKSPACE) return config && { ...next, provisional: false };
   if (!config.github_connected) return null;
   return provisional && !onOffer(config, request || draft?.repo) ? null : next;
@@ -138,7 +153,9 @@ function restoreDraft(
   if (
     (!initialRepo || draft.repo === initialRepo) &&
     draft.repo &&
-    (draft.repo === TEMPORARY_WORKSPACE || config.repos.includes(draft.repo))
+    (draft.repo === TEMPORARY_WORKSPACE ||
+      reposIncomplete(config) ||
+      config.repos.includes(draft.repo))
   ) {
     setRepo(draft.repo);
     setUnavailableRepo(null);
@@ -147,16 +164,21 @@ function restoreDraft(
   return false;
 }
 
-/** Chooses the repository the link asked for, or none, and says when it is not on offer. */
+/**
+ * Chooses the repository the link asked for, or none, and says when it is not on offer. `none` is
+ * the choice where the account has no repository at all.
+ */
 function applyRequest(
   config: AgentConfigApi,
   draft: RequestDraft | null,
   initialRepo: string | undefined,
+  none: string,
   ask: boolean,
   { setRepo, setUnavailableRepo, setRepoPickerFromTask, setRepoPickerOpen }: RequestSetters,
 ) {
-  const available = Boolean(initialRepo && config.repos.includes(initialRepo));
-  setRepo(available ? initialRepo! : config.repos.length === 0 ? TEMPORARY_WORKSPACE : '');
+  const incomplete = reposIncomplete(config);
+  const available = Boolean(initialRepo && (incomplete || config.repos.includes(initialRepo)));
+  setRepo(available ? initialRepo! : config.repos.length || incomplete ? '' : none);
   setUnavailableRepo(initialRepo && !available ? initialRepo : null);
   // Back with a task written and nowhere to run it yet: ask where, as Enter would have.
   if (ask && draft?.task.trim() && !available && config.repos.length > 0) {

@@ -17,9 +17,6 @@ from cloud_agent.domain.model_sign_in import ModelAccountClaim
 from cloud_agent.ports.model_connections import ModelConnectionRepository
 from cloud_agent.storage._sql.accounts import local_access_ended
 from cloud_agent.storage._sql.rows import load_json
-from cloud_agent.storage._sql.sandbox_transitions import (
-    RELEASE_STALE_RESIDENCIES_MEMBERS_SQL,
-)
 from cloud_agent.storage.repositories.operator_models import (
     bind_operator_residency,
     read_operator_connection,
@@ -423,18 +420,6 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
                 revision,
             )
         return True
-
-    @override
-    async def release_stale_residencies(
-        self, *, user_id: str, connection_id: str
-    ) -> list[dict[str, Any]]:
-        async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
-                RELEASE_STALE_RESIDENCIES_MEMBERS_SQL,
-                connection_id,
-                user_id,
-            )
-        return [dict(row) for row in rows]
 
     @override
     async def operator_connection(self, *, connection_id: str) -> dict[str, Any] | None:

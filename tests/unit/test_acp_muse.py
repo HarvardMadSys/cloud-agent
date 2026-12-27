@@ -79,6 +79,8 @@ def test_muse_runs_its_own_acp_agent_on_the_members_home(tmp_path) -> None:
         _MODEL,
         "--disable-sandbox",
         "--disable-request-user-input",
+        "--config",
+        'run.workflow_trigger_mode="off"',
     ]
     # Its sessions in the chat's own home; its login is the member's, set
     # by the member's launch (``login_dir_env``), never by the session.

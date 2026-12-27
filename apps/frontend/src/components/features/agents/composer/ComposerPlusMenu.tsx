@@ -142,7 +142,8 @@ export function ComposerPlusMenu({
   /** The number selected, or a note while defaults load. */
   skillSummary: string;
   goalSummary: string;
-  onOpenGoal: () => void;
+  /** Absent for an agent that takes no goal: the row is not shown. */
+  onOpenGoal?: () => void;
   mcp: {
     choices: McpChoice[];
     loading: boolean;
@@ -198,6 +199,16 @@ export function ComposerPlusMenu({
   function close(restoreFocus = true) {
     changeOpen(false);
     if (restoreFocus) trigger.current?.focus();
+  }
+
+  function closeThen(act?: () => void) {
+    return (
+      act &&
+      (() => {
+        close(false);
+        act();
+      })
+    );
   }
 
   function take(event: React.ChangeEvent<HTMLInputElement>) {
@@ -268,13 +279,7 @@ export function ComposerPlusMenu({
                   error={mcp.error}
                   onRetry={mcp.reload}
                   onToggle={(choice, on) => mcp.toggle(choice.connection, on)}
-                  onPermissions={
-                    onMcpPermissions &&
-                    (() => {
-                      close(false);
-                      onMcpPermissions();
-                    })
-                  }
+                  onPermissions={closeThen(onMcpPermissions)}
                 />
               )}
             </>
@@ -287,22 +292,18 @@ export function ComposerPlusMenu({
                   label={t('attach.file')}
                   aria-label={t('attach.upload')}
                   chevron={false}
-                  onClick={() => {
-                    close(false);
-                    filePicker.current?.click();
-                  }}
+                  onClick={closeThen(() => filePicker.current?.click())}
                 />
-                <MenuRow
-                  icon={<GoalIcon />}
-                  label={t('attach.goal')}
-                  detail={goalSummary}
-                  detailTitle={goalSummary}
-                  chevron={false}
-                  onClick={() => {
-                    close(false);
-                    onOpenGoal();
-                  }}
-                />
+                {onOpenGoal && (
+                  <MenuRow
+                    icon={<GoalIcon />}
+                    label={t('attach.goal')}
+                    detail={goalSummary}
+                    detailTitle={goalSummary}
+                    chevron={false}
+                    onClick={closeThen(onOpenGoal)}
+                  />
+                )}
               </div>
               <div role="group" aria-label={t('attach.tools')}>
                 <p className={GROUP_HEADING}>{t('attach.tools')}</p>
@@ -310,10 +311,7 @@ export function ComposerPlusMenu({
                   icon={<SkillIcon className="h-4 w-4 shrink-0" />}
                   label={t('attach.skills')}
                   detail={skillSummary}
-                  onClick={() => {
-                    close(false);
-                    onOpenSkills();
-                  }}
+                  onClick={closeThen(onOpenSkills)}
                 />
                 <MenuRow
                   icon={MCP_ICON}

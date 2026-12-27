@@ -277,6 +277,27 @@ def test_a_stop_the_cli_ended_at_its_boundary_keeps_the_chat(monkeypatch):
 
 
 @pytest.mark.parametrize(
+    ("status", "code", "said", "told"),
+    [
+        ("cancelled", 130, {"prompt_lost": True}, True),
+        ("failed", 1, {"prompt_lost": True}, True),
+        ("failed", 1, {"prompt_lost": False}, False),
+        # A sandbox manager from before the field.
+        ("cancelled", 130, {}, False),
+        # A turn that succeeded has a number in any case.
+        ("completed", 0, {"prompt_lost": True}, False),
+    ],
+)
+def test_the_control_plane_is_told_that_the_cli_did_not_keep_the_prompt(
+    monkeypatch, status, code, said, told
+):
+    frame = {"kind": "result", "status": status, "native_turn_settled": True, **said}
+    _, control, _, _ = _run_shared_boundary_case(monkeypatch, code, frame, "claude-code")
+
+    assert control.settle_chat_sandbox.call_args.kwargs["prompt_lost"] is told
+
+
+@pytest.mark.parametrize(
     "frame",
     [
         {"kind": "result", "status": "cancelled", "native_turn_settled": False},

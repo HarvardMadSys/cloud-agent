@@ -38,6 +38,7 @@ from cloud_agent_shared.storable_text import (
 
 INITIALIZE = "initialize"
 INITIALIZED = "notifications/initialized"
+CANCELLED = "notifications/cancelled"
 PING = "ping"
 TOOLS_LIST = "tools/list"
 TOOLS_CALL = "tools/call"
@@ -257,18 +258,20 @@ def _agreed(version: str, server_info: Any, capabilities: Any) -> Handshake:
     )
 
 
+def initialize_params() -> dict[str, Any]:
+    """What the handshake era's first request says of this client."""
+    return {
+        "protocolVersion": PREFERRED_PROTOCOL_VERSION,
+        # None. A server asks for the roots it was offered on a stream of its own, which the
+        # platform does not open, and then may keep every call waiting for the answer.
+        "capabilities": {},
+        "clientInfo": {"name": "hybridinference-cloud-agent", "version": "1"},
+    }
+
+
 async def initialize(transport: ProtocolTransport) -> Handshake:
     """Perform the handshake era's ``initialize`` and return what was agreed."""
-    result = await transport.request(
-        INITIALIZE,
-        {
-            "protocolVersion": PREFERRED_PROTOCOL_VERSION,
-            # None. A server asks for the roots it was offered on a stream of its own, which the
-            # platform does not open, and then may keep every call waiting for the answer.
-            "capabilities": {},
-            "clientInfo": {"name": "hybridinference-cloud-agent", "version": "1"},
-        },
-    )
+    result = await transport.request(INITIALIZE, initialize_params())
     if not isinstance(result, Mapping):
         raise ProtocolError("the server's initialize reply is not an object")
     agreed = str(result.get("protocolVersion") or "")

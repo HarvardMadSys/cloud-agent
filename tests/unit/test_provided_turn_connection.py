@@ -172,10 +172,12 @@ def _claim_store(connections) -> SimpleNamespace:
         ("pi", "model-1", 200_000),
         ("codex", "model-1", 200_000),
         ("codex", "model-2", None),
-        ("opencode", "model-1", None),
+        ("opencode", "model-1", 200_000),
+        ("kilo", "model-1", 200_000),
+        ("claude-code", "model-1", None),
     ],
 )
-async def test_an_agent_that_compacts_by_it_is_told_the_listed_context_size_of_its_model(
+async def test_an_agent_that_works_by_it_is_told_the_listed_context_size_of_its_model(
     runtime, model, length
 ) -> None:
     capabilities = [MODEL_RELAY_CAPABILITY, MODEL_CONTEXT_CAPABILITY]

@@ -17,6 +17,8 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit, urlunsplit
 
+import httpx
+
 from cloud_agent_shared.egress import PROTECTED_CIDRS_ENV, SandboxNetworkError, protected_cidrs
 
 if TYPE_CHECKING:
@@ -174,8 +176,15 @@ def normalize_url(raw: str) -> NormalizedEndpoint:
     authority_host = f"[{host}]" if ":" in host else host
     netloc = authority_host if port is None else f"{authority_host}:{port}"
     path = parts.path or "/"
+    url = urlunsplit((scheme, netloc, path, parts.query, ""))
+    try:
+        # What the HTTP client cannot send: a control character, a bad international name, or a
+        # URL of excessive length. Reading the host decodes its name.
+        _ = httpx.URL(url).host
+    except (httpx.InvalidURL, ValueError) as exc:
+        raise EndpointRejected("that URL cannot be used for a request") from exc
     return NormalizedEndpoint(
-        url=urlunsplit((scheme, netloc, path, parts.query, "")),
+        url=url,
         scheme=scheme,
         host=host,
         port=port or (443 if scheme == "https" else 80),

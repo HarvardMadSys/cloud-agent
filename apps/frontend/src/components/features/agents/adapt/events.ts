@@ -5,7 +5,7 @@ import { asRecord } from '@/lib/record';
 import { replyPreviewPiece } from '../trajectory/trajectoryProtocol';
 import { toolErrorCount } from '../trajectory/runOutcome';
 import { isScriptFailureMessage, ownerFailureMessage } from './jobState';
-import { sandboxIncidentMessage } from './sandboxIncidentNotice';
+import { sandboxIncidentMessage, sandboxIncidentText } from './sandboxIncidentNotice';
 
 export function firstText(payload: Record<string, unknown> | null, ...keys: string[]): string {
   for (const key of keys) {
@@ -253,7 +253,8 @@ function lifecycleRow({ event, payload, owner, sourceEventId }: RowSource): Agen
     };
   }
   if (phase === 'sandbox_incident') {
-    return { kind: 'lifecycle', text: sandboxIncidentMessage(payload), sourceEventId };
+    const message = sandboxIncidentMessage(payload);
+    return { kind: 'lifecycle', text: sandboxIncidentText(message), message, sourceEventId };
   }
   return Object.hasOwn(LIFECYCLE_LABELS, phase)
     ? { kind: 'lifecycle', text: phase, ...at, sourceEventId }

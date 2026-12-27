@@ -7,6 +7,8 @@ import { updateStoredComposerDraft } from './useComposerDraft';
 interface NewTaskDraft {
   task: string;
   repo: string;
+  /** `repo` is empty as the repository asked for had to go. */
+  repoLost?: boolean;
   /**
    * The mode the owner switched to; without one the composer follows their default model's source.
    */
@@ -67,7 +69,8 @@ export function readNewTaskDraft(value: string): NewTaskDraft | null {
     const chosenModelConnectionId = draft.chosenModel ? draft.chosenModelConnectionId : '';
     const mode =
       record.mode === 'models' || record.mode === 'subscription' ? record.mode : undefined;
-    return { ...draft, mode, chosenModelConnectionId, plugins };
+    const repoLost = record.repoLost === true || undefined;
+    return { ...draft, repoLost, mode, chosenModelConnectionId, plugins };
   } catch {
     return null;
   }

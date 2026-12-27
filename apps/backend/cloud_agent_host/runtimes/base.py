@@ -25,6 +25,7 @@ from cloud_agent_shared.sandbox_mcp import SANDBOX_MCP_SERVER_NAME, SANDBOX_MCP_
 from .events import RAW, NormalizedEvent, raw_payload
 
 if TYPE_CHECKING:
+    from cloud_agent_host.shortened_record import ShortenedRecord
     from cloud_agent_shared.runtime_catalog import RuntimeDefinition
 
 #: The environment variable that carries the MCP relay's token. Every generated MCP
@@ -300,10 +301,12 @@ class AgentRuntime:
             endpoints[SANDBOX_MCP_SERVER_NAME] = SANDBOX_MCP_URL
         return endpoints
 
-    def shorten_line(self, start: str) -> str | None:
+    def shorten_line(self, start: str) -> str | ShortenedRecord | None:
         """What to read for a line past the byte limit that begins with ``start``.
 
-        ``None`` refuses the line. Only one that repeats what earlier lines said can be left out.
+        ``None`` refuses the line, which ends the process. A whole line stands in for one that
+        repeats what earlier lines said. A runtime whose parser and session know a record by its
+        ``SHORTENED`` mark returns a :class:`ShortenedRecord`.
         """
         del start
         return None

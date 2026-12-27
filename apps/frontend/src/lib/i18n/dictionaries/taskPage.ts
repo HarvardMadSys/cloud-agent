@@ -353,6 +353,9 @@ export const taskPageEn = english({
   'subscription.startTitle': 'Sign in to {account} to start {agent}',
   'subscription.startRuns': 'Your task starts automatically once you sign in.',
   'subscription.failedTitle': '{agent} is not signed in to {account} in this task',
+  'subscription.refusedTitle': '{account} did not accept the sign-in {agent} uses in this task',
+  'subscription.refusedMayPass': 'This may pass: try sending your message again first.',
+  'subscription.sendAgain': 'Send again',
   'subscription.failedResends': 'Your message will be sent again automatically after sign-in.',
   'subscription.failedSendAgain': 'Sign in, then send your message again.',
   'subscription.failedSendAgainFiles':

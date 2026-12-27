@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import time
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -31,6 +32,12 @@ from cloud_agent_host.container.chat_sandbox_models import (
     MemberProcessReceiptMissing,
 )
 from cloud_agent_host.container.guest_root_exec import GuestRootExec
+from cloud_agent_host.container.process_headroom import (
+    SANDBOX_PIDS_LIMIT,
+    ProcessHeadroom,
+    SandboxFull,
+    refused_a_process,
+)
 from cloud_agent_host.container.sandbox import (
     KATA_RUNTIME,
     ContainerBackend,
@@ -87,13 +94,13 @@ def _cleanup_failure(stderr: bytes) -> SandboxError:
     )
 
 
-def _reap_step(user_uid: int, baseline: bytes) -> member_preparation.MemberStep:
-    """Reap every process of ``user_uid`` that ``baseline`` does not name."""
+def _reap_step(user_uid: int) -> member_preparation.MemberStep:
+    """Reap every process of ``user_uid``."""
     return member_preparation.MemberStep(
         ("python3", "-I", MEMBER_REAPER_TARGET, "reap", str(user_uid)),
         timeout_s=30,
         failure=_cleanup_failure,
-        input_bytes=baseline,
+        input_bytes=b"",
         reaps=True,
     )
 
@@ -116,6 +123,7 @@ class MemberExecMixin(GuestRootExec):
     """Run bounded execs as a chat's members and fence their processes."""
 
     backend: ContainerBackend
+    _process_headroom: ProcessHeadroom
 
     def build_exec_command(
         self,
@@ -391,7 +399,7 @@ class MemberExecMixin(GuestRootExec):
         member_preparation.run_member_steps(
             self,
             spec,
-            _reap_step(user_uid, b""),
+            _reap_step(user_uid),
             stale,
             user_uid=user_uid,
             user_gid=user_gid,
@@ -460,14 +468,27 @@ class MemberExecMixin(GuestRootExec):
         user_uid: int,
         user_gid: int,
         baseline: tuple[tuple[int, int], ...],
+        resident: tuple[tuple[int, int], ...] | None,
     ) -> None:
         """Reap every member process not present in a fenced baseline.
+
+        A sign-in in one of the member's terminals stays whenever it was opened. ``resident`` is
+        the census from before the CLI's first prompt, ``None`` if this turn's is the first; what
+        it names is no sign-in (:mod:`.left_commands_reaper`).
 
         Runs as the member UID (the container has no CAP_KILL), validates start times against PID
         reuse, and repeats through SIGKILL so a process cannot escape by forking during cleanup.
         """
         self._validate_member_identity(spec, slot_id=slot_id, user_uid=user_uid)
-        step = _reap_step(user_uid, self._encode_member_processes(baseline))
+        request: dict[str, object] = {
+            "cli_closed": False,
+            "resident": self._canonical_member_processes(
+                baseline if resident is None else resident
+            ),
+            "baseline": self._canonical_member_processes(baseline),
+            "leaves_commands": False,
+        }
+        step = _left_commands_step(user_uid, request)
         member_preparation.run_member_steps(self, spec, step, user_uid=user_uid, user_gid=user_gid)
 
     def reap_member_processes_leaving_commands(
@@ -485,13 +506,15 @@ class MemberExecMixin(GuestRootExec):
 
         ``resident`` is the census from before the CLI's first prompt, so it names the CLI and no
         process of the agent's. Without ``started_too`` only commands that ``baseline``, the census
-        from before this turn, already names are left (:mod:`.left_commands_reaper`).
+        from before this turn, already names are left (:mod:`.left_commands_reaper`). A sign-in in
+        one of the member's terminals stays whenever it was opened.
         """
         self._validate_member_identity(spec, slot_id=slot_id, user_uid=user_uid)
         request: dict[str, object] = {
             "cli_closed": False,
             "resident": self._canonical_member_processes(resident),
             "baseline": self._canonical_member_processes(baseline),
+            "leaves_commands": True,
             "started_too": started_too,
         }
         step = _left_commands_step(user_uid, request)
@@ -549,11 +572,6 @@ class MemberExecMixin(GuestRootExec):
         return MemberExecMixin._parse_member_processes(
             "".join(f"{pid} {started}\n" for pid, started in processes).encode("ascii")
         )
-
-    @staticmethod
-    def _encode_member_processes(processes: tuple[tuple[int, int], ...]) -> bytes:
-        canonical = MemberExecMixin._canonical_member_processes(processes)
-        return "".join(f"{pid} {started}\n" for pid, started in canonical).encode("ascii")
 
     def operation_writer_uids(self, spec: ChatSandboxSpec) -> builtins.list[int]:
         """Enumerate active operation identities (:func:`writers.operation_writer_uids`)."""
@@ -626,6 +644,8 @@ class MemberExecMixin(GuestRootExec):
                 if isinstance(result.stderr, bytes)
                 else str(result.stderr or "")
             )
+            if isinstance(result.stdout, bytes) and refused_a_process(result):
+                raise SandboxFull("resident process cleanup found no process left in the sandbox")
             raise _member_kill_failure(result.returncode, stderr)
 
     def exec_capture(
@@ -643,6 +663,7 @@ class MemberExecMixin(GuestRootExec):
         observer: StageObserver | None = None,
         expected_container_id: str | None = None,
         max_stdout_bytes: int = EXEC_CAPTURE_LIMIT_BYTES,
+        headroom: bool = True,
     ) -> subprocess.CompletedProcess[bytes]:
         """Run one bounded command and capture its bytes.
 
@@ -653,6 +674,9 @@ class MemberExecMixin(GuestRootExec):
 
         ``expected_container_id`` fences the exec on that exact container, inspected first;
         otherwise a proven container is entered by id (:meth:`ExactContainer.exec_target`).
+
+        A command that a full sandbox refused runs again with room of its own
+        (:mod:`.process_headroom`), unless ``headroom`` is false.
         """
         current, proven = self.exact.exec_target(spec, expected_container_id)
         # Attaching and immediately closing an empty stdin can wedge the Kata shim; without an
@@ -670,20 +694,30 @@ class MemberExecMixin(GuestRootExec):
             user_gid=user_gid,
             container_id=current.container_id,
         )
+        capture = partial(
+            capture_bounded,
+            command,
+            env=self.exec_client_env(env),
+            input=input_bytes,
+            stdin=stdin,
+            timeout=timeout_s,
+            max_stdout_bytes=max_stdout_bytes,
+            max_stderr_bytes=EXEC_CAPTURE_LIMIT_BYTES,
+        )
         try:
             with substage(observer, "exec"):
-                result = capture_bounded(
-                    command,
-                    env=self.exec_client_env(env),
-                    input=input_bytes,
-                    stdin=stdin,
-                    timeout=timeout_s,
-                    max_stdout_bytes=max_stdout_bytes,
-                    max_stderr_bytes=EXEC_CAPTURE_LIMIT_BYTES,
-                )
+                result = capture()
+                # Docker may have read some of ``stdin`` already.
+                if headroom and stdin is None and refused_a_process(result):
+                    result = self._process_headroom.run_again(current.container_id, capture)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise SandboxError(f"chat sandbox exec failed: {exc}") from exc
         return self.exact.checked_exec(spec, proven, result)
+
+    def process_count(self, spec: ChatSandboxSpec) -> int | None:
+        """How many processes and threads the sandbox has, or ``None`` if Docker does not say."""
+        current, _proven = self.exact.exec_target(spec)
+        return self._process_headroom.processes(current.container_id)
 
     def pipe_member_exec(
         self,
@@ -791,38 +825,44 @@ _AWAIT_LAUNCH_SCRIPT = (
 )
 #: The member reaper's exit when no process receipt appeared in its wait.
 _REAPER_NO_RECEIPT = 125
-#: Wait for one PID/start receipt, verify it, and kill its process group.
+#: The reaper may start a process to wait with while the sandbox has fewer threads than this.
+_REAPER_SLEEPS_BELOW = SANDBOX_PIDS_LIMIT - 128
+#: Wait for one PID/start receipt, verify it, and kill its process group. Once there is a receipt,
+#: only builtins run until the group has ended: in a sandbox at its limit of processes the shell can
+#: start none. ``sleep`` is the exception, while the sandbox has room for one.
 _MEMBER_REAPER_SCRIPT = (
     'set -eu; expected_uid="$1"; pidfile="$2"; '
+    # In hundredths of a second.
+    'read_clock() { read -r clock rest < /proc/uptime; clock="${clock%.*}${clock#*.}"; }; '
     # kill -0 sees zombies too, and a delayed reap is not a surviving command, so look at each
     # process's state.
-    'group_alive() { kill -0 "-$pid" 2>/dev/null || return 1; '
+    'group_alive() { kill -0 "-$pid" 2>/dev/null || return 1; alive=1; threads=0; '
     "for task in /proc/[0-9]*/stat; do "
-    'read -r raw < "$task" 2>/dev/null || continue; '
-    'set -- ${raw##*) }; [ "${3:-}" = "$pid" ] || continue; '
-    'case "${1:-}" in Z|X) continue;; esac; return 0; '
-    "done; return 1; }; "
-    'attempt=0; ready=0; pid=""; started=""; '
+    '{ read -r raw < "$task"; } 2>/dev/null || continue; '
+    'set -- ${raw##*) }; threads="$((threads + ${18:-1}))"; '
+    '[ "${3:-}" = "$pid" ] || continue; '
+    'case "${1:-}" in Z|X) continue;; esac; alive=0; '
+    'done; return "$alive"; }; '
+    'ends_within() { read_clock; until="$((clock + $1))"; '
+    'while group_alive; do read_clock; [ "$clock" -lt "$until" ] || return 1; '
+    f'[ "$threads" -ge {_REAPER_SLEEPS_BELOW} ] || sleep 0.05; done; }}; '
+    "attempt=0; ready=0; "
     'while [ "$attempt" -lt 40 ]; do '
-    'receipt=$(cat -- "$pidfile" 2>/dev/null || :); set -- $receipt; '
-    'if [ "$#" -eq 2 ]; then pid="$1"; started="$2"; '
+    'pid=""; started=""; { read -r pid started < "$pidfile"; } 2>/dev/null || :; '
     'case "$pid" in ""|*[!0-9]*) ;; *) case "$started" in '
-    '""|*[!0-9]*) ;; *) ready=1; break;; esac;; esac; fi; '
+    '""|*[!0-9]*) ;; *) ready=1; break;; esac;; esac; '
     "attempt=$((attempt + 1)); sleep 0.05; done; "
     f'[ "$ready" = 1 ] || exit {_REAPER_NO_RECEIPT}; '
-    '[ "$(stat -c %u "/proc/$pid" 2>/dev/null || :)" = "$expected_uid" ] '
-    '|| { rm -f -- "$pidfile"; exit 0; }; '
-    'fields=$(sed "s/^[^)]*) //" "/proc/$pid/stat" 2>/dev/null || :); '
-    "set -- $fields; current_pgid=${3:-}; current_started=${20:-}; "
+    'owner=""; { while read -r key real owner rest; do [ "$key" != Uid: ] || break; owner=""; '
+    'done < "/proc/$pid/status"; } 2>/dev/null || :; '
+    '[ "$owner" = "$expected_uid" ] || exec rm -f -- "$pidfile"; '
+    'raw=""; { read -r raw < "/proc/$pid/stat"; } 2>/dev/null || :; '
+    "set -- ${raw##*) }; current_pgid=${3:-}; current_started=${20:-}; "
     '[ "$current_pgid" = "$pid" ] && [ "$current_started" = "$started" ] '
     '|| { rm -f -- "$pidfile"; exit 126; }; '
-    'kill -TERM "-$pid" 2>/dev/null || :; attempt=0; '
-    "while group_alive; do attempt=$((attempt + 1)); "
-    '[ "$attempt" -lt 40 ] || { kill -KILL "-$pid" 2>/dev/null || :; '
-    "attempt=0; while group_alive; do "
-    'attempt=$((attempt + 1)); [ "$attempt" -lt 100 ] || exit 124; '
-    "sleep 0.05; done; break; }; "
-    'sleep 0.05; done; rm -f -- "$pidfile"'
+    'kill -TERM "-$pid" 2>/dev/null || :; '
+    'ends_within 200 || { kill -KILL "-$pid" 2>/dev/null || :; ends_within 500 || exit 124; }; '
+    'exec rm -f -- "$pidfile"'
 )
 
 #: How long a killed command whose receipt is gone may take to finish exiting.
@@ -918,9 +958,9 @@ class _RetainedExecProcess(SandboxProcess):
                     user_uid=self._user_uid,
                     user_gid=self._user_gid,
                 )
-            except MemberProcessReceiptMissing:
+            except (MemberProcessReceiptMissing, SandboxFull):
                 # A resident CLI exits on its own after stdin EOF, and its launcher then deletes the
-                # receipt. A receipt missing while the exec still runs remains a failed kill.
+                # receipt. An exec that still runs after that remains a failed kill.
                 if not self._exits_within(_RECEIPT_EXIT_GRACE_S):
                     raise
         finally:

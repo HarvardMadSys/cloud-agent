@@ -39,9 +39,9 @@ from cloud_agent.api.deps import (
 from cloud_agent.api.errors import as_http_exception, error_response, typed_error
 from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.api.workspace_errors import _sandbox_manager_http_error
-from cloud_agent.application.model_connections import residency_credential
+from cloud_agent.application.model_connections import ResidencyGone, residency_credential
 from cloud_agent.application.pending_messages import settle_queue_when_possible
-from cloud_agent.application.residency import residency_ttl_s
+from cloud_agent.application.residency import close_due_residencies, residency_ttl_s
 from cloud_agent.application.ssh_servers import push_ssh_access
 from cloud_agent.application.turn_claim import ClaimStorage, hand_over_claim
 from cloud_agent.attachments.models import AttachmentLeaseLost, AttachmentView
@@ -722,13 +722,16 @@ async def worker_establish_shared_sandbox_residency(
     )
     if row is None:
         raise _lease_lost()
-    credential, revision, plan = await residency_credential(
-        job_store,
-        job=row,
-        row=row,
-        host=str(host["host"]),
-        fence={"job_id": job_id, **claims},
-    )
+    try:
+        credential, revision, plan = await residency_credential(
+            job_store,
+            job=row,
+            row=row,
+            host=str(host["host"]),
+            fence={"job_id": job_id, **claims},
+        )
+    except ResidencyGone as exc:
+        raise _lease_lost() from exc
     if not credential and not is_subscription_source(row.get("model_connection_id")):
         # A resident process outlives an attempt-scoped token. Only an owner's own
         # subscription has no credential to hand over.
@@ -848,6 +851,7 @@ async def worker_settle_thread_sandbox(
         native_session_id=body.native_session_id,
         base_sha=body.base_sha,
         idle_timeout_seconds=body.idle_timeout_seconds,
+        prompt_lost=body.prompt_lost,
     )
     if row is None:
         raise _lease_lost()
@@ -1155,6 +1159,16 @@ async def worker_finish(
                     "job_id": job_id,
                     "thread_id": job.get("thread_id"),
                 },
+                exc_info=True,
+            )
+    if job["cancel_requested"]:
+        try:
+            await close_due_residencies(job_store, str(job["thread_id"]))
+        except Exception:
+            # The maintenance pass closes it.
+            logger.warning(
+                "agent_stopped_turn_process_close_failed",
+                extra={"event": "agent_stopped_turn_process_close_failed", "job_id": job_id},
                 exc_info=True,
             )
     # Before the acknowledgement: the page stops polling when it sees no next

@@ -18,7 +18,12 @@ from cloud_agent_host.container.chat_sandbox_models import (
     SandboxRestoreFailed,
 )
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.driver_errors import AgentChoiceRefused, DriverError, NativeSessionGone
+from cloud_agent_host.driver_errors import (
+    AgentChoiceRefused,
+    DriverError,
+    ForkPointTooFar,
+    NativeSessionGone,
+)
 from cloud_agent_host.environment_preparation import EnvironmentPreparation, EnvironmentScriptFailed
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.operation_call import SandboxManagerCall
@@ -83,6 +88,8 @@ _OWNER_READABLE = (
     SessionLeaseLost,
     SubscriptionSignInRequired,
 )
+#: A fork also says that its turn could not be found in time.
+_FORK_READABLE = (*_OWNER_READABLE, ForkPointTooFar)
 #: A run also records why the agent refused what the owner chose for it.
 _RUN_READABLE = (*_OWNER_READABLE, AgentChoiceRefused)
 #: The most of a hidden failure's text one log record holds.
@@ -203,7 +210,7 @@ def workspace_error_detail(exc: Exception) -> str | None:
 
 def fork_error_detail(exc: Exception, *, secrets_by_name: Mapping[str, str]) -> str | None:
     """As :func:`terminal_error_detail`, for a fork, whose failure may quote the agent's CLI."""
-    if isinstance(exc, _OWNER_READABLE):
+    if isinstance(exc, _FORK_READABLE):
         return None
     _log_hidden_cause("fork", exc, SecretRedactor(secrets_by_name))
     return FORK_FAILED

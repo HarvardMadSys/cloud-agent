@@ -283,6 +283,18 @@ def repeats_safely(operation: dict[str, Any]) -> bool:
     return kind in {"inspect", "import", "extend", "retire", "rotate", "discard", "upgrade"}
 
 
+def chosen_node_type(configuration: dict[str, Any]) -> str | None:
+    """The node type a provider configuration's hardware binding names, if any."""
+    binding = configuration.get("node_type_binding") or "phystype"
+    value = (configuration.get("bindings") or {}).get(binding)
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def prefers_node_types(configuration: dict[str, Any]) -> bool:
+    """Whether a provider configuration lists node types to try in order, and fixes none."""
+    return bool(configuration.get("node_types")) and chosen_node_type(configuration) is None
+
+
 def refused_for_capacity(operation: dict[str, Any], candidate: dict[str, Any]) -> bool:
     """Whether a waiting acquisition's create was refused for capacity, creating nothing.
 
@@ -757,6 +769,7 @@ _RELEASE_EVIDENCE_SOURCES = {
     "delete_acknowledged",
     "provider_terminal",
     "expired_not_found",
+    "not_found_after_delete",
     "never_created",
     ADMINISTRATOR_STATED_GONE,
 }

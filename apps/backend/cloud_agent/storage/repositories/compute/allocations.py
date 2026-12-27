@@ -14,6 +14,7 @@ from cloud_agent.storage._sql.compute_inventory import (
     load_allocations,
     load_hosts,
     load_scheduling_operations,
+    load_taken_as_gone,
 )
 from cloud_agent.storage._sql.compute_observation import (
     TERMINAL_STATES,
@@ -428,6 +429,8 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 raise StorageConflict(ConflictCode.RESOURCE_RELEASE_REQUIRED)
             if allocation.get("autoscaling_owned") and not terminal:
                 raise StorageConflict(ConflictCode.AUTOSCALING_MEMBER_ACTIVE)
+            if await load_taken_as_gone(conn, allocation_id):
+                raise StorageConflict(ConflictCode.DELETION_NOT_CONFIRMED)
             await cancel_enroll_tokens(conn, hosts)
             await conn.execute("DELETE FROM agent_runner_hosts WHERE host=ANY($1::text[])", hosts)
             await conn.execute(
@@ -496,7 +499,8 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 row["id"] for row in allocations if row.get("observed_state") not in TERMINAL_STATES
             ]
             operations, lifecycle = await load_scheduling_operations(conn, ids, _row)
-            return ComputeSchedulingSnapshot(allocations, operations, lifecycle)
+            gone = await load_taken_as_gone(conn)
+            return ComputeSchedulingSnapshot(allocations, operations, lifecycle, gone)
 
     @override
     async def server_inventory(self) -> dict[str, Any]:

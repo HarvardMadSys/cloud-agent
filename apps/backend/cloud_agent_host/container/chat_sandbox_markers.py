@@ -2,7 +2,8 @@
 
 A marker is a small root-owned file the sandbox user can neither write nor forge. In a running
 container, fixed programs run as guest root read and write it, with request data only in argv and
-stdin; a stopped container's final marker is copied through ``docker cp``. Absence is the only soft
+stdin. The final marker is copied through ``docker cp`` in a stopped container, and in a running one
+that can start no program, such as a sandbox at its limit of processes. Absence is the only soft
 outcome: a symlink, a non-regular file, an unexpected owner, mode or link count, an oversized payload
 or an identity race fails closed.
 """
@@ -291,6 +292,11 @@ def _stderr_tail(result: subprocess.CompletedProcess[bytes]) -> str:
     return result.stderr.decode("utf-8", "replace")[-300:]
 
 
+def _never_ran(result: subprocess.CompletedProcess[bytes]) -> bool:
+    """Whether Docker could not start a marker program, or it was killed. None exits like this."""
+    return result.returncode > 125
+
+
 class ArchiveMarkersMixin(WorkspaceFilesMixin):
     """Read and write a chat container's private markers; part of ``ChatSandboxManager``."""
 
@@ -317,6 +323,7 @@ class ArchiveMarkersMixin(WorkspaceFilesMixin):
         expected_container_id: str,
         *extra_args: str,
         input_bytes: bytes | None = None,
+        headroom: bool = True,
     ) -> subprocess.CompletedProcess[bytes]:
         """Run one marker program as guest root in the exact container."""
         return self.exec_capture(
@@ -339,13 +346,19 @@ class ArchiveMarkersMixin(WorkspaceFilesMixin):
             user_uid=0,
             user_gid=0,
             expected_container_id=expected_container_id,
+            headroom=headroom,
         )
 
     def _read_marker(
         self, spec: ChatSandboxSpec, marker: _Marker, expected_container_id: str
     ) -> bytes | None:
         """Read one marker from the running container, or ``None`` when it is absent."""
-        result = self._run_marker_program(spec, _READ_PROGRAM, marker, expected_container_id)
+        return self._read_result(
+            marker, self._run_marker_program(spec, _READ_PROGRAM, marker, expected_container_id)
+        )
+
+    @staticmethod
+    def _read_result(marker: _Marker, result: subprocess.CompletedProcess[bytes]) -> bytes | None:
         if result.returncode == _ABSENT:
             return None
         if result.returncode != 0:
@@ -373,6 +386,10 @@ class ArchiveMarkersMixin(WorkspaceFilesMixin):
             "1" if replace_existing else "0",
             input_bytes=payload,
         )
+        self._require_written(marker, result)
+
+    @staticmethod
+    def _require_written(marker: _Marker, result: subprocess.CompletedProcess[bytes]) -> None:
         if result.returncode != 0:
             raise SandboxError(f"{marker.what} could not be persisted: " + _stderr_tail(result))
 
@@ -462,14 +479,31 @@ class ArchiveMarkersMixin(WorkspaceFilesMixin):
         """
         _FINAL.check(payload)
         self._require_marker_container(spec, expected_container_id, running=True)
-        self._write_marker(spec, _FINAL, payload, expected_container_id, replace_existing=True)
+        result = self._run_marker_program(
+            spec,
+            _WRITE_PROGRAM,
+            _FINAL,
+            expected_container_id,
+            "1",
+            input_bytes=payload,
+            headroom=False,
+        )
+        if _never_ran(result):
+            self._copy_final_marker_in(spec, payload, expected_container_id, running=True)
+            return
+        self._require_written(_FINAL, result)
 
     def read_running_final_archive_marker(
         self, spec: ChatSandboxSpec, *, expected_container_id: str
     ) -> bytes | None:
         """Read a running container's final marker."""
         self._require_marker_container(spec, expected_container_id, running=True)
-        return self._read_marker(spec, _FINAL, expected_container_id)
+        result = self._run_marker_program(
+            spec, _READ_PROGRAM, _FINAL, expected_container_id, headroom=False
+        )
+        if _never_ran(result):
+            return self._copy_final_marker_out_optional(spec, expected_container_id, running=True)
+        return self._read_result(_FINAL, result)
 
     def clear_final_archive_marker(
         self, spec: ChatSandboxSpec, *, expected_container_id: str
@@ -486,7 +520,12 @@ class ArchiveMarkersMixin(WorkspaceFilesMixin):
         self, spec: ChatSandboxSpec, *, expected_container_id: str
     ) -> bytes:
         """Copy the final marker out of a stopped container, checking its tar entry first."""
-        self._require_marker_container(spec, expected_container_id, running=False)
+        return self._copy_final_marker_out(spec, expected_container_id, running=False)
+
+    def _copy_final_marker_out(
+        self, spec: ChatSandboxSpec, expected_container_id: str, *, running: bool
+    ) -> bytes:
+        self._require_marker_container(spec, expected_container_id, running=running)
         with tempfile.TemporaryFile(prefix="cloud-agent-final-archive-marker-") as archive:
             self.export_archive(
                 spec,
@@ -525,8 +564,13 @@ class ArchiveMarkersMixin(WorkspaceFilesMixin):
         self, spec: ChatSandboxSpec, *, expected_container_id: str
     ) -> bytes | None:
         """Read a stopped container's final marker, or ``None`` when Docker finds no such file."""
+        return self._copy_final_marker_out_optional(spec, expected_container_id, running=False)
+
+    def _copy_final_marker_out_optional(
+        self, spec: ChatSandboxSpec, expected_container_id: str, *, running: bool
+    ) -> bytes | None:
         try:
-            return self.read_final_archive_marker(spec, expected_container_id=expected_container_id)
+            return self._copy_final_marker_out(spec, expected_container_id, running=running)
         except FileNotFoundError as exc:
             # export_archive raises exactly this for the missing source path; a file missing on the
             # host is another failure, and must still prevent activation.
@@ -542,7 +586,12 @@ class ArchiveMarkersMixin(WorkspaceFilesMixin):
         A partial copy leaves an invalid marker and so fails closed.
         """
         _FINAL.check(payload)
-        current = self._require_marker_container(spec, expected_container_id, running=False)
+        self._copy_final_marker_in(spec, payload, expected_container_id, running=False)
+
+    def _copy_final_marker_in(
+        self, spec: ChatSandboxSpec, payload: bytes, expected_container_id: str, *, running: bool
+    ) -> None:
+        current = self._require_marker_container(spec, expected_container_id, running=running)
         parent, _, directory_name = INITIAL_ARCHIVE_MARKER_ROOT.rpartition("/")
         with tempfile.TemporaryFile(prefix="cloud-agent-final-archive-marker-write-") as archive:
             with tarfile.open(fileobj=archive, mode="w") as payload_archive:
@@ -563,9 +612,7 @@ class ArchiveMarkersMixin(WorkspaceFilesMixin):
             )
         if result.returncode != 0:
             raise SandboxError(
-                "stopped final archive marker could not be persisted: " + _stderr_tail(result)
+                "copied final archive marker could not be persisted: " + _stderr_tail(result)
             )
-        if payload != self.read_final_archive_marker(
-            spec, expected_container_id=expected_container_id
-        ):
-            raise SandboxError("stopped final archive marker failed verification")
+        if payload != self._copy_final_marker_out(spec, expected_container_id, running=running):
+            raise SandboxError("copied final archive marker failed verification")

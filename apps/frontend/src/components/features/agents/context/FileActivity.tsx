@@ -87,6 +87,7 @@ export function FileActivity({
         { text: t('files.churnTip') },
         { text: t('files.churnUnknownTip') },
         { text: t('files.unattributedTip') },
+        ...(view?.totals.incomplete_changes ? [{ text: t('files.incompleteTip') }] : []),
         {
           text: view
             ? `${coverageDetail(view, t)} ${t('files.coverage.notGit')}`
@@ -243,6 +244,11 @@ function Headline({ view }: { view: FileActivityApi }) {
         <span className={CHANGE_INK.deleted}>−{compactCount(totals.removed)}</span>
         {partial ? ` ${t('files.churnPartial')}` : null}
       </span>
+      {totals.incomplete_changes > 0 ? (
+        <span className="text-status-warning" title={t('files.incompleteTip')}>
+          {t('files.incomplete')}
+        </span>
+      ) : null}
       {unattributed > 0 ? (
         <span title={t('files.unattributedTip')}>
           {t('files.unattributed', { count: compactCount(unattributed) })}

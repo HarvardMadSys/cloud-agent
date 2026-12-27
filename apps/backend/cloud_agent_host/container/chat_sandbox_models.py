@@ -378,6 +378,7 @@ class ChatSandboxInspection:
     #: ``--tmpfs`` destinations, which Docker lists apart from the other mounts.
     tmpfs: tuple[str, ...] = ()
     started_at: str = ""
+    pids_limit: int | None = None
 
 
 @dataclass

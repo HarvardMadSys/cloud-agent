@@ -12,15 +12,26 @@ block and reports it whole when it ends, previewing the answer as it is written.
 from __future__ import annotations
 
 import contextlib
+import json
+import queue
 import secrets
+import time
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.bounded_output import HeldOutput
-from cloud_agent_host.driver_errors import AgentChoiceRefused, NativeSessionGone
+from cloud_agent_host.driver_errors import (
+    AgentChoiceRefused,
+    NativeSessionGone,
+    QuestionWriteRefused,
+    StaleActivationWrite,
+)
 from cloud_agent_host.drivers import (
     DriverError,
+    HarnessTurn,
     JsonResidentSession,
     JsonResidentTurn,
+    LaunchContext,
+    LiveDriver,
     TurnInput,
 )
 from cloud_agent_host.harness_event import LINE, HarnessEvent
@@ -32,12 +43,15 @@ from cloud_agent_host.runtimes import (
     THINKING,
     TOOL_RESULT,
     TOOL_USE,
+    USAGE,
     cut_by_runner,
     one_of,
     sent_whole_chars,
 )
 from cloud_agent_host.runtimes.acp.adapter import AcpRuntime
 from cloud_agent_host.runtimes.acp.failures import AUTH_REQUIRED_CODE
+from cloud_agent_host.runtimes.acp.own_turns import GrokWork, OwnCalls, SharedOutput
+from cloud_agent_host.runtimes.acp.reports import exit_code
 from cloud_agent_host.runtimes.events import _payload_text, session_title_payload
 from cloud_agent_host.runtimes.unreadable import (
     OPTIONAL_OBJECT,
@@ -51,6 +65,8 @@ from cloud_agent_shared.event_payloads import bound_event_payload
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from cloud_agent_host.container.sandbox import SandboxProcess
 
 #: The ACP version this client speaks.
@@ -79,8 +95,37 @@ _STOPPED = {
 }
 #: The permission options allowed, best first: once, so nothing is remembered.
 _ALLOW_KINDS = ("allow_once", "allow_always")
+#: A vendor that has failed for this long without one answer fails the turn. Grok Build would
+#: go on for 23 minutes (1.0.92).
+FAILING_S = 5 * 60.0
 #: The requests that open an existing session.
 _RESUMES = ("session/resume", "session/load")
+#: The updates by which an agent shows that it works.
+_WORKS = frozenset({"agent_message_chunk", "agent_thought_chunk", "tool_call"})
+_CALLS = frozenset({"tool_call", "tool_call_update"})
+#: An update of a call that the agent made between two turns is kept whole up to this length.
+_KEPT_UPDATE_CHARS = 64_000
+#: Why a prompt failed that the agent cancelled and nobody stopped: before it did anything, and
+#: later.
+_CANCELLED = "it was cancelled before it began. Send the message again."
+_CUT_SHORT = "it was cancelled before it finished."
+#: How long after stopping a turn of the agent's own its next update has it stopped again.
+STOP_AGAIN_S = 1.0
+#: A prompt waits until the agent has been quiet for this long after a turn of its own, but no
+#: longer than the second.
+OWN_TURN_QUIET_S = 0.5
+OWN_TURN_END_S = 5.0
+#: How long a prompt waits once the agent has read a cancel. Antigravity cancelled a prompt that
+#: came at once.
+CANCEL_TAKES_S = 0.2
+#: No agent has this method, so each answers it with an error, right after what it read before
+#: (Grok Build 1.0.92, Muse Code 1.4.25, Antigravity 1.5.25).
+CANCEL_READ = "_cloud_agent/cancel_read"
+#: How long a prompt waits to hear of the end of the commands that the turn before left.
+LEFT_CALLS_END_S = 1.0
+#: How long a run waits for Grok to take the result of a subagent that has ended. Grok does so
+#: at once, or not at all when an earlier turn took that result too.
+TAKES_RESULT_S = 2.0
 
 
 def _mapping(value: Any) -> dict[str, Any]:
@@ -110,11 +155,43 @@ class AcpTurn(JsonResidentTurn[AcpRuntime]):
         #: Each tool call's title, for its result; and the calls with results.
         self.tool_names: dict[str, str] = {}
         self.finished_tools: set[str] = set()
+        #: The calls of an earlier turn, or of a turn of the agent's own, whose updates still come.
+        self.earlier_calls = session.earlier_calls
+        #: The prompt's blocks, and whether they were sent once more.
+        self.prompt: list[dict[str, str]] = []
+        self.sent_again = False
+        #: Whether the agent worked on the prompt since it was sent.
+        self.worked = False
+        #: Since when the vendor has failed without an answer, and why the turn was given up.
+        self.failing_since: float | None = None
+        self.gave_up = ""
+        #: Whether the agent has said that the owner's prompt runs, and has answered it.
+        self.begun = self.answered = False
+        #: Whether a command of an earlier turn ended during this one.
+        self.told_of_earlier = False
+        #: The prompt whose updates are shown, and whether a new one began.
+        self.shown_prompt: str | None = None
+        self.new_prompt = False
+        #: The file of a call that the agent named only after the call's use.
+        self.tool_files: dict[str, str] = {}
+        #: A call that came without its kind, until the next update, which adds it.
+        self.unkinded: dict[str, Any] | None = None
 
     @property
     def stopped(self) -> bool:
         """Whether a Stop has interrupted this turn."""
         return self._cancelled
+
+    @property
+    def settled(self) -> bool:
+        """Whether the agent answered the prompt, so that its session goes on."""
+        return self._saw_native_result
+
+    def flush_events(self) -> list[HarnessEvent]:
+        """Show the call that still waits for its kind too."""
+        session = self._session
+        assert isinstance(session, AcpSession)
+        return [*super().flush_events(), *session.held_use(self, "")]
 
 
 class AcpSession(JsonResidentSession[AcpRuntime]):
@@ -126,6 +203,32 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
     #: The answer's last piece while it reads as the agent's notice that the turn failed: an
     #: error if the prompt's answer comes next, else a piece like the others.
     _notice = ""
+
+    def __init__(
+        self,
+        driver: LiveDriver[AcpRuntime],
+        context: LaunchContext,
+        *,
+        resume_session_id: str | None = None,
+    ) -> None:
+        super().__init__(driver, context, resume_session_id=resume_session_id)
+        #: The process's output once a turn has ended, read between turns too.
+        self._output: SharedOutput | None = None
+        #: The turns and subagents of its own that the agent reports (Grok Build).
+        self._work = GrokWork()
+        #: When the agent last did something by itself between turns, and was last stopped.
+        self._own_work_at = self._stopped_at = float("-inf")
+        #: How many cancels it was sent between turns, and when it had read the last one;
+        #: ``None`` until it has.
+        self._cancels = 0
+        self._cancel_read_at: float | None = float("-inf")
+        #: The calls of the turn before, whose last updates can come during the next.
+        self.earlier_calls: set[str] = set()
+        #: Those of them that had not ended with it.
+        self._left_calls: set[str] = set()
+        #: The line by which the agent named its session between turns, for the next turn to tell.
+        self._named = ""
+        self._own_calls = OwnCalls()
 
     # -- the process ---------------------------------------------------------
 
@@ -179,7 +282,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         if error is None:
             return _mapping(value.get("result"))
         if _mapping(error).get("code") == AUTH_REQUIRED_CODE:
-            raise SubscriptionSignInRequired(self.runtime.vendor)
+            raise self._signed_out()
         if method in _RESUMES and self.runtime.session_gone(_mapping(error)):
             raise NativeSessionGone(f"{self.runtime.agent} no longer has this chat's session")
         # Masked here: the sandbox manager answers with this error's text, and may cut it again.
@@ -222,6 +325,9 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         self.runtime.session_id = session_id
         self.list_models(_offered_models(result))
         self._select_thought_level(self._select_model(result))
+        if self._resume_session_id and self.runtime.works_when_resumed:
+            self._own_work_at = time.monotonic() - OWN_TURN_QUIET_S
+            self._watch_output()
 
     def _resume(self, params: dict[str, Any], capabilities: dict[str, Any]) -> dict[str, Any]:
         """Open the chat's session again; :class:`NativeSessionGone` if the agent has it no more.
@@ -298,11 +404,13 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         params = {"sessionId": self.runtime.session_id, "configId": option_id, "value": value}
         return self._call("session/set_config_option", params, what=what)
 
-    def _answer_request(self, value: dict[str, Any], turn: AcpTurn | None = None) -> None:
+    def _answer_request(
+        self, value: dict[str, Any], turn: AcpTurn | None = None, *, refused: bool = False
+    ) -> None:
         """Answer one request of the agent's: allow a permission once, refuse the rest.
 
-        After a Stop the agent still waits for the answer before it can end the prompt. ACP
-        has a cancelled prompt's permissions answered ``cancelled``.
+        ``refused`` allows nothing. After a Stop the agent still waits for the answer before it
+        can end the prompt. ACP has a cancelled prompt's permissions answered ``cancelled``.
         """
         method = value.get("method")
         if method == "session/request_permission":
@@ -314,7 +422,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
                 and isinstance(option.get("optionId"), str)
             }
             chosen = next((choices[kind] for kind in _ALLOW_KINDS if kind in choices), None)
-            if turn is not None and turn.stopped:
+            if refused or (turn is not None and turn.stopped):
                 chosen = None
             outcome = (
                 {"outcome": "selected", "optionId": chosen} if chosen else {"outcome": "cancelled"}
@@ -325,26 +433,370 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             answer = {"error": {"code": METHOD_NOT_FOUND, "message": message}}
         self._send({"id": value.get("id"), **answer}, activation=turn, allow_ended_activation=True)
 
+    # -- between turns -------------------------------------------------------
+
+    def turn_finished(self) -> None:
+        """Watch the agent until the next turn, and end what it still does for this one."""
+        turn = self._live_turn
+        if not isinstance(turn, AcpTurn) or not turn.settled or not self.process_alive():
+            return
+        self.earlier_calls = set(turn.reported_tools)
+        # Muse Code answers the end of an earlier command in a turn of its own, right after this.
+        self._own_work_at = time.monotonic() if turn.told_of_earlier else float("-inf")
+        self._left_calls = turn.reported_tools - turn.finished_tools
+        self._watch_output()
+        if self._work.goes_on or self._work.own_prompt is not None:
+            self._stop_own_work()
+
+    def start_turn(self, turn_input: TurnInput) -> HarnessTurn[AcpRuntime]:
+        """Take the output back, once a turn of the agent's own that was stopped has ended."""
+        self.ensure_started(model=turn_input.model, reasoning_effort=turn_input.reasoning_effort)
+        if self._output is not None:
+            began = time.monotonic()
+            while not self._is_quiet(waited=time.monotonic() - began):
+                time.sleep(0.02)
+            if self._own_work_at > float("-inf"):
+                # A turn of the agent's own is silent until the vendor's first token.
+                self._stop_own_work()
+            self._take_output(max(began + OWN_TURN_END_S, time.monotonic() + CANCEL_TAKES_S))
+        # What the turn before left was stopped with it.
+        self._work.agents.clear()
+        self._work.wakes.clear()
+        return super().start_turn(turn_input)
+
+    def _take_output(self, until: float) -> None:
+        """Take the output back for a turn once the last cancel has had its time.
+
+        What the agent did since can have needed another one.
+        """
+        assert self._output is not None
+        while True:
+            while not self._cancel_done() and time.monotonic() < until:
+                time.sleep(0.01)
+            self._output.watch(False)
+            if self._cancel_done() or time.monotonic() >= until:
+                return
+            self._output.watch(True)
+
+    def _cancel_done(self) -> bool:
+        """Whether the agent has read the last cancel and has had its time to act on it."""
+        read_at = self._cancel_read_at
+        return read_at is not None and time.monotonic() >= read_at + CANCEL_TAKES_S
+
+    def _is_quiet(self, waited: float) -> bool:
+        """Whether a prompt that has ``waited`` can go to the agent.
+
+        One sent as the agent hears that its command ended would run behind the turn it starts
+        for that, and Muse Code and Antigravity do not tell the two apart.
+        """
+        if self._left_calls and waited < LEFT_CALLS_END_S:
+            return False
+        quiet = time.monotonic() - self._own_work_at >= OWN_TURN_QUIET_S
+        return quiet or waited >= OWN_TURN_END_S
+
+    def close(self) -> None:
+        """Close the session and stop reading."""
+        super().close()
+        if self._output is not None:
+            self._output.close()
+
+    def _watch_output(self) -> None:
+        """Read what the agent does until a turn begins."""
+        # Without a thread to spare, the next turn reads it.
+        with contextlib.suppress(RuntimeError):
+            self._read_shared().watch(True)
+
+    def _read_shared(self) -> SharedOutput:
+        if self._output is None:
+            assert self._lines is not None
+            self._lines = self._output = SharedOutput(self._lines, self._between_turns)
+        return self._output
+
+    def _between_turns(self, line: str) -> None:
+        """Stop a turn that the agent starts by itself: nobody could see it or stop it.
+
+        It works on the owner's plan. What it was about, such as a command that ended, stays in
+        the agent's conversation, so that the next turn knows of it.
+        """
+        value = self._object(line)
+        if value is None:
+            return
+        if "method" not in value and value.get("id") == self._read_mark():
+            self._cancel_read_at = time.monotonic()
+            return
+        if "method" in value and "id" in value:
+            with contextlib.suppress(DriverError):
+                self._answer_request(value, refused=True)
+        self._work.note(value, self.runtime.session_id)
+        update = _mapping(_mapping(value.get("params")).get("update"))
+        if self._left_calls and _finished(update):
+            self._left_calls.discard(str(update.get("toolCallId")))
+            self._own_work_at = time.monotonic()
+            # Too early where the turn that the agent starts for that has not begun.
+            self._cancel()
+        if _mapping(value.get("params")).get("sessionId") == self.runtime.session_id:
+            self._keep_for_next_turn(update, line)
+        # A subagent's updates count too, which name a session of its own.
+        works = value.get("method") == "session/update" and one_of(
+            update.get("sessionUpdate"), _WORKS
+        )
+        if not works and self._work.own_prompt is None and not self._work.agents:
+            return
+        self._own_work_at = time.monotonic()
+        if time.monotonic() - self._stopped_at >= STOP_AGAIN_S:
+            self._stop_own_work()
+
+    def _shortened(self, update: dict[str, Any]) -> dict[str, Any]:
+        """An update of a call without what no row shows, and a long one with its output cut.
+
+        Grok repeats a command's output as a list of bytes, several times as long.
+        """
+        output, failed = self._outcome(update)
+        if "rawOutput" in update:
+            block = {"type": "text", "text": output}
+            file = _named_file(update)
+            update = {
+                **{key: value for key, value in update.items() if key != "rawOutput"},
+                "status": "failed" if failed else update.get("status"),
+                "content": [block],
+                "locations": [file] if file else [],
+            }
+        if len(json.dumps(update)) <= _KEPT_UPDATE_CHARS:
+            return update
+        shown = {"title": str(update.get("title") or ""), "output": output}
+        shown = cut_by_runner(shown, title=_TOOL_NAME_CHARS, output=_TOOL_OUTPUT_CHARS)
+        file = _named_file(update)
+        return {
+            **{key: update.get(key) for key in ("sessionUpdate", "toolCallId", "kind")},
+            "status": "failed" if failed else update.get("status"),
+            "title": shown["title"],
+            "content": [{"type": "text", "text": shown["output"]}],
+            "locations": [file] if file else [],
+        }
+
+    def _keep_for_next_turn(self, update: dict[str, Any], line: str) -> None:
+        """Keep the name the agent gave its session, and the calls it made by itself."""
+        kind, call_id = update.get("sessionUpdate"), str(update.get("toolCallId") or "")
+        if kind == "session_info_update" and session_title_payload(update.get("title")):
+            self._named = line
+        elif kind == "tool_call" and call_id and call_id not in self._own_calls:
+            self._own_calls.begin(call_id, self._shortened(update))
+        elif kind == "tool_call_update" and call_id in self._own_calls:
+            if _finished(update):
+                self._own_calls.end(call_id, self._shortened(update))
+            else:
+                self._own_calls.add(call_id, self._shortened(update))
+
+    def _kept_lines(self) -> Iterator[str]:
+        """What the agent did between the turns, for the turn that begins."""
+        calls, self._own_calls = self._own_calls, OwnCalls()
+        named, self._named = self._named, ""
+        for update in calls.updates():
+            params = {"sessionId": self.runtime.session_id, "update": update}
+            yield json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": params})
+        if named:
+            yield named
+
+    def _stop_own_work(self) -> None:
+        """Cancel what the agent does by itself; Grok Build ends its subagents too."""
+        self._stopped_at = time.monotonic()
+        self._cancel()
+
+    def _cancel(self) -> None:
+        self._cancels += 1
+        self._cancel_read_at = None
+        params = {"sessionId": self.runtime.session_id}
+        try:
+            self._send({"method": "session/cancel", "params": params})
+            # Nothing answers a cancel. An agent that stood still reads it late, so the prompt
+            # waits for the answer to a request after it: that there is no such method.
+            self._send({"id": self._read_mark(), "method": CANCEL_READ, "params": params})
+        except DriverError:
+            self._cancel_read_at = time.monotonic()
+
+    def _read_mark(self) -> str:
+        return f"cancel-read-{self._cancels}"
+
     # -- a turn --------------------------------------------------------------
+
+    def turn_lines(self, turn: JsonResidentTurn[AcpRuntime]) -> Iterator[str]:
+        """The turn's lines, the prompt's answer last.
+
+        Grok Build answers while subagents it started still work, and takes their results in
+        turns of its own. The run goes on until then, and fails if the last of them did.
+        """
+        assert isinstance(turn, AcpTurn)
+        yield from self._kept_lines()
+        answer: str | None = None
+        lines = super().turn_lines(turn)
+        while answer is None or self._work.goes_on:
+            line = next(lines) if answer is None else self._line_after_answer()
+            if line is None:
+                self._work.wakes.clear()
+                break
+            value = self.read_line(line) or {}
+            if self._work.note(value, self.runtime.session_id):
+                self._owners_prompt_runs(turn)
+            turn.worked = turn.worked or self._works_on(value, turn)
+            self._limit_retries(value, turn)
+            if answer is None and self._cancelled_unasked(value, turn):
+                if self._sent_again(turn):
+                    yield line
+                    continue
+                if not turn.stopped:
+                    reason = turn.gave_up or (_CUT_SHORT if turn.worked else _CANCELLED)
+                    line = self._failed_answer(line, {"message": reason})
+            if answer is None and self._answers_too_early(value, turn):
+                answer, turn.answered, self._work.error = line, True, None
+                continue
+            yield line
+        assert answer is not None
+        # Given up only now, the prompt's own answer still stands.
+        if self._work.error is not None and not turn.gave_up:
+            answer = self._failed_answer(answer, self._work.error)
+        yield answer
+
+    @staticmethod
+    def _failed_answer(answer: str, error: dict[str, Any]) -> str:
+        """The prompt's answer as a failure. Its result stays, since that can hold the usage."""
+        return json.dumps({**json.loads(answer), "error": error})
+
+    def _limit_retries(self, value: dict[str, Any], turn: AcpTurn) -> None:
+        """Stop the turn once the vendor has failed the session for too long.
+
+        A subagent's requests count for nothing: the agent that waits for it can be at work
+        itself, and the cancel would end that too. Nor does a request beside a running call.
+        """
+        params = _mapping(value.get("params"))
+        if params.get("sessionId") != self.runtime.session_id:
+            return
+        retry = self.runtime.model_retry(value)
+        if retry is None:
+            update = _mapping(params.get("update"))
+            if value.get("method") == "session/update" and one_of(
+                update.get("sessionUpdate"), _WORKS
+            ):
+                turn.failing_since = None
+            return
+        if turn.unkinded is not None or not turn.reported_tools <= turn.finished_tools:
+            return
+        now = time.monotonic()
+        turn.failing_since = turn.failing_since or now
+        if turn.gave_up or now - turn.failing_since < FAILING_S:
+            return
+        turn.gave_up = retry["message"] or "the model provider keeps failing"
+        with contextlib.suppress(StaleActivationWrite):  # The owner stopped it just now.
+            cancelled = {"sessionId": self.runtime.session_id}
+            self._send({"method": "session/cancel", "params": cancelled}, activation=turn)
+
+    def _works_on(self, value: dict[str, Any], turn: AcpTurn) -> bool:
+        """Whether a line shows that the agent has begun the turn's prompt.
+
+        What it reports as its process starts, and the late end of an earlier call, do not. A
+        call that begins does, a subagent's too, because the prompt sent again could repeat it.
+        """
+        params = _mapping(value.get("params"))
+        update = _mapping(params.get("update"))
+        if value.get("method") != "session/update":
+            return False
+        kind, call_id = update.get("sessionUpdate"), update.get("toolCallId")
+        if kind == "tool_call":
+            return True
+        if params.get("sessionId") != self.runtime.session_id:
+            return False
+        if kind == "tool_call_update":
+            return not (isinstance(call_id, str) and call_id in turn.earlier_calls)
+        prompt = self._work.prompt_of(value)
+        return one_of(kind, _WORKS) and not (prompt is not None and self._work.is_own(prompt))
+
+    def _cancelled_unasked(self, value: dict[str, Any], turn: AcpTurn) -> bool:
+        """Whether the agent answers the prompt as cancelled though nobody stopped the turn.
+
+        An agent that stood still for a while can read the cancel for its own turn together
+        with the prompt after it, and take it for that one. Antigravity does (1.5.25).
+        """
+        cancelled = _mapping(value.get("result")).get("stopReason") == "cancelled"
+        return cancelled and self._answers_prompt(value, turn) and not turn.stopped
+
+    def _sent_again(self, turn: AcpTurn) -> bool:
+        """Send the prompt once more, unless the agent has begun it or a Stop came meanwhile."""
+        if turn.worked or turn.sent_again or turn.gave_up:
+            return False
+        turn.sent_again, answered = True, turn.protocol_turn_id
+        try:
+            # A Stop marks the turn before its cancel is written, so the prompt never follows it.
+            self._send_prompt(turn, admission=lambda: not turn.stopped)
+        except (QuestionWriteRefused, StaleActivationWrite):
+            turn.protocol_turn_id = answered
+            return False
+        return True
+
+    def _line_after_answer(self) -> str | None:
+        """The next line of work that goes on after the answer; ``None`` if none is to come."""
+        working = self._work.agents or self._work.own_prompt is not None
+        try:
+            line = self._read_shared().get(None if working else TAKES_RESULT_S)
+        except queue.Empty:
+            return None
+        # The end of the process is the turn's failure.
+        return self._next_line() if line is None else line
+
+    def _answers_too_early(self, value: dict[str, Any], turn: AcpTurn) -> bool:
+        return (
+            self._work.goes_on
+            and not turn.stopped
+            and not turn.gave_up
+            and self._answers_prompt(value, turn)
+            and value.get("error") is None
+            and self._prompt_failure(value) is None
+        )
+
+    def _owners_prompt_runs(self, turn: AcpTurn) -> None:
+        """A Stop sent before the prompt ran ended the agent's own turn, and not the prompt."""
+        if turn.stopped and not turn.begun:
+            self.interrupt_turn(turn)
+        turn.begun = True
+
+    def _is_elsewhere(self, value: dict[str, Any], update: dict[str, Any], turn: AcpTurn) -> bool:
+        """Whether an update belongs to an earlier turn or to one of the agent's own.
+
+        The calls of its own turn ahead of the prompt are shown: they may change the workspace.
+        """
+        prompt, call_id = self._work.prompt_of(value), update.get("toolCallId")
+        call_id = call_id if isinstance(call_id, str) else ""
+        if update.get("sessionUpdate") == "tool_call":
+            turn.earlier_calls.discard(call_id)
+        elif call_id in turn.earlier_calls:
+            turn.told_of_earlier = turn.told_of_earlier or _finished(update)
+            return True
+        if prompt is not None and self._work.is_own(prompt) and not turn.answered:
+            return not one_of(update.get("sessionUpdate"), _CALLS)
+        if prompt is not None and prompt != turn.shown_prompt:
+            turn.shown_prompt, turn.new_prompt = prompt, True
+        return False
 
     def _start_protocol_turn(
         self, turn_input: TurnInput, turn: JsonResidentTurn[AcpRuntime]
     ) -> None:
-        request_id = self._request_id("prompt")
-        turn.protocol_turn_id = request_id
+        assert isinstance(turn, AcpTurn)
         prompt = [{"type": "text", "text": turn_input.prompt}]
         if self._instructions_due:
             # Their own block, before the owner's words.
             prompt.insert(0, {"type": "text", "text": self._instructions_due})
             self._instructions_due = ""
+        turn.prompt = prompt
+        self._send_prompt(turn, activate=True)
+
+    def _send_prompt(self, turn: AcpTurn, **fence: Any) -> None:
+        turn.protocol_turn_id = request_id = self._request_id("prompt")
         self._send(
             {
                 "id": request_id,
                 "method": "session/prompt",
-                "params": {"sessionId": self.runtime.session_id, "prompt": prompt},
+                "params": {"sessionId": self.runtime.session_id, "prompt": turn.prompt},
             },
             activation=turn,
-            activate=True,
+            **fence,
         )
 
     @staticmethod
@@ -428,8 +880,9 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             failure = self._prompt_failure(value)
             if failure is not None:
                 self._notice = ""
-            events = self._end_block(turn, line)
+            events = [*self._end_block(turn, line), *self.held_use(turn, line)]
             turn.preview.clear()
+            events += self._usage(value, line)
             if failure is not None:
                 events.append(HarnessEvent(ERROR, failure, raw_line=line))
             return events or [HarnessEvent(LINE, raw_line=line)]
@@ -442,8 +895,29 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             value.get("method") != "session/update"
             or not isinstance(update, dict)
             or params.get("sessionId") != self.runtime.session_id
+            or self._is_elsewhere(value, update, turn)
         ):
-            return [HarnessEvent(LINE, raw_line=line)]
+            retry = self.runtime.model_retry(value)
+            if retry is not None:
+                retry = cut_by_runner(retry, message=_ERROR_MESSAGE_CHARS)
+                return [_event(LIFECYCLE, retry, line)]
+            return self._usage(value, line) or [HarnessEvent(LINE, raw_line=line)]
+        return [
+            *self.held_use(turn, line, update),
+            *self._update_events(update, turn, line),
+        ]
+
+    def _usage(self, value: dict[str, Any], line: str) -> list[HarnessEvent]:
+        """What a prompt spent in all its model calls, where the agent says so."""
+        usage = self.runtime.prompt_usage(value)
+        if usage is None:
+            return []
+        return [HarnessEvent(USAGE, {"usage": usage, "usage_scope": "attempt"}, raw_line=line)]
+
+    def _update_events(
+        self, update: dict[str, Any], turn: AcpTurn, line: str
+    ) -> list[HarnessEvent]:
+        """The events of one update of the session's."""
         kind = update.get("sessionUpdate")
         if kind == "agent_message_chunk":
             return self._message_chunk(update, turn, line)
@@ -453,11 +927,15 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             self._gather(turn, _content_text(update.get("content")), limit=_GATHERED_THINKING_CHARS)
             return events or [HarnessEvent(LINE, raw_line=line)]
         if kind == "tool_call":
+            if update.get("toolCallId") and not update.get("kind") and not _finished(update):
+                turn.unkinded = update
+                return self._end_block(turn, line) or [HarnessEvent(LINE, raw_line=line)]
             tool_events = self._tool_events(update, turn, line)
             return [*self._end_block(turn, line), *tool_events]
         if kind == "tool_call_update":
             call_id = str(update.get("toolCallId") or "")
             if not _finished(update) or call_id in turn.finished_tools:
+                self._note_file(call_id, update, turn)
                 return [HarnessEvent(LINE, raw_line=line)]
             tool_events = self._tool_events(update, turn, line)
             return [*self._end_block(turn, line), *tool_events]
@@ -472,7 +950,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             if text:
                 plan = _text_event(THINKING, text, line)
                 return [*self._end_block(turn, line), plan]
-        elif kind == "session_info_update":
+        elif kind == "session_info_update" and self.runtime.names_sessions:
             # The control plane may name the conversation after it.
             payload = session_title_payload(update.get("title"))
             if payload is not None:
@@ -488,8 +966,10 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         if not isinstance(message_id, str):
             message_id = ""
         events: list[HarnessEvent] = []
-        if turn.block_kind != MESSAGE or (message_id and message_id != turn.block_id):
+        another = turn.new_prompt or bool(message_id and message_id != turn.block_id)
+        if turn.block_kind != MESSAGE or another:
             events = self._end_block(turn, line)
+            turn.new_prompt = False
             turn.block_kind = MESSAGE
             turn.block_id = message_id or f"acp-{secrets.token_hex(8)}"
         text, held = _content_text(update.get("content")), self._notice
@@ -526,6 +1006,31 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         turn.block_kind, turn.block_id, turn.block_text, turn.block_chars = None, None, [], 0
         return events
 
+    def held_use(
+        self, turn: AcpTurn, line: str, update: dict[str, Any] | None = None
+    ) -> list[HarnessEvent]:
+        """The use of a call that came without its kind, at the line after it.
+
+        Grok Build sends the kind, a title for people and the file in an update of their own,
+        right after the call (1.0.92). An update names only what it changes.
+        """
+        call, turn.unkinded = turn.unkinded, None
+        if call is None:
+            return []
+        if update is not None and update.get("toolCallId") == call["toolCallId"]:
+            named = ("title", "kind", "locations", "content")
+            call = {**call, **{key: update[key] for key in named if update.get(key)}}
+        return self._tool_events({**call, "status": None}, turn, line)
+
+    @staticmethod
+    def _note_file(call_id: str, update: dict[str, Any], turn: AcpTurn) -> None:
+        """Keep the file that an update names for a call, for the call's result."""
+        path = _named_file(update).get("path")
+        if path is None or not call_id or call_id in turn.finished_tools:
+            return
+        turn.ids_held.change(added=path, dropped=turn.tool_files.get(call_id, ""))
+        turn.tool_files[call_id] = path
+
     def _tool_events(self, update: dict[str, Any], turn: AcpTurn, line: str) -> list[HarnessEvent]:
         """A tool call's use the first time it is seen, and its result once it has one."""
         call_id = str(update.get("toolCallId") or "")
@@ -542,8 +1047,38 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
                 turn.ids_held.hold_new(call_id, turn.finished_tools)
                 turn.finished_tools.add(call_id)
             name = turn.tool_names.get(call_id) or str(update.get("title") or "tool")
-            events.append(_tool_result(update, name, line))
+            events.append(self._tool_result(update, name, turn.tool_files.get(call_id), line))
         return events
+
+    def _signed_out(self) -> SubscriptionSignInRequired:
+        """The refusal of an agent that says it holds no login."""
+        kept = self._context.keeps_sign_in
+        return SubscriptionSignInRequired(self.runtime.vendor, kept=kept)
+
+    def _outcome(self, update: dict[str, Any]) -> tuple[str, bool]:
+        """What a finished call printed, and whether it failed."""
+        raw = update.get("rawOutput")
+        code, content = exit_code(raw), _content_text(update.get("content"))
+        if code or not content:
+            own = self.runtime.tool_output(raw)
+            content = own if own is not None else content or _payload_text(raw)
+        return content, update.get("status") == "failed" or code != 0
+
+    def _tool_result(
+        self, update: dict[str, Any], name: str, path: str | None, line: str
+    ) -> HarnessEvent:
+        """A finished ``tool_call`` or ``tool_call_update`` as its result."""
+        content, failed = self._outcome(update)
+        payload = {
+            "tool_use_id": update.get("toolCallId"),
+            "name": name,
+            "is_error": failed,
+            "content": content,
+            **({"path": path} if path else {}),
+            **_named_file(update),
+        }
+        payload = cut_by_runner(payload, name=_TOOL_NAME_CHARS, content=_TOOL_OUTPUT_CHARS)
+        return _event(TOOL_RESULT, payload, line)
 
     def _prompt_failure(self, value: dict[str, Any]) -> dict[str, Any] | None:
         """The error the owner reads when the prompt failed or stopped short, else ``None``."""
@@ -552,7 +1087,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             error = self.runtime.failure_notice(self._notice)
         if error is not None:
             if _mapping(error).get("code") == AUTH_REQUIRED_CODE:
-                return {"text": str(SubscriptionSignInRequired(self.runtime.vendor))}
+                return {"text": str(self._signed_out())}
             lead = f"{self.runtime.agent} could not run the turn: "
             return cut_by_runner(
                 {"text": lead + _error_text(error)}, text=len(lead) + _ERROR_MESSAGE_CHARS
@@ -662,22 +1197,6 @@ def _tool_use(update: dict[str, Any], line: str) -> HarnessEvent:
         **_named_file(update),
     }
     return _event(TOOL_USE, cut_by_runner(payload, name=_TOOL_NAME_CHARS), line)
-
-
-def _tool_result(update: dict[str, Any], name: str, line: str) -> HarnessEvent:
-    """A finished ``tool_call`` or ``tool_call_update`` as its result."""
-    content = _content_text(update.get("content"))
-    if not content:
-        content = _payload_text(update.get("rawOutput"))
-    payload = {
-        "tool_use_id": update.get("toolCallId"),
-        "name": name,
-        "is_error": update.get("status") == "failed",
-        "content": content,
-        **_named_file(update),
-    }
-    payload = cut_by_runner(payload, name=_TOOL_NAME_CHARS, content=_TOOL_OUTPUT_CHARS)
-    return _event(TOOL_RESULT, payload, line)
 
 
 def _text_event(kind: str, text: str, line: str, preview_id: str | None = None) -> HarnessEvent:

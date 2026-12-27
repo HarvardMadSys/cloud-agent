@@ -28,6 +28,7 @@ from cloud_agent.api._mcp_relay_callers import (
     require_relay_store,
     residency_fence,
     resolve_live_binding,
+    secret_in_force,
     with_renewed_token,
 )
 from cloud_agent.api._model_relay_limits import (
@@ -41,7 +42,7 @@ from cloud_agent.api._relay_response import HeldAnswer, RelayedAnswer
 from cloud_agent.api.deps import app_http_client, get_storage
 from cloud_agent.domain.agent_memory import MemoryTask
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp import protocol, sandbox_tools
+from cloud_agent.mcp import protocol, sandbox_pictures, sandbox_tools
 from cloud_agent.mcp.authorization import decide
 from cloud_agent.mcp.host import ConnectionChanged, HostError, SessionKey, ran_without_result
 from cloud_agent.mcp.jsonrpc import (
@@ -136,13 +137,15 @@ _LISTS = (
     protocol.PROMPTS_LIST,
 )
 
-#: What this process holds at once. A request counts, with its body and what that takes once
+#: What this process holds at once. A slow tool keeps its place for up to 24 minutes, so one person's
+#: chats together have a quarter of the places. A request counts, with its body and what that takes once
 #: decoded, until its answer has been read, however long its tool runs. A large answer to a call
 #: counts with it. One residency may have 64: a dozen subagents calling several tools each at once.
 #: Its 64 MiB is fifteen bodies or answers of the largest size, or one body with the most values.
 _LIMITS = RelayLimits(
     name="MCP",
     per_residency=64,
+    per_person=250,
     total=1000,
     residency_body_bytes=16 * MAX_RELAY_BODY_BYTES,
     body_bytes=128 * MAX_RELAY_BODY_BYTES,
@@ -236,7 +239,7 @@ def _binding_error(request_id: Any, exc: HTTPException) -> dict[str, Any]:
 # one name before the job starts.
 
 
-async def _host_session(authorized: Authorized) -> Any:
+async def _host_session(authorized: Authorized, store: McpRelayStorage) -> Any:
     """Open or reuse the host session for one connection, fenced to this attempt.
 
     The owner lease generation is part of the session key, so a takeover gets a new session
@@ -247,7 +250,12 @@ async def _host_session(authorized: Authorized) -> Any:
         member=f"{authorized.job_id}:{authorized.attempt_id or 0}",
         owner_lease_generation=authorized.lease_generation,
     )
-    return await _host().open(authorized.connection, secret=authorized.secret, key=key)
+    return await _host().open(
+        authorized.connection,
+        secret=authorized.secret,
+        key=key,
+        still_in_force=partial(recheck_authorized, authorized, store),
+    )
 
 
 async def _send_upstream[T](
@@ -265,7 +273,7 @@ async def _send_upstream[T](
 
     async def sent(caller: Authorized) -> T:
         try:
-            session = await _host_session(caller)
+            session = await _host_session(caller, store)
             await recheck_authorized(caller, store)
         except ConnectionChanged:
             session = None
@@ -273,7 +281,7 @@ async def _send_upstream[T](
             # Another call's failure or a change of the connection ended it since, and nothing of
             # this one has been sent. The address and the secret may be old by now.
             caller = await read_again(caller, identity, store)
-            session = await _host_session(caller)
+            session = await _host_session(caller, store)
             await recheck_authorized(caller, store)
         return await send(session)
 
@@ -496,6 +504,8 @@ async def _host_reply(
         )
     if method == sandbox_tools.METHOD:  # the sandbox's gateway, reporting a program's tools
         return await sandbox_tools.reply(payload, identity, store)
+    if method == sandbox_pictures.METHOD:  # the same, before it hands on a program's picture
+        return await sandbox_pictures.reply(payload, identity, _host())
     return error_reply(request_id, f"this surface does not implement {method!r}")
 
 
@@ -903,6 +913,7 @@ async def _host_call(
         name=capability.name,
         arguments=arguments if isinstance(arguments, dict) else {},
         input_schema=schema if isinstance(schema, dict) else None,
+        secret_in_force=partial(secret_in_force, authorized, identity, store),
     )
     try:
         outcome = await _send_upstream(authorized, call, identity=identity, store=store)
@@ -937,7 +948,9 @@ async def mcp_host_post(
     store = require_relay_store(store)
     identity = await authorize_fence(authorization, store)
     try:
-        slot = _LIMITS.admit((identity["thread_id"], identity["residency_generation"]))
+        slot = _LIMITS.admit(
+            (identity["thread_id"], identity["residency_generation"]), person=identity["user_id"]
+        )
     except RelayBusy as busy:
         return _busy(busy).response
     try:

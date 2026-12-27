@@ -1,4 +1,6 @@
-"""Which refusals of a Chat Completions provider say that the model's context is full.
+"""Which refusals of a Chat Completions provider name a reason that can be acted on.
+
+One is a full context, the other a model that takes no images.
 
 Claude Code and Codex know a full context only by the words of their own provider's API.
 Claude Code then summarizes the conversation and goes on. A provider's text is not passed
@@ -63,6 +65,39 @@ _OTHER_REASONS = (
 )
 #: What the client asked for as the longest answer. A refusal of that alone is no full context.
 _ANSWER_LIMIT = re.compile(r"\bmax_(?:completion_|output_|new_)?tokens\b|maxoutputtokens")
+#: The statuses a provider refuses an image with: OpenRouter's is 404, llama.cpp's 500.
+NO_IMAGE_STATUSES = frozenset({400, 404, 415, 422, 500, 501})
+_IMAGES = r"(?:images?|image_url|input_image|vision|multi-?modal)(?: (?:inputs?|contents?|data))?"
+_FOR_THE_MODEL = (
+    r"(?: (?:for|by|with) (?:(?:this|the|your) )?(?:\w+ )?model(?: [\w./:-]*\d[\w./:-]*)?)?"
+)
+#: The sentences that say of a model as a whole that it reads no images, quotes taken off.
+#: Each has to be all of its sentence: "images are not supported in JSON mode", "animated
+#: images are not supported" and "cannot read image: invalid data" come from models that see.
+_NO_IMAGES = re.compile(
+    r"(?:.*(?:: | - ))?(?:"  # the name of a gateway, a library or a field
+    rf"{_IMAGES} (?:is|are) not (?:supported|enabled){_FOR_THE_MODEL}"  # SGLang, Mistral
+    r"|image_url is only supported by certain models"  # OpenAI
+    r"|(?:.*\bmodel\b.*|\S*\d\S*) (?:does not|doesnt|cannot|cant)(?: currently)? "
+    rf"(?:(?:support|accept) (?:any )?{_IMAGES}|(?:read|process) (?:any )?images)"
+    r"|.*\bnot a (?:multi-?modal|vision) model(?: none)?"  # vLLM
+    r"|at most 0 image\(?s?\)? may be provided in one (?:prompt|request)"  # vLLM
+    r"|no endpoints found that support image inputs?"  # OpenRouter
+    r"|unknown variant image_url, expected text(?: at line \d+ column \d+)?"  # DeepSeek
+    r"|.*\bcontent ?:? (?:value )?must be a string[\])]*"  # Groq
+    r"|unexpected item type in content"  # DashScope
+    rf"|content type image_url is not supported{_FOR_THE_MODEL}"
+    r"|only text (?:content type|content|input) is supported"
+    r"|.*模型不支持(?:图片|图像)(?:输入)?"
+    r")(?: - hint: .*)?"  # llama.cpp
+)
+_SENTENCE_END = re.compile(r"[.!;](?:\s+|$)|。|\n")
+#: A refusal that names one of these is about one way to use the model, or one picture.
+_IN_PART = re.compile(
+    r"\b(?:json (?:mode|schema|object)|mode|tools?|functions?|system|assistant|stream(?:ing)?|"
+    r"details?|index|when|while|together|formats?|gif|jpe?g|png|webp|image data|"
+    r"(?:invalid|failed to \w+) (?:the )?images?)\b"
+)
 #: A validation error repeats the request, and so what the conversation says.
 _ECHO = re.compile(r"\s*(?:\[\s*\{|\d+ validation errors?\b)")
 _MAX_TEXT_CHARS = 1000
@@ -190,3 +225,13 @@ def full_context(answer: Any) -> FullContext | None:
 def full_context_in(payload: dict[str, Any] | None) -> FullContext | None:
     """The same of one payload of a stream."""
     return full_context(payload) if payload and payload.get("error") is not None else None
+
+
+def takes_no_images(answer: bytes) -> bool:
+    """Whether an error answer says that the model reads no images, whatever they are."""
+    _codes, texts = _said(_parsed(answer))
+    return any(
+        not _IN_PART.search(text)
+        and any(map(_NO_IMAGES.fullmatch, _SENTENCE_END.split(re.sub(r"[`'\"]", "", text))))
+        for text in texts
+    )

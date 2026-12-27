@@ -323,6 +323,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
             if value.get("retire") is True:
                 # The server would not run the next turn. A new one goes on with the chat.
                 self.retire_after_turn = True
+            turn.prompt_lost = value.get("prompt_lost") is True
             return True, value.get("status") != "completed" or turn.cut_off is not None, True
         if one_of(bridge, {"fatal", "command_error"}) and _ends_turn(value, turn):
             return True, True, False

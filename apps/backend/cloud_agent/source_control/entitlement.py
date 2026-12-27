@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from cloud_agent.domain.source_control import REPO_PATTERN
@@ -28,6 +29,7 @@ from cloud_agent.source_control.github_app import (
     UserAuthorizationRevoked,
 )
 from cloud_agent.source_control.github_user_token import forget_revoked_token, user_access_token
+from cloud_agent.source_control.source_control import SourceControlError
 
 if TYPE_CHECKING:
     from cloud_agent.ports import SourceControlRepository
@@ -42,6 +44,8 @@ _REPO_RE = re.compile(REPO_PATTERN)
 
 _ALLOWLIST_VAR = "AGENT_REPO_ALLOWLIST"
 _INSTALLATION_LOOKUP_CONCURRENCY = 8
+#: How long a listing is waited for while the last one can be shown: most end within it.
+_WAIT_WITH_LAST_S = 1.0
 
 
 class RepoNotAllowed(Exception):
@@ -99,6 +103,7 @@ async def _connected_repos(
     """
     grants = await store.list_repo_grants(user_id=user_id)
     if not grants:
+        app_credentials.listings.forget(user_id)
         return set(), False, True
     installation_ids = tuple(sorted(int(grant["installation_id"]) for grant in grants))
     cached = app_credentials.cached_user_repositories(user_id, installation_ids)
@@ -106,6 +111,7 @@ async def _connected_repos(
         return set(cached), False, True
     token = await user_access_token(user_id, store=store, app_credentials=app_credentials)
     if token is None:
+        app_credentials.listings.forget(user_id)
         return set(), True, True
     semaphore = asyncio.Semaphore(_INSTALLATION_LOOKUP_CONCURRENCY)
 
@@ -145,6 +151,7 @@ async def _connected_repos(
         repos.update(name for name in result if _REPO_RE.fullmatch(name or ""))
     if complete:
         app_credentials.remember_user_repositories(user_id, installation_ids, sorted(repos))
+        app_credentials.listings.remember(user_id, sorted(repos))
     return repos, False, complete
 
 
@@ -251,6 +258,78 @@ async def _moved_repo(
     raise RepoRenamed(repo, name)
 
 
+@dataclass(frozen=True)
+class ListedRepositories:
+    """The repositories a user may target, as far as GitHub could be asked."""
+
+    names: list[str]
+    #: GitHub answered for every installation. When false, a repository that is missing here may
+    #: still be the user's.
+    complete: bool = True
+    #: Not complete only because the listing is still running: ``names`` has what the last whole
+    #: one found, and a later call finds more.
+    reading: bool = False
+    #: The user's connection no longer works, and waiting does not mend it: they have to connect
+    #: GitHub again.
+    reconnect: bool = False
+
+
+async def list_repositories(
+    user_id: str,
+    *,
+    store: SourceControlRepository | None = None,
+    app_credentials: GitHubAppCredentials | None = None,
+    env: dict[str, str] | None = None,
+    wait_s: float | None = None,
+) -> ListedRepositories:
+    """Every repository this user may target, from the connection and the allowlist.
+
+    GitHub is given ``wait_s`` to answer, and at most a second where the last list can be shown
+    meanwhile. After that the list is still being read: a later call joins that listing, or finds
+    how it ended.
+    """
+    # A wildcard is a rule, not a repository to list. Keyed without case, as GitHub compares names,
+    # and spelled as GitHub spells them.
+    repos: dict[str, str] = {
+        entry.casefold(): entry for entry in allowed_repos(env) if not entry.endswith("/*")
+    }
+    if store is None or app_credentials is None:
+        return ListedRepositories(sorted(repos.values()))
+    reading = False
+    last = app_credentials.listings.last(user_id)
+    if last is not None and wait_s is not None:
+        wait_s = min(wait_s, _WAIT_WITH_LAST_S)
+    try:
+        async with asyncio.timeout(wait_s):
+            connected, reconnect, complete = await app_credentials.listings.read(
+                user_id,
+                lambda: _connected_repos(user_id, store=store, app_credentials=app_credentials),
+            )
+    except SourceControlError:
+        logger.warning(
+            "agent_github_user_token_unreadable",
+            extra={"event": "agent_github_user_token_unreadable"},
+        )
+        return ListedRepositories(sorted(repos.values()), reconnect=True)
+    except Exception as exc:
+        connected, reconnect, complete = set(), False, False
+        reading = isinstance(exc, TimeoutError) and app_credentials.listings.running(user_id)
+        if not reading:
+            # The token could not be renewed, or GitHub took too long.
+            logger.warning(
+                "agent_github_user_repositories_unavailable",
+                extra={
+                    "event": "agent_github_user_repositories_unavailable",
+                    "reason": type(exc).__name__,
+                },
+            )
+    names = (last or ()) if reading else connected
+    repos.update((name.casefold(), name) for name in names)
+    return ListedRepositories(
+        sorted(repos.values()), complete=complete, reading=reading, reconnect=reconnect
+    )
+
+
 async def repos_for_user(
     user_id: str,
     *,
@@ -258,22 +337,9 @@ async def repos_for_user(
     app_credentials: GitHubAppCredentials | None = None,
     env: dict[str, str] | None = None,
 ) -> list[str]:
-    """Every repository this user may target, from the connection and the allowlist."""
-    # A wildcard is a rule, not a repository to list. Keyed without case, as GitHub compares names,
-    # and spelled as GitHub spells them.
-    repos: dict[str, str] = {
-        entry.casefold(): entry for entry in allowed_repos(env) if not entry.endswith("/*")
-    }
-    if store is None or app_credentials is None:
-        return sorted(repos.values())
-    try:
-        connected, _, _ = await _connected_repos(
-            user_id, store=store, app_credentials=app_credentials
-        )
-    except Exception:
-        return sorted(repos.values())
-    repos.update((name.casefold(), name) for name in connected)
-    return sorted(repos.values())
+    """The names of :func:`list_repositories`, for a caller that says nothing of what is missing."""
+    listed = await list_repositories(user_id, store=store, app_credentials=app_credentials, env=env)
+    return listed.names
 
 
 async def require_entitled_repo(
@@ -303,6 +369,8 @@ async def require_entitled_repo(
             )
         except RepoRenamed:
             raise
+        except SourceControlError:
+            reconnect = True  # The stored token cannot be read.
         except Exception:
             raise RepoAccessUnavailable("Repository access is temporarily unavailable.") from None
     if authorized:

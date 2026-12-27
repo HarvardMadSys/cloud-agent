@@ -2083,6 +2083,8 @@
               "sign_in_required",
               "sandbox_failed",
               "sandbox_not_prepared",
+              "sandbox_processes_full",
+              "sandbox_disk_full",
               "agent_not_started",
               "agent_missing",
               "dispatch_failed",
@@ -4848,6 +4850,14 @@
           "goal_limits": {
             "$ref": "#/components/schemas/GoalLimits"
           },
+          "goal_runtimes": {
+            "description": "Runtimes that can work toward a goal; a goal on any other is refused.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Goal Runtimes",
+            "type": "array"
+          },
           "kept_models": {
             "default": false,
             "description": "Whether `/v1/agent/model-connections/kept-models` may have models to add.",
@@ -4924,6 +4934,18 @@
             },
             "title": "Repos",
             "type": "array"
+          },
+          "repos_incomplete": {
+            "default": false,
+            "description": "Whether GitHub could not be asked for all of the connected user's repositories, so that one missing from `repos` may still be theirs.",
+            "title": "Repos Incomplete",
+            "type": "boolean"
+          },
+          "repos_reading": {
+            "default": false,
+            "description": "Whether `repos` is incomplete only because GitHub is still listing the repositories: a later read finds more.",
+            "title": "Repos Reading",
+            "type": "boolean"
           },
           "runtime_reasoning_efforts": {
             "additionalProperties": {
@@ -18037,6 +18059,11 @@
             "title": "Files",
             "type": "integer"
           },
+          "incomplete_changes": {
+            "minimum": 0.0,
+            "title": "Incomplete Changes",
+            "type": "integer"
+          },
           "removed": {
             "minimum": 0.0,
             "title": "Removed",
@@ -18065,6 +18092,7 @@
           "added_unknown_files",
           "removed_unknown_files",
           "unknown_path_operations",
+          "incomplete_changes",
           "search_unknown_scope"
         ],
         "title": "FileActivityTotals",
@@ -19053,6 +19081,8 @@
             "type": "string"
           },
           "thread_id": {
+            "maxLength": 128,
+            "minLength": 1,
             "pattern": "^[^\\x00]*$",
             "title": "Thread Id",
             "type": "string"
@@ -29370,6 +29400,21 @@
             ],
             "title": "Error"
           },
+          "error_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unreachable",
+                  "reconnect"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
           "load_status": {
             "enum": [
               "unconfigured",
@@ -29404,6 +29449,11 @@
             },
             "title": "Repositories",
             "type": "array"
+          },
+          "repositories_reading": {
+            "default": false,
+            "title": "Repositories Reading",
+            "type": "boolean"
           }
         },
         "required": [
@@ -34225,6 +34275,11 @@
               }
             ],
             "title": "Native Session Id"
+          },
+          "prompt_lost": {
+            "default": false,
+            "title": "Prompt Lost",
+            "type": "boolean"
           },
           "residency_generation": {
             "maximum": 9.223372036854776e+18,
@@ -43988,6 +44043,18 @@
               "default": false,
               "description": "Ask GitHub again for this user's repositories instead of reusing the last minute's answer — for a repository just given to the App.",
               "title": "Fresh",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Ask GitHub again if it just failed to list this user's repositories. Without it, that failure answers for half a minute, so that a read that waits for a listing sees it.",
+            "in": "query",
+            "name": "retry",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Ask GitHub again if it just failed to list this user's repositories. Without it, that failure answers for half a minute, so that a read that waits for a listing sees it.",
+              "title": "Retry",
               "type": "boolean"
             }
           },
@@ -55840,7 +55907,7 @@
         "summary": "Get Agent Goal"
       },
       "put": {
-        "description": "Create, replace or edit the conversation's completion condition.\n\nA new objective is a new authorization: it mints a new goal and starts the round count over.\nEditing only the bound leaves both alone, unless the goal was complete: that authorizes it\nagain, as a new goal. The goal is active afterwards, except that a paused one stays paused\nuntil it is resumed. A write against an outdated ``revision`` is refused with a 409; omitted,\nit overwrites whatever the goal currently says.",
+        "description": "Create, replace or edit the conversation's completion condition.\n\nA new objective is a new authorization: it mints a new goal and starts the round count over.\nEditing only the bound leaves both alone, unless the goal was complete: that authorizes it\nagain, as a new goal. The goal is active afterwards, except that a paused one stays paused\nuntil it is resumed. A write against an outdated ``revision`` is refused with a 409; omitted,\nit overwrites whatever the goal currently says. A 400 refuses a goal for an agent that cannot\nreport its progress.",
         "operationId": "set_agent_goal_v1_agent_threads__thread_id__goal_put",
         "parameters": [
           {

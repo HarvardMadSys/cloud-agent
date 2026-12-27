@@ -48,6 +48,7 @@ from cloud_agent.domain.model_connections import (
     taken_model,
 )
 from cloud_agent.domain.model_sign_in import ModelAccountClaim
+from cloud_agent.ports.residency import EndedResidencies
 from cloud_agent_shared.model_connections import (
     MODEL_CONTEXT_CAPABILITY,
     MODEL_RELAY_CAPABILITY,
@@ -73,8 +74,6 @@ class FakeModelConnections:
         self.rows: dict[str, dict[str, Any]] = {}
         self.checks: list[str] = []
         self.bound: list[dict[str, Any]] = []
-        self.release_calls: list[tuple[str, str]] = []
-        self.stale: list[dict[str, Any]] = []
         #: Per owner: the handle a provider that makes accounts knows them by,
         #: and when the claim a setup holds ends.
         self.handles: dict[str, str] = {}
@@ -214,19 +213,30 @@ class FakeModelConnections:
             self.bound.append({"thread_id": thread_id, "generation": generation})
         return ok
 
-    async def release_stale_residencies(self, *, user_id, connection_id):
-        self.release_calls.append((user_id, connection_id))
-        return list(self.stale)
+
+class FakeResidency:
+    def __init__(self) -> None:
+        self.ended_for: list[str] = []
+        self.ended = EndedResidencies()
+
+    async def end_stale_residencies(self, *, connection_id):
+        self.ended_for.append(connection_id)
+        return self.ended
 
 
 class _HostPool:
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
     async def get_host(self, *, host):
+        self.asked.append(host)
         return None
 
 
 class _Store:
     def __init__(self) -> None:
         self.model_connections = FakeModelConnections()
+        self.residency = FakeResidency()
         self.host_pool = _HostPool()
 
 
@@ -559,7 +569,7 @@ async def test_a_new_endpoint_is_verified_for_every_model_before_it_replaces_the
     row = store.model_connections.rows[view["id"]]
     assert (row["credential_revision"], row["config_revision"]) == (2, 2)
     assert {r["revision"] for r in row["model_checks"].values()} == {2}
-    assert store.model_connections.release_calls == [("owner-1", view["id"])]
+    assert store.residency.ended_for == [view["id"]]
 
 
 @pytest.mark.parametrize(
@@ -585,7 +595,7 @@ async def test_a_failed_edit_leaves_the_working_connection_exactly_as_it_was(pro
     assert "sk-rotated" not in refused.text
     # The old key, endpoint, results and running processes are all untouched.
     assert store.model_connections.rows[view["id"]] == before
-    assert store.model_connections.release_calls == []
+    assert store.residency.ended_for == []
     listed = (await (await _client(_settings_app(store))).get(PATH)).json()
     assert listed["connections"][0]["model_status"][0]["status"] == "ready"
 
@@ -599,7 +609,7 @@ async def test_disabling_closes_processes_without_calling_the_provider(provider)
     assert response.status_code == 200, response.text
     assert provider.calls == []
     assert store.model_connections.rows[view["id"]]["credential_revision"] == 2
-    assert store.model_connections.release_calls == [("owner-1", view["id"])]
+    assert store.residency.ended_for == [view["id"]]
 
 
 async def test_deleting_erases_the_key_and_closes_its_processes(provider):
@@ -611,7 +621,7 @@ async def test_deleting_erases_the_key_and_closes_its_processes(provider):
 
     assert response.status_code == 204
     assert store.model_connections.rows[view["id"]]["api_key_ciphertext"] is None
-    assert store.model_connections.release_calls == [("owner-1", view["id"])]
+    assert store.residency.ended_for == [view["id"]]
     assert again.status_code == 404, "a deleted connection is never brought back"
 
 
@@ -703,7 +713,7 @@ async def test_an_edit_verified_while_the_connection_changed_is_not_saved(provid
         assert model_connection_cipher().decrypt(rows[view["id"]]["api_key_ciphertext"]) != (
             "sk-mine-0000"
         )
-    assert store.model_connections.release_calls == []
+    assert store.residency.ended_for == []
 
 
 async def test_a_rename_made_while_a_new_key_is_verified_does_not_conflict(provider):
@@ -897,7 +907,7 @@ async def test_a_changed_base_url_without_a_key_is_refused_and_sends_nothing(
     assert store.model_connections.checks == [], "a refusal spends no check"
     # Nothing of the edit is saved, and no running process is closed.
     assert store.model_connections.rows[view["id"]] == before
-    assert store.model_connections.release_calls == []
+    assert store.residency.ended_for == []
     assert _KEY not in response.text
 
     # With the key in the request, even the saved one, the new endpoint is verified.
@@ -1415,7 +1425,9 @@ async def test_only_a_host_that_reads_the_context_size_is_sent_it(monkeypatch):
     [
         ("codex", {}, {"context_length": 65_536}),
         ("pi", {}, {"context_length": 65_536}),
-        ("opencode", {}, {}),
+        ("opencode", {}, {"context_length": 65_536}),
+        ("kilo", {}, {"context_length": 65_536}),
+        ("claude-code", {}, {}),
         # The provider lists none, or what is stored is no size.
         ("codex", {"context_length": None}, {}),
         ("codex", {"context_length": "65536"}, {}),
@@ -1556,11 +1568,15 @@ async def test_a_residency_whose_connection_changed_is_released_and_ends_the_tur
     assert store.failed and _KEY not in store.failed[0]
 
 
-async def test_invalidation_releases_every_stale_residency():
+async def test_invalidation_asks_the_hosts_of_every_stale_residency():
     store = _Store()
-    store.model_connections.stale = [{"thread_id": "athr_1", "generation": 2, "host": "gone-host"}]
+    store.residency.ended = EndedResidencies(
+        released=[{"thread_id": "athr_1", "generation": 2, "host": "gone-host"}],
+        stopping=[{"thread_id": "athr_2", "attempt_id": 7, "host": "gone-too"}],
+    )
     await invalidate_connection(store, user_id="owner-1", connection_id="mconn_" + "a" * 32)
-    assert store.model_connections.release_calls == [("owner-1", "mconn_" + "a" * 32)]
+    assert store.residency.ended_for == ["mconn_" + "a" * 32]
+    assert sorted(store.host_pool.asked) == ["gone-host", "gone-too"]
 
 
 async def test_config_offers_the_owners_connections_and_their_last_use_without_the_catalog():

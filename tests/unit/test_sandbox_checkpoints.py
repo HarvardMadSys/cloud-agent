@@ -884,6 +884,35 @@ def test_content_store_export_copies_only_the_new_layer_in_docker_save_layout(tm
     ).new_layers == (_digest(NEW),)
 
 
+def test_a_layer_the_image_lists_twice_is_stored_once_and_restores(tmp_path) -> None:
+    """As ``docker image save`` writes it: a restore refuses an archive that repeats a blob."""
+    base, committed = _Image(list(BASE)), _Image([*BASE, NEW, NEW])
+    output, restored = io.BytesIO(), io.BytesIO()
+
+    archive = export_from_content_store(
+        ContainerdContentStore(_content_store(tmp_path, base, committed)),
+        output,
+        image=_descriptor(committed.manifest(), _MANIFEST),
+        base=_descriptor(base.manifest(), _MANIFEST),
+        reference="checkpoint/abc:def",
+        max_bytes=10**6,
+    )
+    output.seek(0)
+    prepare_restore_archive(
+        output,
+        restored,
+        reference="checkpoint/abc:def",
+        base_layers=frozenset(_digest(layer) for layer in BASE),
+        max_bytes=10**6,
+    )
+
+    assert archive.new_layers == (_digest(NEW), _digest(NEW))
+    with tarfile.open(fileobj=io.BytesIO(restored.getvalue())) as tar:
+        assert tar.getnames().count(f"blobs/sha256/{_digest(NEW)}") == 1
+        listed = json.loads(tar.extractfile("manifest.json").read())  # type: ignore[union-attr]
+    assert listed[0]["Layers"][-2:] == [f"blobs/sha256/{_digest(NEW)}"] * 2
+
+
 def test_content_store_export_reports_missing_blobs_as_unavailable(tmp_path) -> None:
     base, committed = _Image(list(BASE)), _Image([*BASE, NEW])
     root = _content_store(tmp_path, base, committed)

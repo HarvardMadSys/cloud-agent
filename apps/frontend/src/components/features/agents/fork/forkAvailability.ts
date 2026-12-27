@@ -1,6 +1,7 @@
 import type { NativeForkBlockerApi } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { isActiveJobState, isSuccessfulState } from '../conversationJob';
+import '@/lib/i18n/dictionaries/forkBlocked';
 import type { AgentJob, AgentJobState } from '../types';
 
 type ForkJob = Pick<

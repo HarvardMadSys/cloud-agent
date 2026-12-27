@@ -851,6 +851,12 @@ follow-up's line ends with the size of the tool schemas in the latest
 request's run, when the request meter measured them. Its tooltip says that the
 size is estimated.
 
+An agent outside the config's `goal_runtimes`, such as Grok Build, has no goal
+in the slash commands or the **+** menu. A `/goal` typed anyway is not sent, and
+a line under the box says why. The API refuses such a goal with
+`goal_unsupported`, at the start of a task, in a set and in a resume. A goal that
+such a chat already has can only be paused and cleared.
+
 On the Trajectory and Context tabs the composer is one line high, with no
 controls, until it is used. Focus, a draft, an attachment or open prompt options keep it
 whole. It folds again once focus has left it and the press that moved focus
@@ -1453,8 +1459,8 @@ minus 2 seconds and `finishedAt` plus 5 seconds. The listing is cached per
 conversation for 20 seconds, but one read less than 5 seconds after a turn's
 `finishedAt` is read again for that turn. A cold or deleted sandbox shows
 nothing. A `lifecycle` event with phase `sandbox_incident` (`out_of_memory`,
-`container_exited`, `mcp_server_failed`) shows as a one-line notice without
-limits or exit codes.
+`container_exited`, `mcp_server_failed`, or a stop that left no copy of the
+sandbox) shows as a one-line notice without limits or exit codes.
 
 Sources: [`TurnScreenshots.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnScreenshots.tsx)
 and [`sandboxIncidentNotice.ts`](../../apps/frontend/src/components/features/agents/adapt/sandboxIncidentNotice.ts).
@@ -1853,6 +1859,28 @@ A run in which Claude Code started a background agent or a workflow goes on
 until that has ended. Claude Code cannot set a prompt for later: the host
 launches it without its scheduler, so a schedule that the repository brings
 (`.claude/scheduled_tasks.json`) does not run either.
+
+With Grok Build, Muse Code and Antigravity a command left in the background ends
+with its turn. They too start a turn of their own when a command ends or a
+schedule is due. Between two turns the host stops such a turn at its first sign,
+and the agent reads what happened with the next message. The next run shows the
+tool calls that the stopped turn made, and past 1 MB only their number. Its text
+and the permissions it was refused are not recorded. A message sent at that
+moment waits until the agent is quiet, for about 5 seconds at most. After such a
+turn or the end of a command the host also stops the agent just before it sends
+the next message, because a turn that waits for the vendor shows no sign. It
+does the same when Antigravity resumes a session, because Antigravity then takes
+up a command that the end of its last process cut off. An agent that takes this
+stop for the message itself gets the message a second time, unless it has begun
+to work on it. If Grok Build's own turn is ahead of the message, its tool calls
+are shown and its text is not, and **Stop** ends both.
+
+A run in which Grok Build or Antigravity started a subagent or a workflow goes
+on until that has ended. Grok Build takes the results in turns of its own, which
+are part of the run: if the last of them fails, the run fails. When a run fails
+or is stopped, its subagents end with it. Muse Code's workflows would go on
+unseen after the run, and Stop would not end them, so the host launches it
+without them.
 
 Only Claude Code records enough to tell. A `Bash` call that runs in the
 background, because the agent asked (`run_in_background`) or because its

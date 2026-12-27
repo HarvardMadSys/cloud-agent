@@ -151,21 +151,12 @@ class ModelConnectionRepository(Protocol):
         still the owner's, enabled, and at ``revision``, read under a lock a
         change to the connection waits for: either the change commits first and
         this refuses, or this commits first and the change's
-        :meth:`release_stale_residencies` finds it.
+        :meth:`~cloud_agent.ports.residency.ResidencyRepository.end_stale_residencies`
+        finds it.
 
         A local owner whose access has ended gets no binding, and so no key:
         the statement is the fence, as for establishing the residency itself,
         so a revocation that commits between the two hands the key to nobody.
-        """
-        ...
-
-    async def release_stale_residencies(
-        self, *, user_id: str, connection_id: str
-    ) -> list[dict[str, Any]]:
-        """End every open residency started on an older revision, or on a dead connection.
-
-        Returns ``thread_id``, ``generation`` and ``host`` per released
-        residency, for the caller to close its process.
         """
         ...
 

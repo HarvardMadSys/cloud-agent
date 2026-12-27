@@ -110,6 +110,8 @@ class FileActivityTotals(BaseModel):
     removed_unknown_files: int = Field(ge=0)
     #: File-shaped calls with no usable path: counted, unnamed.
     unknown_path_operations: int = Field(ge=0)
+    #: Changes whose record did not hold the names of all their files: more files than listed.
+    incomplete_changes: int = Field(ge=0)
     #: Recorded searches whose scope names no file.
     search_unknown_scope: int = Field(ge=0)
 

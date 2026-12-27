@@ -4,7 +4,10 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { AgentJobEventApi } from '@/lib/api/agents';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { RUNNING_JOB } from '@/test/agentJobs';
 import { stepToggle, workLine } from '@/test/chatSteps';
 import { displayEvents } from '../adapt/transcriptFold';
@@ -97,7 +100,34 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.useRealTimers();
+});
+
+describe('what went wrong in the sandbox', () => {
+  const incidents = [
+    event(1, 'lifecycle', { phase: 'sandbox_incident', incident: 'checkpoint_too_large' }),
+    event(2, 'lifecycle', {
+      phase: 'sandbox_incident',
+      incident: 'mcp_server_failed',
+      alias: 'my_docs',
+      server_phase: 'crashed',
+    }),
+  ];
+
+  it('says what the owner can do', () => {
+    render(list(incidents));
+    expect(anchor(1)).toHaveTextContent('Push or download the work you need.');
+    expect(anchor(2)).toHaveTextContent('my_docs stopped unexpectedly.');
+  });
+
+  it('is said in the reader’s language', async () => {
+    await loadDictionary('zh-CN');
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(<LocaleProvider>{list(incidents)}</LocaleProvider>);
+    expect(anchor(1)).toHaveTextContent('请推送或下载你需要的内容。');
+    expect(anchor(2)).toHaveTextContent('my_docs 意外停止，下次使用时会重新启动。');
+  });
 });
 
 describe("a sandbox's setup", () => {

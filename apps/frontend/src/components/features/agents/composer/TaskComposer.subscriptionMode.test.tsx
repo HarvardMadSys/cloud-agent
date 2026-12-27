@@ -448,6 +448,20 @@ describe('TaskComposer own-subscription mode', () => {
     });
   });
 
+  it('keeps the repository read status in the project picker beside the task account', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(
+      config({ repos_incomplete: true, repos_reading: true }),
+    );
+    render(<TaskComposer />);
+    await screen.findByRole('button', { name: /^Task account ·/ });
+    fireEvent.click(screen.getByRole('button', { name: /^Project:/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Project' });
+    expect(dialog).toHaveTextContent('Still reading your repositories…');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'owner/repository' }));
+    expect(await screen.findByLabelText('Branch')).toBeVisible();
+    expectConnection();
+  });
+
   it('offers no plan where no agent runs on one', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({

@@ -46,6 +46,8 @@ interface GoalCommandWiring {
   setHint: (hint: string | null) => void;
   onApply: (objective: string) => Promise<void>;
   onError: (message: string) => void;
+  /** False when the agent takes no goal: `/goal` is not offered, and one typed says why. */
+  goals: boolean;
   /** Runs `/context`; without it the command is not offered. */
   onContext?: () => void;
   /**
@@ -69,8 +71,11 @@ export interface GoalCommandControls {
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
   /** Run the command the box holds. True when the box was a command at all. */
   submit: () => Promise<boolean>;
-  /** The plus menu's Goal row: make what was typed the goal command and return to the box. */
-  insert: () => void;
+  /**
+   * The plus menu's Goal row: make what was typed the goal command and return to the box. Absent
+   * when the agent takes no goal.
+   */
+  insert?: () => void;
 }
 
 /**
@@ -84,6 +89,7 @@ export function useGoalCommand({
   setHint,
   onApply,
   onError,
+  goals,
   onContext,
   actions,
   onUnavailable,
@@ -95,7 +101,11 @@ export function useGoalCommand({
   const { busy, run } = useAction();
   const actionNames = ACTION_COMMANDS.filter((name) => actions?.[name]);
   // A string, so a new `actions` object with the same commands keeps the rows.
-  const offered = ['goal', ...(onContext ? ['context'] : []), ...actionNames].join(' ');
+  const offered = [
+    ...(goals ? ['goal'] : []),
+    ...(onContext ? ['context'] : []),
+    ...actionNames,
+  ].join(' ');
   const matches = useMemo(
     () => composerCommandMatches(value, offered.split(' ')),
     [value, offered],
@@ -186,6 +196,10 @@ export function useGoalCommand({
     }
     const command = parseGoalCommand(value);
     if (!command) return false;
+    if (!goals) {
+      setHint(t('goal.agentUnsupported'));
+      return true;
+    }
     if (command.kind === 'empty') {
       // Not cleared: the token begins the sentence the owner is about to finish.
       setHint(t('goal.needsObjective'));
@@ -205,6 +219,12 @@ export function useGoalCommand({
     return true;
   }
 
+  function insert() {
+    setHint(null);
+    setValue(withGoalCommand);
+    focusComposer();
+  }
+
   return {
     entries,
     open,
@@ -217,11 +237,7 @@ export function useGoalCommand({
     busy,
     onKeyDown,
     submit,
-    insert: () => {
-      setHint(null);
-      setValue(withGoalCommand);
-      focusComposer();
-    },
+    insert: goals ? insert : undefined,
   };
 }
 

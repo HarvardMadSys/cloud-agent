@@ -12,6 +12,7 @@ import {
   type RefObject,
 } from 'react';
 import { useT } from '@/components/providers';
+import type { TranslationKey } from '@/lib/i18n/translate';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import {
   MENU_EMPTY_START,
@@ -65,8 +66,34 @@ function TemporaryMark({ className }: { className: string }) {
   );
 }
 
+/** Under the repositories: why there are none, and why some may be missing. */
+function ListNotes({
+  query,
+  empty,
+  note,
+}: {
+  query: string;
+  empty: boolean;
+  note: TranslationKey | null;
+}) {
+  const t = useT();
+  const notes = [
+    empty && query ? t('composer.repositoryNoMatch', { query }) : null,
+    empty && !query && !note ? t('composer.repositoryMissing') : null,
+    note && t(note),
+  ];
+  return notes.map((note) =>
+    note ? (
+      <p key={note} className={`${MENU_EMPTY_START} !py-3 leading-relaxed`}>
+        {note}
+      </p>
+    ) : null,
+  );
+}
+
 export function RepositoryPicker({
   repos,
+  note = null,
   value,
   onChange,
   open,
@@ -81,6 +108,8 @@ export function RepositoryPicker({
   onConnect,
 }: {
   repos: string[];
+  /** Why some of the account's repositories may be missing here. */
+  note?: TranslationKey | null;
   value: string;
   onChange: (repo: string) => void;
   open: boolean;
@@ -269,13 +298,7 @@ export function RepositoryPicker({
               );
             })}
             {needle ? temporaryRow : null}
-            {nothingToChoose ? (
-              <p className={`${MENU_EMPTY_START} !py-3 leading-relaxed`}>
-                {needle
-                  ? t('composer.repositoryNoMatch', { query: query.trim() })
-                  : t('composer.repositoryMissing')}
-              </p>
-            ) : null}
+            <ListNotes query={query.trim()} empty={nothingToChoose} note={note} />
           </div>
           {disconnected && onConnect ? (
             <div className={MENU_FOOTER}>

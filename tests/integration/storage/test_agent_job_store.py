@@ -1096,18 +1096,18 @@ async def test_deleted_fork_child_gives_its_resident_slot_back_once_stopped(
     assert child is not None
 
     # No archive first: deletion releases the child's residency itself.
-    assert await job_store.conversation_commands.delete_sessions(
+    deleted = await job_store.conversation_commands.delete_sessions(
         thread_ids=[child["thread_id"]], user_id=job["user_id"]
-    ) == {
-        "thread_ids": [child["thread_id"]],
-        "released_residencies": [
-            {
-                "thread_id": child["thread_id"],
-                "generation": residencies["target"]["generation"],
-                "host": "shared-runner",
-            }
-        ],
-    }
+    )
+    assert deleted["thread_ids"] == [child["thread_id"]]
+    assert deleted["stopping_turns"] == []
+    assert deleted["released_residencies"] == [
+        {
+            "thread_id": child["thread_id"],
+            "generation": residencies["target"]["generation"],
+            "host": "shared-runner",
+        }
+    ]
 
     # Deleted but not yet observed stopped: its member UID may still be
     # running, so the slot must not be handed to a new child yet.

@@ -27,6 +27,7 @@ from cloud_agent.domain.source_control import is_ref_name
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import SETTINGS_BY_KEY, number_setting
 from cloud_agent.source_control.github_cache import RepositoryCache
+from cloud_agent.source_control.repository_listings import RepositoryListings
 from cloud_agent.source_control.source_control import (
     SourceControlCipher,
     github_api_url_is_usable,
@@ -323,6 +324,8 @@ class GitHubAppCredentials:
         self._timeout_override = timeout_s
         self._tokens: OrderedDict[tuple[int, str], _CachedToken] = OrderedDict()
         self._installations = RepositoryCache[str, int]("installations")
+        #: The listings of users' repositories in flight.
+        self.listings = RepositoryListings()
         #: Per user, per set of connected installations.
         self._user_repositories = RepositoryCache[tuple[str, tuple[int, ...]], list[str]](
             "user_repositories"
@@ -801,7 +804,11 @@ class GitHubAppCredentials:
         )
 
     def forget_user(self, user_id: str) -> None:
-        """Drop a user's remembered answer, when their connection changed."""
+        """Drop a user's remembered answer, when their connection changed.
+
+        A listing in flight began before the change, so it ends, and remembers nothing.
+        """
+        self.listings.forget(user_id)
         caches: tuple[RepositoryCache[Any, Any], ...] = (
             self._user_repositories,
             self._user_installation_repositories,

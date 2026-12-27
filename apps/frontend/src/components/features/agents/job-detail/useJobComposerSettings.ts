@@ -60,7 +60,7 @@ export function useJobComposerSettings(job: AgentJob, inherited: InheritedModel)
   const choice = chosenModel ?? inheritedChoice;
   // Every task's page mounts this, so an answer moments old is taken as it is.
   const account = useSignedInAccount();
-  const { refreshing } = useComposerConfig(setConfig, () => setConfig(null), false, account);
+  const { refreshing } = useComposerConfig(setConfig, () => setConfig(null), null, account);
 
   // Load the sidebar on a direct visit, then refresh it once a subscription turn finishes.
   const settled =

@@ -83,6 +83,7 @@ if TYPE_CHECKING:
         HostPoolRepository,
         LocalAccountRepository,
         OperatorModelRepository,
+        ResidencyRepository,
     )
 
 _MAX_USAGE_ROWS = 2000
@@ -94,6 +95,7 @@ class _Storage(Protocol):
     host_pool: HostPoolRepository
     local_accounts: LocalAccountRepository
     operator_models: OperatorModelRepository
+    residency: ResidencyRepository
 
 
 router = APIRouter(

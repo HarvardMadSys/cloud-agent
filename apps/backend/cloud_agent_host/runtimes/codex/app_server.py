@@ -19,6 +19,10 @@ _FULL = "The chat no longer fits the model's context window"
 SHORTENED_TEXT = f"{_FULL}. Codex has shortened it: send your message again."
 SHORTENING_STOPPED_TEXT = f"{_FULL}, and shortening it was stopped."
 SHORTENING_FAILED_TEXT = f"{_FULL}, and Codex could not shorten it: "
+#: Codex also shortens a thread by itself, before it passes the next message on.
+OWN_SHORTENING_FAILED_TEXT = (
+    "Codex has to shorten the chat before the model can go on, and could not: "
+)
 #: And when it does not fit after that. Codex keeps up to 20,000 tokens of the owner's messages,
 #: which can be more than a small model takes.
 NO_ROOM_TEXT = (

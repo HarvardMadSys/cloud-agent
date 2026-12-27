@@ -259,7 +259,7 @@ async def test_set_edit_pause_resume_and_clear_advance_the_revision(job_store):
     after = await job_store.goals.get_thread_goal_state(
         user_id=job["user_id"], thread_id=job["thread_id"]
     )
-    assert after == {"goal": None, "revision": 6}
+    assert after == {"goal": None, "revision": 6, "runtime": "claude-code"}
     assert (
         await job_store.goals.clear_goal(thread_id=job["thread_id"], user_id=job["user_id"])
         is False

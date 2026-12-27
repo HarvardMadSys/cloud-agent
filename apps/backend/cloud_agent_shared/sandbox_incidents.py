@@ -24,8 +24,17 @@ from pydantic import (
 from cloud_agent_shared.storable_fields import StorableName
 from cloud_agent_shared.storable_text import storable_json
 
-#: Why a workspace was not archived: its size, or a disk without room to build the archive.
-UnarchivedKind = Literal["archive_too_large", "archive_no_space"]
+#: What was not stored, and why: its size, a disk without room to build it, or any other fault. It is
+#: a stop's archive or checkpoint, or the archive before a new chat's first prompt, whose sandbox goes
+#: on running.
+UnarchivedKind = Literal[
+    "initial_archive_too_large",
+    "archive_too_large",
+    "archive_no_space",
+    "checkpoint_too_large",
+    "checkpoint_no_space",
+    "checkpoint_failed",
+]
 #: ``memory_high`` and ``pids_high`` are the host's own peaks.
 INCIDENT_KINDS = frozenset(
     {
@@ -44,6 +53,13 @@ DROPPED_KIND = "dropped"
 MEMBER_KINDS = frozenset({"mcp_server_failed"})
 #: Kinds the chat shows a line for, in the turn they broke.
 KINDS_SHOWN_TO_USER = frozenset({"out_of_memory", "container_exited", "mcp_server_failed"})
+#: Kinds after which a stopped sandbox has no copy of its last run, which the chat shows in its next
+#: turn. A full disk only delays a stop's archive, and the chat says so while it waits.
+KINDS_SHOWN_IN_NEXT_TURN = frozenset(
+    {"archive_too_large", "checkpoint_too_large", "checkpoint_no_space", "checkpoint_failed"}
+)
+#: Kinds that are over once the sandbox has a later checkpoint.
+KINDS_ENDED_BY_CHECKPOINT: frozenset[str] = frozenset(get_args(UnarchivedKind))
 #: Kinds the agent is told about at its next turn.
 KINDS_TOLD_TO_AGENT = frozenset(
     {"out_of_memory", "container_exited", "browser_crashed", "mcp_server_failed"}

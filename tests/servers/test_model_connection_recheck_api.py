@@ -115,7 +115,7 @@ async def test_a_rate_limited_model_is_verified_again_and_reaches_every_agent(pr
     assert row["model_checks"]["openai/gpt-4.1"] == before["model_checks"]["openai/gpt-4.1"]
     for column in ("credential_revision", "config_revision", "models", "base_url", "enabled"):
         assert row[column] == before[column]
-    assert store.model_connections.release_calls == []
+    assert store.residency.ended_for == []
     assert _KEY not in response.text
 
 

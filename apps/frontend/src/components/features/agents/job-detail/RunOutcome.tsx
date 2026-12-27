@@ -8,7 +8,7 @@ import { About } from '@/components/ui/About';
 import { Callout } from '@/components/ui/Callout';
 import { CheckIcon } from '@/components/ui/icons';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { siteMisconfiguredReason } from '../adapt/jobState';
+import { signInRefusal, siteMisconfiguredReason } from '../adapt/jobState';
 import { ChangesIcon, OpenPageIcon } from '../conversation/messageIcons';
 import {
   BackgroundCommandList,
@@ -25,8 +25,8 @@ import {
   workspaceStarted,
 } from '../conversationJob';
 import type { AgentEvent, AgentJob } from '../types';
-import type { RunRecovery } from './runRecovery';
-import { RunRecoveryActions } from './RunRecoveryActions';
+import type { RecoveryAction, RunRecovery } from './runRecovery';
+import { RetryButton, RunRecoveryActions } from './RunRecoveryActions';
 import { savedEdits, type SavedEdits } from './savedEdits';
 import { SavedEditsNote } from './SavedEditsNote';
 import { TurnDownloadAction } from './TurnDownloadAction';
@@ -276,20 +276,36 @@ const RESEND_NOTES = {
  * one that ended for want of it. The button opens the
  * task's Terminal tab with the agent's own login running.
  */
-function SignInRequiredCard({ job, signIn }: { job: AgentJob; signIn: OutcomeSignIn }) {
+function SignInRequiredCard({
+  job,
+  signIn,
+  retry,
+}: {
+  job: AgentJob;
+  signIn: OutcomeSignIn;
+  retry?: RecoveryAction;
+}) {
   const t = useT();
+  const refusal = signInRefusal(job.stateNote);
   // On a task's first turn signing in is its first step, not something that went wrong.
-  const starting = signIn.waiting || job.turnNo === 1;
+  const starting = signIn.waiting || (job.turnNo === 1 && refusal === null);
+  const failedTitle = refusal === null ? 'subscription.failedTitle' : 'subscription.refusedTitle';
   return (
     <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3">
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
-            {t(starting ? 'subscription.startTitle' : 'subscription.failedTitle', {
+            {t(starting ? 'subscription.startTitle' : failedTitle, {
               agent: signIn.agent,
               account: signIn.account,
             })}
           </p>
+          {refusal !== null ? (
+            <p className="mt-0.5 break-words text-xs text-secondary">
+              {refusal.said}
+              {refusal.mayPass ? ` ${t('subscription.refusedMayPass')}` : null}
+            </p>
+          ) : null}
           <p className="mt-0.5 text-xs text-secondary">
             {t(
               signIn.waiting || (starting && signIn.resend === 'auto')
@@ -298,6 +314,9 @@ function SignInRequiredCard({ job, signIn }: { job: AgentJob; signIn: OutcomeSig
             )}
           </p>
         </div>
+        {retry && refusal?.mayPass ? (
+          <RetryButton action={retry} label="subscription.sendAgain" />
+        ) : null}
         <button
           type="button"
           onClick={signIn.onSignIn}
@@ -425,7 +444,9 @@ function OutcomeNotice({
     if (card === 'site') {
       return <SiteMisconfiguredAlert note={ownerRunNote(job, t('runDetails.failureMissing'))} />;
     }
-    if (card === 'signIn' && signIn) return <SignInRequiredCard job={job} signIn={signIn} />;
+    if (card === 'signIn' && signIn) {
+      return <SignInRequiredCard job={job} signIn={signIn} retry={stopped.recovery?.retry} />;
+    }
     return <StoppedCard {...stopped} />;
   }
   if (firstRun && job.prUrl) return <FirstRunOutcome />;

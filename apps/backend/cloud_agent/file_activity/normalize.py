@@ -571,8 +571,8 @@ def _change_kind(value: Any) -> str:
     return str(value or "update")
 
 
-def _codex_item(payload: Mapping[str, Any]) -> dict[str, Any]:
-    """The native item one raw notification row carries, empty when it carries none."""
+def _codex_notification(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """The native notification one raw row carries, empty when it carries none."""
     raw = payload.get("file_change")
     if not isinstance(raw, str):
         return {}
@@ -580,9 +580,7 @@ def _codex_item(payload: Mapping[str, Any]) -> dict[str, Any]:
         parsed = json.loads(raw)
     except ValueError:
         return {}
-    params = parsed.get("params") if isinstance(parsed, dict) else None
-    item = params.get("item") if isinstance(params, dict) else None
-    return item if isinstance(item, dict) else {}
+    return parsed if isinstance(parsed, dict) else {}
 
 
 #: The notifications that announce an item: each proves something of its outcome.
@@ -611,9 +609,16 @@ class CodexNotification:
         return cls(payload, method)
 
     @cached_property
-    def item(self) -> dict[str, Any]:
+    def notification(self) -> dict[str, Any]:
         """The decoded body: bounded but large, so read only when needed, and once."""
-        return _codex_item(self.payload)
+        return _codex_notification(self.payload)
+
+    @property
+    def item(self) -> dict[str, Any]:
+        """The native item it carries, empty when it carries none."""
+        params = self.notification.get("params")
+        item = params.get("item") if isinstance(params, dict) else None
+        return item if isinstance(item, dict) else {}
 
     @property
     def item_id(self) -> str:
@@ -645,6 +650,11 @@ class CodexNotification:
             # A clipped notification's item is known, its files are not.
             clipped = self.payload.get("file_change_clipped")
             return [FileOperation(**base("edit", "edit"), clipped=True)] if clipped else []
+        # The host left out the last files of a very large patch (``LISTS_CUT`` in
+        # ``shortened_record``), or a path: one operation stands for all that is not named.
+        cut = self.notification.get("lists_cut_by_host") is True or any(
+            isinstance(change, dict) and "path" not in change for change in changes
+        )
         built: list[FileOperation] = []
         for index, change in enumerate(changes, start=1):
             raw = _usable_path(change.get("path")) if isinstance(change, dict) else None
@@ -666,10 +676,13 @@ class CodexNotification:
                     added=added if status == "succeeded" else None,
                     removed=removed if status == "succeeded" else None,
                     patch_index=index,
-                    patch_files=len(changes),
+                    patch_files=None if cut else len(changes),
                     renamed_to=normalize_path(renamed, cwd)[0] if renamed is not None else None,
+                    clipped=cut,
                 )
             )
+        if cut:
+            built.append(FileOperation(**base("edit", "edit"), clipped=True))
         return built
 
 

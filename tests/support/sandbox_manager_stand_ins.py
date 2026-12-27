@@ -135,7 +135,7 @@ class _WorkspaceBackend(RetainedChatBackend):
             stderr_text=lambda: "",
         )
 
-    def _import_base_bundle(self, _spec, bundle, *, commit: str, env):
+    def _import_base_bundle(self, _spec, bundle, *, commit: str, base_ref=None, env):
         self.imports.append((bundle.read(), commit, env))
         bundle.seek(0)
 

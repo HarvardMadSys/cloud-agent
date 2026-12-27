@@ -5,6 +5,7 @@ import type {
   GoalReportParse,
   NativeForkBlockerApi,
 } from '@/lib/api/agents';
+import type { Message } from '@/lib/i18n/translate';
 import type { LiveNote, LiveStage, LiveTool } from './trajectory/agentLiveStatus';
 
 export type AgentJobState = 'queued' | 'running' | 'needs_review' | 'done' | 'failed' | 'cancelled';
@@ -28,6 +29,8 @@ export type AgentEvent =
   | {
       kind: 'lifecycle';
       text: string;
+      /** The same text as a translated string, which Chat shows instead. */
+      message?: Message;
       at?: string | null;
       /** Runtime or platform bookkeeping, which Chat leaves to the Trajectory. */
       diagnostic?: boolean;

@@ -169,6 +169,14 @@ class FakeGoals:
         return {
             "goal": await self.get_goal(thread_id=thread_id),
             "revision": self._store.goal_revisions.get(thread_id, 0),
+            "runtime": next(
+                (
+                    job["runtime"]
+                    for job in reversed(self._store.jobs.values())
+                    if job["thread_id"] == thread_id
+                ),
+                None,
+            ),
         }
 
     async def has_pending_turn(self, *, thread_id: str, conn: Any | None = None) -> bool:

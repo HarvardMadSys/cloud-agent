@@ -74,6 +74,13 @@ _OLD_HOLDS: Final[dict[Blocker, Callable[[Any, bool], bool]]] = {
     Blocker.NOT_QUIESCENT: lambda group, allow: (
         not _old_is_quiescent(group, allow_lifecycle_check=allow)
     ),
+    Blocker.WORKING: lambda group, _: (
+        bool(group.operation_tokens)
+        or any(
+            member.lease_token is not None or member.current_turn is not None
+            for member in group.members.values()
+        )
+    ),
     # Read by the initial archive's hand-written drain wait before it was a row.
     Blocker.OPEN_MUTATIONS: lambda group, _: bool(group.operation_tokens or group.terminal_tokens),
 }

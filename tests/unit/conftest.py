@@ -9,10 +9,12 @@ from typing import TYPE_CHECKING
 import httpx
 import pytest
 from tests.support.group_lifecycle import set_flags, set_strict_checks
+from tests.support.process_state import forget_profiling
 
 from cloud_agent.mcp import package_pins
 from cloud_agent_host import sandbox_mcp
 from cloud_agent_host.network import network_guard_helper
+from cloud_agent_shared.operation_profiling import ENV_PROFILING_MODE, MODE_ADMIN
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -92,3 +94,15 @@ def no_docker_daemon(monkeypatch: pytest.MonkeyPatch) -> None:
     its tests needs a real daemon.
     """
     monkeypatch.setenv("DOCKER_HOST", "unix:///nonexistent/docker.sock")
+
+
+@pytest.fixture
+def admin_profiling(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """A process whose profiling is controlled from the admin page, whatever ran before.
+
+    A process reads the mode once and keeps it.
+    """
+    monkeypatch.setenv(ENV_PROFILING_MODE, MODE_ADMIN)
+    forget_profiling()
+    yield
+    forget_profiling()

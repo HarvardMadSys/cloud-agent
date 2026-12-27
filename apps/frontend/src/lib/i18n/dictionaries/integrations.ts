@@ -15,6 +15,9 @@ export const integrationsEn = english({
   'integrations.repositories.other': '{count} repositories',
   'integrations.gitlabDiscoveryOnly':
     'Project discovery only; tasks and merge requests are not supported yet.',
+  'integrations.unreachable': '{name} cannot be reached, some repositories may be missing',
+  'integrations.reading': 'still reading your repositories…',
+  'integrations.accessEnded': 'Access to {name} has ended.',
   'integrations.comingSoon': 'Coming soon',
   'integrations.adminSetup': 'Admin setup required',
   'integrations.connect': 'Connect',

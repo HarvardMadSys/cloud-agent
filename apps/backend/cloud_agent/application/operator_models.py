@@ -10,12 +10,12 @@ import secrets
 from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.application.model_connection_status import model_efforts, usable_runtimes
-from cloud_agent.application.residency import close_released_residencies
+from cloud_agent.application.residency import end_stale_residencies
 from cloud_agent.domain.operator_models import first_usable_model, model_notes, shown_prices
 from cloud_agent.logging_utils import get_logger
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import HostPoolRepository, OperatorModelRepository
+    from cloud_agent.ports import HostPoolRepository, OperatorModelRepository, ResidencyRepository
 
 logger = get_logger(__name__)
 
@@ -24,6 +24,7 @@ class OperatorModelStorage(Protocol):
     """What reading and invalidating a provided connection reaches for."""
 
     operator_models: OperatorModelRepository
+    residency: ResidencyRepository
     host_pool: HostPoolRepository
 
 
@@ -123,22 +124,22 @@ def provided_default(sources: list[dict[str, Any]]) -> tuple[str, str] | None:
 
 
 async def invalidate_operator_connection(store: OperatorModelStorage, *, connection_id: str) -> int:
-    """Close every member process still running on an older state of a provided connection.
+    """End every member process still running on an older state of a provided connection.
+
+    A turn running on it is stopped first; returns how many processes that is in all.
 
     Called after the change committed: a residency bound since was bound at the new
     revision or refused. A rotated key closes nothing, since no process holds it.
     """
-    released = await store.operator_models.release_stale_operator_residencies(
-        connection_id=connection_id
-    )
-    if released:
+    ended = await end_stale_residencies(store, connection_id=connection_id)
+    if ended.released or ended.stopping:
         logger.info(
             "agent_operator_model_connection_residencies_released",
             extra={
                 "event": "agent_operator_model_connection_residencies_released",
                 "connection_id": connection_id,
-                "count": len(released),
+                "count": len(ended.released),
+                "stopping": len(ended.stopping),
             },
         )
-        await close_released_residencies(store.host_pool, released)
-    return len(released)
+    return len(ended.released) + len(ended.stopping)

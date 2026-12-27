@@ -20,7 +20,7 @@ from cloud_agent.mcp.models import (
     Transport,
 )
 from cloud_agent.mcp.net_policy import EgressPolicy
-from cloud_agent.mcp.transports import connect_streamable
+from cloud_agent.mcp.transports import TransportError, connect_streamable
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -173,6 +173,22 @@ async def test_an_answered_error_between_two_failures_keeps_the_session(monkeypa
     await _call_answered(built, server, 503)
     await _call_answered(built, server, None)
     assert server.ran == ["s1"] * 4
+    await built.aclose()
+
+
+async def test_a_slow_call_that_fails_after_another_was_answered_keeps_the_session(monkeypatch):
+    server = SessionServer()
+    built, session = await _open(monkeypatch, server)
+    await _call_answered(built, server, 503)
+    slow = session.using()
+    await slow.__aenter__()
+    await _call_answered(built, server, None)
+    refused = TransportError("answered 503", status=503)
+    with pytest.raises(HostError, match="answered 503"):
+        await slow.__aexit__(TransportError, refused, None)
+    assert session.reusable, "the answer in between shows that the session is there"
+    await _call_answered(built, server, 503)
+    assert not session.reusable
     await built.aclose()
 
 

@@ -30,8 +30,7 @@ from cloud_agent_host.drivers import (
 )
 from cloud_agent_host.kept_logins import (
     KeptLoginCopy,
-    mark_kept_login,
-    take_kept_login,
+    leased_kept_login,
     take_new_sign_in,
 )
 from cloud_agent_host.native_memories import leased_member_notes
@@ -584,11 +583,13 @@ class MemberSessions:
             )
             if transport.resident_processes is None:
                 transport.resident_processes = fences.activation_processes
+            fences.resident_processes = transport.resident_processes
             with self._state.lock:
                 self._state.wait_for_start_locked(group)
                 group.lifecycle.admit(Operation.MUTATION)
                 if not self._turn_admissible_locked(fence, token, transport):
                     raise SessionLeaseLost("shared sandbox lifecycle changed before turn admission")
+                member.prompted_lease = token
             turn = transport.start_turn(
                 prompt=prompt,
                 prompt_lead=prompt_lead,
@@ -650,6 +651,7 @@ class MemberSessions:
                 user_uid=MEMBER_UID_BASE + member.resident_slot_id,
                 user_gid=self._manager.backend.gid,
                 baseline=fences.activation_processes,
+                resident=fences.resident_processes,
             )
         member.turn_lock.release()
 
@@ -814,8 +816,8 @@ class MemberSessions:
     ) -> Exception | None:
         """Reap the member's leftover processes and normalize its files.
 
-        Only commands the turn says it left in the background keep running. Returns the
-        failure: the caller must still detach the turn before it fails closed.
+        Commands the turn says it left in the background and an open sign-in keep running. Returns
+        the failure: the caller must still detach the turn before it fails closed.
         """
         try:
             if activation_processes is None:
@@ -827,6 +829,7 @@ class MemberSessions:
                     user_uid=MEMBER_UID_BASE + slot_id,
                     user_gid=self._manager.backend.gid,
                     baseline=activation_processes,
+                    resident=resident_processes,
                 )
             else:
                 self._manager.reap_member_processes_leaving_commands(
@@ -1007,44 +1010,10 @@ class MemberSessions:
         return receipt[1]
 
     def kept_login(
-        self, thread_id: str, token: str, *, mark: str | None = None
+        self, thread_id: str, token: str, *, mark: str | None = None, over: str = ""
     ) -> KeptLoginCopy | None:
-        """A leased member's login when it changed since its marker; or mark ``mark``.
-
-        The file is read and the marker written outside the lock: the lease keeps every other
-        turn off the member meanwhile.
-        """
-        with self._state.lock:
-            group, member = self._state.leased_member(thread_id, token)
-            if member.current_turn is not None:
-                raise SessionBusy("cannot copy a member's login while its turn is running")
-            transport = member.transport
-            if transport is None or not transport.launch.inference_subscription:
-                raise SandboxError("no process of this member runs on its owner's sign-in")
-            launch = transport.launch
-            spec = group.spec
-        slot_id = launch.slot_id
-        uid, gid = MEMBER_UID_BASE + slot_id, self._manager.backend.gid
-        if mark is not None:
-            mark_kept_login(
-                self._manager,
-                spec,
-                slot_id=slot_id,
-                thread_id=thread_id,
-                digest=mark,
-                user_uid=uid,
-                user_gid=gid,
-            )
-            return None
-        return take_kept_login(
-            self._manager,
-            spec,
-            runtime_id=launch.runtime_id,
-            slot_id=slot_id,
-            thread_id=thread_id,
-            user_uid=uid,
-            user_gid=gid,
-        )
+        """A leased member's changed login, or none (:func:`.kept_logins.leased_kept_login`)."""
+        return leased_kept_login(self._state, self._manager, thread_id, token, mark=mark, over=over)
 
     def new_sign_in(self, thread_id: str, *, runtime_id: str, slot_id: int) -> KeptLoginCopy | None:
         """Take the sign-in the owner just made in a member's Terminal."""
@@ -1240,8 +1209,9 @@ class MemberSessions:
         """Close only the process whose renewable grant fence was rejected.
 
         The activation that took that process on ends with it: nothing else may be left to
-        settle it, and its lease would keep the group busy for good. A running turn stays with
-        its stream, and the activation ends once that turn is closed, by the sweep if need be.
+        settle it, and its lease would keep the group busy for good. The context is lost only if
+        that activation prompted the CLI. A running turn stays with its stream, and the
+        activation ends once that turn is closed, by the sweep if need be.
         An activation that is replacing the process under a newer residency keeps its lease.
         """
         with self._state.lock:
@@ -1287,10 +1257,9 @@ class MemberSessions:
                 self._manager.finish_guest_observation(group.spec, orphaned_observer_cursor)
         if ended_lease is not None:
             # A settlement or abandon that released the lease meanwhile ended it already.
+            ended, lost = (ended_lease, generation), member.prompted_lease == ended_lease
             with contextlib.suppress(SessionLeaseLost):
-                return self.abandon(
-                    thread_id, ended_lease, lost=True, residency=(ended_lease, generation)
-                )
+                return self.abandon(thread_id, ended_lease, lost=lost, residency=ended)
         with self._state.lock:
             return self._state.descriptor(group, member)
 

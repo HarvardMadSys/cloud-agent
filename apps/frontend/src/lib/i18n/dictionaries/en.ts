@@ -9,6 +9,7 @@ import { landingEn } from './landing';
 import { contextDashboardEn } from './contextDashboard';
 import { contextRequestEn } from './contextRequest';
 import { commandExecutionsEn } from './commandExecutions';
+import { sandboxIncidentsEn } from './sandboxIncidents';
 import { filesEn } from './files';
 import { contextParityEn } from './contextParity';
 import { contextEn } from './context';
@@ -16,6 +17,7 @@ import { trajectoryEn } from './trajectory';
 import { teamsEn } from './teams';
 import { usageEn } from './usage';
 import { integrationsEn } from './integrations';
+import { sourceControlNoticeEn } from './sourceControlNotice';
 import { repositoryCreateEn } from './repositoryCreate';
 import { guidedSignInEn } from './guidedSignIn';
 import { keptSignInsEn } from './keptSignIns';
@@ -35,6 +37,7 @@ import { mcpServersEn } from './mcpServers';
 import { mcpAddEn } from './mcpAdd';
 import { mcpServiceEn } from './mcpService';
 import { messageQueueEn } from './messageQueue';
+import { forkBlockedEn } from './forkBlocked';
 import { goalEn } from './goal';
 
 /**
@@ -56,6 +59,7 @@ export const en = {
   ...contextDashboardEn,
   ...contextRequestEn,
   ...commandExecutionsEn,
+  ...sandboxIncidentsEn,
   ...filesEn,
   ...contextParityEn,
   ...contextEn,
@@ -63,6 +67,7 @@ export const en = {
   ...teamsEn,
   ...usageEn,
   ...integrationsEn,
+  ...sourceControlNoticeEn,
   ...repositoryCreateEn,
   ...guidedSignInEn,
   ...keptSignInsEn,
@@ -82,6 +87,7 @@ export const en = {
   ...mcpAddEn,
   ...mcpServiceEn,
   ...messageQueueEn,
+  ...forkBlockedEn,
   ...goalEn,
 } as const;
 

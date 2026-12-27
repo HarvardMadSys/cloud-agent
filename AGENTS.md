@@ -497,8 +497,9 @@ owner's click, an edit that verifies that model like any other.
 
 **Changes.** A verified new key or Base URL replaces every model's facts. That
 change, disabling or deleting closes every process still running on the old
-state; a rename, removing models or enabling makes no provider call and closes
-nothing.
+state. A running turn is stopped first, and its process closes when it has
+ended, or after 30 seconds. A rename, removing models or enabling makes no
+provider call and closes nothing.
 
 ### Provided models
 

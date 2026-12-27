@@ -22,7 +22,6 @@
         "src/app/(agents)/admin/conversations/filters.ts",
         "src/app/(agents)/admin/hosts/CapacityChart.tsx",
         "src/components/features/agents/composer/PendingMessageQueue.tsx",
-        "src/components/features/agents/sidebar/AddWorkspace.tsx",
         "src/components/features/settings/ProfileSettings.tsx"
       ],
       "rules": { "complexity": ["error", 18] }
@@ -79,7 +78,8 @@
     {
       "files": [
         "src/app/(agents)/admin/hosts/ComputeResources.tsx",
-        "src/app/(agents)/admin/hosts/page.tsx"
+        "src/app/(agents)/admin/hosts/page.tsx",
+        "src/components/features/agents/composer/TaskComposer.tsx"
       ],
       "rules": { "complexity": ["error", 26] }
     },
@@ -89,10 +89,6 @@
         "src/components/features/agents/sidebar/ArchivedTasksView.tsx"
       ],
       "rules": { "complexity": ["error", 27] }
-    },
-    {
-      "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
-      "rules": { "complexity": ["error", 28] }
     },
     {
       "files": ["src/app/(agents)/admin/settings/page.tsx"],
@@ -108,6 +104,7 @@
     {
       "files": [
         "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx",
+        "src/components/features/agents/composer/RepositoryPicker.tsx",
         "src/components/features/agents/job-detail/JobComposer.tsx"
       ],
       "rules": { "complexity": ["error", 31] }
@@ -120,10 +117,7 @@
       "rules": { "complexity": ["error", 32] }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/AddComputeServer.tsx",
-        "src/components/features/agents/composer/RepositoryPicker.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/hosts/AddComputeServer.tsx"],
       "rules": { "complexity": ["error", 33] }
     },
     {
@@ -131,14 +125,15 @@
       "rules": { "complexity": ["error", 34] }
     },
     {
+      "files": ["src/components/features/agents/goal/GoalBar.tsx"],
+      "rules": { "complexity": ["error", 36] }
+    },
+    {
       "files": ["src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx"],
       "rules": { "complexity": ["error", 37] }
     },
     {
-      "files": [
-        "src/components/features/agents/goal/GoalBar.tsx",
-        "src/components/features/agents/workspace/WorkspaceFiles.tsx"
-      ],
+      "files": ["src/components/features/agents/workspace/WorkspaceFiles.tsx"],
       "rules": { "complexity": ["error", 38] }
     },
     {

@@ -42,6 +42,7 @@ from cloud_agent.application.owner_termination import (
     enforce_ended_access,
     terminate_owner_access,
 )
+from cloud_agent.application.residency import close_due_residencies
 from cloud_agent.domain.accounts import AccountTransitionRefused
 from cloud_agent.domain.execution import CANCELLED, RUNNING
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
@@ -68,6 +69,9 @@ class _Manager:
 
     async def shared_residency_lost(self, thread_id: str, *, generation: int) -> None:
         self.calls.append(("residency_lost", thread_id))
+
+    async def stop_shared_turn(self, thread_id: str, *, owner: str) -> None:
+        self.calls.append(("stop", thread_id, owner))
 
     async def suspend_terminals(self, workspace: str, *, job_id: str):
         if self.fail_suspend:
@@ -163,7 +167,9 @@ async def test_revocation_stops_a_running_turn_and_holds_reapproval_until_it_end
 
     assert complete is False  # the turn has been asked to stop, not stopped yet
     assert await _job(api, job["id"]) == {"state": "running", "cancel_requested": True}
-    assert await _residency(api, job["thread_id"]) == "none"
+    # Its residency ends with it: until then the host may settle the chat's context.
+    assert await _residency(api, job["thread_id"]) == "hot"
+    assert ("stop", job["thread_id"], f"attempt:{turn['attempt_id']}") in api.manager.calls
     assert (await api.queue(job["thread_id"]))["queue_paused_reason"] == "stopped"
     token = f"account-access:{OWNER}:{generation}"
     assert ("suspend", job["thread_id"], token) in api.manager.calls
@@ -174,6 +180,7 @@ async def test_revocation_stops_a_running_turn_and_holds_reapproval_until_it_end
     assert refused.value.code == "access_cleanup_pending"
 
     await _end_turn(api, turn)
+    assert await _residency(api, job["thread_id"]) == "none"
     assert await enforce_ended_access(api.store) == 1
     assert await api.store.local_accounts.open_terminations(limit=10) == []
     approved = await act(api.store, OWNER, "approve")
@@ -218,20 +225,57 @@ async def test_an_attempt_admitted_before_revocation_cannot_establish_a_residenc
     assert established is None
 
 
-async def test_a_resident_member_is_not_extended_once_access_ends(api):
+async def _beat(api, key: tuple[str, int]) -> bool:
+    beat = await api.store.residency.heartbeat_residencies(
+        residencies=[key], ttl_seconds=1800, host=queue._HOST
+    )
+    return key in beat
+
+
+async def test_an_idle_member_is_not_extended_once_access_ends(api):
+    job = await api.create()
+    turn = await api.start(job)
+    await api.finish(turn)
+    key = (job["thread_id"], turn["residency_generation"])
+    assert await _beat(api, key)
+    await act(api.store, OWNER, "suspend")
+    # Before any termination pass: the beat itself refuses.
+    assert not await _beat(api, key)
+
+
+async def _residency_ends(api, thread_id: str) -> Any:
+    return await api.pool.fetchval(
+        "SELECT residency_ends_at FROM agent_thread_sandbox_memberships WHERE thread_id = $1 "
+        "AND residency_ends_generation = residency_generation",
+        thread_id,
+    )
+
+
+@pytest.mark.parametrize("terminated", [True, False], ids=["pass-ran", "pass-failed"])
+async def test_a_running_member_is_extended_only_until_its_turn_must_have_ended(api, terminated):
+    """Refused at once, its host would close the process, and the chat would be lost."""
     job = await api.create()
     turn = await api.start(job)
     key = (job["thread_id"], turn["residency_generation"])
-    beat = await api.store.residency.heartbeat_residencies(
-        residencies=[key], ttl_seconds=1800, host=queue._HOST
+    suspended = await act(api.store, OWNER, "suspend")
+    # The beat itself sets the time: whatever ends the account's work may not come.
+    assert await _beat(api, key)
+    ends = await _residency_ends(api, job["thread_id"])
+    assert ends is not None
+
+    if terminated:
+        await terminate_owner_access(api.store, OWNER, suspended.account.version)
+    assert await _beat(api, key)
+    assert await _residency_ends(api, job["thread_id"]) == ends
+    await api.pool.execute(
+        "UPDATE agent_thread_sandbox_memberships SET residency_ends_at = NOW() "
+        "WHERE thread_id = $1 AND residency_ends_at > NOW()",
+        job["thread_id"],
     )
-    assert key in beat
-    await act(api.store, OWNER, "suspend")
-    # Before any termination pass: the beat itself refuses.
-    beat = await api.store.residency.heartbeat_residencies(
-        residencies=[key], ttl_seconds=1800, host=queue._HOST
-    )
-    assert beat == set()
+    assert not await _beat(api, key)
+    await close_due_residencies(api.store)
+    assert await _residency(api, job["thread_id"]) == "none"
+    assert ("residency_lost", job["thread_id"]) in api.manager.calls
 
 
 async def test_a_queued_turn_is_refused_at_claim_and_cancelled_by_the_pass(api):
@@ -422,21 +466,16 @@ async def test_revocation_closes_a_member_running_on_the_owner_connection(api):
     with pytest.raises(ModelConnectionUnusable) as unusable:
         await connection_residency_credential(api.store, row, row=residency)
     assert unusable.value.reason == "changed"
-    key = (job["thread_id"], turn["residency_generation"])
-    assert (
-        await api.store.residency.heartbeat_residencies(
-            residencies=[key], ttl_seconds=1800, host=queue._HOST
-        )
-        == set()
-    )
 
     generation = revoked.account.version
     assert not await terminate_owner_access(api.store, OWNER, generation)
-    assert await _residency(api, job["thread_id"]) == "none"
-    assert ("residency_lost", job["thread_id"]) in api.manager.calls
+    assert ("stop", job["thread_id"], f"attempt:{turn['attempt_id']}") in api.manager.calls
     assert await _job(api, job["id"]) == {"state": "running", "cancel_requested": True}
 
-    await _end_turn(api, turn)
+    # The runner reports the end; the process, which holds the key, closes with it.
+    await api.finish(turn, "cancelled")
+    assert await _residency(api, job["thread_id"]) == "none"
+    assert ("residency_lost", job["thread_id"]) in api.manager.calls
     assert await enforce_ended_access(api.store) == 1
     await act(api.store, OWNER, "approve")
     # Approval resumes nothing: the stopped turn is not run again on the key.

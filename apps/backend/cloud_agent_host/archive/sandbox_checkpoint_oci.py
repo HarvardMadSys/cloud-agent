@@ -16,7 +16,10 @@ import tarfile
 from dataclasses import dataclass
 from typing import IO, TYPE_CHECKING, Any, BinaryIO, Final, Protocol
 
-from cloud_agent_host.archive.sandbox_checkpoint_store import SandboxCheckpointError
+from cloud_agent_host.archive.sandbox_checkpoint_store import (
+    CheckpointTooLarge,
+    SandboxCheckpointError,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -89,7 +92,7 @@ def _entry_bytes(size: int) -> int:
 def _require_entry_space(current: int, size: int, max_bytes: int) -> None:
     """Refuse an entry before its declared body can cross the archive ceiling."""
     if current + _entry_bytes(size) + _ARCHIVE_TRAILER_BYTES > max_bytes:
-        raise SandboxCheckpointError("sandbox checkpoint exceeds the archive size limit")
+        raise CheckpointTooLarge
 
 
 def _entry(
@@ -351,7 +354,7 @@ def export_checkpoint_archive(
             _require_entry_space(target.offset, len(body), max_bytes)
             _add_bytes(target, name, body)
     if output.tell() > max_bytes:
-        raise SandboxCheckpointError("sandbox checkpoint exceeds the archive size limit")
+        raise CheckpointTooLarge
     kept_blob_bytes = {
         **large_blob_bytes,
         **{name: len(body) for name, body in small_blobs.items() if name in used},
@@ -544,7 +547,7 @@ def prepare_restore_archive(
         ):
             _add_bytes(target, name, body)
     if output.tell() > max_bytes:
-        raise SandboxCheckpointError("sandbox checkpoint exceeds the archive size limit")
+        raise CheckpointTooLarge
 
 
 def _restore_blob(
@@ -618,7 +621,9 @@ def export_from_content_store(
     inherited, added = _split_new_layers(layers, base_layers)
     manifest_body = store.read(manifest_digest)
     config_body = store.read(config_digest)
-    sizes = {layer: store.size(layer) for layer in added}
+    # An image can list a layer twice, but a restore accepts each blob once.
+    blobs = tuple(dict.fromkeys(added))
+    sizes = {layer: store.size(layer) for layer in blobs}
     if manifest_body is None or config_body is None or None in sizes.values():
         raise CheckpointContentUnavailable("checkpoint blobs are not in the content store")
     layer_sizes = {layer: size for layer, size in sizes.items() if size is not None}
@@ -633,7 +638,7 @@ def export_from_content_store(
     files: list[tuple[str, int]] = [
         (f"blobs/sha256/{manifest_digest}", len(manifest_body)),
         (f"blobs/sha256/{config_digest}", len(config_body)),
-        *((f"blobs/sha256/{layer}", layer_sizes[layer]) for layer in added),
+        *((f"blobs/sha256/{layer}", layer_sizes[layer]) for layer in blobs),
         ("index.json", len(index_body)),
         ("manifest.json", len(docker_manifest)),
         ("oci-layout", len(layout_body)),
@@ -642,14 +647,14 @@ def export_from_content_store(
     for _name, size in files:
         projected += _entry_bytes(size)
     if projected > max_bytes:
-        raise SandboxCheckpointError("sandbox checkpoint exceeds the archive size limit")
+        raise CheckpointTooLarge
     with tarfile.open(fileobj=output, mode="w|", format=tarfile.PAX_FORMAT) as target:
         for directory in ("blobs", "blobs/sha256"):
             _add_directory(target, directory)
 
         _add_bytes(target, f"blobs/sha256/{manifest_digest}", manifest_body)
         _add_bytes(target, f"blobs/sha256/{config_digest}", config_body)
-        for layer in added:
+        for layer in blobs:
             with store.open(layer) as source:
                 _copy_verified_blob(
                     target,
@@ -663,7 +668,7 @@ def export_from_content_store(
         _add_bytes(target, "manifest.json", docker_manifest)
         _add_bytes(target, "oci-layout", layout_body)
     if output.tell() > max_bytes:
-        raise SandboxCheckpointError("sandbox checkpoint exceeds the archive size limit")
+        raise CheckpointTooLarge
     return CheckpointArchive(
         base_layers=inherited,
         new_layers=added,

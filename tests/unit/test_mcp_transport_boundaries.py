@@ -215,12 +215,12 @@ async def test_an_sse_limit_ends_a_call_that_is_not_sent_again(monkeypatch, limi
         body = b":" + b"x" * 33 + b"\n"
     elif limit == "stream":
         monkeypatch.setattr(transports, "MAX_RESPONSE_BYTES", 32)
-        body = b": keep-alive\n" * 3
+        body = b": keep-alive\n" * 6
     else:
         monkeypatch.setattr(transports, "MAX_RESPONSE_BYTES", 32)
         body = b"data: " + b"x" * 32
         if limit == "event":
-            body = (b"data: " + b"x" * 16 + b"\n") * 3
+            body = (b"data: " + b"x" * 16 + b"\n") * 2
     replies = []
 
     def handler(_):
@@ -236,7 +236,8 @@ async def test_an_sse_limit_ends_a_call_that_is_not_sent_again(monkeypatch, limi
             handshake=protocol.Handshake(protocol_version="2025-11-25"),
         )
         call = host.McpHost().call_tool(session, name="search")
-        if limit == "retry":
+        if limit in ("retry", "stream"):
+            # What is on the stream before the answer does not say that the tool is done.
             with pytest.raises(host.HostError) as raised:
                 await call
             told = str(raised.value)
@@ -250,6 +251,18 @@ async def test_an_sse_limit_ends_a_call_that_is_not_sent_again(monkeypatch, limi
         assert "9" * 16 not in told
         assert len(replies) == 1, "an oversized reply must not replay a possible external write"
         assert replies[0].is_closed
+
+
+#: A binding with the state of its connection, as the credential's query returns it.
+_LIVE_CONNECTION = {
+    "connection_id": 1,
+    "deleted_at": None,
+    "connection_enabled": True,
+    "connection_status": "active",
+    "connection_config_revision": 1,
+    "connection_authorization_epoch": 1,
+    "connection_credential_version": 1,
+}
 
 
 @pytest.mark.asyncio
@@ -282,6 +295,10 @@ async def test_a_malformed_reply_to_a_call_is_a_protocol_error(monkeypatch, cont
             attempt_id=1,
             lease_generation=1,
             residency_generation=None,
+            connection_id=1,
+            connection=SimpleNamespace(
+                config_revision=1, authorization_epoch=1, credential_version=1
+            ),
         )
         capability = SimpleNamespace(name="search")
         entry = (authorized, capability)
@@ -294,7 +311,9 @@ async def test_a_malformed_reply_to_a_call_is_a_protocol_error(monkeypatch, cont
         store = SimpleNamespace(
             mcp=AsyncMock(),
             credential_queries=SimpleNamespace(
-                resolve_model_credential=AsyncMock(return_value={"job_id": "job"})
+                resolve_model_credential=AsyncMock(
+                    return_value={"job_id": "job", "mcp_bindings": [_LIVE_CONNECTION]}
+                )
             ),
         )
         reply = await mcp_relay._host_call(
