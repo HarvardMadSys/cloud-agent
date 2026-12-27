@@ -76,9 +76,12 @@ it('wears what the registry has under a name, and nothing under an unknown one',
 
 it('wears a hat together with something else, each of them once', async () => {
   const { container } = render(art('busy', 'nightcap+papers'));
-  await waitFor(() => expect(container.querySelector('.ui-nimbo-nightcap')).toBeInTheDocument());
+  // Each comes from a file of its own, in either order.
+  await waitFor(() => {
+    expect(container.querySelector('.ui-nimbo-nightcap')).toBeInTheDocument();
+    expect(container.querySelector('.ui-nimbo-papers')).toBeInTheDocument();
+  });
   expect(container.querySelectorAll('.ui-nimbo-body .ui-nimbo-nightcap')).toHaveLength(1);
-  expect(container.querySelector('.ui-nimbo-papers')).toBeInTheDocument();
   // A name that is no prop, also one every object has, draws nothing.
   expect(reactionArt(undefined, 'constructor+no such thing')).toBeUndefined();
 });
