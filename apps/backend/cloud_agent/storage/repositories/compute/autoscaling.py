@@ -274,6 +274,12 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                           SELECT 1 FROM agent_compute_nodes n
                           WHERE n.allocation_id=m.allocation_id
                       )) AS latest_acquire_server_failed,
+                      ({_GIVEN_UP_SQL} OR (acquire.state='failed' AND
+                          acquire.result->'blocked_reasons'->0->>'code'='resource_failed'))
+                      AND NOT (acquire.result ? 'gave_up' OR EXISTS (
+                          SELECT 1 FROM agent_compute_nodes n
+                          WHERE n.allocation_id=m.allocation_id
+                      )) AS latest_acquire_unplaced,
                       EXISTS (
                           SELECT 1 FROM agent_compute_operations o
                           WHERE o.allocation_id=m.allocation_id
@@ -355,6 +361,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     "latest_acquire_failure": member["latest_acquire_failure"],
                     "latest_acquire_completed_at": member["latest_acquire_completed_at"],
                     "latest_acquire_server_failed": bool(member["latest_acquire_server_failed"]),
+                    "latest_acquire_unplaced": bool(member["latest_acquire_unplaced"]),
                     "created_at": member["created_at"],
                     "updated_at": member["updated_at"],
                     "moving_out": _in_move_out_window(member),
@@ -569,7 +576,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                        cooldown_until=NULL,blocker_code=NULL,blocker_message=NULL,
                        last_decision=CASE WHEN last_decision ? 'failed_servers'
                            THEN jsonb_set(last_decision,'{failed_servers,count}','0')
-                               #- '{failed_servers,failed_at}'
+                               #- '{failed_servers,failed_at}' #- '{failed_servers,unplaced}'
                            ELSE last_decision END,
                        updated_at=NOW() WHERE id"""
             )

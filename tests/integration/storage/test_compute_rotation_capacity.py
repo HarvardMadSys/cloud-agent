@@ -137,7 +137,7 @@ class PortalCloud(FakeCloud):
     async def inspect(self, ref):
         if ref.external_id in self.reads:
             return await self._adapter().inspect(ref)
-        observation = self.experiments[ref.external_id]
+        observation = await super().inspect(ref)
         return observation.model_copy(update={"observed_at": datetime.now(UTC)})
 
 

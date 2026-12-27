@@ -758,6 +758,8 @@ The pool adds one server at a time: at once while it has fewer working servers
 than **Minimum hosts**, and otherwise after turns have waited for the configured
 time and the cooldown has ended. When its last new server failed, it waits for the
 cooldown below the minimum too, and for at least a minute whatever the cooldown is.
+That minute doubles with each server in a row that the provider accepted and then
+failed without a node, up to an hour, and starts again when a server becomes ready or the settings are saved.
 It never holds more than **Maximum hosts**.
 While turns wait and it adds none, **Last decision** under **Current status**
 gives the reason.
@@ -798,8 +800,8 @@ gives the reason.
   it counts toward the maximum until the release is confirmed or its lease has
   ended. **Last decision** says how many such servers there are when they keep the
   pool from growing. `compute_operation_failing` alerts for each one whose release
-  stopped. If the provider no longer shows a failed server, the alert names it: look
-  for it there, delete it if it is still there, then
+  stopped. If the provider no longer shows a failed server that had a node, the
+  alert names it: look for it there, delete it if it is still there, then
   [force its removal](operations.md#removing-a-server). A release that stops before
   it is committed stops the pool, because its server may still hold chats.
 - **A server without a confirmed slot limit** that still reports delays growth for
@@ -984,16 +986,39 @@ so does a terminal experiment object with the same UUID and project. A `404`
 alone does not, because token visibility can change: the adapter reports
 `resource_visibility_unknown` and keeps the reservation, and a lost DELETE
 acknowledgement followed by `404` stays pending until the provider confirms.
-The one exception is an experiment its acquisition never saw with a node:
-CloudLab fails one it cannot place and removes it on its own, so after a DELETE
-a `404` lets the acquisition try the next type. Restore access and retry; never
-edit the database to infer deletion. When the machine is gone and access cannot
-be restored, [force the server's removal](operations.md#removing-a-server)
-instead. A missing experiment counts as `expired_not_found` only ten minutes past a recorded lease
-deadline. Renewal continues while retirement waits on retained state, and does
-not clear a manual drain or resource-owned admission holds. The claim
-transaction enforces the last known lease cutoff even if the resource worker
-stops.
+Restore access and retry; never edit the database to infer deletion. When the
+machine is gone and access cannot be restored, [force the server's
+removal](operations.md#removing-a-server) instead.
+
+After a DELETE a `404` is enough (`not_found_after_delete`) in two cases, in
+which no Host ever took work on the server. One is an experiment that no read
+showed with a node: CloudLab fails one that it cannot place and removes it on its
+own, and may answer the DELETE with `400` meanwhile. The acquisition then tries
+the next type, or fails if the type is fixed, and the pool or the move goes on. If
+you added the server yourself with a fixed type and the experiment disappears before
+its failure was read, the acquisition stops as `blocked` instead: look for it in
+CloudLab, and Retry reads it again.
+The other is a replacement node that a move gave up, if its release read it before
+it sent the DELETE and only the answer was lost. In both cases the credential must
+be the one that created or last read the experiment. A new name for the account or
+**Check** does not change it; saving another token does, and the server then stops as
+`blocked` unless a read with that token has shown the experiment. An acquisition that you
+resolved with an experiment UUID is never ended this way, because a mistyped UUID
+answers `404` too.
+
+In both cases Cloud Agent reads the list of the CloudLab project every 5 minutes
+for the next hour. If the experiment is in it, `compute_operation_failing` is sent
+once ("lists a server again"), the experiment is deleted again, and the hour starts
+over. If no list can be read for 2 hours, or the credential has changed, the same
+alert names the experiment, so that you can look for it; the reads end after 24
+hours. The records of the server stay until then, and removing it by hand is
+refused with `deletion_not_confirmed`.
+
+In every other case a missing experiment counts as ended (`expired_not_found`)
+only ten minutes past its recorded lease deadline. Renewal continues while
+retirement waits on retained state, and does not clear a manual drain or
+resource-owned admission holds. The claim transaction enforces the last known
+lease cutoff even if the resource worker stops.
 
 An automatic renewal that the provider refuses or does not confirm ends as
 `blocked`. The control plane asks again after 5 minutes, then waits twice as

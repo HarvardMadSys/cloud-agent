@@ -12,7 +12,7 @@ from tests.support.compute_rotation import ready_slot, rig, rotation_of, run_all
 from cloud_agent.application import compute_rotation, compute_steps
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
-from cloud_agent.ports.external.compute_provider import ProviderError, ProviderReceipt
+from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.schemas.compute import RotateComputeRequest
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 from cloud_agent.workers.compute_resources import ComputeResourceWorker
@@ -1099,9 +1099,10 @@ async def test_a_failed_type_deleted_just_before_a_crash_gives_way_to_the_next(
     assert r.cloud.released.count(failed["external_id"]) == 1
 
 
-async def test_a_replacement_whose_delete_went_unanswered_is_released_after_its_lease_end(
+async def test_after_a_change_of_account_an_unanswered_delete_is_settled_by_the_lease_end(
     host_pool_db, host_pool_store, hosts, monkeypatch
 ):
+    """The 404 comes for another account than the one that saw the replacement before its DELETE."""
     r = await rig(host_pool_store, hosts, monkeypatch)
     source, _ = await ready_slot(r, host_pool_db)
     r.nodes.fail_final_copy = True
@@ -1113,7 +1114,15 @@ async def test_a_replacement_whose_delete_went_unanswered_is_released_after_its_
         if lost:
             return receipt
         lost.append(ref.external_id)
-        return ProviderReceipt(outcome="unknown", resource=ref)
+        async with host_pool_db.acquire() as conn:
+            await conn.execute(
+                """UPDATE agent_compute_allocations
+                   SET configuration=configuration||'{"credential_ref":"another-account"}'
+                   WHERE external_id=$1""",
+                ref.external_id,
+            )
+        # The control plane is not told, and is cut short before it can read.
+        raise ProviderError("result_unknown", "no answer")
 
     monkeypatch.setattr(r.cloud, "release", release)
     await queue_move(r, source)

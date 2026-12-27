@@ -6,6 +6,13 @@ import logging
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.application.compute_gone import (
+    NOT_FOUND_AFTER_DELETE,
+    NOT_SHOWN,
+    SHOWN_TO,
+    gone_observation,
+    shown_to,
+)
 from cloud_agent.domain.compute import ADMINISTRATOR_STATED_GONE
 from cloud_agent.ports.external.compute_provider import (
     ProviderError,
@@ -73,10 +80,8 @@ def release_evidence(operation: dict[str, Any], observation: ResourceObservation
     receipt = recorded_receipt(operation, observation.ref.external_id)
     if receipt is not None:
         return receipt
-    source = (
-        "expired_not_found" if observation.raw_state == EXPIRED_NOT_FOUND else "provider_terminal"
-    )
-    return observed_evidence(source, observation)
+    unseen = observation.raw_state in {EXPIRED_NOT_FOUND, NOT_FOUND_AFTER_DELETE}
+    return observed_evidence(observation.raw_state if unseen else "provider_terminal", observation)
 
 
 def recorded_evidence(
@@ -90,7 +95,12 @@ def recorded_evidence(
     if receipt is not None:
         return receipt
     provider_state = allocation.get("provider_state")
-    if provider_state in {EXPIRED_NOT_FOUND, "delete_acknowledged", ADMINISTRATOR_STATED_GONE}:
+    if provider_state in {
+        EXPIRED_NOT_FOUND,
+        NOT_FOUND_AFTER_DELETE,
+        "delete_acknowledged",
+        ADMINISTRATOR_STATED_GONE,
+    }:
         source = provider_state
     elif allocation.get("observed_state") == "terminated":
         source = "provider_terminal"
@@ -283,26 +293,76 @@ class ComputeRelease:
         if acknowledged is not None:
             return acknowledged
         provider = self.reconciler.commands.registry.get(allocation["provider_id"]).provider
-        observation = await self._read(provider, allocation, ref)
-        if observation.state != "terminated":
-            await self.steps.checkpoint(
-                operation, "releasing", {"release_requested": True, "external_pending": True}
+        observation = await self._read(provider, operation, allocation, ref)
+        if observation is not None and observation.state == "terminated":
+            return observation
+        marks: dict[str, Any] = {"release_requested": True, "external_pending": True}
+        if observation is not None:
+            marks[SHOWN_TO] = shown_to(allocation, ref)
+        await self.steps.checkpoint(operation, "releasing", marks)
+        observation = await self.send_delete(
+            provider, operation, allocation, ref, seen=observation is not None
+        ) or await self._read(provider, operation, allocation, ref)
+        if observation is not None:
+            return observation
+        if not await self.reconciler.gone.accept(operation, allocation, provider, ref):
+            raise ProviderError(
+                NOT_SHOWN,
+                "The account changed while this server was released, so that the provider does not "
+                "show it is no proof",
             )
+        return gone_observation(ref)
+
+    async def send_delete(
+        self,
+        provider: ComputeProvider,
+        operation: dict[str, Any],
+        allocation: dict[str, Any],
+        ref: ResourceRef,
+        *,
+        seen: bool = True,
+    ) -> ResourceObservation | None:
+        """Send the DELETE and save its acknowledgement; None if a read has to tell the outcome.
+
+        CloudLab rejects it while it removes an experiment that it could not place, so for a
+        server that never had a node a rejection is no refusal. After any other refusal a 404 does
+        not answer this DELETE, and may mean that the account sees less than before. One exception
+        is a DELETE that did not get through to a server no longer shown before it (not ``seen``):
+        an earlier one may have ended it.
+        """
+        try:
             receipt = await provider.release(
                 ref, self.reconciler.operation_intent(operation, allocation)
             )
-            await self.keep_receipt(operation, ref, receipt)
-            observation = receipt.observation or await self._read(provider, allocation, ref)
-        return observation
+        except (ProviderError, ComputeSecretError) as exc:
+            unplaced = await self.reconciler.gone.never_placed(operation, allocation, provider, ref)
+            if unplaced and getattr(exc, "code", "") == "request_rejected":
+                return None
+            if (seen and not unplaced) or not getattr(exc, "retryable", False):
+                await self.steps.checkpoint(operation, operation["step"], {SHOWN_TO: None})
+            raise
+        await self.keep_receipt(operation, ref, receipt)
+        return receipt.observation
 
     async def _read(
-        self, provider: ComputeProvider, allocation: dict[str, Any], ref: ResourceRef
-    ) -> ResourceObservation:
-        """Read a resource; one the provider no longer shows ended once its own lease ran out."""
+        self,
+        provider: ComputeProvider,
+        operation: dict[str, Any],
+        allocation: dict[str, Any],
+        ref: ResourceRef,
+    ) -> ResourceObservation | None:
+        """Read a resource; None if it is not shown and ``counts_as_gone`` lets that be enough.
+
+        One the provider no longer shows ended once its own lease ran out.
+        """
         try:
             return await provider.inspect(ref)
         except ProviderError as exc:
             expired = self.reconciler.expired_absence(allocation, exc)
-            if expired is None:
+            if expired is not None:
+                return expired
+            if exc.code != NOT_SHOWN or not await self.reconciler.gone.counts_as_gone(
+                operation, allocation, provider, ref
+            ):
                 raise
-            return expired
+            return None

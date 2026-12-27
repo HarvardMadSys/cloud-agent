@@ -17,10 +17,10 @@ from cloud_agent.application import compute_pool_readiness as readiness
 from cloud_agent.application.compute_clock import moment as _moment
 from cloud_agent.application.compute_pool_failures import (
     FAILED_SERVERS,
-    FAILURE_PAUSE,
     MAX_FAILED_SERVERS,
     counted_failures,
     failed_servers,
+    failure_pause,
     kept_failures,
     last_failure,
 )
@@ -383,7 +383,7 @@ class CloudLabAutoscaler:
 
         failures = counted_failures(runtime.get("last_decision") or {}, members)
         failed_at = last_failure(failures)
-        paused_until = [cooldown_until, failed_at + FAILURE_PAUSE if failed_at else None]
+        paused_until = [cooldown_until, failed_at + failure_pause(failures) if failed_at else None]
         blocker_code, blocker_message, decision, in_flight = _autoscale_gate(
             members, enabled=enabled, active_host=active_host
         )
@@ -481,7 +481,8 @@ class CloudLabAutoscaler:
                 return _hold(
                     "cooldown_after_failure",
                     below + "its last new server failed. It waits for its cooldown, and at least "
-                    "a minute, before it adds another.",
+                    "a minute, before it adds another. After several in a row that got no node it "
+                    "waits longer, up to an hour.",
                 )
             return _grow("scale_up_minimum", silent)
         if pressure_since is not None:
