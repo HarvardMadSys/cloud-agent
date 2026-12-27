@@ -24,6 +24,7 @@ import { ComposerPlusMenu } from './ComposerPlusMenu';
 import { useContextCommandDialog } from '../context/ContextCommandDialog';
 import { useAttachments } from '../attachments/useAttachments';
 import { useFileDrop } from '../attachments/useFileDrop';
+import { takesGoals } from '../goal/takesGoals';
 import { useGoalCommand } from '../goal/useGoalCommand';
 import { mcpBlockedReason, useComposerMcp } from '../mcp/useComposerMcp';
 import { useComposerSsh } from '../ssh/useComposerSsh';
@@ -265,6 +266,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     setHint: setGoalHint,
     onApply: send.applyGoalObjective,
     onError: setError,
+    goals: takesGoals(config, runtime),
     onContext: contextCommand.open,
   });
 

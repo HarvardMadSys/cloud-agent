@@ -24,6 +24,7 @@ from cloud_agent.application.operator_models import (
 )
 from cloud_agent.application.subscriptions import subscription_sources
 from cloud_agent.application.weather import weather_enabled
+from cloud_agent.goals.models import GOAL_REPORT_RUNTIMES
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.profile.model_preference import resolve_connection_default
 from cloud_agent.schemas.config import (
@@ -205,6 +206,7 @@ async def get_agent_config(
         provided_sources=sources,
         subscription_sources=subscribed,
         mcp_runtimes=runtimes_supporting_mcp(),
+        goal_runtimes=sorted(GOAL_REPORT_RUNTIMES),
         weather_enabled=weather_enabled(),
         vscode_enabled=boolean_setting("vscode_enabled"),
         github_connected=github_connected,

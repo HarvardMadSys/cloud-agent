@@ -816,6 +816,8 @@ export interface ApiSchemas {
     github_install_url?: string | null;
     github_load_status: 'unconfigured' | 'unavailable' | 'ready';
     goal_limits?: ApiSchemas['GoalLimits'];
+    /** Runtimes that can work toward a goal; a goal on any other is refused. */
+    goal_runtimes?: string[];
     /** Whether `/v1/agent/model-connections/kept-models` may have models to add. */
     kept_models?: boolean;
     /** Runtimes whose owner sign-in this deployment keeps across chats. */

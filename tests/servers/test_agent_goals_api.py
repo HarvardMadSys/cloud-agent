@@ -292,6 +292,34 @@ async def test_another_owners_conversation_is_a_404(client, store):
         assert response.status_code == 404, (method, path, response.text)
 
 
+async def test_no_goal_is_set_for_an_agent_that_cannot_report_on_one(client, store):
+    """It would pause after one round, and after one more at each resume."""
+    job_id, thread_id = await _conversation(client, store)
+    await _set(client, thread_id)
+    await client.post(_path(thread_id, "/pause"))
+    store.jobs[job_id]["runtime"] = "grok"
+    before = store.thread_goals[thread_id].copy()
+
+    for refused in (
+        await client.put(_path(thread_id), json={"goal": GOAL}),
+        await client.post(_path(thread_id, "/resume")),
+    ):
+        assert (refused.status_code, _error_type(refused)) == (400, "goal_unsupported")
+        assert "cannot report progress on a goal" in refused.text
+    assert store.thread_goals[thread_id] == before
+    assert (await client.delete(_path(thread_id))).status_code == 200
+
+
+async def test_no_task_starts_with_a_goal_its_agent_cannot_report_on(client, store):
+    job = {"repo": "owner/name", "task_prompt": "fix it", "model": "glm-5.1", "goal": GOAL}
+    refused = await client.post("/v1/agent/jobs", json=on_connection({**job, "runtime": "muse"}))
+
+    assert (refused.status_code, _error_type(refused)) == (400, "goal_unsupported")
+    assert store.jobs == {}
+    config = (await client.get("/v1/agent/config")).json()
+    assert config["goal_runtimes"] == ["claude-code", "codex", "kilo", "opencode", "pi"]
+
+
 async def test_config_advertises_no_round_bound(client):
     """The deployment advertises what it enforces: an objective bound, and no
     round default or ceiling for a client to treat as one."""

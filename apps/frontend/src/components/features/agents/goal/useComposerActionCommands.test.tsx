@@ -29,6 +29,7 @@ function Composer({
     setHint: vi.fn(),
     onApply: vi.fn(),
     onError: vi.fn(),
+    goals: true,
     actions,
     onUnavailable,
   });

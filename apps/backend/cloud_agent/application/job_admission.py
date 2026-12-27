@@ -20,6 +20,7 @@ from cloud_agent.domain.model_connections import ModelConnectionUnusable
 from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING
 from cloud_agent.domain.requests import request_fingerprint
 from cloud_agent.domain.ssh_servers import SshServerUnavailable
+from cloud_agent.goals.models import GOAL_REPORT_RUNTIMES, GOAL_UNSUPPORTED
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.jobs import BASE_REF_METADATA_KEY, RESET_REASONING_EFFORT
 from cloud_agent.settings import integer_setting
@@ -299,6 +300,8 @@ async def _admit_and_create_job(
     fingerprint: str | None = None,
 ) -> JobRow:
     require_registered_runtime(body.runtime)
+    if body.goal is not None and body.runtime not in GOAL_REPORT_RUNTIMES:
+        raise Refused("invalid", "goal_unsupported", GOAL_UNSUPPORTED)
     try:
         plugins = validate_sandbox_plugins(body.runtime, body.plugins or [])
     except ValueError as exc:

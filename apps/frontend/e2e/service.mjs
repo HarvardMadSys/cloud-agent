@@ -296,6 +296,7 @@ export function createFixture() {
         repos: ['fixture/repository'],
         runtimes: ['codex'],
         mcp_runtimes: ['codex'],
+        goal_runtimes: ['codex'],
         plugin_runtimes: [],
         runtime_reasoning_efforts: {},
         default_model: 'fixture-model',

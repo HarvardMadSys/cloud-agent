@@ -469,6 +469,29 @@ describe('TaskComposer goal command', () => {
     expect(menu()).toBeInTheDocument();
   });
 
+  it('offers no goal to an agent that cannot report on one, and says so of a typed one', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(config({ goal_runtimes: ['codex'] }));
+    const box = await composer();
+    fireEvent.change(box, { target: { value: 'Look around' } });
+    await untilRunnable();
+    fireEvent.change(box, { target: { value: '/go' } });
+    expect(menu()).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add to message' }));
+    expect(await screen.findByRole('menuitem', { name: 'Upload files' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /Goal/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add to message' }));
+
+    fireEvent.change(box, { target: { value: '/goal make the suite pass' } });
+    await untilRunnable();
+    fireEvent.keyDown(box, { key: 'Enter' });
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'This agent cannot report progress on a goal',
+    );
+    expect(createAgentJob).not.toHaveBeenCalled();
+    expect(box).toHaveValue('/goal make the suite pass');
+  });
+
   it('opens Add without leaving slash suggestions behind it', async () => {
     const box = await composer();
     fireEvent.change(box, { target: { value: '/go' } });

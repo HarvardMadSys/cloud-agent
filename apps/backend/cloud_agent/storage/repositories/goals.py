@@ -117,7 +117,10 @@ class PostgresGoalRepository(GoalRepository):
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
-                SELECT {_GOAL_READ_COLUMNS}
+                SELECT {_GOAL_READ_COLUMNS}, (
+                    SELECT runtime FROM agent_jobs WHERE thread_id = t.id
+                    ORDER BY turn_no DESC LIMIT 1
+                ) AS runtime
                 FROM agent_threads t
                 WHERE t.id = $1 AND t.user_id = $2 AND t.deleted_at IS NULL
                 """,
@@ -126,7 +129,11 @@ class PostgresGoalRepository(GoalRepository):
             )
         if row is None:
             return None
-        return {"goal": thread_goal(row), "revision": int(row["goal_revision"] or 0)}
+        return {
+            "goal": thread_goal(row),
+            "revision": int(row["goal_revision"] or 0),
+            "runtime": row["runtime"],
+        }
 
     @override
     async def has_pending_turn(self, *, thread_id: str, conn: Any | None = None) -> bool:

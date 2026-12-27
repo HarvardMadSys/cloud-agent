@@ -41,7 +41,7 @@ class GoalRepository(Protocol):
         ...
 
     async def get_thread_goal_state(self, *, user_id: str, thread_id: str) -> dict[str, Any] | None:
-        """A conversation's goal *and* its control version, owner-checked.
+        """A conversation's goal, its control version and its ``runtime``, owner-checked.
 
         ``None`` when the conversation is not this owner's. A conversation with
         no goal answers with ``goal=None`` and the revision it is at, because

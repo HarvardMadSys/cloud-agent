@@ -25,17 +25,6 @@ export const conversationPageEn = {
   'fork.ready': 'Fork created',
   'fork.open': 'Open fork',
   'fork.wait': 'A fork is being created. Wait for it to finish.',
-  'fork.blocked.running': 'Wait for the run to finish.',
-  'fork.blocked.forking': 'A fork of this task is being created. Wait for it to finish.',
-  'fork.blocked.not_succeeded':
-    'This run did not finish successfully. Fork from an earlier reply instead.',
-  'fork.blocked.runtime': 'This agent cannot fork a session.',
-  'fork.blocked.subscription': 'A run on your own subscription cannot be forked yet.',
-  'fork.blocked.host': 'The machine this task runs on cannot fork sessions.',
-  'fork.blocked.session': 'The agent’s saved session is not ready to fork.',
-  'fork.blocked.workspace': 'This task has no workspace to fork.',
-  'fork.blocked.archived': 'Unarchive this task to fork it.',
-  'fork.blocked.unknown': 'This run cannot be forked right now.',
   'fork.sharedWorkspace': 'Shared workspace',
   'fork.sharedWorkspaceTitle':
     'This task is a fork of “{title}”. Both use the same files and Git repository, so a change in one shows in the other.',
