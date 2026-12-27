@@ -14,7 +14,8 @@ import posixpath
 import re
 import secrets
 import shlex
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, replace
 from itertools import batched
 from typing import TYPE_CHECKING, Any
 
@@ -26,6 +27,7 @@ from cloud_agent_host.manager_api.workspace_commands import (
     _run_sandbox,
     log_command_failure,
 )
+from cloud_agent_host.project_repositories import starting_commits, starting_commits_script
 from cloud_agent_shared.git.temporary_workspace import (
     TEMPORARY_WORKSPACE_BASE_SHA,
     TEMPORARY_WORKSPACE_IGNORES,
@@ -328,6 +330,11 @@ def _patch_commands(_target: str, separator: str) -> str:
     )
 
 
+def _alone(workdir: Path | str) -> dict[str, str]:
+    """Keep Git from taking a folder without a repository for part of one around it."""
+    return {"GIT_CEILING_DIRECTORIES": posixpath.dirname(str(workdir))}
+
+
 def _inspect(
     backend: SandboxBackend,
     workdir: Path | str,
@@ -359,12 +366,14 @@ def _inspect(
         backend,
         workdir=workdir,
         script=script,
-        env={**GIT_VIEW_ENV, "GIT_OPTIONAL_LOCKS": "0"},
+        env={**GIT_VIEW_ENV, "GIT_OPTIONAL_LOCKS": "0", **_alone(workdir)},
         timeout_s=timeout_s,
         max_output_bytes=max_output_bytes,
     )
-    revision, *shown, git_status = stdout.split(f"\n{tag}\n")
-    if len(shown) != sections or git_status.strip() != "0" or not _REVISION.fullmatch(revision):
+    # Nothing is written where the command could not start, as in a folder that is gone.
+    revision, *shown = stdout.split(f"\n{tag}\n")
+    git_status = shown.pop().strip() if shown else ""
+    if len(shown) != sections or git_status != "0" or not _REVISION.fullmatch(revision):
         log_command_failure(exit_code, stderr)
         raise HTTPException(status_code=502, detail="git workspace inspection failed")
     return revision, shown
@@ -400,6 +409,7 @@ def read_base_file(
             **GIT_VIEW_ENV,
             "GIT_OPTIONAL_LOCKS": "0",
             "GIT_NO_LAZY_FETCH": "1",
+            **_alone(workdir),
             "FILE": f"{base_sha or 'HEAD'}:{relative}",
             "LIMIT": str(max_bytes),
         },
@@ -573,6 +583,102 @@ def _mount_workdir(workdir: Path | str, mount_path: str) -> str:
     return posixpath.join(str(workdir), validate_git_mount(mount_path))
 
 
+def _with_starting_commits(
+    backend: SandboxBackend,
+    workdir: Path | str,
+    mounts: Sequence[GitMount],
+    *,
+    timeout_s: float,
+) -> list[GitMount]:
+    """The mounts, each with a commit to measure from.
+
+    The control plane learns them as the first turn ends. Until then a commit the agent makes would
+    take its changes out of a view that is measured from HEAD.
+    """
+    unknown = [validate_git_mount(mount.mount_path) for mount in mounts if not mount.base_sha]
+    if not unknown:
+        return list(mounts)
+    exit_code, stdout, stderr = _run_sandbox(
+        backend,
+        workdir=workdir,
+        script=starting_commits_script(unknown),
+        env={**GIT_VIEW_ENV, "GIT_OPTIONAL_LOCKS": "0"},
+        timeout_s=timeout_s,
+    )
+    if exit_code != 0:
+        log_command_failure(exit_code, stderr)
+        raise HTTPException(status_code=502, detail="git workspace inspection failed")
+    found = starting_commits(stdout)
+    return [
+        replace(mount, base_sha=mount.base_sha or found.get(mount.mount_path)) for mount in mounts
+    ]
+
+
+def _read_mounts(
+    backend: SandboxBackend,
+    workdir: Path | str,
+    mounts: Sequence[GitMount],
+    read: Callable[[str, GitMount, float], dict[str, Any]],
+    *,
+    timeout_s: float,
+) -> list[tuple[GitMount, dict[str, Any]]]:
+    """What ``read`` finds in each repository, given its folder and the time it may take.
+
+    One that Git cannot read, such as one the agent deleted, moved or made anew, is left out, and
+    the others are shown. Together they have the time of one inspection, since the control plane
+    waits for no more. Each has an equal share of what is left; one that needs more is read again
+    after the others, with all the time that they left.
+    """
+    deadline = time.monotonic() + timeout_s
+    mounts = _with_starting_commits(backend, workdir, mounts, timeout_s=timeout_s)
+    views: dict[str, dict[str, Any]] = {}
+    failures: dict[str, HTTPException] = {}
+    for shared in (True, False):
+        waiting = [mount for mount in mounts if mount.mount_path not in views]
+        for after, mount in zip(reversed(range(len(waiting))), waiting, strict=True):
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            time_s = min(left, max(1.0, left / (after + 1))) if shared else left
+            try:
+                view = read(_mount_workdir(workdir, mount.mount_path), mount, time_s)
+            except HTTPException as exc:
+                if exc.status_code not in _UNREAD:
+                    raise
+                failures[mount.mount_path] = exc
+                if exc.status_code == 408:
+                    continue
+                view = _unread_view(_UNREAD[exc.status_code])
+            else:
+                failures.pop(mount.mount_path, None)
+            views[mount.mount_path] = view
+    if not views.keys() - failures.keys():
+        timed_out = HTTPException(status_code=408, detail="workspace command timed out")
+        raise next(iter(failures.values()), timed_out)
+    return [(mount, views.get(mount.mount_path) or _unread_view(_UNREAD[408])) for mount in mounts]
+
+
+#: Why a repository is left out, by the status that reading it ended with.
+_UNREAD = {408: "too_slow", 502: "no_repository"}
+
+
+def _unread_view(reason: str) -> dict[str, Any]:
+    """The place of a repository that could not be read.
+
+    Its folder counts as one change, as a path does that the patch cannot hold: nobody knows that
+    nothing changed there.
+    """
+    return {
+        "revision": hashlib.sha256(reason.encode()).hexdigest(),
+        "branch": "",
+        "changes": [{"code": " M", "path": ""}],
+        "change_count": 1,
+        "patch": "",
+        "left_out": [{"reason": reason, "path": ""}],
+        "commits": [],
+    }
+
+
 def run_multi_git_metadata(
     backend: SandboxBackend,
     workdir: Path | str,
@@ -590,16 +696,17 @@ def run_multi_git_metadata(
     any_too_large = False
     branches: list[str] = []
 
-    for mount in mounts:
-        sub_dir = _mount_workdir(workdir, mount.mount_path)
-        sub = run_git_metadata(
+    def read(folder: str, mount: GitMount, left: float) -> dict[str, Any]:
+        return run_git_metadata(
             backend,
-            sub_dir,
+            folder,
             mount.base_sha,
             changes_limit=changes_limit,
-            timeout_s=timeout_s,
+            timeout_s=left,
             max_output_bytes=max_output_bytes,
         )
+
+    for mount, sub in _read_mounts(backend, workdir, mounts, read, timeout_s=timeout_s):
         prefixed_changes = [
             {
                 "code": item["code"],
@@ -660,15 +767,16 @@ def run_multi_git(
     branches: list[str] = []
     remaining_bytes = max_output_bytes
 
-    for mount in mounts:
-        sub_dir = _mount_workdir(workdir, mount.mount_path)
-        sub = run_git(
+    def read(folder: str, mount: GitMount, left: float) -> dict[str, Any]:
+        return run_git(
             backend,
-            sub_dir,
+            folder,
             mount.base_sha,
-            timeout_s=timeout_s,
-            max_output_bytes=max(remaining_bytes, 65536),
+            timeout_s=left,
+            max_output_bytes=max_output_bytes,
         )
+
+    for mount, sub in _read_mounts(backend, workdir, mounts, read, timeout_s=timeout_s):
         prefixed_patch = prefix_patch_paths(sub["patch"], mount.mount_path)
         remaining_bytes -= len(prefixed_patch.encode("utf-8", errors="replace"))
         if remaining_bytes < 0:
@@ -748,6 +856,7 @@ def read_multi_base_file(
     matched = next((m for m in mounts if m.mount_path == mount_segment), None)
     if matched is None:
         raise HTTPException(status_code=404, detail="the base commit has no such file")
+    (matched,) = _with_starting_commits(backend, workdir, [matched], timeout_s=timeout_s)
     body = read_base_file(
         backend,
         _mount_workdir(workdir, matched.mount_path),

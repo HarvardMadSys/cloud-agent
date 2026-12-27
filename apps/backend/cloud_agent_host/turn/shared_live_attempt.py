@@ -86,6 +86,7 @@ from cloud_agent_host.turn.source_preparation import (
     _resident_base_ready,
     _retained_head,
     import_retained_base,
+    missing_repository_bases,
 )
 from cloud_agent_host.turn.startup_requests import (
     SANDBOX_OUT_OF_PROCESSES,
@@ -593,7 +594,12 @@ class _SharedLiveAttempt:
         """Check out a new chat's source, or bring a follow-up's workspace to its base."""
         if self.has_context:
             self._resume_workspace()
-            return
+        else:
+            self._prepare_first_workspace()
+        if not self.repository_bases:
+            self.repository_bases = missing_repository_bases(self.job.repositories, self.retained)
+
+    def _prepare_first_workspace(self) -> None:
         # A container this acquire created holds no marker it wrote.
         if self.startup_container_action != "create":
             self._resolve_initial_archive()
@@ -712,9 +718,7 @@ class _SharedLiveAttempt:
             self._lifecycle(
                 "base_imported", base_sha=self.imported_base, workspace_head_preserved=True
             )
-        self.base_sha = job.base_sha or _retained_head(
-            self.retained, getattr(job, "repositories", ()) or ()
-        )
+        self.base_sha = job.base_sha or _retained_head(self.retained, job.repositories)
         self.reused_workspace = True
 
     def _import_thread_uploads(self) -> None:

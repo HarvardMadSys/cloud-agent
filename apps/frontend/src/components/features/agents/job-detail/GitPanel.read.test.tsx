@@ -153,6 +153,47 @@ describe('Git panel without a file to draw', () => {
     expect(screen.queryByRole('region', { name: 'Not shown' })).not.toBeInTheDocument();
   });
 
+  it('names the repositories of a project it could not read, in the list and in the count', async () => {
+    const unread = (['web', 'docs'] as const).map((mount) => ({
+      path: `${mount}/`,
+      reason: mount === 'web' ? ('no_repository' as const) : ('too_slow' as const),
+      repo: `org/${mount}`,
+      mount_path: mount,
+    }));
+    vi.mocked(loadWorkspaceGit).mockResolvedValue({
+      ...EMPTY,
+      left_out: unread,
+      repositories: ['api', 'web', 'docs'].map((mount) => ({
+        repo: `org/${mount}`,
+        mount_path: mount,
+        base_sha: null,
+        revision: 'a'.repeat(64),
+        branch: '',
+        changes: [],
+        change_count: mount === 'api' ? 0 : 1,
+        patch: '',
+        left_out: unread.filter((item) => item.mount_path === mount),
+        commits: [],
+      })),
+    });
+    render(<GitPanel job={job()} active />);
+
+    const list = await screen.findByRole('region', { name: 'Not shown' });
+    expect(within(list).getByText('web/')).toBeInTheDocument();
+    expect(within(list).getByText('docs/')).toBeInTheDocument();
+    expect(within(list).getByText('Reading the repositories took too long')).toBeInTheDocument();
+    expect(screen.queryByText('No changes yet.')).not.toBeInTheDocument();
+
+    const filter = screen.getByRole('group', { name: 'Filter by repository' });
+    fireEvent.click(within(filter).getByRole('button', { name: /^web/ }));
+    expect(within(filter).getByRole('button', { name: /^web/ })).toHaveTextContent('(1)');
+    expect(within(list).queryByText('docs/')).not.toBeInTheDocument();
+    expect(screen.queryByText('No changes yet.')).not.toBeInTheDocument();
+
+    fireEvent.click(within(filter).getByRole('button', { name: /^api/ }));
+    expect(screen.getByText('No changes yet.')).toBeInTheDocument();
+  });
+
   it('reads again on Refresh and shows the files once the read fits', async () => {
     vi.mocked(loadWorkspaceGit).mockRejectedValueOnce(TOO_LARGE).mockResolvedValueOnce(EMPTY);
     render(<GitPanel job={job()} active />);

@@ -193,9 +193,11 @@ class AgentGitLeftOut(BaseModel):
     """A path whose changes the patch cannot hold."""
 
     path: str = Field(description="A directory's ends with a slash.")
-    reason: Literal["unreadable", "no_commit"] = Field(
+    reason: Literal["unreadable", "no_commit", "no_repository", "too_slow"] = Field(
         description="unreadable: only the user that owns it may read it. no_commit: it is a "
-        "repository of its own without a commit."
+        "repository of its own without a commit. no_repository: Git cannot compare the "
+        "project's repository there, or its folder is gone. too_slow: the time to read the "
+        "project's repositories ran out."
     )
     repo: str | None = Field(None, exclude_if=lambda value: value is None)
     mount_path: str | None = Field(None, exclude_if=lambda value: value is None)
