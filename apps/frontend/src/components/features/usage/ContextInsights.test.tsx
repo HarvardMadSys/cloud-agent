@@ -11,6 +11,7 @@ import {
   type ConversationContext,
 } from '@/lib/api/ownerUsage';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { expectReady } from '@/test/heldRequest';
 import { deferred } from '@/test/deferred';
 
@@ -365,6 +366,7 @@ describe('ContextInsights', () => {
   });
 
   it('answers in Chinese', async () => {
+    await loadDictionary('zh-CN');
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     show();
     expect(await screen.findByRole('heading', { name: '上下文洞察' })).toBeInTheDocument();

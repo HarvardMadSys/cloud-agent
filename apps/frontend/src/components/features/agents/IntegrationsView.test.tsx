@@ -379,6 +379,7 @@ describe('IntegrationsView', () => {
   });
 
   it('translates My Settings, Memory and Keyboard shortcuts into Chinese', async () => {
+    await loadDictionary('zh-CN');
     mockedGetIntegrations.mockResolvedValue(integrations);
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     render(
