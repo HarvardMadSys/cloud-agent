@@ -10,6 +10,7 @@ from unittest import mock
 import httpx
 import pytest
 
+from cloud_agent_host import sandbox_manager_client
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,
@@ -40,12 +41,12 @@ def _spec() -> ChatSandboxSpec:
 
 def _client(handler) -> SandboxManagerClient:
     """The client as the host builds it, over a transport that calls ``handler``."""
-    build = httpx.Client
+    build = sandbox_manager_client.SharedClient
 
     def over_handler(**kwargs: Any) -> httpx.Client:
         return build(transport=httpx.MockTransport(handler), **kwargs)
 
-    with mock.patch.object(httpx, "Client", over_handler):
+    with mock.patch.object(sandbox_manager_client, "SharedClient", over_handler):
         return SandboxManagerClient("http://sandbox_manager", "sandbox-manager-secret", timeout=5.0)
 
 
@@ -54,13 +55,13 @@ def test_the_host_lets_an_idle_connection_go_before_the_sandbox_manager_does(mon
     import uvicorn
 
     built: list[dict[str, Any]] = []
-    build = httpx.Client
+    build = sandbox_manager_client.SharedClient
 
     def recorded(**kwargs: Any) -> httpx.Client:
         built.append(kwargs)
         return build(**kwargs)
 
-    monkeypatch.setattr(httpx, "Client", recorded)
+    monkeypatch.setattr(sandbox_manager_client, "SharedClient", recorded)
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_URL", "http://sandbox_manager")
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "sandbox-manager-secret")
     sandbox_manager_from_env(timeout=10.0).close()
