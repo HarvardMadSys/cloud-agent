@@ -12,6 +12,7 @@ export function NewTaskNotices({
   unavailableHint,
   unavailableRepo,
   disconnected,
+  loadError,
   error,
   config,
   refreshing,
@@ -22,6 +23,8 @@ export function NewTaskNotices({
   unavailableHint: string;
   unavailableRepo: string | null;
   disconnected: boolean;
+  /** Goes with the next answer. `error`, what sending the task or an upload said, shows again. */
+  loadError: Message | null;
   error: string | null;
   config: AgentConfigApi | null;
   refreshing: boolean;
@@ -55,11 +58,11 @@ export function NewTaskNotices({
         </p>
       ) : null}
 
-      {error ? (
+      {loadError || error ? (
         <RetryNotice
           layout="inline"
           className="mt-3 text-center text-[13px]"
-          message={error}
+          message={loadError ? say(t, loadError) : error}
           busy={refreshing}
           onRetry={config ? undefined : () => void refreshRepositories()}
         />
