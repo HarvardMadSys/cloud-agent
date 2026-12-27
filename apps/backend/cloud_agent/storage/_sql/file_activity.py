@@ -76,6 +76,11 @@ ACTION_TOOL_NAMES = (
 )
 ACTION_TOOLS = ", ".join(f"'{name}'" for name in ACTION_TOOL_NAMES)
 
+#: What an ACP agent's call does to a file. Its recorded name is a title for people, so its
+#: kind says what it is. They must agree with the reducer's, as the names above.
+ACTION_KIND_NAMES = ("read", "edit", "delete", "move", "search")
+_ACTION_KINDS = ", ".join(f"'{name}'" for name in ACTION_KIND_NAMES)
+
 #: Whether this row is a Codex ``fileChange`` notification worth reading.
 FILE_CHANGE_SQL = """
 (e.event_type = 'raw'
@@ -98,6 +103,7 @@ _WHITELIST = (
     "query",
     "directory",
     "replace_all",
+    "replaceAll",
 )
 
 
@@ -112,13 +118,15 @@ def _first(*keys: str) -> str:
 
 
 _CONTENT = _first("content", "file_text", "text")
-_OLD = _first("old_string", "old_str", "oldText")
-_NEW = _first("new_string", "new_str", "newText")
+_OLD_KEYS = ("old_string", "old_str", "oldText", "oldString")
+_NEW_KEYS = ("new_string", "new_str", "newText", "newString")
+_OLD = _first(*_OLD_KEYS)
+_NEW = _first(*_NEW_KEYS)
 
-#: The apply_patch body: a string input, or a ``patch``/``input`` argument.
+#: The apply_patch body: a string input, or an argument (``patchText`` in OpenCode and Kilo).
 _PATCH = f"""COALESCE(
     CASE WHEN jsonb_typeof(e.payload->'input') = 'string' THEN e.payload->>'input' END,
-    {_string("patch")}, {_string("input")})"""
+    {_string("patch")}, {_string("patchText")}, {_string("input")})"""
 
 
 def line_count_sql(text_sql: str) -> str:
@@ -132,6 +140,12 @@ def line_count_sql(text_sql: str) -> str:
         + CASE WHEN right({text_sql}, 1) = E'\\n' THEN 0 ELSE 1 END END"""
 
 
+def _recorded_lines(text_sql: str) -> str:
+    """The lines of one argument, NULL when the call has none; ``text_sql`` is read once."""
+    return f"""(SELECT CASE WHEN recorded.body IS NOT NULL THEN {line_count_sql("recorded.body")} END
+        FROM (SELECT {text_sql} AS body OFFSET 0) recorded)"""
+
+
 #: The bounded arguments object the reducer reads: whitelisted keys, strings clipped.
 _INPUT_JSON = f"""CASE WHEN {_INPUT} IS NOT NULL THEN (
         SELECT COALESCE(jsonb_object_agg(entry.name, CASE
@@ -142,17 +156,24 @@ _INPUT_JSON = f"""CASE WHEN {_INPUT} IS NOT NULL THEN (
         WHERE entry.name IN ({", ".join(f"'{name}'" for name in _WHITELIST)})
     ) END"""
 
-#: A MultiEdit's pairs, each side clipped, with the whole side's length so a
+
+def _pair_side(keys: tuple[str, ...]) -> str:
+    """One side of a pair, under the first of its spellings."""
+    return f"COALESCE({', '.join(f"pair.value->>'{key}'" for key in keys)})"
+
+
+#: The pairs of a MultiEdit or of pi's edit, each side clipped, with the whole side's length so a
 #: clipped pair can be recognized instead of summed. ``replace_all`` stays as the
 #: model wrote it, which may not be a boolean, for the reducer to read as it reads
 #: an Edit's.
 _EDITS_JSON = f"""CASE WHEN jsonb_typeof({_INPUT}->'edits') = 'array' THEN (
         SELECT jsonb_agg(jsonb_build_object(
-            'old_string', left(COALESCE(pair.value->>'old_string', pair.value->>'old_str'), $3::integer),
-            'new_string', left(COALESCE(pair.value->>'new_string', pair.value->>'new_str'), $3::integer),
+            'old_string', left({_pair_side(_OLD_KEYS)}, $3::integer),
+            'new_string', left({_pair_side(_NEW_KEYS)}, $3::integer),
             'replace_all', pair.value->'replace_all',
-            'old_chars', length(COALESCE(pair.value->>'old_string', pair.value->>'old_str')),
-            'new_chars', length(COALESCE(pair.value->>'new_string', pair.value->>'new_str'))
+            'replaceAll', pair.value->'replaceAll',
+            'old_chars', length({_pair_side(_OLD_KEYS)}),
+            'new_chars', length({_pair_side(_NEW_KEYS)})
         ))
         FROM jsonb_array_elements({_INPUT}->'edits') AS pair(value)
     ) END"""
@@ -166,6 +187,10 @@ jsonb_strip_nulls(jsonb_build_object(
     'turn_no', j.turn_no,
     'created_at', e.created_at,
     'tool', {_TOOL},
+    'tool_kind', e.payload->>'kind',
+    -- The file an ACP agent names for a call, which may come only with its result.
+    'tool_path', CASE WHEN e.payload ? 'kind'
+                      THEN COALESCE(e.payload->>'path', result.payload->>'path') END,
     'tool_id', e.payload->>'id',
     'attempt_no', a.attempt_no,
     'attempt_running', (a.status = 'running'),
@@ -188,9 +213,9 @@ jsonb_strip_nulls(jsonb_build_object(
     'edits', {_EDITS_JSON},
     'patch', CASE WHEN e.event_type = 'tool_use' THEN left({_PATCH}, $3::integer) END,
     'patch_source_chars', length({_PATCH}),
-    'content_lines', CASE WHEN {_CONTENT} IS NOT NULL THEN {line_count_sql(_CONTENT)} END,
-    'edit_added_lines', CASE WHEN {_NEW} IS NOT NULL THEN {line_count_sql(_NEW)} END,
-    'edit_removed_lines', CASE WHEN {_OLD} IS NOT NULL THEN {line_count_sql(_OLD)} END
+    'content_lines', {_recorded_lines(_CONTENT)},
+    'edit_added_lines', {_recorded_lines(_NEW)},
+    'edit_removed_lines', {_recorded_lines(_OLD)}
 ))
 """
 
@@ -226,6 +251,7 @@ _FILE_ARGS_SQL = f"""EXISTS (
 CANDIDATE_SQL = f"""(
     (e.event_type = 'tool_use'
      AND ({_SHORT_TOOL} IN ({ACTION_TOOLS})
+          OR e.payload->>'kind' IN ({_ACTION_KINDS})
           OR jsonb_typeof(e.payload->'input') = 'string'
           OR {_FILE_ARGS_SQL}))
     OR {FILE_CHANGE_SQL.strip()}
@@ -305,6 +331,7 @@ FILE_ACTIVITY_CWD_SQL = """
 """
 
 __all__ = [
+    "ACTION_KIND_NAMES",
     "ACTION_TOOL_NAMES",
     "FILE_ACTIVITY_CWD_SQL",
     "FILE_ACTIVITY_EVENT_SQL",

@@ -388,6 +388,12 @@ class SharedChatSessionSupervisor:
             with contextlib.suppress(Exception):
                 self.sweep(background=True)
 
+    def workspace_held(self, thread_id: str) -> bool:
+        """Whether a preparation or a snapshot holds the workspace of this member's group now."""
+        with self._state.lock:
+            group, _ = self._state.member(thread_id)
+            return group.life.exclusive is not None
+
     def running_group(self, sandbox_id: str) -> tuple[ChatSandboxSpec, str] | None:
         """A running group's spec and container id, for a bounded host read; else ``None``."""
         with self._state.lock:

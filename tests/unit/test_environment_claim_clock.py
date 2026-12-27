@@ -108,7 +108,7 @@ def test_each_environment_poll_is_given_the_claim_loops_last_wait_answer(service
     backend = sandbox.ContainerBackend(image="img")
     monkeypatch.setattr(backend, "preflight", lambda **_kw: None)
     monkeypatch.setattr(
-        backend, "version_stamp", lambda: {"sandbox_image_digest": "sha256:" + "a" * 64}
+        backend, "version_stamp", lambda **_: {"sandbox_image_digest": "sha256:" + "a" * 64}
     )
     answers = [WorkWait("t1", "cp:2"), WorkWait("t2", "cp:3"), WorkWait("t3", "cp:3")]
     claims = {"n": 0}

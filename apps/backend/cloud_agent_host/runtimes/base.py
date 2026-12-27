@@ -316,6 +316,9 @@ class AgentRuntime:
         """The :meth:`ReplyPreview.overdue` pieces of an adapter that previews the answer itself."""
         return []
 
+    def start_turn(self) -> None:
+        """Forget what an earlier turn left unfinished, whose last lines may never have come."""
+
     def _wrapper_env(
         self, model_base_url: ExactBaseUrl, credential: str, mcp_config: RuntimeMCPConfig
     ) -> dict[str, str]:

@@ -86,14 +86,17 @@ class SettingsRoutes:
                 detail="sandbox archive settings must be one complete object",
             )
 
-        def apply_and_start() -> dict[str, object]:
-            status = controller.apply(body["settings"])
-            # Apply first: reconciliation may at once archive an orphaned container.
-            self._context.supervisor_start()
-            return status
-
+        context = self._context
         try:
-            return await self._context.endpoint_calls.run(apply_and_start)
+            # Apply first: reconciliation may at once archive an orphaned container.
+            status = await context.endpoint_calls.run(controller.apply, body["settings"])
+            if not context.supervisor_start.ready:
+                # It reads every container of the host, and the runner sends the policy again
+                # when that takes longer than it waits.
+                await context.joined_reads.read(
+                    "supervisor start", context.container_pool, context.supervisor_start
+                )
+            return status
         except (SandboxArchivePolicyError, SandboxArchiveConfigError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except ValueError as exc:

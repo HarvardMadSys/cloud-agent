@@ -44,8 +44,8 @@ class SnapshotRoutes:
             raise HTTPException(status_code=409, detail="snapshots are not configured here")
         spec = environment_run_spec(body.run_id, body.lease_generation, body.sandbox_image_digest)
         try:
-            inspection = await self._context.endpoint_calls.run(
-                retained_manager.inspect, spec.container_name
+            inspection = await self._context.endpoint_calls.run_on(
+                self._context.container_pool, retained_manager.inspect, spec.container_name
             )
             if (
                 inspection is None
@@ -72,8 +72,8 @@ class SnapshotRoutes:
             return {"snapshot_ids": []}
         try:
             return {
-                "snapshot_ids": await self._context.endpoint_calls.run(
-                    archive_controller.environment_snapshot_images
+                "snapshot_ids": await self._context.endpoint_calls.run_on(
+                    self._context.container_pool, archive_controller.environment_snapshot_images
                 )
             }
         except SandboxError as exc:
@@ -117,5 +117,5 @@ class SnapshotRoutes:
                     continue
                 deleted.append(item.snapshot_id)
 
-        await self._context.endpoint_calls.run(run)
+        await self._context.endpoint_calls.run_on(self._context.archive_pool, run)
         return {"deleted": deleted}

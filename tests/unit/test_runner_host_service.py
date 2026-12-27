@@ -446,7 +446,7 @@ def _qualified_backend(monkeypatch, events: list[str]):
     backend = ContainerBackend(image="sandbox")
     monkeypatch.setattr(backend, "preflight", lambda: events.append("full"))
     monkeypatch.setattr(backend, "check_network", lambda: events.append("network"))
-    monkeypatch.setattr(backend, "version_stamp", lambda: {})
+    monkeypatch.setattr(backend, "version_stamp", lambda **_: {})
     return backend
 
 
@@ -542,9 +542,9 @@ def test_repaired_image_is_refreshed_but_claims_always_require_current_attestati
 ):
     events: list[str] = []
     backend = _qualified_backend(monkeypatch, events)
-    qualification = FakeQualification(backend, [reusable] * 3, events)
-    monkeypatch.setattr(host_service, "HostQualification", lambda _backend, **_k: qualification)
-    monkeypatch.setattr(backend, "version_stamp", lambda: {"compatible": qualification.calls >= 3})
+    fake = FakeQualification(backend, [reusable] * 3, events)
+    monkeypatch.setattr(host_service, "HostQualification", lambda _backend, **_k: fake)
+    monkeypatch.setattr(backend, "version_stamp", lambda **_: {"compatible": fake.calls >= 3})
 
     def ready(_backend, stamp):
         events.append("gate")
@@ -556,7 +556,7 @@ def test_repaired_image_is_refreshed_but_claims_always_require_current_attestati
         assert "claim" not in events, "an incompatible image must never claim"
 
     def claim(**_kwargs):
-        assert qualification.calls == 3
+        assert fake.calls == 3
         events.append("claim")
         runner_stop.STOPPING.set()
         return _job(1)
@@ -1022,7 +1022,7 @@ def test_an_empty_claims_proof_is_the_one_its_environment_poll_presents(service,
     backend = sandbox.ContainerBackend(image="img")
     monkeypatch.setattr(backend, "preflight", lambda **_kw: None)
     monkeypatch.setattr(
-        backend, "version_stamp", lambda: {"sandbox_image_digest": "sha256:" + "a" * 64}
+        backend, "version_stamp", lambda **_: {"sandbox_image_digest": "sha256:" + "a" * 64}
     )
     attest = host_capabilities.claim_attestation
     built: list[dict[str, Any]] = []

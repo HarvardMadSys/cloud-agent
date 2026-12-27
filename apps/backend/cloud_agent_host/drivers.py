@@ -78,6 +78,10 @@ class DialectRuntime(Protocol):
         """The gathered pieces of an answer whose time has come."""
         ...
 
+    def start_turn(self) -> None:
+        """Forget what an earlier turn left unfinished."""
+        ...
+
 
 class ResidentLiveRuntime(DialectRuntime, Protocol):
     """The live contract the JSON-resident runtimes share.
@@ -1275,6 +1279,7 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
             model=turn_input.model,
             reasoning_effort=turn_input.reasoning_effort,
         )
+        self.runtime.start_turn()
         turn = self._new_turn()
         try:
             self._start_protocol_turn(turn_input, turn)

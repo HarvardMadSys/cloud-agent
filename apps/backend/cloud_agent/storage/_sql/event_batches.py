@@ -28,8 +28,10 @@ async def append_attempt_events(
 
     Returns their ids in the order given, or ``None`` when the attempt no
     longer holds its lease, and then writes nothing. A number the attempt
-    already stored answers with that row's id, and its phase is set again. The
-    caller wakes the owner of a conversation an answer moved, after its commit
+    already stored answers with that row's id, and its phase is set again,
+    except for a sign-in's: a copy of the wait can arrive after the sign-in
+    that ended it. The caller wakes the owner of a conversation an answer
+    moved, after its commit
     (:func:`~cloud_agent.storage._sql.events.mirror_landed_event`).
     """
     job_id = await lock_live_attempt(conn, attempt_id, lease_generation)
@@ -38,8 +40,9 @@ async def append_attempt_events(
     stored = await insert_events(conn, job_id=job_id, attempt_id=attempt_id, events=events)
     event_ids = [event_id for event_id, _ in stored]
     for (event_type, payload, _), (event_id, landed) in zip(events, stored, strict=True):
-        await _set_phase(conn, attempt_id, job_id, event_type, payload)
+        await _set_phase(conn, attempt_id, event_type, payload)
         if landed:
+            await _set_sign_in_wait(conn, attempt_id, job_id, event_type, payload)
             await mirror_landed_event(
                 conn,
                 job_id=job_id,
@@ -50,11 +53,16 @@ async def append_attempt_events(
     return event_ids
 
 
+def _phase(event_type: str, payload: dict[str, Any] | None) -> Any:
+    """The phase a lifecycle event names."""
+    return (payload or {}).get("phase") if event_type == "lifecycle" else None
+
+
 async def _set_phase(
-    conn: Any, attempt_id: int, job_id: str, event_type: str, payload: dict[str, Any] | None
+    conn: Any, attempt_id: int, event_type: str, payload: dict[str, Any] | None
 ) -> None:
     """What a lifecycle event's phase sets on its attempt, replayed or not."""
-    phase = (payload or {}).get("phase") if event_type == "lifecycle" else None
+    phase = _phase(event_type, payload)
     if phase == "workspace_ready":
         await conn.execute(
             "UPDATE agent_attempts SET terminal_ready = TRUE WHERE id = $1", attempt_id
@@ -69,21 +77,27 @@ async def _set_phase(
         # workspace, uploads and runtime may still fail: only now is what
         # the prompt told of the sandbox's incidents told.
         await conn.execute(ADVANCE_INCIDENT_CURSOR_SQL, attempt_id)
-    elif phase in (SIGN_IN_WAITING, SIGNED_IN):
-        await _set_sign_in_wait(conn, attempt_id, job_id, waiting=phase == SIGN_IN_WAITING)
 
 
-async def _set_sign_in_wait(conn: Any, attempt_id: int, job_id: str, *, waiting: bool) -> None:
+async def _set_sign_in_wait(
+    conn: Any, attempt_id: int, job_id: str, event_type: str, payload: dict[str, Any] | None
+) -> None:
     """Record whether the attempt waits for its owner's sign-in, and tell their open tabs.
+
+    Called only for an event stored now. A host sends a batch again when its answer is lost, and
+    the copy may be handled after the events that followed it.
 
     A tab takes a pushed turn only with a new revision, so the turn's row is touched. Its
     conversation is locked first, the order a Stop takes them in.
     """
+    phase = _phase(event_type, payload)
+    if phase not in (SIGN_IN_WAITING, SIGNED_IN):
+        return
     changed = await conn.fetchval(
         "UPDATE agent_attempts SET waiting_for_sign_in = $2 "
         "WHERE id = $1 AND waiting_for_sign_in <> $2 RETURNING TRUE",
         attempt_id,
-        waiting,
+        phase == SIGN_IN_WAITING,
     )
     if not changed:
         return

@@ -1,0 +1,432 @@
+{
+  "about": [
+    "File tool calls of the agents, as the host stores them, for File Activity's tests.",
+    "source 'recorded': what that version of the CLI reported in a run with a fake model. The",
+    "model's calls were written for the run, and the CLI accepted and carried out each of them.",
+    "Its folder is replaced by /workspace, and its response ids and times are left out.",
+    "source 'acp-specification': ACP session updates written from the protocol's documents,",
+    "not seen from an agent. Which rawInput keys each agent sends is not known here."
+  ],
+  "agents": {
+    "claude-code": {
+      "version": "2.1.337",
+      "source": "recorded",
+      "events": [
+        [
+          "tool_use",
+          {
+            "name": "Read",
+            "id": "toolu_1",
+            "input": {
+              "file_path": "/workspace/old.py"
+            }
+          }
+        ],
+        [
+          "tool_use",
+          {
+            "name": "Edit",
+            "id": "toolu_2",
+            "input": {
+              "replace_all": false,
+              "file_path": "/workspace/old.py",
+              "old_string": "a = 1\n",
+              "new_string": "a = 2\nc = 3\n"
+            }
+          }
+        ],
+        [
+          "tool_use",
+          {
+            "name": "Read",
+            "id": "toolu_3",
+            "input": {
+              "file_path": "/workspace/many.py"
+            }
+          }
+        ],
+        [
+          "tool_use",
+          {
+            "name": "Edit",
+            "id": "toolu_4",
+            "input": {
+              "replace_all": true,
+              "file_path": "/workspace/many.py",
+              "old_string": "v",
+              "new_string": "w"
+            }
+          }
+        ],
+        [
+          "tool_use",
+          {
+            "name": "Write",
+            "id": "toolu_5",
+            "input": {
+              "file_path": "/workspace/new.py",
+              "content": "one = 1\ntwo = 2\n"
+            }
+          }
+        ]
+      ]
+    },
+    "codex": {
+      "version": "0.174.0",
+      "source": "recorded",
+      "events": [
+        [
+          "raw",
+          {
+            "protocol": "codex-app-server",
+            "notification": {
+              "method": "item/completed",
+              "params": {
+                "item": {
+                  "type": "fileChange",
+                  "id": "call_0",
+                  "changes": [
+                    {
+                      "path": "/workspace/list.md",
+                      "kind": {
+                        "type": "add"
+                      },
+                      "diff": "- a\n- b\ntitle\n"
+                    },
+                    {
+                      "path": "/workspace/moved.py",
+                      "kind": {
+                        "type": "update",
+                        "move_path": "/workspace/kept.py"
+                      },
+                      "diff": "@@ -1 +1 @@\n-x = 1\n+x = 2\n\n\nMoved to: /workspace/kept.py"
+                    },
+                    {
+                      "path": "/workspace/new.py",
+                      "kind": {
+                        "type": "add"
+                      },
+                      "diff": "one = 1\ntwo = 2\nthree = 3\n"
+                    },
+                    {
+                      "path": "/workspace/old.py",
+                      "kind": {
+                        "type": "delete"
+                      },
+                      "diff": "a\nb\n"
+                    }
+                  ],
+                  "status": "completed"
+                }
+              }
+            }
+          }
+        ]
+      ]
+    },
+    "pi": {
+      "version": "0.73.1",
+      "source": "recorded",
+      "events": [
+        [
+          "tool_use",
+          {
+            "name": "read",
+            "id": "c1",
+            "input": {
+              "path": "old.py"
+            }
+          }
+        ],
+        [
+          "tool_use",
+          {
+            "name": "edit",
+            "id": "c2",
+            "input": {
+              "path": "old.py",
+              "edits": [
+                {
+                  "oldText": "a = 1\n",
+                  "newText": "a = 2\nc = 3\n"
+                },
+                {
+                  "oldText": "b = 1\n",
+                  "newText": "b = 2\n"
+                }
+              ]
+            }
+          }
+        ],
+        [
+          "tool_use",
+          {
+            "name": "write",
+            "id": "c3",
+            "input": {
+              "path": "new.py",
+              "content": "one = 1\ntwo = 2\n"
+            }
+          }
+        ]
+      ]
+    },
+    "opencode": {
+      "version": "1.18.9",
+      "source": "recorded",
+      "events": [
+        [
+          "tool_use",
+          {
+            "name": "read",
+            "id": "c1",
+            "input": {
+              "filePath": "/workspace/old.py"
+            }
+          }
+        ],
+        [
+          "tool_use",
+          {
+            "name": "edit",
+            "id": "c2",
+            "input": {
+              "filePath": "/workspace/old.py",
+              "oldString": "a = 1\n",
+              "newString": "a = 2\nc = 3\n"
+            }
+          }
+        ],
+        [
+          "tool_use",
+          {
+            "name": "read",
+            "id": "c3",
+            "input": {
+              "filePath": "/workspace/many.py"
+            }
+          }
+        ],
+        [
+          "tool_use",
+          {
+            "name": "edit",
+            "id": "c4",
+            "input": {
+              "filePath": "/workspace/many.py",
+              "oldString": "v",
+              "newString": "w",
+              "replaceAll": true
+            }
+          }
+        ],
+        [
+          "tool_use",
+          {
+            "name": "write",
+            "id": "c5",
+            "input": {
+              "filePath": "/workspace/new.py",
+              "content": "one = 1\ntwo = 2\n"
+            }
+          }
+        ],
+        [
+          "tool_use",
+          {
+            "name": "grep",
+            "id": "c6",
+            "input": {
+              "pattern": "one",
+              "path": "/workspace"
+            }
+          }
+        ]
+      ]
+    },
+    "opencode, GPT model": {
+      "version": "1.18.9",
+      "source": "recorded",
+      "events": [
+        [
+          "tool_use",
+          {
+            "name": "apply_patch",
+            "id": "c1",
+            "input": {
+              "patchText": "*** Begin Patch\n*** Add File: new.py\n+one = 1\n+two = 2\n*** Update File: old.py\n@@\n-a = 1\n+a = 2\n+c = 3\n*** Delete File: gone.py\n*** Update File: moved.py\n*** Move to: kept.py\n@@\n-x = 1\n+x = 2\n*** End Patch"
+            }
+          }
+        ]
+      ]
+    },
+    "kilo": {
+      "version": "7.4.17",
+      "source": "recorded",
+      "events": [
+        [
+          "tool_use",
+          {
+            "name": "read",
+            "id": "c1",
+            "input": {
+              "filePath": "/workspace/old.py"
+            }
+          }
+        ],
+        [
+          "tool_use",
+          {
+            "name": "edit",
+            "id": "c2",
+            "input": {
+              "filePath": "/workspace/old.py",
+              "oldString": "a = 1\n",
+              "newString": "a = 2\nc = 3\n"
+            }
+          }
+        ],
+        [
+          "tool_use",
+          {
+            "name": "read",
+            "id": "c3",
+            "input": {
+              "filePath": "/workspace/many.py"
+            }
+          }
+        ],
+        [
+          "tool_use",
+          {
+            "name": "edit",
+            "id": "c4",
+            "input": {
+              "filePath": "/workspace/many.py",
+              "oldString": "v",
+              "newString": "w",
+              "replaceAll": true
+            }
+          }
+        ],
+        [
+          "tool_use",
+          {
+            "name": "write",
+            "id": "c5",
+            "input": {
+              "filePath": "/workspace/new.py",
+              "content": "one = 1\ntwo = 2\n"
+            }
+          }
+        ],
+        [
+          "tool_use",
+          {
+            "name": "grep",
+            "id": "c6",
+            "input": {
+              "pattern": "one",
+              "path": "/workspace"
+            }
+          }
+        ]
+      ]
+    },
+    "kilo, GPT model": {
+      "version": "7.4.17",
+      "source": "recorded",
+      "events": [
+        [
+          "tool_use",
+          {
+            "name": "apply_patch",
+            "id": "c1",
+            "input": {
+              "patchText": "*** Begin Patch\n*** Add File: new.py\n+one = 1\n+two = 2\n*** Update File: old.py\n@@\n-a = 1\n+a = 2\n+c = 3\n*** Delete File: gone.py\n*** Update File: moved.py\n*** Move to: kept.py\n@@\n-x = 1\n+x = 2\n*** End Patch"
+            }
+          }
+        ]
+      ]
+    },
+    "acp": {
+      "source": "acp-specification",
+      "updates": [
+        {
+          "toolCallId": "t1",
+          "title": "Read app.py",
+          "kind": "read",
+          "status": "completed",
+          "locations": [
+            {
+              "path": "/workspace/app.py",
+              "line": 3
+            }
+          ],
+          "rawInput": {
+            "target": "app.py"
+          }
+        },
+        {
+          "toolCallId": "t2",
+          "title": "Edit app.py",
+          "kind": "edit",
+          "status": "completed",
+          "content": [
+            {
+              "type": "diff",
+              "path": "/workspace/app.py",
+              "oldText": "a\n",
+              "newText": "b\nc\n"
+            }
+          ]
+        },
+        {
+          "toolCallId": "t3",
+          "title": "Delete gone.py",
+          "kind": "delete",
+          "status": "completed",
+          "locations": [
+            {
+              "path": "/workspace/gone.py"
+            }
+          ]
+        },
+        {
+          "toolCallId": "t4",
+          "title": "Move moved.py",
+          "kind": "move",
+          "status": "completed",
+          "locations": [
+            {
+              "path": "/workspace/moved.py"
+            }
+          ]
+        },
+        {
+          "toolCallId": "t5",
+          "title": "Search for TODO",
+          "kind": "search",
+          "status": "completed",
+          "rawInput": {
+            "pattern": "TODO"
+          }
+        },
+        {
+          "toolCallId": "t6",
+          "title": "ls",
+          "kind": "execute",
+          "status": "completed",
+          "locations": [
+            {
+              "path": "/workspace"
+            }
+          ],
+          "rawInput": {
+            "command": "ls"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -7073,8 +7073,11 @@ msgid "7200 s"
 msgstr "7200 秒"
 
 #: ../developer/operations.md
-msgid "One hung agent turn, which is cancelled and fenced"
-msgstr "单个卡住的 agent 轮次，到时会被取消并加栅栏"
+msgid ""
+"One agent turn, which is interrupted and fails. The chat goes on with the "
+"next message if the CLI ended the turn itself; otherwise its context is "
+"LOST"
+msgstr "单个 agent 轮次，到时会被中断并判为失败。如果 CLI 自己结束了该轮次，会话可用下一条消息继续；否则其上下文为 LOST"
 
 #: ../developer/operations.md
 msgid "`AGENT_TERMINAL_IDLE_TTL_SECONDS`"

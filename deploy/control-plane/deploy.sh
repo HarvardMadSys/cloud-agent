@@ -309,6 +309,16 @@ fi
 # The record only grows until the gate or the cleanup clears it: finding a
 # service running may mean an earlier phase of this deployment started it.
 ensure_bootstrap_listeners() {
+  # A listing that failed says nothing about what runs. Read as "nothing runs",
+  # it would replace a serving API here and stop it when the deployment fails.
+  # Before the record is read, so that a failure here stops nothing either.
+  # Spelled out because tests/unit/test_control_plane_deploy.py matches these
+  # two probes by their exact text.
+  if ! RUNNING_CONTROL_ID="$(compose ps --status running -q control-plane)" \
+      || ! RUNNING_MCP_ID="$(compose ps --status running -q mcp-relay)"; then
+    die "docker compose ps failed, so what is running is unknown; nothing that was serving has been replaced or stopped. Check that 'docker compose ps' answers on this machine, then run the same deployment again"
+  fi
+
   if [ "${#BOOTSTRAP_SERVICES[@]}" -eq 0 ] && [ -f "${BOOTSTRAP_RECORD}" ]; then
     while IFS= read -r bootstrapped; do
       [ -n "${bootstrapped}" ] && BOOTSTRAP_SERVICES+=("${bootstrapped}")
@@ -317,11 +327,7 @@ ensure_bootstrap_listeners() {
       || log "this deployment already started: ${BOOTSTRAP_SERVICES[*]}"
   fi
 
-  # Spelled out because tests/unit/test_control_plane_deploy.py matches these
-  # two probes by their exact text.
   local missing=()
-  RUNNING_CONTROL_ID="$(compose ps --status running -q control-plane 2>/dev/null || true)"
-  RUNNING_MCP_ID="$(compose ps --status running -q mcp-relay 2>/dev/null || true)"
   if [ -z "${RUNNING_CONTROL_ID}" ]; then
     missing+=(control-plane)
     BOOTSTRAP_SERVICES+=(control-plane)

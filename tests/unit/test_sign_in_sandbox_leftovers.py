@@ -10,6 +10,7 @@ import subprocess
 from typing import Any
 
 import pytest
+from fastapi import HTTPException
 from tests.unit.test_chat_group_network import _NAMESPACE, _group_bridge, _spec, _world
 from tests.unit.test_pre_task_subscription_sign_in import _FakePrepared, _FakeRunner
 
@@ -145,8 +146,12 @@ def test_a_sign_in_lives_longer_than_codex_s_code(clock) -> None:
     clock[0] += 15 * 60 + 30
     assert manager.get(created["id"]).id == created["id"]
     clock[0] += 60
+    with pytest.raises(HTTPException, match="not found"):
+        manager.get(created["id"])
+    assert manager._owned == {created["id"]}, "a viewer waits for no removal"
     manager.reap()
     assert manager._sessions == {}
+    assert manager._owned == set()
 
 
 def _removing(docker: Any, *, error: str | None = None) -> Any:

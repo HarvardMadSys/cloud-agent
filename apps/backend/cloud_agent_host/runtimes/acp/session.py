@@ -64,6 +64,8 @@ AUTH_REQUIRED_CODE = -32000
 _THINKING_CHARS = _TOOL_OUTPUT_CHARS = 4000
 #: How much a tool call's name keeps: a command's is the command itself.
 _TOOL_NAME_CHARS = 200
+#: The longest path of a file that a call names; a longer one is no path Linux opens.
+_PATH_CHARS = 4096
 #: How much reasoning a block gathers: one character past what reaches the runner whole, so
 #: a longer block reaches it cut with the truncation notice.
 _GATHERED_THINKING_CHARS = sent_whole_chars(_THINKING_CHARS) + 1
@@ -332,7 +334,10 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
     def line_settles_turn(
         self, line: str, turn: JsonResidentTurn[AcpRuntime]
     ) -> tuple[bool, bool, bool]:
-        """The prompt's answer ends the turn: an error before it ran, or why it stopped."""
+        """The prompt's answer ends the turn: with why it stopped, or with an error.
+
+        The agent keeps its session after either, unless the error says the session is gone.
+        """
         value = self.read_line(line)
         if value is None:
             return False, False, False
@@ -346,8 +351,9 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             require(value, "id", str)  # An answer, and every id sent is text.
         if not self._answers_prompt(value, turn):
             return False, False, False
-        if value.get("error") is not None:
-            return True, True, False
+        error = value.get("error")
+        if error is not None:
+            return True, True, not self.runtime.session_lost(_mapping(error))
         return True, self._prompt_failure(value) is not None, True
 
     def unreadable_answer(
@@ -599,6 +605,18 @@ def _finished(update: dict[str, Any]) -> bool:
     return one_of(update.get("status"), {"completed", "failed"})
 
 
+def _named_file(update: dict[str, Any]) -> dict[str, str]:
+    """The first file a tool call names, where it works or in a diff it made, as ``path``.
+
+    Its ``rawInput`` names it too, but under a key of the agent's own.
+    """
+    for entry in (*_list(update.get("locations")), *_list(update.get("content"))):
+        path = entry.get("path") if isinstance(entry, dict) else None
+        if isinstance(path, str) and 0 < len(path) <= _PATH_CHARS:
+            return {"path": path}
+    return {}
+
+
 def _tool_use(update: dict[str, Any], line: str) -> HarnessEvent:
     """A ``tool_call`` update as the tool use the UI renders."""
     title = str(update.get("title") or update.get("kind") or "tool")
@@ -608,6 +626,7 @@ def _tool_use(update: dict[str, Any], line: str) -> HarnessEvent:
         "id": update.get("toolCallId"),
         "input": raw_input if raw_input is not None else {"title": title},
         **({"kind": update.get("kind")} if update.get("kind") else {}),
+        **_named_file(update),
     }
     return _event(TOOL_USE, cut_by_runner(payload, name=_TOOL_NAME_CHARS), line)
 
@@ -622,6 +641,7 @@ def _tool_result(update: dict[str, Any], name: str, line: str) -> HarnessEvent:
         "name": name,
         "is_error": update.get("status") == "failed",
         "content": content,
+        **_named_file(update),
     }
     payload = cut_by_runner(payload, name=_TOOL_NAME_CHARS, content=_TOOL_OUTPUT_CHARS)
     return _event(TOOL_RESULT, payload, line)

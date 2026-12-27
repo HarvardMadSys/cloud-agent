@@ -354,6 +354,7 @@ class TurnRoutes:
             DriverError,
             SandboxError,
             ValueError,
+            executor=self._context.container_pool,
         )
 
         stream = _TurnStream(self._context.supervisor, thread_id, body.token, turn)
@@ -370,7 +371,7 @@ class TurnRoutes:
             # The member's turn, lease and lock must not wait for a collector. Once sealed,
             # shutdown closes the supervisor itself.
             with contextlib.suppress(HTTPException):
-                await endpoint_calls.run(end_stream)
+                await endpoint_calls.run_on(self._context.container_pool, end_stream)
 
         return _EndingStreamingResponse(
             feed.stream(),

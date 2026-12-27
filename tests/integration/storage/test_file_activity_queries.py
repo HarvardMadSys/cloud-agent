@@ -819,8 +819,8 @@ async def test_files_is_planned_for_its_conversation_on_every_read(ledger_db, le
         ),
         "file_activity_",
     )
-    # The events statement is longer than asyncpg caches: each read prepares it anew.
-    assert plans == [PLANNED_EVERY_RUN] * 2
+    # The events, the working folders and the coverage.
+    assert plans == [PLANNED_EVERY_RUN] * 3
     assert setting == "auto"
     assert all(answer.totals == answers[0].totals for answer in answers)
 
