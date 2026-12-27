@@ -229,13 +229,14 @@ def _import_base_script() -> str:
 expected="$1"; object="$2"; new=
 umask 077
 # What a killed import left. One that still runs is younger: it has five minutes.
-find {ACTIVATION_TMPFS} -maxdepth 1 -name 'base-*.bundle' -mmin +10 -delete
+find {ACTIVATION_TMPFS} -maxdepth 1 -name 'base-*.bundle' -mmin +10 -delete \
+  2>/dev/null || true
 bundle=$(mktemp {ACTIVATION_TMPFS}/base-XXXXXX.bundle)
 trap 'rm -rf "$bundle" ${{new:+"$new"}}' EXIT HUP INT TERM
 cat > "$bundle"
 if ! git rev-parse --git-dir >/dev/null 2>&1; then
   # Without a target, a link is no repository either.
-  [ -e .git ] || rm -f .git
+  if [ -L .git ] && [ ! -e .git ]; then rm -f .git || true; fi
   if [ ! -e .git ] || rmdir .git 2>/dev/null; then
     # Every agent of the sandbox shares it through the group.
     new=$(mktemp -d "$PWD/.git-new-XXXXXX")
@@ -271,13 +272,16 @@ if [ -n "$new" ]; then
   fi
   git read-tree HEAD
   # A submodule's repository was inside the deleted one. Git reads nothing past the file that
-  # still names it; without that file the submodule counts as not initialised.
+  # still names it; without that file the submodule counts as not initialised. A file that names
+  # any other place stays.
   git -c core.quotePath=false ls-files --stage | sed -n 's/^160000 [^\t]*\t//p' |
     while IFS= read -r path; do
       if [ -L "$path" ] || [ -L "$path/.git" ] || [ ! -f "$path/.git" ]; then continue; fi
-      target=$(sed -n 's/^gitdir: //p' "$path/.git")
-      case "$target" in /*) ;; *) target="$path/$target" ;; esac
-      [ -e "$target" ] || rm -f "$path/.git"
+      target=$(sed -n 's/\\r$//; s/^gitdir: //p' -- "$path/.git" 2>/dev/null) || continue
+      case "$target" in /*) ;; *) target="$PWD/$path/$target" ;; esac
+      target=$(realpath -m -- "$target") || continue
+      case "$target" in "$(pwd -P)"/.git/modules/*) ;; *) continue ;; esac
+      [ -e "$target" ] || rm -f -- "$path/.git" || true
     done
   # Now, once, and not in every view. It fails where a file differs, which is the agent's work.
   git update-index -q --refresh >/dev/null || true

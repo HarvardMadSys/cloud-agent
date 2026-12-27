@@ -10,6 +10,7 @@ import shutil
 import stat
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -53,6 +54,11 @@ class _Chat:
         self._backend = backend
         self._manager, self._spec = manager_of(self.workspace, tmp_path, monkeypatch)
         monkeypatch.setattr(source_preparation, "CHAT_WORKDIR", str(self.workspace))
+
+    def start_from(self, commit: str) -> None:
+        """Make ``commit`` the chat's base; the files stay as they are."""
+        self.base = commit
+        self._request = replace(self._request, base_sha=commit)
 
     def next_turn(self) -> None:
         source_preparation.import_retained_base(
@@ -185,6 +191,43 @@ def test_a_submodule_whose_repository_went_too_can_be_set_up_again(repository_ch
     assert chat.git("submodule", "status").startswith(
         _git("rev-parse", "HEAD", cwd=chat.workspace / "vendor/lib").strip()
     )
+
+
+@pytest.mark.parametrize(
+    ("pointer", "kept"),
+    [
+        ("gitdir: ../.git/modules/-x\n", False),
+        ("gitdir: ../.git/modules/-x\r\n", False),
+        ("gitdir: {elsewhere}\r\n", True),
+        ("gitdir: /nowhere/that/can/be/reached\n", True),
+        ("gitdir: ../.git/other\n", True),
+        (None, True),
+    ],
+    ids=["deleted", "deleted-crlf", "elsewhere-crlf", "out-of-reach", "not-a-module", "unreadable"],
+)
+def test_only_the_pointers_into_the_deleted_repository_go(
+    repository_chat, tmp_path, pointer: str | None, kept: bool
+) -> None:
+    """Whatever a submodule's folder is called, and whatever its ``.git`` file holds."""
+    chat = repository_chat
+    work = tmp_path / "work"
+    _git("update-index", "--add", "--cacheinfo", f"160000,{chat.base},-x", cwd=work)
+    _git("commit", "--quiet", "-m", "a submodule named like an option", cwd=work)
+    _git("push", "--quiet", "origin", "HEAD", cwd=work)
+    chat.start_from(_git("rev-parse", "HEAD", cwd=work).strip())
+    folder = chat.workspace / "-x"
+    folder.mkdir(exist_ok=True)
+    named = (pointer or "gitdir: ../.git/modules/-x\n").format(elsewhere=tmp_path / "library/.git")
+    (folder / ".git").write_bytes(named.encode())
+    if pointer is None:
+        (folder / ".git").chmod(0)
+    shutil.rmtree(chat.workspace / ".git")
+
+    chat.next_turn()
+
+    assert chat.git("rev-parse", "HEAD") == chat.base
+    if pointer is not None or os.geteuid() != 0:
+        assert (folder / ".git").exists() is kept
 
 
 def test_chats_of_one_sandbox_may_go_on_at_the_same_time(repository_chat, tmp_path) -> None:
