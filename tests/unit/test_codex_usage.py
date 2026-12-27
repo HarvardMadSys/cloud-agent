@@ -20,7 +20,7 @@ from cloud_agent.domain.thread_stats import (
 from cloud_agent.usage.runtime_usage import summarize_runtime_job
 from cloud_agent_host.drivers import TurnInput
 from cloud_agent_host.runtimes import CodexRuntime
-from cloud_agent_host.runtimes.codex.app_server import LAST_TOTAL_SCRIPT
+from cloud_agent_host.runtimes.codex.app_server import HISTORY_SCRIPT
 from cloud_agent_host.runtimes.live import driver_for
 
 _SCHEMAS = Path(__file__).parents[1] / "fixtures" / "codex_app_server_0_145_0"
@@ -104,7 +104,7 @@ def _stored(inputs: int, cached: int, output: int, reasoning: int) -> dict[str, 
 
 def _printed(history: Path) -> str:
     """What the script that Codex runs prints for ``history``."""
-    argv = [sys.executable, "-I", "-c", LAST_TOTAL_SCRIPT, str(history)]
+    argv = [sys.executable, "-I", "-c", HISTORY_SCRIPT, str(history)]
     return subprocess.run(argv, capture_output=True, text=True, check=True).stdout
 
 
@@ -121,7 +121,7 @@ def _session(
     ]
     if history:
         ran = {"result": {"exitCode": 0, "stdout": _printed(history), "stderr": ""}}
-        lines.append({"id": "last-total-3", **(answer or ran)})
+        lines.append({"id": "history-3", **(answer or ran)})
     process.feed = _turn_lines(*lines)
     driver = driver_for(CodexRuntime())
     session = (
@@ -423,7 +423,7 @@ def test_a_resumed_turn_whose_first_answer_breaks_off_does_not_count_the_last_ca
     [read] = [
         sent for line in process.sent if "command/exec" in (sent := json.loads(line)).values()
     ]
-    assert read["params"]["command"][-2:] == [LAST_TOTAL_SCRIPT, str(history)]
+    assert read["params"]["command"][-2:] == [HISTORY_SCRIPT, str(history)]
     # A command is otherwise started in Codex's own sandbox, which fails inside a container.
     assert read["params"]["sandboxPolicy"] == {"type": "dangerFullAccess"}
     repeat = _usage("thread-prev", "turn-r", last=(5000, 40, 100, 7), total=(5000, 40, 100, 7))
