@@ -10,6 +10,10 @@
   independent 30-memory scope and Claude Code sandbox auto-memory import record
   table without merging single-repository memories.
 
+The columns and constraints are committed before the indexes are built, so an
+interrupted build is finished by running the migration again: it puts each
+constraint back and builds every index anew.
+
 Revision ID: 0186_project_env_and_memory
 Revises: 0185_multi_repo_projects
 """
@@ -32,12 +36,14 @@ def upgrade() -> None:
     op.execute(
         """
         ALTER TABLE agent_environments
-            ADD COLUMN project_id TEXT,
+            ADD COLUMN IF NOT EXISTS project_id TEXT,
+            DROP CONSTRAINT IF EXISTS fk_agent_environments_project,
             ADD CONSTRAINT fk_agent_environments_project
                 FOREIGN KEY (project_id, user_id) REFERENCES agent_projects (id, user_id),
+            DROP CONSTRAINT IF EXISTS ck_agent_environments_single_target,
             ADD CONSTRAINT ck_agent_environments_single_target
                 CHECK (NOT (repo IS NOT NULL AND project_id IS NOT NULL)),
-            DROP CONSTRAINT ck_agent_environments_team_repository,
+            DROP CONSTRAINT IF EXISTS ck_agent_environments_team_repository,
             ADD CONSTRAINT ck_agent_environments_team_repository
                 CHECK ((team_id IS NULL) OR (repo IS NOT NULL AND project_id IS NULL))
         """
@@ -47,9 +53,11 @@ def upgrade() -> None:
     op.execute(
         """
         ALTER TABLE agent_memories
-            ADD COLUMN project_id TEXT,
+            ADD COLUMN IF NOT EXISTS project_id TEXT,
+            DROP CONSTRAINT IF EXISTS fk_agent_memories_project,
             ADD CONSTRAINT fk_agent_memories_project
                 FOREIGN KEY (project_id, user_id) REFERENCES agent_projects (id, user_id) ON DELETE CASCADE,
+            DROP CONSTRAINT IF EXISTS ck_agent_memories_single_target,
             ADD CONSTRAINT ck_agent_memories_single_target
                 CHECK (NOT (repo IS NOT NULL AND project_id IS NOT NULL))
         """
@@ -59,14 +67,16 @@ def upgrade() -> None:
     op.execute(
         """
         ALTER TABLE agent_memory_settings
-            ADD COLUMN project_id TEXT NOT NULL DEFAULT '',
-            DROP CONSTRAINT agent_memory_settings_pkey,
+            ADD COLUMN IF NOT EXISTS project_id TEXT NOT NULL DEFAULT '',
+            DROP CONSTRAINT IF EXISTS agent_memory_settings_pkey,
             ADD CONSTRAINT agent_memory_settings_pkey PRIMARY KEY (user_id, repo, project_id),
+            DROP CONSTRAINT IF EXISTS ck_agent_memory_settings_project,
             ADD CONSTRAINT ck_agent_memory_settings_project
                 CHECK (project_id = '' OR project_id ~ '[^[:space:]]'),
+            DROP CONSTRAINT IF EXISTS ck_agent_memory_settings_single_target,
             ADD CONSTRAINT ck_agent_memory_settings_single_target
                 CHECK (repo = '' OR project_id = ''),
-            DROP CONSTRAINT ck_agent_memory_settings_native_import,
+            DROP CONSTRAINT IF EXISTS ck_agent_memory_settings_native_import,
             ADD CONSTRAINT ck_agent_memory_settings_native_import
                 CHECK (NOT native_import OR repo <> '' OR project_id <> '')
         """
@@ -77,15 +87,18 @@ def upgrade() -> None:
         """
         ALTER TABLE agent_native_memory_imports
             ALTER COLUMN repo SET DEFAULT '',
-            DROP CONSTRAINT agent_native_memory_imports_repo_check,
-            ADD COLUMN project_id TEXT NOT NULL DEFAULT '',
-            DROP CONSTRAINT agent_native_memory_imports_pkey,
+            DROP CONSTRAINT IF EXISTS agent_native_memory_imports_repo_check,
+            ADD COLUMN IF NOT EXISTS project_id TEXT NOT NULL DEFAULT '',
+            DROP CONSTRAINT IF EXISTS agent_native_memory_imports_pkey,
             ADD CONSTRAINT agent_native_memory_imports_pkey
                 PRIMARY KEY (user_id, repo, project_id, content_digest),
+            DROP CONSTRAINT IF EXISTS ck_agent_native_memory_imports_repo,
             ADD CONSTRAINT ck_agent_native_memory_imports_repo
                 CHECK (repo = '' OR repo ~ '[^[:space:]]'),
+            DROP CONSTRAINT IF EXISTS ck_agent_native_memory_imports_project,
             ADD CONSTRAINT ck_agent_native_memory_imports_project
                 CHECK (project_id = '' OR project_id ~ '[^[:space:]]'),
+            DROP CONSTRAINT IF EXISTS ck_agent_native_memory_imports_single_target,
             ADD CONSTRAINT ck_agent_native_memory_imports_single_target
                 CHECK ((repo <> '') <> (project_id <> ''))
         """
@@ -95,42 +108,47 @@ def upgrade() -> None:
         op.execute("DROP INDEX CONCURRENTLY IF EXISTS agent_environment_globals")
         op.execute(
             """
-            CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS agent_environment_globals
+            CREATE UNIQUE INDEX CONCURRENTLY agent_environment_globals
                 ON agent_environments (user_id)
                 WHERE repo IS NULL AND project_id IS NULL
             """
         )
+        op.execute("DROP INDEX CONCURRENTLY IF EXISTS uq_agent_environment_project")
         op.execute(
             """
-            CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_agent_environment_project
+            CREATE UNIQUE INDEX CONCURRENTLY uq_agent_environment_project
                 ON agent_environments (project_id)
                 WHERE project_id IS NOT NULL AND archived_at IS NULL
             """
         )
+        op.execute("DROP INDEX CONCURRENTLY IF EXISTS idx_agent_environments_project")
         op.execute(
             """
-            CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_agent_environments_project
+            CREATE INDEX CONCURRENTLY idx_agent_environments_project
                 ON agent_environments (project_id, user_id)
                 WHERE project_id IS NOT NULL
             """
         )
+        op.execute("DROP INDEX CONCURRENTLY IF EXISTS idx_agent_memories_project")
         op.execute(
             """
-            CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_agent_memories_project
+            CREATE INDEX CONCURRENTLY idx_agent_memories_project
                 ON agent_memories (project_id, user_id, status)
                 WHERE project_id IS NOT NULL
             """
         )
+        op.execute("DROP INDEX CONCURRENTLY IF EXISTS idx_agent_memories_project_archive_page")
         op.execute(
             """
-            CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_agent_memories_project_archive_page
+            CREATE INDEX CONCURRENTLY idx_agent_memories_project_archive_page
                 ON agent_memories (user_id, project_id, archived_at DESC, id DESC)
                 WHERE status = 'archived' AND project_id IS NOT NULL
             """
         )
+        op.execute("DROP INDEX CONCURRENTLY IF EXISTS idx_agent_native_memory_imports_project_name")
         op.execute(
             """
-            CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_agent_native_memory_imports_project_name
+            CREATE INDEX CONCURRENTLY idx_agent_native_memory_imports_project_name
                 ON agent_native_memory_imports (user_id, project_id, runtime, name, imported_at DESC)
                 WHERE project_id <> ''
             """
@@ -236,11 +254,9 @@ def downgrade() -> None:
         """
     )
 
-    with op.get_context().autocommit_block():
-        op.execute(
-            """
-            CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS agent_environment_globals
-                ON agent_environments (user_id)
-                WHERE repo IS NULL
-            """
-        )
+    # With the rest, which holds this small table's lock already: built on its own, an interrupted
+    # build would leave a downgrade that cannot be run again.
+    op.execute(
+        "CREATE UNIQUE INDEX agent_environment_globals "
+        "ON agent_environments (user_id) WHERE repo IS NULL"
+    )
