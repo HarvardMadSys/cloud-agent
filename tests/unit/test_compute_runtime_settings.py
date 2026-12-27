@@ -251,6 +251,6 @@ async def test_scheduler_reloads_poll_interval_between_passes(monkeypatch):
 
     monkeypatch.setattr(compute_resources, "asyncio", SimpleNamespace(sleep=tick))
     with pytest.raises(asyncio.CancelledError):
-        await worker._schedule()
+        await worker._schedule(lambda: None)
     assert delays == [10, 25]
     assert autoscaler.reconcile.await_count == 2
