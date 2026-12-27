@@ -121,6 +121,37 @@ def test_a_sibling_or_credentialless_launch_never_reuses_a_hosts_or_peers_token(
     assert plain.base_env["GIT_CONFIG_COUNT"] == "1"
 
 
+@pytest.mark.parametrize("credential", [_PLACEHOLDER, ""])
+def test_a_member_may_use_git_in_each_repository_of_a_project(tmp_path, credential):
+    """The checkout belongs to the sandbox's user, and Git refuses another user's repository."""
+    context, _, _ = _context(
+        github_credential=credential,
+        github_repo="",
+        github_repositories=(("api", "owner/api"), ("web", "owner/web")),
+    )
+    env = {
+        **{
+            name: value.replace("/workspace", str(tmp_path))
+            for name, value in context.base_env.items()
+            if name.startswith("GIT_CONFIG_")
+        },
+        "PATH": "/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1",
+    }
+
+    def refused(name: str) -> bool:
+        repository = tmp_path / name
+        subprocess.run(["git", "init", "-q", str(repository)], check=True, env=env)
+        status = subprocess.run(
+            ["git", "status"], cwd=repository, env=env, capture_output=True, text=True, check=False
+        )
+        assert status.returncode == 0 or "dubious ownership" in status.stderr
+        return status.returncode != 0
+
+    assert [refused(name) for name in ("api", "web", "other")] == [False, False, True]
+
+
 def test_git_https_uses_gh_without_writing_token_or_helper_configuration(tmp_path):
     context, _, _ = _context()
     helper = tmp_path / "gh"

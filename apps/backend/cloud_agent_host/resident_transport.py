@@ -647,6 +647,13 @@ class ResidentTransportFactory:
         if github.credential and not relay_configured():
             github = replace(github, credential="")
         base_env.update(github.env())
+        # The sandbox user owns the checkout, not the member. Each repository of a project is
+        # named, since the image's Git knows no pattern for the folders in one.
+        count = int(base_env["GIT_CONFIG_COUNT"])
+        for number, (mount_path, _repo) in enumerate(launch.github_repositories, start=count):
+            base_env[f"GIT_CONFIG_KEY_{number}"] = "safe.directory"
+            base_env[f"GIT_CONFIG_VALUE_{number}"] = f"{CHAT_WORKDIR}/{mount_path}"
+        base_env["GIT_CONFIG_COUNT"] = str(count + len(launch.github_repositories))
         if launch.runtime_version:
             base_env["PATH"] = (
                 f"{runtime_bin_dir(runtime_id, launch.runtime_version)}:{base_env['PATH']}"

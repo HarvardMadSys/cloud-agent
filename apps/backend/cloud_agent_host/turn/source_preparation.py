@@ -417,6 +417,8 @@ def prepare_worktree(
     if fetch.returncode != 0:
         said = (fetch.stderr or fetch.stdout).strip()
         reason = _fetch_failure_reason(said)
+        if not base_sha and "couldn't find remote ref head" in said.lower():
+            reason = "the repository has no commit yet"
         failed = f"could not fetch {repo}@{ref}"
         raise RepositoryNotFetched(
             failed if reason is None else f"{failed}: {reason}"
@@ -775,26 +777,35 @@ class GitSourcePrefetch(SourcePrefetch):
             mount = _validate_mount_path(entry.mount_path)
             repo_dir = os.path.join(workdir, mount)
             os.makedirs(repo_dir, exist_ok=True)
-            sha = prepare_worktree(
-                workdir=repo_dir,
-                repo=entry.repo,
-                base_sha=entry.base_sha,
-                clone_token=entry.clone_token,
-                remote_base=repo_clone_base_url(clone_token=entry.clone_token),
-                max_bytes=remaining,
-                stop=stop,
-            )
+            try:
+                sha = prepare_worktree(
+                    workdir=repo_dir,
+                    repo=entry.repo,
+                    base_sha=entry.base_sha,
+                    clone_token=entry.clone_token,
+                    remote_base=repo_clone_base_url(clone_token=entry.clone_token),
+                    max_bytes=remaining,
+                    stop=stop,
+                )
+            except CheckoutTooLarge as exc:
+                raise self._project_too_large(entry.repo) from exc
             check_source_stop(stop)
             checkout_output_branch(repo_dir, self._request.thread_id, stop=stop)
             used = _directory_bytes(repo_dir)
             remaining -= used
             if remaining < 0:
-                raise WorktreeError(
-                    f"multi-repository checkout exceeded {self._max_bytes} bytes limit"
-                )
+                raise self._project_too_large(entry.repo)
             self._repository_bases[entry.repo] = sha
             resolved_pairs.append((entry.repo, sha))
         return _multi_repo_manifest_digest(resolved_pairs)
+
+    def _project_too_large(self, repo: str) -> CheckoutTooLarge:
+        """The refusal at the repository that did not fit: the limit is of all of them together."""
+        return CheckoutTooLarge(
+            f"source checkout exceeds this host's {self._max_bytes / (1 << 20):g} MiB retained "
+            f"import size limit, which the project's repositories share; the clone was stopped at "
+            f"{repo}"
+        )
 
     def _list_lockfiles(self, workdir: str, stop: threading.Event) -> dict[str, str] | None:
         if self._request.repositories:

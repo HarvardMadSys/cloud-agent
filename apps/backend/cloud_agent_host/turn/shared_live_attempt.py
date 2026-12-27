@@ -104,6 +104,7 @@ from cloud_agent_host.turn.turn_stream import (
 )
 from cloud_agent_host.upload_import import import_uploads as _import_uploads
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.git.source_cancellation import SourcePreparationCancelled
 from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
 from cloud_agent_shared.runtime_catalog import release_runtimes
 from cloud_agent_shared.sandbox_restore import (
@@ -646,9 +647,14 @@ class _SharedLiveAttempt:
         self.stage = _stage(self.measurement, "checkout")
         if self.source is None:
             raise SandboxError("a new chat's source was never prepared")
-        self.base_sha = self.source.import_into(
-            self.manager, spec, observer=operation_profiling.stage_observer(self.measurement)
-        )
+        observer = operation_profiling.stage_observer(self.measurement)
+        try:
+            self.base_sha = self.source.import_into(
+                self.manager, spec, observer=observer, stopped=self._cancelled
+            )
+        except SourcePreparationCancelled as stopped:
+            # The Stop, or the lost lease, ends the turn, and the clone with it.
+            raise HandBack("source_stopped", SANDBOX_NOT_PREPARED) from stopped
         self.repository_bases = getattr(self.source, "repository_bases", {})
         if self.snapshot_outcome is not None:
             self.control.report_environment_snapshot(
@@ -749,11 +755,7 @@ class _SharedLiveAttempt:
             storage="docker_writable_layer",
             workspace_shared=True,
             # Nothing was cloned, so the owner is not told "repository ready".
-            **(
-                {"temporary": True}
-                if self.job.repo is None and not getattr(self.job, "repositories", ())
-                else {}
-            ),
+            **({"temporary": True} if self.job.repo is None and not self.job.repositories else {}),
         )
 
     def _capture_initial_archive(self) -> None:
@@ -943,9 +945,7 @@ class _SharedLiveAttempt:
             credential=None,
             environment=job.environment,
             github_repo=job.repo or "",
-            github_repositories=tuple(
-                (r.mount_path, r.repo) for r in (getattr(job, "repositories", ()) or ())
-            ),
+            github_repositories=tuple((r.mount_path, r.repo) for r in job.repositories),
             plugins=tuple(job.plugins),
             mcp_server_ids=tuple(job.mcp_bindings),
             # The probe carries no credential: a live process holds its
@@ -1003,9 +1003,7 @@ class _SharedLiveAttempt:
             mcp_credential=mcp_credential,
             residency_generation=int(residency["generation"]),
             kept_login=None if signed_in_here else job.kept_login,
-            **residency_github_launch(
-                job.repo, residency, has_repositories=bool(getattr(job, "repositories", ()))
-            ),
+            **residency_github_launch(job.repo, residency, has_repositories=bool(job.repositories)),
         )
         # Masked from here on, before the process starts.
         self.control.add_secrets(launch_secrets(launch))

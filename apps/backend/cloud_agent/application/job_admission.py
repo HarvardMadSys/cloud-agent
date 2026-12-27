@@ -17,6 +17,7 @@ from cloud_agent.domain.execution_profiles import (
     default_execution_profile,
 )
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
+from cloud_agent.domain.projects import ProjectNotFound
 from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING
 from cloud_agent.domain.requests import request_fingerprint
 from cloud_agent.domain.ssh_servers import SshServerUnavailable
@@ -417,6 +418,8 @@ async def _admit_and_create_job(
             ssh_server_ids=body.ssh_server_ids,
             max_queued_turns_per_user=integer_setting(MAX_QUEUED_TURNS_SETTING),
         )
+    except ProjectNotFound as exc:
+        raise Refused("not_found", "project_not_found", str(exc)) from exc
     except SshServerUnavailable as exc:
         raise _invalid(
             "Only your SSH servers that passed their check can be selected: "
