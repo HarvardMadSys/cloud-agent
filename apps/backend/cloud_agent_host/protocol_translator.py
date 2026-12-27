@@ -92,6 +92,18 @@ CLIENT_PATHS = {RESPONSES: "/v1/responses", ANTHROPIC_MESSAGES: "/v1/messages"}
 MAX_REQUEST_BYTES = 64 * 1024 * 1024
 MAX_LINE_BYTES = 4 * 1024 * 1024
 MAX_RESPONSE_BYTES = 64 * 1024 * 1024
+#: How long a provider may keep one request waiting without data, all tries of the CLI
+#: together. A CLI that hears comments waits on, so without this limit a provider that lost
+#: the request would hold the turn until its time is up.
+MAX_QUIET_S = 1800.0
+#: The same for one try. What is left lets a provider that only lost the request answer.
+#: Claude Code itself gives up later (``CLAUDE_STREAM_IDLE_TIMEOUT_MS`` in its adapter).
+MAX_QUIET_TRY_S = 1500.0
+#: Longer than a CLI pauses between two tries. The same request later than this is a new one.
+#: Until then it is refused, since Claude Code asks a few more times after a refusal.
+SAME_REQUEST_S = 120.0
+#: The unanswered requests remembered at once, the oldest dropped first.
+MAX_UNANSWERED = 64
 CONNECT_TIMEOUT_S = 30.0
 #: A request's body is sent in pieces of this size, each with the connection's timeout, so
 #: that a slow link has time for a large one and an upstream that stops reading is given up.
@@ -279,11 +291,72 @@ class _ClientGone(Exception):
     """The CLI closed its connection: a cancelled request."""
 
 
-def _sse_payloads(response: http.client.HTTPResponse) -> Iterator[dict[str, Any] | None]:
+def _request_key(body: dict[str, Any]) -> bytes:
+    """The same for each try of a request. The end of its conversation tells it apart."""
+    items = body.get("messages") or body.get("input") or ""
+    return hashlib.sha256(json.dumps([len(items), items[-2:]]).encode()).digest()
+
+
+class _Wait:
+    """One try of a request, and how long its provider has sent no data."""
+
+    def __init__(self, patience: _Patience, key: bytes, limit: float) -> None:
+        self.limit = limit
+        self._patience = patience
+        self._key = key
+        self._heard = time.monotonic()
+        self._ended = False
+
+    def heard(self) -> None:
+        self._heard = time.monotonic()
+
+    def quiet(self) -> float:
+        return time.monotonic() - self._heard
+
+    def end(self, *, answered: bool) -> None:
+        """Count the try, once: before the CLI hears of its end, and so can start another."""
+        if not self._ended:
+            self._ended = True
+            self._patience.count(self._key, None if answered else self.quiet())
+
+
+class _Patience:
+    """The time that providers have kept each unanswered request waiting. Thread-safe."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        #: The silence of a request's tries, and when the last of them ended.
+        self._spent: dict[bytes, tuple[float, float]] = {}
+
+    def begin(self, key: bytes) -> _Wait | None:
+        """Another try, or ``None`` once the time is used up."""
+        with self._lock:
+            spent, ended = self._spent.get(key, (0.0, 0.0))
+            if time.monotonic() - ended > SAME_REQUEST_S:
+                spent = 0.0
+                self._spent.pop(key, None)
+        # A moment is no use to anyone.
+        left = MAX_QUIET_S - spent
+        return _Wait(self, key, min(left, MAX_QUIET_TRY_S)) if left >= 1 else None
+
+    def count(self, key: bytes, quiet: float | None) -> None:
+        """Add the silence of a try; ``None`` for one that was answered."""
+        with self._lock:
+            spent, _ended = self._spent.pop(key, (0.0, 0.0))
+            if quiet is not None:
+                self._spent[key] = (spent + quiet, time.monotonic())
+                if len(self._spent) > MAX_UNANSWERED:
+                    del self._spent[next(iter(self._spent))]
+
+
+def _sse_payloads(
+    response: http.client.HTTPResponse, wait: _Wait
+) -> Iterator[dict[str, Any] | None]:
     """Each JSON ``data:`` payload of the upstream stream, up to ``[DONE]`` and no further.
 
     ``None`` for a comment, which a provider sends to show that it is still at work.
     ``ValueError`` for an unreadable line: the answer is then unreadable, never shorter.
+    ``TimeoutError`` when lines but no payload came for as long as ``wait`` allows.
     """
     while True:
         line = response.readline(MAX_LINE_BYTES + 1)
@@ -292,9 +365,11 @@ def _sse_payloads(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]
         if len(line) > MAX_LINE_BYTES:
             raise ValueError("upstream line too long")
         text = line.decode("utf-8").strip()
-        if text.startswith(":"):
-            yield None
         if not text.startswith("data:"):
+            if wait.quiet() > wait.limit:
+                raise TimeoutError("the upstream sent no data")
+            if text.startswith(":"):
+                yield None
             continue
         data = text[5:].strip()
         if data == "[DONE]":
@@ -303,6 +378,7 @@ def _sse_payloads(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]
         payload = json.loads(data)
         if not isinstance(payload, dict):
             raise ValueError("upstream payload is not an object")
+        wait.heard()
         yield payload
 
 
@@ -363,12 +439,6 @@ def _seconds_to_wait(response: http.client.HTTPResponse) -> int | None:
         return max(1, math.ceil(seconds))
     except (ValueError, OverflowError):
         return None
-
-
-def _request_key(body: dict[str, Any]) -> bytes:
-    """The same for each try of a request. The end of its conversation tells it apart."""
-    items = body.get("messages") or body.get("input") or ""
-    return hashlib.sha256(json.dumps([len(items), items[-2:]]).encode()).digest()
 
 
 class _CodexWaits:
@@ -523,7 +593,16 @@ class _Handler(BaseHTTPRequestHandler):
     def _relay(self, chat: dict[str, Any], body: dict[str, Any], names: ToolNames | None) -> None:
         binding = self.server.binding
         streaming = bool(chat.get("stream"))
-        exchange = _Exchange(self.server.upstream, self.connection)
+        patience = self.server.patience
+        key = _request_key(body)
+        wait = patience.begin(key)
+        if wait is None:
+            _log("the provider kept this request waiting for too long")
+            # 400, at which Codex stops.
+            waited = f"{MAX_QUIET_S / 60:.0f} minutes"
+            self._error(400, f"The model provider sent no answer for {waited}.")
+            return
+        exchange = _Exchange(self.server.upstream, self.connection, wait)
         try:
             try:
                 response = exchange.send(
@@ -543,6 +622,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._answer(response, body, names, exchange, streaming=streaming)
         finally:
             exchange.close()
+            wait.end(answered=False)
 
     def _answer(
         self,
@@ -597,7 +677,7 @@ class _Handler(BaseHTTPRequestHandler):
         exchange: _Exchange,
     ) -> None:
         binding = self.server.binding
-        payloads = _sse_payloads(response)
+        payloads = _sse_payloads(response, exchange.wait)
         begin = _Once(self._begin_stream)
         opening: list[dict[str, Any] | None] = []
         if binding.client == ANTHROPIC_MESSAGES:
@@ -625,6 +705,7 @@ class _Handler(BaseHTTPRequestHandler):
         if stream.succeeded:
             # Before the CLI's answer ends, so its next request finds it kept.
             exchange.keep()
+        exchange.wait.end(answered=stream.succeeded)
         self._write(stream.finish())
         if not stream.succeeded:
             _log("the provider's stream did not finish")
@@ -874,7 +955,8 @@ class _Exchange:
     close, or an overlong drain, shuts the upstream socket down at once.
     """
 
-    def __init__(self, pool: _UpstreamPool, client: socket.socket) -> None:
+    def __init__(self, pool: _UpstreamPool, client: socket.socket, wait: _Wait) -> None:
+        self.wait = wait
         self._pool = pool
         self._client = client
         self._connection = pool.take()
@@ -907,7 +989,7 @@ class _Exchange:
             return self._response
         self._sent = True
         if self._socket is not None:
-            self._socket.settimeout(IDLE_TIMEOUT_S)
+            self._socket.settimeout(min(IDLE_TIMEOUT_S, self.wait.limit))
         self._response = self._connection.getresponse()
         return self._response
 
@@ -930,6 +1012,7 @@ class _Exchange:
 
     def keep(self) -> None:
         """The answer was relayed: keep the connection if it was read to the end first."""
+        self.wait.end(answered=True)
         if not self._read_to_end():
             return
         with self._lock:
@@ -1006,6 +1089,7 @@ class _Server(LoopbackServer):
         self.meter = PrefixMeter(mode="translated")
         self.upstream = _UpstreamPool(binding, ssl.create_default_context())
         self.codex_waits = _CodexWaits()
+        self.patience = _Patience()
         self._noted: set[str] = set()
 
     def note_left_out(self, kinds: frozenset[str]) -> None:

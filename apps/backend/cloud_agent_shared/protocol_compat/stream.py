@@ -36,6 +36,10 @@ _MALFORMED = "The model provider's stream could not be read."
 _TRANSLATOR_ERRORS = (AttributeError, TypeError, KeyError, IndexError, ValueError)
 
 
+#: What Anthropic sends in a long pause. Claude Code takes it at any place in an answer.
+_PING = 'event: ping\ndata: {"type": "ping"}\n\n'
+
+
 def _data_frame(payload: dict[str, Any]) -> str:
     return f"data: {json.dumps(payload)}\n\n"
 
@@ -221,9 +225,9 @@ class ClientStream:
 
     def keepalive(self) -> list[str]:
         """What tells the client that the provider sent something that says nothing."""
-        if self._responses is None or self._closed or self._failure is not None:
+        if self._closed or self._failure is not None:
             return []
-        return [self._responses.keepalive()]
+        return [_PING if self._responses is None else self._responses.keepalive()]
 
     def _translate(self, payload: dict[str, Any]) -> list[str]:
         payload = self._tool_calls.renumber(payload)
