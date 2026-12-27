@@ -380,6 +380,30 @@ def test_after_its_archive_a_restarted_managers_recovery_lets_go_of_the_chat(mac
     host.close()
 
 
+def test_after_a_failed_archive_is_stored_its_recovery_lets_go_of_the_chat(machine) -> None:
+    (spec,) = machine.groups("chat")
+    host = machine.started()
+    machine.used(host, spec)
+    machine.storage.refuses_finals = True
+    host.now[0] += 61
+    host.supervisor.sweep()
+    assert machine.state(spec) == "pending"
+    machine.storage.refuses_finals = False
+    _steps(machine).hold = "commit"
+
+    host.supervisor.list(background_recovery=True)
+    assert _steps(machine).reached.wait(timeout=_WAIT_S)
+    assert machine.state(spec) == "uploaded"
+    began = time.monotonic()
+    _open_file(host, spec)
+
+    assert time.monotonic() - began < _AT_ONCE_S
+    _wait_until(lambda: _retry_ended(host, spec))
+    _steps(machine).hold = None
+    _assert_next_stop_stores_its_own(machine, host, spec)
+    host.close()
+
+
 @pytest.mark.parametrize("killed", ["before its start", "after its start"])
 def test_a_manager_killed_during_an_abandoned_retry_leaves_no_wrong_checkpoint(
     machine, monkeypatch, killed: str
