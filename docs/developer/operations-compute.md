@@ -879,8 +879,9 @@ chosen under **SSH key**.
    when it started meanwhile. A status read that times out, fails on the
    provider's side or is rate limited leaves the operation's message as it
    was, and is reported only after reads have failed for 10 minutes.
-   A server its provider has not shown ready within two hours stops as `blocked`
-   with `boot_timeout`, and `compute_server_boot_timeout` alerts. Time the control
+   A server its provider has not shown ready, with all its nodes listed, within
+   two hours stops as `blocked` with `boot_timeout`, and
+   `compute_server_boot_timeout` alerts. Time the control
    plane was away or the operation was stopped counts as ten minutes at most. Look
    the server up at the provider, then retry to wait two more hours. If it will
    not boot, delete it there, then

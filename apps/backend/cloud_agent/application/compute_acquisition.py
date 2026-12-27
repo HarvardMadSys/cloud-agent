@@ -27,6 +27,7 @@ from cloud_agent.application.compute_creation_progress import (
     provider_name,
 )
 from cloud_agent.application.compute_diagnostic_values import (
+    provider_diagnostic_result,
     provider_receipt_diagnostic_result,
 )
 from cloud_agent.application.compute_release import acknowledged_release
@@ -367,11 +368,9 @@ class ComputeAcquisition:
             )
             return False
         if not observation.scope_complete:
-            raise ProviderError(
-                "resource_scope_incomplete",
-                "The provider has not reported the complete resource inventory.",
-                diagnostics=self._diagnostics(allocation, observation, "incomplete_resource_scope"),
-            )
+            # A provider may show a server as ready a moment before it lists its nodes.
+            await self._wait_for_boot(operation, allocation, observation)
+            return False
         await self.steps.checkpoint(
             operation,
             "resource_ready",
@@ -393,7 +392,29 @@ class ComputeAcquisition:
             if boot_overdue(operation):
                 await self._give_up_boot(operation, allocation, observation)
         await self.advance(operation, allocation, observation)
-        await self._wait_for_resource(operation, booting_message(allocation.get("provider_id")))
+        if observation.state != "ready":
+            await self._wait_for_resource(operation, booting_message(allocation.get("provider_id")))
+            return
+        await self.steps.wait(
+            operation,
+            "waiting_for_resource",
+            f"{provider_name(allocation.get('provider_id'))} shows this server as ready, and has "
+            "not listed all its nodes yet.",
+            result={
+                "external_pending": True,
+                **provider_diagnostic_result(
+                    ProviderError(
+                        "resource_scope_incomplete",
+                        "The provider has not reported the complete resource inventory.",
+                        diagnostics=self._diagnostics(
+                            allocation, observation, "incomplete_resource_scope"
+                        ),
+                    ),
+                    operation,
+                    outcome="waiting",
+                ),
+            },
+        )
 
     async def _give_up_boot(
         self,
