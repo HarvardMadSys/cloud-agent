@@ -12,6 +12,8 @@ from typing import Any
 import pytest
 from tests.integration.servers.test_pending_message_queue import _OWNER, _REPO, Api, api as api
 
+from cloud_agent.ports.session_fork import ForkRefused
+from cloud_agent.storage._sql.local_erasure import erase_owner_rows
 from cloud_agent.storage.repositories.projects import PostgresProjectRepository
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -123,30 +125,82 @@ async def test_no_conversation_starts_in_a_project_deleted_while_it_is_admitted(
     assert await api.pool.fetchval("SELECT COUNT(*) FROM agent_threads") == 0
 
 
-async def test_a_deletion_and_a_fork_of_one_conversation_both_end(api: Api) -> None:
-    """The Fork holds its source and then reads the project, the deletion the reverse."""
-    project_id = await _project(api)
-    job = await _chat(api, project_id)
-    turn = await api.start(job)
-    await api.finish({**turn, "base_sha": "a" * 40})
+async def _delete_during_a_fork(
+    api: Api, project_id: str, job: dict[str, Any], conversations: str
+) -> Any:
+    """The answer to a deletion that waits for the first step of a Fork of ``job``.
 
+    The Fork holds its source and then reads the project, the deletion the reverse.
+    """
     async with api.pool.acquire() as conn:
         group = conn.transaction()
         await group.start()
         await conn.execute("SELECT 1 FROM agent_sandboxes FOR UPDATE")
         fork = asyncio.create_task(
             api.store.session_fork.prepare_session_fork(
-                source_job_id=job["id"], user_id=_OWNER, idempotency_key="fork-1"
+                source_job_id=job["id"],
+                user_id=_OWNER,
+                # The key ``api.fork`` takes, which so goes on with this Fork.
+                idempotency_key=f"queue-test-fork:{job['id']}:1",
             )
         )
         await _waiting_on_a_lock(api, 1)
-        deletion = asyncio.create_task(_delete(api, project_id, "delete"))
+        deletion = asyncio.create_task(_delete(api, project_id, conversations))
         await _waiting_on_a_lock(api, 2)
         await group.commit()
+    assert await fork is not None
+    return await deletion
 
-    prepared = await fork
-    assert prepared is not None
-    refused = await deletion
+
+async def test_a_deletion_and_a_fork_of_one_conversation_both_end(api: Api) -> None:
+    project_id = await _project(api)
+    job = await _chat(api, project_id)
+    await api.finish({**await api.start(job), "base_sha": "a" * 40})
+
+    refused = await _delete_during_a_fork(api, project_id, job, "delete")
+
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"]["error"]["type"] == "fork_in_progress"
     assert (await api.client.get(f"{_PATH}/{project_id}")).status_code == 200
+
+
+async def test_archiving_takes_along_the_conversation_a_fork_is_making(api: Api) -> None:
+    project_id = await _project(api)
+    job = await _chat(api, project_id)
+    await api.finish({**await api.start(job), "base_sha": "a" * 40})
+
+    archived = await _delete_during_a_fork(api, project_id, job, "archive")
+
+    assert archived.status_code == 200, archived.text
+    assert archived.json()["affected_conversations"] == 2
+    child = await api.fork(job)
+    assert child["thread_id"] != job["thread_id"]
+    assert not await api.pool.fetch("SELECT id FROM agent_threads WHERE archived_at IS NULL")
+    # One that starts now finds its source archived.
+    with pytest.raises(ForkRefused, match="session_archived"):
+        await api.store.session_fork.prepare_session_fork(
+            source_job_id=job["id"], user_id=_OWNER, idempotency_key="after"
+        )
+
+
+async def test_a_deletion_and_the_erasure_of_the_account_both_end(api: Api) -> None:
+    project_id = await _project(api)
+    job = await _chat(api, project_id)
+
+    async def erase() -> None:
+        async with api.pool.acquire() as conn, conn.transaction():
+            await erase_owner_rows(conn, _OWNER)
+
+    async with api.pool.acquire() as conn:
+        chat = conn.transaction()
+        await chat.start()
+        await conn.execute("SELECT 1 FROM agent_threads WHERE id = $1 FOR UPDATE", job["thread_id"])
+        erasure = asyncio.create_task(erase())
+        await _waiting_on_a_lock(api, 1)
+        deletion = asyncio.create_task(_delete(api, project_id, "archive"))
+        await _waiting_on_a_lock(api, 2)
+        await chat.commit()
+
+    await erasure
+    assert (await deletion).status_code == 404
+    assert await api.pool.fetchval("SELECT COUNT(*) FROM agent_projects") == 0
