@@ -11,11 +11,12 @@ block and reports it whole when it ends, previewing the answer as it is written.
 
 from __future__ import annotations
 
+import contextlib
 import secrets
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.bounded_output import HeldOutput
-from cloud_agent_host.driver_errors import AgentChoiceRefused
+from cloud_agent_host.driver_errors import AgentChoiceRefused, NativeSessionGone
 from cloud_agent_host.drivers import (
     DriverError,
     JsonResidentSession,
@@ -78,6 +79,8 @@ _STOPPED = {
 }
 #: The permission options allowed, best first: once, so nothing is remembered.
 _ALLOW_KINDS = ("allow_once", "allow_always")
+#: The requests that open an existing session.
+_RESUMES = ("session/resume", "session/load")
 
 
 def _mapping(value: Any) -> dict[str, Any]:
@@ -86,6 +89,10 @@ def _mapping(value: Any) -> dict[str, Any]:
 
 def _list(value: Any) -> list[Any]:
     return value if isinstance(value, list) else []
+
+
+class SessionRefused(DriverError):
+    """The agent refused a request made before a turn."""
 
 
 class AcpTurn(JsonResidentTurn[AcpRuntime]):
@@ -173,10 +180,12 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             return _mapping(value.get("result"))
         if _mapping(error).get("code") == AUTH_REQUIRED_CODE:
             raise SubscriptionSignInRequired(self.runtime.vendor)
+        if method in _RESUMES and self.runtime.session_gone(_mapping(error)):
+            raise NativeSessionGone(f"{self.runtime.agent} no longer has this chat's session")
         # Masked here: the sandbox manager answers with this error's text, and may cut it again.
         masked = SecretRedactor(self._context.secrets)
         message = masked.head(_error_text(error), _ERROR_MESSAGE_CHARS)
-        refused = DriverError if what is None else AgentChoiceRefused
+        refused = SessionRefused if what is None else AgentChoiceRefused
         raise refused(f"{self.runtime.agent} refused {what or method}: {message}")
 
     def _initialize_protocol(self) -> None:
@@ -199,13 +208,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         if self._resume_session_id:
             if meta is not None and self.runtime.meta_on_resume:
                 params["_meta"] = meta
-            if "resume" in _mapping(capabilities.get("sessionCapabilities")):
-                method = "session/resume"
-            elif capabilities.get("loadSession") is True:
-                method = "session/load"
-            else:
-                raise DriverError(f"{self.runtime.agent} cannot resume its session")
-            result = self._call(method, {**params, "sessionId": self._resume_session_id})
+            result = self._resume({**params, "sessionId": self._resume_session_id}, capabilities)
             session_id: object = self._resume_session_id
         else:
             if meta is not None:
@@ -219,6 +222,25 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         self.runtime.session_id = session_id
         self.list_models(_offered_models(result))
         self._select_thought_level(self._select_model(result))
+
+    def _resume(self, params: dict[str, Any], capabilities: dict[str, Any]) -> dict[str, Any]:
+        """Open the chat's session again; :class:`NativeSessionGone` if the agent has it no more.
+
+        A refused ``session/resume`` is followed by ``session/load``, which also replays the
+        history: only its answer tells a session of Antigravity's that is gone from one that
+        could not be read this time (1.5.25).
+        """
+        methods = []
+        if "resume" in _mapping(capabilities.get("sessionCapabilities")):
+            methods.append("session/resume")
+        if capabilities.get("loadSession") is True:
+            methods.append("session/load")
+        if not methods:
+            raise DriverError(f"{self.runtime.agent} cannot resume its session")
+        for method in methods[:-1]:
+            with contextlib.suppress(SessionRefused):
+                return self._call(method, params)
+        return self._call(methods[-1], params)
 
     def _select_model(self, result: dict[str, Any]) -> list[Any]:
         """Run the turn's model where the session says it runs another one.
@@ -355,6 +377,8 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             return False, False, False
         error = value.get("error")
         if error is not None:
+            if self.runtime.session_elsewhere(_mapping(error)):
+                self.retire_after_turn = True
             return True, True, not self.runtime.session_lost(_mapping(error))
         return True, self._prompt_failure(value) is not None, True
 

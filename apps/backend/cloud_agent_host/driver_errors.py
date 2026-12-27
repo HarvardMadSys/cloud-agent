@@ -18,6 +18,13 @@ class AgentChoiceRefused(DriverError):
     """
 
 
+class NativeSessionGone(DriverError):
+    """The agent no longer holds the chat's session, so no later start could resume it.
+
+    The message is written for the chat's owner.
+    """
+
+
 class UnreadableLine(DriverError):
     """A line that may have ended the turn, or awaits an answer, could not be read."""
 
