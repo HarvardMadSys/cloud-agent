@@ -1,9 +1,11 @@
-"""The archive worker: the idle sweep's final archives, uploaded off the sweep's thread.
+"""The archive worker: final archives uploaded off the thread that stopped their group.
 
-The idle sweep stops each expired group and hands its final archive here with
+The idle sweep, and a stop the control plane asked for, hand each final archive here with
 the stop's hold and lifecycle check still held, so the group stays stopping
 until its final is uploaded. Every final takes the host's one capture slot, so
-one thread runs them, in the order handed.
+one thread runs them, in the order handed. A chat whose final waits cannot
+start, so a stop the control plane asked for first waits for its turn
+(:meth:`FinalArchiveWorker.turn`): until then its container stays up.
 
 An ``Exception`` ends one final; a ``BaseException`` (a library's
 ``SystemExit``) ends the thread or the drain that raised it. The finals it did
@@ -16,16 +18,25 @@ its finals to the next process's startup reconciliation, from their markers.
 from __future__ import annotations
 
 import contextlib
+import math
 import queue
 import threading
+import time
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.archive.archive_failure_diagnostics import _safe_error_type
+from cloud_agent_host.session_lifecycle import SessionInTransition
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
 
     from cloud_agent_host.supervisor.group_lifecycle_controller import StoppedFinal
+
+#: How long a stop waits for its turn. The control plane asks again for one that is refused.
+_TURN_WAIT_S = 60.0
+#: How long a stop may keep others waiting before it has handed over its final. One that takes
+#: longer waits for Docker, and holds nobody up.
+_TURN_HOLD_S = 10.0
 
 
 class FinalArchiveWorkerUnavailable(RuntimeError):
@@ -45,6 +56,10 @@ class FinalArchiveWorker:
     def __init__(self, finish: Callable[[StoppedFinal], object]) -> None:
         self._finish = finish
         self._lock = threading.Lock()
+        self._changed = threading.Condition(self._lock)
+        #: Finals taken and not finished, and until when each stop in its turn holds others back.
+        self._unfinished = 0
+        self._turns: dict[object, float] = {}
         #: Created with the first final; ``None`` in the queue ends the thread.
         #: A dead thread's queue, or one a caller's drain gave back, stays here
         #: for the next thread.
@@ -61,6 +76,7 @@ class FinalArchiveWorker:
         """Take no more finals, and finish every one already handed before returning."""
         with self._lock:
             self._closed = True
+            self._changed.notify_all()
             thread, finals = self._thread, self._queue
             self._thread = self._queue = None
         if thread is not None and finals is not None:
@@ -68,6 +84,39 @@ class FinalArchiveWorker:
             thread.join()
         # A dead thread, or a queue kept with no thread, left its finals here.
         self._finish_left(finals)
+
+    @contextlib.contextmanager
+    def turn(self) -> Iterator[None]:
+        """Hold the one turn to stop a group whose final can then be uploaded at once.
+
+        Raises :class:`SessionInTransition` when the turn does not come in time, or the worker
+        closes: a shutdown stops the groups itself.
+        """
+        until = time.monotonic() + _TURN_WAIT_S
+        held = object()
+        with self._changed:
+            while True:
+                now = time.monotonic()
+                free_at = self._free_at_locked(now)
+                if self._closed or (free_at is not None and now >= until):
+                    raise SessionInTransition("another shared sandbox is being archived")
+                if free_at is None:
+                    break
+                self._changed.wait(min(free_at, until) - now)
+            self._turns[held] = now + _TURN_HOLD_S
+        try:
+            yield
+        finally:
+            with self._changed:
+                self._turns.pop(held, None)
+                self._changed.notify_all()
+
+    def _free_at_locked(self, now: float) -> float | None:
+        """When a turn may be free if nothing changes before, or ``None`` when it is free now."""
+        # The finals a dead thread left run with the next hand-off, so they hold up no stop.
+        if self._unfinished and self._thread is not None and self._thread.is_alive():
+            return math.inf
+        return min((held for held in self._turns.values() if held > now), default=None)
 
     def hand_off(self, final: StoppedFinal) -> None:
         """Queue ``final``; a closed worker has it finished on the caller's thread instead.
@@ -86,6 +135,7 @@ class FinalArchiveWorker:
                     start_error = exc
                     left, self._thread, self._queue = self._queue, None, None
                 else:
+                    self._unfinished += 1
                     finals.put(final)
                     return
         if start_error is None:
@@ -96,6 +146,8 @@ class FinalArchiveWorker:
         try:
             self._finish_left(left)
         except BaseException:
+            with self._lock:
+                self._unfinished += 1
             self._give_back([final])
             raise
         raise FinalArchiveWorkerUnavailable(_safe_error_type(start_error)) from start_error
@@ -147,8 +199,13 @@ class FinalArchiveWorker:
             self._finish_one(final)
 
     def _finish_one(self, final: StoppedFinal) -> None:
-        with contextlib.suppress(Exception):
-            self._finish(final)
+        try:
+            with contextlib.suppress(Exception):
+                self._finish(final)
+        finally:
+            with self._changed:
+                self._unfinished -= 1
+                self._changed.notify_all()
 
 
 def _queued(finals: queue.SimpleQueue[StoppedFinal | None]) -> Iterator[StoppedFinal]:

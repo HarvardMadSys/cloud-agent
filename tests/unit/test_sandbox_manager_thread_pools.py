@@ -351,7 +351,7 @@ async def test_preparations_and_stops_leave_the_default_executor_to_their_cancel
         raise SandboxError("cancelled")
 
     supervisor.prepare_environment = wait_for_the_cancel  # type: ignore[attr-defined]
-    supervisor.stop_if_idle = wait_for_the_cancel  # type: ignore[attr-defined]
+    supervisor.stop_in_turn = wait_for_the_cancel  # type: ignore[attr-defined]
     supervisor.cancel_environment = lambda *_args: cancelled.set()  # type: ignore[attr-defined]
     app = manager_app(supervisor)
     environment = environment_payload(

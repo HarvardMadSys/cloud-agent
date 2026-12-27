@@ -13,8 +13,8 @@ if TYPE_CHECKING:
 logger = get_logger("cloud_agent_host.runner")
 
 _RETAINED_STOP_COMMAND_MAX = 128
-#: Stops at once. One can take minutes, for its final archive or a container that gives no answer.
-#: Below the sandbox manager's own places for stops, which it needs for others too.
+#: Stops at once. One can take a minute, for its turn to be archived or a container that gives no
+#: answer. Below the sandbox manager's own places for stops, which it needs for others too.
 _RETAINED_STOPS_AT_ONCE = 4
 
 _RetainedStopKey = tuple[str, int, int]
