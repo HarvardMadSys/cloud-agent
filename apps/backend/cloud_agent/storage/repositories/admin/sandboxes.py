@@ -30,6 +30,7 @@ from cloud_agent.storage._sql.incidents import INCIDENT_ENDED_SQL
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.admin._common import read_view
 from cloud_agent.storage.repositories.admin.sandbox_inventory import PostgresAdminSandboxInventory
+from cloud_agent_shared.sandbox_incidents import FILES_RESTORED_KIND
 
 if TYPE_CHECKING:
     import asyncpg
@@ -83,6 +84,7 @@ class PostgresAdminSandboxQueries(AdminSandboxQueries):
                     SELECT substr(e.event_type, 10) AS last_incident, e.created_at AS last_incident_at
                     FROM agent_sandbox_events e
                     WHERE e.sandbox_id = g.id AND starts_with(e.event_type, 'incident.')
+                      AND e.event_type <> 'incident.{FILES_RESTORED_KIND}'
                       AND e.created_at > NOW() - INTERVAL '24 hours'
                       AND NOT {INCIDENT_ENDED_SQL}
                     ORDER BY e.id DESC

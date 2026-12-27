@@ -551,8 +551,12 @@ def test_a_restore_that_fails_lets_the_workspace_go(
         chat.program.fails = HistoryError("unknown_point", "")
     else:
         monkeypatch.setattr(chat.manager, f"{step}_shared_writers", fail)
-    with pytest.raises((HistoryError, SandboxError)):
+    # Only what fails after the program ran leaves open what became of the files.
+    failure = SandboxError if step == "thaw" else HistoryError
+    with pytest.raises(failure) as failed:
         chat.history.restore_point(_SOURCE, point, request_id="r1")
+    if step == "freeze":
+        assert failed.value.code == "not_started"
     assert chat.group.life.exclusive is None
     assert len(thawed) == (step == "program")
     chat.program.fails = None

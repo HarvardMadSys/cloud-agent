@@ -97,6 +97,7 @@ def run_history(
     """Run one command of the program and return its answer.
 
     Raises :class:`HistoryError` with the program's own code, or ``failed`` when it gave no answer.
+    A :class:`SandboxError` means that it never ran.
     """
     install_once(
         manager,

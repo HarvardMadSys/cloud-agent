@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.logging_utils import get_logger
 from cloud_agent_shared.sandbox_incidents import (
     DROPPED_KIND,
+    FILES_RESTORED_KIND,
     KINDS_SHOWN_IN_NEXT_TURN,
     KINDS_SHOWN_TO_USER,
     KINDS_TOLD_TO_AGENT,
@@ -30,6 +31,8 @@ logger = get_logger(__name__)
 
 #: The most incidents one prompt's note lists; the rest are counted.
 MAX_TOLD = 5
+#: The most characters of a path that a note names.
+_MOST_PATH = 200
 #: The incident rows one note reads; the count covers the rest.
 _TOLD_KINDS = sorted(KINDS_TOLD_TO_AGENT | {kind + REPEATED_SUFFIX for kind in KINDS_TOLD_TO_AGENT})
 
@@ -107,6 +110,39 @@ def _clock(details: dict[str, Any]) -> str:
         return "an unknown time"
 
 
+def _quoted(path: str) -> str:
+    """A path as a note names it. An agent chose it, so it cannot end its quotes or its line."""
+    shown = path if len(path) <= _MOST_PATH else f"{path[:_MOST_PATH]}…"
+    return "".join(
+        char if char.isprintable() and char != "`" else f"\\u{ord(char):04x}" for char in shown
+    ).join("``")
+
+
+def _files_restored_line(at: str, details: dict[str, Any]) -> str:
+    done = {
+        "unknown": (
+            f"At {at} the user asked to put the files in /workspace back to an earlier state, and "
+            "it is not known whether that was done."
+        ),
+        "partial": (
+            f"At {at} putting the files in /workspace back to an earlier state, as the user asked, "
+            "stopped half way, so some may be old and others new."
+        ),
+    }.get(str(details.get("outcome")))
+    if done is None:
+        files = int(details.get("files") or 0)
+        paths = [_quoted(str(path)) for path in details.get("paths") or []]
+        named = ""
+        if paths:
+            more = files - len(paths)
+            named = ": " + ", ".join(paths) + (f" and {more} more" if more > 0 else "")
+        done = (
+            f"At {at} the user put the files in /workspace back to an earlier state, which changed "
+            f"or removed {files} file(s){named}. Do not redo what they undid."
+        )
+    return f"{done} Read a file again before you rely on what you knew of it."
+
+
 def incident_line(event_type: str, details: dict[str, Any]) -> str:
     """One incident, as the agent's note says it."""
     kind = event_type.removeprefix("incident.")
@@ -114,6 +150,8 @@ def incident_line(event_type: str, details: dict[str, Any]) -> str:
     if kind.endswith(REPEATED_SUFFIX):
         times = int(details.get("count") or 1)
         return f"{incident_line('incident.' + base_kind(kind), details)} It happened {times} more time(s)."
+    if kind == FILES_RESTORED_KIND:
+        return _files_restored_line(at, details)
     alias = f"`{details.get('alias')}`"
     return {
         "out_of_memory": f"The sandbox ran out of memory at {at}, and some processes were stopped.",

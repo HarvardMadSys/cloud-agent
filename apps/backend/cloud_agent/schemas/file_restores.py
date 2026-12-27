@@ -1,0 +1,70 @@
+"""Putting a chat's files back to how they were before one of its turns."""
+
+from __future__ import annotations
+
+from datetime import datetime  # noqa: TC003 — Pydantic resolves the field types at runtime.
+
+from pydantic import BaseModel, Field
+
+
+class ChangedFiles(BaseModel):
+    """Some files, by path from ``/workspace``. The count covers those not listed too."""
+
+    count: int = 0
+    paths: list[str] = Field(default_factory=list)
+
+
+class FileChanges(BaseModel):
+    """What a restore does to the files."""
+
+    returns: ChangedFiles = Field(
+        default_factory=ChangedFiles, description="Files that were deleted since, and come back."
+    )
+    changes: ChangedFiles = Field(
+        default_factory=ChangedFiles, description="Files that go back to their earlier contents."
+    )
+    goes: ChangedFiles = Field(
+        default_factory=ChangedFiles, description="Files that were made since, and are deleted."
+    )
+    left_alone: ChangedFiles = Field(
+        default_factory=ChangedFiles,
+        description="Files that stay as they are, because they could not be saved or replaced.",
+    )
+
+
+class FileRestoreRequest(BaseModel):
+    """Put the files back. A request sent again under the same id is not done again."""
+
+    request_id: str = Field(..., pattern=r"^[A-Za-z0-9_-]{16,64}$")
+    reverses: str | None = Field(
+        None,
+        max_length=64,
+        description="A restore to undo, in place of going back to before the turn.",
+    )
+
+
+class FileRestore(BaseModel):
+    """One restore of the files that a chat shares with its forks."""
+
+    id: str
+    #: The turn whose start the files went back to, or, for one that undoes another restore, that
+    #: restore's turn.
+    job_id: str
+    thread_id: str
+    turn_no: int
+    reverses: str | None = None
+    requested_at: datetime
+    finished_at: datetime | None = Field(
+        None, description="Null while it goes on, and when its answer never came."
+    )
+    complete: bool = Field(
+        False, description="Whether every file is as it was then, but for those left alone."
+    )
+    reversible: bool = Field(False, description="Whether it can be undone.")
+    changes: FileChanges = Field(default_factory=FileChanges)
+
+
+class FileRestoreList(BaseModel):
+    """The restores of a chat's files, newest first."""
+
+    restores: list[FileRestore]

@@ -12019,6 +12019,25 @@
         "title": "ChangePasswordRequest",
         "type": "object"
       },
+      "ChangedFiles": {
+        "description": "Some files, by path from ``/workspace``. The count covers those not listed too.",
+        "properties": {
+          "count": {
+            "default": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Paths",
+            "type": "array"
+          }
+        },
+        "title": "ChangedFiles",
+        "type": "object"
+      },
       "CheckServerRequest": {
         "additionalProperties": false,
         "description": "Check an existing SSH machine against server setup before it is added.",
@@ -18655,6 +18674,29 @@
         "title": "FileActivityView",
         "type": "object"
       },
+      "FileChanges": {
+        "description": "What a restore does to the files.",
+        "properties": {
+          "changes": {
+            "$ref": "#/components/schemas/ChangedFiles",
+            "description": "Files that go back to their earlier contents."
+          },
+          "goes": {
+            "$ref": "#/components/schemas/ChangedFiles",
+            "description": "Files that were made since, and are deleted."
+          },
+          "left_alone": {
+            "$ref": "#/components/schemas/ChangedFiles",
+            "description": "Files that stay as they are, because they could not be saved or replaced."
+          },
+          "returns": {
+            "$ref": "#/components/schemas/ChangedFiles",
+            "description": "Files that were deleted since, and come back."
+          }
+        },
+        "title": "FileChanges",
+        "type": "object"
+      },
       "FileOperation": {
         "additionalProperties": false,
         "description": "One recorded operation on one file, or one search of unknown scope.",
@@ -18883,6 +18925,125 @@
           "total"
         ],
         "title": "FileOperationsPage",
+        "type": "object"
+      },
+      "FileRestore": {
+        "description": "One restore of the files that a chat shares with its forks.",
+        "properties": {
+          "changes": {
+            "$ref": "#/components/schemas/FileChanges"
+          },
+          "complete": {
+            "default": false,
+            "description": "Whether every file is as it was then, but for those left alone.",
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while it goes on, and when its answer never came.",
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "reverses": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reverses"
+          },
+          "reversible": {
+            "default": false,
+            "description": "Whether it can be undone.",
+            "title": "Reversible",
+            "type": "boolean"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "turn_no": {
+            "title": "Turn No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "job_id",
+          "thread_id",
+          "turn_no",
+          "requested_at"
+        ],
+        "title": "FileRestore",
+        "type": "object"
+      },
+      "FileRestoreList": {
+        "description": "The restores of a chat's files, newest first.",
+        "properties": {
+          "restores": {
+            "items": {
+              "$ref": "#/components/schemas/FileRestore"
+            },
+            "title": "Restores",
+            "type": "array"
+          }
+        },
+        "required": [
+          "restores"
+        ],
+        "title": "FileRestoreList",
+        "type": "object"
+      },
+      "FileRestoreRequest": {
+        "description": "Put the files back. A request sent again under the same id is not done again.",
+        "properties": {
+          "request_id": {
+            "pattern": "^[A-Za-z0-9_-]{16,64}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "reverses": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A restore to undo, in place of going back to before the turn.",
+            "title": "Reverses"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "title": "FileRestoreRequest",
         "type": "object"
       },
       "GenerateSshKey": {
@@ -48594,6 +48755,210 @@
           }
         },
         "summary": "Get Agent Job Workspace Image"
+      }
+    },
+    "/v1/agent/jobs/{job_id}/files/restore": {
+      "get": {
+        "description": "What putting the files back to before this turn would change now.",
+        "operationId": "preview_file_restore_v1_agent_jobs__job_id__files_restore_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A restore to undo instead.",
+            "in": "query",
+            "name": "reverses",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A restore to undo instead.",
+              "title": "Reverses"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileChanges"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview File Restore",
+        "tags": [
+          "agent-jobs"
+        ]
+      },
+      "post": {
+        "description": "Put the files back to before this turn, once no agent works on them.\n\nIt covers every change since, those of the chat's forks and of its owner included.",
+        "operationId": "restore_files_v1_agent_jobs__job_id__files_restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileRestoreRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileRestore"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Files",
+        "tags": [
+          "agent-jobs"
+        ]
+      }
+    },
+    "/v1/agent/jobs/{job_id}/files/restores": {
+      "get": {
+        "description": "The restores of the files this chat shares with its forks.",
+        "operationId": "list_file_restores_v1_agent_jobs__job_id__files_restores_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileRestoreList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List File Restores",
+        "tags": [
+          "agent-jobs"
+        ]
       }
     },
     "/v1/agent/jobs/{job_id}/fork": {

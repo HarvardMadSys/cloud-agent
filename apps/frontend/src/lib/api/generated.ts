@@ -2016,6 +2016,11 @@ export interface ApiSchemas {
     old_password?: string | null;
     phone_code?: string | null;
   };
+  /** Some files, by path from ``/workspace``. The count covers those not listed too. */
+  ChangedFiles: {
+    count?: number;
+    paths?: string[];
+  };
   /** Check an existing SSH machine against server setup before it is added. */
   CheckServerRequest: {
     configuration?: Record<string, unknown>;
@@ -3154,6 +3159,17 @@ export interface ApiSchemas {
     next_cursor?: string | null;
     totals: ApiSchemas['FileActivityTotals'];
   };
+  /** What a restore does to the files. */
+  FileChanges: {
+    /** Files that go back to their earlier contents. */
+    changes?: ApiSchemas['ChangedFiles'];
+    /** Files that were made since, and are deleted. */
+    goes?: ApiSchemas['ChangedFiles'];
+    /** Files that stay as they are, because they could not be saved or replaced. */
+    left_alone?: ApiSchemas['ChangedFiles'];
+    /** Files that were deleted since, and come back. */
+    returns?: ApiSchemas['ChangedFiles'];
+  };
   /** One recorded operation on one file, or one search of unknown scope. */
   FileOperation: {
     action: string;
@@ -3184,6 +3200,32 @@ export interface ApiSchemas {
     next_cursor?: string | null;
     operations?: ApiSchemas['FileOperation'][];
     total: number;
+  };
+  /** One restore of the files that a chat shares with its forks. */
+  FileRestore: {
+    changes?: ApiSchemas['FileChanges'];
+    /** Whether every file is as it was then, but for those left alone. */
+    complete?: boolean;
+    /** Null while it goes on, and when its answer never came. */
+    finished_at?: string | null;
+    id: string;
+    job_id: string;
+    requested_at: string;
+    reverses?: string | null;
+    /** Whether it can be undone. */
+    reversible?: boolean;
+    thread_id: string;
+    turn_no: number;
+  };
+  /** The restores of a chat's files, newest first. */
+  FileRestoreList: {
+    restores: ApiSchemas['FileRestore'][];
+  };
+  /** Put the files back. A request sent again under the same id is not done again. */
+  FileRestoreRequest: {
+    request_id: string;
+    /** A restore to undo, in place of going back to before the turn. */
+    reverses?: string | null;
   };
   /** Name an SSH key the control plane makes; only its public half is shown. */
   GenerateSshKey: {

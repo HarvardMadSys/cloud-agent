@@ -1,0 +1,186 @@
+"""PostgreSQL implementation of the file restore port.
+
+A finished restore and the ``incident.files_restored`` row that tells the sandbox's agents of it
+commit together, so each of them is told once, in its next prompt, as of any sandbox incident. A
+request comes with a row of its own, which counts while the restore is unfinished: whatever stops
+this process meanwhile, the agents learn that the files may have changed.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from typing import TYPE_CHECKING, Any, cast, override
+
+from cloud_agent.ports.file_restores import BegunRestore, FileRestoreRepository, FileRestoreRow
+from cloud_agent.storage._sql.rows import load_json
+from cloud_agent_shared.sandbox_incidents import FILES_RESTORED_KIND
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    import asyncpg
+
+#: Paths of a restore that an agent's note names.
+_TOLD_PATHS = 10
+
+_READ_SQL = """
+SELECT r.id, r.sandbox_id, r.thread_id, r.job_id, j.turn_no, r.reverses, r.point,
+       r.before_point, r.result, r.requested_at, r.finished_at
+FROM agent_file_restores r
+JOIN agent_jobs j ON j.id = r.job_id
+"""
+
+_TELL_SQL = f"""
+INSERT INTO agent_sandbox_events (sandbox_id, generation, event_type, source, details)
+SELECT g.id, g.generation, 'incident.{FILES_RESTORED_KIND}', 'system',
+       jsonb_build_object(
+           'incident_id', '{FILES_RESTORED_KIND}:' || $2::text,
+           'scope', 'sandbox',
+           'observed_at', to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS+00:00')
+       ) || $3::jsonb
+FROM agent_sandboxes g WHERE g.id = $1
+ON CONFLICT (sandbox_id, (details->>'incident_id'))
+    WHERE starts_with(event_type, 'incident.') DO NOTHING
+"""
+
+
+_OUTDATED_SQL = """
+SELECT r.finished_at IS NULL AND (
+    EXISTS (
+        SELECT FROM agent_file_restores later
+        WHERE later.sandbox_id = r.sandbox_id AND later.requested_at > r.requested_at
+    )
+    -- By its attempts: a turn that waited is older than what it did, and a fork's copies did nothing.
+    OR EXISTS (
+        SELECT FROM agent_thread_sandbox_memberships m
+        JOIN agent_attempts a ON a.thread_id = m.thread_id
+        WHERE m.sandbox_id = r.sandbox_id AND a.started_at > r.requested_at
+    )
+)
+FROM agent_file_restores r WHERE r.id = $1
+"""
+
+
+async def _tell(conn: Any, sandbox_id: str, note_id: str, details: Mapping[str, Any]) -> None:
+    """Once per ``note_id``."""
+    await conn.execute(_TELL_SQL, sandbox_id, note_id, json.dumps(details))
+
+
+def _row(record: Any) -> FileRestoreRow:
+    result = record["result"]
+    return cast(
+        "FileRestoreRow",
+        {**dict(record), "result": None if result is None else load_json(result)},
+    )
+
+
+def _changed(result: Mapping[str, Any]) -> dict[str, Any]:
+    """What an agent is told of a restore: how many files changed, and some of their paths."""
+    if result.get("error"):
+        return {"outcome": "partial"}
+    parts = [result.get(what) or {} for what in ("changes", "returns", "goes")]
+    paths = [str(path) for part in parts for path in part.get("paths") or []]
+    return {
+        "files": sum(int(part.get("count") or 0) for part in parts),
+        "paths": paths[:_TOLD_PATHS],
+    }
+
+
+class PostgresFileRestoreRepository(FileRestoreRepository):
+    """Restores, one row per request."""
+
+    def __init__(self, pool: asyncpg.Pool) -> None:
+        """Use the caller's pool."""
+        self._pool = pool
+
+    @override
+    async def begin(
+        self,
+        *,
+        restore_id: str,
+        sandbox_id: str,
+        thread_id: str,
+        job_id: str,
+        reverses: str | None,
+        point: str,
+    ) -> BegunRestore:
+        async with self._pool.acquire() as conn, conn.transaction():
+            asks = await conn.fetchval(
+                """
+                INSERT INTO agent_file_restores
+                    (id, sandbox_id, thread_id, job_id, reverses, point)
+                VALUES ($1, $2, $3, $4, $5, $6)
+                ON CONFLICT (id) DO UPDATE SET asks = agent_file_restores.asks + 1
+                RETURNING asks
+                """,
+                restore_id,
+                sandbox_id,
+                thread_id,
+                job_id,
+                reverses,
+                point,
+            )
+            if asks == 1:
+                await _tell(
+                    conn,
+                    sandbox_id,
+                    f"{restore_id}:{uuid.uuid4().hex}",
+                    {"outcome": "unknown", "restore_id": restore_id},
+                )
+            outdated = asks > 1 and await conn.fetchval(_OUTDATED_SQL, restore_id)
+            row = await conn.fetchrow(f"{_READ_SQL} WHERE r.id = $1", restore_id)
+        return BegunRestore(_row(row), bool(outdated))
+
+    @override
+    async def drop(self, *, restore_id: str) -> None:
+        async with self._pool.acquire() as conn, conn.transaction():
+            await conn.execute(
+                "UPDATE agent_file_restores SET asks = asks - 1 "
+                "WHERE id = $1 AND finished_at IS NULL",
+                restore_id,
+            )
+            await conn.execute(
+                "DELETE FROM agent_file_restores "
+                "WHERE id = $1 AND finished_at IS NULL AND asks = 0",
+                restore_id,
+            )
+
+    @override
+    async def finish(
+        self, *, restore_id: str, before_point: str | None, result: Mapping[str, Any], told: bool
+    ) -> FileRestoreRow | None:
+        async with self._pool.acquire() as conn, conn.transaction():
+            sandbox_id = await conn.fetchval(
+                """
+                UPDATE agent_file_restores
+                SET before_point = $2, result = $3::jsonb, finished_at = clock_timestamp()
+                WHERE id = $1 AND finished_at IS NULL
+                RETURNING sandbox_id
+                """,
+                restore_id,
+                before_point,
+                json.dumps(result),
+            )
+            if sandbox_id is not None and told:
+                await _tell(conn, sandbox_id, restore_id, _changed(result))
+            row = await conn.fetchrow(f"{_READ_SQL} WHERE r.id = $1", restore_id)
+        return None if row is None else _row(row)
+
+    @override
+    async def get(self, *, restore_id: str, sandbox_id: str) -> FileRestoreRow | None:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                f"{_READ_SQL} WHERE r.id = $1 AND r.sandbox_id = $2", restore_id, sandbox_id
+            )
+        return None if row is None else _row(row)
+
+    @override
+    async def newest(self, *, sandbox_id: str, limit: int) -> list[FileRestoreRow]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"{_READ_SQL} WHERE r.sandbox_id = $1 ORDER BY r.requested_at DESC, r.id LIMIT $2",
+                sandbox_id,
+                limit,
+            )
+        return [_row(row) for row in rows]

@@ -26,6 +26,7 @@ from cloud_agent.storage.repositories import (
     PostgresCredentialQueries,
     PostgresExecutionQueries,
     PostgresFileActivityQueries,
+    PostgresFileRestoreRepository,
     PostgresGitHubRelayRepository,
     PostgresGoalRepository,
     PostgresGoalWakeupRepository,
@@ -98,6 +99,7 @@ if TYPE_CHECKING:
         CredentialQueries,
         ExecutionQueries,
         FileActivityQueries,
+        FileRestoreRepository,
         GitHubRelayRepository,
         GoalRepository,
         GoalWakeupRepository,
@@ -170,6 +172,7 @@ class Storage:
         self.credential_queries: CredentialQueries = PostgresCredentialQueries(pool)
         self.execution_queries: ExecutionQueries = PostgresExecutionQueries(pool)
         self.file_activity_queries: FileActivityQueries = PostgresFileActivityQueries(pool)
+        self.file_restores: FileRestoreRepository = PostgresFileRestoreRepository(pool)
         self.github_relay: GitHubRelayRepository = PostgresGitHubRelayRepository(pool)
         self.goals: GoalRepository = PostgresGoalRepository(pool)
         self.goal_wakeups: GoalWakeupRepository = PostgresGoalWakeupRepository(pool)

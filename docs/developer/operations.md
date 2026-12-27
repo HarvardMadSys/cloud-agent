@@ -2661,6 +2661,9 @@ there is none. After three misses in a row the server waits ten minutes before
 it tries that sandbox again. A secret that is deleted from the workspace stays
 in the saved states until they are dropped.
 
+An owner can put the files back to before a run, or undo that, once no agent
+works on them. Every agent that shares the files is told in its next prompt.
+
 #### Sandbox archives
 
 The **Sandbox archives** card under **Admin → Settings → Sandbox** stores the

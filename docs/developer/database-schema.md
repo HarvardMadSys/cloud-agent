@@ -279,7 +279,9 @@ profile and the thread stats are caches: a reader rebuilds a row that is
 missing or older than the attempt's events. A sandbox incident is an
 `incident.*` row of `agent_sandbox_events` that a host reported, and the
 prompt of a conversation's next turn tells its agent of those it has not been
-told yet.
+told yet. An `incident.files_restored` row is no incident: the control plane
+writes it when the owner puts the files back, so that every agent of the group
+is told the same way.
 
 | Table | What a row is | Created in |
 |---|---|---|
@@ -312,6 +314,7 @@ container, and the row stays.
 | `agent_thread_sandbox_memberships` | One conversation's place in a group: its native session, its resident process and slot, the generations that fence stale writers, and its residency lease. A conversation is in at most one group and never changes group. | `baseline/sandboxes.py` |
 | `agent_sandbox_checkpoints` | One checkpoint a host archived: the object holding a group's changes, its digest, size and layers, and the members it covers. | `baseline/sandboxes.py` |
 | `agent_sandbox_events` | One entry of a group's history: a lifecycle change a trigger recorded, an admin action, or an incident a host reported. Append-only: a trigger refuses updates, and deletes other than those of erasing the owner. | `baseline/sandboxes.py` |
+| `agent_file_restores` | One request to put a group's files back: the saved state they went to, the one that reverses it, and what changed. Written before the host is asked, so a row without `finished_at` is a restore that goes on or whose answer never came. | `0188_file_restores.py` |
 | `agent_sandbox_deletion_attempts` | One claim of a group's deletion by the deletion worker: the step it reached and how it ended, for the admin page. It holds no secret. | `baseline/sandboxes.py` |
 | `agent_sandbox_usage_days` | A group's measured running time, CPU and memory on one UTC day. | `baseline/sandboxes.py` |
 | `agent_superseded_container_removals` | One authorization to remove a container that a moved group left behind on a host being released, and when it was removed. | `baseline/sandboxes.py` |

@@ -191,6 +191,7 @@ async def test_the_main_listener_refuses_a_cross_site_sign_out():
 #: environment action's outcome, as one concrete request of it.
 _STATE_CHANGING = [
     "/v1/agent/jobs/ajob_1/files",
+    "/v1/agent/jobs/ajob_1/files/restore",
     "/v1/agent/jobs/ajob_1/files/image",
     "/v1/agent/jobs/ajob_1/files/download",
     "/v1/agent/jobs/ajob_1/workspace/archive",

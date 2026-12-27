@@ -1,0 +1,232 @@
+"""Put a chat's files back to how they were before one of its turns, and back again.
+
+The server decides whether it can be done: it alone knows that nothing uses the files. A request
+is recorded before the server is asked, and dropped only when the server said that it changed
+nothing. One whose answer never came stays, unfinished, and may be sent again under its id until
+another run or restore came after it.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from cloud_agent.api._owner_auth import _owned_job, require_agent_owner
+from cloud_agent.api._workspace_access import _workspace_id
+from cloud_agent.api.deps import get_agent_app_credentials, get_storage, require_store
+from cloud_agent.api.errors import typed_error
+from cloud_agent.api.workspace import (
+    _require_mutable_workspace_ready,
+    _workspace_read_error,
+    _workspace_sandbox_manager,
+)
+from cloud_agent.logging_utils import get_logger
+from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent.schemas.file_restores import (
+    FileChanges,
+    FileRestore,
+    FileRestoreList,
+    FileRestoreRequest,
+)
+
+if TYPE_CHECKING:
+    from cloud_agent.domain.execution import JobRow
+    from cloud_agent.ports import (
+        ConversationQueries,
+        SandboxRepository,
+        SourceControlRepository as SourceControlPort,
+    )
+    from cloud_agent.ports.file_restores import FileRestoreRepository, FileRestoreRow
+
+logger = get_logger(__name__)
+
+router = APIRouter(prefix="/v1/agent", tags=["agent-jobs"])
+
+#: The restores a chat's page shows.
+MOST_LISTED = 50
+
+_EARLIER = "earlier_restore"
+_FAILED = "The files could not be compared with their earlier state."
+_FAILURES = {
+    "unknown_point": "These files are no longer saved.",
+    "timed_out": "The files are too many or too large to compare in time.",
+    "too_large": "The files are too large to save as they are now, so a restore could not be undone.",
+    "no_space": "The sandbox's disk is too full.",
+    "not_started": "The sandbox did not answer. Try again.",
+    _EARLIER: "An earlier restore had stopped half way. Look at the files and try again.",
+}
+#: The history's own fault, which says nothing about how far it got.
+_UNKNOWN_OUTCOME = "failed"
+
+
+class _RestoreStorage(Protocol):
+    """What these routes reach for."""
+
+    conversation_queries: ConversationQueries
+    file_restores: FileRestoreRepository
+    sandbox: SandboxRepository
+    source_control: SourceControlPort
+
+
+class _Target(NamedTuple):
+    """The saved state to go to, and the turn it is named after."""
+
+    point: str
+    thread_id: str
+    job_id: str
+
+
+def _sandbox_id(job: JobRow) -> str | None:
+    return (job.get("thread_sandbox") or {}).get("sandbox_id")
+
+
+async def _target(store: _RestoreStorage, job: JobRow, reverses: str | None) -> _Target:
+    """What the caller asks to go back to, or a refusal."""
+    if reverses is None:
+        point = job.get("files_point")
+        if point is None:
+            raise typed_error(409, "files_not_saved", "The files before this turn were not saved.")
+        return _Target(point, str(job["thread_id"]), str(job["id"]))
+    undone = await store.file_restores.get(
+        restore_id=reverses, sandbox_id=str(_sandbox_id(job) or "")
+    )
+    if undone is None:
+        raise typed_error(404, "not_found", "No such restore of this chat's files.")
+    if undone["before_point"] is None:
+        raise typed_error(409, "files_not_saved", "This restore cannot be undone.")
+    return _Target(undone["before_point"], undone["thread_id"], undone["job_id"])
+
+
+def _refusal(answer: dict[str, Any]) -> HTTPException:
+    """The server's reason that it did nothing, as its owner reads it."""
+    code = str(answer["error"])
+    message = _FAILURES.get(code, _FAILED)
+    if code == "not_writable" and answer.get("path"):
+        message = f"{answer['path']} cannot be replaced."
+    kind = "files_no_longer_saved" if code == "unknown_point" else "files_not_restored"
+    return typed_error(409, kind, message)
+
+
+def _view(row: FileRestoreRow) -> FileRestore:
+    result = row["result"] or {}
+    return FileRestore(
+        id=row["id"],
+        job_id=row["job_id"],
+        thread_id=row["thread_id"],
+        turn_no=row["turn_no"],
+        reverses=row["reverses"],
+        requested_at=row["requested_at"],
+        finished_at=row["finished_at"],
+        complete=row["result"] is not None
+        and not result.get("error")
+        and not result.get("unequal"),
+        reversible=row["before_point"] is not None,
+        changes=FileChanges.model_validate(result),
+    )
+
+
+@router.get("/jobs/{job_id}/files/restore", response_model=FileChanges)
+async def preview_file_restore(
+    job_id: str,
+    reverses: str | None = Query(None, max_length=64, description="A restore to undo instead."),
+    user: dict[str, Any] = Depends(require_agent_owner),
+    store: _RestoreStorage | None = Depends(get_storage),
+    app_credentials: Any | None = Depends(get_agent_app_credentials),
+) -> FileChanges:
+    """What putting the files back to before this turn would change now."""
+    job_store: _RestoreStorage = require_store(store)
+    job = await _owned_job(job_store.conversation_queries, job_id, user)
+    target = await _target(job_store, job, reverses)
+    sandbox_manager = await _workspace_sandbox_manager(job_store, job, user, app_credentials)
+    try:
+        answer = await sandbox_manager.compare_files(_workspace_id(job), target.point)
+    except SandboxManagerError as exc:
+        raise _workspace_read_error(exc) from exc
+    if answer.get("error"):
+        raise _refusal(answer)
+    return FileChanges.model_validate(answer)
+
+
+@router.post("/jobs/{job_id}/files/restore", response_model=FileRestore)
+async def restore_files(
+    job_id: str,
+    body: FileRestoreRequest,
+    user: dict[str, Any] = Depends(require_agent_owner),
+    store: _RestoreStorage | None = Depends(get_storage),
+    app_credentials: Any | None = Depends(get_agent_app_credentials),
+) -> FileRestore:
+    """Put the files back to before this turn, once no agent works on them.
+
+    It covers every change since, those of the chat's forks and of its owner included.
+    """
+    job_store: _RestoreStorage = require_store(store)
+    job = await _owned_job(job_store.conversation_queries, job_id, user)
+    target = await _target(job_store, job, body.reverses)
+    sandbox_manager = await _workspace_sandbox_manager(job_store, job, user, app_credentials)
+    await _require_mutable_workspace_ready(job=job, store=job_store.sandbox)
+    sandbox_id = str(_sandbox_id(job))
+    restores = job_store.file_restores
+    begun = await restores.begin(
+        restore_id=body.request_id,
+        sandbox_id=sandbox_id,
+        thread_id=target.thread_id,
+        job_id=target.job_id,
+        reverses=body.reverses,
+        point=target.point,
+    )
+    asked = begun.restore
+    if (asked["sandbox_id"], asked["point"]) != (sandbox_id, target.point):
+        raise typed_error(409, "request_id_used", "This request id belongs to another restore.")
+    if asked["finished_at"] is not None:
+        return _view(asked)
+    if begun.outdated:
+        raise typed_error(
+            409, "restore_outdated", "The files were used since. Restore them again instead."
+        )
+    try:
+        answer = await sandbox_manager.restore_files(
+            _workspace_id(job), target.point, request_id=body.request_id
+        )
+    except SandboxManagerError as exc:
+        # A server that refuses did nothing. Any other failure may have come after its work.
+        if exc.answered and exc.status_code < 500:
+            await restores.drop(restore_id=body.request_id)
+        raise _workspace_read_error(exc) from exc
+    code = answer.get("error")
+    if code == _UNKNOWN_OUTCOME and answer.get("before") is None:
+        raise typed_error(503, "restore_unanswered", "It is not known whether the files changed.")
+    # An earlier restore's failure names the state before that one.
+    if code == _EARLIER or (code and answer.get("before") is None):
+        await restores.drop(restore_id=body.request_id)
+        raise _refusal(answer)
+    finished = await restores.finish(
+        restore_id=body.request_id,
+        before_point=answer.get("before"),
+        result=answer,
+        told=bool(code)
+        or any((answer.get(what) or {}).get("count") for what in ("returns", "changes", "goes")),
+    )
+    logger.info(
+        "files_restored",
+        extra={"event": "files_restored", "job_id": job_id, "restore_id": body.request_id},
+    )
+    if finished is None:
+        raise typed_error(409, "files_not_restored", _FAILED)
+    return _view(finished)
+
+
+@router.get("/jobs/{job_id}/files/restores", response_model=FileRestoreList)
+async def list_file_restores(
+    job_id: str,
+    user: dict[str, Any] = Depends(require_agent_owner),
+    store: _RestoreStorage | None = Depends(get_storage),
+) -> FileRestoreList:
+    """The restores of the files this chat shares with its forks."""
+    job_store: _RestoreStorage = require_store(store)
+    job = await _owned_job(job_store.conversation_queries, job_id, user)
+    sandbox_id = _sandbox_id(job)
+    if sandbox_id is None:
+        return FileRestoreList(restores=[])
+    rows = await job_store.file_restores.newest(sandbox_id=sandbox_id, limit=MOST_LISTED)
+    return FileRestoreList(restores=[_view(row) for row in rows])

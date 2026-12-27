@@ -268,7 +268,8 @@ class WorkspaceHistory:
     ) -> dict[str, Any]:
         """Make the workspace equal to ``point``, with every writer held off meanwhile.
 
-        A repeated ``request_id`` answers with what the first one did.
+        A repeated ``request_id`` answers with what the first one did. Raises ``not_started``
+        when the sandbox failed before anything was done to its files.
         """
         with self._state.lock:
             group, _member = self._state.member(thread_id)
@@ -317,6 +318,8 @@ class WorkspaceHistory:
                 id=request_id,
             )
             return answer
+        except SandboxError as exc:
+            raise HistoryError("not_started", "the sandbox could not be held still") from exc
         finally:
             with self._state.lock:
                 # The answer holds until the writers go on.
