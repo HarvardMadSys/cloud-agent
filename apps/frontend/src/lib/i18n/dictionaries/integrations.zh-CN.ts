@@ -14,6 +14,8 @@ export const integrationsZhCN: Record<keyof typeof integrationsEn, string> = {
   'integrations.repositories.one': '{count} 个仓库',
   'integrations.repositories.other': '{count} 个仓库',
   'integrations.gitlabDiscoveryOnly': '仅用于发现项目；暂不支持任务和合并请求。',
+  'integrations.unreachable': '无法连接 {name}，部分仓库可能没有列出',
+  'integrations.accessEnded': '{name} 的授权已失效。',
   'integrations.comingSoon': '即将推出',
   'integrations.adminSetup': '需要管理员配置',
   'integrations.connect': '连接',

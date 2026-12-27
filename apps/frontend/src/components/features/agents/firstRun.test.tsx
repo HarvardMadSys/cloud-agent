@@ -381,6 +381,11 @@ describe('FirstRunProvider', () => {
 });
 
 describe('firstRunSteps', () => {
+  it('does not ask for repository access that GitHub could not be asked about', () => {
+    const steps = firstRunSteps(config({ github_connected: true, repos_incomplete: true }));
+    expect(steps.find((step) => step.id === 'repository')?.done).toBe(true);
+  });
+
   const ids = (overrides: Partial<AgentConfigApi>) =>
     firstRunSteps(config(overrides)).map(({ id, done }) => `${id}${done ? ' (done)' : ''}`);
 

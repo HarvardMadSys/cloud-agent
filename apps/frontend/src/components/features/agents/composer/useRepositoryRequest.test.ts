@@ -19,6 +19,7 @@ const CONNECTED = agentConfig({
 interface Props {
   initialRepo?: string;
   config: AgentConfigApi | null;
+  asked?: boolean;
   draft: { task: string; repo: string; runtime: string } | null;
   provisional?: boolean;
   chosen?: boolean;
@@ -113,12 +114,24 @@ describe('useRepositoryRequest', () => {
 
   it('chooses the temporary workspace when GitHub gives the App no repository', () => {
     const request = renderRequest({
-      initialRepo: 'owner/a',
       config: { ...CONNECTED, repos: [] },
       draft: { task: 'Fix it', repo: '', runtime: '' },
     });
     expect(request.calls).toEqual([
       ['repo', TEMPORARY_WORKSPACE],
+      ['unavailable', null],
+    ]);
+  });
+
+  it('chooses nothing in place of a repository asked for when GitHub gives the App none', () => {
+    const request = renderRequest({
+      initialRepo: 'owner/a',
+      config: { ...CONNECTED, repos: [] },
+      asked: true,
+      draft: { task: 'Fix it', repo: '', runtime: '' },
+    });
+    expect(request.calls).toEqual([
+      ['repo', ''],
       ['unavailable', 'owner/a'],
     ]);
   });

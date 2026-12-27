@@ -3,8 +3,7 @@
 import { useCallback, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import { failure, say, type Translator } from '@/lib/i18n/translate';
-import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
-import { selectableRepos } from './repositoryChoice';
+import { withKnownRepos } from './repositoryChoice';
 import { useComposerConfig } from './useComposerConfig';
 
 /**
@@ -19,7 +18,7 @@ export function useNewTaskConfig({
   taskBox,
   adoptModels,
   configRead,
-  setRepo,
+  settleRepo,
   setRuntime,
   setError,
   t,
@@ -31,7 +30,7 @@ export function useNewTaskConfig({
   taskBox: RefObject<HTMLTextAreaElement>;
   adoptModels: (config: AgentConfigApi, provisional?: boolean) => void;
   configRead: (config: AgentConfigApi) => void;
-  setRepo: Dispatch<SetStateAction<string>>;
+  settleRepo: (config: AgentConfigApi) => void;
   setRuntime: Dispatch<SetStateAction<string>>;
   setError: (error: string | null) => void;
   t: Translator;
@@ -45,24 +44,17 @@ export function useNewTaskConfig({
     (cfg: AgentConfigApi, kept = false) => {
       // This locks the box, and a browser may keep the caret in it, where every key is lost.
       if (cfg.github_load_status === 'unavailable') taskBox.current?.blur();
-      setConfig(cfg);
+      setConfig((shown) => withKnownRepos(cfg, shown));
       setProvisional(kept);
       adoptModels(cfg, kept);
       // What a kept answer does not offer may have been added since: it takes no choice away.
       if (kept) return;
       configRead(cfg);
       // A re-read keeps every choice still on offer and drops only the others.
-      const repos = selectableRepos(cfg);
-      setRepo((current) =>
-        current === TEMPORARY_WORKSPACE || (current && repos.includes(current))
-          ? current
-          : repos.length === 0
-            ? TEMPORARY_WORKSPACE
-            : '',
-      );
+      settleRepo(cfg);
       setRuntime((current) => (current && cfg.runtimes.includes(current) ? current : ''));
     },
-    [adoptModels, configRead, setConfig, setProvisional, setRepo, setRuntime, taskBox],
+    [adoptModels, configRead, setConfig, setProvisional, settleRepo, setRuntime, taskBox],
   );
 
   // A configured App that failed to load stops every new task, a temporary workspace's too: the
