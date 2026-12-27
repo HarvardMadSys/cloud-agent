@@ -217,8 +217,12 @@ policy arrives and turns the failures its route names into HTTP answers.
 The programs in a sandbox decide how long a call into it takes. An owner's file
 and terminal requests therefore go through `ManagerContext.owner_request`: they
 run on a pool of their own, at most eight of one chat at a time, and the others
-wait without a thread. Turn starts, Stop and the health check use the event
-loop's default executor. The control plane takes a place of the same kind
+wait without a thread. Docker can also take half a minute to give up on one
+container. So a turn's own steps and the reads of containers run on
+`ManagerContext.container_pool`, and a read that a page repeats goes through
+`ManagerContext.joined_reads`: while one waits, the next takes its answer. Only
+what never waits for a container uses the event loop's default executor, such as
+Stop and the health check. The control plane takes a place of the same kind
 before it takes a connection (`SandboxManagerPoolLease.borrow`). Before such a
 request it registers the chat's group with the server, and these registrations
 have places of their own (`_registered_sandbox_manager`), a few for each chat

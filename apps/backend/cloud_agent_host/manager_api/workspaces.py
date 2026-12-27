@@ -239,7 +239,10 @@ class WorkspaceRoutes:
                 context.retained_owner(workspace_id).backend(workspace_id), binding_id
             )
 
-        return await context.endpoint_calls.run(read_status)
+        # The page asks every few seconds, whether or not the last question was answered.
+        return await context.joined_reads.read(
+            f"environment {workspace_id} {binding_id}", context.owner_pool, read_status
+        )
 
     @route("POST", "/workspaces/{workspace_id}/environment/cancel")
     async def environment_cancel(self, workspace_id: str, activation_owner: str) -> dict[str, bool]:

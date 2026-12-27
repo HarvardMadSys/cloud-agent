@@ -77,6 +77,35 @@ class _EndpointLifecycleCalls:
             self._calls.difference_update(calls)
 
 
+class _JoinedReads:
+    """Run one read of a sandbox at a time, and answer whoever asks meanwhile with its result.
+
+    A page asks again every few seconds, also while Docker gives no answer about its container.
+    Each question would otherwise hold a thread until Docker's time limit.
+    """
+
+    def __init__(self, calls: _EndpointLifecycleCalls) -> None:
+        self._calls = calls
+        self._running: dict[str, asyncio.Future[Any]] = {}
+
+    async def read(
+        self, name: str, executor: Executor, function: Callable[..., Any], /, *args: Any
+    ) -> Any:
+        """Run the read ``name`` on ``executor``, or wait for the one of that name that runs."""
+        running = self._running.get(name)
+        if running is None:
+            running = asyncio.ensure_future(self._calls.run_on(executor, function, *args))
+            self._running[name] = running
+            running.add_done_callback(functools.partial(self._ended, name))
+        return await asyncio.shield(running)
+
+    def _ended(self, name: str, read: asyncio.Future[Any]) -> None:
+        del self._running[name]
+        if not read.cancelled():
+            # Marks a failure as seen, also when every caller has gone.
+            read.exception()
+
+
 class _EndingStreamingResponse(StreamingResponse):
     """A streaming response that runs ``on_end`` however the response ends.
 

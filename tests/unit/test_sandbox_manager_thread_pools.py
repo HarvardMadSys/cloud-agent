@@ -24,6 +24,7 @@ from tests.support.sandbox_manager_stand_ins import (
 
 from cloud_agent_host import terminal_session
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
+from cloud_agent_host.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.manager_api import workspaces
 from cloud_agent_host.manager_api.models import SharedTurnRequest
 from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
@@ -406,28 +407,49 @@ class _SilentSandboxes:
             "write_retained_file",
             "apply_ssh_access",
         ):
-            monkeypatch.setattr(workspaces, name, self._waits_for({}))
+            monkeypatch.setattr(workspaces, name, self.waits_for({}))
         for name in ("create", "output", "delete", "suspend", "resume"):
-            monkeypatch.setattr(_TerminalManager, name, self._waits_for({"state": "exited"}))
-        terminal = SimpleNamespace(write=self._waits_for({}), resize=self._waits_for({}))
+            monkeypatch.setattr(_TerminalManager, name, self.waits_for({"state": "exited"}))
+        terminal = SimpleNamespace(write=self.waits_for({}), resize=self.waits_for({}))
         monkeypatch.setattr(_TerminalManager, "get_for_control", lambda *_args: terminal)
         supervisor = SharedSupervisor()
         supervisor.workspace_backend.manager.inspect = lambda _name: SimpleNamespace(running=True)
         supervisor.workspace_backend.spec.container_name = "container-shared"
-        supervisor.new_sign_in = self._waits_for(None)  # type: ignore[attr-defined]
-        supervisor.kept_login = self._waits_for(None)  # type: ignore[attr-defined]
-        supervisor.native_memories = self._waits_for([])  # type: ignore[attr-defined]
-        supervisor.fork_native = self._waits_for(session_descriptor())  # type: ignore[attr-defined]
-        supervisor.register_manifest = self._waits_for([])  # type: ignore[method-assign]
+        supervisor.new_sign_in = self.waits_for(None)  # type: ignore[attr-defined]
+        supervisor.kept_login = self.waits_for(None)  # type: ignore[attr-defined]
+        supervisor.native_memories = self.waits_for([])  # type: ignore[attr-defined]
+        supervisor.fork_native = self.waits_for(session_descriptor())  # type: ignore[attr-defined]
+        supervisor.register_manifest = self.waits_for([])  # type: ignore[method-assign]
+        self.supervisor = supervisor
         self.app = manager_app(supervisor)
 
-    def _waits_for(self, answer: object):
+    def waits_for(self, answer: object, *, fails: bool = False):
         def wait(*_args, **_kwargs) -> object:
             self.waits.append(threading.current_thread().name.rpartition("_")[0])
             assert self.answer.wait(60)
+            if fails:
+                raise SandboxError("docker command timed out")
             return answer
 
         return wait
+
+    def docker_gives_no_answer(self) -> None:
+        """Every step of a turn and every read of a container waits too, and then fails."""
+        for name in (
+            "acquire",
+            "ensure_resident",
+            "start_turn",
+            "settle",
+            "abandon",
+            "residency_lost",
+            "forget_installation",
+            "end_fork",
+            "prepare_environment",
+            "status",
+            "list_for_thread",
+            "inventory",
+        ):
+            setattr(self.supervisor, name, self.waits_for(None, fails=True))
 
 
 _WORKSPACE, _GROUP = "/workspaces/athr_source", "/shared-sandboxes/athr_source"
@@ -524,6 +546,120 @@ async def test_waiting_for_a_sandbox_holds_no_thread_of_the_default_executor(
 
     assert [getattr(answer, "status_code", answer) for answer in answers] == [200] * sent
     assert set(sandboxes.waits) == {pool}
+
+
+#: A turn's own steps, and the reads of all a host holds.
+_CONTAINER_STEPS = [
+    ("POST", f"{_GROUP}/acquire", {**IDENTITY, "owner": "attempt:1", "activation_generation": 4}),
+    ("POST", f"{_GROUP}/resident", {"token": "lease", "launch": _LAUNCH}),
+    ("POST", f"{_GROUP}/turn", {"token": "lease", "prompt": "work", "model": "model"}),
+    ("POST", f"{_GROUP}/settle", {"token": "lease", "job_id": "ajob_a", "context_status": "live"}),
+    ("POST", f"{_GROUP}/abandon", {"token": "lease"}),
+    ("POST", f"{_GROUP}/residency-lost", {"generation": 7}),
+    ("POST", f"{_GROUP}/forget-installation", {"token": "lease"}),
+    ("POST", f"{_GROUP}/fork/end", {"operation_id": "fork-one", "target_thread_id": "athr_new"}),
+    ("GET", "/sandboxes", None),
+]
+_ENVIRONMENT = environment_payload(
+    BoundEnvironment(binding_id="bound", setup_script="./install", start_script="./serve")
+)
+#: What a page or the control plane asks again while its last question is still open.
+_REPEATED_READS = [
+    ("GET", _GROUP, None),
+    ("GET", "/sandboxes?thread_id=athr_source", None),
+    ("GET", _TERMINALS, None),
+    ("GET", f"{_TERMINALS}/term_a/stream", None),
+    ("GET", f"{_TERMINALS}/term_a/output", None),
+    ("DELETE", f"{_TERMINALS}/term_a", None),
+    ("POST", f"{_TERMINALS}/suspend", {"job_id": "ajob_source"}),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("request_", "at_once", "pool"),
+    [
+        *((request, 5, "container-step") for request in _CONTAINER_STEPS),
+        *((request, 1, "container-step") for request in _REPEATED_READS),
+        (("GET", f"{_WORKSPACE}/environment/status?binding_id=bound", None), 1, "owner-request"),
+        (("POST", _TERMINALS, {"environment": _ENVIRONMENT}), 1, "environment-preparation"),
+    ],
+    ids=lambda value: " ".join(value[:2]) if isinstance(value, tuple) else str(value),
+)
+async def test_a_container_docker_gives_no_answer_for_leaves_stop_and_the_health_check(
+    monkeypatch: pytest.MonkeyPatch,
+    request_: tuple[str, str, object],
+    at_once: int,
+    pool: str,
+):
+    """Docker takes half a minute to give up on it. A repeated read joins the one that waits."""
+    default_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="loop-default")
+    asyncio.get_running_loop().set_default_executor(default_executor)
+    sandboxes = _SilentSandboxes(monkeypatch)
+    sandboxes.docker_gives_no_answer()
+    monkeypatch.setattr(EnvironmentPreparation, "status", sandboxes.waits_for(None, fails=True))
+    sandboxes.supervisor.stop_turn = lambda *_args, **_kwargs: True  # type: ignore[attr-defined]
+    method, path, body = request_
+    async with AsyncClient(
+        transport=ASGITransport(app=sandboxes.app, raise_app_exceptions=False),
+        base_url="http://sandbox_manager",
+    ) as client:
+        calls = [
+            asyncio.ensure_future(client.request(method, path, headers=AUTH, json=body))
+            for _ in range(5)
+        ]
+        try:
+            assert await _until(lambda: len(sandboxes.waits) == at_once)
+            stop = client.post(f"{_GROUP}/stop-turn", headers=AUTH, json={"owner": "attempt:1"})
+            assert (await asyncio.wait_for(stop, timeout=10)).json() == {"interrupted": True}
+            health = await asyncio.wait_for(client.get("/health", headers=AUTH), timeout=10)
+            assert health.status_code == 200
+            assert len(sandboxes.waits) == at_once
+            assert not any(call.done() for call in calls)
+        finally:
+            sandboxes.answer.set()
+            answers = await asyncio.gather(*calls)
+            default_executor.shutdown(wait=False)
+
+    assert len({(answer.status_code, answer.text) for answer in answers}) == 1
+    assert set(sandboxes.waits) == {pool}
+
+
+@pytest.mark.asyncio
+async def test_a_policy_sent_again_waits_for_the_start_the_first_one_began():
+    """The first start reads every container, and the runner repeats a policy left unanswered."""
+    default_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="loop-default")
+    asyncio.get_running_loop().set_default_executor(default_executor)
+    archive = ArchiveController([])
+    supervisor = SharedSupervisor(archive_policy=ControllerArchivePolicy(archive))  # type: ignore[arg-type]
+    read = threading.Event()
+    starts: list[str] = []
+
+    def start() -> None:
+        starts.append(threading.current_thread().name.rpartition("_")[0])
+        assert read.wait(60)
+
+    supervisor.start = start  # type: ignore[method-assign]
+    app = create_app(
+        backend=ProcessBackend(acknowledged_unsafe=True),
+        token=TOKEN,
+        shared_session_supervisor=supervisor,  # type: ignore[arg-type]
+        sandbox_archive_controller=archive,  # type: ignore[arg-type]
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://sandbox_manager"
+    ) as client:
+        policies = [asyncio.ensure_future(deliver_archive_policy(client, TOKEN)) for _ in range(5)]
+        try:
+            assert await _until(lambda: starts)
+            health = await asyncio.wait_for(client.get("/health", headers=AUTH), timeout=10)
+            assert health.json()["sandbox_archives"]["supervisor_ready"] is False
+        finally:
+            read.set()
+            await asyncio.gather(*policies)
+            default_executor.shutdown(wait=False)
+
+    assert starts == ["container-step"]
 
 
 @pytest.mark.asyncio
