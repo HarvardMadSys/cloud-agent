@@ -13,6 +13,9 @@ if TYPE_CHECKING:
 logger = get_logger("cloud_agent_host.runner")
 
 _RETAINED_STOP_COMMAND_MAX = 128
+#: Stops at once. One can take minutes, for its final archive or a container that gives no answer.
+#: Below the sandbox manager's own places for stops, which it needs for others too.
+_RETAINED_STOPS_AT_ONCE = 4
 
 _RetainedStopKey = tuple[str, int, int]
 
@@ -22,7 +25,8 @@ class RetainedSandboxStopWorker:
 
     The control plane repeats a durable stop fence until Docker reports the
     group stopped, so duplicates are ignored and overflow waits for a later
-    heartbeat. Closing joins the one request already in flight.
+    heartbeat. A few sandboxes stop at once, each by one request at a time.
+    Closing joins the requests already in flight.
     """
 
     def __init__(self, apply: Callable[[list[dict[str, Any]]], None]) -> None:
@@ -31,7 +35,7 @@ class RetainedSandboxStopWorker:
         self._pending: dict[_RetainedStopKey, dict[str, Any]] = {}
         self._active: set[_RetainedStopKey] = set()
         self._closed = False
-        self._thread: threading.Thread | None = None
+        self._threads: list[threading.Thread] = []
 
     @staticmethod
     def _key(command: dict[str, Any]) -> _RetainedStopKey | None:
@@ -69,13 +73,15 @@ class RetainedSandboxStopWorker:
                     overflow += 1
                     continue
                 self._pending[key] = dict(command)
-            if self._pending and self._thread is None:
-                self._thread = threading.Thread(
+            wanted = min(len(self._pending) + len(self._active), _RETAINED_STOPS_AT_ONCE)
+            while len(self._threads) < wanted:
+                thread = threading.Thread(
                     target=self._run,
                     daemon=True,
                     name="agent-retained-sandbox-stop",
                 )
-                self._thread.start()
+                thread.start()
+                self._threads.append(thread)
             self._condition.notify_all()
         if invalid:
             logger.warning(
@@ -99,23 +105,28 @@ class RetainedSandboxStopWorker:
             dropped = len(self._pending)
             self._pending.clear()
             self._condition.notify_all()
-            thread = self._thread
+            threads = tuple(self._threads)
         if dropped:
             logger.info(
                 "agent_retained_stop_shutdown_drop",
                 extra={"event": "agent_retained_stop_shutdown_drop", "count": dropped},
             )
-        if thread is not None and thread is not threading.current_thread():
-            thread.join()
+        for thread in threads:
+            if thread is not threading.current_thread():
+                thread.join()
+
+    def _next_locked(self) -> _RetainedStopKey | None:
+        """The oldest command for a sandbox that no request stops now."""
+        stopping = {thread_id for thread_id, _generation, _activation in self._active}
+        return next((key for key in self._pending if key[0] not in stopping), None)
 
     def _run(self) -> None:
         while True:
             with self._condition:
-                while not self._pending:
+                while (key := self._next_locked()) is None:
                     if self._closed:
                         return
                     self._condition.wait()
-                key = next(iter(self._pending))
                 command = self._pending.pop(key)
                 self._active.add(key)
             try:
