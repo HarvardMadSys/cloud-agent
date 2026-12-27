@@ -23,16 +23,16 @@ rows, and ``idx_agent_threads_project`` indexes the foreign key on
 ``agent_threads`` CONCURRENTLY so erasing an account never scans all
 conversations. Each table lock waits at most ``lock_timeout`` (five seconds).
 
-Revision ID: 0182_multi_repo_projects
-Revises: 0181_sign_in_wait
+Revision ID: 0183_multi_repo_projects
+Revises: 0182_sign_in_slots
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0182_multi_repo_projects"
-down_revision = "0181_sign_in_wait"
+revision = "0183_multi_repo_projects"
+down_revision = "0182_sign_in_slots"
 branch_labels = None
 depends_on = None
 

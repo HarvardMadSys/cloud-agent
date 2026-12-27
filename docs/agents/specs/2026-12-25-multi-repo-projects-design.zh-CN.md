@@ -60,12 +60,12 @@ Cloud Agent 同时托管 8 种底层运行时（Claude Code、Codex、OpenCode�
 
 ## 3. 数据库 Schema 变更（基于 `0181_sign_in_wait` 头节点）
 
-- **`0182_multi_repo_projects`**：
+- **`0183_multi_repo_projects`**：
   - `agent_projects`：`(id, user_id, name, normalized_name, revision, created_at, updated_at, deleted_at)`，含 `(id, user_id)` 唯一键与 `(user_id, normalized_name) WHERE deleted_at IS NULL` 唯一索引。
   - `agent_project_repositories`：`(project_id, user_id, repo, mount_path, ordinal, created_at)`，复合外键引用 `agent_projects (id, user_id) ON DELETE CASCADE`；`mount_path` 强制匹配 `^[A-Za-z0-9][A-Za-z0-9._-]{0,139}$`（杜绝前导 `-` 参数注入、隐藏点目录 `.git` 与 `..` 路径穿越）。
   - `agent_threads`：新增 `project_id TEXT`，复合外键 `(project_id, user_id) -> agent_projects (id, user_id)`，约束 `NOT (repo IS NOT NULL AND project_id IS NOT NULL)`，并建立外键索引 `idx_agent_threads_project`。
   - `agent_thread_repositories`：`(thread_id, user_id, repo, mount_path, base_sha, ordinal)`，复合外键 `(thread_id, user_id) -> agent_threads (id, user_id) ON DELETE CASCADE`。
-- **`0183_project_env_and_memory`**：
+- **`0184_project_env_and_memory`**：
   - `agent_environments`：新增 `project_id TEXT` 及复合外键、互斥 `CHECK` 与外键索引；将 `agent_environment_globals` 局部唯一索引修正为 `WHERE repo IS NULL AND project_id IS NULL`，并新增 `uq_agent_environment_project ON agent_environments (project_id) WHERE project_id IS NOT NULL AND archived_at IS NULL`。
   - `agent_memories` / `agent_memory_settings` / `agent_native_memory_imports`：新增 `project_id` 作用域列、互斥 `CHECK` 与外键索引；确保用户全局记忆查询严格限定 `repo IS NULL AND project_id IS NULL`。
 
@@ -73,8 +73,8 @@ Cloud Agent 同时托管 8 种底层运行时（Claude Code、Codex、OpenCode�
 
 ## 4. 分阶段实施路线
 
-1. **阶段 1（Schema + Project CRUD + 会话快照与 Fork）**：`0182` 迁移、Project 领域规则与目录消歧、`/v1/agent/named-projects` CRUD、`AgentJobCreate.project_id` 准入与 `agent_thread_repositories` 快照、侧边栏 `/v1/agent/projects` 聚合及会话列表 `project_id` 过滤、Fork 复制快照。
+1. **阶段 1（Schema + Project CRUD + 会话快照与 Fork）**：`0183` 迁移、Project 领域规则与目录消歧、`/v1/agent/named-projects` CRUD、`AgentJobCreate.project_id` 准入与 `agent_thread_repositories` 快照、侧边栏 `/v1/agent/projects` 聚合及会话列表 `project_id` 过滤、Fork 复制快照。
 2. **阶段 2（多仓检出 + Workspace Manifest + GitHub Relay 多仓策略）**：按仓签发 `contents: read` 安装 Clone Token、`GitSourcePrefetch` 多子目录检出与总容量控制、`/workspace/*/.git` 共享组权限脚本、Workspace Manifest 提示词注入、`github_relay_policy` 多仓授权与 `workspace_pull_requests` 多 PR 响应字段。
 3. **阶段 3（实时多仓 Git 状态与 Diff 引擎）**：`workspace_git.py` 与 `/v1/agent/jobs/{job_id}/git` 支持多 `mount_path` 状态、汇总摘要与分仓 Patch 输出，工作区文件/终端访问全仓授权复核。
-4. **阶段 4（内置 1:1 Project Environment 与独立 Project Memory）**：`0183` 迁移、`/v1/agent/named-projects/{project_id}/environment` 读写与任务创建自动冻结绑定、Project 独立记忆池读写、工具路由与 Claude 笔记导入。
+4. **阶段 4（内置 1:1 Project Environment 与独立 Project Memory）**：`0184` 迁移、`/v1/agent/named-projects/{project_id}/environment` 读写与任务创建自动冻结绑定、Project 独立记忆池读写、工具路由与 Claude 笔记导入。
 5. **阶段 5（前端全链路交互与双语字典）**：侧边栏命名 Project 文件夹与新建/编辑/删除弹窗（含仓库多选别名配置与内置环境 Tab）、`RepositoryPicker` 与 `TaskComposer` 适配、右侧 Diff 面板 Repo 胶囊筛选条、多 PR 外链胶囊与一键多 PR `Watch PR and merge`、设置页 Project 记忆管理及完整中英文字典测试。

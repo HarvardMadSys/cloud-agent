@@ -57,7 +57,7 @@ def _scope_keys(repo: str | None, project_id: str | None = None) -> tuple[str, s
 
 
 async def _has_project_column(conn: Any) -> bool:
-    """Return True when ``0183_project_env_and_memory`` is applied on ``conn``."""
+    """Return True when ``0184_project_env_and_memory`` is applied on ``conn``."""
     return bool(
         await conn.fetchval(
             "SELECT EXISTS ("
