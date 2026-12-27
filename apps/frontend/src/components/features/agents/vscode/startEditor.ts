@@ -13,6 +13,7 @@ import {
   IConfigurationService,
   IExplorerService,
   initialize,
+  IViewsService,
 } from '@codingame/monaco-vscode-api/services';
 import {
   ConfigurationScope,
@@ -60,6 +61,7 @@ export interface WorkspaceEditor {
   closeTerminals(): void;
 }
 
+const EXPLORER = 'workbench.view.explorer';
 const THEME_SETTING = 'workbench.colorTheme';
 const COLOR_THEMES: Record<ResolvedTheme, string> = {
   light: 'Light Modern',
@@ -138,11 +140,14 @@ export async function startEditor(
       },
     },
   );
-  const [configuration, explorer, copies] = await Promise.all([
+  const [configuration, explorer, copies, views] = await Promise.all([
     getService(IConfigurationService),
     getService(IExplorerService),
     getService(IWorkingCopyService),
+    getService(IViewsService),
   ]);
+  // It starts empty, and VS Code opens the next view that is not.
+  await views.openViewContainer(EXPLORER);
   const setTheme = async (next: ResolvedTheme) => {
     const { userValue } = configuration.inspect<string>(THEME_SETTING);
     if (userValue && !Object.values(COLOR_THEMES).includes(userValue)) return;

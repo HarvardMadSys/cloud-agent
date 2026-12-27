@@ -167,8 +167,7 @@ exports.activate = async () => {
   await vscode.workspace.fs.writeFile(file, new TextEncoder().encode(JSON.stringify(got)));
 };`;
 
-const extensionsView = (page: Page) =>
-  page.getByRole('tab', { name: /^Extensions/ }).getByRole('button');
+const extensionsView = (page: Page) => page.getByRole('tab', { name: /^Extensions/ });
 
 test('installs an allowed extension, keeps it, and gives it the workspace but not the session', async ({
   page,
@@ -182,11 +181,14 @@ test('installs an allowed extension, keeps it, and gives it the workspace but no
   await serve(page, files);
   await serveRegistry(page, PROBE.replace('APP', baseURL!));
   await page.goto('/vscode/source');
+  await expect(page.getByRole('treeitem', { name: 'README.md' })).toBeVisible();
 
   await extensionsView(page).click();
-  await page.getByRole('textbox', { name: /Search Extensions/ }).fill('probe');
-  const found = page.getByRole('listitem').filter({ hasText: 'Says what it can reach' });
-  await found.getByRole('button', { name: 'Install', exact: true }).click();
+  await page.locator('.extensions-search-container .monaco-editor').click();
+  await page.keyboard.type('probe');
+  const found = page.locator('.extensions-list .monaco-list-row').first();
+  await expect(found).toContainText('Says what it can reach');
+  await found.getByText('Install', { exact: true }).click();
   await page.getByRole('button', { name: /Trust Publisher/ }).click();
 
   const reached = {

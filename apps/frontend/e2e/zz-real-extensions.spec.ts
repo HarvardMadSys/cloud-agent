@@ -58,22 +58,21 @@ for (const [id, name] of TRIES) {
     const found: Record<string, unknown> = { id };
     try {
       await open(page, files);
-      await page
-        .getByRole('tab', { name: /^Extensions/ })
-        .getByRole('button')
-        .click({ timeout: 40_000 });
-      await page.getByRole('textbox', { name: /Search Extensions/ }).fill(`@id:${id}`);
+      await page.getByRole('tab', { name: /^Extensions/ }).click({ timeout: 40_000 });
+      await page.locator('.extensions-search-container .monaco-editor').click();
+      await page.keyboard.type(`@id:${id}`);
+      await page.waitForTimeout(4000);
       const row = page.locator('.extensions-list .monaco-list-row').first();
       await row.waitFor({ timeout: 20_000 });
       found.row = (await row.innerText()).replace(/\s+/g, ' ').slice(0, 200);
       found.label = (await row.getAttribute('aria-label'))?.slice(0, 200);
-      const install = row.getByRole('button', { name: /^Install/ }).first();
+      const install = row.getByText('Install', { exact: true });
       found.installable = await install.isVisible();
       if (found.installable) {
         await install.click();
         const trust = page.getByRole('button', { name: /Trust Publisher/ });
         await trust.click({ timeout: 10_000 }).catch(() => (found.trust = 'not asked'));
-        await expect(row.getByRole('button', { name: /^Install/ }))
+        await expect(row.getByText('Install', { exact: true }))
           .toHaveCount(0, { timeout: 25_000 })
           .catch(() => (found.installed = false));
         await page.waitForTimeout(3000);
@@ -121,7 +120,7 @@ for (const [id, name] of TRIES) {
           .locator('body')
           .innerText()
           .catch(() => '')
-      ).slice(0, 300);
+      ).slice(0, 700);
     }
     found.said = [...new Set(said)].slice(0, 8);
     const message = JSON.stringify(found).replace(/%/g, '%25');
