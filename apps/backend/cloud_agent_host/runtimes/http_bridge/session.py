@@ -66,13 +66,18 @@ def _message_role(info: dict[str, Any]) -> str:
     return _SUMMARY if role == "assistant" and info.get("summary") is True else role
 
 
-def _exit_code(part: dict[str, Any], state: dict[str, Any]) -> int | None:
-    """The status a shell command ended with, if it ended by itself."""
+def _command_end(part: dict[str, Any], state: dict[str, Any]) -> tuple[bool, dict[str, int]]:
+    """Whether a shell command failed, and its exit status, which both servers call completed.
+
+    A null status is a command that the server ended at its time limit, as its output says.
+    """
     metadata = state.get("metadata")
-    code = metadata.get("exit") if isinstance(metadata, dict) else None
-    if part.get("tool") != "bash" or not isinstance(code, int) or isinstance(code, bool):
-        return None
-    return code
+    if part.get("tool") != "bash" or not isinstance(metadata, dict) or "exit" not in metadata:
+        return False, {}
+    code = metadata["exit"]
+    if isinstance(code, int) and not isinstance(code, bool):
+        return code != 0, {"exit_code": code}
+    return code is None, {}
 
 
 def _raw_row(line: str) -> HarnessEvent:
@@ -90,10 +95,10 @@ class HttpAgentLiveTurn(JsonResidentTurn[ResidentLiveRuntime]):
         #: Each part's kind, from its first update: a ``message.part.delta`` does not
         #: say whether it extends answer text or reasoning.
         self.part_types: dict[str, str] = {}
+        #: What the three above keep: every part's text, whole, until the turn settles.
+        self._held = HeldOutput("answer")
         #: The first part that had each call id; some providers count ids anew per answer.
         self.call_parts: dict[str, str] = {}
-        #: What the four above keep: every part's text, whole, until the turn settles.
-        self._held = HeldOutput("answer")
         #: The call of a tool part that ended without running, reported just ahead of
         #: the result the same update carries.
         self.unopened_call: HarnessEvent | None = None
@@ -148,7 +153,9 @@ class HttpAgentLiveTurn(JsonResidentTurn[ResidentLiveRuntime]):
         """The id of a tool part's call: its own, or the part's if another part had it."""
         call_id = str(part.get("callID") or part_id)
         if call_id not in self.call_parts:
-            self.note(self.call_parts, call_id, part_id)
+            self.ids_held.hold(call_id)
+            self.ids_held.change(added=part_id)
+            self.call_parts[call_id] = part_id
         return call_id if self.call_parts[call_id] == part_id or not part_id else part_id
 
     def sent(self, command_id: Any) -> bool:
@@ -595,16 +602,15 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
             # A task's result is its subagent's whole answer, so only the marked event
             # bound applies to it.
             clipped = part.get("tool") != "task" and len(content) > 4000
-            # Both servers report a command that failed as completed.
-            exit_code = _exit_code(part, state)
+            failed, exit_code = _command_end(part, state)
             return HarnessEvent(
                 TOOL_RESULT,
                 cut_by_runner(
                     {
                         "tool_use_id": call_id,
-                        "is_error": status == "error" or exit_code not in {None, 0},
+                        "is_error": status == "error" or failed,
                         "content": content,
-                        **({} if exit_code is None else {"exit_code": exit_code}),
+                        **exit_code,
                         **({"truncated": True} if clipped else {}),
                     },
                     **({"content": 4000} if clipped else {}),

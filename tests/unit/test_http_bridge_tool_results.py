@@ -50,12 +50,21 @@ def test_a_command_says_how_it_ended(tmp_path, runtime, code, is_error):
 
 
 @BOTH
+def test_a_command_ended_at_its_time_limit_has_failed(tmp_path, runtime):
+    """It has no exit status, and was shown as succeeded."""
+    said = "out\n\n<shell_metadata>\nshell tool terminated command after exceeding timeout"
+    parts = _updates("prt_1", "call_a", "sleep 20", output=said, metadata={"exit": None})
+    [_, (_, result)] = _reported(tmp_path, runtime, *parts)
+    assert result == {"tool_use_id": "call_a", "is_error": True, "content": said}
+
+
+@BOTH
 @pytest.mark.parametrize(
     ("tool", "metadata"),
-    [("bash", {"exit": None}), ("bash", {}), ("bash", {"exit": True}), ("other", {"exit": 3})],
+    [("bash", {}), ("bash", {"exit": True}), ("other", {"exit": 3}), ("other", {"exit": None})],
 )
 def test_a_result_without_an_exit_status_names_none(tmp_path, runtime, tool, metadata):
-    """A command past its time limit has none, and another tool's metadata is its own."""
+    """Another tool's metadata is its own."""
     parts = _updates("prt_1", "call_a", "make", metadata=metadata, tool=tool)
     [_, (_, result)] = _reported(tmp_path, runtime, *parts)
     assert result == {"tool_use_id": "call_a", "is_error": False, "content": ""}
