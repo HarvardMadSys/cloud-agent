@@ -31,6 +31,7 @@ from cloud_agent_shared.environment_snapshots import (
     EnvironmentSnapshotRef,
     is_lockfile,
 )
+from cloud_agent_shared.errors import SourceTooLarge
 from cloud_agent_shared.git.branches import branch_name_for
 from cloud_agent_shared.git.source_archive import (
     build_base_bundle,
@@ -813,9 +814,14 @@ class GitSourcePrefetch(SourcePrefetch):
         return tracked_lockfiles(workdir, stop=stop)
 
     def _build_archive(self, workdir: str, out: BinaryIO, stop: threading.Event) -> None:
-        build_source_archive(
-            workdir, out, uid=self._uid, gid=self._gid, max_bytes=self._max_bytes, stop=stop
-        )
+        try:
+            build_source_archive(
+                workdir, out, uid=self._uid, gid=self._gid, max_bytes=self._max_bytes, stop=stop
+            )
+        except SourceTooLarge as exc:
+            if not self._request.repositories:
+                raise
+            raise SourceTooLarge(f"{exc}, which the project's repositories share") from exc
 
 
 def import_retained_base(

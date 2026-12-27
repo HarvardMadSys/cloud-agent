@@ -44,6 +44,7 @@ from cloud_agent_host.turn.source_preparation import (
     RepositoryNotFetched,
     SourceRequest,
 )
+from cloud_agent_shared.errors import SourceRefused
 from cloud_agent_shared.git.branches import branch_name_for
 
 if TYPE_CHECKING:
@@ -385,6 +386,52 @@ def test_multi_repo_prefetch_checkout_archive_and_cumulative_byte_ceiling(
             tight_prefetch.import_into(_ImportReceiver(), None)  # type: ignore[arg-type]
     finally:
         tight_prefetch.discard()
+
+
+def test_a_projects_archive_over_the_limit_says_that_the_repositories_share_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each checkout fits, and the archive, with its headers, is over the limit."""
+    for repo in ("org-a/api", "org-a/web"):
+        files = {f"{number}.txt": b"%d" % number for number in range(200)}
+        _create_bare_origin(tmp_path, repo, files)
+    monkeypatch.setattr(
+        source_preparation,
+        "repo_clone_base_url",
+        lambda **_kw: f"file://{tmp_path / 'origins'}",
+    )
+    request = SourceRequest(
+        repo=None,
+        base_sha=None,
+        thread_id="athr_proj_01",
+        repositories=(
+            ClaimedRepository(repo="org-a/api", mount_path="api"),
+            ClaimedRepository(repo="org-a/web", mount_path="web"),
+        ),
+    )
+    checked_out: list[int] = []
+    real = source_preparation._directory_bytes
+    monkeypatch.setattr(
+        source_preparation,
+        "_directory_bytes",
+        lambda path: checked_out.append(real(path)) or checked_out[-1],
+    )
+    for max_bytes in (10 * 1024 * 1024, 0):
+        prefetch = GitSourcePrefetch(
+            request, uid=1000, gid=1000, max_bytes=max_bytes or sum(checked_out) + 4096
+        )
+        try:
+            if max_bytes:
+                prefetch.base_sha()  # measures the two checkouts
+                continue
+            with pytest.raises(
+                SourceRefused,
+                match=r"^source archive exceeds this host's .+ retained import size limit, "
+                r"which the project's repositories share$",
+            ):
+                prefetch.import_into(None, None)  # type: ignore[arg-type]
+        finally:
+            prefetch.discard()
 
 
 def test_a_project_with_an_empty_repository_says_which_one(
