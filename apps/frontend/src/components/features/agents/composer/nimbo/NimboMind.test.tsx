@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import NimboMind from './NimboMind';
 import { BAND, forgetNimboLines, type NimboReaction } from './reactions';
+import { tricksStorageKey } from './found';
 import { AWAY_MS } from './sources/backAfterAway';
 import { talksStorageKey } from './useNimboTalks';
 
@@ -182,4 +183,17 @@ it('is glad, without a word, of a reader who comes back to a tab left for five m
   expect(line()).not.toBeInTheDocument();
   pass(1_900);
   expect(onLook).toHaveBeenLastCalledWith(expect.objectContaining({ feels: undefined }));
+});
+
+it('notes the tricks among what it shows and says, and nothing of trouble', () => {
+  const PASTED: NimboReaction = { ...HELLO, id: 'prompt.paste', priority: BAND.PROMPT };
+  given.sources = [PASTED, FAILURE];
+  render(page());
+  // The failure is what shows, and what it says first.
+  expect(localStorage.getItem(tricksStorageKey('reader'))).toBeNull();
+  given.sources = [PASTED];
+  render(page());
+  expect(JSON.parse(localStorage.getItem(tricksStorageKey('reader'))!)).toEqual({
+    paste: '2026-06-15',
+  });
 });

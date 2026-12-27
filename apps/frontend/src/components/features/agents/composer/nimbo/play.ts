@@ -233,8 +233,11 @@ function squashes(frames: FlightFrame[]): string[] {
   });
 }
 
-/** The play it has a word for (`sources/playLines.ts`). */
-export type NimboPlayed = 'tickle' | 'fling' | 'dizzy';
+/**
+ * Its play, as it is told to the page. It has a word for some (`sources/playLines.ts`), and each
+ * is one of its tricks (`found.ts`).
+ */
+export type NimboPlayed = 'poke' | 'spin' | 'stroke' | 'tickle' | 'fling' | 'dizzy';
 /** Sent from its button as each of these happens, with which one in `detail`. */
 export const PLAYED = 'nimbo-played';
 
@@ -440,7 +443,9 @@ export function createPlay(hand: () => NimboHand) {
     stroke = { x, way, turns, last: now };
     if (turns < TURNS_TO_STROKE) return;
     stroke.turns = 0;
-    if (hand().minds()) hand().feel('happy', GLAD_MS);
+    if (!hand().minds()) return;
+    hand().feel('happy', GLAD_MS);
+    played('stroke');
   }
 
   function move(event: Pointer, now: number) {
@@ -546,6 +551,7 @@ export function createPlay(hand: () => NimboHand) {
       spun = !spun && gap < DOUBLE_POKE_MS;
       if (spun) spin(figure);
       else playTrick(figure, index);
+      played(spun ? 'spin' : 'poke');
     },
 
     trick(index: number) {

@@ -146,6 +146,8 @@ export interface NimboShows {
   /** When the reaction it feels this about came: a new one wakes it, also with the same mood. */
   since?: number;
   wears?: string;
+  /** The id of the reaction it looks like. */
+  shows?: string;
   /** What it feels keeps it from falling asleep. */
   wakeful: boolean;
   line: NimboSays | null;
@@ -266,6 +268,7 @@ export function useNimboReactions(
     feels: look?.mood,
     since: look && arrived.get(look),
     wears: look?.wears,
+    shows: look?.id,
     wakeful: look !== undefined && look.priority >= BAND.SERVICE,
     line: line ? { reaction: line, text } : null,
     dismiss,

@@ -10,10 +10,16 @@ import { POKES_TO_RAIN } from './useNimbo';
 const onPlay = vi.fn();
 const nimbo = () => screen.getByRole('button', { name: 'Play with Nimbo' });
 const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms));
-/** Each poke and pick-up it told its page of, and each play it has a word for, in order. */
+/**
+ * Each poke and pick-up it told its page of, and each play it told the document of, in order. A
+ * poke it tells both of is listed once.
+ */
 let seen: string[] = [];
 const played = () => seen;
-const heard = (event: Event) => seen.push((event as CustomEvent<string>).detail);
+const heard = (event: Event) => {
+  const how = (event as CustomEvent<string>).detail;
+  if (how !== 'poke') seen.push(how);
+};
 
 /** A movement it was set on, with its keyframes, as a browser would run them. */
 interface Movement {
@@ -315,7 +321,8 @@ describe('a double-click', () => {
     expect(movements.map(turnsAbout)).toEqual([false, true, false, true]);
     fireEvent.click(nimbo());
     expect(nimbo()).toHaveAttribute('data-mood', 'stormy');
-    expect(played()).toHaveLength(POKES_TO_RAIN);
+    // It tells the document which pokes it answered with a spin.
+    expect(played()).toEqual(['poke', 'poke', 'spin', 'poke', 'poke', 'spin', 'poke']);
   });
 });
 

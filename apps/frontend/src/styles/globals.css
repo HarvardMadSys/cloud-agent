@@ -1013,6 +1013,40 @@
     height: 90px;
   }
 
+  /*
+   * Nimbo in the list of its tricks (`settings/NimboTricks.tsx`): a picture and no toy. It is
+   * still, and moves as it does on the task box while the pointer is over its tile.
+   */
+  .ui-nimbo.ui-nimbo-tile {
+    @apply pointer-events-none relative !z-auto block shrink-0 cursor-default touch-auto;
+    right: auto;
+    bottom: auto;
+    width: 60px;
+    height: 52px;
+  }
+
+  .ui-nimbo-trick:not(:hover) .ui-nimbo-tile * {
+    animation: none !important;
+  }
+
+  .ui-nimbo-tile[data-signed] .ui-nimbo-sparks {
+    display: none;
+  }
+
+  /* Still, the two stars of a dizzy spell are apart as they are half a turn apart in motion. */
+  .ui-nimbo-tile .ui-nimbo-orbit:first-child {
+    transform: translateX(-27px);
+  }
+
+  .ui-nimbo-tile .ui-nimbo-orbit:last-child {
+    transform: translateX(27px);
+  }
+
+  .ui-nimbo.ui-nimbo-tile[data-unfound] {
+    @apply text-muted;
+    opacity: 0.7;
+  }
+
   /* What Nimbo says, beside it and over the heading. */
   .ui-nimbo-bubble {
     @apply ui-enter absolute z-20 rounded-xl border border-border bg-surface-raised px-3 py-2.5 text-left text-xs leading-5 text-secondary shadow-lg;

@@ -9,13 +9,16 @@ import { useAgentConfig } from '@/components/features/agents/useAgentConfig';
 import { Switch } from '@/components/ui/Switch';
 import '@/lib/i18n/dictionaries/nimbo';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { NimboTricks } from './NimboTricks';
 
-/** Nimbo, the cloud on New task: whether it says lines, and the weather it shows. */
+/** Nimbo, the cloud on New task: whether it says lines, the weather it shows, and its tricks. */
 export function NimboSettings() {
   const t = useT();
   const account = useSignedInAccount();
   const { data: config } = useAgentConfig();
   const [talks, setTalks] = useNimboTalks(account);
+  const [weatherOn] = useWeatherOn(account);
+  const offersWeather = config?.weather_enabled === true;
   return (
     <SettingsSection id="settings-nimbo" title={t('nimbo.weather.title')}>
       <SettingsGroup>
@@ -26,7 +29,8 @@ export function NimboSettings() {
         >
           <Switch checked={talks} onChange={setTalks} aria-labelledby="settings-nimbo-talks" />
         </SettingsRow>
-        {config?.weather_enabled ? <WeatherRow account={account} /> : null}
+        {offersWeather ? <WeatherRow account={account} /> : null}
+        <NimboTricks account={account} weather={offersWeather && weatherOn} />
       </SettingsGroup>
     </SettingsSection>
   );
