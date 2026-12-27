@@ -836,6 +836,8 @@ export interface ApiSchemas {
     provided_sources?: ApiSchemas['ProvidedModelSource'][];
     /** Repositories this deployment is entitled to work on. Empty means none. */
     repos?: string[];
+    /** Whether GitHub could not be asked for all of the connected user's repositories, so that one missing from `repos` may still be theirs. */
+    repos_incomplete?: boolean;
     /** Effort levels each runtime can express. */
     runtime_reasoning_efforts?: Record<string, string[]>;
     /** Runtime ids that can run here. */
@@ -5143,6 +5145,7 @@ export interface ApiSchemas {
     connect_url?: string | null;
     connected: boolean;
     error?: string | null;
+    error_code?: 'unreachable' | 'reconnect' | null;
     load_status: 'unconfigured' | 'unavailable' | 'ready';
     manage_url?: string | null;
     provider: 'github' | 'gitlab';

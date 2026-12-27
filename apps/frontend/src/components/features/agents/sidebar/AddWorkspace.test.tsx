@@ -51,6 +51,26 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 describe('add workspace picker', () => {
+  it('says that repositories may be missing while GitHub cannot be reached, and reads again', async () => {
+    vi.mocked(getAgentConfig)
+      .mockResolvedValueOnce({ ...config(['owner/repo']), repos_incomplete: true })
+      .mockResolvedValue(config());
+    render(<AddWorkspace userId="alice" existing={[]} onSelect={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
+    expect(await screen.findByRole('button', { name: 'owner/repo' })).toBeInTheDocument();
+    expect(screen.getByText('GitHub cannot be reached')).toBeInTheDocument();
+    const retry = screen.getByRole('button', { name: 'Retry' });
+    retry.focus();
+    fireEvent.click(retry);
+    // The list and the button stay while it reads, and the focus goes back to the search after.
+    expect(screen.getByRole('button', { name: 'owner/repo' })).toBeInTheDocument();
+    expect(retry).toHaveFocus();
+    expect(retry).toHaveAttribute('aria-disabled', 'true');
+    expect(await screen.findByRole('button', { name: 'owner/empty' })).toBeInTheDocument();
+    expect(screen.queryByText('GitHub cannot be reached')).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Search repositories…' })).toHaveFocus();
+  });
+
   it('creates and adds a repository before any conversation, including when GitHub has no repositories', async () => {
     vi.mocked(getAgentConfig)
       .mockResolvedValueOnce(config([]))

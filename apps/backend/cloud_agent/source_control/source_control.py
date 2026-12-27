@@ -67,7 +67,7 @@ class GitLabTokenUnavailable(SourceControlError):
 
 
 class GitLabAuthorizationRevoked(SourceControlError):
-    """GitLab refused the refresh token itself: the user has to connect again."""
+    """GitLab refused the user's tokens themselves: the user has to connect again."""
 
 
 #: This process's rotations in flight.
@@ -411,6 +411,9 @@ class GitLabOAuthClient:
             )
         except httpx.HTTPError as exc:
             raise SourceControlError("GitLab API request failed") from exc
+        if response.status_code == 401:
+            # The application was revoked at GitLab: the refresh token went with this one.
+            raise GitLabAuthorizationRevoked("GitLab refused the access token")
         if response.status_code >= 400:
             raise SourceControlError(f"GitLab API request failed ({response.status_code})")
         try:

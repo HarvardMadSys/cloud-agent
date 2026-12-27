@@ -4,26 +4,39 @@ import Link from 'next/link';
 import { useT } from '@/components/providers';
 import { GitHubMark } from '@/components/ui/icons';
 
-// A notice above the composer for what GitHub still needs before a repository can be chosen: giving
-// the App a repository or, when `unavailable`, waiting for the deployment's App to load again,
-// which needs nothing from the user.
+const COPY = {
+  repositories: {
+    title: 'connect.titleRepositories',
+    body: 'connect.bodyRepositories',
+    action: 'connect.actionRepositories',
+    pending: 'connect.leaving',
+  },
+  service: {
+    title: 'connect.titleTemporarilyUnavailable',
+    body: 'connect.bodyTemporarilyUnavailable',
+  },
+  github: {
+    title: 'connect.titleUnreachable',
+    body: 'connect.bodyUnreachable',
+    action: 'common.retry',
+    pending: 'composer.repositoryRefreshing',
+  },
+} as const;
+
+// A notice above the composer for what a repository still `needs` before it can be chosen: the
+// App's access to it, the deployment's App to load again, which needs nothing from the user, or
+// GitHub to answer, which the user may ask for again.
 export function ConnectSourceControl({
-  unavailable = false,
+  needs,
   onAction,
   pending = false,
 }: {
-  unavailable?: boolean;
+  needs: keyof typeof COPY;
   onAction?: () => void;
   pending?: boolean;
 }) {
   const t = useT();
-  const title = unavailable
-    ? t('connect.titleTemporarilyUnavailable')
-    : t('connect.titleRepositories');
-  const body = unavailable
-    ? t('connect.bodyTemporarilyUnavailable')
-    : t('connect.bodyRepositories');
-  const actionLabel = pending ? t('connect.leaving') : t('connect.actionRepositories');
+  const copy = COPY[needs];
   const actionClass = 'ui-button ui-button-primary shrink-0 text-[13px]';
   const arrow = (
     <svg
@@ -46,10 +59,10 @@ export function ConnectSourceControl({
         <GitHubMark />
       </span>
       <div className="min-w-0 flex-1">
-        <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-50">{title}</h2>
-        <p className="mt-0.5 text-[13px] leading-relaxed text-secondary">{body}</p>
+        <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-50">{t(copy.title)}</h2>
+        <p className="mt-0.5 text-[13px] leading-relaxed text-secondary">{t(copy.body)}</p>
       </div>
-      {unavailable ? null : onAction ? (
+      {!('action' in copy) ? null : onAction ? (
         <button
           type="button"
           onClick={() => {
@@ -58,12 +71,12 @@ export function ConnectSourceControl({
           aria-disabled={pending}
           className={`${actionClass} ui-button-held`}
         >
-          {actionLabel}
-          {arrow}
+          {t(pending ? copy.pending : copy.action)}
+          {needs === 'repositories' ? arrow : null}
         </button>
       ) : (
         <Link href="/settings/integrations" className={actionClass}>
-          {actionLabel}
+          {t(copy.action)}
           {arrow}
         </Link>
       )}

@@ -19,7 +19,10 @@ import { onModelConnectionsChanged } from './modelConnectionEvents';
 
 export interface KeptComposerConfig {
   config: AgentConfigApi;
-  /** When the read behind it was sent (epoch milliseconds). */
+  /**
+   * When the read behind it was sent (epoch milliseconds); `-Infinity` for an answer without some
+   * of the repositories, which stands in for no read.
+   */
   sentAt: number;
 }
 

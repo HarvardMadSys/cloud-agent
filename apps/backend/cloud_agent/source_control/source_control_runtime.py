@@ -212,6 +212,12 @@ class GitHubAppProvider:
             load_status="ready" if credentials is not None else "unconfigured",
         )
 
+    async def end_listings(self) -> None:
+        """End the listings of users' repositories, which no request waits for any more."""
+        current = [self._credentials] if self._credentials is not None else []
+        for credentials in [*current, *self._retired]:
+            await credentials.listings.aclose()
+
     async def aclose(self) -> None:
         """Close what the providers opened. GitLab opens a client per call."""
         self._closed = True
@@ -382,8 +388,10 @@ class SourceControlRuntime:
         Shutdown calls this before it closes the App's client and the database
         pool: a provider may already have spent a single-use refresh token, and only
         the rotation's fenced write keeps the tokens that came back. The timeout
-        bounds the provider call in which a rotation spends the token.
+        bounds the provider call in which a rotation spends the token. The listings
+        end first, as one could start another rotation.
         """
+        await self.github.end_listings()
         started = time.monotonic()
         (
             (gitlab_drained, gitlab_abandoned),
