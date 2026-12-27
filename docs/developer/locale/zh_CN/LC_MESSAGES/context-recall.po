@@ -360,7 +360,7 @@ msgid ""
 " answer to `session/load`, so the host asks for that after a refused "
 "`session/resume`."
 msgstr ""
-"当其中一个 agent "
+"当其中一个智能体"
 "拒绝恢复会话时，只有它说明没有这个会话，聊天才会失去上下文。其他任何拒绝（例如文件此刻无法读取）只让这一轮失败，下一条消息会再试一次。Antigravity"
 " 只有在回答 `session/load` 时才说明是哪一种情况，所以主机在 `session/resume` 被拒绝之后会再请求它。"
 

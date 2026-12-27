@@ -36,6 +36,7 @@ from cloud_agent_host.subscription_sign_in import (
 )
 from cloud_agent_shared.model_connections import ModelConnectionAccess
 from cloud_agent_shared.subscriptions import (
+    ANTIGRAVITY_SUBSCRIPTION,
     CLAUDE_SUBSCRIPTION,
     CODEX_SUBSCRIPTION,
     GROK_SUBSCRIPTION,
@@ -157,6 +158,34 @@ def test_a_cli_that_keeps_its_login_in_the_dir_leaves_none_in_the_home(tmp_path,
     assert sorted(path.name for path in home.iterdir()) == ["settings.json"]
     # The command answers for the whole step.
     assert _place(tmp_path, "0", [".credentials.json"], "false").returncode == 1
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a directory of mode 0")
+@pytest.mark.parametrize("mode", [0o000, 0o400, 0o100])
+def test_a_cli_is_not_started_over_sessions_it_cannot_list(tmp_path, home, mode) -> None:
+    sessions = home / "antigravity-cli" / "conversations"
+    sessions.mkdir(parents=True)
+    dirs = ("antigravity-cli/conversations",)
+
+    sessions.chmod(mode)
+    refused = _place(tmp_path, "0", [], "echo", "started", dirs=dirs)
+    sessions.chmod(0o700)
+
+    assert (refused.returncode, refused.stdout) == (78, "")
+    assert refused.stderr == "This chat's sessions cannot be read now.\n"
+    with pytest.raises(DriverError, match="cannot read this chat's sessions"):
+        require_signed_in(
+            _Manager(refused.returncode),  # type: ignore[arg-type]
+            SimpleNamespace(),  # type: ignore[arg-type]
+            runtime_id="antigravity",
+            binary="agy",
+            env=_cli_env(ANTIGRAVITY_SUBSCRIPTION),
+            slot_id=2,
+            thread_id=_THREAD,
+            user_uid=11003,
+            user_gid=10001,
+        )
+    assert _place(tmp_path, "0", [], "echo", "started", dirs=dirs).stdout == "started\n"
 
 
 def test_sessions_kept_beside_the_login_are_links_into_the_home(tmp_path, home) -> None:
