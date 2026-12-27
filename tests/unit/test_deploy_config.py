@@ -1336,10 +1336,41 @@ def test_the_wrapper_writes_config_sets_offline_flags_and_execs(
     assert provider["npm"] == "@ai-sdk/openai-compatible"
     assert provider["options"]["baseURL"] == "http://backend:8080/v1"
     assert provider["options"]["apiKey"] == "ajt.attempt.key"
-    assert provider["models"] == {"glm-5.1": {"name": "glm-5.1"}}
+    assert provider["models"]["glm-5.1"]["name"] == "glm-5.1"
     # Credential-bearing config follows the runtime's activation-only path.
     assert env[config_var].startswith(str(tmp_path / "activation" / prefix))
     assert config["mcp"] == {}
+
+
+@pytest.mark.parametrize(
+    ("given", "context", "output"),
+    [
+        (None, 0, 16_384),
+        ("", 0, 16_384),
+        ("many", 0, 16_384),
+        ("32768", 32_768, 8_192),
+        ("131072", 131_072, 16_384),
+        ("200000", 200_000, 32_000),
+    ],
+)
+@pytest.mark.parametrize("name,wrapper,prefix,model_var,config_var", _MCP_WRAPPERS)
+def test_the_wrapper_asks_for_no_longer_an_answer_than_the_model_can_write(
+    tmp_path, name, wrapper, prefix, model_var, config_var, given, context, output
+):
+    """Without a limit the CLI asks for 32,000 tokens, which many models refuse each time."""
+    extra = {} if given is None else {f"{prefix}_GATEWAY_CONTEXT_WINDOW": given}
+    result, seen = _run_mcp_wrapper(tmp_path, wrapper, prefix, model_var, **extra)
+    assert result.returncode == 0, result.stderr
+    config = json.loads(Path(seen["env"][config_var]).read_text())
+    [provider] = config["provider"].values()
+    limit = provider["models"]["glm-5.1"]["limit"]
+    assert limit["output"] == output
+    if name == "kilo":
+        assert limit["context"] == limit["input"] == context
+        # Without the size, Kilo loses the message it is answering unless it keeps a tail.
+        assert config.get("compaction") == ({"reserved": 0, "tail_turns": 0} if context else None)
+    else:
+        assert limit["context"] == 0
 
 
 def _run_opencode_wrapper(tmp_path, **extra):

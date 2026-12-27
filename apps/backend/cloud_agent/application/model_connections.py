@@ -52,7 +52,7 @@ from cloud_agent_shared.model_connections import (
     ProtocolPlan,
     is_operator_connection_id,
 )
-from cloud_agent_shared.runtime_catalog import CODEX, PI
+from cloud_agent_shared.runtime_catalog import CODEX, KILO, OPENCODE, PI
 from cloud_agent_shared.subscriptions import is_subscription_source
 
 if TYPE_CHECKING:
@@ -342,9 +342,10 @@ def unusable_error(exc: ModelConnectionUnusable, *, kind: RefusalKind) -> Refuse
     return Refused(kind, "model_connection_unusable", str(exc), details={"reason": exc.reason})
 
 
-#: The CLIs that compact a chat by the size they are told, and assume one for a model they do
-#: not know: 128,000 tokens in pi and 272,000 in Codex.
-_TOLD_CONTEXT_LENGTH = frozenset({PI.name, CODEX.name})
+#: The CLIs told the size. pi and Codex compact a chat by it, and assume one for a model they
+#: do not know: 128,000 tokens in pi and 272,000 in Codex. For OpenCode and Kilo it settles how
+#: long an answer to ask for, and Kilo also plans the summary of a full chat by it.
+_TOLD_CONTEXT_LENGTH = frozenset({PI.name, CODEX.name, OPENCODE.name, KILO.name})
 
 
 async def _context_length(

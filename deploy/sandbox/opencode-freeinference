@@ -38,6 +38,14 @@ SUMMARY_PIECES = Path("/usr/local/libexec/opencode-summary-pieces.ts")
 #: are base64url and contain neither.
 _UNSAFE_IN_TOKEN = ('"', "\\")
 
+#: The most tokens of an answer to ask for. Undeclared, the CLI asks for 32,000, and a
+#: provider refuses every request that asks for more than its model can write, or than its
+#: window has left beside the prompt.
+MAX_OUTPUT_TOKENS = 16_384
+#: What it asks for from a model with a context window of at least this many tokens.
+LARGE_CONTEXT_WINDOW = 200_000
+LARGE_MAX_OUTPUT_TOKENS = 32_000
+
 
 def plugin_sources() -> list[str]:
     """Point the CLI at packages already installed in the member's home."""
@@ -176,6 +184,21 @@ def summary_pieces() -> list[str]:
         return []
 
 
+def model_limits() -> dict[str, int]:
+    """The model's limits. A context of 0 is an unknown one.
+
+    OpenCode compacts by its own count once it knows the size, and then answers a finished
+    message a second time. Without it, OpenCode compacts when the provider refuses a request.
+    """
+    listed = os.environ.get("OPENCODE_GATEWAY_CONTEXT_WINDOW", "")
+    window = int(listed) if listed.isdecimal() else 0
+    if window >= LARGE_CONTEXT_WINDOW:
+        output = LARGE_MAX_OUTPUT_TOKENS
+    else:
+        output = min(MAX_OUTPUT_TOKENS, window // 4 or MAX_OUTPUT_TOKENS)
+    return {"context": 0, "output": output}
+
+
 def main() -> None:
     """Write OpenCode's provider config from the environment and exec it."""
     try:
@@ -198,7 +221,7 @@ def main() -> None:
         config_path = os.path.expanduser("~/.opencode-freeinference.json")
     # In the pinned CLI only `options.reasoningEffort` reaches the wire;
     # `options.reasoning_effort` and a top-level key silently do nothing.
-    model_entry: dict[str, object] = {"name": model}
+    model_entry: dict[str, object] = {"name": model, "limit": model_limits()}
     effort = os.environ.get("OPENCODE_GATEWAY_REASONING_EFFORT")
     if effort:
         model_entry["options"] = {"reasoningEffort": effort}

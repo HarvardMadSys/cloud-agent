@@ -4240,7 +4240,9 @@ accepted risks.
   `max_model_len` or `max_context_length`. Codex and Pi compact a long chat by it. A new size takes
   effect at the chat's next message, which starts the agent's process again and
   resumes the conversation. When the provider lists none, as OpenAI's own listing
-  does, Codex assumes 272,000 tokens for a model it does not know.
+  does, Codex assumes 272,000 tokens for a model it does not know. OpenCode and Kilo
+  ask for answers of at most 32,000 tokens from a model of 200,000 tokens or more,
+  and otherwise of at most 16,384 tokens or a quarter of the size, whichever is less.
 - **Where requests go.** The OpenAI CLIs append `/chat/completions` or
   `/responses` to the Base URL as written. Claude Code appends `/v1/messages` to
   `ANTHROPIC_BASE_URL`, so one trailing `/v1` is dropped first: `https://host`,
@@ -4921,9 +4923,11 @@ its listing is read again, by **Read models again** or by saving a new key or
 Base URL. Pi and Codex are told this size and compact by it: Pi from 40,000
 tokens up, and Codex from 16,000 up to the 272,000 it assumes for a model it does
 not know. A larger size changes nothing in Codex, which keeps the windows it has
-for its own models. Without a size, Pi assumes 128,000 tokens. A model ID can
-come from at most one provided connection, and an owner's own enabled connection
-offering the same model takes precedence for that owner.
+for its own models. Without a size, Pi assumes 128,000 tokens. OpenCode and Kilo
+are told it too: it sets how long an answer they ask for, and Kilo plans the
+summary of a full chat by it. A model ID can come from at most one provided
+connection, and an owner's own enabled connection offering the same model takes
+precedence for that owner.
 
 **What owners read about a model.** The composer's Model menu lists a
 connection's models under **Included · *name***, by their IDs. Under
