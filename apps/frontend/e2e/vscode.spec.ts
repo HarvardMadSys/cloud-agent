@@ -115,17 +115,18 @@ test('opens the chat’s terminal and ends it with the page', async ({ page, req
   await page.goto('/vscode/source');
   await expect(page.getByRole('treeitem', { name: 'README.md' })).toBeVisible();
 
-  const opened = page.waitForRequest('**/jobs/source/terminals/open');
-  await page.keyboard.press('Control+Shift+Backquote');
-  await opened;
+  // VS Code drops the key until it has set its terminals up.
+  const terminals = async () => (await state(request)).terminals;
+  await expect(async () => {
+    await page.keyboard.press('Control+Shift+Backquote');
+    await expect.poll(terminals, { timeout: 2000 }).not.toEqual([]);
+  }).toPass();
   const typed = page.waitForRequest('**/jobs/source/terminals/*/input');
   await page.locator('.terminal.xterm').click();
   await page.keyboard.type('l');
   expect((await typed).postDataJSON()).toEqual({ data: btoa('l') });
   await page.screenshot({ path: info.outputPath('terminal.png') });
 
-  const terminals = async () => (await state(request)).terminals;
-  expect(await terminals()).toEqual(['terminal-1']);
   await page.unrouteAll();
   await page.goto('about:blank');
   await expect.poll(terminals).toEqual([]);
