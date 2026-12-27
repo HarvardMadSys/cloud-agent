@@ -405,6 +405,15 @@ class _FakeDocker:
         self.commands.append(argv)
         if argv[1:3] == ["container", "commit"]:
             return self._commit(argv)
+        if argv[1:3] in (["container", "inspect"], ["image", "history"]):
+            self.commands.pop()
+            answer = self.run(argv)
+            return SimpleNamespace(
+                communicate=lambda timeout=None: (answer.stdout.encode(), None),
+                poll=lambda: answer.returncode,
+                wait=lambda timeout=None: answer.returncode,
+                stdout=None,
+            )
         stream = self.base.stream() if argv[-1] == "sha256:base" else self.committed.stream()
         return SimpleNamespace(
             stdout=stream,
@@ -774,7 +783,7 @@ def test_a_stalled_export_is_killed_at_the_deadline_and_cleaned_up(tmp_path) -> 
     kills: list[str] = []
 
     def popen(argv: list[str], **_kwargs: Any) -> Any:
-        if argv[2] == "commit" or argv[-1] == "sha256:base":
+        if argv[2] != "save" or argv[-1] == "sha256:base":
             return docker.popen(argv)
         docker.commands.append(argv)
 

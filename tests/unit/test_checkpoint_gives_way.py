@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import threading
 import time
 from collections import Counter
@@ -22,9 +23,13 @@ from tests.unit.test_manager_shutdown_archives import (
 from tests.unit.test_sandbox_checkpoints import BASE, NEW, _FakeDocker, _Image
 from tests.unit.test_shared_session_supervisor import _members, _TransportFactory
 
-from cloud_agent_host.archive.checkpoint_retries import CHECKPOINT_RETRY_DELAYS_S
+from cloud_agent_host.archive.checkpoint_retries import (
+    CHECKPOINT_RETRY_DELAYS_S,
+    MAX_FAILED_BEGINNINGS,
+)
 from cloud_agent_host.archive.sandbox_archive_presigned import S3ArchiveUnreachable
 from cloud_agent_host.archive.sandbox_checkpoint_store import SandboxCheckpointStore
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.session_lifecycle import SessionInTransition
 from cloud_agent_host.supervisor import checkpoint_retry_worker, shared_session_state
 
@@ -38,6 +43,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
     from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
+_FAILED = "sandbox_checkpoint_failed"
 #: How long an owner may wait for a retry to give way, and the retry to end.
 _AT_ONCE_S = 2.0
 
@@ -61,8 +67,6 @@ class _Steps(_FakeDocker):
         return True
 
     def run(self, argv: list[str], **kwargs: Any) -> Any:
-        if argv[1:3] == ["container", "inspect"] and self._at("size"):
-            assert self.goes_on.wait(timeout=_WAIT_S)
         answer = super().run(argv, **kwargs)
         if argv[1:3] == ["image", "inspect"] and "{{.Id}}" in argv:
             answer.returncode = 0 if argv[-1] in self.images or argv[-1] == "sha256:base" else 1
@@ -70,7 +74,9 @@ class _Steps(_FakeDocker):
 
     def popen(self, argv: list[str], **kwargs: Any) -> Any:
         if argv[1:3] == ["image", "save"] and self._at("export"):
-            return _SilentSave()
+            return _SilentCommand()
+        if argv[1:3] == ["container", "inspect"] and self._at("size"):
+            return _SilentCommand()
         return super().popen(argv, **kwargs)
 
     def _commit(self, argv: list[str]) -> Any:
@@ -96,8 +102,8 @@ class _Steps(_FakeDocker):
         self.unfinished.clear()
 
 
-class _SilentSave:
-    """``docker image save`` that prints nothing until its client is killed."""
+class _SilentCommand:
+    """A Docker command that prints nothing until its client is killed."""
 
     def __init__(self) -> None:
         self.killed = threading.Event()
@@ -106,6 +112,11 @@ class _SilentSave:
     def read(self, _size: int = -1) -> bytes:
         assert self.killed.wait(timeout=_WAIT_S)
         return b""
+
+    def communicate(self, timeout: float) -> tuple[bytes, None]:
+        if not self.killed.wait(timeout=timeout):
+            raise subprocess.TimeoutExpired("docker", timeout)
+        return b"", None
 
     def close(self) -> None:
         self.killed.set()
@@ -258,8 +269,8 @@ def test_an_owner_never_waits_for_a_running_retry(
 
     assert waited < _AT_ONCE_S
     assert machine.containers.running() == {spec.container_name}
-    # These two steps cannot be cut short. They end by themselves, and nobody waits for them.
-    if step in ("size", "receipt"):
+    # This step cannot be cut short. It ends by itself, and nobody waits for it.
+    if step == "receipt":
         assert not _retry_ended(host, spec)
         _steps(machine).goes_on.set()
     _wait_until(lambda: _retry_ended(host, spec))
@@ -275,31 +286,173 @@ def test_an_owner_never_waits_for_a_running_retry(
     host.close()
 
 
-def test_an_owner_ends_a_retry_that_waits_for_the_hosts_capture_slot(machine) -> None:
-    (first, second) = machine.groups("first", "second")
-    machine.owing_checkpoints(first)
+def _stop_in_turn(host: _Host, spec: ChatSandboxSpec) -> None:
+    """Stop a chat as the control plane asks for it."""
+    host.supervisor.stop_in_turn(
+        spec.thread_id,
+        generation=1,
+        activation_generation=0,
+        reason="orphaned_attempt",
+        member_activation_generations={spec.thread_id: 0},
+    )
+
+
+def _sweep(host: _Host, _spec: ChatSandboxSpec) -> None:
+    host.now[0] += 61
+    host.supervisor.sweep(background=True)
+
+
+def _stop_directly(host: _Host, spec: ChatSandboxSpec) -> None:
+    """A stop that uploads its archive itself, as a restarted manager's recovery does."""
+    host.supervisor.stop_if_idle(spec.thread_id, generation=1)
+
+
+@pytest.mark.parametrize("stop", [_stop_in_turn, _sweep, _stop_directly])
+@pytest.mark.parametrize("step", ["size", "commit", "export", "upload"])
+def test_another_chats_stop_never_waits_for_a_running_retry(
+    machine, monkeypatch, step: str, stop: Any
+) -> None:
+    owing, other = machine.groups("owing", "other")
+    machine.owing_checkpoints(owing)
+    there = _at_step(machine, step, monkeypatch)
     host = machine.started()
-    host.supervisor._checkpoints.quiesce()
-    # Another chat's stop has the one slot.
+    assert there.wait(timeout=_WAIT_S)
+    machine.used(host, other)
+    _steps(machine).hold = None
+    host.supervisor._checkpoints._closed.set()  # What comes after this retry is not looked at.
+
+    began = time.monotonic()
+    stopping = threading.Thread(target=stop, args=(host, other))
+    stopping.start()
+    _wait_until(lambda: _retry_ended(host, owing))
+    machine.storage.open.set()
+    stopping.join(timeout=_WAIT_S)
+    _wait_until(lambda: not host.supervisor._finals.busy())
+    assert machine.state(other) == "uploaded"
+    _open_file(host, other)
+
+    assert time.monotonic() - began < _AT_ONCE_S + 1
+    owed = machine.owed(host, owing)
+    assert owed is not None and owed.recoveries == 0
+    host.supervisor._checkpoints.start()
+    host.now[0] += CHECKPOINT_RETRY_DELAYS_S[0]
+    _wait_until(lambda: machine.owed(host, owing) is None)
+    receipt = host.checkpoints.latest(owing.sandbox_id)
+    assert receipt is not None and receipt.start_seq == _START_SEQ
+    host.close()
+
+
+def test_a_stop_that_comes_for_its_turn_ends_a_retry_before_its_container_stops(
+    machine, monkeypatch
+) -> None:
+    owing, other = machine.groups("owing", "other")
+    machine.owing_checkpoints(owing)
+    there = _at_step(machine, "upload", monkeypatch)
+    host = machine.started()
+    assert there.wait(timeout=_WAIT_S)
+    machine.used(host, other)
+    stop, ended = machine.containers.stop, []
+
+    def slow_stop(*args: Any, **kwargs: Any) -> Any:
+        _wait_until(lambda: _retry_ended(host, owing))
+        ended.append(machine.containers.running())
+        # None begins again while the container stops.
+        host.supervisor._checkpoints.run_due()
+        return stop(*args, **kwargs)
+
+    monkeypatch.setattr(machine.containers, "stop", slow_stop)
+    host.now[0] += CHECKPOINT_RETRY_DELAYS_S[0]
+    began = time.monotonic()
+    _stop_in_turn(host, other)
+
+    assert time.monotonic() - began < _AT_ONCE_S
+    assert ended == [{other.container_name}]
+    machine.storage.open.set()
+    host.close()
+
+
+def test_a_retry_begins_only_after_the_finals_that_are_queued(machine) -> None:
+    owing, first, second = machine.groups("owing", "first", "second")
+    machine.owing_checkpoints(owing)
+    host = machine.manager()
+    host.supervisor.reconcile()
     machine.storage.open.clear()
     machine.storage.uploading.clear()
-    machine.queued_finals(host, second)
+    machine.queued_finals(host, first, second)
     assert machine.storage.uploading.wait(timeout=_WAIT_S)
+    commands = len(machine.images.commands)
+
+    host.supervisor._checkpoints.run_due()
+
+    assert len(machine.images.commands) == commands
+    assert host.supervisor._finals.busy()
+    owed = machine.owed(host, owing)
+    assert owed is not None and owed.recoveries == 0
+    machine.storage.open.set()
+    _wait_until(lambda: not host.supervisor._finals.busy())
+    # Not even its time had to pass again.
+    host.supervisor._checkpoints.run_due()
+    assert machine.owed(host, owing) is None
+    assert set(machine.storage.checkpoints) == {spec.sandbox_id for spec in (owing, first, second)}
+
+
+def test_a_try_that_found_the_hosts_slot_taken_is_not_counted(machine) -> None:
+    """Captures that no archive worker runs take the slot too, such as a snapshot's build."""
+    (spec,) = machine.groups("chat")
+    machine.owing_checkpoints(spec)
+    host = machine.manager()
+    host.supervisor.reconcile()
     current = host.controller._current
     assert current is not None
     gate = current.service._capture_slots
-    host.supervisor._checkpoints.start()
-    _wait_until(lambda: len(gate._waiting) == 1)
+    slot = gate.acquire(timeout=0)
+    for _ in range(4):
+        host.supervisor._checkpoints.run_due()
+        host.now[0] += CHECKPOINT_RETRY_DELAYS_S[0]
+    owed = machine.owed(host, spec)
+    assert owed is not None and owed.recoveries == 0
+    assert machine.storage.checkpoints == Counter()
 
-    _open_file(host, first)
-    _wait_until(lambda: _retry_ended(host, first))
+    gate.release(slot)
+    host.supervisor._checkpoints.run_due()
+    machine.assert_everything_is_stored(host, spec)
 
-    assert machine.containers.running() == {first.container_name}
-    machine.storage.open.set()
-    host.supervisor._finals.quiesce()
-    host.supervisor._finals.start()
-    _assert_next_stop_stores_its_own(machine, host, first)
-    host.close()
+
+@pytest.mark.parametrize("fault", ["container", "marker", "slot", "record"])
+def test_a_checkpoint_that_can_never_be_begun_is_given_up(
+    machine, monkeypatch, caplog, fault: str
+) -> None:
+    (spec,) = machine.groups("chat")
+    machine.owing_checkpoints(spec)
+    host = machine.manager()
+    host.supervisor.reconcile()
+    tries: list[str] = []
+
+    def fail(*_args: Any, **_kwargs: Any) -> Any:
+        tries.append(fault)
+        if fault == "container":
+            return None
+        if fault == "record":
+            return False
+        raise SandboxError("it cannot be read")
+
+    owner, name = {
+        "container": (machine.containers, "inspect"),
+        "marker": (host.controller, "_existing_final_marker"),
+        "slot": (host.controller, "_slot_for_policy_locked"),
+        "record": (SandboxCheckpointStore, "owe"),
+    }[fault]
+    with monkeypatch.context() as patch:
+        patch.setattr(owner, name, fail)
+        for _ in range(3 * MAX_FAILED_BEGINNINGS):
+            host.supervisor._checkpoints.run_due()
+            host.now[0] += max(CHECKPOINT_RETRY_DELAYS_S)
+
+    assert len(tries) == MAX_FAILED_BEGINNINGS
+    failed = [row for row in caplog.records if getattr(row, "event", "") == _FAILED]
+    assert len(failed) == 1
+    assert machine.owed(host, spec) is None
+    assert machine.storage.checkpoints == Counter()
 
 
 def test_after_an_outage_every_chat_that_owes_a_checkpoint_can_be_used(machine) -> None:

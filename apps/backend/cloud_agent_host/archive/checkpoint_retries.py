@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections import Counter
 from typing import TYPE_CHECKING, Final
 
 from cloud_agent_host.archive.sandbox_archive_presigned import archive_fault_passes
@@ -23,6 +24,8 @@ if TYPE_CHECKING:
 CHECKPOINT_RETRY_DELAYS_S: Final = (60.0, 300.0)
 #: How many more times a checkpoint is begun that a killed manager or a passing fault interrupted.
 MAX_CHECKPOINT_RECOVERIES: Final = len(CHECKPOINT_RETRY_DELAYS_S)
+#: How many tries in a row may fail before they begin the checkpoint. They take about 40 minutes.
+MAX_FAILED_BEGINNINGS: Final = 10
 
 
 def checkpoint_fault_passes(error: Exception) -> bool:
@@ -42,6 +45,8 @@ class CheckpointRetries:
         self._lock = threading.Lock()
         #: Each sandbox's container, and when its checkpoint is begun again.
         self._due: dict[str, tuple[str, float]] = {}
+        #: How many of each sandbox's last tries did not begin its checkpoint.
+        self._not_begun: Counter[str] = Counter()
 
     def at_once(self, sandbox_id: str, container_id: str) -> None:
         """Have a container's checkpoint begun now, unless it already waits for its time."""
@@ -64,7 +69,19 @@ class CheckpointRetries:
             waiting = sorted((at, sandbox_id) for sandbox_id, (_, at) in self._due.items())
         return [sandbox_id for at, sandbox_id in waiting if at <= now]
 
+    def not_begun(self, sandbox_id: str) -> int:
+        """Count a try that failed before it began the checkpoint; how many did so in a row."""
+        with self._lock:
+            self._not_begun[sandbox_id] += 1
+            return self._not_begun[sandbox_id]
+
+    def begun(self, sandbox_id: str) -> None:
+        """Count from none again the tries that do not begin a sandbox's checkpoint."""
+        with self._lock:
+            self._not_begun.pop(sandbox_id, None)
+
     def forget(self, sandbox_id: str) -> None:
         """Drop a checkpoint that is stored, given up or no longer owed."""
         with self._lock:
             self._due.pop(sandbox_id, None)
+            self._not_begun.pop(sandbox_id, None)

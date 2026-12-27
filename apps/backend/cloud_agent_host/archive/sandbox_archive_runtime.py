@@ -33,6 +33,7 @@ from cloud_agent_host.archive.sandbox_archives import (
     DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES,
     ArchiveBuildTooSlow,
     ArchiveNoSpace,
+    CaptureSlotTimeout,
     SandboxArchiveService,
     SandboxInitialArchiveMarker,
     carried_by_checkpoint,
@@ -1013,10 +1014,12 @@ class SandboxArchiveController:
         """The sandboxes whose owed checkpoint :meth:`retry_checkpoint` is to take now."""
         return [] if self._owed is None else self._owed.due()
 
-    def delay_checkpoint(self, sandbox_id: str, container_id: str) -> None:
-        """Have a due checkpoint that could not be begun tried again a little later."""
+    def checkpoint_not_begun(
+        self, spec: ChatSandboxSpec, container_id: str, error_type: str
+    ) -> None:
+        """Have a due checkpoint that could not be begun tried again later, or give it up."""
         if self._owed is not None:
-            self._owed.delay(sandbox_id, container_id)
+            self._owed.not_begun(spec, container_id, error_type)
 
     def retry_checkpoint(
         self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection, retry: RunningRetry
@@ -1024,7 +1027,7 @@ class SandboxArchiveController:
         """Take the checkpoint a completed stop still owes: its manager ended, or a fault passed.
 
         One begun ``MAX_CHECKPOINT_RECOVERIES`` more times and not stored is given up. One that
-        ``retry`` was told to abandon does not count as begun.
+        gave way does not count as begun.
         """
         if self._owed is None:
             return
@@ -1074,14 +1077,15 @@ class SandboxArchiveController:
 
         Only an optimisation for moving the chat later: a failure is logged and the stop completes.
         After a fault that passes, the checkpoint stays owed and a retry takes it. ``begun`` is the
-        record of the ``retry`` that takes it now. ``False`` when that one was abandoned.
+        record of the ``retry`` that takes it now. ``False`` when that one gave way: it was abandoned,
+        or another capture had the host's slot.
         """
         try:
             receipt = slot.service.capture_checkpoint(
                 spec, inspection, run.members, start_seq=run.start_seq, retry=retry
             )
         except Exception as exc:
-            if retry is not None and retry.abandoned:
+            if retry is not None and (retry.abandoned or isinstance(exc, CaptureSlotTimeout)):
                 return False
             debts.failed(spec, inspection, run, exc, begun)
         else:

@@ -91,8 +91,10 @@ class SharedChatSessionSupervisor:
         self._thread: threading.Thread | None = None
         self._guard_thread: threading.Thread | None = None
         self._lifecycle = GroupLifecycleController(self._state)
-        self._finals = FinalArchiveWorker(self._finish_final)
-        self._checkpoints = CheckpointRetryWorker(self._state)
+        self._finals = FinalArchiveWorker(
+            self._finish_final, on_work=lambda: self._checkpoints.give_way()
+        )
+        self._checkpoints = CheckpointRetryWorker(self._state, busy=self._finals.busy)
         self._registration = GroupRegistration(self._state)
         self._reconciler = GroupReconciler(self._state, lifecycle=self._lifecycle)
         self._recovery = self._reconciler.recovery

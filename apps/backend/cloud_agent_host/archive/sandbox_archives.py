@@ -440,7 +440,7 @@ class SandboxArchiveService:
 
         Restores and loads pass no phase and are not counted. ``urgent`` is an operation someone is
         waiting on: it goes ahead of background work. ``spool_bytes`` is the most it can spool,
-        by default a capture's worst case. A ``retry`` that is told to stop does not count as failed.
+        by default a capture's worst case. A ``retry`` that gives way does not count as failed.
         """
         if spool_bytes is None:
             # Its input, up to ``raw_ratio`` times the object limit, and its output, up to it.
@@ -462,7 +462,7 @@ class SandboxArchiveService:
                 operation.deadline = self._new_deadline()
             yield operation
         except BaseException:
-            if retry is not None and retry.abandoned:
+            if retry is not None and (retry.abandoned or operation.slot is None):
                 operation.outcome = None
             raise
         finally:
@@ -1036,17 +1036,18 @@ class SandboxArchiveService:
     def _acquire_capture_slot(
         self, deadline: float, *, urgent: bool, spool_bytes: int, retry: RunningRetry | None
     ) -> CaptureWaiter:
-        """Backpressure before Docker copy, then fence a concurrent close."""
+        """Backpressure before Docker copy, then fence a concurrent close.
+
+        A ``retry`` takes only a free slot, and leaves it to any other capture that comes.
+        """
         self._require_accepting()
         slot = self._capture_slots.acquire(
-            timeout=self._remaining(deadline),
+            timeout=self._remaining(deadline) if retry is None else 0,
             urgent=urgent,
             spool_bytes=spool_bytes,
-            called_off=None if retry is None else lambda: retry.abandoned,
+            gives_way=None if retry is None else retry.abandon,
         )
         if slot is None:
-            if retry is not None:
-                retry.require()
             raise CaptureSlotTimeout("sandbox archive timed out waiting for capture capacity")
         try:
             self._check_deadline(deadline)

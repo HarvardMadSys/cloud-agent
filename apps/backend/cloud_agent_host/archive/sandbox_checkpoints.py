@@ -90,7 +90,7 @@ DEFAULT_CONTAINERD_CONTENT_DIR: Final = "/var/lib/hybridinference/containerd-con
 CHECKPOINT_IMAGE_REPOSITORY: Final = "freeinference-checkpoint"
 _COMMIT_TIMEOUT_S: Final = 600.0
 _COMMIT_WATCH_INTERVAL_S: Final = 0.25
-#: How often an export's reader looks whether its retry was told to stop.
+#: How often a count or an export's reader looks whether its retry was told to stop.
 _GIVE_WAY_POLL_S: Final = 0.25
 #: How long an image is looked for whose commit was given up. The daemon may finish it that late.
 _LATE_IMAGE_S: Final = 3_600.0
@@ -384,7 +384,7 @@ class SandboxCheckpointCapture:
         # The commit writes out every file at its full length, which is what overlay2 counts. Its
         # daemon also finishes a commit whose client is gone, so the files must fit beforehand.
         container = ["container", "inspect", "--size", "--format", "{{.SizeRw}}", container_id]
-        _require_room(self._own_bytes(container, largest, deadline))
+        _require_room(self._own_bytes(container, largest, deadline, going_on))
         committed: bool | None = None
         try:
             committed = self._commit(container_id, reference, deadline, going_on)
@@ -393,7 +393,7 @@ class SandboxCheckpointCapture:
             if committed:
                 # containerd's store counted only the blocks in use until the files were written.
                 layers = ["image", "history", "--human=false", "--format", "{{.Size}}", reference]
-                self._own_bytes(layers, largest, deadline)
+                self._own_bytes(layers, largest, deadline, going_on)
         except BaseException:
             # A timeout kills only the client: the daemon may still finish the commit and tag the
             # image, which nothing else would remove.
@@ -433,19 +433,29 @@ class SandboxCheckpointCapture:
             self._remove_image(reference)
         return uploaded, archive
 
-    def _own_bytes(self, command: list[str], limit: int, deadline: float) -> int:
+    def _own_bytes(
+        self, command: list[str], limit: int, deadline: float, going_on: Callable[[], None]
+    ) -> int:
         """What a sandbox holds besides its image, refused above ``limit``.
 
-        It is the first line that the Docker ``command`` prints.
+        It is the first line that the Docker ``command`` prints. Docker may count for minutes.
         """
-        counted = self._run(
-            [self._docker, *command],
-            capture_output=True,
-            text=True,
-            timeout=min(_SIZE_TIMEOUT_S, self._remaining(deadline)),
-            check=False,
+        until = self._clock() + min(_SIZE_TIMEOUT_S, self._remaining(deadline))
+        process = self._popen(
+            [self._docker, *command], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
         )
-        size = counted.stdout.partition("\n")[0]
+        try:
+            while True:
+                try:
+                    printed, _ = process.communicate(timeout=_GIVE_WAY_POLL_S)
+                    break
+                except subprocess.TimeoutExpired:
+                    going_on()
+                    if self._clock() >= until:
+                        raise
+        finally:
+            self._reap(process)
+        size = printed.decode("ascii", "replace").partition("\n")[0]
         if not size.isdecimal():
             raise SandboxCheckpointError("Docker did not say how large the sandbox is")
         if int(size) > limit:

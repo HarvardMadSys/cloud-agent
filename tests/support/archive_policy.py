@@ -82,7 +82,7 @@ class _Hooks:
     def retry_checkpoint(self, spec, inspection, retry) -> None:
         raise AssertionError("no checkpoint is due")
 
-    def delay_checkpoint(self, sandbox_id, container_id) -> None:
+    def checkpoint_not_begun(self, spec, container_id, error_type) -> None:
         raise AssertionError("no checkpoint is due")
 
     def finals_waiting_for_space(self, container_ids) -> frozenset[str]:
